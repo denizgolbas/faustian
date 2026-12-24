@@ -477,13 +477,24 @@ class AgentSession {
     // next queued message goes.
     const turn = this.turn;
     if (['running', 'permission'].includes(this.state)) {
+      // Its tool calls stop with it: none is left "running" under a stopped turn (chatoutcome.js).
+      this.endTools('cancelled');
       setTimeout(() => {
         if (turn !== this.turn || !['running', 'permission'].includes(this.state)) { return; }
         this.turn += 1;
+        this.lastStop = { reason: 'cancelled', at: Date.now() };
+        this.endTools('cancelled');
         this.append({ kind: 'notice', text: t('stopForced') });
         this.setState('idle');
         this.sendNextQueued();
       }, 5000);
+    }
+  }
+
+  /** Tool calls still pending or in progress are over (a stopped turn, a dead agent). */
+  endTools(why) {
+    for (const i of this.items) {
+      if (i.kind === 'tool' && (i.status === 'pending' || i.status === 'in_progress')) { i.status = 'failed'; i.stopReason = why; this.touch(i); }
     }
   }
 
@@ -1069,11 +1080,12 @@ class AgentSession {
     for (const sub of this.items) {
       if (sub.kind === 'subagent' && sub.state === 'running') { sub.state = 'failed'; sub.stopReason = 'exited'; this.touch(sub); }
     }
+    this.endTools('exited');
     // An agent that quit for want of balance or credit: the same card, so the way on is offered.
     const lastUser = [...this.items].reverse().find((i) => i.kind === 'user');
     if (balance.isBalanceError(stderr)) { this.balanceFailed(reason || stderr, lastUser ? lastUser.text : '', { exited: true }); }
     // Mid-turn, the turn ended with the agent (chatoutcome.js: interrupted, or the limit in its last words).
-    if (['running', 'permission', 'starting'].includes(this.state)) { this.lastStop = { reason: 'exited', at: Date.now(), why: String(stderr || '').slice(-300) }; }
+    if (['running', 'permission', 'starting'].includes(this.state)) { this.lastStop = { reason: 'exited', at: Date.now(), why: reason.slice(-300) }; }
     this.setState('failed');
     // What waited for this agent will not go: handed back, never kept in silence.
     this.unsent(this.queued.splice(0), t('notSentChat'));

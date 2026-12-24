@@ -29,7 +29,8 @@ const key = (s, ctx) => o.outcomeOf(s, ctx).key;
   check('a turn that ended normally with nothing under it: done', key(chat('a')) === 'done');
   check('...with sub-tasks still running: children, with the count', key(chat('a'), { children: 2 }) === 'children' && o.outcomeOf(chat('a'), { children: 2 }).children === 2);
   check('a cancelled turn: interrupted, never done', key(chat('a', { lastStop: { reason: 'cancelled' } })) === 'interrupted');
-  check('the agent died: interrupted (state failed keeps its value)', key(chat('a', { state: 'failed', lastStop: { reason: 'exited' } })) === 'interrupted' && key(chat('a', { state: 'failed', lastStop: null })) === 'interrupted');
+  check('the agent died: interrupted (state failed keeps its value)', key(chat('a', { state: 'failed', lastStop: { reason: 'exited' } })) === 'interrupted' && key(chat('a', { state: 'failed', lastStop: null, turnWasOpen: true })) === 'interrupted');
+  check('the agent died while idle after a finished turn (or before any): an error, not "Yarım kaldı"', key(chat('a', { state: 'failed' })) === 'error' && key(chat('a', { state: 'ended' })) === 'error' && key(chat('a', { state: 'failed', lastStop: null })) === 'error' && o.words({ key: 'error' }) === 'Hata' && o.words({ key: 'error' }, 'en') === 'Error');
   check('the limit, with when it opens', key(chat('a', { lastStop: { reason: 'error', why: 'usage limit reached' } }), { resetsAt: 5 }) === 'limit' && o.outcomeOf(chat('a', { lastStop: { reason: 'error', why: 'usage limit reached' } }), { resetsAt: 5 }).resetsAt === 5);
   check('the agent died on the limit: the limit', key(chat('a', { state: 'failed', lastStop: { reason: 'exited', why: 'rate limit exceeded' } })) === 'limit');
   check('no turn yet: ready', key(chat('a', { lastStop: null })) === 'ready');
@@ -48,7 +49,7 @@ const key = (s, ctx) => o.outcomeOf(s, ctx).key;
   check('both ways back mark it (Faustian\'s list and the editor\'s own tab)', /markInterrupted\(there\.session, e\); back\.push/.test(ext) && /session\.start\(undefined, e\.sessionId\);\n\s+markInterrupted\(session, e\);/.test(ext) && /session\.lastStop = \{ reason: 'quit', at: Date\.now\(\) \};/.test(ext));
   const ses = fs.readFileSync(path.join(__dirname, '..', 'session.js'), 'utf8').replace(/\r\n/g, '\n');
   check('a new turn clears the last end, an ended one keeps its reason', /this\.lastStop = null;\n\s+this\.turnWasOpen = false;/.test(ses) && /this\.lastStop = \{ reason, at: Date\.now\(\) \};/.test(ses) && /this\.lastStop = \{ reason: 'error', at: Date\.now\(\), why:/.test(ses));
-  check('the agent dying mid-turn keeps its last words for the limit', /this\.lastStop = \{ reason: 'exited', at: Date\.now\(\), why: String\(stderr \|\| ''\)\.slice\(-300\) \};/.test(ses));
+  check('the agent dying mid-turn keeps its last words for the limit', /this\.lastStop = \{ reason: 'exited', at: Date\.now\(\), why: reason\.slice\(-300\) \};/.test(ses) && /const reason = stderr\.trim\(\)\.split\('\\n'\)\.pop\(\) \|\| '';/.test(ses));
 }
 
 // ---- what still runs under a chat
@@ -68,6 +69,24 @@ const key = (s, ctx) => o.outcomeOf(s, ctx).key;
   check('...only once its turn is over', o.ownBackground(chat('x', { state: 'running', items: [{ kind: 'subagent', state: 'running' }] })) === 0);
   const loopA = chat('la'); const loopB = chat('lb', { state: 'running' });
   check('a loop of starts does not hang', o.childrenRunning(loopA, [loopA, loopB], (s) => (s.id === 'la' ? 'lb' : 'la')) === 1);
+}
+
+// ---- what the review found: stale tool calls, the limit both ways
+{
+  const stale = { kind: 'tool', status: 'in_progress' };
+  const hist = chat('h', { items: [{ kind: 'user', text: 'one' }, stale, { kind: 'user', text: 'two' }, { kind: 'agent', text: 'ok' }] });
+  check('a tool call left pending in an older turn is not background work', o.ownBackground(hist) === 0 && key(hist) === 'done');
+  const cut = chat('c', { lastStop: { reason: 'cancelled' }, items: [{ kind: 'user', text: 'go' }, { kind: 'tool', status: 'pending' }, { kind: 'subagent', state: 'running' }] });
+  check('after a cancel, an error or a force-stop nothing counts as still running: "Yarım kaldı" shows', o.ownBackground(cut) === 0 && key(cut) === 'interrupted' && o.ownBackground({ ...cut, lastStop: { reason: 'error' } }) === 0);
+  check('a restored chat whose turn was open: none either', o.ownBackground(chat('r', { turnWasOpen: true, lastStop: { reason: 'quit' }, items: [{ kind: 'user' }, { kind: 'tool', status: 'in_progress' }] })) === 0);
+  check('the last turn\'s live tool call still counts', o.ownBackground(chat('l', { items: [{ kind: 'user' }, { kind: 'tool', status: 'in_progress' }] })) === 1);
+  const ses = fs.readFileSync(path.join(__dirname, '..', 'session.js'), 'utf8').replace(/\r\n/g, '\n');
+  check('cancel() and exited() end the tool calls still in flight', /endTools\(why\) \{\n\s*for \(const i of this\.items\) \{\n\s*if \(i\.kind === 'tool' && \(i\.status === 'pending' \|\| i\.status === 'in_progress'\)\) \{ i\.status = 'failed';/.test(ses) && /this\.endTools\('cancelled'\);/.test(ses) && /this\.endTools\('exited'\);/.test(ses));
+  check('a force-stopped turn says how it ended', /this\.turn \+= 1;\n\s*this\.lastStop = \{ reason: 'cancelled', at: Date\.now\(\) \};/.test(ses));
+  check('OpenAI\'s insufficient_quota is a balance, not a limit', o.stopKind({ reason: 'error', why: '{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}' }) === 'interrupted' && o.stopKind({ reason: 'exited', why: 'Error: 402 Payment Required' }) === 'interrupted');
+  check('retry noise before a crash is not the limit: only the last line counts', o.stopKind({ reason: 'exited', why: '429 Too Many Requests, retrying\nrate limit, retrying\nTypeError: cannot read x of undefined' }) === 'interrupted' && o.stopKind({ reason: 'exited', why: 'starting\nClaude AI usage limit reached|1767250800' }) === 'limit');
+  check('a usage limit told as an ordinary answer is caught', o.limitAtEnd('Claude AI usage limit reached|1767250800', false) && o.limitAtEnd("You've hit your limit · resets 7am", false) && o.limitAtEnd('Short.', true));
+  check('...and a normal answer is not', !o.limitAtEnd('All tests pass; I changed the rate limit handler in api.js.', false) && !o.limitAtEnd('x'.repeat(800), true));
 }
 
 // ---- the finished signal waits for the sub-tasks
@@ -128,7 +147,10 @@ const key = (s, ctx) => o.outcomeOf(s, ctx).key;
   const ext = read('extension.js');
   check('the shell\'s rows and the chat tab\'s meta carry it', /outcome: o\.key, childrenRunning: o\.children, resetsAt: o\.resetsAt, outcomeText: chatoutcome\.words\(o, 'tr'\)/.test(ext) && /update\.meta\.outcome = \{ key: o\.key, children: o\.children, resetsAt: o\.resetsAt, text: chatoutcome\.words\(o, i18n\.language\(\)\) \}/.test(ext));
   check('voice hears the turn\'s end through the held signal', /finishSignals\.turnEnded\(session, reply, stop\);/.test(ext) && !/if \(voice\) \{ voice\.turnEnded\(session, reply, stop\); \}/.test(ext));
-  check('a child\'s change redraws its starter and lets its held signal go', /open\.get\(up\)\.session\.onChange\(\);/.test(ext) && /finishSignals\.changed\(\);/.test(ext));
+  check('a child\'s change redraws its starters up the whole chain and lets a held signal go', /for \(let up = starterOf\(s\)\.parent; up && !seen\.has\(up\) && open\.has\(up\); up = starterOf\(open\.get\(up\)\.session\)\.parent\)/.test(ext) && /if \(session\.state !== lastState \|\| own !== lastOwn\) \{ redrawStarters\(session\); \}/.test(ext) && /finishSignals\.changed\(\);/.test(ext));
+  check('...also when its own background work ends (the count, not only the state)', /const own = chatoutcome\.ownBackground\(session\);/.test(ext));
+  check('a child closed while running: its starters are drawn again and the held signal looked at', /const above = startersAbove\(session\);[\s\S]{0,400}for \(const up of above\) \{ if \(open\.has\(up\.id\)\) \{ up\.onChange\(\); \} \}\n\s*finishSignals\.changed\(\);/.test(ext));
+  check('a usage limit told as an ordinary answer stops the turn on the limit (the account at its full limit)', /if \(stop === 'end_turn' && chatoutcome\.limitAtEnd\(reply, resetsOf\(session\.account && session\.account\.id\) !== null\)\) \{\n\s*session\.lastStop = \{ reason: 'limit'/.test(ext));
   check('the phones and list_chats get outcome and childrenRunning; state keeps its values', /outcome: o\.key, \.\.\.\(o\.children \? \{ childrenRunning: o\.children \} : \{\}\)/.test(read('mcp-server/window.js')) && /\.\.\.\(x\.outcome \? \{ outcome: x\.outcome \} : \{\}\), \.\.\.\(x\.childrenRunning \? \{ childrenRunning: x\.childrenRunning \} : \{\}\)/.test(read('remote/hub.js')));
   const aj = read('media/shell/areas/ajanlar.js');
   check('Ajanlar: sub-tasks, half way with Devam et, the limit with another account', /c\.outcome === 'children'/.test(aj) && /'Yarım kaldı'\), outcomeBtn\('Devam et'/.test(aj) && /outcomeBtn\('Başka hesapla', \(\) => post\(\{ op: 'act', act: 'handover'/.test(aj) && /c\.outcome \? c\.outcome === 'done' : !!c\.title/.test(aj));
