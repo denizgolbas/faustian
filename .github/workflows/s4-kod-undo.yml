@@ -5,7 +5,8 @@ name: s4-kod-undo
 #     each acceptance property) and the fuzz corpus replayed on stable, on the three OSes
 #   - fuzz: `cargo fuzz run rope_edits` on Linux. 60 s on every push and pull request (the PR
 #     lane); started by hand it runs for `seconds` (600 by default, the 10-minute run)
-# Nightly Rust is used only in the fuzz job. Build, debug tests, fmt, clippy and cargo-deny for the
+# Nightly Rust is used only in the fuzz job, pinned to a date. The fuzz workspace has its own
+# deny.toml and lock file; both are checked there. Build, debug tests, fmt, clippy and cargo-deny for the
 # whole S4 workspace stay in s4-kod.yml.
 on:
   push:
@@ -98,11 +99,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: nightly Rust (this job only)
+      - name: Rust toolchain (from rust-toolchain.toml; cargo-deny reads the lock file with it)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: nightly Rust (this job only, pinned to a date)
         run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
-          tool: cargo-fuzz
+          tool: cargo-fuzz,cargo-deny
+      - name: cargo deny for the fuzz workspace (its own deny.toml; NCSA for libfuzzer-sys only)
+        run: cargo deny --manifest-path fuzz/Cargo.toml --locked check licenses bans sources advisories
+      - name: the fuzz lock file is complete
+        # cargo-fuzz has no --locked option. Fetching with --locked fails if fuzz/Cargo.lock would
+        # have to change, and the step after the run checks that the build did not touch it.
+        run: cargo "+$FUZZ_TOOLCHAIN" fetch --locked --manifest-path fuzz/Cargo.toml
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: spikes/s4/fuzz
@@ -125,6 +134,7 @@ jobs:
           cargo "+$FUZZ_TOOLCHAIN" fuzz run --target x86_64-unknown-linux-gnu rope_edits -- \
             "-max_total_time=$FUZZ_SECONDS" -max_len=512 -print_final_stats=1 2>&1 \
             | grep -Ev '^#[0-9]+[[:space:]]+(NEW|REDUCE|RELOAD)' | tee -a "$log"
+          git diff --exit-code -- fuzz/Cargo.lock
           {
             echo "### fuzz rope_edits: $FUZZ_SECONDS s, no crash"
             echo '```'

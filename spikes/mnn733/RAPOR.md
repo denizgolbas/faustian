@@ -199,9 +199,18 @@ fuzz ikilisinde 0,5 sn sürüyor. Deneme `caffeinate -i` ile yinelendi; yukarıd
 Fuzz yolda bir hata **bulmadı**. (Bu, hedefin zayıf olduğu anlamına da gelebilirdi; §2'deki mutasyon tablosunda iki
 bozmayı uydurma girdiler de yakalıyor, hedefin gövdesi yani gerçekten denetliyor.)
 
-`libfuzzer-sys` lisansı "(MIT OR Apache-2.0) AND NCSA". Fuzz paketi ayrı çalışma alanı olduğu için `cargo deny`
-onu görmez; NCSA izin listesinde yok ama paket ürüne girmez, yalnız fuzz ikilisine bağlanır. Gerekirse listeye
-eklenir; karar koordinatörün.
+`libfuzzer-sys` lisansı "(MIT OR Apache-2.0) AND NCSA" (içinde LLVM'in libFuzzer'ı var). plan/13'teki karar: NCSA
+yalnız `libfuzzer-sys` için ve yalnız fuzz çalışma alanında serbest. Buna göre:
+
+- `fuzz/deny.toml`: S4'ün izin listesi + **paket bazında** tek istisna (`[[licenses.exceptions]] crate =
+  "libfuzzer-sys"`). NCSA izin listesinde değil; başka bir paket NCSA getirirse denetim kırılır. İstisna satırı
+  silinince `cargo deny` `libfuzzer-sys`'te "NCSA … not explicitly allowed" ile kırmızı (yerelde denendi).
+- CI'daki fuzz işi önce `cargo deny --manifest-path fuzz/Cargo.toml --locked check licenses bans sources advisories`
+  koşar.
+- Kilit dosyası: `cargo-fuzz`'ın `--locked` seçeneği **yok**. Aynı güvence iki adımla sağlandı: koşudan önce
+  `cargo fetch --locked` (kilit dosyası değişmek zorundaysa hata verir), koşudan sonra
+  `git diff --exit-code fuzz/Cargo.lock` (derleme dosyaya dokunduysa hata verir).
+- Nightly tarihli sürüme sabit: `nightly-2026-12-24`.
 
 ## 4. CI
 
@@ -209,8 +218,9 @@ eklenir; karar koordinatörün.
 `permissions: contents: read`.
 
 - `undo` (macOS, Ubuntu, Windows): geri alma testleri sürüm derlemesinde ×25; corpus ve 75.000 uydurma girdi kararlı Rust'ta.
-- `fuzz` (Ubuntu): nightly yalnız bu işte (`nightly-2026-12-24`'e sabit). Push/PR'da 60 sn; elle başlatılınca
-  (`workflow_dispatch`, `seconds` girdisi, varsayılan 600) 10 dakika.
+- `fuzz` (Ubuntu): nightly yalnız bu işte (`nightly-2026-12-24`'e sabit). Önce fuzz çalışma alanının `cargo deny`'si
+  ve kilit dosyası denetimi, sonra hedef: push/PR'da 60 sn; elle başlatılınca (`workflow_dispatch`, `seconds` girdisi,
+  varsayılan 600) 10 dakika.
 
 Derleme, hata ayıklama testleri, fmt, clippy ve cargo-deny ortak `s4-kod.yml`'de kalır; yeni testler orada da üç
 işletim sisteminde koşar.
