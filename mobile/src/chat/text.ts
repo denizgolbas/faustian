@@ -14,6 +14,9 @@ const en = {
   unqueue: 'Remove from the queue',
   /** A message written while the computer is out of reach (chat/outbox.ts). */
   waitsOffline: 'Queued · goes when connected',
+  /** One sent long ago whose answer never came: it may be in the chat already (chat/outbox.ts stale). */
+  maybeSent: 'May have gone already · tap to check',
+  sendAgain: 'Send again',
   // Steps folded into one row
   readFiles: 'read {0} files',
   readFile: 'read 1 file',
@@ -109,6 +112,8 @@ const tr: Words = {
   sendNow: 'Şimdi gönder',
   unqueue: 'Sıradan çıkar',
   waitsOffline: 'Sırada · bağlanınca gider',
+  maybeSent: 'Gitmiş olabilir · bakmak için dokun',
+  sendAgain: 'Yeniden gönder',
   readFiles: '{0} dosya okudu',
   readFile: '1 dosya okudu',
   changedFiles: '{0}’ini değiştirdi',

@@ -44,7 +44,8 @@ jobs:
 
   ios:
     runs-on: macos-latest
-    timeout-minutes: 60
+    # The Release build alone takes 35-55 minutes on a runner, more with the widget extension.
+    timeout-minutes: 90
     needs: checks
     defaults:
       run:
@@ -67,13 +68,14 @@ jobs:
           echo "SIM=$udid" >> "$GITHUB_ENV"
       # A release build: the JavaScript is inside it, so the flows below need no Metro. It is signed
       # to run locally (no account is needed for a simulator); without that the Keychain refuses the app.
+      # Only arm64, the runner's own: a generic simulator destination builds x86_64 too, twice the time.
       - name: Build for the simulator
         working-directory: mobile/ios
         run: |
           set -o pipefail
           xcodebuild -workspace Faustian.xcworkspace -scheme Faustian -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/dd" build | tail -n 50
+            -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build | tail -n 50
       - name: The privacy manifest and export answer are in the build
         run: |
           app="$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/Faustian.app"

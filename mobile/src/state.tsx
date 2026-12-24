@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import Constants from 'expo-constants';
+import * as Network from 'expo-network';
 import { Connection, type ChatSummary, type ClientInfo, type Computer, type Status } from './link/connection';
 import { setupNative } from './link/native';
 import * as store from './store/computers';
@@ -54,6 +55,8 @@ export function LinkProvider({ children }: { children: ReactNode }) {
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [connection, setConnection] = useState<Connection | null>(null);
   const listeners = useRef(new Map<string, Set<UpdateListener>>());
+  /** Grows when the computer started this phone's session anew: what was followed is followed again. */
+  const [epoch, setEpoch] = useState(0);
   const savedRef = useRef(saved);
 
   const persist = useCallback(async (next: store.Saved) => {
@@ -62,16 +65,22 @@ export function LinkProvider({ children }: { children: ReactNode }) {
     await store.save(next);
   }, []);
 
-  const handlersFor = useCallback((fp: string) => ({
-    status: (s: Status, v?: 'wifi' | 'tunnel') => { setStatus(s); setVia(v); },
-    chats: (list: ChatSummary[]) => setChats(list),
-    update: (chat: string, msg: any) => { for (const fn of listeners.current.get(chat) || []) { fn(msg); } },
-    changed: (c: Computer) => {
-      const cur = savedRef.current;
-      if (!cur.computers.some((x) => x.fp === fp)) { return; }
-      persist({ ...cur, computers: cur.computers.map((x) => (x.fp === fp ? c : x)) });
-    },
-  }), [persist]);
+  const handlersFor = useCallback((fp: string) => {
+    let readyBefore = false;
+    return {
+      status: (s: Status, v?: 'wifi' | 'tunnel') => { setStatus(s); setVia(v); },
+      // A session carried on still has its chats followed; a new one (the computer restarted, or the
+      // phone was away too long) follows nothing, and the screens ask again.
+      ready: (r: { resumed: boolean }) => { if (readyBefore && !r.resumed) { setEpoch((e) => e + 1); } readyBefore = true; },
+      chats: (list: ChatSummary[]) => setChats(list),
+      update: (chat: string, msg: any) => { for (const fn of listeners.current.get(chat) || []) { fn(msg); } },
+      changed: (c: Computer) => {
+        const cur = savedRef.current;
+        if (!cur.computers.some((x) => x.fp === fp)) { return; }
+        persist({ ...cur, computers: cur.computers.map((x) => (x.fp === fp ? c : x)) });
+      },
+    };
+  }, [persist]);
 
   useEffect(() => {
     const native = setupNative();
@@ -108,6 +117,14 @@ export function LinkProvider({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [connection]);
 
+  // Wi-Fi to mobile data, a new Wi-Fi, the network back: a new connection at once, over whichever
+  // of the computer's addresses answers now (connection.ts netChanged), with no wait.
+  useEffect(() => {
+    if (!connection) { return; }
+    const sub = Network.addNetworkStateListener((s) => connection.netChanged(s.isConnected !== false));
+    return () => sub.remove();
+  }, [connection]);
+
   const select = useCallback((fp: string) => {
     if (fp !== savedRef.current.current) { persist({ ...savedRef.current, current: fp }); }
   }, [persist]);
@@ -131,7 +148,8 @@ export function LinkProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const follows = useRef(new Map<string, number>());
-  // A new connection follows nothing yet: the screens ask again.
+  // A new connection follows nothing yet: the screens ask again. A new session of the same
+  // connection (epoch) keeps the counts: each screen lets go and follows again, so they stay right.
   useEffect(() => { follows.current = new Map(); }, [connection]);
   const follow = useCallback((chat: string) => {
     const conn = connection;
@@ -146,7 +164,7 @@ export function LinkProvider({ children }: { children: ReactNode }) {
       follows.current.delete(chat);
       conn?.send({ t: 'unfollow', chat });
     };
-  }, [connection]);
+  }, [connection, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The React Compiler memoizes this object (Expo's default); a manual useMemo is not needed.
   const value: LinkState = {
