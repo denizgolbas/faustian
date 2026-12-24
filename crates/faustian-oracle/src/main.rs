@@ -458,10 +458,12 @@ fn report_cmd(a: &Args) -> ExitCode {
     } else {
         print!("{}", report::text(&rep));
     }
-    let bad = rep
-        .hubs
-        .iter()
-        .any(|h| !h.invariance_ok || (h.hub != Hub::Rust && !h.ok));
+    // No node result is not a pass: the node lane is the measure.
+    let bad = !rep.hubs.iter().any(|h| h.hub == Hub::Node)
+        || rep
+            .hubs
+            .iter()
+            .any(|h| !h.invariance_ok || (h.hub != Hub::Rust && !h.ok));
     if bad {
         ExitCode::from(1)
     } else {

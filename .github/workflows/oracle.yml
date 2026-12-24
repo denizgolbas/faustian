@@ -1,18 +1,17 @@
 name: oracle
 
 # The hub oracle (w0mzyq): v2's black-box hub tests, unchanged, against the Node SEA hub on
-# macOS, Windows and Linux (must be green), and nightly against the Rust hub (failures go to the
-# transit table, not red). v2 is checked out at the commit testing/oracle/manifest.json pins;
+# macOS, Windows and Linux (must be green), and against the Rust hub (failures go to the transit
+# table, not red). There is no nightly run: schedule and workflow_dispatch only fire for workflow
+# files on the default branch (main), and this file lives on v3 only. The Rust lane runs on every
+# push and PR to v3 instead; while no crate builds a `faustiand` binary it is skipped, visibly. v2 is checked out at the commit testing/oracle/manifest.json pins;
 # `oracle run` first checks those files are unchanged (any edit or quarantine is red).
 on:
   push:
     branches: [v3]
-    paths: ["testing/oracle/**", "crates/faustian-oracle/**", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
+    paths: ["testing/oracle/**", "crates/**", "Cargo.lock", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
   pull_request:
-    paths: ["testing/oracle/**", "crates/faustian-oracle/**", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
-  schedule:
-    - cron: "17 2 * * *"
-  workflow_dispatch:
+    paths: ["testing/oracle/**", "crates/**", "Cargo.lock", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
 
 permissions:
   contents: read
@@ -84,9 +83,34 @@ jobs:
             ${{ runner.temp }}/oracle-logs
           if-no-files-found: ignore
 
+  # Is there a Rust hub to measure? A crate under crates/ with a [[bin]] named faustiand (2mwct1).
+  rust-hub:
+    name: Rust hub present?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      crate: ${{ steps.find.outputs.crate }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - id: find
+        run: |
+          crate=""
+          for m in crates/*/Cargo.toml; do
+            if grep -A2 '^\[\[bin\]\]' "$m" | grep -q 'name *= *"faustiand"'; then
+              crate="$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$m" | head -1)"; break
+            fi
+          done
+          echo "crate=$crate" >> "$GITHUB_OUTPUT"
+          if [ -z "$crate" ]; then
+            echo "::notice title=oracle --hub=rust::no Rust hub binary yet: skipped (no crate builds faustiand; 2mwct1)"
+            echo "### oracle --hub=rust: no Rust hub binary yet: skipped" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   rust:
-    name: --hub=rust (nightly)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: --hub=rust
+    needs: rust-hub
+    # Skipped (grey, not green) while there is no Rust hub.
+    if: needs.rust-hub.outputs.crate != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -99,7 +123,7 @@ jobs:
           ref: ${{ steps.pin.outputs.commit }}
           path: v2
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - name: Rust toolchain (from rust-toolchain.toml)
@@ -107,15 +131,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: oracle
-      - name: Build the oracle
-        run: cargo build --locked -p faustian-oracle
-      # Until the Rust hub crates exist (2mwct1), there is no binary: every file is in transit.
-      # When they do, build the hub here and pass --hub-bin.
+      - name: Build the oracle and the Rust hub
+        run: cargo build --locked -p faustian-oracle -p "${{ needs.rust-hub.outputs.crate }}"
       - name: oracle run --hub=rust
         run: |
-          args=()
-          if [ -n "${FAUSTIAN_RUST_HUB:-}" ] && [ -f "$FAUSTIAN_RUST_HUB" ]; then args+=(--hub-bin="$FAUSTIAN_RUST_HUB"); fi
-          target/debug/oracle run --hub=rust "${args[@]}" --v2=v2 --jobs=2 \
+          target/debug/oracle run --hub=rust --hub-bin=target/debug/faustiand --v2=v2 --jobs=2 \
             --logs="$RUNNER_TEMP/oracle-logs" --out=oracle-rust-Linux.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -126,7 +146,7 @@ jobs:
 
   report:
     name: oracle report
-    needs: [node, rust]
+    needs: [node, rust-hub, rust]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 20

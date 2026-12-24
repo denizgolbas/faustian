@@ -16,7 +16,7 @@ Kâhin, iki hub'ı aynı testlerle ölçer ve hangi dilde yazıldıklarına bakm
 | `testing/oracle/build-sea.sh` | v2'den Node SEA'yı derler (S5 / nbhdjh derlemesi), `package.json` dosyasını ikilinin yanına koyar ve ikiliye `remote/hub.js` dosyasının mtime'ını verir. |
 | `testing/oracle/golden/remote-vectors.json` | v2'nin kripto vektörleri. Rust tarafı `tests/remote_vectors.rs`, Node tarafı v2'nin `remote-crypto.test.js` dosyası. |
 | `testing/oracle/units.json` | Hub'ı başlatmayan 29 v2 birim testinin listesi. Her biri için hedef (Rust testi ya da altın dosya) ve durum yazılı. |
-| `.github/workflows/oracle.yml` | Node hub için macOS, Windows ve Linux'ta, her push'ta ve PR'da. Rust hub için her gece. Sonda `oracle report`. |
+| `.github/workflows/oracle.yml` | `v3`'e her push'ta ve PR'da: Node hub için macOS, Windows ve Linux; Rust hub için bir şerit. Sonda `oracle report`. Gece koşusu yok, çünkü `schedule` ve `workflow_dispatch` yalnız varsayılan daldaki (`main`) iş akışlarında tetiklenir, bu dosya ise yalnız `v3`'te. `faustiand` ikilisini derleyen bir crate olmadıkça Rust şeridi atlanır (gri) ve "no Rust hub binary yet: skipped" der. |
 
 ## Kullanım
 

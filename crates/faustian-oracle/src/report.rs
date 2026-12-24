@@ -83,6 +83,8 @@ pub struct Report {
     pub registered: Vec<Registered>,
     /// Which hub answered, per file and run.
     pub proof: Vec<ProofLine>,
+    /// Hubs with no result in this report, and why (e.g. "rust: no Rust hub binary yet: skipped").
+    pub missing: Vec<String>,
     pub unwrapped_paths: Vec<String>,
     pub parity_cli: Option<crate::parity::ParityCli>,
 }
@@ -180,6 +182,16 @@ pub fn build(
         transit,
         red,
         registered: manifest.registered.clone(),
+        missing: [Hub::Node, Hub::Rust]
+            .into_iter()
+            .filter(|h| !results.iter().any(|r| r.hub == *h))
+            .map(|h| match h {
+                Hub::Rust => {
+                    "rust: no Rust hub binary yet: skipped (no result; 2mwct1)".to_string()
+                }
+                _ => format!("{}: no result", h.name()),
+            })
+            .collect(),
         proof,
         unwrapped_paths: UNWRAPPED_PATHS.iter().map(|s| s.to_string()).collect(),
         parity_cli: parity,
@@ -233,6 +245,9 @@ pub fn text(rep: &Report) -> String {
                     .unwrap_or_default()
             );
         }
+    }
+    for m in &rep.missing {
+        s += &format!("{m}\n");
     }
     for r in &rep.registered {
         s += &format!(
