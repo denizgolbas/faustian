@@ -4,13 +4,13 @@ parent: e5c8ag
 order: "n"
 title: "Ajan değişiklikleri: changes list/show/diff/accept/reject/ask"
 status: todo
-flags: [p2, cli, editor, sonnet]
+flags: [p2, cli, editor, sonnet, dgw]
 blockedBy: [580fxe, a8g8xb, xk18c4, mx7ft0, 30t1z4, w8cq5q, z8sqwq]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T10:58:00Z
+rev: 3
 account: claude-ravenbord
 effort: high
 mode: auto

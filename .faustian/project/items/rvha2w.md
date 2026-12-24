@@ -9,8 +9,8 @@ blockedBy: [tcyt4n]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:24:03Z
-rev: 5
+updated: 2026-12-24T10:58:00Z
+rev: 6
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
@@ -33,7 +33,7 @@ Kaynak: plan/00-master-plan.md §5 P4 (Türkçesi: plan/00-ana-plan-tr.md); ayr�
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: v2 kimliklerini devral (tcyt4n)
 - Bunu bekleyenler: Kapı G4: 3.0 herkese (wvzzye)
-- Dalga: 39 (P4) · süre: ~0,5 kişi-hafta (insan ölçeği) · **ajan ~13 saat** (aralık 5–32 sa; plan/15 Tur 3b)
+- Dalga: 40 (P4) · süre: ~0,5 kişi-hafta (insan ölçeği) · **ajan ~13 saat** (aralık 5–32 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

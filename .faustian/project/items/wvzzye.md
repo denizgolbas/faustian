@@ -9,8 +9,8 @@ blockedBy: [tcyt4n, kzc5wk, rvha2w, c3q7ew, pv5wsn]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:52:21Z
-rev: 9
+updated: 2026-12-24T10:58:00Z
+rev: 10
 account: claude-altay-ea-claude
 effort: high
 mode: plan
@@ -33,7 +33,7 @@ Kaynak: plan/00-master-plan.md §5 P4, Gate G4 (Türkçesi: plan/00-ana-plan-tr.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: v2 kimliklerini devral (tcyt4n); Kademeli dağıtım ve acil durdurma (kzc5wk); v2'ye geri dönüş yolu (rvha2w); Test T-4.1: her v2 özelliği hâlâ çalışıyor — s… (c3q7ew); Test T-4.2: kimlik devralma testleri (pv5wsn)
 - Bunu bekleyenler: P5 · 3.0 sonrası (srypwa)
-- Dalga: 40 (P4) · süre: ~0,2 kişi-hafta (insan ölçeği) · **ajan ~2 saat** (aralık 2–2 sa; plan/15 Tur 3b) · **kritik yolda**
+- Dalga: 41 (P4) · süre: ~0,2 kişi-hafta (insan ölçeği) · **ajan ~2 saat** (aralık 2–2 sa; plan/15 Tur 3b) · **kritik yolda**
 - Kapı: ajan kanıt raporunu hazırlar; geç / geçme kararı yalnız sahibindir.
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

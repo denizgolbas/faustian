@@ -124,6 +124,10 @@ Kapsanan seçiciler:
 | Ajan tarayıcısı ya da önizleme | — | n7aczp |
 | Güncelleme kanalı | — | 6z0rqg, xgnyww |
 | Bildirim kanalları | — | ftzhrg, c61vse |
+| Ajanın çalıştığı yer: Bu bilgisayarda / Konteynerde (yalıtılmış) | Sohbet başına; yeni ajan penceresi, `faustian start --in`, start_agent, telefon | 6mzdqh |
+| Docker motoru: Docker Desktop, OrbStack, Colima, Podman, uzak (Bilgisayarlar altındaki sunucu) | Bilgisayar başına; Ayarlar, `faustian docker engine`, MCP, telefon | e6tthf |
+| Worktree başlangıçta: Aynı klasör / Yeni worktree (yeni dal) / Var olan worktree | Sohbet başına; yeni ajan penceresi, `faustian start --worktree`, start_agent, telefon | tn8v3t |
+| Worktree sohbet kapanınca ya da devredilince: Sor / Tut / Temizle (varsayılan Sor) | Proje ve sohbet başına; Ayarlar, CLI, MCP, telefon | frab1w |
 
 Cloudflare tüneli kalır (yukarıdaki ek karar). Bütün seçicilerin listesi ve yüzeyleri `selectors.yaml` tablo testiyle denetlenir (0tp3s2).
 

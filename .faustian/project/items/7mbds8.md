@@ -9,9 +9,9 @@ blockedBy: [drtzqw, 6ywhky]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:52:21Z
-rev: 2
-account: claude-retrocket
+updated: 2026-12-24T10:58:00Z
+rev: 3
+account: claude-ravenbord
 effort: medium
 mode: auto
 model: sonnet
@@ -27,7 +27,7 @@ Kapsadığı eşitlik satırları: SOH-20, SOH-21, SOH-22, GNC-10 (acceptance/v2
 ## Atama
 
 - Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
-- Hesap: `claude-retrocket` (retrocket)
+- Hesap: `claude-ravenbord` (ravenbord). Tur 4e: retrocket haftalık sınırda (Cuma 07:00), P0/P1 ve 6nq8bx ondan alındı.
 - Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı

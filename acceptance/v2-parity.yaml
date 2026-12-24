@@ -1845,3 +1845,135 @@ satirlar:
     cli_durum: "var"
     durum: kirmizi
 
+  - id: DGW-01
+    alan: "Docker · Git · Worktree"
+    ozellik: "Docker işlemleri üç katmanlı: okuma / işletme / yıkıcı; yıkıcı işlem her zaman onay ister"
+    kaynak: "2.0-b1 (docker/ops.js)"
+    maddeler: [e6tthf, va2qqd]
+    faz: P2
+    denetim: "v2-test: docker"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian docker <işlem> (yıkıcı işlem onay kartı bekler; --yes yalnız sahip TTY'sinde)"
+    cli_durum: "var"
+    durum: kirmizi
+  - id: DGW-02
+    alan: "Docker · Git · Worktree"
+    ozellik: "Konteynerde terminal ve terminalin açılacağı yer (docker.terminalLocation)"
+    kaynak: "2.0-b1"
+    maddeler: [by65mt, xxn13c]
+    faz: P1
+    denetim: "v2-test: docker"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian docker shell <konteyner>"
+    cli_durum: "var"
+    durum: kirmizi
+  - id: DGW-03
+    alan: "Docker · Git · Worktree"
+    ozellik: "Docker eklentilerini kur (VS Code Docker eklentisi)"
+    kaynak: "komut docker.installExtensions"
+    maddeler: [by65mt]
+    faz: 
+    denetim: "v3'te eklenti yok: karşılığı yerleşik Docker sayfası; bırakma kararı sahibin"
+    tur4_bulgu: eksik-yeni-madde
+    cli: "İSTİSNA: v3'te VS Code eklentisi yok"
+    cli_durum: "istisna"
+    durum: kirmizi
+  - id: DGW-04
+    alan: "Docker · Git · Worktree"
+    ozellik: "Log ve incelemede sırlar gizlenir"
+    kaynak: "2.0-b1 (docker/redact.js)"
+    maddeler: [zzkypd]
+    faz: 
+    denetim: "v2-test: docker"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian docker logs/inspect (sırlar gizli)"
+    cli_durum: "yeni-madde zzkypd"
+    durum: kirmizi
+  - id: DGW-05
+    alan: "Docker · Git · Worktree"
+    ozellik: "Docker bölümü açık / kapalı (docker.enabled)"
+    kaynak: "ayar"
+    maddeler: [zzkypd]
+    faz: 
+    denetim: "madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian settings set docker.enabled"
+    cli_durum: "var"
+    durum: kirmizi
+  - id: DGW-06
+    alan: "Docker · Git · Worktree"
+    ozellik: "Proje maddesi kendi worktree'sinde ve dalında başlar (dal adı maddeden)"
+    kaynak: "2.0-b1 (workitems/git.js)"
+    maddeler: [dvvkc0, frab1w]
+    faz: P1
+    denetim: "v2-test: workitems"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian item start <id> (worktree + dal); faustian worktree list"
+    cli_durum: "yeni-madde frab1w"
+    durum: kirmizi
+  - id: DGW-07
+    alan: "Docker · Git · Worktree"
+    ozellik: "Maddenin değişen dosyaları, commit'leri ve dala göre farkı (inceleme sayfası)"
+    kaynak: "2.0-b1"
+    maddeler: [dvvkc0, c2yqgm]
+    faz: P1
+    denetim: "v2-test: workitems, shell-projeler"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian item diff/commits <id>; faustian git diff"
+    cli_durum: "yeni-madde c2yqgm"
+    durum: kirmizi
+  - id: DGW-08
+    alan: "Docker · Git · Worktree"
+    ozellik: "Kabulde commit; ajan commit'inde ortak yazar satırı"
+    kaynak: "2.0-b1"
+    maddeler: [dvvkc0, 5szx1c]
+    faz: P1
+    denetim: "v2-test: workitems"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian item accept <id> (commit)"
+    cli_durum: "var"
+    durum: kirmizi
+  - id: DGW-09
+    alan: "Docker · Git · Worktree"
+    ozellik: "Maddenin worktree'sini aç (projects.openWorktree)"
+    kaynak: "komut"
+    maddeler: [frab1w]
+    faz: 
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    cli: "faustian worktree open <id>"
+    cli_durum: "yeni-madde frab1w"
+    durum: kirmizi
+  - id: DGW-10
+    alan: "Docker · Git · Worktree"
+    ozellik: "Kod 'Bu dalda': ana dala göre ajan başına değişen dosyalar"
+    kaynak: "Kod alanı"
+    maddeler: [m9v7bv, tna78z]
+    faz: P2
+    denetim: "v2-test: shell-kod"
+    tur4_bulgu: var
+    cli: "faustian git diff --base main --by-agent"
+    cli_durum: "yeni-madde c2yqgm"
+    durum: kirmizi
+  - id: DGW-11
+    alan: "Docker · Git · Worktree"
+    ozellik: "Dosya geçmişi ve git farkını açma (viewHistory, viewDiff)"
+    kaynak: "kod.*"
+    maddeler: [m9v7bv, tna78z]
+    faz: P2
+    denetim: "v2-test: shell-kod"
+    tur4_bulgu: var
+    cli: "faustian git log --follow <dosya>; faustian diff"
+    cli_durum: "yeni-madde c2yqgm"
+    durum: kirmizi
+  - id: DGW-12
+    alan: "Docker · Git · Worktree"
+    ozellik: "Hoş geldin sayfasında klasörün git durumu"
+    kaynak: "shell welcome"
+    maddeler: [q80vmy, c2yqgm]
+    faz: P2
+    denetim: "v2-test: shell-welcome"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian git status"
+    cli_durum: "yeni-madde c2yqgm"
+    durum: kirmizi

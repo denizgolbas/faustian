@@ -4,13 +4,13 @@ parent: b02v7z
 order: t
 title: Oturum açma kartı ve docker exec arka ucu
 status: todo
-flags: [p1, hub, ui, opus]
+flags: [p1, hub, ui, opus, dgw]
 blockedBy: [fpbz85]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:24:03Z
-rev: 3
+updated: 2026-12-24T10:58:00Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -35,7 +35,7 @@ Kaynak: üst madde (b02v7z); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — faustian-term alt işleri
 - Önce bitmesi gerekenler: faustian-term üretim: term.* işlemleri, ikili … (fpbz85)
-- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q); Ajan araçları ve girişler: bağdaştırıcılar, he… (btdpg3)
+- Bunu bekleyenler: Ajan araçları ve girişler: bağdaştırıcılar, he… (btdpg3); Kapı G1: iç kullanım tamam (w8cq5q); Docker · Ajan konteynerde çalışır: 'Bu bilgisa… (6mzdqh)
 - Dalga: 14 (P1) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

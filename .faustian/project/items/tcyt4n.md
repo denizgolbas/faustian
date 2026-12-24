@@ -9,8 +9,8 @@ blockedBy: [bykmte]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:24:03Z
-rev: 8
+updated: 2026-12-24T10:58:00Z
+rev: 9
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -38,7 +38,7 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/11-cli-deep.md.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Bağlantı · QR'da EndpointId, anahtar döndürme,… (bykmte)
 - Bunu bekleyenler: Kademeli dağıtım ve acil durdurma (kzc5wk); v2'ye geri dönüş yolu (rvha2w); Kapı G4: 3.0 herkese (wvzzye)
-- Dalga: 38 (P4) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b) · **kritik yolda**
+- Dalga: 39 (P4) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

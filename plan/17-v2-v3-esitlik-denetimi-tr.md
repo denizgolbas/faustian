@@ -358,3 +358,22 @@ Yeni maddeler CLI kolu (`gwwwkc`) altında:
 | 6nq8bx | Docker'da ekransız sunucu kabul hattı, her PR'da | G2 |
 | r88avc | CLI eşliği III-a | G1 |
 | z0a793 | CLI eşliği III-b | G2 |
+
+## 10. Tur 4e: Docker · Git · Worktree (sahip kararı)
+
+Yeni akış kapsayıcısı **vrgd9z** (kökün altında). v2 taraması: `extension/docker/*`, `dockerui.js`, `faustian.docker.*` ayarları ve komutları, `workitems/git.js` (madde worktree ve dalı, değişen dosyalar, commit listesi, dala göre fark, kabulde commit), `shell/kod.js` (Bu dalda, dal görünümü, dosya geçmişi, git farkı), `projects.openWorktree`. Mevcut maddeler çoğaltılmadı; `dgw` bayrağıyla bağlandı.
+
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| DGW-01 | Docker işlemleri üç katmanlı: okuma / işletme / yıkıcı; yıkıcı işlem her zaman onay ister | e6tthf, va2qqd | kısmi → ölçüt eklendi | faustian docker <işlem> (yıkıcı işlem onay kartı bekler; --yes yalnız sahip TTY'sinde) |
+| DGW-02 | Konteynerde terminal ve terminalin açılacağı yer (docker.terminalLocation) | by65mt, xxn13c | kısmi → ölçüt eklendi | faustian docker shell <konteyner> |
+| DGW-03 | Docker eklentilerini kur (VS Code Docker eklentisi) | by65mt | eksik → yeni madde | İSTİSNA: v3'te VS Code eklentisi yok |
+| DGW-04 | Log ve incelemede sırlar gizlenir | zzkypd | kısmi → ölçüt eklendi | faustian docker logs/inspect (sırlar gizli) → zzkypd |
+| DGW-05 | Docker bölümü açık / kapalı (docker.enabled) | zzkypd | kısmi → ölçüt eklendi | faustian settings set docker.enabled |
+| DGW-06 | Proje maddesi kendi worktree'sinde ve dalında başlar (dal adı maddeden) | dvvkc0, frab1w | kısmi → ölçüt eklendi | faustian item start <id> (worktree + dal); faustian worktree list → frab1w |
+| DGW-07 | Maddenin değişen dosyaları, commit'leri ve dala göre farkı (inceleme sayfası) | dvvkc0, c2yqgm | kısmi → ölçüt eklendi | faustian item diff/commits <id>; faustian git diff → c2yqgm |
+| DGW-08 | Kabulde commit; ajan commit'inde ortak yazar satırı | dvvkc0, 5szx1c | kısmi → ölçüt eklendi | faustian item accept <id> (commit) |
+| DGW-09 | Maddenin worktree'sini aç (projects.openWorktree) | frab1w | eksik → yeni madde | faustian worktree open <id> → frab1w |
+| DGW-10 | Kod 'Bu dalda': ana dala göre ajan başına değişen dosyalar | m9v7bv, tna78z | var | faustian git diff --base main --by-agent → c2yqgm |
+| DGW-11 | Dosya geçmişi ve git farkını açma (viewHistory, viewDiff) | m9v7bv, tna78z | var | faustian git log --follow <dosya>; faustian diff → c2yqgm |
+| DGW-12 | Hoş geldin sayfasında klasörün git durumu | q80vmy, c2yqgm | kısmi → ölçüt eklendi | faustian git status → c2yqgm |

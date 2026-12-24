@@ -453,3 +453,42 @@ Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md ve `acceptance/v2-parity.yaml`.
   - G4: 154 / 165 gün.
   - G4 aralığı: 59–348 gün (iyimser–kötümser).
   - Toplam ajan-saati: 2.628 / **7.319** / 18.106 (iyimser / olası / kötümser).
+
+**Tur 4e (Docker · Git · Worktree akışı)**
+
+Kökün altına yeni kapsayıcı **vrgd9z** açıldı ve altına 11 taslak madde eklendi:
+
+| Alan | Madde | Faz | Model |
+|---|---|---|---|
+| Docker | zzkypd | P2 | Sonnet |
+| Docker | e6tthf | P2 | Opus, acceptEdits |
+| Docker | 6mzdqh | P3 | Opus, acceptEdits |
+| Docker | by65mt | P2 | Sonnet |
+| Git | c2yqgm | P2 | Sonnet |
+| Git | 5szx1c | P2 | Opus, acceptEdits |
+| Git | tna78z | P2 | Sonnet |
+| Git | qqwtgt | P3 | Sonnet |
+| Telefon | ak6fgc | P3 | Sonnet |
+| Worktree | frab1w | P2 | Opus |
+| Worktree | tn8v3t | P2 | Sonnet |
+
+- **Bağlantılar:** 11 mevcut madde `dgw` bayrağıyla bağlandı, çoğaltma yapılmadı.
+- **Ölçüt eklenenler:** 0tp3s2 (yeni seçiciler), 6nq8bx (ekransız hatta Docker, Git, worktree), 0zx3k0 (yeni limitler).
+- **Hesap değişikliği:** retrocket'in haftalık kotası Cuma 07:00'ye kadar dolu. Bu yüzden 6nq8bx, 7mbds8, 9m2nc5 ve 0tp3s2 `claude-ravenbord` hesabına alındı.
+  - Önceki turlardan retrocket'te hâlâ 18 P0, 4 D ve 22 P1 maddesi var. Bunların taşınması koordinatörün kararına bırakıldı.
+
+**Sayılar**
+- 280 madde: 248 iş maddesi (kapılar dahil), 32 kapsayıcı.
+- Modeller: Sonnet 121, Opus 101, Fable 13, Haiku 8, DeepSeek 5.
+
+**Kritik yol ve takvim**
+- Kritik yol G4'e kadar 42,3 → 44,0 kişi-hafta; tna78z kritik yolda. 42 dalga.
+- Olası senaryo:
+
+| Kapı | 8 yazarla | 6 yazarla |
+|---|---|---|
+| G1 | 59 gün | 70 gün |
+| G2 | 103 gün | — |
+| G4 | 157 gün | 169 gün |
+
+- Toplam ajan-saati: iyimser 2.762, **olası 7.686**, kötümser 19.022.

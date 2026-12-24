@@ -4,13 +4,13 @@ parent: sks0er
 order: zzzzzzzzx
 title: "Projeler ve iş maddeleri hizmeti faustiand'da: worktree, kabul / yeniden aç, plan, ajan kuralları"
 status: todo
-flags: [p1, hub, opus]
+flags: [p1, hub, opus, dgw]
 blockedBy: [srgfc4, 6ywhky]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:52:21Z
-rev: 4
+updated: 2026-12-24T10:58:00Z
+rev: 5
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -32,7 +32,7 @@ Kapsadığı eşitlik satırları: PRJ-01, PRJ-02, PRJ-03, PRJ-04, PRJ-05, PRJ-0
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Oturumları hub'a taşı (session.js, acp.js, age… (srgfc4); Kabuk adası: sayfaların taşınması ve yeni tasa… (6ywhky)
-- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q); CLI v2 eşliği III-b: proje, iş, bilgisayar, ci… (z0a793)
+- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q); CLI v2 eşliği III-b: proje, iş, bilgisayar, ci… (z0a793); Worktree · Hizmet ve CLI: liste (sohbet, dal, … (frab1w)
 - Dalga: 14 (P1) · süre: ~2,0 kişi-hafta (insan ölçeği) · **ajan ~45 saat** (aralık 16–113 sa; plan/15 Tur 3b)
 
 Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

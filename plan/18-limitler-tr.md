@@ -100,6 +100,15 @@ Bu kural plan/13'teki "ajan kendine fazlasını veremez" kuralıyla aynıdır. H
 | **Cihazlar ve kaynaklar** | | | | | | |
 | `devices.memoryBudgetGB` / `maxBooted` / `idleMinutes` / `fps` | v2 değerleri | ayar aralığı | GB / adet / dk / fps | simülatörler | N | v2 ayar · va2qqd |
 | `devices.recordMax` | 10 | 1–60 | dk | ekran kaydı | N | v2 · va2qqd |
+| **Docker · Git · Worktree** | | | | | | |
+| `worktree.maxPerProject` | 8 | 1–64 | worktree | proje başına | K | plan/13 · frab1w |
+| `worktree.onClose` (seçici değil, varsayılan) | Sor | Sor / Tut / Temizle | seçim | sohbet kapanışı | N | plan/13 · frab1w |
+| `worktree.portRange` | 3000–3999 | 1024–65535 | port | worktree başına önizleme | N | plan/13 · frab1w |
+| `docker.logTail` | 1.000 | 100–100.000 | satır | canlı log | N | plan/13 · zzkypd |
+| `docker.statsInterval` | 2 | 1–60 | sn | istatistik | N | plan/13 · zzkypd |
+| `docker.destroyNeedsApproval` | açık | açık (ajan için kapatılamaz) | seçim | yıkıcı Docker işi | G | plan/13 · e6tthf |
+| `git.logLimit` | 500 | 50–100.000 | commit | log ve grafik | N | plan/13 · c2yqgm |
+| `git.pushNeedsApproval` | açık | açık (ajan için kapatılamaz) | seçim | push, force push, dal silme, geçmiş yazma | G | plan/13 · 5szx1c |
 | **Güncelleme, çökme, hub** | | | | | | |
 | `updates.check` / `updates.channel` | açık / beta | açık·kapalı / kararlı·beta | seçim | güncelleyici | N | v2 ayar · 6z0rqg |
 | `updates.interval` | 6 | 1–168 | sa | denetim | N | v2 · 6z0rqg |

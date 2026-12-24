@@ -9,8 +9,8 @@ blockedBy: [vmsjzd, pekyk9]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 5
+updated: 2026-12-24T10:58:00Z
+rev: 6
 account: claude-ravenboard
 effort: high
 mode: auto
@@ -37,7 +37,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cl
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — CLI çekirdek zinciri
 - Önce bitmesi gerekenler: faustian-proto ve faustian-link crate'leri (un… (vmsjzd); Kapı G0: yapıma geç / geçme (pekyk9)
-- Bunu bekleyenler: CLI uygulamayı açma, kabuk tamamlama, man sayf… (3j15ct); CLI dağıtımı ve olgunluk: Homebrew, winget, Tü… (5h9ca0); Taşıma güvencesi: iş taşıma, ek-yalnız kural d… (f49pby); Ses · Hub: dikkat durumu, bildirim yönlendiric… (ftzhrg) ve 6 madde daha
+- Bunu bekleyenler: CLI uygulamayı açma, kabuk tamamlama, man sayf… (3j15ct); CLI dağıtımı ve olgunluk: Homebrew, winget, Tü… (5h9ca0); Taşıma güvencesi: iş taşıma, ek-yalnız kural d… (f49pby); Ses · Hub: dikkat durumu, bildirim yönlendiric… (ftzhrg) ve 7 madde daha
 - Dalga: 12 (CLI) · süre: ~2,0 kişi-hafta (insan ölçeği) · **ajan ~43 saat** (aralık 16–107 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

@@ -4,13 +4,13 @@ parent: gwwwkc
 order: zzn
 title: "CLI cihaz, Docker, ajan tarayıcısı ve önizleme komutları"
 status: todo
-flags: [p2, cli, sonnet]
+flags: [p2, cli, sonnet, dgw]
 blockedBy: [n7aczp, w8cq5q, egt6g1]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:58:00Z
+rev: 5
 account: claude-ravenboard
 effort: medium
 mode: auto
@@ -37,7 +37,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cl
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Ajan tarayıcısı tamam (8 araç) (n7aczp); Kapı G1: iç kullanım tamam (w8cq5q); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1)
-- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); Docker · Hizmet genişletme: imaj, volume, ağ, … (zzkypd)
 - Dalga: 24 (CLI) · süre: ~2,4 kişi-hafta (insan ölçeği) · **ajan ~53 saat** (aralık 19–134 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

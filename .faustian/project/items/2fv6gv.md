@@ -9,8 +9,8 @@ blockedBy: [6ywhky]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:52:21Z
-rev: 3
+updated: 2026-12-24T10:58:00Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
@@ -32,7 +32,7 @@ Kapsadığı eşitlik satırları: LNK-02, LNK-03, LNK-04, LNK-05, LNK-06, LNK-0
 - Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Kabuk adası: sayfaların taşınması ve yeni tasa… (6ywhky)
-- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); CLI v2 eşliği III-b: proje, iş, bilgisayar, ci… (z0a793)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); CLI v2 eşliği III-b: proje, iş, bilgisayar, ci… (z0a793); Docker · MCP araçları, hub'da onay kuralı ve m… (e6tthf)
 - Dalga: 23 (P2) · süre: ~1,0 kişi-hafta (insan ölçeği) · **ajan ~24 saat** (aralık 9–59 sa; plan/15 Tur 3b)
 
 Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

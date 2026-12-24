@@ -4,12 +4,12 @@ parent: zy2eac
 order: fu
 title: "Ajan incelemesi: parça parça kabul · ret · sor"
 status: todo
-flags: [p2, editor]
+flags: [p2, editor, dgw]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:01:40Z
-rev: 5
+updated: 2026-12-24T10:58:00Z
+rev: 6
 account: claude-ravenbord
 effort: medium
 mode: plan

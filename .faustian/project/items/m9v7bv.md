@@ -4,13 +4,13 @@ parent: zy2eac
 order: zzzzy
 title: "Kod alanı eşliği: Kod başlığı, dal görünümü, dosya geçmişi, Gezginde göster, Docker ve simülatör kartları"
 status: todo
-flags: [p2, editor, sonnet]
+flags: [p2, editor, sonnet, dgw]
 blockedBy: [npw0wm, sfr5ta]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:52:21Z
-rev: 2
+updated: 2026-12-24T10:58:00Z
+rev: 3
 account: claude-ravenbord
 effort: medium
 mode: auto
@@ -32,8 +32,8 @@ Kapsadığı eşitlik satırları: KOD-04, KOD-05 (acceptance/v2-parity.yaml). T
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — kritik yolda
 - Önce bitmesi gerekenler: Dosya ağacı, dosya bulucu ve proje araması (npw0wm); Editör görünümü (GPUI): imleçler, seçimler, ka… (sfr5ta)
-- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 32 (P2) · süre: ~1,0 kişi-hafta (insan ölçeği) · **ajan ~24 saat** (aralık 9–59 sa; plan/15 Tur 3b)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); Git · Editör: kaynak denetimi paneli, log graf… (tna78z)
+- Dalga: 32 (P2) · süre: ~1,0 kişi-hafta (insan ölçeği) · **ajan ~24 saat** (aralık 9–59 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
