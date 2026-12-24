@@ -15,24 +15,62 @@ $Exe = (Resolve-Path $Exe).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 
-# Windows offers 200% only on a tall display (1080 lines stop at 175%); CI virtual displays
-# start small. Ask for the tallest mode first and stop at the first one that took. The size
-# is read back from the video controller: Get-DisplayResolution's output is not usable text.
-function Get-DisplaySize {
-    $video = Get-CimInstance Win32_VideoController | Where-Object CurrentVerticalResolution | Select-Object -First 1
-    "$($video.CurrentHorizontalResolution)x$($video.CurrentVerticalResolution)"
-}
-"display: at start $(Get-DisplaySize)"
-if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) {
-    foreach ($mode in @(2560, 1600), @(2560, 1440), @(1920, 1440), @(1920, 1200), @(1920, 1080)) {
-        $want = "$($mode[0])x$($mode[1])"
-        try { Set-DisplayResolution -Width $mode[0] -Height $mode[1] -Force | Out-Null } catch { "display: $want refused: $_" }
-        Start-Sleep -Milliseconds 500
-        $now = Get-DisplaySize
-        "display: asked $want, now $now"
-        if ($now -eq $want) { break }
+# Windows offers 200% only on a tall display (1080 lines stop at 175%, 768 lines at 125%); CI
+# virtual displays start small. Switch to the tallest mode the display driver lists.
+# Win32 directly: Set-DisplayResolution exists only on Windows Server.
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class S1Display {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+    public struct DEVMODE {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2;
+        public int dmPanningWidth, dmPanningHeight;
     }
-} else { 'display: Set-DisplayResolution not available, resolution left as is' }
+    [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+    static extern bool EnumDisplaySettingsA(string device, int mode, ref DEVMODE devMode);
+    [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+    static extern int ChangeDisplaySettingsA(ref DEVMODE devMode, int flags);
+
+    static DEVMODE Empty() {
+        var mode = new DEVMODE();
+        mode.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+        return mode;
+    }
+    public static string Current() {
+        var mode = Empty();
+        return EnumDisplaySettingsA(null, -1, ref mode) ? mode.dmPelsWidth + "x" + mode.dmPelsHeight : "unknown";
+    }
+    // Tallest 32-bit mode, widest among equals. Returns what happened, as text.
+    public static string UseTallest() {
+        var best = Empty(); bool found = false; int count = 0;
+        for (int i = 0; ; i++) {
+            var mode = Empty();
+            if (!EnumDisplaySettingsA(null, i, ref mode)) break;
+            count++;
+            if (mode.dmBitsPerPel != 32) continue;
+            if (!found || mode.dmPelsHeight > best.dmPelsHeight ||
+                (mode.dmPelsHeight == best.dmPelsHeight && mode.dmPelsWidth > best.dmPelsWidth)) {
+                best = mode; found = true;
+            }
+        }
+        if (!found) return "no 32-bit mode among " + count;
+        int result = ChangeDisplaySettingsA(ref best, 0);
+        return "tallest of " + count + " modes is " + best.dmPelsWidth + "x" + best.dmPelsHeight + ", change returned " + result;
+    }
+}
+"@
+"display: at start $([S1Display]::Current())"
+try { "display: $([S1Display]::UseTallest())" } catch { "display: mode change failed: $_" }
+Start-Sleep -Seconds 2
+"display: now $([S1Display]::Current())"
 
 function Save-Screenshot([string]$path) {
     try {
