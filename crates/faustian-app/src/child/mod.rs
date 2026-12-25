@@ -8,7 +8,7 @@ use std::time::Instant;
 use crate::drive;
 use crate::window::{AppWindow, ms};
 use faustian_app::Args;
-use gpui::{App, AppContext as _, Bounds, Window, WindowBounds, WindowOptions, px, size};
+use gpui::{App, AppContext as _, Window, WindowOptions};
 use serde_json::json;
 
 /// Opens the window and runs until it is closed, the exit timer fires, or a smoke run is
@@ -39,11 +39,9 @@ pub fn run(args: Args) -> i32 {
             }
         })
         .detach();
-        // 1280 × 800: v2's pages keep their third column (the history's card, a chat's
-        // panel) beside the others from 1120 px up.
         // The menu bar (macOS's; GPUI keeps it on the others for their keys).
         crate::window::menus::install(cx);
-        let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
+        // Where it was when it last closed, else 1280 × 800 in the middle (`opening_bounds`).
         if args.hidden {
             println!(
                 "{}",
@@ -54,7 +52,7 @@ pub fn run(args: Args) -> i32 {
             );
         }
         let mut options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(crate::window::opening_bounds(cx)),
             show: true,
             focus: !args.hidden,
             ..Default::default()

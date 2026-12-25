@@ -16,7 +16,7 @@ mod common;
 #[path = "keys/driven.rs"]
 mod driven;
 
-use driven::{Driven, WAIT_MS, driven, press};
+use driven::{Driven, WAIT_MS, driven, driven_in, press};
 use serde_json::{Value, json};
 
 /// The page's declared accessibility tree: `nodes` in document order, each with its `depth`,
@@ -150,7 +150,8 @@ fn said(d: &Driven, island: &str, want: &str) -> Result<String, String> {
     d.call(
         "island.wait_for",
         json!({"island": island, "selector": "#said", "text": want, "timeout_ms": WAIT_MS}),
-    )?;
+    )
+    .map_err(|e| format!("waiting for the {island} page to say {want:?}: {e}"))?;
     let lines = d.call(
         "island.eval",
         json!({"island": island, "js": "return [...document.querySelectorAll('#said > p')].map((p) => p.textContent);"}),
@@ -499,7 +500,11 @@ fn the_chat_pages_newer_parts_say_what_a_screen_reader_needs() {
             "{steps:?}"
         );
         // A sub-agent's head line is the button that opens its box.
-        let sub = node(&tree, "button", "Alt ajan, Find the start");
+        let sub = node(
+            &tree,
+            "button",
+            word("Alt ajan, Find the start", "Subagent, Find the start"),
+        );
         assert!(
             sub["focusable"] == true && sub["st"]["expanded"] == "false",
             "{sub}"
@@ -531,7 +536,12 @@ fn the_chat_pages_newer_parts_say_what_a_screen_reader_needs() {
             "a change's lines are not marked"
         );
         // The buttons that open a menu say so; the model's says what it is.
-        for name in ["Komutlar", "Çalışma şekli", word("Ayarlar: ", "Settings: ")] {
+        // (The work mode's words are the skin's, Turkish in both languages.)
+        for name in [
+            word("Komutlar", "Commands"),
+            "Çalışma şekli",
+            word("Ayarlar: ", "Settings: "),
+        ] {
             let b = node(&tree, "button", name);
             assert!(
                 b["st"]["haspopup"] == "menu" && b["st"]["expanded"] == "false",
@@ -878,4 +888,95 @@ fn the_pages_fit_a_narrow_window() {
         d.there("chat", "#go[data-act=\"send\"]")?;
         Ok(())
     });
+}
+
+/// The app's own words follow the user's language (`LC_ALL` here; the system's otherwise), as
+/// v2's chat page does: the chat pane's lines for a usage limit and an interrupted turn and
+/// the names this app gives for a screen reader, in Turkish and in English. The shell page is
+/// v2's and Turkish in both; a row's name there holds only what the row shows.
+#[test]
+fn the_apps_own_words_follow_the_users_language() {
+    for (language, lang, limit, interrupted, log) in [
+        (
+            "tr_TR.UTF-8",
+            "tr",
+            "Limit doldu · ",
+            "Yarım kaldı",
+            "Sohbet",
+        ),
+        (
+            "en_US.UTF-8",
+            "en",
+            "Limit reached · opens ",
+            "Interrupted",
+            "Conversation",
+        ),
+    ] {
+        driven_in(Some(language), true, |d| {
+            d.start_chat()?;
+            assert_eq!(d.chat("return window.STR.lang;")?, lang);
+            assert_eq!(
+                d.chat("return document.getElementById('log').getAttribute('aria-label');")?,
+                log
+            );
+            // A usage limit: the chat's last line, in the user's language.
+            d.call(
+                "island.type",
+                json!({"selector": "#input", "text": "hit-limit"}),
+            )?;
+            d.call("island.click", json!({"selector": "#go"}))?;
+            let line = d.call(
+                "island.wait_for",
+                json!({"selector": "#log > .tail.outcome.limit", "text": limit, "timeout_ms": WAIT_MS}),
+            )?;
+            assert!(
+                line["text"].as_str().is_some_and(|t| t.contains(limit)),
+                "{language}: {line}"
+            );
+            // The shell's row says it in Turkish (v2's page); its name for a reader holds
+            // what the row shows, not the button the app hides in it.
+            d.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .inbox .list > .it .l3", "text": "Limit doldu", "timeout_ms": WAIT_MS}),
+            )?;
+            let row = d.shell(
+                "const r = document.querySelector('#root .inbox .list > .it'); \
+                 return [r.getAttribute('aria-label'), document.documentElement.lang, \
+                   document.querySelector('#root aside.panel.inbox').getAttribute('aria-label')];",
+            )?;
+            let name = row[0].as_str().unwrap_or_default();
+            assert!(
+                name.contains("Limit doldu · ") && !name.contains("Başka hesapla"),
+                "{language}: {row}"
+            );
+            assert_eq!(
+                (&row[1], &row[2]),
+                (&json!("tr"), &json!("Sohbetler")),
+                "{row}"
+            );
+
+            // A turn that is stopped: "interrupted", in the user's language.
+            d.call(
+                "island.type",
+                json!({"selector": "#input", "text": "slow please"}),
+            )?;
+            d.call("island.click", json!({"selector": "#go"}))?;
+            d.call(
+                "island.wait_for",
+                json!({"selector": "#log", "text": "slow line 3", "timeout_ms": WAIT_MS}),
+            )?;
+            d.call("island.click", json!({"selector": "#go"}))?;
+            let line = d.call(
+                "island.wait_for",
+                json!({"selector": "#log > .tail.outcome.interrupted", "text": interrupted, "timeout_ms": WAIT_MS}),
+            )?;
+            assert!(
+                line["text"]
+                    .as_str()
+                    .is_some_and(|t| t.contains(interrupted)),
+                "{language}: {line}"
+            );
+            Ok(())
+        });
+    }
 }

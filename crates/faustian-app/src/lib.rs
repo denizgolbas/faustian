@@ -11,7 +11,9 @@ use std::time::Duration;
 pub mod chat;
 pub mod focus;
 pub mod hub;
+pub mod lang;
 pub mod last;
+pub mod place;
 pub mod seen;
 pub mod shell;
 
