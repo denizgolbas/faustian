@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use crate::drive;
 use crate::window::{AppWindow, ms};
-use faustian_app::{Args, TOP_BAR_HEIGHT};
+use faustian_app::Args;
 use gpui::{App, AppContext as _, Bounds, Window, WindowBounds, WindowOptions, px, size};
 use serde_json::json;
 
@@ -43,7 +43,9 @@ pub fn run(args: Args) -> i32 {
             }
         })
         .detach();
-        let bounds = Bounds::centered(None, size(px(1100.0), px(720.0 + TOP_BAR_HEIGHT)), cx);
+        // 1280 × 800: v2's pages keep their third column (the history's card, a chat's
+        // panel) beside the others from 1120 px up.
+        let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
         if args.hidden {
             println!(
                 "{}",

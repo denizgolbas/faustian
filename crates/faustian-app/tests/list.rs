@@ -131,6 +131,31 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         )?;
         assert_eq!(pressed, "pressed");
         event("new_agent_dialog", before)?;
+        // The dialog shows only what the app can do: no attachments, earlier chats, folder
+        // picker or saved jobs yet.
+        call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot", "text": "Başlat",
+                "timeout_ms": 10000}),
+        )?;
+        let shown = in_shell(
+            "return [...document.querySelectorAll('.na-modal button')]\
+               .filter(b => b.offsetParent !== null).map(b => b.textContent.trim());"
+                .into(),
+        )?;
+        let shown: Vec<String> = serde_json::from_value(shown).map_err(|e| e.to_string())?;
+        for dead in [
+            "Dosya ya da görsel ekle",
+            "Şuradan devam",
+            "Klasör seç",
+            "İş olarak kaydet",
+        ] {
+            assert!(
+                !shown.iter().any(|b| b.contains(dead)),
+                "{dead} is shown: {shown:?}"
+            );
+        }
+        assert!(shown.iter().any(|b| b.starts_with("Başlat")), "{shown:?}");
         let started = in_shell(
             "const ta = document.querySelector('textarea.txt'); \
              const go = [...document.querySelectorAll('button')]\
@@ -259,11 +284,6 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
                 .into(),
         )?;
         assert_eq!(shown, json!(["Kaldığı yerden devam et"]), "{shown}");
-        // Under 1120 px v2 puts the card below the two columns: brought into view for the picture.
-        in_shell(
-            "document.querySelector('#root .hs .acts').scrollIntoView({ block: 'end' }); return 1;"
-                .into(),
-        )?;
         look("5-history.png")?;
         let before = last_seq()?;
         let resumed = in_shell(
