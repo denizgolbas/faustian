@@ -44,6 +44,60 @@ use crate::{
 thread_local! {
     /// The web views, on the GTK thread only.
     static VIEWS: RefCell<HashMap<usize, WebView>> = RefCell::new(HashMap::new());
+    /// The pages of the live islands, on the GTK thread only ([`respond_any`]).
+    static PAGES: RefCell<HashMap<usize, Spec>> = RefCell::new(HashMap::new());
+    /// Where each island was last told to be, on the GTK thread only ([`place`]).
+    static PLACES: RefCell<HashMap<usize, PhysRect>> = RefCell::new(HashMap::new());
+}
+
+/// When a new place is applied again. A resize that comes soon after the web view was made
+/// can be undone by GTK: the X window has the new size, but the web view inside it is laid
+/// out again from an older size (seen: the page stayed 1 px wide, the size it was created
+/// with, in two runs out of three). Applying the same place again a moment later settles it.
+const AGAIN: [Duration; 3] = [
+    Duration::from_millis(50),
+    Duration::from_millis(250),
+    Duration::from_millis(1000),
+];
+
+/// Moves island `id` to `rect`, now and again at [`AGAIN`] unless it has been moved since.
+/// On the island thread.
+fn place(id: usize, rect: PhysRect) {
+    let apply = move || {
+        VIEWS.with(|v| {
+            if let Some(view) = v.borrow().get(&id)
+                && view.set_bounds(to_wry(rect)).is_err()
+            {
+                eprintln!("fa-island-host: the child window refused its place");
+            }
+        });
+    };
+    PLACES.with(|places| places.borrow_mut().insert(id, rect));
+    apply();
+    for after in AGAIN {
+        glib::timeout_add_local(after, move || {
+            if PLACES.with(|places| places.borrow().get(&id) == Some(&rect)) {
+                apply();
+            }
+            glib::ControlFlow::Break
+        });
+    }
+}
+
+/// The scheme handler's answer on Linux. Islands after the first share the first one's
+/// WebKit context (`related-view`), and a context has one handler per scheme: the first
+/// island's. So whichever island's handler is called, it answers from the page whose files
+/// the URL names; origins differ per kind, so at most one page has them. Without this a
+/// second island of another kind got "not found" for its own start page.
+fn respond_any(url: &str) -> http::Response<std::borrow::Cow<'static, [u8]>> {
+    PAGES.with(|pages| {
+        let pages = pages.borrow();
+        let owner = pages.values().find(|spec| (spec.serve)(url).is_some());
+        match owner.or_else(|| pages.values().next()) {
+            Some(spec) => respond(spec, url),
+            None => s1_bridge::assets::response(None),
+        }
+    })
 }
 
 /// Where a web view is while the layout has no place for it: far outside the window.
@@ -148,7 +202,8 @@ fn to_wry(rect: PhysRect) -> Rect {
 /// On the island thread.
 fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<(), String> {
     let start = spec.start.clone();
-    let (files, rule) = (spec.clone(), spec);
+    PAGES.with(|pages| pages.borrow_mut().insert(id, spec.clone()));
+    let rule = spec;
     let (nav, popups, messages) = (inbox.clone(), inbox.clone(), inbox);
     let mut builder = WebViewBuilder::new()
         // Out of sight until the layout places it, but not hidden: a WebKitGTK view that is
@@ -159,7 +214,7 @@ fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<(), Strin
         .with_incognito(true)
         .with_devtools(false)
         .with_custom_protocol(SCHEME.into(), move |_id, request| {
-            respond(&files, &request.uri().to_string())
+            respond_any(&request.uri().to_string())
         })
         .with_navigation_handler(move |url| navigation(&rule, &nav, url))
         .with_new_window_req_handler(move |url, _| {
@@ -176,9 +231,10 @@ fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<(), Strin
     if let Some(related) = related {
         builder = builder.with_related_view(related);
     }
-    let view = builder
-        .build_as_child(&Parent(parent))
-        .map_err(|e| format!("web view: {e}"))?;
+    let view = builder.build_as_child(&Parent(parent)).map_err(|e| {
+        PAGES.with(|pages| pages.borrow_mut().remove(&id));
+        format!("web view: {e}")
+    })?;
     VIEWS.with(|v| v.borrow_mut().insert(id, view));
     Ok(())
 }
@@ -213,16 +269,13 @@ impl Web {
         rx.recv_timeout(ANSWER)
             .map_err(|_| anyhow::anyhow!("the island thread did not answer"))?
             .map_err(anyhow::Error::msg)?;
-        let slot = Slot::new(move |change| {
-            on_view(id, move |view| {
-                let done = match change {
-                    Change::Bounds(rect) => view.set_bounds(to_wry(rect)),
-                    Change::Visible(visible) => view.set_visible(visible),
-                };
-                if done.is_err() {
+        let slot = Slot::new(move |change| match change {
+            Change::Bounds(rect) => queue(move || place(id, rect)),
+            Change::Visible(visible) => on_view(id, move |view| {
+                if view.set_visible(visible).is_err() {
                     eprintln!("fa-island-host: the child window refused a change");
                 }
-            });
+            }),
         });
         Ok(Self { id, slot })
     }
@@ -291,6 +344,8 @@ impl Drop for Web {
         let (tx, rx) = mpsc::channel();
         queue(move || {
             VIEWS.with(|v| v.borrow_mut().remove(&id));
+            PAGES.with(|pages| pages.borrow_mut().remove(&id));
+            PLACES.with(|places| places.borrow_mut().remove(&id));
             if let Some(display) = gtk::gdk::Display::default() {
                 display.sync();
             }
