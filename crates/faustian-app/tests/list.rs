@@ -208,7 +208,13 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         let shown = event("chat_ready", before)?;
         assert_eq!(shown["event"]["data"]["chat"], first.as_str(), "{shown}");
 
-        // Its X closes it: the hub took `chat.close`, the island went, the row sleeps.
+        // Its X closes it: the hub took `chat.close`, the island went, the row sleeps. Once its
+        // agent is up: X on one still starting asks "Durdur ve kapat" first (v2's `atWork`).
+        call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it.on:not(:has(.l3 .dot.run)) .nm",
+                "text": "Chat 1", "timeout_ms": 20000}),
+        )?;
         let before = last_seq()?;
         let closed = in_shell(format!(
             "const r = {}; const x = r && r.querySelector('button.x'); \
