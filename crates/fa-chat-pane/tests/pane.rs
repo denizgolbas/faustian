@@ -696,6 +696,48 @@ fn tool_plan_subagent_and_thought_items_have_every_field_v2s_page_reads() {
 }
 
 #[test]
+fn only_web_links_are_handed_to_the_browser() {
+    use fa_chat_pane::pane::{LINK_MAX, link_to_open};
+    let ask = |url: Value| {
+        link_to_open(&Envelope::event(
+            "link.open",
+            Some(json!({ "url": url, "where": "browser" })),
+        ))
+    };
+    assert_eq!(
+        ask(json!("https://example.com/a?b=1")).as_deref(),
+        Some("https://example.com/a?b=1")
+    );
+    assert_eq!(
+        ask(json!(" HTTP://example.com ")).as_deref(),
+        Some("HTTP://example.com")
+    );
+    for bad in [
+        json!("file:///etc/passwd"),
+        json!("javascript:alert(1)"),
+        json!("vscode://open"),
+        json!("mailto:a@example.com"),
+        json!("https://"),
+        json!("https://exa mple.com"),
+        json!("https://example.com/\nx"),
+        json!(""),
+        json!(3),
+        json!(format!("https://example.com/{}", "a".repeat(LINK_MAX))),
+    ] {
+        assert_eq!(ask(bad.clone()), None, "{bad}");
+    }
+    // Another row, or none: nothing to open.
+    assert_eq!(
+        link_to_open(&Envelope::event(
+            "chat.send",
+            Some(json!({"url": "https://example.com"}))
+        )),
+        None
+    );
+    assert_eq!(link_to_open(&Envelope::event("link.open", None)), None);
+}
+
+#[test]
 fn faustiands_header_is_filled_in_to_what_v2s_page_reads() {
     use fa_chat_pane::pane::page_meta;
     let hub = json!({ "nickname": "Chat 1", "state": "idle", "cwd": "/w", "account": "claude-2" });
