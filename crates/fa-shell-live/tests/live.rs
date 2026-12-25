@@ -153,6 +153,15 @@ fn area(msg: Value) -> ShellIn {
 
 fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
     let dir = scratch();
+    // The user's home is the test folder (the hub, its agents and the pane read it): the sign-in
+    // command says it as $HOME. Set while this harness has one thread.
+    // SAFETY: no other thread runs yet, so none reads the environment meanwhile.
+    unsafe {
+        std::env::set_var(
+            if cfg!(windows) { "USERPROFILE" } else { "HOME" },
+            dir.path(),
+        )
+    };
     let home = dir.path().join("h");
     let folder = dir.path().join("work");
     std::fs::create_dir_all(&folder).unwrap();
@@ -236,6 +245,22 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         to_shell.send(ShellIn::Accounts).unwrap();
         let s = state_until(&mut out_rx, &mut seen, |s| s["accounts"][0]["signedIn"] == false).await;
         assert_eq!(s["accounts"][0]["id"], "claude");
+        // "Giriş yap": the dialog's line has the hub's command with the home said as $HOME.
+        to_shell.send(area(json!({"op": "newSignIn", "account": "claude"}))).unwrap();
+        let said = loop {
+            match next(&mut out_rx).await {
+                ToWindow::Post(env) if env.t == "shell.pageMsg" => {
+                    let m = env.b.unwrap()["msg"]["msg"].clone();
+                    if m["op"] == "newDone" {
+                        break m["error"].as_str().unwrap_or("").to_string();
+                    }
+                }
+                other => seen.push(other),
+            }
+        };
+        let tail = if cfg!(windows) { r#"$HOME\h\accounts\claude"; claude"# } else { r#"$HOME/h/accounts/claude" claude"# };
+        assert!(said.ends_with(tail), "{said}");
+        assert!(!said.contains(&*dir.path().to_string_lossy()), "{said}");
 
         // The island made again: the new page is drawn as it was.
         to_shell.send(ShellIn::Gone).unwrap();
