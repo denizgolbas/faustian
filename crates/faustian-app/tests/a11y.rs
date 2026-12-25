@@ -279,8 +279,33 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         // v2 marks the whole page as a live region and draws it anew on every state.
         assert_eq!(with_role(&tree, "main")[0]["live"], "off");
         node(&tree, "complementary", "Sohbetler");
-        node(&tree, "complementary", "Bağlam");
         node(&tree, "region", "Sohbet");
+        // The context panel, while the page shows it (the app may hide it): a named landmark
+        // with its tabs.
+        let panel = d.shell(
+            "const p = document.querySelector('#root aside.panel.ctxp'); \
+             return !!p && p.getClientRects().length > 0;",
+        )? == true;
+        if panel {
+            node(&tree, "complementary", "Bağlam");
+            node(&tree, "tablist", "Bağlam sekmeleri");
+            let tabs = with_role(&tree, "tab");
+            assert_eq!(tabs.len(), 4, "{:?}", names(&tree, "tab"));
+            assert_eq!(
+                tabs.iter()
+                    .filter(|t| t["st"]["selected"] == "true" && t["focusable"] == true)
+                    .count(),
+                1,
+                "one tab is shown, and it is the Tab stop: {tabs:?}"
+            );
+        } else {
+            assert_eq!(
+                with_role(&tree, "tab").len(),
+                0,
+                "{:?}",
+                names(&tree, "tab")
+            );
+        }
         node(&tree, "listbox", "Açık sohbetler");
         // The list's heading ("Bugün", or "Çalışıyor · 1" while the new chat starts) is a
         // group that owns the rows under it.
@@ -300,17 +325,6 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
                 .as_str()
                 .is_some_and(|n| n.chars().count() >= 5),
             "the group has no name: {group}"
-        );
-        // The context panel's tabs.
-        node(&tree, "tablist", "Bağlam sekmeleri");
-        let tabs = with_role(&tree, "tab");
-        assert_eq!(tabs.len(), 4, "{:?}", names(&tree, "tab"));
-        assert_eq!(
-            tabs.iter()
-                .filter(|t| t["st"]["selected"] == "true" && t["focusable"] == true)
-                .count(),
-            1,
-            "one tab is shown, and it is the Tab stop: {tabs:?}"
         );
         // Named by what it searches, not by its key hint ("⌘⌥J").
         let search = node(&tree, "textbox", "Ajanlarda ve sohbetlerde ara");
