@@ -165,17 +165,17 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
                 .into(),
         )?;
         let shown: Vec<String> = serde_json::from_value(shown).map_err(|e| e.to_string())?;
-        for dead in [
-            "Dosya ya da görsel ekle",
-            "İş olarak kaydet",
-        ] {
+        for dead in ["Dosya ya da görsel ekle", "İş olarak kaydet"] {
             assert!(
                 !shown.iter().any(|b| b.contains(dead)),
                 "{dead} is shown: {shown:?}"
             );
         }
         assert!(shown.iter().any(|b| b.contains("Klasör seç")), "{shown:?}");
-        assert!(shown.iter().any(|b| b.contains("Şuradan devam")), "{shown:?}");
+        assert!(
+            shown.iter().any(|b| b.contains("Şuradan devam")),
+            "{shown:?}"
+        );
         assert!(shown.iter().any(|b| b.starts_with("Başlat")), "{shown:?}");
         let started = in_shell(
             "const ta = document.querySelector('textarea.txt'); \
