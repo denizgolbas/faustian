@@ -1180,10 +1180,9 @@ async fn a_queued_call_gets_the_refusal_of_the_redialled_connection() {
 }
 
 /// Delta review, the floor: a hub that takes every dial and drops it at once (a retryable
-/// DRAINING bye) is dialled ever more slowly, and `give_up_after` counts from the first drop, so
-/// even a retryable close cannot make a dial loop; every stream gets `End`.
+/// DRAINING bye) is dialled ever more slowly, not in a loop.
 #[tokio::test(start_paused = true)]
-async fn a_flapping_hub_is_dialled_with_back_off_and_given_up_on() {
+async fn a_flapping_hub_is_dialled_with_back_off() {
     let hub = TestHub::new();
     let dialer = then_refuse(&hub, ErrorCode::Draining, true);
     let mut o = ConnectOpts::new(Target::Custom(dialer.clone()), "faustian-cli");
@@ -1192,7 +1191,7 @@ async fn a_flapping_hub_is_dialled_with_back_off_and_given_up_on() {
         max: Duration::from_secs(1),
         give_up_after: None,
     });
-    let link = Link::connect(o).await.unwrap();
+    let _link = Link::connect(o).await.unwrap();
     let start = tokio::time::Instant::now();
     hub.drop_all();
     tokio::time::sleep(Duration::from_secs(60)).await;
@@ -1209,34 +1208,103 @@ async fn a_flapping_hub_is_dialled_with_back_off_and_given_up_on() {
             .map(|t| (*t - start).as_millis())
             .collect::<Vec<_>>()
     );
-    drop(link);
+}
 
+/// Second delta review, point 3: `give_up_after` counts time without a completed handshake.
+/// Connections that work but are cut every 5 s keep the link alive well past it, each re-dial
+/// within the back-off's `max`.
+#[tokio::test(start_paused = true)]
+async fn connections_cut_every_five_seconds_keep_the_link_alive() {
     let hub = TestHub::new();
-    let dialer = then_refuse(&hub, ErrorCode::Draining, true);
-    let mut o = ConnectOpts::new(Target::Custom(dialer.clone()), "faustian-cli");
+    let mut o = opts(&hub);
     o.reconnect = Some(Backoff {
         first: Duration::from_millis(100),
         max: Duration::from_secs(1),
         give_up_after: Some(Duration::from_secs(20)),
     });
     let link = Link::connect(o).await.unwrap();
-    let mut streams = Vec::new();
-    for _ in 0..400 {
-        streams.push(link.subscribe(Subscription::chat("Recep")).await.unwrap().1);
+    let (_, mut s) = link.subscribe(Subscription::chat("Recep")).await.unwrap();
+    let mut cuts = Vec::new();
+    for _ in 0..12 {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        cuts.push(tokio::time::Instant::now());
+        hub.drop_all();
     }
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let mut resumed = 0;
+    while let Some(item) = s.try_next() {
+        match item {
+            StreamItem::Resumed { .. } | StreamItem::Reset(_) => resumed += 1,
+            StreamItem::End(e) => panic!("ended after {resumed} resumes: {e}"),
+            _ => {}
+        }
+    }
+    assert_eq!(resumed, 12);
+    let dials = hub.dial_times();
+    assert_eq!(dials.len(), 13);
+    for (cut, dial) in cuts.iter().zip(&dials[1..]) {
+        assert!(*dial - *cut <= Duration::from_secs(1), "{:?}", *dial - *cut);
+    }
+    link.call_raw("hub.status", Value::Null, None)
+        .await
+        .unwrap();
+}
+
+/// Second delta review, point 3: a hub that never completes a handshake is given up on at
+/// `give_up_after`.
+#[tokio::test(start_paused = true)]
+async fn a_hub_that_never_completes_a_handshake_is_given_up_on() {
+    let hub = TestHub::new();
+    let mut o = opts(&hub);
+    o.timeout = Duration::from_secs(1);
+    o.reconnect = Some(Backoff {
+        first: Duration::from_millis(100),
+        max: Duration::from_secs(1),
+        give_up_after: Some(Duration::from_secs(10)),
+    });
+    let link = Link::connect(o).await.unwrap();
+    let (_, mut s) = link.subscribe(Subscription::chat("Recep")).await.unwrap();
+    hub.mute(true);
+    let cut = tokio::time::Instant::now();
     hub.drop_all();
-    for s in &mut streams {
-        let end = loop {
-            match next(s).await {
-                Some(StreamItem::End(e)) => break e,
-                Some(StreamItem::Disconnected(_)) => {}
-                other => panic!("{other:?}"),
-            }
-        };
-        assert!(end.to_string().contains("gave up reconnecting"), "{end}");
+    let end = loop {
+        match next(&mut s).await {
+            Some(StreamItem::End(e)) => break e,
+            Some(StreamItem::Disconnected(_)) => {}
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(end.to_string().contains("gave up reconnecting"), "{end}");
+    let after = cut.elapsed();
+    assert!(
+        after >= Duration::from_secs(10) && after <= Duration::from_secs(13),
+        "{after:?}"
+    );
+}
+
+/// Second delta review, mutation: a connection that lasted 10 s starts the back-off afresh.
+#[tokio::test(start_paused = true)]
+async fn a_stable_connection_starts_the_back_off_afresh() {
+    let hub = TestHub::new();
+    let link = Link::connect(reconnecting(&hub)).await.unwrap();
+    // Four connections cut at once: the wait grows to the back-off's max (1 s).
+    for _ in 0..4 {
+        hub.drop_all();
+        link.call_raw("hub.status", Value::Null, None).await.ok();
+        link.call_raw("hub.status", Value::Null, None)
+            .await
+            .unwrap();
     }
-    let dials = dialer.dials.lock().unwrap().len();
-    assert!(dials <= 25, "{dials} dials before giving up after 20 s");
+    // This one lasts 15 s: the next drop is dialled after `first` (100 ms) again.
+    tokio::time::sleep(Duration::from_secs(15)).await;
+    let cut = tokio::time::Instant::now();
+    hub.drop_all();
+    link.call_raw("hub.status", Value::Null, None).await.ok();
+    link.call_raw("hub.status", Value::Null, None)
+        .await
+        .unwrap();
+    let last = *hub.dial_times().last().unwrap();
+    assert_eq!((last - cut).as_millis(), 100);
 }
 
 /// Delta review note 1: the stream cap holds in bytes too. Events of 1 MiB against the default
@@ -1284,4 +1352,147 @@ async fn an_ssh_target_is_checked_before_ssh_starts() {
         .unwrap();
     assert_eq!(err.code(), Some(ErrorCode::BadArgs), "{err}");
     assert_eq!(err.exit(), 2, "{err}");
+}
+
+// ---------------------------------------------------------------- second delta review (PR #164)
+
+/// Point 1: the byte cap is on a backlog. One event larger than `stream_bytes` reaches a reader
+/// that keeps up.
+#[tokio::test(start_paused = true)]
+async fn one_event_larger_than_the_byte_cap_reaches_a_reader_that_keeps_up() {
+    let hub = TestHub::new();
+    let link = Link::connect(opts(&hub)).await.unwrap();
+    let (_, mut s) = link.follow("Recep").await.unwrap();
+    for size in [1, 9, 12] {
+        hub.change("Deli Recep", &"x".repeat(size * 1024 * 1024));
+        match next(&mut s).await {
+            Some(StreamItem::Event(e)) => {
+                let text = serde_json::to_string(&e.data).unwrap();
+                assert!(text.len() > size * 1024 * 1024, "{size} MiB");
+            }
+            other => panic!("{size} MiB: {other:?}"),
+        }
+    }
+}
+
+/// Point 1: a large event behind an unread one meets the cap, and the message states the real
+/// backlog.
+#[tokio::test(start_paused = true)]
+async fn a_large_event_behind_an_unread_one_meets_the_byte_cap() {
+    let hub = TestHub::new();
+    let link = Link::connect(opts(&hub)).await.unwrap();
+    let (_, mut s) = link.subscribe(Subscription::chat("Recep")).await.unwrap();
+    hub.change("Deli Recep", &"a".repeat(5 * 1024 * 1024));
+    hub.change("Deli Recep", &"b".repeat(5 * 1024 * 1024));
+    link.call_raw("hub.status", Value::Null, None)
+        .await
+        .unwrap();
+    let (seqs, end) = events_until_other(&mut s).await;
+    assert_eq!(seqs.len(), 1);
+    match end {
+        Some(StreamItem::End(e)) => {
+            assert_eq!(e.code(), Some(ErrorCode::TooSlow), "{e}");
+            let text = e.to_string();
+            assert!(text.contains("1 unread items of 52"), "{text}");
+            assert!(text.contains("and the next (52"), "{text}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Mutation: bytes are given back as the reader takes events, so a reader that keeps up passes
+/// many times `stream_bytes`.
+#[tokio::test(start_paused = true)]
+async fn a_reader_that_keeps_up_passes_many_times_the_byte_cap() {
+    let hub = TestHub::new();
+    let mut o = opts(&hub);
+    o.stream_bytes = 64 * 1024;
+    let link = Link::connect(o).await.unwrap();
+    let (_, mut s) = link.subscribe(Subscription::chat("Recep")).await.unwrap();
+    // Two at a time, so the second always lands behind an unread one (an empty queue takes
+    // any event): 40 rounds of 40 kB pass a cap of 64 KiB only if taken bytes are given back.
+    for i in 0..40 {
+        hub.change("Deli Recep", &"z".repeat(20 * 1024));
+        hub.change("Deli Recep", &"z".repeat(20 * 1024));
+        for _ in 0..2 {
+            match next(&mut s).await {
+                Some(StreamItem::Event(_)) => {}
+                other => panic!("round {i}: {other:?}"),
+            }
+        }
+    }
+}
+
+/// Point 2: 400 calls queued while offline, then a hub that writes its answers inline (and so
+/// stops reading while its write is blocked): every call is answered, because the link keeps
+/// reading while it writes.
+#[tokio::test(start_paused = true)]
+async fn queued_calls_after_a_reconnect_do_not_lock_against_the_hub() {
+    let hub = TestHub::new();
+    let mut o = reconnecting(&hub);
+    o.timeout = Duration::from_secs(8);
+    let link = Link::connect(o).await.unwrap();
+    hub.set_down(true);
+    hub.drop_all();
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let mut calls = tokio::task::JoinSet::new();
+    for n in 0..400 {
+        let link = link.clone();
+        calls.spawn(async move {
+            link.call_raw("echo", json!({"n": n, "pad": "p".repeat(2048)}), None)
+                .await
+        });
+    }
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    hub.set_down(false);
+    let mut answered = 0;
+    while let Some(r) = calls.join_next().await {
+        r.unwrap().unwrap();
+        answered += 1;
+    }
+    assert_eq!(answered, 400);
+    let at = tokio::time::Instant::now();
+    link.close().await;
+    assert!(at.elapsed() < Duration::from_secs(1));
+}
+
+/// A hub that sends its welcome and then never reads.
+struct NeverReads {
+    held: Mutex<Vec<tokio::io::DuplexStream>>,
+}
+
+impl faustian_link::Dial for NeverReads {
+    fn dial(&self) -> faustian_link::transport::DialFuture<'_> {
+        Box::pin(async move {
+            let (ours, mut theirs) = tokio::io::duplex(4096);
+            use tokio::io::AsyncWriteExt;
+            theirs.write_all(&welcome_line()).await.unwrap();
+            self.held.lock().unwrap().push(theirs);
+            Ok(faustian_link::Dialed::plain(Box::new(ours)))
+        })
+    }
+}
+
+/// Point 2: `close()` returns at once even while a write waits on a hub that reads nothing,
+/// and the call in that write fails.
+#[tokio::test(start_paused = true)]
+async fn close_returns_while_a_write_waits_on_a_hub_that_reads_nothing() {
+    let dialer = Arc::new(NeverReads {
+        held: Mutex::new(Vec::new()),
+    });
+    let mut o = ConnectOpts::new(Target::Custom(dialer.clone()), "faustian-cli");
+    o.timeout = Duration::from_secs(30);
+    let link = Link::connect(o).await.unwrap();
+    let caller = link.clone();
+    let call = tokio::spawn(async move {
+        caller
+            .call_raw("echo", json!({"pad": "q".repeat(1024 * 1024)}), None)
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await; // the write is stuck now
+    let at = tokio::time::Instant::now();
+    link.close().await;
+    assert!(at.elapsed() < Duration::from_secs(1), "{:?}", at.elapsed());
+    let err = call.await.unwrap().unwrap_err();
+    assert_eq!(err.word(), "disconnected", "{err}");
 }

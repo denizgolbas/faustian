@@ -17,6 +17,8 @@ pub(crate) struct StreamTx {
     held: Arc<Held>,
     cap_items: usize,
     cap_bytes: usize,
+    /// The size of the event that did not fit, for the error text.
+    refused: AtomicUsize,
 }
 
 /// What a stream holds for its reader.
@@ -42,16 +44,20 @@ impl StreamTx {
             held: held.clone(),
             cap_items: cap_items.max(1),
             cap_bytes: cap_bytes.max(1),
+            refused: AtomicUsize::new(0),
         };
         (me, rx, held)
     }
 
     /// Queues an event of `bytes` on the wire; `false` (and nothing queued) when the reader
-    /// would then be more than the caps behind.
+    /// would then be more than the caps behind. The caps are on a backlog: an event is always
+    /// taken when nothing is queued, whatever its size (the codec's frame limit bounds one
+    /// message), so a reader that keeps up never meets them.
     pub(crate) fn event(&self, e: Event, bytes: usize) -> bool {
         let items = self.held.items.load(Ordering::Acquire);
         let held = self.held.bytes.load(Ordering::Acquire);
-        if items >= self.cap_items || held.saturating_add(bytes) > self.cap_bytes {
+        if items > 0 && (items >= self.cap_items || held.saturating_add(bytes) > self.cap_bytes) {
+            self.refused.store(bytes, Ordering::Release);
             return false;
         }
         self.put(StreamItem::Event(e), bytes);
@@ -78,9 +84,11 @@ impl StreamTx {
         let items = self.held.items.load(Ordering::Acquire);
         let bytes = self.held.bytes.load(Ordering::Acquire);
         format!(
-            "{items} unread items of {bytes} bytes, and the next would pass the cap of {} items \
-             or {} bytes",
-            self.cap_items, self.cap_bytes
+            "{items} unread items of {bytes} bytes, and the next ({} bytes) would pass the cap \
+             of {} items or {} bytes",
+            self.refused.load(Ordering::Acquire),
+            self.cap_items,
+            self.cap_bytes
         )
     }
 }

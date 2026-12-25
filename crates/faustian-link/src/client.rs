@@ -37,7 +37,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{ReadHalf, WriteHalf};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 /// How to reconnect.
@@ -230,6 +230,8 @@ struct Shared {
     stream_queue: usize,
     stream_bytes: usize,
     stats: Mutex<Stats>,
+    /// Set by [`Link::close`]: a write waiting on a hub that does not read gives up at once.
+    closing: watch::Sender<bool>,
 }
 
 /// Counters, for tests and `faustian doctor`.
@@ -296,6 +298,7 @@ impl Link {
             timeout: opts.timeout,
             stream_queue: opts.stream_queue,
             stream_bytes: opts.stream_bytes,
+            closing: watch::channel(false).0,
             stats: Mutex::new(Stats {
                 connections: 1,
                 ..Stats::default()
@@ -314,7 +317,6 @@ impl Link {
             too_slow: Vec::new(),
             size: 0,
             next_wait: Duration::ZERO,
-            trouble_since: None,
         };
         tokio::spawn(actor.run(conn));
         Ok(Link {
@@ -460,11 +462,13 @@ impl Link {
         Ok((data, stream))
     }
 
-    /// Closes the connection: calls in flight fail, streams end.
+    /// Closes the connection: calls in flight fail, streams end. Returns within the link's
+    /// timeout even when the hub has stopped reading (a write in progress gives up at once).
     pub async fn close(&self) {
+        self.shared.closing.send_replace(true);
         let (tx, rx) = oneshot::channel();
         if self.cmd.send(Cmd::Close(tx)).is_ok() {
-            let _ = rx.await;
+            let _ = tokio::time::timeout(self.shared.timeout, rx).await;
         }
     }
 }
@@ -683,10 +687,9 @@ struct Actor {
     /// The wire size of the message being handled.
     size: usize,
     /// The reconnect floor: the wait before the next dial, kept across connections that did not
-    /// last [`STABLE`] (so a hub that takes every connection and drops it at once cannot make the
-    /// link dial in a loop), and since when the link has had no stable connection.
+    /// last [`STABLE`], so a hub that takes every connection and drops it at once cannot make the
+    /// link dial in a loop.
     next_wait: Duration,
-    trouble_since: Option<Instant>,
 }
 
 const ORPHANS_MAX: usize = 10_000;
@@ -708,10 +711,17 @@ enum FromReader {
 }
 
 impl Actor {
+    fn wire(&self, w: MsgWriter<WriteHalf<BoxIo>>) -> Wire {
+        Wire {
+            w,
+            closing: self.shared.closing.subscribe(),
+            deadline: self.opts.timeout,
+        }
+    }
+
     async fn run(mut self, first: Conn) {
-        let Conn {
-            reader, mut writer, ..
-        } = first;
+        let Conn { reader, writer, .. } = first;
+        let mut writer = self.wire(writer);
         let mut reader = Some(reader);
         let mut reopen = false;
         loop {
@@ -722,11 +732,17 @@ impl Actor {
             };
             if since.elapsed() >= STABLE {
                 self.next_wait = Duration::ZERO;
-                self.trouble_since = None;
             }
+            // A write that gave up because the link is closing: closed, not dropped.
+            let lost = if *self.shared.closing.borrow() {
+                Lost::Closed
+            } else {
+                lost
+            };
             let err = match lost {
                 Lost::Closed => {
-                    let _ = writer.shutdown().await;
+                    let _ =
+                        tokio::time::timeout(Duration::from_millis(500), writer.shutdown()).await;
                     self.finish(LinkError::Disconnected("the link was closed".into()));
                     return;
                 }
@@ -743,7 +759,7 @@ impl Actor {
                     *self.shared.welcome.lock().unwrap() = c.welcome.clone();
                     self.shared.stats.lock().unwrap().connections += 1;
                     reader = Some(c.reader);
-                    writer = c.writer;
+                    writer = self.wire(c.writer);
                     reopen = true;
                 }
                 Ok(None) => {
@@ -761,7 +777,7 @@ impl Actor {
     /// Serves one connection until it drops or the link is closed.
     async fn connected(
         &mut self,
-        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
+        writer: &mut Wire,
         reader: MsgReader<ReadHalf<BoxIo>>,
         reopen: bool,
     ) -> Lost {
@@ -769,9 +785,13 @@ impl Actor {
         // writer does not stop reading. It starts before anything is written, so every write on
         // this connection (re-opens and queued calls after a reconnect, calls, pongs, timed
         // re-opens) fails into the one place below that reads what the hub said first.
-        let (in_tx, mut in_rx) = mpsc::channel::<FromReader>(64);
+        // Unbounded in count, bounded in bytes (READ_AHEAD): the reader keeps reading while the
+        // actor writes, so a hub that stops reading while its own write is blocked is never
+        // locked against this link.
+        let (in_tx, mut in_rx) = mpsc::unbounded_channel::<FromReader>();
         let shared = self.shared.clone();
-        let reading = tokio::spawn(read_loop(reader, in_tx, shared));
+        let budget = Arc::new(ReadBudget::default());
+        let reading = tokio::spawn(read_loop(reader, in_tx, shared, budget.clone()));
         let first = if reopen {
             self.after_reconnect(writer).await.err()
         } else {
@@ -790,7 +810,7 @@ impl Actor {
                             Err(e) => break Lost::Dropped(e),
                         }
                     }
-                    got = in_rx.recv() => match got {
+                    got = in_rx.recv() => match budget.took(got) {
                         Some(FromReader::Got(Incoming::Msg(m), size)) => {
                             self.size = size;
                             if let Err(e) = self.on_msg(m, writer).await {
@@ -818,7 +838,7 @@ impl Actor {
         // A failed write must not hide what the hub said before it closed: a `bye` already in
         // the reader's queue decides the error (UNAUTHENTICATED, PROTOCOL: no reconnect).
         let result = match result {
-            Lost::Dropped(e) => Lost::Dropped(self.drain(&mut in_rx, writer, e).await),
+            Lost::Dropped(e) => Lost::Dropped(self.drain(&mut in_rx, &budget, writer, e).await),
             closed => closed,
         };
         reading.abort();
@@ -829,13 +849,17 @@ impl Actor {
     /// events are taken, and a `bye` replaces `err`.
     async fn drain(
         &mut self,
-        in_rx: &mut mpsc::Receiver<FromReader>,
-        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
+        in_rx: &mut mpsc::UnboundedReceiver<FromReader>,
+        budget: &ReadBudget,
+        writer: &mut Wire,
         err: LinkError,
     ) -> LinkError {
         let deadline = Instant::now() + DRAIN_WAIT;
         loop {
-            match tokio::time::timeout_at(deadline, in_rx.recv()).await {
+            match tokio::time::timeout_at(deadline, in_rx.recv())
+                .await
+                .map(|got| budget.took(got))
+            {
                 Ok(Some(FromReader::Got(Incoming::Msg(m @ Msg::Bye(_)), _))) => {
                     return match self.on_msg(m, writer).await {
                         Err(bye) => bye,
@@ -860,7 +884,7 @@ impl Actor {
     async fn on_cmd(
         &mut self,
         cmd: Cmd,
-        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
+        writer: &mut Wire,
         connected: bool,
     ) -> Result<bool, LinkError> {
         match cmd {
@@ -972,7 +996,7 @@ impl Actor {
         op: String,
         args: Map<String, Value>,
         pending: Pending,
-        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
+        writer: &mut Wire,
         connected: bool,
     ) -> Result<(), LinkError> {
         if !connected {
@@ -1011,11 +1035,7 @@ impl Actor {
         }
     }
 
-    async fn on_msg(
-        &mut self,
-        m: Msg,
-        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
-    ) -> Result<(), LinkError> {
+    async fn on_msg(&mut self, m: Msg, writer: &mut Wire) -> Result<(), LinkError> {
         match m {
             Msg::Result(r) => {
                 let Some(p) = self.pending.remove(&r.id) else {
@@ -1041,10 +1061,7 @@ impl Actor {
     }
 
     /// Ends the streams whose reader fell behind, and closes them at the hub.
-    async fn end_too_slow(
-        &mut self,
-        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
-    ) -> Result<(), LinkError> {
+    async fn end_too_slow(&mut self, writer: &mut Wire) -> Result<(), LinkError> {
         for id in std::mem::take(&mut self.too_slow) {
             let Some(entry) = self.streams.get(&id) else {
                 continue;
@@ -1069,7 +1086,7 @@ impl Actor {
         &mut self,
         spec: Spec,
         data: &Value,
-        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
+        writer: &mut Wire,
     ) -> Result<(), LinkError> {
         let closing = match &spec {
             Spec::Follow { .. } => data
@@ -1102,7 +1119,7 @@ impl Actor {
         &mut self,
         p: Pending,
         res: Result<Value, LinkError>,
-        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
+        writer: &mut Wire,
     ) -> Result<(), LinkError> {
         match p {
             Pending::User(reply) => {
@@ -1352,10 +1369,10 @@ impl Actor {
 
     /// Dials again with back-off, serving commands meanwhile. `Ok(None)`: the link was closed.
     async fn reconnect(&mut self, backoff: Backoff) -> Result<Option<Conn>, LinkError> {
-        // Since the last stable connection, and from the wait the last short one left: a hub
-        // that answers every dial and drops it at once is dialled ever more slowly, and
-        // `give_up_after` counts from the first of those drops.
-        let since = *self.trouble_since.get_or_insert_with(Instant::now);
+        // From the wait the last short connection left: a hub that answers every dial and drops
+        // it at once is dialled ever more slowly. `give_up_after` counts time without a completed
+        // handshake: from this drop, until a welcome (and auth) goes through.
+        let since = Instant::now();
         let mut wait = if self.next_wait.is_zero() {
             backoff.first
         } else {
@@ -1480,10 +1497,7 @@ impl Actor {
     }
 
     /// Re-opens every stream (subscriptions with `since`), then sends the calls that waited.
-    async fn after_reconnect(
-        &mut self,
-        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
-    ) -> Result<(), LinkError> {
+    async fn after_reconnect(&mut self, writer: &mut Wire) -> Result<(), LinkError> {
         self.reopen_at = None;
         self.reopen_streams(writer).await?;
         let mut queue = std::mem::take(&mut self.waiting).into_iter();
@@ -1501,10 +1515,7 @@ impl Actor {
     }
 
     /// Re-opens the streams that wait for it.
-    async fn reopen_streams(
-        &mut self,
-        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
-    ) -> Result<(), LinkError> {
+    async fn reopen_streams(&mut self, writer: &mut Wire) -> Result<(), LinkError> {
         let ids: Vec<u64> = self
             .streams
             .iter()
@@ -1600,8 +1611,9 @@ impl StreamEntry {
 
 async fn read_loop(
     mut reader: MsgReader<ReadHalf<BoxIo>>,
-    out: mpsc::Sender<FromReader>,
+    out: mpsc::UnboundedSender<FromReader>,
     shared: Arc<Shared>,
+    budget: Arc<ReadBudget>,
 ) {
     let (mut dropped, mut repaired) = (0, 0);
     loop {
@@ -1620,9 +1632,81 @@ async fn read_loop(
             Err(e) => FromReader::Ended(read_error(e)),
         };
         let end = matches!(msg, FromReader::Ended(_));
-        if out.send(msg).await.is_err() || end {
+        if let FromReader::Got(_, n) = &msg {
+            budget.add(*n).await;
+        }
+        if out.send(msg).is_err() || end {
             return;
         }
+    }
+}
+
+/// How far the reader may read ahead of the actor, in bytes: past it, the reader waits (and
+/// with it the hub's writes) until the actor catches up. Only a hub that sends this much while
+/// the link's own write to it is blocked could still meet a full pipe; the write deadline in
+/// [`Wire`] ends that.
+const READ_AHEAD: usize = 64 * 1024 * 1024;
+
+#[derive(Default)]
+struct ReadBudget {
+    held: std::sync::atomic::AtomicUsize,
+    room: Notify,
+}
+
+impl ReadBudget {
+    async fn add(&self, n: usize) {
+        while self.held.load(Ordering::Acquire) > READ_AHEAD {
+            self.room.notified().await;
+        }
+        self.held.fetch_add(n, Ordering::AcqRel);
+    }
+
+    fn took(&self, got: Option<FromReader>) -> Option<FromReader> {
+        if let Some(FromReader::Got(_, n)) = &got {
+            self.held.fetch_sub(*n, Ordering::AcqRel);
+            self.room.notify_one();
+        }
+        got
+    }
+}
+
+/// The actor's writer: every write gives up when the link is closing, or after the link's
+/// timeout (a hub that does not read), so the actor is never stuck in a write.
+pub(crate) struct Wire {
+    w: MsgWriter<WriteHalf<BoxIo>>,
+    closing: watch::Receiver<bool>,
+    deadline: Duration,
+}
+
+impl Wire {
+    async fn send(&mut self, m: &Msg) -> Result<(), WriteError> {
+        guarded(self.w.send(m), self.closing.clone(), self.deadline).await
+    }
+
+    async fn send_frame(&mut self, f: &Frame) -> Result<(), WriteError> {
+        guarded(self.w.send_frame(f), self.closing.clone(), self.deadline).await
+    }
+
+    async fn shutdown(&mut self) -> std::io::Result<()> {
+        self.w.shutdown().await
+    }
+}
+
+async fn guarded(
+    write: impl Future<Output = Result<(), WriteError>>,
+    mut closing: watch::Receiver<bool>,
+    deadline: Duration,
+) -> Result<(), WriteError> {
+    tokio::select! {
+        r = write => r,
+        _ = closing.wait_for(|c| *c) => Err(WriteError::Io(std::io::Error::new(
+            std::io::ErrorKind::Interrupted,
+            "the link is closing",
+        ))),
+        _ = tokio::time::sleep(deadline) => Err(WriteError::Io(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!("the hub took nothing for {} ms", deadline.as_millis()),
+        ))),
     }
 }
 
@@ -1634,7 +1718,7 @@ async fn until(at: Option<Instant>) {
     }
 }
 
-async fn send(writer: &mut MsgWriter<WriteHalf<BoxIo>>, m: &Msg) -> Result<(), LinkError> {
+async fn send(writer: &mut Wire, m: &Msg) -> Result<(), LinkError> {
     writer.send(m).await.map_err(write_error)
 }
 
