@@ -58,6 +58,13 @@ fn ask_starts_the_hub_sends_and_prints_the_streamed_answer() {
     assert_eq!(code, 1, "an agent that exits fails the chat");
     assert!(err.contains("exited"), "{err:?}");
 
+    // A running faustiand's hub.json names it by pid and start time (a reused pid must never
+    // pass for the hub), in a state a client knows.
+    let j: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(Root::from_flag(&home).hub_json()).unwrap()).unwrap();
+    assert!(j["pidStart"].as_u64().is_some(), "{j}");
+    assert_eq!(j["state"], "ready", "{j}");
+
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
