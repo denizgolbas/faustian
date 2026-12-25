@@ -73,6 +73,21 @@ pub struct Hub {
     conns: Mutex<HashMap<String, Conn>>,
 }
 
+/// Why a chat with `account` cannot start: Claude Code was never signed in with its folder (the
+/// agent would fail later with a less clear error). The stand-in agent (tests) needs no sign-in.
+fn sign_in_needed(root: &Path, account: &str) -> Option<String> {
+    if std::env::var_os(agent::TEST_ACP_ENV).is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
+    let dir = agent::account_dir(root, account);
+    (!agent::signed_in(&dir)).then(|| {
+        format!(
+            "The account \"{account}\" is not signed in to Claude Code yet. Sign in once in a terminal: {}. Then start a new chat.",
+            agent::sign_in_hint(&dir)
+        )
+    })
+}
+
 /// The fields of a tool's input that say what it would do (a command, a path, a URL …), in
 /// the order v2 reads them (`extension/session.js`).
 const INPUT_KEYS: &[&str] = &[
@@ -317,6 +332,9 @@ impl Hub {
                 e.chat.set_state("failed");
             });
         };
+        if let Some(why) = sign_in_needed(&self.root, &account) {
+            return fail(&self, why);
+        }
         let opts = ClaudeOpts {
             data_root: self.root.clone(),
             account_dir: Some(agent::account_dir(&self.root, &account)),

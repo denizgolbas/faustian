@@ -159,13 +159,29 @@ pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
     ids.sort();
     ids.into_iter()
         .map(|id| {
-            let signed_in = std::fs::read(account_dir(root, &id).join(".claude.json"))
-                .ok()
-                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-                .is_some_and(|v| v.get("oauthAccount").is_some_and(|a| !a.is_null()));
+            let signed_in = signed_in(&account_dir(root, &id));
             serde_json::json!({"id": id, "label": id, "tool": "claude", "toolName": "Claude Code", "signedIn": signed_in})
         })
         .collect()
+}
+
+/// Whether Claude Code has been signed in with the account folder `dir` (`CLAUDE_CONFIG_DIR`):
+/// its `.claude.json` names an `oauthAccount`.
+pub fn signed_in(dir: &Path) -> bool {
+    std::fs::read(dir.join(".claude.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v.get("oauthAccount").is_some_and(|a| !a.is_null()))
+}
+
+/// How to sign in once with the account folder `dir`: the command for a terminal.
+pub fn sign_in_hint(dir: &Path) -> String {
+    let d = dir.display();
+    if cfg!(windows) {
+        format!("$env:CLAUDE_CONFIG_DIR=\"{d}\"; claude   (PowerShell), then type /login")
+    } else {
+        format!("CLAUDE_CONFIG_DIR='{d}' claude   then type /login")
+    }
 }
 
 /// A note when the installed adapter is not the pinned version.
@@ -355,6 +371,16 @@ fn is_program(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sign_in_hint_names_the_folder_and_login() {
+        let dir = Path::new("/data/accounts/claude");
+        let h = sign_in_hint(dir);
+        assert!(h.contains("CLAUDE_CONFIG_DIR"), "{h}");
+        assert!(h.contains(&dir.display().to_string()), "{h}");
+        assert!(h.contains("/login"), "{h}");
+        assert!(!signed_in(dir), "no folder, no sign-in");
+    }
 
     #[test]
     fn accounts_are_the_folders_and_say_whether_they_are_signed_in() {
