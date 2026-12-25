@@ -12,6 +12,7 @@
 //! {chat | name, nickname}` and `forget {chat | name}` are read too, as the host's row menu
 //! (`assets/shell/rowmenu.js`) sends them.
 
+use jiff::{Timestamp, tz::TimeZone};
 use serde_json::{Value, json};
 
 /// The agents area: the only area drawn so far.
@@ -30,6 +31,9 @@ pub struct Account {
     pub signed_in: Option<bool>,
     /// `tool` (`claude`, …).
     pub tool: Option<String>,
+    /// `signIn {command, then}` for one signed out: the command to paste into a terminal, and
+    /// what to type in the tool once it opens (`/login`).
+    pub sign_in: Option<Value>,
 }
 
 impl Account {
@@ -43,6 +47,7 @@ impl Account {
             label,
             signed_in: row["signedIn"].as_bool(),
             tool: s("tool").filter(|t| !t.is_empty()),
+            sign_in: row.get("signIn").filter(|v| v.is_object()).cloned(),
         })
     }
 
@@ -166,6 +171,17 @@ fn history_pick(c: &Value) -> Value {
     row
 }
 
+/// The list line under an outcome v2's row tags (`OUTCOME_TAG`: "YARIM KALDI", "LİMİT DOLDU"):
+/// the chat page's words for it ([`fa_chat_pane::outcome::words`]).
+pub fn outcome_text(
+    outcome: &str,
+    resets_at: Option<i64>,
+    now: Timestamp,
+    tz: &TimeZone,
+) -> String {
+    fa_chat_pane::outcome::words(outcome, resets_at, now, tz)
+}
+
 /// One chat row as v2's shell reads it (its `state.chats` entries).
 pub fn chat_row(c: &Value) -> Value {
     let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
@@ -191,7 +207,12 @@ pub fn chat_row(c: &Value) -> Value {
         "since": last,
         "last": last,
         "outcome": s("outcome"),
-        "outcomeText": "",
+        "outcomeText": outcome_text(
+            &s("outcome"),
+            c["resetsAt"].as_i64(),
+            Timestamp::now(),
+            &TimeZone::system(),
+        ),
         "resumable": c["sleeping"] == true,
         "starred": c["starred"] == true,
         "important": c["important"] == true,
@@ -361,6 +382,80 @@ impl Shell {
     }
 }
 
+/// What the new agent dialog says when "Giriş yap" is pressed for an account: how to sign it in
+/// (the hub's `signIn {command, then}`, the command on a line of its own to copy), or that the
+/// hub says nothing of it.
+pub fn sign_in_text(sign_in: Option<&Value>) -> String {
+    let field = |k: &str| {
+        sign_in
+            .and_then(|v| v[k].as_str())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+    };
+    match field("command") {
+        Some(command) => {
+            let then = field("then").unwrap_or("/login");
+            format!(
+                "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca {then} yaz, sonra kutuyu yeniden aç:\n{command}"
+            )
+        }
+        None => "Bu hesabın oturumu kapalı; giriş komutunu hub söylemedi.".into(),
+    }
+}
+
+/// The hub's sign-in command with the user's home folder said as `$HOME`, so the line on screen
+/// does not spell it out and still runs as it is: `CLAUDE_CONFIG_DIR='<home>/x' claude` becomes
+/// `CLAUDE_CONFIG_DIR="$HOME/x" claude`, PowerShell's `$env:CLAUDE_CONFIG_DIR='<home>\x'; claude`
+/// becomes `$env:CLAUDE_CONFIG_DIR="$HOME\x"; claude` (the rest escaped for double quotes). A
+/// command of another shape, or a folder outside `home`, is left as it is.
+pub fn from_home(command: &str, home: &str) -> String {
+    let home = home.trim_end_matches(['/', '\\']);
+    if home.is_empty() {
+        return command.to_string();
+    }
+    // (start, end, how the hub escapes a quote, how a double-quoted string escapes, folder case)
+    let forms: [(&str, &str, &str, char, bool); 2] = [
+        ("CLAUDE_CONFIG_DIR='", "' claude", r"'\''", '\\', false),
+        ("$env:CLAUDE_CONFIG_DIR='", "'; claude", "''", '`', true),
+    ];
+    for (start, end, quote, esc, any_case) in forms {
+        let Some(inner) = command
+            .strip_prefix(start)
+            .and_then(|c| c.strip_suffix(end))
+        else {
+            continue;
+        };
+        let dir = inner.replace(quote, "'");
+        let head = dir.get(..home.len());
+        let same = head.is_some_and(|h| {
+            if any_case {
+                h.eq_ignore_ascii_case(home)
+            } else {
+                h == home
+            }
+        });
+        let rest = &dir[if same { home.len() } else { 0 }..];
+        if !same || !(rest.is_empty() || rest.starts_with(['/', '\\'])) {
+            return command.to_string();
+        }
+        let special: &[char] = if esc == '`' {
+            &['`', '"', '$']
+        } else {
+            &['\\', '"', '$', '`']
+        };
+        let rest: String = rest
+            .chars()
+            .flat_map(|c| {
+                let e = special.contains(&c).then_some(esc);
+                e.into_iter().chain(std::iter::once(c))
+            })
+            .collect();
+        let var = &start[..start.len() - 1];
+        return format!("{var}\"$HOME{rest}\"{}", &end[1..]);
+    }
+    command.to_string()
+}
+
 /// A message for the agents area, as the host sends it (`shell.pageMsg {page: "v2", msg}`).
 pub fn area_msg(msg: Value) -> Value {
     json!({"type": "areaMsg", "area": AREA, "msg": msg})
@@ -386,7 +481,8 @@ pub enum Ask {
     NewAgent,
     /// Start an agent.
     Start(Start),
-    /// Sign this account in (the dialog's "Giriş yap" for a signed-out account).
+    /// Sign this account in (the dialog's "Giriş yap" for a signed-out account): the dialog
+    /// is told how ([`sign_in_text`]).
     SignIn(String),
     /// Close this chat (v2's row menu or X); `stop`: the owner agreed to stop its work.
     Close { chat: String, stop: bool },

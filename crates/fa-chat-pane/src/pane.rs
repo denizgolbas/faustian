@@ -8,10 +8,12 @@
 //! it touched.
 
 use fa_island_proto::check_host;
+use jiff::{Timestamp, tz::TimeZone};
 use s1_bridge::envelope::{Envelope, ErrorCode};
 use serde_json::{Value, json};
 
 use crate::model::{Applied, ChatModel};
+use crate::outcome;
 
 /// How many items one `chat.update` carries at most (bridge v1: chunks of 256).
 pub const CHUNK: usize = 256;
@@ -115,49 +117,32 @@ pub fn page_meta(meta: &Value) -> Value {
             hold_back_automatic(row);
         }
     }
+    // faustiand's `outcome` (with `resetsAt` on a limit): v2's page draws an interrupted or
+    // limited chat's last line from `{key, text}` ("Yarım kaldı" with "Devam et", "Limit doldu ·
+    // 07:00'de açılır").
+    // A v2 header's (the replay's) is `{key, text}` already.
+    if let Some(key) = out
+        .get("outcome")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    {
+        let at = out.get("resetsAt").and_then(Value::as_i64);
+        let text = outcome::words(&key, at, Timestamp::now(), &TimeZone::system());
+        out.insert("outcome".into(), json!({ "key": key, "text": text }));
+    }
+    // No other account to hand the chat to yet: v2 offers "Başka hesapla" on a limit only when
+    // `accounts` has one.
+    out.insert("accounts".into(), Value::Array(vec![]));
     Value::Object(out)
 }
 
-/// Words that make a mode choice automatic: faustiand's rule (`options::is_automatic`), which
-/// refuses such a choice without `confirmed`.
-const AUTOMATIC: [&str; 7] = [
-    "bypass", "yolo", "full", "auto", "accept", "never", "danger",
-];
-
-/// Whether choosing `value` (named `name`) for `row` lets the agent act without asking, as
-/// faustiand decides it: a mode option (category `mode`, or an id with mode, approval or
-/// permission in it) whose choice's value or name has one of [`AUTOMATIC`] or "dont ask".
-pub fn is_automatic(row: &Value, value: &str, name: &str) -> bool {
-    let id = row["id"].as_str().unwrap_or("").to_lowercase();
-    let mode = row["category"] == "mode"
-        || ["mode", "approval", "permission"]
-            .iter()
-            .any(|w| id.contains(w));
-    if !mode {
-        return false;
-    }
-    let text = format!("{value} {name}").to_lowercase();
-    let dont_ask = text.match_indices("dont").any(|(i, _)| {
-        let rest = &text[i + 4..];
-        rest.starts_with("ask")
-            || rest
-                .chars()
-                .next()
-                .is_some_and(|c| rest[c.len_utf8()..].starts_with("ask"))
-    });
-    AUTOMATIC.iter().any(|w| text.contains(w)) || dont_ask
-}
-
-/// The page's menu offers only the choices that ask (the current one stays, so its name is
-/// drawn): one that acts without asking needs a confirmation this page cannot ask yet.
+/// The page's menu offers only the choices that ask: one faustiand marks `automatic` (it lets
+/// the agent act without asking, and the hub sets it only when confirmed) needs a confirmation
+/// this page cannot ask yet. The current one stays, so its name is drawn.
 fn hold_back_automatic(row: &mut Value) {
     let current = row["current"].as_str().unwrap_or("").to_string();
-    let probe = row.clone();
     if let Some(Value::Array(choices)) = row.get_mut("choices") {
-        choices.retain(|c| {
-            let value = c["value"].as_str().unwrap_or("");
-            value == current || !is_automatic(&probe, value, c["name"].as_str().unwrap_or(""))
-        });
+        choices.retain(|c| c["automatic"] != true || c["value"] == current.as_str());
     }
 }
 

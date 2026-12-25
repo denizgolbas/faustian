@@ -14,6 +14,8 @@
 #![cfg(target_os = "macos")]
 
 mod common;
+#[path = "keys/driven.rs"]
+mod driven;
 
 use std::{
     io::{BufRead, BufReader},
@@ -22,6 +24,7 @@ use std::{
 };
 
 use common::Scratch;
+use driven::{driven, press};
 use serde_json::{Value, json};
 use t01_driver::client::{self, Listener};
 
@@ -543,158 +546,6 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
     let lines = lines.join().unwrap();
     result.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
     assert!(status.success(), "exit {status:?}; app said {lines:#?}");
-}
-
-/// The app, hidden, with the test driver connected.
-struct Driven<'a> {
-    c: &'a client::Client,
-}
-
-impl Driven<'_> {
-    fn call(&self, m: &str, p: Value) -> Result<Value, String> {
-        self.c.call(m, p, CALL).map_err(|f| format!("{m}: {f:?}"))
-    }
-
-    fn last_seq(&self) -> Result<u64, String> {
-        Ok(self
-            .call("events", json!({}))?
-            .as_array()
-            .and_then(|e| e.last())
-            .and_then(|e| e["seq"].as_u64())
-            .unwrap_or(0))
-    }
-
-    /// Runs a function body in the shell page.
-    fn shell(&self, js: &str) -> Result<Value, String> {
-        self.call("island.eval", json!({"island": "shell", "js": js}))
-    }
-
-    /// Runs a function body in the chat page.
-    fn chat(&self, js: &str) -> Result<Value, String> {
-        self.call("island.eval", json!({"island": "chat", "js": js}))
-    }
-
-    /// Waits for an element of `island`'s page.
-    fn there(&self, island: &str, selector: &str) -> Result<Value, String> {
-        self.call(
-            "island.wait_for",
-            json!({"island": island, "selector": selector, "timeout_ms": 20000}),
-        )
-    }
-
-    /// Waits for an event after `after`; its sequence number.
-    fn event(&self, name: &str, after: u64) -> Result<u64, String> {
-        let e = self.call(
-            "wait_for",
-            json!({"cond": {"event": name, "after": after}, "timeout_ms": 20000}),
-        )?;
-        e["event"]["seq"]
-            .as_u64()
-            .ok_or(format!("{name} with no seq"))
-    }
-
-    /// Waits until the keyboard's owner is `want`; other owners on the way are passed over.
-    fn owner(&self, mut after: u64, want: &str) -> Result<u64, String> {
-        loop {
-            let e = self
-                .call(
-                    "wait_for",
-                    json!({"cond": {"event": "focus", "after": after}, "timeout_ms": 20000}),
-                )
-                .map_err(|e| format!("waiting for owner {want}: {e}"))?;
-            after = e["event"]["seq"]
-                .as_u64()
-                .ok_or("a focus event with no seq")?;
-            if e["event"]["data"]["owner"] == want {
-                return Ok(after);
-            }
-        }
-    }
-
-    /// Starts a chat from the top bar and waits until its composer has the keyboard.
-    fn start_chat(&self) -> Result<u64, String> {
-        let ready = self.call(
-            "wait_for",
-            json!({"cond": {"event": "hub_ready"}, "timeout_ms": 20000}),
-        )?;
-        let account = ready["event"]["data"]["accounts"][0]
-            .as_str()
-            .unwrap_or("claude")
-            .to_string();
-        let button = format!("app.button.account-{account}");
-        self.call(
-            "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
-        )?;
-        let t = self.last_seq()?;
-        self.call("click", json!({"test_id": button}))?;
-        self.event("chat_ready", t)?;
-        let t = self.owner(t, "chat")?;
-        self.there("shell", "#root .inbox .list > .it.on")?;
-        Ok(t)
-    }
-}
-
-/// Opens the app hidden against the real hub and the stand-in agent, runs `run` with the
-/// driver, then quits it.
-fn driven(run: impl FnOnce(&Driven) -> Result<(), String>) {
-    let s = Scratch::new();
-    let drv = client::Scratch::new(s.dir.path()).unwrap();
-    drv.write_auth_file().unwrap();
-    // The new agent dialog asks `accounts.list`: the stand-in's account reads as signed in.
-    s.sign_in("claude");
-    let listener = Listener::bind().unwrap();
-    std::fs::create_dir_all(s.work()).unwrap();
-    let mut app = Command::new(env!("CARGO_BIN_EXE_faustian-app"))
-        .current_dir(s.work())
-        .args([
-            "--automation",
-            &listener.addr.to_string(),
-            "--automation-home",
-            drv.dir.to_str().unwrap(),
-            "--exit-after-ms",
-            "120000",
-        ])
-        .env("FAUSTIAN_HOME", s.home())
-        .env("FAUSTIAN_TEST_ACP", ACP)
-        .env_remove("FAUSTIAN_HUBD")
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stdout = app.stdout.take().unwrap();
-    let lines = std::thread::spawn(move || {
-        BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-            .collect::<Vec<_>>()
-    });
-    let all = || -> Result<(), String> {
-        let (c, _, _) = listener.accept(&drv, Duration::from_secs(30))?;
-        let d = Driven { c: &c };
-        run(&d)?;
-        d.call("quit", json!({}))?;
-        if !c.wait_closed(Duration::from_secs(10)) {
-            return Err("the app did not close".into());
-        }
-        Ok(())
-    };
-    let result = all();
-    if result.is_err() {
-        let _ = app.kill();
-    }
-    let status = app.wait().unwrap();
-    let lines = lines.join().unwrap();
-    result.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
-    assert!(status.success(), "exit {status:?}; app said {lines:#?}");
-}
-
-/// A keydown on the focused element, bubbling; true if the page kept it from the browser.
-fn press(key: &str, code: &str, mods: &str) -> String {
-    format!(
-        "const e = new KeyboardEvent('keydown', {{ key: '{key}', code: '{code}', {mods} \
-         bubbles: true, cancelable: true }}); \
-         (document.activeElement || document.body).dispatchEvent(e); return e.defaultPrevented;"
-    )
 }
 
 /// The focused element of the shell page: its tag, classes, role, text, and whether it is in

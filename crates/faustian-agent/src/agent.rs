@@ -83,6 +83,8 @@ pub enum AgentEvent {
         title: String,
         kind: String,
         status: String,
+        /// The update as the agent sent it (`rawInput`, `content`, `locations`, `_meta` …).
+        update: Value,
     },
     /// A tool call changes (`tool_call_update`); unchanged fields are `None`.
     ToolCallUpdate {
@@ -90,6 +92,8 @@ pub enum AgentEvent {
         id: String,
         status: Option<String>,
         title: Option<String>,
+        /// The update as the agent sent it (only the fields that changed).
+        update: Value,
     },
     /// The agent asked to run a tool. `answered` says how the policy answered it already;
     /// `None` ([`PermissionPolicy::Ask`]): waiting for [`Agent::answer_permission`].
@@ -380,12 +384,14 @@ impl Shared {
                 title: str_of(&update, "title"),
                 kind: opt_str(&update, "kind").unwrap_or_else(|| "other".into()),
                 status: opt_str(&update, "status").unwrap_or_else(|| "pending".into()),
+                update,
             },
             ("tool_call_update", _) => AgentEvent::ToolCallUpdate {
                 session,
                 id: str_of(&update, "toolCallId"),
                 status: opt_str(&update, "status"),
                 title: opt_str(&update, "title"),
+                update,
             },
             _ => {
                 // Settings changed by the agent itself (not by a subagent's tool call).

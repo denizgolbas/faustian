@@ -21,6 +21,7 @@ fn account(id: &str, signed_in: Option<bool>) -> Account {
         label: None,
         signed_in,
         tool: None,
+        sign_in: None,
     }
 }
 
@@ -108,6 +109,58 @@ fn a_chat_row_has_what_v2s_list_reads() {
     assert!(r["ask"].is_null() && r["live"].is_null());
     assert_eq!(r["resumable"], false);
     assert_eq!(r["subagents"], 0, "a count, falsy when there are none");
+}
+
+#[test]
+fn a_chat_a_limit_stopped_says_when_it_opens_in_v2s_words() {
+    use jiff::{
+        Timestamp,
+        tz::{Offset, TimeZone},
+    };
+    let tz = TimeZone::fixed(Offset::constant(3));
+    // 2026-12-25 15:00 at +03.
+    let now: Timestamp = "2026-12-25T12:00:00Z".parse().unwrap();
+    let ms = |s: &str| s.parse::<Timestamp>().unwrap().as_millisecond();
+    let say = |o: &str, at: Option<i64>| fa_shell_pane::state::outcome_text(o, at, now, &tz);
+    assert_eq!(
+        say("limit", Some(ms("2026-12-25T16:00:00Z"))),
+        "Limit doldu · 19:00'de açılır"
+    );
+    assert_eq!(
+        say("limit", Some(ms("2026-12-26T04:05:00Z"))),
+        "Limit doldu · yarın 07:05'de açılır"
+    );
+    assert_eq!(
+        say("limit", Some(ms("2027-01-02T07:00:00Z"))),
+        "Limit doldu · 2 Oca 10:00'de açılır"
+    );
+    // The day is the local one: 22:30Z on the 25th is the 26th at +03.
+    assert_eq!(
+        say("limit", Some(ms("2026-12-25T22:30:00Z"))),
+        "Limit doldu · yarın 01:30'de açılır"
+    );
+    // No time from the agent: the words alone, nothing made up.
+    assert_eq!(say("limit", None), "Limit doldu");
+    assert_eq!(say("interrupted", None), "Yarım kaldı");
+    // The list's line and the chat page's last line are the same words.
+    let at = Some(ms("2026-12-25T16:00:00Z"));
+    assert_eq!(
+        say("limit", at),
+        fa_chat_pane::outcome::words("limit", at, now, &tz)
+    );
+    for o in ["working", "waiting", "done", "ready", ""] {
+        assert_eq!(say(o, None), "", "{o}: v2 draws its line from the state");
+    }
+
+    let mut c = summary();
+    c["outcome"] = json!("limit");
+    assert_eq!(chat_row(&c)["outcomeText"], "Limit doldu");
+    c["resetsAt"] = json!(Timestamp::now().as_millisecond() + 3_600_000);
+    let line = chat_row(&c)["outcomeText"].as_str().unwrap().to_string();
+    assert!(
+        line.starts_with("Limit doldu · ") && line.ends_with("'de açılır"),
+        "{line}"
+    );
 }
 
 #[test]
@@ -856,7 +909,8 @@ fn the_host_row_menus_names_and_a_rows_continue_are_carried_out() {
 fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
     // faustiand's accounts.list (#264): `signedIn: false` when the account's folder has none.
     let list = json!({"accounts": [
-        {"id": "claude", "label": "claude", "tool": "claude", "toolName": "Claude Code", "signedIn": false}
+        {"id": "claude", "label": "claude", "tool": "claude", "toolName": "Claude Code", "signedIn": false,
+         "signIn": {"command": "CLAUDE_CONFIG_DIR='/r/accounts/claude' claude", "then": "/login"}}
     ]});
     let a = Account::list(&list);
     assert_eq!(
@@ -885,10 +939,21 @@ fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
     assert_eq!(c.len(), 1);
     assert_eq!(c[0].op, "accounts.list");
 
-    // "Giriş yap": the window signs it in.
+    // "Giriş yap": the dialog is told how (the hub's command, to copy); the window is told.
     let out = p.on_page(&area(json!({"op": "newSignIn", "account": "claude"})));
     assert_eq!(apps(&out), vec![&App::SignIn("claude".into())]);
     assert!(calls(&out).is_empty());
+    let m = page_msg(&out)["msg"].clone();
+    assert_eq!(
+        (m["op"].clone(), m["ok"].clone()),
+        (json!("newDone"), json!(false))
+    );
+    let said = m["error"].as_str().unwrap_or("");
+    assert!(
+        said.contains("CLAUDE_CONFIG_DIR='/r/accounts/claude' claude"),
+        "{said}"
+    );
+    assert!(said.contains("/login"), "{said}");
 
     // Signed in meanwhile: the window says so, the dialog gets the accounts again.
     let out = p.read_accounts();
@@ -904,4 +969,92 @@ fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
     assert_eq!(m["op"], "newAccounts");
     assert_eq!(m["accounts"][0]["signedIn"], true);
     assert!(m["best"].is_null());
+}
+
+#[test]
+fn the_sign_in_command_says_the_home_folder_as_home_and_still_runs() {
+    use fa_shell_pane::state::from_home;
+    // A made-up home: no real path in the test.
+    let home = "/home/u";
+    assert_eq!(
+        from_home(
+            "CLAUDE_CONFIG_DIR='/home/u/.faustian-preview/accounts/claude' claude",
+            home
+        ),
+        r#"CLAUDE_CONFIG_DIR="$HOME/.faustian-preview/accounts/claude" claude"#
+    );
+    assert_eq!(
+        from_home("CLAUDE_CONFIG_DIR='/home/u/' claude", "/home/u/"),
+        r#"CLAUDE_CONFIG_DIR="$HOME/" claude"#
+    );
+    // The hub's quoted quote, and what double quotes would expand, escaped.
+    assert_eq!(
+        from_home(
+            r"CLAUDE_CONFIG_DIR='/home/u/it'\''s $x `y` \z' claude",
+            home
+        ),
+        r#"CLAUDE_CONFIG_DIR="$HOME/it's \$x \`y\` \\z" claude"#
+    );
+    // PowerShell: $HOME is its own too; the folder's case does not count there.
+    assert_eq!(
+        from_home(
+            r"$env:CLAUDE_CONFIG_DIR='C:\Users\U\.f\accounts\it''s $a'; claude",
+            r"c:\users\u"
+        ),
+        r#"$env:CLAUDE_CONFIG_DIR="$HOME\.f\accounts\it's `$a"; claude"#
+    );
+    // Outside the home, a look-alike folder, another shape, no home: left as it is.
+    for c in [
+        "CLAUDE_CONFIG_DIR='/srv/accounts/claude' claude",
+        "CLAUDE_CONFIG_DIR='/home/user2/accounts/claude' claude",
+        "CLAUDE_CONFIG_DIR='/Home/U/accounts/claude' claude",
+        "claude --config /home/u/x",
+    ] {
+        assert_eq!(from_home(c, home), c);
+    }
+    assert_eq!(
+        from_home("CLAUDE_CONFIG_DIR='/home/u/x' claude", ""),
+        "CLAUDE_CONFIG_DIR='/home/u/x' claude"
+    );
+
+    // The dialog's line says $HOME, never the folder itself.
+    let list = json!({"accounts": [{"id": "claude", "label": "claude", "tool": "claude",
+        "signedIn": false, "signIn": {"command": "CLAUDE_CONFIG_DIR='/home/u/.fp/accounts/claude' claude", "then": "/login"}}]});
+    let mut p = ShellPane::new("/w", "/v2/tools/").with_home(Some(home.into()));
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list),
+    });
+    let out = p.on_page(&area(json!({"op": "newSignIn", "account": "claude"})));
+    let said = page_msg(&out)["msg"]["error"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    assert!(
+        said.ends_with("\nCLAUDE_CONFIG_DIR=\"$HOME/.fp/accounts/claude\" claude"),
+        "{said}"
+    );
+    assert!(!said.contains("/home/u"), "{said}");
+}
+
+#[test]
+fn the_sign_in_text_has_the_hubs_command_on_its_own_and_makes_none_up() {
+    use fa_shell_pane::state::sign_in_text;
+    let t = sign_in_text(Some(
+        &json!({"command": "CLAUDE_CONFIG_DIR='/r/a' claude", "then": "/login"}),
+    ));
+    assert!(
+        t.ends_with("\nCLAUDE_CONFIG_DIR='/r/a' claude"),
+        "the command last, on its own line: {t}"
+    );
+    assert!(t.contains("/login yaz"), "{t}");
+    for none in [None, Some(json!({})), Some(json!({"command": " "}))] {
+        let t = sign_in_text(none.as_ref());
+        assert!(
+            !t.contains("CLAUDE_CONFIG_DIR") && t.contains("oturumu kapalı"),
+            "{t}"
+        );
+    }
 }
