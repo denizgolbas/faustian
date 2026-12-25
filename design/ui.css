@@ -197,11 +197,11 @@ ul, ol { list-style: none; }
 .chatrow.child { padding-left: 30px; grid-template-columns: 16px minmax(0, 1fr) auto; min-height: 28px; }
 .chatrow.child .ln { display: none; }
 .chatrow.child .nm { font-weight: var(--w-regular); color: var(--tx-2); font-size: var(--t-meta); }
-.subs { display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 40px; min-height: 24px; color: var(--tx-3); font-size: var(--t-meta); text-align: start; }
+.subs { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 40px; height: 22px; color: var(--tx-3); font-size: var(--t-meta); white-space: nowrap; }
 .flag { color: var(--ember-ink); }
 .star { color: var(--a6); }
 .rail-foot { border-top: 1px solid var(--line-1); margin: 0 calc(var(--s2) * -1); padding: var(--s2) var(--s3) var(--s3); display: flex; flex-direction: column; gap: 8px; }
-.usage { min-height: 24px; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; font-size: var(--t-meta); color: var(--tx-2); }
+.usage { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; font-size: var(--t-meta); color: var(--tx-2); }
 .usage .meter { grid-column: 2 / 4; }
 .usage .ic { color: var(--tx-3); }
 /* dar ray: yalnız ikon ve avatar */
@@ -222,7 +222,7 @@ ul, ol { list-style: none; }
 .pane.focused { border-color: var(--line-3); box-shadow: 0 0 0 1px color-mix(in srgb, var(--c, var(--focus)) 50%, transparent), var(--shadow-2); }
 .pane.focused::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--c, var(--focus)); z-index: 2; }
 .pane.attn { border-color: var(--ember-line); }
-.pane-head { min-height: var(--h-pane-head); flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: 0 6px 0 10px; border-bottom: 1px solid var(--line-1); min-width: 0; }
+.pane-head { height: var(--h-pane-head); flex: none; display: flex; align-items: center; gap: var(--s2); padding: 0 6px 0 10px; border-bottom: 1px solid var(--line-1); min-width: 0; white-space: nowrap; }
 .pane-head .nm { font-weight: var(--w-semi); flex: none; }
 .pane-head .meta { color: var(--tx-3); font-size: var(--t-meta); display: inline-flex; align-items: center; gap: 6px; overflow: hidden; min-width: 0; }
 .pane-head .acts { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }

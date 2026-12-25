@@ -14,6 +14,8 @@ use gpui::{
 };
 
 use super::{color, theme};
+use faustian_tokens::{COMPONENTS, Component};
+
 use crate::a11y::{Accessible, Name, Spec, TestId};
 
 type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -53,24 +55,81 @@ pub const PENDING: &[&str] = &[
     "permission-card",
 ];
 
-fn spec(
-    component: &'static str,
-    role: &'static str,
-    id: &TestId,
-    name: Option<&str>,
-    text_via: &'static str,
-) -> Spec {
+/// The catalogue entry of a component id. The ids written in this file are checked against the
+/// catalogue by the `every_catalogue_component_is_implemented_or_pending` test.
+fn comp(id: &str) -> &'static Component {
+    COMPONENTS
+        .iter()
+        .find(|c| c.id == id)
+        .unwrap_or_else(|| panic!("`{id}` is not in the component catalogue"))
+}
+
+/// The AccessKit role for a catalogue `gpui.role` name. This is the only place the names are
+/// mapped; `every_catalogue_role_has_an_accesskit_role` makes sure none is missing.
+pub fn ak_role(gpui_role: &str) -> Option<accesskit::Role> {
+    use accesskit::Role as R;
+    Some(match gpui_role {
+        "Button" => R::Button,
+        "Switch" => R::Switch,
+        "CheckBox" => R::CheckBox,
+        "RadioButton" => R::RadioButton,
+        "RadioGroup" => R::RadioGroup,
+        "TextInput" => R::TextInput,
+        "Tab" => R::Tab,
+        "ListBoxOption" => R::ListBoxOption,
+        "Label" => R::Label,
+        "Meter" => R::Meter,
+        "Group" => R::Group,
+        "None" => return None,
+        other => panic!("catalogue role `{other}` has no AccessKit mapping in ak_role"),
+    })
+}
+
+/// What a component reports to the lint: role, name and text delivery all come from the
+/// catalogue entry, not from literals in the component.
+fn spec(component: &'static str, id: &TestId, name: Option<&str>) -> Spec {
+    let c = comp(component);
     Spec {
-        component,
-        role,
+        component: c.id,
+        role: c.role,
         test_id: Some(id.as_str().to_string()),
         name: name.map(str::to_string),
-        text_via,
+        text_via: c.gpui_text,
     }
 }
 
 fn eid(id: &TestId) -> ElementId {
     ElementId::Name(SharedString::from(id.as_str().to_string()))
+}
+
+/// The base of every component: element id, author id, the AccessKit role and the text
+/// delivery (`label` or `value`) of its catalogue entry.
+fn base(component: &str, id: &TestId, text: &str) -> gpui::Stateful<gpui::Div> {
+    let c = comp(component);
+    let mut d = div().id(eid(id)).accessibility_id(id.as_str().to_string());
+    if let Some(role) = ak_role(c.gpui_role) {
+        d = d.role(role);
+    }
+    match c.gpui_text {
+        "value" => d.aria_value(text.to_string()),
+        "label" => d.aria_label(text.to_string()),
+        _ => d,
+    }
+}
+
+/// `base` plus the click wiring (not when disabled).
+fn control(
+    component: &str,
+    id: &TestId,
+    name: &Name,
+    disabled: bool,
+    on_click: Option<Click>,
+) -> gpui::Stateful<gpui::Div> {
+    let mut d = base(component, id, name.as_str());
+    if !disabled && let Some(f) = on_click {
+        d = d.cursor_pointer().on_click(move |e, w, cx| f(e, w, cx));
+    }
+    d
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,31 +191,10 @@ impl Accessible for Button {
     fn spec(&self) -> Spec {
         spec(
             self.variant.catalogue_id(),
-            "button",
             &self.test_id,
             Some(self.name.as_str()),
-            "label",
         )
     }
-}
-
-/// The base of every control: role, name, id, and the disabled/enabled click wiring.
-fn control(
-    id: &TestId,
-    name: &Name,
-    role: accesskit::Role,
-    disabled: bool,
-    on_click: Option<Click>,
-) -> gpui::Stateful<gpui::Div> {
-    let mut d = div()
-        .id(eid(id))
-        .role(role)
-        .aria_label(name.as_str().to_string())
-        .accessibility_id(id.as_str().to_string());
-    if !disabled && let Some(f) = on_click {
-        d = d.cursor_pointer().on_click(move |e, w, cx| f(e, w, cx));
-    }
-    d
 }
 
 impl RenderOnce for Button {
@@ -170,9 +208,9 @@ impl RenderOnce for Button {
         };
         let fg = if self.disabled { p.tx_3 } else { fg };
         control(
+            self.variant.catalogue_id(),
             &self.test_id,
             &self.name,
-            accesskit::Role::Button,
             self.disabled,
             self.on_click,
         )
@@ -212,13 +250,7 @@ impl IconButton {
 
 impl Accessible for IconButton {
     fn spec(&self) -> Spec {
-        spec(
-            "icon-button",
-            "button",
-            &self.test_id,
-            Some(self.name.as_str()),
-            "label",
-        )
+        spec("icon-button", &self.test_id, Some(self.name.as_str()))
     }
 }
 
@@ -226,9 +258,9 @@ impl RenderOnce for IconButton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = theme::palette(cx);
         control(
+            "icon-button",
             &self.test_id,
             &self.name,
-            accesskit::Role::Button,
             false,
             self.on_click,
         )
@@ -240,7 +272,7 @@ impl RenderOnce for IconButton {
 }
 
 macro_rules! two_state {
-    ($ty:ident, $cid:literal, $role:literal, $ak:expr, $doc:literal) => {
+    ($ty:ident, $cid:literal, $doc:literal) => {
         #[doc = $doc]
         #[derive(IntoElement)]
         pub struct $ty {
@@ -271,13 +303,7 @@ macro_rules! two_state {
 
         impl Accessible for $ty {
             fn spec(&self) -> Spec {
-                spec(
-                    $cid,
-                    $role,
-                    &self.test_id,
-                    Some(self.name.as_str()),
-                    "label",
-                )
+                spec($cid, &self.test_id, Some(self.name.as_str()))
             }
         }
 
@@ -289,7 +315,7 @@ macro_rules! two_state {
                 } else {
                     accesskit::Toggled::False
                 };
-                control(&self.test_id, &self.name, $ak, false, self.on_click)
+                control($cid, &self.test_id, &self.name, false, self.on_click)
                     .aria_toggled(toggled)
                     .h(px(faustian_tokens::size::CONTROL_SM))
                     .px(px(faustian_tokens::space::S3))
@@ -302,20 +328,8 @@ macro_rules! two_state {
     };
 }
 
-two_state!(
-    Toggle,
-    "toggle",
-    "switch",
-    accesskit::Role::Switch,
-    "On/off switch (`aria-label` is its name)."
-);
-two_state!(
-    Checkbox,
-    "checkbox",
-    "checkbox",
-    accesskit::Role::CheckBox,
-    "Check box."
-);
+two_state!(Toggle, "toggle", "On/off switch (`aria-label` is its name)");
+two_state!(Checkbox, "checkbox", "Check box.");
 
 #[derive(IntoElement)]
 pub struct TextField {
@@ -336,38 +350,26 @@ impl TextField {
 
 impl Accessible for TextField {
     fn spec(&self) -> Spec {
-        spec(
-            "text-field",
-            "textbox",
-            &self.test_id,
-            Some(self.name.as_str()),
-            "label",
-        )
+        spec("text-field", &self.test_id, Some(self.name.as_str()))
     }
 }
 
 impl RenderOnce for TextField {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = theme::palette(cx);
-        control(
-            &self.test_id,
-            &self.name,
-            accesskit::Role::TextInput,
-            false,
-            None,
-        )
-        .aria_value(self.value.clone())
-        .h(px(faustian_tokens::size::CONTROL))
-        .px(px(faustian_tokens::space::S3))
-        .rounded(px(faustian_tokens::radius::SM))
-        .bg(color(p.bg_2))
-        .text_color(color(p.tx_1))
-        .child(self.value)
+        control("text-field", &self.test_id, &self.name, false, None)
+            .aria_value(self.value.clone())
+            .h(px(faustian_tokens::size::CONTROL))
+            .px(px(faustian_tokens::space::S3))
+            .rounded(px(faustian_tokens::radius::SM))
+            .bg(color(p.bg_2))
+            .text_color(color(p.tx_1))
+            .child(self.value)
     }
 }
 
 macro_rules! selectable {
-    ($ty:ident, $cid:literal, $role:literal, $ak:expr, $doc:literal) => {
+    ($ty:ident, $cid:literal, $doc:literal) => {
         #[doc = $doc]
         #[derive(IntoElement)]
         pub struct $ty {
@@ -398,20 +400,14 @@ macro_rules! selectable {
 
         impl Accessible for $ty {
             fn spec(&self) -> Spec {
-                spec(
-                    $cid,
-                    $role,
-                    &self.test_id,
-                    Some(self.name.as_str()),
-                    "label",
-                )
+                spec($cid, &self.test_id, Some(self.name.as_str()))
             }
         }
 
         impl RenderOnce for $ty {
             fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
                 let p = theme::palette(cx);
-                control(&self.test_id, &self.name, $ak, false, self.on_click)
+                control($cid, &self.test_id, &self.name, false, self.on_click)
                     .aria_selected(self.selected)
                     .h(px(faustian_tokens::size::TAB))
                     .px(px(faustian_tokens::space::S4))
@@ -423,27 +419,15 @@ macro_rules! selectable {
     };
 }
 
-selectable!(
-    Tab,
-    "tab",
-    "tab",
-    accesskit::Role::Tab,
-    "A tab of a tab list."
-);
+selectable!(Tab, "tab", "A tab of a tab list.");
 // zna5th: a list item is an `AXGroup` on macOS, so a menu item is a list box option.
-selectable!(
-    MenuItem,
-    "menu-item",
-    "option",
-    accesskit::Role::ListBoxOption,
-    "A menu or list option."
-);
+selectable!(MenuItem, "menu-item", "A menu or list option.");
 
 /// Static text (badge, status pill, banner). Its text goes to AccessKit as the *value*
 /// (zna5th, `status-as-label`); there is no accessible name to forget, so only the `test_id`
 /// is required.
 macro_rules! static_text {
-    ($ty:ident, $cid:literal, $role:literal, $ak:expr, $doc:literal) => {
+    ($ty:ident, $cid:literal, $doc:literal) => {
         #[doc = $doc]
         #[derive(IntoElement)]
         pub struct $ty {
@@ -462,18 +446,14 @@ macro_rules! static_text {
 
         impl Accessible for $ty {
             fn spec(&self) -> Spec {
-                spec($cid, $role, &self.test_id, None, "value")
+                spec($cid, &self.test_id, None)
             }
         }
 
         impl RenderOnce for $ty {
             fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
                 let p = theme::palette(cx);
-                div()
-                    .id(eid(&self.test_id))
-                    .role($ak)
-                    .aria_value(self.text.clone())
-                    .accessibility_id(self.test_id.as_str().to_string())
+                base($cid, &self.test_id, &self.text)
                     .px(px(faustian_tokens::space::S3))
                     .rounded(px(faustian_tokens::radius::PILL))
                     .bg(color(p.bg_4))
@@ -484,27 +464,9 @@ macro_rules! static_text {
     };
 }
 
-static_text!(
-    Badge,
-    "badge",
-    "text",
-    accesskit::Role::Label,
-    "A small count or label."
-);
-static_text!(
-    StatusPill,
-    "status-pill",
-    "text",
-    accesskit::Role::Label,
-    "A status word with its dot."
-);
-static_text!(
-    Banner,
-    "banner",
-    "status",
-    accesskit::Role::Label,
-    "A status strip."
-);
+static_text!(Badge, "badge", "A small count or label.");
+static_text!(StatusPill, "status-pill", "A status word with its dot.");
+static_text!(Banner, "banner", "A status strip.");
 
 #[derive(IntoElement)]
 pub struct Meter {
@@ -526,39 +488,27 @@ impl Meter {
 
 impl Accessible for Meter {
     fn spec(&self) -> Spec {
-        spec(
-            "meter",
-            "meter",
-            &self.test_id,
-            Some(self.name.as_str()),
-            "label",
-        )
+        spec("meter", &self.test_id, Some(self.name.as_str()))
     }
 }
 
 impl RenderOnce for Meter {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = theme::palette(cx);
-        control(
-            &self.test_id,
-            &self.name,
-            accesskit::Role::Meter,
-            false,
-            None,
-        )
-        .aria_numeric_value(self.value)
-        .aria_min_numeric_value(0.0)
-        .aria_max_numeric_value(1.0)
-        .h(px(6.0))
-        .w(px(96.0))
-        .rounded(px(faustian_tokens::radius::PILL))
-        .bg(color(p.bg_4))
-        .child(
-            div()
-                .h_full()
-                .w(gpui::relative(self.value as f32))
-                .bg(color(p.ember)),
-        )
+        control("meter", &self.test_id, &self.name, false, None)
+            .aria_numeric_value(self.value)
+            .aria_min_numeric_value(0.0)
+            .aria_max_numeric_value(1.0)
+            .h(px(6.0))
+            .w(px(96.0))
+            .rounded(px(faustian_tokens::radius::PILL))
+            .bg(color(p.bg_4))
+            .child(
+                div()
+                    .h_full()
+                    .w(gpui::relative(self.value as f32))
+                    .bg(color(p.ember)),
+            )
     }
 }
 

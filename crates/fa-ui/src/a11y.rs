@@ -248,6 +248,62 @@ pub fn lint(specs: &[Spec]) -> Vec<Violation> {
     out
 }
 
+/// Source patterns of an interactive element wired by hand. Components (`gpui_ui`) are the only
+/// place that may do this, because only they take the name and `test_id` as arguments.
+const RAW_INTERACTIVE: &[&str] = &[
+    ".on_click(",
+    ".on_mouse_down(",
+    ".on_mouse_up(",
+    ".on_a11y_action(",
+    ".role(",
+    ".accessibility_id(",
+    ".aria_label(",
+    ".aria_value(",
+];
+
+/// The raw-interactive patterns found in `source` (doc and line comments do not count).
+pub fn raw_interactive_hits(source: &str) -> Vec<&'static str> {
+    let code: String = source
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    RAW_INTERACTIVE
+        .iter()
+        .copied()
+        .filter(|p| code.contains(p))
+        .collect()
+}
+
+/// Scans every `.rs` file under `dir` (except those whose file name is in `exempt`) and returns
+/// `(file, patterns)` for the ones that wire an interactive element by hand. A screen crate runs
+/// this over its own `src` in a test, so it cannot bypass the components.
+pub fn scan_dir(
+    dir: &std::path::Path,
+    exempt: &[&str],
+) -> std::io::Result<Vec<(String, Vec<&'static str>)>> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(d)? {
+            let p = e?.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs")
+                && !exempt
+                    .iter()
+                    .any(|x| p.file_name().is_some_and(|f| f == *x))
+            {
+                let hits = raw_interactive_hits(&std::fs::read_to_string(&p)?);
+                if !hits.is_empty() {
+                    out.push((p.display().to_string(), hits));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,5 +432,41 @@ mod tests {
                 .any(|v| matches!(v, Violation::DuplicateTestId { .. })),
             "duplicate test_id not caught"
         );
+    }
+
+    /// `TestId::new` is a hand-written parser; the pattern in the catalogue is the rule. They
+    /// must agree on every string over a small alphabet that has all the interesting characters.
+    #[test]
+    fn test_id_parser_agrees_with_the_catalogue_pattern() {
+        let re = regex::Regex::new(faustian_tokens::TEST_ID_PATTERN).unwrap();
+        let alphabet = ['a', '0', '-', '.', 'A'];
+        let mut n = 0u32;
+        let mut stack: Vec<String> = vec![String::new()];
+        while let Some(s) = stack.pop() {
+            assert_eq!(TestId::new(s.clone()).is_ok(), re.is_match(&s), "{s:?}");
+            n += 1;
+            if s.chars().count() < 7 {
+                for c in alphabet {
+                    stack.push(format!("{s}{c}"));
+                }
+            }
+        }
+        assert!(n > 90_000);
+        for s in [
+            "katalog.segmented.default.1",
+            "pano.button.open",
+            "a.b.c",
+            "a.b-c.d",
+        ] {
+            assert_eq!(TestId::new(s).is_ok(), re.is_match(s), "{s}");
+        }
+    }
+
+    #[test]
+    fn the_source_scan_sees_raw_interactive_elements() {
+        assert!(!raw_interactive_hits("div().id(\"x\").on_click(|_, _, _| {})").is_empty());
+        assert!(!raw_interactive_hits("div().role(Role::Button)").is_empty());
+        assert!(!raw_interactive_hits("d.aria_label(\"x\")").is_empty());
+        assert!(raw_interactive_hits("// .on_click( in a comment\nlet a = 1;").is_empty());
     }
 }

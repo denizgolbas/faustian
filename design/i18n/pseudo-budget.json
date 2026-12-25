@@ -1,1 +1,0 @@
-{ "$comment": "Sözde dilde (design/i18n/pseudo.js) kırpılan metinlerin en çok izin verilen sayısı; yalnız aşağı iner (UI-1.29). Sıfır olunca kutu tamamdır. Yazı tipi ölçüleri makineye göre değişir: macOS yerelde 5, CI (Ubuntu) 42 bulundu; bütçe CI sayısıdır. Liste her koşuda SÖZDE satırlarıyla yazılır.", "clip": 42 }

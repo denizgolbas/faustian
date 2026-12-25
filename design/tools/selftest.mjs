@@ -58,7 +58,7 @@ const CASES = [
   ['katalog: test_id deseni bozuk (Büyük_Harf)', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'test_id', { js: `document.querySelector('[data-test-id="katalog.button.default"]').setAttribute('data-test-id', 'Katalog_Button');` }],
   ['katalog: iki öğede aynı test_id', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'test_id', { js: `document.querySelector('[data-test-id="katalog.button.hover"]').setAttribute('data-test-id', 'katalog.button.default');` }],
   ['katalog: rol tanımdakiyle aynı değil (anahtar düğme oldu)', 'screen=katalog&state=girdiler&theme=dark&lang=tr', 'rol', { js: `document.querySelector('[data-test-id="katalog.toggle.default"]').setAttribute('role', 'button');` }],
-  ['sözde dil: düğme dar kaba sığmadı ve kesildi (UI-1.29)', 'screen=pano&state=normal&theme=dark&lang=pseudo', 'kırpma', { css: '.btn { max-width: 30px !important; overflow: hidden !important; }' }],
+  ['sözde dil: düğme dar kaba sığmadı ve kesildi (UI-1.29)', 'screen=katalog&state=dugmeler&theme=dark&lang=pseudo', 'kırpma', { css: '.btn { max-width: 30px !important; overflow: hidden !important; }' }],
   ['katalog: ikon düğmesinin adı silindi', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'rol', { js: `const b = document.querySelector('[data-test-id="katalog.icon-button.hover"]'); b.removeAttribute('aria-label'); b.removeAttribute('title');` }],
 ];
 
@@ -144,8 +144,12 @@ async function main() {
     const wrong = cs => cs.filter(([en, want]) => pseudo(en) !== want).length;
     const bent = cases.map(([en, want], i) => (i === 0 ? [en, want + 'x'] : [en, want]));
     rows.push({ name: 'sözde dil: JavaScript algoritması Rust ile paylaşılan durumlardan saptı', kind: 'sözde dil', red: wrong(bent) > 0, clean: wrong(cases) === 0 });
-    const runBudget = budget => { try { execFileSync(process.execPath, [join(here, 'check.mjs'), '--screen', 'pano', '--lang', 'pseudo'], { env: { ...process.env, FAUSTIAN_PSEUDO_BUDGET: String(budget) }, stdio: 'pipe' }); return false; } catch { return true; } };
-    rows.push({ name: 'sözde dil: kırpılan metin bütçeyi aştı', kind: 'sözde dil', red: runBudget(-1), clean: !runBudget(1000) });
+    const runKnown = known => { try { execFileSync(process.execPath, [join(here, 'check.mjs'), '--screen', 'ice-aktarma', '--lang', 'pseudo'], { env: { ...process.env, ...(known === null ? {} : { FAUSTIAN_PSEUDO_KNOWN: known }) }, stdio: 'pipe' }); return false; } catch { return true; } };
+    rows.push({ name: 'sözde dil: bilinenler listesinde olmayan YENİ kırpma', kind: 'sözde dil', red: runKnown('[]'), clean: !runKnown(null) });
+    // TR/EN ekranları tabanla aynı (B1): ray satırının yüksekliği 22 → 24 px yapılırsa karşılaştırma kırmızı olmalı
+    const runSame = (plant, screen = 'pano') => { try { execFileSync(process.execPath, [join(here, 'same-as-base.mjs'), '--base', 'WORKTREE', '--screen', screen, ...(plant ? ['--plant-css', plant] : [])], { stdio: 'pipe' }); return false; } catch { return true; } };
+    rows.push({ name: 'TR/EN ekranı tabandan saptı (ray satırı 22 → 24 px, B1)', kind: 'tabanla aynı', red: runSame('.subs { height: auto !important; min-height: 24px !important; }'), clean: !runSame('') });
+    rows.push({ name: 'TR/EN ekranı tabandan saptı (bölme başlığı iki satıra kırıldı)', kind: 'tabanla aynı', red: runSame('.pane-head { flex-wrap: wrap !important; width: 200px !important; }', 'ajanlar'), clean: !runSame('', 'ajanlar') });
   }
 
   const browser = await chromium.launch({ headless: true });

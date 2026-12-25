@@ -466,9 +466,9 @@ pub static DARK_HC: Palette = Palette {
 pub static LIGHT_HC: Palette = Palette {
     bg_0: Rgba::new(0xff, 0xff, 0xff, 0xff),
     bg_1: Rgba::new(0xff, 0xff, 0xff, 0xff),
-    bg_2: Rgba::new(0xff, 0xff, 0xff, 0xff),
-    bg_3: Rgba::new(0xf4, 0xf4, 0xf4, 0xff),
-    bg_4: Rgba::new(0xe8, 0xe8, 0xe8, 0xff),
+    bg_2: Rgba::new(0xf2, 0xf2, 0xf2, 0xff),
+    bg_3: Rgba::new(0xe6, 0xe6, 0xe6, 0xff),
+    bg_4: Rgba::new(0xd8, 0xd8, 0xd8, 0xff),
     bg_sel: Rgba::new(0xd6, 0xe4, 0xff, 0xff),
     overlay: Rgba::new(0x1a, 0x18, 0x14, 0x38),
     press: Rgba::new(0x1a, 0x18, 0x14, 0x2e),
@@ -537,6 +537,9 @@ pub struct Component {
 }
 
 pub const STATES: [&str; 6] = ["default","hover","pressed","focused","disabled","error"];
+
+/// The `test_id` pattern (`components.json` › `testIdPattern`); `fa-ui` checks its parser against it.
+pub const TEST_ID_PATTERN: &str = "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\.[a-z0-9]+(-[a-z0-9]+)*){2,}$";
 
 pub const COMPONENTS: &[Component] = &[
     Component { id: "button", role: "button", interactive: true, name: "text", gpui_role: "Button", gpui_text: "label" },

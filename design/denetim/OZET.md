@@ -4,12 +4,12 @@
 
 | Ölçü | Değer |
 |---|---|
-| Denetlenen sayfa (ekran × durum × tema × dil) | 521 |
-| Etkileşimli öğe / adsız | 22064 / 0 |
+| Denetlenen sayfa (ekran × durum × tema × dil) | 769 |
+| Etkileşimli öğe / adsız | 32566 / 0 |
 | axe ihlali (WCAG 2.2 A/AA) | 0 |
-| Çizilmiş kontrastı ölçülen yazı / AA altı | 62552 / 0 |
+| Çizilmiş kontrastı ölçülen yazı / AA altı | 92196 / 0 |
 | En düşük oran (normal yazı eşiğine göre) | 4.55 |
-| Ölçülmeyen yazı (neden) | ekran okuyucuya özel 10777, etkin olmayan (inert, devre dışı) 13618, resmin parçası 843, salt emoji 0, görünmez 11678, açık menünün altında kalan 122 |
+| Ölçülmeyen yazı (neden) | ekran okuyucuya özel 15927, etkin olmayan (inert, devre dışı) 20145, resmin parçası 1235, salt emoji 0, görünmez 17308, açık menünün altında kalan 183 |
 | Odak halkası denetlenen / başarısız | 1601 / 0 |
 | Klavye yapısı bulgusu | 0 |
 | Kırpma ve taşma | 0 |
@@ -19,27 +19,27 @@
 
 | Ekran | Durum | Sayfa | Öğe | Adsız | axe | Yazı | AA altı | En düşük | Kırpma | Klavye |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 01 İlk açılış | 5 | 21 | 223 | 0 | 0 | 1205 | 0 | 5.85 | 0 | 0 |
-| 02 İçe aktarma | 5 | 21 | 189 | 0 | 0 | 1650 | 0 | 5.76 | 0 | 0 |
-| 03 Pano | 6 | 25 | 1022 | 0 | 0 | 3222 | 0 | 4.79 | 0 | 0 |
-| 04 Ajanlar · yan yana | 8 | 34 | 1896 | 0 | 0 | 5350 | 0 | 4.58 | 0 | 0 |
-| 05 Odak · tek ajan | 7 | 29 | 1495 | 0 | 0 | 3625 | 0 | 4.79 | 0 | 0 |
-| 06 Yeni ajan | 5 | 21 | 324 | 0 | 0 | 953 | 0 | 4.73 | 0 | 0 |
-| 07 Kod · canlı ajan değişiklikleri | 5 | 21 | 1210 | 0 | 0 | 4355 | 0 | 4.79 | 0 | 0 |
-| 08 İnceleme | 6 | 25 | 1369 | 0 | 0 | 4887 | 0 | 4.79 | 0 | 0 |
-| 09 Fark | 6 | 25 | 1022 | 0 | 0 | 4558 | 0 | 4.55 | 0 | 0 |
-| 10 Bekleyenler | 5 | 21 | 1056 | 0 | 0 | 2703 | 0 | 4.66 | 0 | 0 |
-| 11 Projeler | 5 | 21 | 1353 | 0 | 0 | 3057 | 0 | 4.79 | 0 | 0 |
-| 12 İşler | 5 | 21 | 1096 | 0 | 0 | 2415 | 0 | 4.79 | 0 | 0 |
-| 13 Hesaplar | 5 | 21 | 648 | 0 | 0 | 2086 | 0 | 4.79 | 0 | 0 |
-| 14 Önizleme · tarayıcı | 5 | 21 | 1077 | 0 | 0 | 1981 | 0 | 4.79 | 0 | 0 |
-| 15 Önizleme · telefon | 5 | 21 | 1052 | 0 | 0 | 1972 | 0 | 4.79 | 0 | 0 |
-| 16 Terminal | 6 | 25 | 1585 | 0 | 0 | 5390 | 0 | 4.74 | 0 | 0 |
-| 17 Komut paleti | 6 | 25 | 317 | 0 | 0 | 1374 | 0 | 5.03 | 0 | 0 |
-| 18 Eşleştirme | 5 | 21 | 963 | 0 | 0 | 2379 | 0 | 4.79 | 0 | 0 |
-| 19 Ayarlar | 13 | 53 | 2935 | 0 | 0 | 6484 | 0 | 4.79 | 0 | 0 |
-| 20 Bildirimler | 7 | 29 | 592 | 0 | 0 | 1686 | 0 | 4.79 | 0 | 0 |
-| 21 Bileşen kataloğu | 4 | 20 | 640 | 0 | 0 | 1220 | 0 | 4.80 | 0 | 0 |
+| 01 İlk açılış | 5 | 31 | 327 | 0 | 0 | 1768 | 0 | 5.85 | 0 | 0 |
+| 02 İçe aktarma | 5 | 31 | 277 | 0 | 0 | 2421 | 0 | 5.76 | 0 | 0 |
+| 03 Pano | 6 | 37 | 1510 | 0 | 0 | 4747 | 0 | 4.79 | 0 | 0 |
+| 04 Ajanlar · yan yana | 8 | 50 | 2786 | 0 | 0 | 7875 | 0 | 4.58 | 0 | 0 |
+| 05 Odak · tek ajan | 7 | 43 | 2217 | 0 | 0 | 5373 | 0 | 4.79 | 0 | 0 |
+| 06 Yeni ajan | 5 | 31 | 478 | 0 | 0 | 1403 | 0 | 4.73 | 0 | 0 |
+| 07 Kod · canlı ajan değişiklikleri | 5 | 31 | 1786 | 0 | 0 | 6397 | 0 | 4.79 | 0 | 0 |
+| 08 İnceleme | 6 | 37 | 2025 | 0 | 0 | 7201 | 0 | 4.79 | 0 | 0 |
+| 09 Fark | 6 | 37 | 1514 | 0 | 0 | 6726 | 0 | 4.55 | 0 | 0 |
+| 10 Bekleyenler | 5 | 31 | 1560 | 0 | 0 | 3979 | 0 | 4.66 | 0 | 0 |
+| 11 Projeler | 5 | 31 | 1995 | 0 | 0 | 4495 | 0 | 4.79 | 0 | 0 |
+| 12 İşler | 5 | 31 | 1618 | 0 | 0 | 3559 | 0 | 4.79 | 0 | 0 |
+| 13 Hesaplar | 5 | 31 | 948 | 0 | 0 | 3051 | 0 | 4.79 | 0 | 0 |
+| 14 Önizleme · tarayıcı | 5 | 31 | 1591 | 0 | 0 | 2919 | 0 | 4.79 | 0 | 0 |
+| 15 Önizleme · telefon | 5 | 31 | 1554 | 0 | 0 | 2910 | 0 | 4.79 | 0 | 0 |
+| 16 Terminal | 6 | 37 | 2345 | 0 | 0 | 7966 | 0 | 4.74 | 0 | 0 |
+| 17 Komut paleti | 6 | 37 | 469 | 0 | 0 | 2030 | 0 | 5.03 | 0 | 0 |
+| 18 Eşleştirme | 5 | 31 | 1419 | 0 | 0 | 3507 | 0 | 4.79 | 0 | 0 |
+| 19 Ayarlar | 13 | 79 | 4373 | 0 | 0 | 9659 | 0 | 4.79 | 0 | 0 |
+| 20 Bildirimler | 7 | 43 | 878 | 0 | 0 | 2502 | 0 | 4.79 | 0 | 0 |
+| 21 Bileşen kataloğu | 4 | 28 | 896 | 0 | 0 | 1708 | 0 | 4.80 | 0 | 0 |
 
 ## En düşük belirteç kontrastları
 
@@ -62,9 +62,7 @@
 
 *Her ekranın normal durumu, koyu tema, TR; 42 sayfa. Bu iki kip kırmızı yapmaz; bulunanlar aşağıda.*
 
-- ice-aktarma/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%100" (num)
-- ice-aktarma/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%90" (num)
-- ice-aktarma/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%80" (num)
+- ice-aktarma/scale=125: kırpma: denetim pencerenin dışına taşıyor: "⌃⌥⌘N tuşuna taşı" (btn sm)
 - kod/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "Test onarımı" (kau c2)
 - kod/scale=125: kırpma: denetim kabının kenarını geçiyor: "SorS" (btn ghost sm)
 - projeler/scale=125: kırpma: denetimin yazısı tamamen kesildi: "Sepet toplamı tek yuvarlama" (ell )

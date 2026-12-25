@@ -6,8 +6,8 @@ use fa_ui::{
     a11y::{Accessible, Name, Spec, TestId, Violation, lint},
     gpui_ui::{
         Badge, Banner, Button, ButtonVariant, Checkbox, IMPLEMENTED, IconButton, MenuItem, Meter,
-        PENDING, StatusPill, Tab, TextField, Toggle, locale, theme,
-        tree_lint::{TreeViolation, lint_tree},
+        PENDING, StatusPill, Tab, TextField, Toggle, ak_role, locale, theme,
+        tree_lint::{TreeViolation, label_of, lint_tree},
     },
     i18n::Locale,
 };
@@ -94,49 +94,104 @@ fn constructors_refuse_a_blank_name_and_a_bad_test_id() {
     assert!(TestId::new("button").is_err());
 }
 
+/// Raw elements, as someone who bypasses the components would write them. Each one is a planted
+/// fault and must turn the tree lint red for the stated reason.
+fn raw(plant: &str) -> gpui::AnyElement {
+    use accesskit::Role as R;
+    match plant {
+        // the name is missing
+        "no-name" => div()
+            .id("t.button.raw")
+            .role(R::Button)
+            .accessibility_id("t.button.raw")
+            .into_any_element(),
+        // the id has two parts only
+        "short-id" => div()
+            .id("t.raw")
+            .role(R::Button)
+            .aria_label("Kısa kimlik")
+            .into_any_element(),
+        "bad-id" => div()
+            .id("Raw")
+            .role(R::Button)
+            .aria_label("Kötü")
+            .accessibility_id("Raw")
+            .into_any_element(),
+        // a toggle drawn as a button
+        "toggle-as-button" => div()
+            .id("t.toggle.raw")
+            .role(R::Button)
+            .aria_label("Bildirimler")
+            .into_any_element(),
+        // a tab that lost its role (GPUI itself refuses GenericContainer in debug builds)
+        "tab-as-group" => div()
+            .id("t.tab.raw")
+            .role(R::Group)
+            .aria_label("Genel")
+            .into_any_element(),
+        // roles the catalogue has no component for, nameless
+        "menu-item" => div()
+            .id("t.menu-item.raw")
+            .role(R::MenuItem)
+            .into_any_element(),
+        "menu-item-checkbox" => div()
+            .id("t.menu-item-checkbox.raw")
+            .role(R::MenuItemCheckBox)
+            .into_any_element(),
+        "tree-item" => div()
+            .id("t.tree-item.raw")
+            .role(R::TreeItem)
+            .into_any_element(),
+        // static text delivered as a label
+        "text-as-label" => div()
+            .id("t.badge.raw")
+            .role(R::Label)
+            .aria_label("3")
+            .into_any_element(),
+        "empty-text" => div()
+            .id("t.badge.raw")
+            .role(R::Label)
+            .aria_value("  ")
+            .into_any_element(),
+        // a clickable element without a role or an accessible id: GPUI makes no node for it
+        "roleless-click" => div()
+            .id("t.button.roleless")
+            .on_click(|_, _, _| {})
+            .into_any_element(),
+        "duplicate" => Button::new(tid("t.button.a"), name("İkinci")).into_any_element(),
+        other => panic!("unknown plant {other}"),
+    }
+}
+
 struct Screen {
-    /// Deliberately broken raw elements, as someone bypassing the components would write them.
     plant: Option<&'static str>,
 }
 
 impl Render for Screen {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let mut root = div().flex().flex_col();
         // The real components, rendered through their own `RenderOnce`.
-        root = root
+        let mut root = div()
+            .flex()
+            .flex_col()
             .child(Button::new(tid("t.button.a"), name("Aç")))
+            .child(IconButton::new(tid("t.icon-button.a"), name("Kapat"), "×"))
             .child(Toggle::new(tid("t.toggle.a"), name("Bildirimler"), true))
+            .child(Checkbox::new(tid("t.checkbox.a"), name("Hatırla"), false))
+            .child(TextField::new(
+                tid("t.text-field.a"),
+                name("Mesaj"),
+                "merhaba",
+            ))
+            .child(Tab::new(tid("t.tab.a"), name("Genel"), true))
+            .child(MenuItem::new(tid("t.menu-item.a"), name("Kopyala"), false))
             .child(Badge::new(tid("t.badge.a"), "3"))
+            .child(StatusPill::new(tid("t.status-pill.a"), "Çalışıyor"))
+            .child(Banner::new(tid("t.banner.a"), "Bağlantı kesildi"))
             .child(Meter::new(tid("t.meter.a"), name("Bağlam"), 0.4));
-        match self.plant {
-            Some("no-name") => root.child(
-                div()
-                    .id("t.button.raw")
-                    .role(accesskit::Role::Button)
-                    .accessibility_id("t.button.raw"),
-            ),
-            Some("short-id") => root.child(
-                div()
-                    .id("t.raw")
-                    .role(accesskit::Role::Button)
-                    .aria_label("Kısa kimlik"),
-            ),
-            Some("bad-id") => root.child(
-                div()
-                    .id("Raw")
-                    .role(accesskit::Role::Button)
-                    .aria_label("Kötü")
-                    .accessibility_id("Raw"),
-            ),
-            Some("duplicate") => root.child(Button::new(tid("t.button.a"), name("İkinci"))),
-            Some("empty-text") => root.child(
-                div()
-                    .id("t.badge.raw")
-                    .role(accesskit::Role::Label)
-                    .aria_value("  "),
-            ),
-            _ => root,
+        if let Some(p) = self.plant {
+            root = root.child(raw(p));
         }
+        root
     }
 }
 
@@ -153,30 +208,90 @@ fn tree_of(plant: Option<&'static str>, cx: &mut TestAppContext) -> String {
         .expect("tree built after activation")
 }
 
+#[test]
+fn every_catalogue_role_has_an_accesskit_role() {
+    for c in COMPONENTS {
+        // `None` (decoration) is the one name that maps to no role
+        assert_eq!(
+            ak_role(c.gpui_role).is_none(),
+            c.gpui_role == "None",
+            "{}",
+            c.id
+        );
+    }
+}
+
 #[gpui::test]
-fn a_screen_of_real_components_is_green_in_gpui_tree(cx: &mut TestAppContext) {
+fn every_real_component_is_green_in_the_gpui_tree_and_keeps_its_name(cx: &mut TestAppContext) {
     let json = tree_of(None, cx);
     assert_eq!(lint_tree(&json).unwrap(), vec![]);
-    // sanity: the dump really has our four nodes
-    assert!(json.contains("t.toggle.a") && json.contains("Bildirimler"));
+    // each implemented component is in the tree, and the name it announces is the one it was given
+    for (id, label) in [
+        ("t.button.a", "Aç"),
+        ("t.icon-button.a", "Kapat"),
+        ("t.toggle.a", "Bildirimler"),
+        ("t.checkbox.a", "Hatırla"),
+        ("t.text-field.a", "Mesaj"),
+        ("t.tab.a", "Genel"),
+        ("t.menu-item.a", "Kopyala"),
+        ("t.meter.a", "Bağlam"),
+    ] {
+        assert_eq!(label_of(&json, id).as_deref(), Some(label), "{id}");
+    }
 }
 
 #[gpui::test]
 fn raw_elements_that_skip_the_rules_turn_the_tree_lint_red(cx: &mut TestAppContext) {
-    for (plant, check) in [
-        (
-            "no-name",
-            (|v: &TreeViolation| matches!(v, TreeViolation::NoName { .. }))
-                as fn(&TreeViolation) -> bool,
-        ),
+    type Check = fn(&TreeViolation) -> bool;
+    let cases: [(&str, Check); 9] = [
+        ("no-name", |v| matches!(v, TreeViolation::NoName { .. })),
         ("short-id", |v| matches!(v, TreeViolation::NoTestId { .. })),
         ("bad-id", |v| matches!(v, TreeViolation::NoTestId { .. })),
-        ("empty-text", |v| matches!(v, TreeViolation::NoValue { .. })),
-    ] {
-        let json = tree_of(Some(plant), cx);
-        let v = lint_tree(&json).unwrap();
+        ("toggle-as-button", |v| {
+            matches!(v, TreeViolation::RoleMismatch { .. })
+        }),
+        ("tab-as-group", |v| {
+            matches!(v, TreeViolation::RoleMismatch { .. })
+        }),
+        ("menu-item", |v| {
+            matches!(v, TreeViolation::RoleMismatch { .. })
+        }),
+        ("menu-item-checkbox", |v| {
+            matches!(v, TreeViolation::UnknownComponent { .. })
+        }),
+        ("tree-item", |v| {
+            matches!(v, TreeViolation::UnknownComponent { .. })
+        }),
+        ("text-as-label", |v| {
+            matches!(v, TreeViolation::StaticTextAsLabel { .. })
+        }),
+    ];
+    for (plant, check) in cases {
+        let v = lint_tree(&tree_of(Some(plant), cx)).unwrap();
         assert!(v.iter().any(check), "planted `{plant}` stayed green: {v:?}");
     }
+    let v = lint_tree(&tree_of(Some("empty-text"), cx)).unwrap();
+    assert!(
+        v.iter().any(|v| matches!(v, TreeViolation::NoValue { .. })),
+        "{v:?}"
+    );
+}
+
+/// A clickable element without a role has no node in GPUI's tree, so no tree lint can see it;
+/// the source scan (`a11y::scan_dir`) is what stops it. Both facts are pinned here.
+#[gpui::test]
+fn a_roleless_click_has_no_node_and_is_caught_by_the_source_scan(cx: &mut TestAppContext) {
+    let json = tree_of(Some("roleless-click"), cx);
+    assert!(
+        !json.contains("t.button.roleless"),
+        "GPUI now makes a node for it: the tree lint can check it"
+    );
+    assert!(
+        !fa_ui::a11y::raw_interactive_hits(
+            "div().id(\"t.button.roleless\").on_click(|_, _, _| {})"
+        )
+        .is_empty()
+    );
 }
 
 /// GPUI itself refuses two nodes with the same id (debug builds), so a duplicate `test_id`
@@ -187,49 +302,30 @@ fn a_duplicate_test_id_stops_gpui_itself(cx: &mut TestAppContext) {
     tree_of(Some("duplicate"), cx);
 }
 
-/// Interactive elements and roles belong in `components.rs`; anything else in `src/` that
-/// wires a click or a role bypasses the name and test_id requirement.
-fn raw_interactive_hits(source: &str) -> Vec<&'static str> {
-    [
-        ".on_click(",
-        ".role(",
-        ".on_a11y_action(",
-        ".on_mouse_down(",
-    ]
-    .into_iter()
-    .filter(|p| source.contains(p))
-    .collect()
-}
-
 #[test]
 fn source_outside_the_components_has_no_raw_interactive_elements() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut stack = vec![dir];
-    while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(d).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                stack.push(p);
-            } else if p.extension().is_some_and(|x| x == "rs")
-                && p.file_name().unwrap() != "components.rs"
-            {
-                let src = std::fs::read_to_string(&p).unwrap();
-                // doc comments and the scan's own patterns do not count
-                let code: String = src
-                    .lines()
-                    .filter(|l| !l.trim_start().starts_with("//"))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                assert_eq!(
-                    raw_interactive_hits(&code),
-                    Vec::<&str>::new(),
-                    "{}",
-                    p.display()
-                );
-            }
-        }
-    }
-    // planted fault: the scan must see a raw clickable
-    assert!(!raw_interactive_hits("div().id(\"x\").on_click(|_, _, _| {})").is_empty());
-    assert!(!raw_interactive_hits("div().role(Role::Button)").is_empty());
+    let hits = fa_ui::a11y::scan_dir(&dir, &["components.rs", "a11y.rs"]).unwrap();
+    assert!(hits.is_empty(), "{hits:?}");
+}
+
+/// The theme the app starts with is the one the system asks for (neutral dark on a dark system),
+/// not something pinned.
+#[gpui::test]
+fn the_gpui_init_follows_the_system_and_defaults_to_neutral_dark(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        theme::init(cx);
+        let want = fa_ui::theme::resolve(
+            fa_ui::theme::ThemeChoice::System,
+            theme::system_of(cx.window_appearance(), false),
+        );
+        assert_eq!(theme::current(cx), want);
+        assert_eq!(
+            fa_ui::theme::resolve(
+                fa_ui::theme::ThemeChoice::System,
+                theme::system_of(gpui::WindowAppearance::Dark, false)
+            ),
+            faustian_tokens::ThemeId::Dark
+        );
+    });
 }

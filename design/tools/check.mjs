@@ -161,6 +161,8 @@ async function main() {
     }
     // renk varyantı B (sıcak grafit): her ekranın normal durumu da denetlenir
     if (!quick && !arg("lang")) for (const state of warmStates) jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme: 'dark-warm', lang: 'tr' });
+    // yüksek karşıtlık (v57vpn, UI-1.3): her ekran, her durum, koyu YK·TR ve açık YK·EN; piksellerden kontrast dahil
+    if (!quick && !arg('lang')) for (const state of s.states) for (const [theme, lang] of [['dark-hc', 'tr'], ['light-hc', 'en']]) jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme, lang });
     // ray sağda: DOM sırası (Tab ve F6) ekrandaki sırayla aynı olmalı
     if (!quick && !arg("lang") && s.id === 'ajanlar') jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark', lang: 'tr', extra: 'rail=right' });
     // bilgi amaçlı (kırmızı yapmaz, OZET.md'de sayılır): büyük yazı (%125) ve sıkı yoğunluk, normal durum, koyu, TR
@@ -185,18 +187,23 @@ async function main() {
   await browser.close();
   results.sort((a, b) => (a.no + a.screen + a.state + a.theme + a.lang).localeCompare(b.no + b.screen + b.state + b.theme + b.lang));
 
-  // Sözde dil (UI-1.29): kırpılan metin sayısı bütçeyi (design/i18n/pseudo-budget.json) aşarsa kırmızı; çevrilmeyen sayfa her zaman kırmızı.
+  // Sözde dil (UI-1.29): bilinen kırpmalar design/i18n/pseudo-known.json'da tek tek yazılıdır; listede olmayan YENİ kırpma kırmızıdır
+  // (sayı değil liste: biri düzelirken başkası çıkarsa yeşil kalmaz). Çevrilmeyen sayfa her zaman kırmızı.
   const pseudo = results.filter(r => r.pseudo);
-  const pseudoClip = pseudo.flatMap(r => r.clip.map(c => `${r.screen}/${r.state}: ${c.why}: "${c.text}" (${c.cls})`));
-  const budget = process.env.FAUSTIAN_PSEUDO_BUDGET !== undefined ? Number(process.env.FAUSTIAN_PSEUDO_BUDGET) : JSON.parse(readFileSync(join(design, 'i18n', 'pseudo-budget.json'), 'utf8')).clip;
+  const keyOf = (r, c) => `${r.screen}/${r.state}|${c.why}|${c.text}`;
+  const pseudoRows = pseudo.flatMap(r => r.clip.map(c => ({ key: keyOf(r, c), screen: r.screen, state: r.state, why: c.why, text: c.text, cls: c.cls, px: c.px })));
+  const known = new Set(process.env.FAUSTIAN_PSEUDO_KNOWN !== undefined ? JSON.parse(process.env.FAUSTIAN_PSEUDO_KNOWN) : JSON.parse(readFileSync(join(design, 'i18n', 'pseudo-known.json'), 'utf8')).entries);
+  const fresh = pseudoRows.filter(x => !known.has(x.key));
   for (const r of pseudo) if (!r.pseudoOk) failures.push({ where: `${r.screen}/${r.state}/pseudo`, what: 'sözde dil çevrilmedi (metin köşeli parantezli ve aksanlı değil)' });
-  if (pseudoClip.length > budget) failures.push({ where: 'sözde dil', what: `kırpılan metin ${pseudoClip.length} > bütçe ${budget} (design/i18n/pseudo-budget.json); yeni kırpma getirmeyin ya da düzeltin` });
-  for (const l of pseudoClip) console.log(`SÖZDE ${l}`);
-  if (!arg('lang') || arg('lang').includes('pseudo')) console.log(`sözde dil: ${pseudo.length} sayfa, ${pseudoClip.length} kırpılan metin (bütçe ${budget})`);
+  for (const x of fresh) failures.push({ where: `${x.screen}/${x.state}/pseudo`, what: `sözde dilde YENİ kırpma (${x.px} px): ${x.why}: "${x.text}" (${x.cls}); düzeltin ya da bilinenlere yazın (design/i18n/pseudo-known.json)` });
+  if (process.env.FAUSTIAN_PSEUDO_LIST) writeFileSync(process.env.FAUSTIAN_PSEUDO_LIST, JSON.stringify(pseudoRows, null, 1));
+  if (!arg('lang') || arg('lang').includes('pseudo')) {
+    for (const x of pseudoRows) console.log(`SÖZDE ${x.key} (${x.cls}) ${x.px}px`);
+    console.log(`sözde dil: ${pseudo.length} sayfa, ${pseudoRows.length} kırpılan metin, ${fresh.length} yeni, ${known.size} bilinen`);
+  }
   const info = results.filter(r => r.info && !r.pseudo);
   const warnings = info.flatMap(r => pageFailures(r, `${r.screen}/${r.extra}`).map(f => `${f.where}: ${f.what}`));
   results.splice(0, results.length, ...results.filter(r => !r.info));
-  if (process.env.FAUSTIAN_PSEUDO_LIST) writeFileSync(process.env.FAUSTIAN_PSEUDO_LIST, pseudoClip.join('\n') + '\n');
   for (const r of results) failures.push(...pageFailures(r, `${r.screen}/${r.state}/${r.theme}/${r.lang}${r.extra ? '/' + r.extra : ''}`));
 
   const outDir = join(design, 'denetim');
@@ -218,7 +225,7 @@ async function main() {
     tokenPairs: tc.length, tokenPairsFailed: tc.filter(r => !r.ok).length,
     failures: failures.length,
     infoPages: info.length, infoWarnings: warnings.length,
-    pseudoPages: pseudo.length, pseudoClipped: pseudoClip.length, pseudoBudget: budget,
+    pseudoPages: pseudo.length, pseudoClipped: pseudoRows.length, pseudoNew: fresh.length, pseudoKnown: known.size,
   };
   if (!only && !quick) {
     writeFileSync(join(outDir, 'sonuc.json'), JSON.stringify({ summary, failures, pages: results.map(r => ({ screen: r.screen, state: r.state, theme: r.theme, lang: r.lang, controls: r.controls.length, unnamed: r.unnamed.length, axe: r.axe.violations.map(v => v.id), texts: r.px.measured.length, below: r.px.measured.filter(m => !(m.ratio >= m.min)).length, minText: r.px.measured.length ? Math.min(...r.px.measured.map(m => m.ratio)) : null, clip: r.clip.length, keys: r.keys.length, focus: r.focus.length })) }, null, 1));
