@@ -10,8 +10,7 @@
 
 use fa_chat_pane::{Call, HubIn};
 use faustian_hub_client::{Account, AppHub, ConnectError, HubOpts, HubProgram};
-use faustian_link::StreamItem;
-use faustian_proto::generated::ops::ChatSubscribeArgsForm;
+use faustian_link::{StreamItem, Subscription};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -139,6 +138,18 @@ fn failed(e: &dyn ErrorWord) -> FromHub {
     }
 }
 
+/// The pane's `chat.subscribe` args as a subscription, every arg kept (`chat`, `tail`, …) and
+/// `form: "full"`, so the page carries what v2's chat draws.
+pub(crate) fn chat_subscription(args: &Value) -> Subscription {
+    let mut s = Subscription::chat(args.get("chat").and_then(Value::as_str).unwrap_or_default());
+    if let Some(m) = args.as_object() {
+        for (k, v) in m {
+            s.args.insert(k.clone(), v.clone());
+        }
+    }
+    s.arg("form", "full")
+}
+
 /// One request: `agent.start`, or a chat pane's call as `fa_chat_pane`'s table says
 /// (`chat.subscribe` → `open_chat_with(full)` and its deltas; `chat.send`; `chat.stop`;
 /// `chat.page`, `permission.answer` → `call_raw`).
@@ -169,10 +180,8 @@ async fn carry_out(app: &AppHub, what: ToHub, tx: &mpsc::Sender<FromHub>) {
         .unwrap_or_default();
     match call.op {
         "chat.subscribe" => {
-            let tail = call.args.get("tail").and_then(Value::as_u64);
-            let mut open = match app
-                .open_chat_with(chat, tail, Some(ChatSubscribeArgsForm::Full))
-                .await
+            // Raw, not `open_chat_with`: the typed `ChatPage` would drop v2's extra fields.
+            let (page, mut events) = match app.hub().subscribe(chat_subscription(&call.args)).await
             {
                 Ok(o) => o,
                 Err(e) => {
@@ -180,11 +189,10 @@ async fn carry_out(app: &AppHub, what: ToHub, tx: &mpsc::Sender<FromHub>) {
                     return;
                 }
             };
-            let page = serde_json::to_value(&open.page).unwrap_or(Value::Null);
             if !pane(HubIn::Page(page)) {
                 return;
             }
-            while let Some(item) = open.events.next().await {
+            while let Some(item) = events.next().await {
                 let ok = match item {
                     StreamItem::Event(e) if e.event == "chat.delta" => {
                         pane(HubIn::Delta(Value::Object(e.data)))
@@ -273,6 +281,15 @@ mod tests {
             tool: None,
             raw: json!({}),
         }
+    }
+
+    #[test]
+    fn the_chat_subscription_keeps_the_panes_args_and_asks_for_the_full_page() {
+        let s = chat_subscription(&json!({"chat": "hub:3", "tail": 50, "form": "lite"}));
+        assert_eq!(s.op, "chat.subscribe");
+        assert_eq!(s.args.get("chat"), Some(&json!("hub:3")));
+        assert_eq!(s.args.get("tail"), Some(&json!(50)));
+        assert_eq!(s.args.get("form"), Some(&json!("full")));
     }
 
     #[test]
