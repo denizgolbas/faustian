@@ -518,6 +518,11 @@
             "description": "The first message.",
             "maxLength": 100000
           },
+          "nickname": {
+            "type": "string",
+            "description": "The chat's name (Chat N by default).",
+            "maxLength": 200
+          },
           "model": {
             "type": "string",
             "description": "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value).",

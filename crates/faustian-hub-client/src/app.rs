@@ -122,6 +122,7 @@ impl AppHub {
             account: account.into(),
             folder: folder.to_string_lossy().into_owned(),
             prompt: prompt.map(str::to_string),
+            nickname: None,
             model: None,
             effort: None,
             mode: None,

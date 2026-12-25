@@ -4,11 +4,13 @@
 //!   (faustian-hub-wire's listener and server) and the stop rules.
 //! - [`hub`]: the ops and the agent sessions; [`chats`]: transcripts, deltas, subscribers.
 //! - The agent processes are faustian-agent's (ACP over the agent's stdio).
+//! - [`events`]: hub-wide events (`events.subscribe`: the live chat list).
 //! - [`store`]: chats on disk under the data root, so they outlive the hub.
 //! - [`ask`]: `faustiand ask`, a command-line client (start the hub if needed, send, print).
 
 pub mod ask;
 pub mod chats;
 pub mod daemon;
+pub mod events;
 pub mod hub;
 pub mod store;
