@@ -533,3 +533,53 @@ async fn ndjson_deltas_that_overtake_a_chunked_page_are_kept() {
 async fn framed_deltas_that_overtake_a_chunked_page_are_kept() {
     deltas_that_overtake_a_chunked_page_are_kept(Framing::Framed).await;
 }
+
+/// Two chunked results can alternate on the wire (zzweap's writer switches lanes between pieces:
+/// a page in the chat lane, a body in the bodies lane). Each call's chunks are joined on their
+/// own.
+async fn two_chunked_results_can_alternate(framing: Framing) {
+    let held = Arc::new(Mutex::new(None::<u64>));
+    let h = held.clone();
+    let hub = Hub::new(framing, move |id, op, _| match op {
+        "first" => {
+            *h.lock().unwrap() = Some(id);
+            Vec::new()
+        }
+        "second" => {
+            let first = h.lock().unwrap().take().expect("first came first");
+            let a = pieces(&ok(first, json!({"which": "first", "big": big_data()})), 3);
+            let b = pieces(&ok(id, json!({"which": "second", "big": big_data()})), 2);
+            vec![
+                chunk(framing, first, &a[0]),
+                chunk(framing, id, &b[0]),
+                chunk(framing, first, &a[1]),
+                chunk(framing, id, &b[1]),
+                chunk(framing, first, &a[2]),
+            ]
+        }
+        _ => Vec::new(),
+    });
+    let link = hub.link(None).await;
+    let first = tokio::spawn({
+        let link = link.clone();
+        async move { link.call_raw("first", json!({}), None).await }
+    });
+    hub.saw("first").await;
+    let second = link.call_raw("second", json!({}), None).await.unwrap();
+    assert_eq!(second, json!({"which": "second", "big": big_data()}));
+    let first = first.await.unwrap().unwrap();
+    assert_eq!(first, json!({"which": "first", "big": big_data()}));
+    assert_eq!(link.stats().dropped, 0);
+    drop(held);
+    link.close().await;
+}
+
+#[tokio::test]
+async fn ndjson_two_chunked_results_can_alternate() {
+    two_chunked_results_can_alternate(Framing::Ndjson).await;
+}
+
+#[tokio::test]
+async fn framed_two_chunked_results_can_alternate() {
+    two_chunked_results_can_alternate(Framing::Framed).await;
+}
