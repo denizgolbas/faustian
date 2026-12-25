@@ -2,7 +2,9 @@
 //! do, and its next message tries again: an account not signed in (`accounts.list` says so; the
 //! sign-in command is named), no adapter installed (the install command), an agent that exits
 //! at start (its error, and how to reinstall), one that does not answer (a time limit), and one
-//! that exits in a turn (the next message starts it anew, with its session).
+//! that exits in a turn (the next message starts it anew, with its session). A folder the agent
+//! cannot work in (not there, a file, not readable, not a full path) is refused at once, saying
+//! why, and nothing is made.
 //!
 //! The real `~/.faustian` is never reached: HOME is an empty scratch folder, and the adapters
 //! folder an empty one.
@@ -233,5 +235,72 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
         "stub-1",
         "the new agent took up the session"
     );
+    stop(c, &root).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_the_agent_cannot_work_in_is_refused_saying_why() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let empty = dir.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
+    let c = HubClient::connect(opts(&root, program)).await.unwrap();
+    let refused = |folder: String| {
+        let c = &c;
+        async move {
+            match c
+                .call_raw(
+                    "agent.start",
+                    json!({"account": "claude", "folder": folder}),
+                )
+                .await
+            {
+                Err(faustian_link::LinkError::Hub {
+                    code: Some(faustian_proto::ErrorCode::BadArgs),
+                    message,
+                    ..
+                }) => message,
+                other => panic!("refused as BAD_ARGS, not {other:?}"),
+            }
+        }
+    };
+    let gone = dir.path().join("gone");
+    let m = refused(gone.to_string_lossy().into_owned()).await;
+    assert!(m.contains("does not exist") && m.contains("gone"), "{m}");
+    let file = dir.path().join("notes.md");
+    std::fs::write(&file, "x").unwrap();
+    let m = refused(file.to_string_lossy().into_owned()).await;
+    assert!(m.contains("is a file, not a folder"), "{m}");
+    let m = refused("work".into()).await;
+    assert!(m.contains("is not a full path"), "{m}");
+    let m = refused(String::new()).await;
+    assert!(m.contains("No folder was given"), "{m}");
+
+    // A folder this user may not read (where permissions say so: not on Windows, not as root).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = dir.path().join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read_dir(&locked).is_err() {
+            let m = refused(locked.to_string_lossy().into_owned()).await;
+            assert!(
+                m.contains("cannot be read") && m.contains("permission denied"),
+                "{m}"
+            );
+        }
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    // Nothing was made: no chat, and not even the account's folder.
+    assert_eq!(
+        c.call_raw("chats.list", json!({})).await.unwrap(),
+        json!([])
+    );
+    assert!(!root.path().join("accounts").join("claude").exists());
     stop(c, &root).await;
 }
