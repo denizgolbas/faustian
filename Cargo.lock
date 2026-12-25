@@ -2108,6 +2108,8 @@ dependencies = [
  "faustian-hub-wire",
  "faustian-link",
  "faustian-proto",
+ "jiff",
+ "regex",
  "serde_json",
  "tempfile",
  "tokio",

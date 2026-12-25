@@ -22,6 +22,8 @@ faustian-hub-wire = { path = "../faustian-hub-wire" }
 faustian-hub-client = { path = "../faustian-hub-client" }
 faustian-link = { path = "../faustian-link" }
 faustian-proto = { path = "../faustian-proto" }
+jiff = "0.2"
+regex = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "time", "sync", "macros", "signal", "process"] }
 

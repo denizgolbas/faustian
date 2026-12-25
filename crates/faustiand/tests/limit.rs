@@ -1,0 +1,140 @@
+//! A chat's outcome after its turn: `limit` when the account's usage limit stopped it (said as
+//! an ordinary answer, or in the turn's error), with `resetsAt` when the agent said when it
+//! opens again; `interrupted` when the turn was stopped; `done` when it finished.
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use serde_json::{Value, json};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fl")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+/// Reads the chat's row until `want` holds for it (and the chat is idle); that row.
+async fn row_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let rows = c.call_raw("chats.list", json!({})).await.unwrap();
+            let row = rows
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["key"] == chat)
+                .cloned()
+                .unwrap_or(Value::Null);
+            if row["state"] == "idle" && want(&row) {
+                return row;
+            }
+        }
+    })
+    .await
+    .expect("in time")
+}
+
+async fn send(c: &HubClient, chat: &str, text: &str) {
+    c.call_raw("chat.send", json!({"chat": chat, "text": text}))
+        .await
+        .unwrap();
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_stopped_by_the_usage_limit_says_so_and_when_it_opens() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "hit-limit"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+
+    // "You've hit your limit · resets 7pm (Europe/Istanbul)": the next 7pm there.
+    let row = row_until(&c, &chat, |r| r["outcome"] == "limit").await;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let at = row["resetsAt"].as_i64().expect("resetsAt");
+    assert!(at > now && at <= now + 24 * 3_600_000, "{at} after {now}");
+    assert_eq!(at % 3_600_000, 0, "on the hour (Istanbul is UTC+3)");
+
+    send(&c, &chat, "hello").await;
+    let row = row_until(&c, &chat, |r| r["outcome"] == "done").await;
+    assert!(row.get("resetsAt").is_none(), "{row}");
+
+    // In the turn's error, with the time as seconds.
+    send(&c, &chat, "quota-error").await;
+    let row = row_until(&c, &chat, |r| r["outcome"] == "limit").await;
+    assert_eq!(row["resetsAt"], 1_767_225_600_000i64);
+
+    // Stopped: cut off.
+    send(&c, &chat, "slow").await;
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat}))
+                .await
+                .unwrap();
+            if p["meta"]["state"] == "running" {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the slow turn runs");
+    c.call_raw("chat.stop", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let row = row_until(&c, &chat, |r| r["outcome"] == "interrupted").await;
+    assert!(row.get("resetsAt").is_none());
+
+    // A refusal is the agent's finished answer.
+    send(&c, &chat, "refuse").await;
+    row_until(&c, &chat, |r| r["outcome"] == "done").await;
+    stop(c, &root).await;
+}
