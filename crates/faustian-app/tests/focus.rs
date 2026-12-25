@@ -1,4 +1,5 @@
-//! Keyboard focus between the top bar and the chat island (h5mf9j), answered by the test
+//! Keyboard focus between the top bar and the chat island (h5mf9j; the shell page loads the
+//! same page side, 6ywhky), answered by the test
 //! driver (`t01-driver`, feature `automation`) as in `tests/drive.rs`: the app opens hidden
 //! against the real hub and faustiand's stand-in agent. A chat is started from the top bar;
 //! when its page is ready the composer has focus, and F6 pressed in the page (a reserved
@@ -26,6 +27,12 @@ const CALL: Duration = Duration::from_secs(30);
 /// waiting is needed here (the driver's `island.eval` takes a synchronous function body).
 const FOCUSED_JS: &str = "const el = document.activeElement; \
      return el ? (el.id || el.tagName) : null;";
+
+/// The shell page takes part in the handover: `focus.js` started, its two sentinels around
+/// the page (Tab past either end leaves the island), and v2's shell drawn between them.
+const SHELL_FOCUS_JS: &str = "return [typeof window.faustianFocus, \
+     document.querySelectorAll('[data-faustian-sentinel]').length, \
+     document.querySelector('#root').childElementCount > 0];";
 
 /// A keydown for F6 where a real one would arrive: on the focused element, bubbling.
 const PRESS_F6_JS: &str = "const e = new KeyboardEvent('keydown', \
@@ -88,6 +95,17 @@ fn a_chat_opens_with_its_composer_focused_and_f6_goes_to_the_top_bar() {
             "wait_for",
             json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
         )?;
+        // Before a chat, the island is the shell's; its page has the focus script started.
+        call(
+            "wait_for",
+            json!({"cond": {"event": "ready"}, "timeout_ms": 20000}),
+        )?;
+        let shell = call("island.eval", json!({"js": SHELL_FOCUS_JS}))?;
+        assert_eq!(
+            shell,
+            json!(["object", 2, true]),
+            "the shell page has no focus script"
+        );
         // The title is a stop of the top bar from the start.
         let title = call("query", json!({"test_id": "app.label.title"}))?;
         assert_eq!(title.as_array().map(Vec::len), Some(1), "{title}");
