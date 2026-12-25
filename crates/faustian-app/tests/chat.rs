@@ -70,7 +70,19 @@ fn the_window_draws_the_streamed_answer_on_the_chat_page() {
             "hub {hub} still runs"
         );
     }
-    // The next start (a new hub; faustiand keeps chats across restarts) opens it again.
+}
+
+/// The window closed and the hub ended with it; the next start (a new hub: faustiand keeps
+/// chats across restarts) opens the last chat again and draws its answer.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_next_start_opens_the_last_chat_again() {
+    let s = Scratch::new();
+    let first = s.app_with(
+        &["--smoke-chat", "merhaba", "--exit-after-ms", "60000"],
+        &[("FAUSTIAN_TEST_ACP", ACP)],
+    );
+    assert!(first.status.success(), "{:?}", events(&first));
     let again = s.app_with(
         &["--smoke-reopen", "--exit-after-ms", "60000"],
         &[("FAUSTIAN_TEST_ACP", ACP)],
