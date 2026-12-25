@@ -1,0 +1,227 @@
+//! When an agent cannot start, the chat fails at once with a notice that says why and what to
+//! do, and its next message tries again: an account not signed in (`accounts.list` says so; the
+//! sign-in command is named), no adapter installed (the install command), an agent that exits
+//! at start (its error, and how to reinstall), one that does not answer (a time limit), and one
+//! that exits in a turn (the next message starts it anew, with its session).
+//!
+//! The real `~/.faustian` is never reached: HOME is an empty scratch folder, and the adapters
+//! folder an empty one.
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fs")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root, program: HubProgram) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(program);
+    o
+}
+
+/// Waits until the chat has failed with `n` notices; its notices.
+async fn failed_with(c: &HubClient, chat: &str, n: usize) -> Vec<String> {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let page = c
+                .call_raw("chat.page", json!({"chat": chat}))
+                .await
+                .unwrap();
+            let notices: Vec<String> = page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|i| i["kind"] == "notice")
+                .map(|i| i["text"].as_str().unwrap_or("").to_string())
+                .collect();
+            if page["meta"]["state"] == "failed" && notices.len() >= n {
+                return notices;
+            }
+        }
+    })
+    .await
+    .expect("the chat fails in time")
+}
+
+async fn ends(pid: u32) {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the process ends within 10 s");
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    ends(pid).await;
+}
+
+async fn start(c: &HubClient, folder: &Path) -> String {
+    std::fs::create_dir_all(folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy()}),
+        )
+        .await
+        .unwrap();
+    r["chat"].as_str().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tries_again() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let empty = dir.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    // No stand-in agent: the real path (the sign-in check, then the adapter search).
+    let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .env("FAUSTIAN_ACP_ADAPTERS", &empty)
+        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
+    let c = HubClient::connect(opts(&root, program)).await.unwrap();
+    let accounts = c.call_raw("accounts.list", json!({})).await.unwrap();
+    assert_eq!(accounts["accounts"], json!([]));
+
+    let chat = start(&c, &dir.path().join("work")).await;
+    let notices = failed_with(&c, &chat, 1).await;
+    let n = &notices[0];
+    assert!(n.contains("is not signed in"), "{n}");
+    assert!(
+        n.contains("CLAUDE_CONFIG_DIR") && n.contains("/login"),
+        "{n}"
+    );
+    assert!(n.contains("send your message again"), "{n}");
+    let accounts = c.call_raw("accounts.list", json!({})).await.unwrap();
+    assert_eq!(
+        (
+            &accounts["accounts"][0]["id"],
+            &accounts["accounts"][0]["signedIn"]
+        ),
+        (&json!("claude"), &json!(false))
+    );
+
+    // Signed in (what /login writes, as far as faustiand reads it): accounts.list says so, and
+    // the next message tries again; now the adapter is missing, and the notice says how to
+    // install it.
+    std::fs::write(
+        root.path()
+            .join("accounts")
+            .join("claude")
+            .join(".claude.json"),
+        r#"{"oauthAccount": {"accountUuid": "test"}}"#,
+    )
+    .unwrap();
+    let accounts = c.call_raw("accounts.list", json!({})).await.unwrap();
+    assert_eq!(accounts["accounts"][0]["signedIn"], true);
+    let sent = c
+        .call_raw("chat.send", json!({"chat": chat, "text": "hello"}))
+        .await
+        .unwrap();
+    assert_eq!(sent["status"], "sent", "a failed chat takes a message");
+    let notices = failed_with(&c, &chat, 2).await;
+    let n = &notices[1];
+    assert!(n.contains("adapter is not installed"), "{n}");
+    assert!(n.contains("npm install --prefix"), "{n}");
+    assert!(n.ends_with("Then send your message again."), "{n}");
+    stop(c, &root).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let empty = dir.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+        .env("FAUSTIAN_AGENT_START_MS", "1000")
+        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
+    let c = HubClient::connect(opts(&root, program)).await.unwrap();
+
+    // Exits at start (a broken install): its error, and how to reinstall.
+    let chat = start(&c, &dir.path().join("exit-at-start")).await;
+    let n = &failed_with(&c, &chat, 1).await[0];
+    assert!(
+        n.contains("did not start") && n.contains("Cannot find module"),
+        "{n}"
+    );
+    assert!(
+        n.contains("reinstall") && n.contains("npm install --prefix"),
+        "{n}"
+    );
+
+    // Never answers: the time limit fails the chat (and ends the process), not a wait for ever.
+    let hang = dir.path().join("no-answer");
+    let chat = start(&c, &hang).await;
+    let n = &failed_with(&c, &chat, 1).await[0];
+    assert!(n.contains("did not answer within 1 s"), "{n}");
+    let pid: u32 = std::fs::read_to_string(hang.join("stub.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    ends(pid).await;
+
+    // Exits in a turn: the notice says to send again, and that starts it anew with its session.
+    let work = dir.path().join("work");
+    let chat = start(&c, &work).await;
+    c.call_raw("chat.send", json!({"chat": chat, "text": "exit now"}))
+        .await
+        .unwrap();
+    let n = &failed_with(&c, &chat, 1).await[0];
+    assert!(n.contains("exited (code 3)"), "{n}");
+    assert!(n.contains("Send your message again"), "{n}");
+    c.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
+        .await
+        .unwrap();
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let page: Value = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let page = c
+                .call_raw("chat.page", json!({"chat": chat}))
+                .await
+                .unwrap();
+            let answered = page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|i| i["kind"] == "agent" && i["text"] == "echo: again");
+            if answered && page["meta"]["state"] == "idle" {
+                return page;
+            }
+        }
+    })
+    .await
+    .expect("answered in time");
+    assert_eq!(page["meta"]["state"], "idle");
+    assert_eq!(
+        std::fs::read_to_string(work.join("loaded")).unwrap(),
+        "stub-1",
+        "the new agent took up the session"
+    );
+    stop(c, &root).await;
+}

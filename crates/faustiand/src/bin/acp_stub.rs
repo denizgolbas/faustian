@@ -7,6 +7,9 @@
 //! with `stopReason` "refusal". `session/new` writes the stub's pid to `stub.pid` in the session's
 //! folder; in a folder whose name contains "no-session" it then fails. `session/load` replays a
 //! line of history and writes the session id to `loaded` in the folder ("no-load": it fails).
+//! Started in a folder whose name contains "exit-at-start", it writes a Node.js-like error to
+//! stderr and exits at once (as a broken adapter install does); in one containing "no-answer",
+//! `session/new` is never answered (an agent that hangs).
 //! A prompt containing "slow" streams a long answer, one numbered line every 50 ms for at most
 //! 30 s, until a `session/cancel` comes; it then ends its turn with `stopReason` "cancelled".
 
@@ -22,6 +25,11 @@ fn send(v: &Value) {
 }
 
 fn main() {
+    let here = std::env::current_dir().unwrap_or_default();
+    if here.to_string_lossy().contains("exit-at-start") {
+        eprintln!("Error: Cannot find module '@anthropic-ai/claude-agent-sdk'");
+        std::process::exit(1);
+    }
     // stdin on its own thread, so a slow answer can watch for `session/cancel` meanwhile.
     let (tx, lines) = mpsc::channel::<String>();
     std::thread::spawn(move || {
@@ -51,6 +59,9 @@ fn main() {
                     std::path::Path::new(cwd).join("stub.pid"),
                     std::process::id().to_string(),
                 );
+                if cwd.contains("no-answer") {
+                    continue;
+                }
                 if cwd.contains("no-session") {
                     send(
                         &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "no session here"}}),
