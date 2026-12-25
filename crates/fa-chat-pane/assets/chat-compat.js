@@ -17,7 +17,8 @@
 //   {type:"autoApprove"}             chat.autoApprove {on}, the opposite of what the page shows
 //   {type:"copy", text}              nothing: the shim writes the text to the clipboard itself
 //                                    (v2's copy buttons and Cmd+C on selected chat text)
-//   {type:"openLink", how:"copy"}    the same with the link (opening one: no row for it yet)
+//   {type:"openLink", how:"copy"}    the same with the link
+//   {type:"openLink", url}           link.open {url, where: "browser"}: the window opens it
 //   {type:"ready"}                   nothing: the bridge's sys.ready says it
 //   anything else                    dropped (logged once per type)
 //
@@ -109,11 +110,10 @@
         toClipboard(m.text);
         return;
       case "openLink":
+        // "Tarayıcıda aç" and "Önizlemede aç" (the app has no preview beside the chat) both open
+        // the default browser; the host opens only http and https.
         if (m.how === "copy") toClipboard(m.url);
-        else if (!dropped.has("openLink")) {
-          dropped.add("openLink");
-          B.send("sys.log", { level: "info", msg: "chat-compat: opening a link is not carried yet" });
-        }
+        else B.send("link.open", { url: String(m.url || ""), where: "browser" });
         return;
       case "send":
         B.send("chat.send", { text: String(m.text || ""), attachments: [], mode: "queue" });

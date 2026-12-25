@@ -934,6 +934,43 @@ fn the_copy_buttons_copy_the_answer_and_the_code() {
     r.end(steps, "quit");
 }
 
+/// A web link in an answer: v2's menu on it, "Tarayıcıda aç" asks the window to open it
+/// (`link.open`); the window opens it in the default browser, under the driver only says so.
+#[test]
+fn a_link_in_an_answer_is_handed_to_the_browser() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "bak [site](https://example.com/sayfa)")?;
+        drawn(&r, "echo: bak")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .md a[href=\"https://example.com/sayfa\"]", "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"selector": "#log .md a[href=\"https://example.com/sayfa\"]"}),
+        )?;
+        let after = r.seq()?;
+        let picked = r.call(
+            "island.eval",
+            json!({"js": "const it = [...document.querySelectorAll('#menu .it')] \
+                .find((e) => e.textContent.includes('Tarayıcı')); if (!it) return 'none'; it.click(); return 'ok';"}),
+        )?;
+        assert_eq!(picked, "ok");
+        let opened = r.event("open_link", after)?;
+        assert_eq!(opened["url"], "https://example.com/sayfa", "{opened}");
+        assert_eq!(
+            opened["opened"], false,
+            "no browser under the driver: {opened}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A frozen chat island keeps the half-written message: the page saves it when told it
 /// freezes, its web view goes, and the island made again has the draft back in the composer
 /// and the chat drawn again (from the same pane, which kept following the chat).

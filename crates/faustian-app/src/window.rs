@@ -376,6 +376,20 @@ impl AppWindow {
                         }
                     }
                     Inbound::App(env) if drive::on_page(&env) => {}
+                    // A web link from the page: the default browser opens it (http and https
+                    // only, `link_to_open`); under the test driver it is only reported.
+                    Inbound::App(env) if env.t == "link.open" => {
+                        match fa_chat_pane::pane::link_to_open(&env) {
+                            Some(url) => {
+                                let opened = !drive::active();
+                                if opened {
+                                    cx.open_url(&url);
+                                }
+                                report("open_link", json!({"url": url, "opened": opened}));
+                            }
+                            None => report("open_link_refused", json!({})),
+                        }
+                    }
                     // `focus.*` and `key.*` are the window's, not the pane's.
                     Inbound::App(env)
                         if self.focus_state.on_page(faustian_app::focus::CHAT, &env) => {}

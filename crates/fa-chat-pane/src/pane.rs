@@ -146,6 +146,26 @@ fn hold_back_automatic(row: &mut Value) {
     }
 }
 
+/// The longest web address opened from the page.
+pub const LINK_MAX: usize = 2048;
+
+/// The web address the page's `link.open {url, where}` asks to open in the default browser
+/// (v2's link menu, "Tarayıcıda aç"): only `http` and `https`, one line, at most [`LINK_MAX`]
+/// characters; none for anything else, so no other scheme (`file:`, `javascript:`, an app's own)
+/// is handed to the system, whatever the bridge let through. The window opens it; the pane has
+/// nothing to do with it.
+pub fn link_to_open(env: &Envelope) -> Option<String> {
+    if env.t != "link.open" {
+        return None;
+    }
+    let url = env.b.as_ref()?.get("url")?.as_str()?.trim();
+    let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    let web = lower.starts_with("http://") || lower.starts_with("https://");
+    let host = url.split_once("://").map_or("", |(_, rest)| rest);
+    let clean = !url.chars().any(|c| c.is_whitespace() || c.is_control());
+    (web && clean && !host.is_empty() && url.chars().count() <= LINK_MAX).then(|| url.to_string())
+}
+
 /// A tool call, plan, sub-agent or thought with every field v2's page reads to draw it (its
 /// `toolHtml`, `subagentHtml` and `paint`): one it reads without a check (`item.diffs.length`,
 /// `item.entries.map`) would throw and stop the page drawing the rest. A plan in ACP's shape
