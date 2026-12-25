@@ -1,0 +1,152 @@
+
+// The shell page for a screen reader (h5mf9j), appended to the page's focus start script. v2's
+// files stay as they are: names, roles and states are put on its elements after it drew them
+// (aria attributes, no classes).
+//
+// - v2's `#root` is one polite live region, and v2 draws it anew on every state: a screen
+//   reader would read the page again and again. It is switched off; what happens is said in
+//   `#fa-live` (role status, polite) and `#fa-alert` (role alert) instead: a chat that is not
+//   the one shown asks for permission ("Chat 2 izin istiyor: …"), or stops working ("Chat 2:
+//   Bitti"; at most one such line in five seconds, the names together), or fails (the alert).
+//   The shown chat's own page says its own.
+// - The columns are named landmarks ("Sohbetler", "Sohbet: <title>", "Bağlam"), the list is
+//   named, and a row is named by its chat's name, title, state and time, not by its avatar's
+//   letters. The search box is named by what it searches, not by its key hint.
+// - A key hint drawn in a button ("⌘J") is hidden from the name and given as
+//   `aria-keyshortcuts`.
+// - In the new agent dialog: the task box, the switch, the groups of choices (account, folder,
+//   work place, work mode) and a menu are named.
+(() => {
+  const root = document.getElementById("root");
+  if (!root) return;
+  const set = (el, name, value) => {
+    if (el && el.getAttribute(name) !== value) el.setAttribute(name, value);
+  };
+  const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  const textOf = (scope, sel) => {
+    const el = scope.querySelector(sel);
+    return el ? clean(el.textContent) : "";
+  };
+
+  function region(id, role, live) {
+    const el = document.createElement("div");
+    el.id = id;
+    el.setAttribute("role", role);
+    el.setAttribute("aria-live", live);
+    el.setAttribute("aria-atomic", "true");
+    // Through the CSSOM: the island CSP has no 'unsafe-inline' for style attributes.
+    Object.assign(el.style, { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" });
+    document.body.appendChild(el);
+    return el;
+  }
+  const polite = region("fa-live", "status", "polite");
+  const alert = region("fa-alert", "alert", "assertive");
+
+  // "⌘⌥J" or "Ctrl+Alt+J" as aria-keyshortcuts writes it.
+  const KEYS = { "⌘": "Meta", "⌥": "Alt", "⇧": "Shift", "⌃": "Control", "⏎": "Enter", "↵": "Enter" };
+  const shortcut = (hint) => {
+    const text = clean(hint);
+    if (text.includes("+")) return text.replace(/\bCtrl\b/g, "Control").replace(/[⏎↵]/g, "Enter");
+    return Array.from(text).map((ch) => KEYS[ch] || ch.toUpperCase()).join("+");
+  };
+
+  const rowName = (row) =>
+    [textOf(row, ".nm"), textOf(row, ".l2"), textOf(row, ".l3").replace(/^✓\s*/, ""), textOf(row, ".l4"), textOf(row, ".tm")].filter(Boolean).join(", ");
+
+  function dress() {
+    set(root, "aria-live", "off");
+    const inbox = root.querySelector("aside.panel.inbox");
+    set(inbox, "aria-label", "Sohbetler");
+    set(root.querySelector(".inbox .list"), "aria-label", "Açık sohbetler");
+    const chat = root.querySelector("section.panel.chat");
+    if (chat) {
+      set(chat, "role", "region");
+      set(chat, "aria-label", ["Sohbet", textOf(chat, ".chead h1")].filter(Boolean).join(": "));
+    }
+    set(root.querySelector("aside.panel.ctxp"), "aria-label", "Bağlam");
+    const search = root.querySelector(".inbox .search input");
+    if (search) {
+      set(search, "aria-label", search.placeholder);
+      const hint = search.parentElement.querySelector(".kbd");
+      if (hint) {
+        set(hint, "aria-hidden", "true");
+        set(search, "aria-keyshortcuts", shortcut(hint.textContent));
+      }
+    }
+    for (const hint of document.querySelectorAll("button > .k, button > .kbd")) {
+      set(hint, "aria-hidden", "true");
+      set(hint.parentElement, "aria-keyshortcuts", shortcut(hint.textContent));
+    }
+    for (const row of root.querySelectorAll(".inbox .list > .it")) set(row, "aria-label", rowName(row));
+    set(root.querySelector(".rowmenu"), "aria-label", "Sohbet menüsü");
+
+    const modal = document.querySelector(".na-modal");
+    if (!modal) return;
+    for (const el of modal.querySelectorAll(".ember, .fi")) set(el, "aria-hidden", "true");
+    set(modal.querySelector("textarea.txt"), "aria-label", textOf(modal, ".na-task .lbl").replace(/^✦\s*/, ""));
+    for (const el of modal.querySelectorAll("button.switch")) set(el, "aria-label", clean((el.nextElementSibling || {}).textContent));
+    for (const el of modal.querySelectorAll(".accs, .where")) {
+      const section = el.closest(".nsec");
+      set(el, "role", "radiogroup");
+      set(el, "aria-label", section ? textOf(section, ".hd .h-label") : "");
+    }
+    for (const el of modal.querySelectorAll(".seg")) {
+      // The grid's cell before this one holds the group's label.
+      const cell = el.closest(".opts > *");
+      const label = cell && cell.previousElementSibling;
+      set(el, "role", "radiogroup");
+      set(el, "aria-label", label ? clean(label.textContent) : "");
+    }
+    for (const el of modal.querySelectorAll(".menuwrap > .menu")) {
+      const opener = el.parentElement.querySelector(":scope > button");
+      set(el, "role", "listbox");
+      set(el, "aria-label", opener ? clean(opener.textContent).replace(/\s*▾$/, "") : "");
+      set(opener, "aria-expanded", "true");
+    }
+  }
+
+  // What the chats that are not shown do, said when it changes.
+  const states = new Map(); // a chat's name → what its row said last
+  let primed = false; // the list was read once: what it says at first is not news
+  let waiting = []; // the lines held back so that they do not come one after another
+  let last = 0;
+  let timer = null;
+  function sayLater(line) {
+    waiting.push(line);
+    if (timer) return;
+    timer = setTimeout(
+      () => {
+        timer = null;
+        last = Date.now();
+        polite.textContent = waiting.join(". ");
+        waiting = [];
+      },
+      Math.max(0, last + 5000 - Date.now()),
+    );
+  }
+  function watch() {
+    for (const row of root.querySelectorAll(".inbox .list > .it")) {
+      const name = textOf(row, ".nm");
+      const l3 = row.querySelector(".l3");
+      const text = l3 ? clean(l3.textContent).replace(/^✓\s*/, "") : "";
+      const dot = l3 && l3.querySelector(".dot");
+      const kind = dot && dot.classList.contains("wait") && text.startsWith("İzin:") ? "ask" : dot && dot.classList.contains("run") ? "run" : dot && dot.classList.contains("err") ? "err" : "idle";
+      const was = states.get(name);
+      states.set(name, kind);
+      if (!primed || was === kind || was === undefined || row.classList.contains("on")) continue;
+      if (kind === "ask") polite.textContent = `${name} izin istiyor: ${clean(text.slice(5))}`;
+      else if (kind === "err") alert.textContent = `${name}: ${text}`;
+      else if (kind === "idle" && was === "run") sayLater(`${name}: ${text}`);
+    }
+    primed = true;
+  }
+
+  // Right after v2 drew (before anything is read or painted): a name must be there when focus
+  // or a reader's cursor arrives. What this writes itself brings it here once more, to no change.
+  function changed() {
+    dress();
+    watch();
+  }
+  new MutationObserver(changed).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
+  dress();
+})();

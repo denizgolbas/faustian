@@ -60,7 +60,25 @@ pub fn start_js(composer: Option<&str>, escape_leaves: bool) -> String {
 /// The shell page's start script, served as a file after [`PAGE_JS`]: it starts the handover
 /// with the page's parts ([`SHELL_PARTS`]) and makes the chat list one Tab stop with arrow
 /// keys.
-pub const SHELL_START_JS: &[u8] = include_bytes!("../assets/shell/focus-start.js");
+///
+/// The page's screen reader script (`assets/shell/a11y.js`: names, roles, what is said) is
+/// part of the same file, so the page loads one script for both.
+pub const SHELL_START_JS: &[u8] = concat!(
+    include_str!("../assets/shell/focus-start.js"),
+    include_str!("../assets/shell/a11y.js")
+)
+.as_bytes();
+
+/// The chat page's start script, served as a file after [`PAGE_JS`]: [`start_js`] with the
+/// composer (Escape stays the chat's key: it stops a running agent), then the page's screen
+/// reader script (`assets/chat/a11y.js`).
+pub fn chat_start_js() -> String {
+    format!(
+        "{}{}",
+        start_js(Some("#input"), false),
+        include_str!("../assets/chat/a11y.js")
+    )
+}
 
 /// The islands, as the handover names them.
 pub const SHELL: &str = "shell";
@@ -511,8 +529,13 @@ mod tests {
                 .unwrap()
                 .contains("faustianFocus")
         );
+        // The chat's: the composer, then the screen reader script in the same file.
+        let chat = chat_start_js();
+        assert!(chat.contains(r##"document.querySelector("#input")"##));
+        assert!(chat.contains("fa-live") && chat.matches("\"use strict\";").count() == 1);
         // The shell's own script: Escape stays v2's, and the parts are the ring's.
         let shell = std::str::from_utf8(SHELL_START_JS).unwrap();
+        assert!(shell.contains("fa-live") && shell.matches("\"use strict\";").count() == 1);
         assert!(shell.contains("escape: false"));
         for (part, _) in SHELL_PARTS {
             assert!(shell.contains(&format!("{part}: \"")), "{part}");
