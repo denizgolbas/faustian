@@ -575,6 +575,125 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
     r.end(steps, "quit");
 }
 
+/// What Claude's adapter sends besides answers (faustiand's stand-in, #314): its reasoning in two
+/// chunks is one thought box; a command that fails is a failed card with the compiler's error;
+/// a long output is cut where the hub cuts it and says how much more there was; a turn that
+/// fails midway leaves its tool call failed, says why and ends as interrupted ("Yarım kaldı").
+#[test]
+fn a_thought_a_failed_and_a_long_tool_call_and_a_failed_turn_are_drawn() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "think tool-error long-output")?;
+        drawn(&r, "echo: think tool-error long-output")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.bad", "text": "cargo build", "timeout_ms": 20000}),
+        )?;
+        // (The echo comes after the turn's tool calls; no wait on the long card, whose text
+        // the driver's answer would carry.)
+        let look = |r: &Run| -> Result<Value, String> {
+            let page = r.call(
+                "island.eval",
+                json!({"js": "const steps = [...document.querySelectorAll('#log > .step')]; \
+                  const thoughts = steps.map((n) => n.querySelector(':scope > .thought .body')) \
+                    .filter(Boolean).map((b) => b.textContent); \
+                  const cards = steps.filter((n) => n.querySelector(':scope > .head')) \
+                    .map((n) => ({ cls: n.className, text: n.textContent.slice(0, 300), \
+                      len: n.textContent.length, tail: n.textContent.slice(-60) })); \
+                  const notices = [...document.querySelectorAll('#log > .notice')].map((n) => n.textContent); \
+                  return JSON.stringify({ thoughts, cards, notices });"}),
+            )?;
+            serde_json::from_str(page.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {page}"))
+        };
+        let page = look(&r)?;
+        assert_eq!(
+            page["thoughts"],
+            json!(["Let me look at the code."]),
+            "{page}"
+        );
+        let cards = page["cards"].as_array().cloned().unwrap_or_default();
+        let card = |what: &str| {
+            cards
+                .iter()
+                .find(|c| c["text"].as_str().unwrap_or("").contains(what))
+                .cloned()
+                .ok_or(format!("no card with {what}: {page}"))
+        };
+        let failed = card("cargo build")?;
+        assert!(
+            failed["cls"].as_str().unwrap_or("").contains("bad"),
+            "{failed}"
+        );
+        assert!(
+            failed["text"]
+                .as_str()
+                .unwrap_or("")
+                .contains("cannot find value `x` in this scope"),
+            "{failed}"
+        );
+        let long = card("cat big.log")?;
+        assert!(
+            long["tail"]
+                .as_str()
+                .unwrap_or("")
+                .ends_with("… (5000 more characters)"),
+            "{long}"
+        );
+        assert!(
+            long["len"].as_u64().unwrap_or(u64::MAX) < 21_000,
+            "the output is cut: {long}"
+        );
+        assert!(
+            !long["cls"].as_str().unwrap_or("").contains("bad"),
+            "{long}"
+        );
+
+        // A turn that fails midway.
+        send(&r, "fail-midway")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .tail.outcome.interrupted", "text": "Yarım kaldı",
+                "timeout_ms": 20000}),
+        )?;
+        let page = look(&r)?;
+        let transcript = drawn(&r, "Working on it")?;
+        assert!(transcript.contains("Working on it"), "{transcript}");
+        assert!(
+            page["notices"].to_string().contains("Connection error"),
+            "{page}"
+        );
+        let bad = page["cards"]
+            .as_array()
+            .map(|c| {
+                c.iter()
+                    .filter(|c| c["cls"].as_str().unwrap_or("").contains("bad"))
+                    .count()
+            })
+            .unwrap_or(0);
+        assert_eq!(bad, 2, "the turn's tool call failed too: {page}");
+        let running = page["cards"]
+            .as_array()
+            .map(|c| {
+                c.iter()
+                    .filter(|c| {
+                        c["cls"]
+                            .as_str()
+                            .unwrap_or("")
+                            .split(' ')
+                            .any(|k| k == "run")
+                    })
+                    .count()
+            })
+            .unwrap_or(0);
+        assert_eq!(running, 0, "no card left running: {page}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An agent that dies in the middle of a turn: the page says why as the error box (the
 /// chat's last notice), the turn's working line goes, and the next message starts the agent
 /// again and is answered.
