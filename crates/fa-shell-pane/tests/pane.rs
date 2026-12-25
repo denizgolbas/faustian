@@ -142,6 +142,12 @@ fn a_chat_a_limit_stopped_says_when_it_opens_in_v2s_words() {
     // No time from the agent: the words alone, nothing made up.
     assert_eq!(say("limit", None), "Limit doldu");
     assert_eq!(say("interrupted", None), "Yarım kaldı");
+    // The list's line and the chat page's last line are the same words.
+    let at = Some(ms("2026-12-25T16:00:00Z"));
+    assert_eq!(
+        say("limit", at),
+        fa_chat_pane::outcome::words("limit", at, now, &tz)
+    );
     for o in ["working", "waiting", "done", "ready", ""] {
         assert_eq!(say(o, None), "", "{o}: v2 draws its line from the state");
     }

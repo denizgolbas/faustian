@@ -7,6 +7,8 @@
 //   page → host                      bridge v1
 //   {type:"send", text}              chat.send {text, attachments: [], mode: "queue"}
 //   {type:"cancel"}                  chat.cancel {}
+//   {type:"continueTurn"}            chat.send {text: "Devam et", …}: an interrupted chat's
+//                                    "Devam et" asks the agent to go on, as the shell's does
 //   {type:"earlier", before, n}      chat.fetchEarlier request {before, count}; the reply comes
 //                                    back to the page as {type:"earlier", ok, items}
 //   {type:"rendered" | "view" | "decide" | "unqueue" | "steerQueued" | "showSubagent"
@@ -81,6 +83,9 @@
         return;
       case "cancel":
         B.send("chat.cancel", {});
+        return;
+      case "continueTurn":
+        B.send("chat.send", { text: "Devam et", attachments: [], mode: "queue" });
         return;
       case "option":
         B.send("chat.option", { key: String(m.id), value: m.value });

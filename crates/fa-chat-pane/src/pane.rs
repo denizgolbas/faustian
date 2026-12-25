@@ -8,10 +8,12 @@
 //! it touched.
 
 use fa_island_proto::check_host;
+use jiff::{Timestamp, tz::TimeZone};
 use s1_bridge::envelope::{Envelope, ErrorCode};
 use serde_json::{Value, json};
 
 use crate::model::{Applied, ChatModel};
+use crate::outcome;
 
 /// How many items one `chat.update` carries at most (bridge v1: chunks of 256).
 pub const CHUNK: usize = 256;
@@ -115,6 +117,22 @@ pub fn page_meta(meta: &Value) -> Value {
             hold_back_automatic(row);
         }
     }
+    // faustiand's `outcome` (with `resetsAt` on a limit): v2's page draws an interrupted or
+    // limited chat's last line from `{key, text}` ("Yarım kaldı" with "Devam et", "Limit doldu ·
+    // 07:00'de açılır").
+    // A v2 header's (the replay's) is `{key, text}` already.
+    if let Some(key) = out
+        .get("outcome")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    {
+        let at = out.get("resetsAt").and_then(Value::as_i64);
+        let text = outcome::words(&key, at, Timestamp::now(), &TimeZone::system());
+        out.insert("outcome".into(), json!({ "key": key, "text": text }));
+    }
+    // No other account to hand the chat to yet: v2 offers "Başka hesapla" on a limit only when
+    // `accounts` has one.
+    out.insert("accounts".into(), Value::Array(vec![]));
     Value::Object(out)
 }
 

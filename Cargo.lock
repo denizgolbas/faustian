@@ -1791,6 +1791,7 @@ name = "fa-chat-pane"
 version = "0.0.0"
 dependencies = [
  "fa-island-proto",
+ "jiff",
  "s1-bridge",
  "serde_json",
 ]
@@ -1881,6 +1882,7 @@ dependencies = [
 name = "fa-shell-pane"
 version = "0.0.0"
 dependencies = [
+ "fa-chat-pane",
  "fa-island-proto",
  "jiff",
  "s1-bridge",
