@@ -423,7 +423,25 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
         } else {
             "ArrowUp"
         };
-        assert_eq!(shell(&press(arrow, arrow, ""))?, true);
+        // In a list too short to show both rows, the row the arrow goes to is scrolled into view.
+        let seen = shell(&format!(
+            "const list = document.querySelector('#root .inbox .list'); \
+             Object.assign(list.style, {{ flex: 'none', height: '70px', overflow: 'auto' }}); \
+             list.scrollTop = '{arrow}' === 'ArrowDown' ? 0 : list.scrollHeight; \
+             const e = new KeyboardEvent('keydown', {{ key: '{arrow}', code: '{arrow}', \
+               bubbles: true, cancelable: true }}); \
+             document.activeElement.dispatchEvent(e); \
+             const box = list.getBoundingClientRect(); \
+             const row = document.activeElement.getBoundingClientRect(); \
+             const mid = (row.top + row.bottom) / 2; \
+             Object.assign(list.style, {{ flex: '', height: '', overflow: '' }}); \
+             return [e.defaultPrevented, mid > box.top && mid < box.bottom];"
+        ))?;
+        assert_eq!(
+            seen,
+            json!([true, true]),
+            "the row is not scrolled into view"
+        );
         let rows = shell(ROWS_JS)?;
         assert_eq!(rows["focused"], first_name, "{rows}");
         assert_eq!(rows["stop"], json!([first_name]), "{rows}");

@@ -185,11 +185,14 @@
     }
   }
 
-  function toRow(row) {
+  // `show`: the user went there with a key, so it is scrolled into view. Not when focus is
+  // only put back after v2 drew the list anew: the list must not jump under the user.
+  function toRow(row, show) {
     held = true;
     name = nameOf(row);
     dress();
     row.focus({ preventScroll: true });
+    if (show) row.scrollIntoView({ block: "nearest" });
   }
 
   // Focus into a layer: where it was in it, else its first stop.
@@ -352,7 +355,7 @@
       default: return;
     }
     e.preventDefault();
-    toRow(all[to]);
+    toRow(all[to], true);
   });
 
   window.addEventListener("faustian-page", (e) => {
