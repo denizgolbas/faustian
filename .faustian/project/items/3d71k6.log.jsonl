@@ -6,3 +6,7 @@
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
 {"at":"2026-12-24T11:51:23Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-25T15:56:42Z","by":"agent Uşak 101","kind":"edit","fields":["status","draft","owner"],"note":"başladı; dal item/3d71k6, psd1cs başından (yığılı)"}
+{"at":"2026-12-25T17:29:47Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"taslak PR #180 (v3 tabanı, #169 birleştiği için v3 üstüne yeniden kuruldu)"}
+{"at":"2026-12-25T18:11:05Z","by":"agent Uşak 101","kind":"status","to":"toReview","fields":["status","account","acceptance"],"note":"PR #180 baş 388f9a90; dispatch 51827065371 sırada. UI-1.16 ve kayıt kutusu işaretli; UI-1.14 ve UI-1.31 Linux yerel kapta geçti, CI (Linux+Windows) bekleniyor. Hesap claude-retrocket."}
+{"at":"2026-12-25T18:12:43Z","by":"agent Uşak 101","kind":"edit","fields":["updated"],"note":"baş acc45c5f (README + v3 merge, [skip ci]); eski dispatch 51827065371 iptal, yeni dispatch 51827288151 sırada; Docker kapları ve birimleri kaldırıldı"}
+{"at": "2026-12-25T18:22:32Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "done", "note": "Sahip karari (25 Aralik aksam): inceleme ve CI beklenmeden birlestirildi. UI-1.14 ve UI-1.31 acik (Windows'ta kosmadi); varsayilan butceler oneri, sahip karari degil. PR #180 birleşti (8f67bdd)."}

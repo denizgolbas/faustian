@@ -1,0 +1,111 @@
+"use strict";
+// v2's chat page (media/chat.js) was written for a VS Code web view: it calls acquireVsCodeApi()
+// once, posts {type, …} and listens for window "message" events. This shim runs it on bridge v1
+// (/bridge.js, window.faustianBridge) and turns each message into its schema row
+// (schema/island-bridge.json):
+//
+//   page → host                      bridge v1
+//   {type:"send", text}              chat.send {text, attachments: [], mode: "queue"}
+//   {type:"cancel"}                  chat.cancel {}
+//   {type:"earlier", before, n}      chat.fetchEarlier request {before, count}; the reply comes
+//                                    back to the page as {type:"earlier", ok, items}
+//   {type:"rendered" | "view" | "decide" | "unqueue" | "steerQueued" | "showSubagent"
+//         | "handover" | "restart" | "mcpRefresh"}  the row of the same name
+//   {type:"option", id, value}       chat.option {key: id, value}
+//   {type:"autoApprove"}             chat.autoApprove {on}, the opposite of what the page shows
+//   {type:"ready"}                   nothing: the bridge's sys.ready says it
+//   anything else                    dropped (logged once per type)
+//
+//   host → page: chat.update, chat.insert, chat.draft arrive as {type: "update" | "insert" |
+//   "draft", …body}.
+//
+// Messages posted before sys.init arrived wait and go out in order.
+(() => {
+  const B = window.faustianBridge;
+  let state;
+  let live = false;
+  let autoApprove = false;
+  const waiting = [];
+  const dropped = new Set();
+  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number.isInteger(n) ? n : hi));
+  const deliver = (data) => window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin }));
+  const same = {
+    rendered: (m) => ({ items: m.items, drawn: m.drawn, ms: m.ms }),
+    view: (m) => ({ anchor: String(m.anchor || ""), offset: Number(m.offset) || 0 }),
+    decide: (m) => ({ item: String(m.item), option: String(m.option) }),
+    unqueue: (m) => ({ index: m.index }),
+    steerQueued: (m) => ({ index: m.index }),
+    showSubagent: (m) => ({ item: String(m.item) }),
+    handover: (m) => (m.account ? { account: String(m.account) } : {}),
+    restart: () => ({}),
+    mcpRefresh: () => ({}),
+  };
+  const post = (m) => {
+    if (!m || typeof m.type !== "string") return;
+    switch (m.type) {
+      case "ready":
+        return;
+      case "send":
+        B.send("chat.send", { text: String(m.text || ""), attachments: [], mode: "queue" });
+        return;
+      case "cancel":
+        B.send("chat.cancel", {});
+        return;
+      case "option":
+        B.send("chat.option", { key: String(m.id), value: m.value });
+        return;
+      case "autoApprove":
+        B.send("chat.autoApprove", { on: !autoApprove });
+        return;
+      case "earlier":
+        B.request("chat.fetchEarlier", { before: String(m.before), count: clamp(m.n, 1, 200) }, 30000).then(
+          (r) => deliver({ type: "earlier", ok: r.ok === true, items: (r.ok && r.b && r.b.items) || [] }),
+          () => deliver({ type: "earlier", ok: false, items: [] }),
+        );
+        return;
+      default:
+        if (same[m.type]) {
+          B.send(`chat.${m.type}`, same[m.type](m));
+        } else if (!dropped.has(m.type)) {
+          dropped.add(m.type);
+          B.send("sys.log", { level: "info", msg: `chat-compat: ${m.type} is not carried yet` });
+        }
+    }
+  };
+  const api = Object.freeze({
+    postMessage(m) {
+      if (live) post(m);
+      else waiting.push(m);
+    },
+    getState: () => state,
+    setState(s) {
+      state = s;
+      return s;
+    },
+  });
+  let taken = false;
+  window.acquireVsCodeApi = () => {
+    if (taken) throw new Error("acquireVsCodeApi may only be called once");
+    taken = true;
+    return api;
+  };
+  // v2's chat-skin.js and chat-clip.js post { faustianChat: true, msg } to window.parent, which
+  // is this window in an island.
+  window.addEventListener("message", (e) => {
+    if (e.source === window && e.data && e.data.faustianChat === true && e.data.msg) api.postMessage(e.data.msg);
+  });
+  B.on("chat.update", (env) => {
+    if (env.b && env.b.meta) autoApprove = !!env.b.meta.autoApprove;
+    deliver({ type: "update", ...env.b });
+  });
+  B.on("chat.insert", (env) => deliver({ type: "insert", ...env.b }));
+  B.on("chat.draft", (env) => deliver({ type: "draft", ...env.b }));
+  B.hello({ kind: "chat", page: "fa-chat-pane-0.1.0", caps: [] }).then(
+    () => {
+      live = true;
+      for (const m of waiting.splice(0)) post(m);
+      requestAnimationFrame(() => B.ready());
+    },
+    (e) => console.error(`sys.hello failed: ${e && e.message}`),
+  );
+})();

@@ -1,0 +1,81 @@
+//! End to end with the stand-in agent: `faustiand ask` starts the hub (faustian-hub-client's
+//! `ensure_running` spawns this faustiand), opens a chat, sends, and prints the streamed answer;
+//! a second `ask` reuses the running hub; `hub.stop` ends it.
+
+use faustian_hub_client::{HubClient, HubOpts};
+use faustian_hub_life::Root;
+use serde_json::json;
+use std::path::Path;
+use std::process::Command;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fd")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn ask(home: &Path, folder: &Path, text: &str) -> (i32, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_faustiand"))
+        .args(["ask", "--timeout-s", "60", "--folder"])
+        .arg(folder)
+        .arg(text)
+        .env("FAUSTIAN_HOME", home)
+        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+        .output()
+        .unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn ask_starts_the_hub_sends_and_prints_the_streamed_answer() {
+    let dir = scratch();
+    let home = dir.path().join("h");
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+
+    let (code, out, err) = ask(&home, &folder, "hello there");
+    assert_eq!(code, 0, "stdout {out:?} stderr {err:?}");
+    assert_eq!(out.trim(), "echo: hello there", "stderr {err:?}");
+
+    let (code, out, err) = ask(&home, &folder, "please permission");
+    assert_eq!(code, 0, "stderr {err:?}");
+    assert_eq!(out.trim(), "echo: please permission");
+    assert!(
+        err.contains("refused"),
+        "the refused permission is reported: {err:?}"
+    );
+
+    let (code, _, err) = ask(&home, &folder, "exit now");
+    assert_eq!(code, 1, "an agent that exits fails the chat");
+    assert!(err.contains("exited"), "{err:?}");
+
+    // A running faustiand's hub.json names it by pid and start time (a reused pid must never
+    // pass for the hub), in a state a client knows.
+    let j: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(Root::from_flag(&home).hub_json()).unwrap()).unwrap();
+    assert!(j["pidStart"].as_u64().is_some(), "{j}");
+    assert_eq!(j["state"], "ready", "{j}");
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let client = HubClient::connect(HubOpts::new(Root::from_flag(&home), "test"))
+            .await
+            .expect("the hub is still running");
+        let chats = client.call_raw("chats.list", json!({})).await.unwrap();
+        assert_eq!(chats.as_array().unwrap().len(), 3, "{chats}");
+        let stop = client.call_raw("hub.stop", json!({})).await.unwrap();
+        assert_eq!(stop["stopping"], true);
+    });
+}

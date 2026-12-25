@@ -1,0 +1,20 @@
+PASS connect (0.0 ms): pid 6297 macos/aarch64 after 769 ms
+PASS island attached (152.0 ms): 921 ms after start
+PASS query native by test_id (13.7 ms): bounds [12.0, 8.5, 56.0, 30.5]
+PASS query native by role (0.3 ms): ["top.start"]
+FAIL native click (10270.9 ms): timeout: Text { test_id: "top.count", text: "1" } not met in 10270 ms (1 checks, 0 wake-ups)
+FAIL wait_for app event without polling (10504.5 ms): timeout: Event { event: "job.done", after: 4 } not met in 10501 ms (1 checks, 0 wake-ups)
+FAIL wait_for does not block other calls (10473.1 ms): timeout: Event { event: "job.done", after: 4 } not met in 10461 ms (1 checks, 0 wake-ups)
+FAIL native type (10507.7 ms): timeout: Text { test_id: "top.input", text: "Merhaba ş1" } not met in 10499 ms (1 checks, 0 wake-ups)
+FAIL native key (10502.8 ms): timeout: Text { test_id: "top.input", text: "Merhaba ş" } not met in 10500 ms (1 checks, 0 wake-ups)
+PASS island query (42.1 ms): #go at [242.25,97.0,55.625,22] (window coords)
+PASS island type (1.1 ms)
+PASS island click reaches host over bridge (8.9 ms): demo.greet {"text":"Merhaba, Dünya"} → native label
+PASS island wait_for without polling (301.8 ms): waited 301.0 ms, 2 checks
+PASS island eval (4.0 ms): "T-0.1 ada:3:object"
+PASS island eval error (1.2 ms): boom
+PASS wait_for timeout (315.7 ms): after 316 ms: Event { event: "never", after: 0 } not met in 315 ms (1 checks, 0 wake-ups)
+PASS unknown element refused (0.8 ms): no element top.nope in the last frame
+PASS quit (0.9 ms): connection closed
+run 1/1: 13/18 checks passed
+expect red "native click": red (caught)

@@ -251,6 +251,7 @@ async fn killed_run_resumes_from_the_journal() {
             Instant::now() < deadline,
             "the journal never caught up with {done} bytes"
         );
+        // sleep-ok: polling loop with a deadline above; waits for the journal to catch up
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     h.abort(); // as a quit or a crash would
@@ -484,6 +485,7 @@ async fn pause_resume_and_cancel() {
     h.pause();
     rx.wait_for(|p| p.phase == Phase::Paused).await.unwrap();
     let at_pause = srv.served.load(Relaxed);
+    // sleep-ok: negative check: no byte may arrive while paused, which needs elapsed time
     tokio::time::sleep(Duration::from_millis(600)).await;
     // While paused: no new bytes (beyond what was already on the wire), no rate, no ETA.
     let p = rx.borrow().clone();
@@ -542,6 +544,7 @@ async fn metered_network_waits_then_goes_on_when_unmetered() {
     let h = start(job(&base, sha(&want), tmp("metered-wait")), o);
     let mut rx = h.progress.clone();
     rx.wait_for(|p| p.phase == Phase::Waiting).await.unwrap();
+    // sleep-ok: negative check: nothing may start while the connection is metered, which needs elapsed time
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(rx.borrow().phase, Phase::Waiting);
     assert!(

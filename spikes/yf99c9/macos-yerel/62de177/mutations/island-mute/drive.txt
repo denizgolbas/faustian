@@ -1,0 +1,22 @@
+PASS connect (0.0 ms): pid 31777 macos/aarch64 after 663 ms
+PASS island attached (223.3 ms): 886 ms after start
+PASS query native by test_id (11.0 ms): bounds [12.0, 8.5, 56.0, 30.5]
+PASS query native by role (0.2 ms): ["top.start"]
+PASS native click (5.8 ms): clicked at (40.0, 23.75); count 1 at frame 2
+PASS wait_for app event without polling (316.4 ms): waited 314.6 ms, 2 checks for 1 wake-ups
+PASS wait_for does not block other calls (315.6 ms): query answered in 0.2 ms; the wait ended after 314.8 ms
+PASS native type (27.2 ms): "Merhaba ş1" at frame 15, focused
+PASS native key (25.7 ms): handled true
+FAIL island query (20022.0 ms): no_reply: no reply in 20s
+FAIL island type (20004.3 ms): no_reply: no reply in 20s
+FAIL island click reaches host over bridge (20000.3 ms): no_reply: no reply in 20s
+FAIL island wait_for without polling (20003.3 ms): no_reply: no reply in 20s
+FAIL island eval (20002.7 ms): no_reply: no reply in 20s
+FAIL island eval error (20003.5 ms): Err(Fail { code: "no_reply", msg: "no reply in 20s" })
+PASS wait_for timeout (314.2 ms): after 314 ms: Event { event: "never", after: 0 } not met in 314 ms (1 checks, 0 wake-ups)
+PASS unknown element refused (0.2 ms): no element top.nope in the last frame
+PASS quit (0.2 ms): connection closed
+run 1/1: 12/18 checks passed
+expect red "island query": red (caught)
+expect red "island type": red (caught)
+expect red "island eval": red (caught)

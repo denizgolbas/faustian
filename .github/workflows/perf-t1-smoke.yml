@@ -1,0 +1,98 @@
+name: perf-t1-smoke
+
+# T1 smoke (plan/09 §4, T-1.8): the PR's head against its base on the same hosted runner.
+# Builds `faustian --bench` for both, runs start-cold (B1 start time, B13 idle memory) ten times
+# each and fails at +50 % of the median (hosted runners cannot see less: plan/09 C3, C4).
+# Label `perf-accepted` on the PR turns the failure into a warning; say why in a PR comment.
+# Linux and Windows only: no macOS job on pull requests (the free macOS queue is too slow).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "perf/**", ".github/workflows/perf-t1-smoke.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-t1-smoke-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  perf-scripts:
+    name: perf gate scripts (unit tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: python3 -I -m unittest discover -s perf -v
+
+  smoke:
+    name: start-cold, head vs base, ${{ matrix.os }}
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: perf-t1-smoke
+      - name: base commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
+          if [ -f "$RUNNER_TEMP/base/crates/faustian-bench/Cargo.toml" ]; then echo "has_bench=yes" >>"$GITHUB_ENV"; else echo "has_bench=no" >>"$GITHUB_ENV"; fi
+      - name: build head and base
+        if: env.has_bench == 'yes'
+        run: |
+          cargo build --locked --release -p faustian-bench
+          cargo build --locked --release -p faustian-bench --manifest-path "$RUNNER_TEMP/base/Cargo.toml" --target-dir "$RUNNER_TEMP/base-target"
+      - name: run, base then head then base then head (the last pair is kept)
+        if: env.has_bench == 'yes'
+        run: |
+          exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
+          for round in 1 2; do
+            "$RUNNER_TEMP/base-target/release/faustian$exe" --bench start-cold --runs 10 --data-dir "$RUNNER_TEMP/d-base" --bench-out "$RUNNER_TEMP/base.json" || [ $? = 1 ]
+            "target/release/faustian$exe" --bench start-cold --runs 10 --data-dir "$RUNNER_TEMP/d-head" --bench-out "$RUNNER_TEMP/head.json" || [ $? = 1 ]
+          done
+      - name: gate +50 %
+        if: env.has_bench == 'yes'
+        continue-on-error: ${{ contains(github.event.pull_request.labels.*.name, 'perf-accepted') }}
+        run: |
+          py=python3; [ "$RUNNER_OS" = Windows ] && py=python
+          rc=0
+          "$py" perf/compare_wall.py "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" --pct 50 --min-abs 5 >"$RUNNER_TEMP/cmp.md" || rc=$?
+          { echo "### T1 smoke, ${{ matrix.os }}: start-cold, 10 runs, head vs base (same runner)"; echo; cat "$RUNNER_TEMP/cmp.md"; } >>"$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/cmp.md"
+          exit "$rc"
+      - name: nothing to compare
+        if: env.has_bench == 'no'
+        run: echo "::notice::the base commit has no faustian-bench; T1 smoke has nothing to compare against"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && env.has_bench == 'yes'
+        with:
+          name: t1-smoke-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/base.json
+            ${{ runner.temp }}/head.json
+          if-no-files-found: warn
