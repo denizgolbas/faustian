@@ -22,17 +22,23 @@
 //! thread (`linux`). The same calls work on all three:
 //!
 //! ```ignore
-//! // From a task, outside any window update (WebView2 pumps window messages while it starts):
-//! let island = Island::open(spec, inbox.clone(), window_handle.into(), cx)?;
-//! // In `render`: the island is where this element is laid out.
-//! div().flex_1().relative().child(island.element())
+//! let inbox: Inbox = Rc::default();
+//! // Inside a window update, as a window creates its islands:
+//! let island = Island::create(spec, inbox.clone(), window, cx)?;
+//! // In `render`: the island is where its view is laid out.
+//! div().flex_1().relative().child(island.view.clone())
 //! // From a timer: what the page said, and the answers.
 //! for incoming in inbox.take() { … island.post(&envelope.to_page_script()); }
 //! // What the page drew, for a check:
 //! island.read("document.title", |json| …);
 //! ```
 //!
-//! An island whose element is left out of a draw is hidden (on macOS by GPUI, on the other
+//! On Windows and Linux the web view itself appears a moment after `create` returns (WebView2
+//! must not start inside a GPUI update); what is posted or read before that is kept and
+//! handed over in order. `Island::open(spec, inbox, window_handle, cx)` is the same from a
+//! task, with the web view there when it returns.
+//!
+//! An island whose view is left out of a draw is hidden (on macOS by GPUI, on the other
 //! two by this crate after every draw), so a window swaps islands by laying out one or the
 //! other. `island.set_visible(false)` hides one that is still in the layout.
 //!
@@ -40,11 +46,16 @@
 
 use std::{
     borrow::Cow,
-    sync::{Arc, Mutex},
+    rc::Rc,
+    sync::{Arc, Mutex, MutexGuard},
     time::Instant,
 };
 
-use s1_bridge::assets::{self, Asset};
+use http::{HeaderValue, header};
+use s1_bridge::{
+    assets::{self, Asset},
+    origin,
+};
 
 #[cfg(any(target_os = "linux", windows))]
 mod child;
@@ -55,12 +66,10 @@ pub mod mac;
 #[cfg(windows)]
 pub mod win;
 
-#[cfg(target_os = "linux")]
-pub use linux::Island;
+#[cfg(any(target_os = "linux", windows))]
+pub use child::{Island, View};
 #[cfg(target_os = "macos")]
 pub use mac::Island;
-#[cfg(windows)]
-pub use win::Island;
 
 /// What the engine reported about one island.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,27 +86,33 @@ pub enum Incoming {
     NewWindowDenied(String),
 }
 
-/// The engine's reports for one island, oldest first. A clone is the same inbox.
+/// The engine's reports for one island, oldest first. The engine may add to it from its own
+/// thread (WebKitGTK does); a clone is the same list.
 #[derive(Debug, Clone, Default)]
-pub struct Inbox(Arc<Mutex<Vec<Incoming>>>);
+pub struct Reports(Arc<Mutex<Vec<Incoming>>>);
 
-impl Inbox {
+impl Reports {
     /// Everything reported since the last call, oldest first.
     pub fn take(&self) -> Vec<Incoming> {
-        std::mem::take(&mut *self.lock())
+        std::mem::take(&mut *self.borrow_mut())
     }
 
-    fn push(&self, incoming: Incoming) {
-        self.lock().push(incoming);
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Incoming>> {
+    /// The list itself, as `RefCell::borrow_mut` gives it: a window that kept its reports in
+    /// an `Rc<RefCell<Vec<Incoming>>>` reads this inbox with the same line.
+    pub fn borrow_mut(&self) -> MutexGuard<'_, Vec<Incoming>> {
         // A panic while the lock was held leaves a list that is still a list.
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    fn push(&self, incoming: Incoming) {
+        self.borrow_mut().push(incoming);
+    }
 }
 
-/// The page an island shows: its start URL, its files, its navigation rule.
+/// What a window holds: `Rc::default()` makes one, a clone is the same inbox.
+pub type Inbox = Rc<Reports>;
+
+/// The page an island shows: its start URL, its files, its navigation rule, its CSP.
 ///
 /// `start` comes from `s1_bridge::origin::start_url` (it is spelled per OS); `serve` gets
 /// the request URL as the scheme handler sees it and `allow` a navigation's target.
@@ -106,6 +121,35 @@ pub struct Spec {
     pub start: String,
     pub serve: fn(&str) -> Option<Asset>,
     pub allow: fn(&str) -> bool,
+    /// The CSP header of this island's files: the plan's island CSP (`origin::CSP`), or a
+    /// page's own variant of it (v2's pages set `style="…"` attributes). Whatever it is, it
+    /// must keep `default-src 'none'` and `connect-src 'none'` ([`csp_of`]).
+    pub csp: &'static str,
+}
+
+impl Spec {
+    /// A page under the plan's island CSP.
+    pub fn new(start: String, serve: fn(&str) -> Option<Asset>, allow: fn(&str) -> bool) -> Self {
+        Self {
+            start,
+            serve,
+            allow,
+            csp: origin::CSP,
+        }
+    }
+}
+
+/// The CSP an island's files are sent with: `spec.csp`, unless it lets the page connect
+/// somewhere. An island's host name resolves to this machine (`*.localhost` on WebView2,
+/// plan/13), so a request the host cannot answer, a WebSocket, would go to 127.0.0.1: no
+/// island may have a CSP without `connect-src 'none'`. Such a `Spec` gets the plan's CSP.
+pub fn csp_of(spec: &Spec) -> &'static str {
+    let keeps = |directive: &str| spec.csp.split(';').any(|d| d.trim() == directive);
+    if keeps("default-src 'none'") && keeps("connect-src 'none'") {
+        spec.csp
+    } else {
+        origin::CSP
+    }
 }
 
 /// A rectangle in the window's client area, in physical pixels.
@@ -130,13 +174,26 @@ impl PhysRect {
     }
 }
 
-/// The scheme handler's answer: the file with the island CSP, or a plain 404.
+/// The scheme handler's answer: the file with the island's CSP ([`csp_of`]), or a plain 404.
 pub fn respond(spec: &Spec, url: &str) -> http::Response<Cow<'static, [u8]>> {
-    assets::response((spec.serve)(url))
+    let mut answer = assets::response((spec.serve)(url));
+    let csp = csp_of(spec);
+    // A file that is sent without the header (the bridge's meta-CSP test page) stays so.
+    if csp != origin::CSP
+        && answer
+            .headers()
+            .contains_key(header::CONTENT_SECURITY_POLICY)
+    {
+        answer.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(csp),
+        );
+    }
+    answer
 }
 
 /// The navigation rule: whether the page may go to `url`. A refusal is reported.
-pub fn navigation(spec: &Spec, inbox: &Inbox, url: String) -> bool {
+pub fn navigation(spec: &Spec, inbox: &Reports, url: String) -> bool {
     let ok = (spec.allow)(&url);
     if !ok {
         inbox.push(Incoming::NavigationDenied(url));
@@ -145,12 +202,12 @@ pub fn navigation(spec: &Spec, inbox: &Inbox, url: String) -> bool {
 }
 
 /// A page asked for a new window: never, and it is reported.
-pub fn new_window(inbox: &Inbox, url: String) {
+pub fn new_window(inbox: &Reports, url: String) {
     inbox.push(Incoming::NewWindowDenied(url));
 }
 
 /// One page → host message, stamped now.
-pub fn message(inbox: &Inbox, from: String, raw: String) {
+pub fn message(inbox: &Reports, from: String, raw: String) {
     inbox.push(Incoming::Message {
         at: Instant::now(),
         from,
@@ -158,15 +215,15 @@ pub fn message(inbox: &Inbox, from: String, raw: String) {
     });
 }
 
-/// Everything reported since the last call, oldest first ([`Inbox::take`]).
-pub fn take(inbox: &Inbox) -> Vec<Incoming> {
+/// Everything reported since the last call, oldest first ([`Reports::take`]).
+pub fn take(inbox: &Reports) -> Vec<Incoming> {
     inbox.take()
 }
 
 #[cfg(test)]
 mod tests {
-    use http::{StatusCode, header};
-    use s1_bridge::origin::{self, Platform};
+    use http::StatusCode;
+    use s1_bridge::origin::Platform;
 
     use super::*;
 
@@ -181,11 +238,7 @@ mod tests {
     }
 
     fn spec() -> Spec {
-        Spec {
-            start: origin::start_url(KIND, "/bridge.js"),
-            serve,
-            allow,
-        }
+        Spec::new(origin::start_url(KIND, "/bridge.js"), serve, allow)
     }
 
     #[test]
@@ -242,15 +295,15 @@ mod tests {
 
     #[test]
     fn an_inbox_is_shared_by_its_clones_and_across_threads() {
-        let inbox = Inbox::default();
-        let other = inbox.clone();
-        // The Linux host's engine reports from its own thread.
+        let inbox: Inbox = Rc::default();
+        // The Linux host's engine reports from its own thread: it gets the list, not the Rc.
+        let other: Reports = (*inbox).clone();
         std::thread::spawn(move || message(&other, "a".into(), "1".into()))
             .join()
             .unwrap();
         message(&inbox, "b".into(), "2".into());
-        let froms: Vec<String> = inbox
-            .take()
+        // Read as a window that kept an `Rc<RefCell<Vec<_>>>` reads it.
+        let froms: Vec<String> = std::mem::take(&mut *inbox.borrow_mut())
             .into_iter()
             .map(|i| match i {
                 Incoming::Message { from, .. } => from,
@@ -258,6 +311,34 @@ mod tests {
             })
             .collect();
         assert_eq!(froms, ["a", "b"]);
+    }
+
+    const V2_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
+style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'none'";
+
+    #[test]
+    fn a_page_may_have_its_own_csp_but_never_one_that_connects() {
+        let mut spec = spec();
+        assert_eq!(csp_of(&spec), origin::CSP);
+        spec.csp = V2_CSP;
+        assert_eq!(csp_of(&spec), V2_CSP);
+        let hit = respond(&spec, &spec.start);
+        assert_eq!(hit.headers()[header::CONTENT_SECURITY_POLICY], V2_CSP);
+        // A miss has no CSP header and gets none.
+        let miss = respond(&spec, &origin::start_url(KIND, "/nope.js"));
+        assert!(!miss.headers().contains_key(header::CONTENT_SECURITY_POLICY));
+        for open in [
+            "default-src 'none'; script-src 'self'; connect-src 'self'",
+            "default-src 'none'; script-src 'self'",
+            "script-src 'self'; connect-src 'none'",
+            "default-src 'none'; script-src 'self'; connect-src 'none' https:",
+            "",
+        ] {
+            spec.csp = open;
+            assert_eq!(csp_of(&spec), origin::CSP, "{open}");
+            let hit = respond(&spec, &spec.start);
+            assert_eq!(hit.headers()[header::CONTENT_SECURITY_POLICY], origin::CSP);
+        }
     }
 
     #[test]

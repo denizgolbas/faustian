@@ -101,11 +101,11 @@ pub fn run(args: Args) -> i32 {
         let opened = cx.open_window(options, move |window: &mut Window, cx: &mut App| {
             report("window_open", json!({"ms": ms(started)}));
             let platform = Platform::current();
-            let spec = Spec {
-                start: shell::start(platform),
-                serve: |url| shell::serve(url, Platform::current()),
-                allow: |url| shell::allow(url, Platform::current()),
-            };
+            let spec = Spec::new(
+                shell::start(platform),
+                |url| shell::serve(url, Platform::current()),
+                |url| shell::allow(url, Platform::current()),
+            );
             let inbox: Inbox = Rc::default();
             // Inside the update, as the shared window calls it.
             let island = match Island::create(spec, inbox.clone(), window, cx) {
