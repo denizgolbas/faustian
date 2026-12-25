@@ -103,9 +103,16 @@ fn status_does_not_take_the_lock() {
     }
     assert_eq!(std::fs::read(root.hub_json()).unwrap(), before, "read only");
     hub.stop().unwrap();
+    // It never reached `ready`: a failed start, not a clean stop.
     assert_eq!(
         hub_json::read(&root.hub_json()).unwrap().unwrap().state,
-        HubState::Stopping
+        HubState::Failed
+    );
+    let (code, v) = json(&root);
+    assert_eq!((code, v["running"].clone()), (3, false.into()));
+    assert_eq!(
+        (v["state"].clone(), v["stale"].clone()),
+        ("failed".into(), false.into())
     );
 }
 

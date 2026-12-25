@@ -106,6 +106,7 @@ fn try_begin(root: &Root, clock: &FakeClock) -> std::io::Result<Begin> {
             clock,
             busy_tries: 0,
             pause: &mut pause,
+            dial_pause: &mut || {},
         },
     )
 }

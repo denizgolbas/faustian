@@ -13,6 +13,8 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Barrier};
 
 const CHILD_ROOT: &str = "FAUSTIAN_HUB_LIFE_TEST_CHILD_ROOT";
+/// `ready` (default) or `starting`: the child stays in that state until told to stop.
+const CHILD_MODE: &str = "FAUSTIAN_HUB_LIFE_TEST_CHILD_MODE";
 
 fn info() -> HubInfo {
     HubInfo {
@@ -36,6 +38,7 @@ fn begin(root: &Root, clock: &FakeClock) -> Begin {
             clock,
             busy_tries: 0,
             pause: &mut pause,
+            dial_pause: &mut || {},
         },
     )
     .unwrap()
@@ -59,11 +62,19 @@ fn child_hub() {
         return;
     };
     let root = Root::new(root);
+    let starting = std::env::var(CHILD_MODE).is_ok_and(|m| m == "starting");
     let mut out = std::io::stdout();
     match Hub::begin(&root, &info(), &SystemClock).unwrap() {
         Begin::Owner(mut hub) => {
-            hub.ready().unwrap();
-            writeln!(out, "CHILD READY {}", std::process::id()).unwrap();
+            // Listen where hub.json says, as a real hub does (the socket file stays after a kill).
+            #[cfg(unix)]
+            let _listener = std::os::unix::net::UnixListener::bind(root.address_text()).unwrap();
+            if starting {
+                writeln!(out, "CHILD STARTING {}", std::process::id()).unwrap();
+            } else {
+                hub.ready().unwrap();
+                writeln!(out, "CHILD READY {}", std::process::id()).unwrap();
+            }
             out.flush().unwrap();
             let mut line = String::new();
             std::io::stdin().read_line(&mut line).unwrap();
@@ -85,9 +96,14 @@ struct ChildHub {
 
 impl ChildHub {
     fn spawn(root: &Root) -> Self {
+        Self::spawn_in(root, "ready")
+    }
+
+    fn spawn_in(root: &Root, mode: &str) -> Self {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "child_hub", "--nocapture", "--test-threads=1"])
             .env(CHILD_ROOT, root.path())
+            .env(CHILD_MODE, mode)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -116,9 +132,17 @@ impl ChildHub {
     }
 
     fn ready_pid(&mut self) -> u32 {
+        self.pid_after("READY ")
+    }
+
+    fn starting_pid(&mut self) -> u32 {
+        self.pid_after("STARTING ")
+    }
+
+    fn pid_after(&mut self, word: &str) -> u32 {
         let l = self.next();
-        l.strip_prefix("READY ")
-            .unwrap_or_else(|| panic!("expected READY, got {l}"))
+        l.strip_prefix(word)
+            .unwrap_or_else(|| panic!("expected {word}, got {l}"))
             .parse()
             .unwrap()
     }
@@ -157,6 +181,10 @@ fn first_start_writes_hub_json_starting_then_ready() {
     let j = hub_json::read(&root.hub_json()).unwrap().unwrap();
     assert_eq!(j.state, HubState::Starting);
     assert_eq!(j.pid, std::process::id());
+    assert_eq!(j.pid_start, liveness::process_start(std::process::id()));
+    if cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        assert!(j.pid_start.is_some(), "begin records the start time");
+    }
     assert_eq!(j.started, 1_798_000_000_000);
     assert_eq!(j.protocol, 4);
     assert_eq!(j.version, "3.0.0-test");
@@ -223,34 +251,38 @@ fn ten_parallel_starters_make_exactly_one_hub() {
     assert_eq!(owners, 1, "{results:?}");
 }
 
+/// A hub that wrote `stopping` (or `failed`) but still holds the lock is closing down: a starter
+/// waits for it instead of reporting it as running.
 #[test]
 fn a_starter_waits_for_a_stopping_hub_to_let_go() {
-    let (_d, root) = temp_root();
-    let clock = FakeClock::new(1_000);
-    let mut old = owner(begin(&root, &clock));
-    // The old hub has written `stopping` but still holds the lock (it is closing down).
-    old.set_state(HubState::Stopping).unwrap();
-    let mut old = Some(old);
-    let mut pauses = 0;
-    let mut pause = || {
-        pauses += 1;
-        if pauses == 2 {
-            old.take(); // its process ends: the lock goes
-        }
-    };
-    let b = Hub::begin_with(
-        &root,
-        &info(),
-        StartOpts {
-            clock: &clock,
-            busy_tries: 10,
-            pause: &mut pause,
-        },
-    )
-    .unwrap();
-    let new = owner(b);
-    assert!(new.json().crashes.is_empty(), "stopping counts as clean");
-    assert_eq!(pauses, 2);
+    for end in [HubState::Stopping, HubState::Failed] {
+        let (_d, root) = temp_root();
+        let clock = FakeClock::new(1_000);
+        let mut old = owner(begin(&root, &clock));
+        old.set_state(end).unwrap();
+        let mut old = Some(old);
+        let mut pauses = 0;
+        let mut pause = || {
+            pauses += 1;
+            if pauses == 2 {
+                old.take(); // its process ends: the lock goes
+            }
+        };
+        let b = Hub::begin_with(
+            &root,
+            &info(),
+            StartOpts {
+                clock: &clock,
+                busy_tries: 10,
+                pause: &mut pause,
+                dial_pause: &mut || {},
+            },
+        )
+        .unwrap();
+        let new = owner(b);
+        assert!(new.json().crashes.is_empty(), "{end:?} counts as clean");
+        assert_eq!(pauses, 2, "{end:?}");
+    }
 }
 
 #[test]
@@ -268,6 +300,7 @@ fn a_starter_gives_up_on_a_hub_that_stays_stopping() {
             clock: &clock,
             busy_tries: 3,
             pause: &mut pause,
+            dial_pause: &mut || {},
         },
     )
     .unwrap();
@@ -315,13 +348,11 @@ fn a_killed_hub_process_releases_the_lock() {
     let pid = child.ready_pid();
     assert_ne!(pid, std::process::id());
 
+    // The child listens there; its socket file stays after it is killed.
     #[cfg(unix)]
-    let sock = {
-        // Stand in for the socket the child would listen on; Rust's listener leaves the file.
-        let p = std::path::PathBuf::from(root.address_text());
-        drop(std::os::unix::net::UnixListener::bind(&p).unwrap());
-        p
-    };
+    let sock = std::path::PathBuf::from(root.address_text());
+    #[cfg(unix)]
+    assert!(sock.exists());
 
     let clock = FakeClock::new(u64::MAX / 2);
     match begin(&root, &clock) {
@@ -392,6 +423,7 @@ fn something_else_at_the_socket_path_is_not_removed() {
             clock: &clock,
             busy_tries: 0,
             pause: &mut pause,
+            dial_pause: &mut || {},
         },
     )
     .unwrap_err();
@@ -498,24 +530,133 @@ fn stop_writes_stopping_before_it_releases_the_lock() {
     ));
 }
 
-/// A hub that never came up (its caller dropped it while `starting`) leaves `stopping`, and
-/// three such failures count no crash.
+/// A hub that never came up (its caller dropped it, or stopped it, while `starting`: a handled
+/// error) leaves `failed`, and three such failures count no crash.
 #[test]
 fn a_hub_dropped_while_starting_is_no_crash() {
     let (_d, root) = temp_root();
     let clock = FakeClock::new(1_798_000_000_000);
-    for _ in 0..3 {
+    for i in 0..3 {
         let h = owner(begin(&root, &clock));
-        drop(h); // e.g. listening failed
+        if i == 1 {
+            h.stop().unwrap();
+        } else {
+            drop(h); // e.g. listening failed
+        }
         assert_eq!(
             hub_json::read(&root.hub_json()).unwrap().unwrap().state,
-            HubState::Stopping
+            HubState::Failed
         );
         let s = HubStatus::read(&root, &clock).unwrap();
         assert!(!s.running);
+        assert!(!s.stale);
+        assert!(s.crashes.is_empty());
         clock.advance(std::time::Duration::from_secs(10));
     }
+    let h = owner(begin(&root, &clock));
+    assert!(h.json().crashes.is_empty());
+    assert!(!h.crash_loop());
+}
+
+/// Review 2, C1: a hub process killed while `starting` died without saying so. That is a crash;
+/// three make a crash loop (safe mode), and status shows it before the next start.
+#[test]
+fn three_kills_while_starting_are_three_crashes_and_a_crash_loop() {
+    let (_d, root) = temp_root();
+    let mut started = Vec::new();
+    for n in 1..=3 {
+        let mut child = ChildHub::spawn_in(&root, "starting");
+        let pid = child.starting_pid();
+        let j = hub_json::read(&root.hub_json()).unwrap().unwrap();
+        assert_eq!((j.pid, j.state), (pid, HubState::Starting));
+        started.push(j.started);
+        child.kill(&root);
+        let s = HubStatus::read(&root, &SystemClock).unwrap();
+        assert!(s.stale && !s.running);
+        assert_eq!(s.crashes, started, "status counts the dead one");
+        assert_eq!(s.crash_loop, n == 3);
+    }
+    let clock = FakeClock::new(started[2] + 1_000);
+    let h = owner(begin(&root, &clock));
+    assert_eq!(h.json().crashes, started);
+    assert!(h.crash_loop());
+}
+
+/// Review 2, C2: a failed start (handled, while `starting`) carries the crashes before it; only
+/// a hub that came up and stopped cleanly clears them.
+#[test]
+fn a_failed_start_keeps_the_crashes_before_it() {
+    let (_d, root) = temp_root();
+    let t0 = 1_798_000_000_000;
+    let clock = FakeClock::new(t0);
+    for _ in 0..3 {
+        let mut h = owner(begin(&root, &clock));
+        h.ready().unwrap();
+        drop(h); // ended without `stopping`: a crash
+        clock.advance(std::time::Duration::from_secs(10));
+    }
+    let three = [t0, t0 + 10_000, t0 + 20_000];
+    // Two failed starts in a row: dropped, then stopped, both before `ready`.
+    let h = owner(begin(&root, &clock));
+    assert_eq!(h.json().crashes, three);
+    drop(h);
+    clock.advance(std::time::Duration::from_secs(1));
+    let h = owner(begin(&root, &clock));
+    assert_eq!(h.json().crashes, three, "kept across a failed start");
+    h.stop().unwrap();
+    let s = HubStatus::read(&root, &clock).unwrap();
+    assert_eq!(
+        (s.crashes.as_slice(), s.crash_loop),
+        (three.as_slice(), true)
+    );
+    // One that comes up and stops cleanly clears them.
+    let mut h = owner(begin(&root, &clock));
+    assert_eq!(h.json().crashes, three);
+    h.ready().unwrap();
+    h.stop().unwrap();
     assert!(owner(begin(&root, &clock)).json().crashes.is_empty());
+}
+
+/// Review 2, C3: hub.json naming a live hub (same pid and start time) that is starting or ready
+/// refuses the start, even when its lock file was deleted; nothing of it is touched. Once that
+/// hub is gone, its unclean end counts as a crash.
+#[cfg(unix)]
+#[test]
+fn a_live_hub_whose_lock_file_was_deleted_refuses_the_start() {
+    for mode in ["starting", "ready"] {
+        let (_d, root) = temp_root();
+        let mut child = ChildHub::spawn_in(&root, mode);
+        let pid = child.pid_after(if mode == "ready" {
+            "READY "
+        } else {
+            "STARTING "
+        });
+        let before = hub_json::read(&root.hub_json()).unwrap().unwrap();
+        std::fs::remove_file(root.lock_file()).unwrap();
+        let clock = FakeClock::new(before.started + 1_000);
+        let mut pause = || {};
+        let mut dials = 0;
+        let mut dial_pause = || dials += 1;
+        let e = Hub::begin_with(
+            &root,
+            &info(),
+            StartOpts {
+                clock: &clock,
+                busy_tries: 0,
+                pause: &mut pause,
+                dial_pause: &mut dial_pause,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::ResourceBusy, "{mode}: {e}");
+        assert!(e.to_string().contains(&pid.to_string()), "{e}");
+        assert_eq!(dials, 0, "refused before dialling");
+        assert_eq!(hub_json::read(&root.hub_json()).unwrap().unwrap(), before);
+        assert!(std::path::Path::new(&root.address_text()).exists());
+        child.kill(&root);
+        let h = owner(begin(&root, &clock));
+        assert_eq!(h.json().crashes, [before.started], "{mode}");
+    }
 }
 
 /// Three starts refused by a stray file at the socket path write nothing and count no crash.
@@ -542,6 +683,7 @@ fn three_refused_starts_count_no_crash() {
                 clock: &clock,
                 busy_tries: 0,
                 pause: &mut pause,
+                dial_pause: &mut || {},
             },
         )
         .unwrap_err();
@@ -590,6 +732,7 @@ fn a_busy_lock_with_a_dead_or_reused_pid_is_not_a_running_hub() {
                 clock: &clock,
                 busy_tries: 3,
                 pause: &mut pause,
+                dial_pause: &mut || {},
             },
         )
         .unwrap();
@@ -634,6 +777,7 @@ fn a_busy_lock_with_the_live_hub_answers_without_waiting() {
             clock: &clock,
             busy_tries: 3,
             pause: &mut pause,
+            dial_pause: &mut || {},
         },
     )
     .unwrap();
@@ -691,6 +835,7 @@ fn folders_others_can_write_refuse_the_start() {
                 clock: &clock,
                 busy_tries: 0,
                 pause: &mut pause,
+                dial_pause: &mut || {},
             },
         )
         .unwrap_err();
@@ -727,6 +872,7 @@ fn a_symlinked_hub_json_refuses_the_start() {
             clock: &clock,
             busy_tries: 0,
             pause: &mut pause,
+            dial_pause: &mut || {},
         },
     )
     .unwrap_err();
@@ -736,5 +882,244 @@ fn a_symlinked_hub_json_refuses_the_start() {
             .unwrap()
             .file_type()
             .is_symlink()
+    );
+}
+
+// ------------------------------------------------------------------ review 2: a dead socket that still accepts
+
+/// A dead hub's listening socket whose descriptor a child still holds (the child was being
+/// spawned when the hub died: it has a copy until its exec, or here for as long as it runs).
+#[cfg(unix)]
+struct InheritedListener {
+    holder: Child,
+    path: std::path::PathBuf,
+}
+
+#[cfg(unix)]
+impl InheritedListener {
+    fn new(root: &Root) -> Self {
+        let path = std::path::PathBuf::from(root.address_text());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        // The copy becomes the child's stdin: inherited, as an exec'ing child's would be.
+        let copy = std::os::fd::OwnedFd::from(listener.try_clone().unwrap());
+        let holder = Command::new("sleep")
+            .arg("600")
+            .stdin(Stdio::from(copy))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        drop(listener); // the hub is gone; only the child's copy keeps the socket listening
+        assert!(
+            std::os::unix::net::UnixStream::connect(&path).is_ok(),
+            "still accepts"
+        );
+        Self { holder, path }
+    }
+
+    fn end(&mut self) {
+        let _ = self.holder.kill();
+        let _ = self.holder.wait();
+    }
+}
+
+#[cfg(unix)]
+impl Drop for InheritedListener {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+/// The copy goes away within the dial window: the start dials again, sees "refused", removes
+/// the dead socket and starts.
+#[cfg(unix)]
+#[test]
+fn a_dead_socket_held_open_by_a_child_for_a_moment_is_cleared() {
+    let (_d, root) = temp_root();
+    std::fs::create_dir_all(root.path()).unwrap();
+    let mut held = InheritedListener::new(&root);
+    let clock = FakeClock::new(1_000);
+    let mut pause = || panic!("no lock wait");
+    let mut dials = 0;
+    let mut dial_pause = || {
+        dials += 1;
+        held.end(); // the child execs (or ends): its copy closes
+        // Real time too, as in a real start: other tests in this binary spawn children, and
+        // each holds a copy of every descriptor for a moment (the very case being handled).
+        std::thread::sleep(faustian_hub_life::start::DIAL_STEP);
+        clock.advance(faustian_hub_life::start::DIAL_STEP);
+    };
+    let b = Hub::begin_with(
+        &root,
+        &info(),
+        StartOpts {
+            clock: &clock,
+            busy_tries: 0,
+            pause: &mut pause,
+            dial_pause: &mut dial_pause,
+        },
+    )
+    .unwrap();
+    let hub = owner(b);
+    assert!(
+        (1..40).contains(&dials),
+        "{dials}: cleared within the window"
+    );
+    assert!(
+        !std::path::Path::new(&root.address_text()).exists(),
+        "dead socket removed"
+    );
+    hub.stop().unwrap();
+}
+
+/// The copy stays for the whole window: the start refuses (it cannot tell this from a live
+/// hub) and touches nothing.
+#[cfg(unix)]
+#[test]
+fn a_socket_that_accepts_for_the_whole_window_refuses_the_start() {
+    let (_d, root) = temp_root();
+    std::fs::create_dir_all(root.path()).unwrap();
+    let held = InheritedListener::new(&root);
+    let clock = FakeClock::new(1_000);
+    let mut pause = || panic!("no lock wait");
+    let mut dials = 0;
+    let mut dial_pause = || {
+        dials += 1;
+        clock.advance(std::time::Duration::from_millis(5));
+    };
+    let e = Hub::begin_with(
+        &root,
+        &info(),
+        StartOpts {
+            clock: &clock,
+            busy_tries: 0,
+            pause: &mut pause,
+            dial_pause: &mut dial_pause,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse, "{e}");
+    assert_eq!(dials, 40, "200 ms in 5 ms steps");
+    assert!(held.path.exists(), "not removed");
+    assert_eq!(
+        hub_json::read(&root.hub_json()).unwrap(),
+        None,
+        "nothing written"
+    );
+    drop(held);
+}
+
+/// The review's loop: a socket bound and dropped right before a start, while another thread
+/// spawns children (each holds a copy of every descriptor until its exec). Real clock, real
+/// dial pause: the start must always win.
+#[cfg(unix)]
+#[test]
+fn a_just_dropped_listener_never_refuses_a_start_while_children_spawn() {
+    let (_d, root) = temp_root();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let spawner = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = Command::new("true").status();
+            }
+        })
+    };
+    let path = std::path::PathBuf::from(root.address_text());
+    owner(begin(&root, &FakeClock::new(1_000))).stop().unwrap(); // makes the folders
+    let mut refused = Vec::new();
+    for _ in 0..300 {
+        drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
+        match Hub::begin(&root, &info(), &SystemClock) {
+            Ok(Begin::Owner(h)) => h.stop().unwrap(),
+            other => refused.push(format!("{other:?}")),
+        }
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    spawner.join().unwrap();
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+// ------------------------------------------------------------------ review 2: the folders above the root
+
+#[cfg(unix)]
+fn try_start(root: &Root) -> std::io::Result<Begin> {
+    let clock = FakeClock::new(1_000);
+    let mut pause = || {};
+    Hub::begin_with(
+        root,
+        &info(),
+        StartOpts {
+            clock: &clock,
+            busy_tries: 0,
+            pause: &mut pause,
+            dial_pause: &mut || {},
+        },
+    )
+}
+
+/// A folder above the root that others can write, without the sticky bit, refuses the start; with
+/// the sticky bit (like /tmp) it is fine. Nothing is changed.
+#[cfg(unix)]
+#[test]
+fn a_folder_above_the_root_that_others_can_write_refuses_the_start() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let above = d.path().join("above");
+    std::fs::create_dir(&above).unwrap();
+    let root = Root::new(above.join("R"));
+    std::fs::set_permissions(&above, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let e = try_start(&root).unwrap_err();
+    assert!(e.to_string().contains("chmod go-w"), "{e}");
+    assert!(e.to_string().contains("above"), "{e}");
+    assert_eq!(
+        std::fs::metadata(&above).unwrap().permissions().mode() & 0o7777,
+        0o777,
+        "not changed"
+    );
+    std::fs::set_permissions(&above, std::fs::Permissions::from_mode(0o1777)).unwrap();
+    match try_start(&root).unwrap() {
+        Begin::Owner(h) => h.stop().unwrap(),
+        b => panic!("{b:?}"),
+    }
+}
+
+/// A root that is a symbolic link is checked where it points: fine to a private folder, refused
+/// to one others can write.
+#[cfg(unix)]
+#[test]
+fn a_symlinked_root_is_checked_at_its_target() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let good = d.path().join("good");
+    let bad = d.path().join("bad");
+    for dir in [&good, &bad] {
+        std::fs::create_dir(dir).unwrap();
+    }
+    std::fs::set_permissions(&good, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::os::unix::fs::symlink(&good, d.path().join("to-good")).unwrap();
+    std::os::unix::fs::symlink(&bad, d.path().join("to-bad")).unwrap();
+
+    match try_start(&Root::new(d.path().join("to-good"))).unwrap() {
+        Begin::Owner(h) => h.stop().unwrap(),
+        b => panic!("{b:?}"),
+    }
+    let e = try_start(&Root::new(d.path().join("to-bad"))).unwrap_err();
+    assert!(e.to_string().contains("chmod go-w"), "{e}");
+    assert_eq!(
+        std::fs::metadata(&bad).unwrap().permissions().mode() & 0o7777,
+        0o777
+    );
+    // A private target inside a folder others can write: the folders checked are the target's.
+    let inner = bad.join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::os::unix::fs::symlink(&inner, d.path().join("to-inner")).unwrap();
+    let e = try_start(&Root::new(d.path().join("to-inner"))).unwrap_err();
+    assert!(
+        e.to_string().contains("chmod go-w") && e.to_string().contains("bad"),
+        "{e}"
     );
 }
