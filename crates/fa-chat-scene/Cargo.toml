@@ -1,0 +1,28 @@
+[package]
+name = "fa-chat-scene"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "g3y7t7: the chat pane in a real web view (Linux, headless): v2's chat page on bridge v1, against faustiand"
+
+[[bin]]
+name = "fa-chat-scene"
+path = "src/main.rs"
+
+[dependencies]
+fa-chat-pane = { path = "../fa-chat-pane" }
+s1-bridge = { path = "../s1-bridge" }
+serde_json = "1"
+
+# The scene itself: WebKitGTK under Xvfb, the hub in this process's children.
+[target.'cfg(target_os = "linux")'.dependencies]
+fa-chat-live = { path = "../fa-chat-live" }
+fa-island-proto = { path = "../fa-island-proto" }
+faustiand = { path = "../faustiand" }
+faustian-hub-client = { path = "../faustian-hub-client" }
+faustian-hub-life = { path = "../faustian-hub-life" }
+http = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
+wry = { version = "=0.58.2", default-features = false, features = ["os-webview", "x11"] }
+gtk = "0.19"
