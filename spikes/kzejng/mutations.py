@@ -25,7 +25,7 @@ RUST = 'cargo test -q -p faustian-review-ledger'
 JS = 'node --test hub/review-ledger/ledger.test.js'
 CROSS = 'cargo build -q -p faustian-review-ledger --example ledger_dump && node --test hub/review-ledger/cross.test.js'
 GEN = 'cargo xtask schema'
-SCHEMA_TESTS = ['node --test schema/tools/changes-ops.test.mjs', 'cargo test -q -p faustian-proto --test changes', 'FAUSTIAN_V2="%s" node --test schema/tools/ops-parity.test.js' % V2]
+SCHEMA_TESTS = ['node --test schema/tools/changes-ops.test.mjs', 'cargo test -q -p faustian-proto --test changes', 'FAUSTIAN_V2="%s" node --test schema/tools/ops-parity.test.js' % V2, JS, RUST]
 R = 'crates/faustian-review-ledger/src/read.rs'
 I = 'crates/faustian-review-ledger/src/ids.rs'
 W = 'hub/review-ledger/index.js'
@@ -64,8 +64,8 @@ CODE = [
  # --- the Node writer
  ('W1 a decision is not synced', W, "const sync = opts.sync === undefined ? written.some((r) => r.type === 'hunk.decided') : !!opts.sync;", 'const sync = !!opts.sync;', JS),
  ('W2 the torn end is not cut', W, 'try { fs.ftruncateSync(cut, bytes); fs.fsyncSync(cut); }', 'try { fs.fsyncSync(cut); }', JS),
- ('W3 NFC is not checked', W, "if (format === 'path' && value.normalize('NFC') !== value) { return `${at} is not NFC`; }", '', JS),
- ('W4 ill-formed text is written', W, "|| (illFormed(record, def) && `${illFormed(record, def)} is not well-formed text`) || '';", "|| '';", JS),
+ ('W3 NFC is not checked on what is appended', W, "(text, at) => (text.normalize('NFC') === text ? '' : `${at} is not NFC`)", "() => ''", JS),
+ ('W4 ill-formed text is written', W, "|| (text && `${text} is not well-formed text`) || '';", "|| '';", JS),
  ('W5 a reused pid still holds the lock', W, 'stale = started !== null && Math.abs(started - held.started) > START_SLACK_MS;', 'stale = false;', JS),
  ('W6 a dead process still holds the lock', W, 'if (!probe.alive(held.pid)) {\n        stale = true;', 'if (!probe.alive(held.pid)) {\n        stale = false;', JS),
  ('W7 a newer ledger is appended to', W, "if (this.readOnly) { throw new LedgerError('ledger-newer'", "if (false) { throw new LedgerError('ledger-newer'", JS),
@@ -75,18 +75,29 @@ CODE = [
  ('W11 lone surrogates are readable (cross)', W, "if (typeof v === 'string') { return v.isWellFormed(); }\n  if (v === null", "if (typeof v === 'string') { return true; }\n  if (v === null", CROSS),
  ('W12 unknown fields are written', W, "if (k !== 'type' && !COMMON.includes(k) && !fields.includes(k)) { return `${def}: unknown field ${k}`; }", '', JS),
  ('W13 close removes another process\'s lock', W, 'if (readJson(fs, lock)?.token === this._token) { fs.unlinkSync(lock); }', 'fs.unlinkSync(lock);', JS),
- ('W14 observations are never synced', W, 'this._timer = setTimeout(() => { this._timer = null; try { this.flush(); } catch { /* the next append reports it */ } }, SYNC_WITHIN_MS);', 'this._timer = setTimeout(() => { this._timer = null; }, SYNC_WITHIN_MS);', JS),
+ ('W14 observations are never synced', W, 'try { this.flush(); } catch { this._broken = true; } }, SYNC_WITHIN_MS);', '}, SYNC_WITHIN_MS);', JS),
  ('W15 damage is cut off like a torn end', W, "if (broken) { throw new LedgerError('damaged', `the ledger is damaged: ${name} line ${broken.line} (byte ${broken.offset}) is not a record, and records follow it`, { segment: name, ...broken }); }", '', JS),
  ('W16 a short write drops the rest', W, 'while (done < bytes.length) { done += fs.writeSync(this._fd, bytes, done, bytes.length - done, this._segmentBytes + done); }', 'fs.writeSync(this._fd, bytes, 0, bytes.length, this._segmentBytes);', JS),
  ('W22 a batch is written at the start of the segment', W, 'bytes.length - done, this._segmentBytes + done); }', 'bytes.length - done, done); }', JS),
  ('W23 the rest of a short write lands in the wrong place', W, 'bytes.length - done, this._segmentBytes + done); }', 'bytes.length - done, this._segmentBytes); }', JS),
- ('W17 the newer ledger gets a lock and a cut', W, '''  if (before.newer > VERSION) {
-    return new Ledger({ ...base, readOnly: true, v: before.newer, lastSeq: before.lastSeq, segment: before.numbers.at(-1) || 1 });
-  }''', '', JS),
+ ('W17 the newer ledger gets a lock and a cut', W, '  if (newest > VERSION) {\n    return new Ledger({ ...base, readOnly: true, v: newest, lastSeq: before.lastSeq, segment: before.numbers.at(-1) || 1 });\n  }\n', '', JS),
  ('W18 depth is not limited', W, 'if (depth > MAX_DEPTH) { return false; }', '', JS),
  ('W19 the lock of a live process is taken when its start is unknown', W, 'stale = started !== null && Math.abs(started - held.started) > START_SLACK_MS;', 'stale = started === null || Math.abs(started - held.started) > START_SLACK_MS;', JS),
  ('W20 a seq above 2^53 - 1 is taken by the writer', W, 'const wholeFrom = (v, min) => Number.isSafeInteger(v) && v >= min;', 'const wholeFrom = (v, min) => Number.isInteger(v) && v >= min;', JS),
  ('W21 the writer goes on past the last seq', W, "if (!Number.isSafeInteger(this.lastSeq + list.length)) { throw new LedgerError('io', 'the ledger has no seq left', {}); }", '', JS),
+ ('W24 what only a writer refuses is refused when reading (review B1)', W, "const problem = proto.validate('LedgerRecord', object) || checkShapes(TYPES[object.type].def, object);", "const problem = proto.validate('LedgerRecord', object) || checkShapes(TYPES[object.type].def, object) || checkWritten(TYPES[object.type].def, object);", JS),
+ ('W25 format.json is made before the ledger is looked at (review B2)', W, '  const before = survey();\n  const newest', '  if (format === undefined) { mkdirp(fs, o.reviewRoot); writeWhole(fs, formatFile, `${JSON.stringify({ format: FORMAT, v: VERSION })}\\n`); }\n  const before = survey();\n  const newest', JS),
+ ('W26 a value an open enum does not list is written', W, 'for (const [steps, values] of OPEN_ENUMS[def] || []) {', 'for (const [steps, values] of []) {', JS),
+ ('W27 only a decision at the end of a batch is synced (review N3)', W, "written.some((r) => r.type === 'hunk.decided')", "written.at(-1).type === 'hunk.decided'", JS),
+ ('W28 the cut of the torn end is not synced (review N3)', W, 'try { fs.ftruncateSync(cut, bytes); fs.fsyncSync(cut); }', 'try { fs.ftruncateSync(cut, bytes); }', JS),
+ ('W29 a failed sync from the timer is forgotten (review N4)', W, 'try { this.flush(); } catch { this._broken = true; } }, SYNC_WITHIN_MS);', 'try { this.flush(); } catch { /* forgotten */ } }, SYNC_WITHIN_MS);', JS),
+ ('W30 the ledger goes on after a sync failed (review N5)', W, "        this._broken = true;\n        throw new LedgerError('io', `the ledger could not be synced", "        throw new LedgerError('io', `the ledger could not be synced", JS),
+ ('W31 the next segment is opened over a file that is there (review N6)', W, 'SEGMENT_FLAGS | nodeFs.constants.O_EXCL, 0o600);\n    } catch (e) {', 'SEGMENT_FLAGS, 0o600);\n    } catch (e) {', JS),
+ ('R18 a backslash in a path is refused by the reader (K2)', I, ".any(|c| c < '\\u{20}' || c == '\\u{7f}')", ".any(|c| c == '\\\\' || c < '\\u{20}' || c == '\\u{7f}')", RUST),
+ ('R19 attribution "unknown" is not read as left out', R, 'raw.remove("attribution");', '', RUST),
+ ('R20 a backslash is a plain name on Windows (K2)', I, "part.contains(['\\\\', ':'])", "part.contains(':')", RUST),
+ ('R21 only numbers written without a fraction are whole (review N3)', R, '.filter(|f| f.fract() == 0.0 && *f >= 0.0 && *f <= MAX_WHOLE as f64)', '.filter(|_| false)', RUST),
+ ("R22 a newer record's falling seq moves the count back (review N3)", R, 'let seq = raw.get("seq").and_then(whole).filter(|s| *s > last_seq);', 'let seq = raw.get("seq").and_then(whole);', RUST),
 ]
 
 SCHEMA = [
@@ -102,6 +113,9 @@ SCHEMA = [
  ('G10 a field names a format the schema has not', L, '"x-format": "hash16"', '"x-format": "hash17"'),
  ('G11 changes.decide gets an agentGrant back door', C, '"name": "changes.decide",\n      "grant": "changesDecide",', '"name": "changes.decide",\n      "grant": "changesDecide",\n      "agentGrant": "changes",'),
  ('G12 edit is not an agent\'s', G, '"name": "edit",\n      "since": "v3",\n      "agents": "default"', '"name": "edit",\n      "since": "v3",\n      "agents": "byUser"'),
+ ('G13 an open enum is closed again (K1)', L, '"reconcile"\n      ],\n      "maxLength": 40,\n      "x-open-enum": true', '"reconcile"\n      ],\n      "maxLength": 40,\n      "x-open-enum": false'),
+ ('G14 a closed enum is opened (K1)', L, '"too-large"\n      ],\n      "maxLength": 9', '"too-large"\n      ],\n      "maxLength": 9,\n      "x-open-enum": true'),
+ ('G15 the path pattern refuses a backslash again (K2)', L, '[^\\\\u0000-\\\\u001f\\\\u007f]+', '[^\\\\\\\\\\\\u0000-\\\\u001f\\\\u007f]+'),
 ]
 
 
