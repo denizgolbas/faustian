@@ -67,6 +67,9 @@ pub struct Chat {
     pub last_activity: u64,
     /// Changed since it was last saved.
     pub dirty: bool,
+    /// No agent process behind it (a saved chat back in a new hub): `sleeping` in its summary
+    /// while idle, as in v2. Its next message wakes it (a state change ends this).
+    pub asleep: bool,
 }
 
 impl Chat {
@@ -86,6 +89,7 @@ impl Chat {
             open_thought: None,
             last_activity: now_ms(),
             dirty: true,
+            asleep: false,
         }
     }
 
@@ -97,6 +101,7 @@ impl Chat {
         c.items = s.items;
         c.last_activity = s.last_activity;
         c.dirty = false;
+        c.asleep = true;
         c
     }
 
@@ -134,7 +139,7 @@ impl Chat {
             "state": self.state,
             "waitingPermission": self.state == "permission",
             "autoApprove": false,
-            "sleeping": false,
+            "sleeping": self.asleep && self.state == "idle",
             "outcome": self.outcome(),
             "lastActivity": self.last_activity,
         })
@@ -366,6 +371,7 @@ impl Chat {
     pub fn set_state(&mut self, state: &str) {
         if self.state != state {
             self.state = state.into();
+            self.asleep = false;
             self.emit(Vec::new(), true);
         }
     }
@@ -415,6 +421,24 @@ mod tests {
         let typed: faustian_proto::generated::types::ChatSummary =
             serde_json::from_value(c.summary()).unwrap();
         assert_eq!(typed.waiting_permission, Some(false));
+    }
+
+    #[test]
+    fn a_saved_chat_sleeps_until_its_next_message() {
+        assert_eq!(
+            chat().summary()["sleeping"],
+            false,
+            "a new chat has its agent"
+        );
+        let mut c = Chat::from_saved(chat().to_saved(None), 8);
+        assert_eq!(
+            (&c.summary()["state"], &c.summary()["sleeping"]),
+            (&json!("idle"), &json!(true))
+        );
+        c.set_state("starting");
+        assert_eq!(c.summary()["sleeping"], false, "woken by a message");
+        c.set_state("idle");
+        assert_eq!(c.summary()["sleeping"], false);
     }
 
     #[test]
