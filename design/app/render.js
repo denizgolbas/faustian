@@ -17,5 +17,6 @@
     const cur = items.find(e => e.getAttribute('tabindex') === '0' || e.matches('[aria-selected="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"])')) || items[0];
     for (const e of items) e.setAttribute('tabindex', e === cur ? '0' : '-1');
   }
+  if (P.lang === 'pseudo') F.pseudoizeDom(document.body);
   document.body.dataset.ready = '1';
 })();
