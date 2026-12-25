@@ -1,0 +1,304 @@
+name: fa-islands
+
+# Item 3d71k6: the island manager (crates/fa-islands), the bridge v1 schema
+# (schema/island-bridge.json, `cargo xtask bridge`, crates/fa-island-proto) and the chats-5
+# scene on real web views (crates/fa-islands-e2e): Linux (WebKitGTK, headless Xvfb) and
+# Windows (WebView2). Every check has a self-test that plants a fault and must see it go red.
+# No macOS job: there is no macOS host for the scene, and macOS never runs on pull requests.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/fa-islands/**"
+      - "crates/fa-islands-e2e/**"
+      - "crates/fa-island-proto/**"
+      - "crates/s1-bridge/**"
+      - "crates/s3-chats/**"
+      - "crates/faustian-proto/src/validate.rs"
+      - "xtask/**"
+      - "schema/island-bridge.json"
+      - "schema/tests/island-bridge.golden.json"
+      - "schema/tools/island-bridge.test.mjs"
+      - "schema/gen/island-bridge.md"
+      - "islands/shared/**"
+      - ".github/workflows/fa-islands.yml"
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/fa-islands/**"
+      - "crates/fa-islands-e2e/**"
+      - "crates/fa-island-proto/**"
+      - "crates/s1-bridge/**"
+      - "crates/s3-chats/**"
+      - "crates/faustian-proto/src/validate.rs"
+      - "xtask/**"
+      - "schema/island-bridge.json"
+      - "schema/tests/island-bridge.golden.json"
+      - "schema/tools/island-bridge.test.mjs"
+      - "schema/gen/island-bridge.md"
+      - "islands/shared/**"
+      - ".github/workflows/fa-islands.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to the same pull request cancels its older runs; pushes to v3 never cancel.
+  group: fa-islands-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # v2 (branch main) as of 24 Dec 2026: the pages under extension/media and the strings
+  # (the same commit as s3-chats).
+  V2_COMMIT: 824d0c72e2be5b9f705423630369596fed6bf4ba
+
+jobs:
+  schema:
+    name: bridge schema, manager, generators
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fa-islands-schema
+
+      - name: fmt
+        run: cargo fmt --check -p fa-islands -p fa-island-proto -p fa-islands-e2e -p xtask
+
+      - name: clippy (pure crates)
+        run: cargo clippy --locked -p fa-islands -p fa-island-proto -p xtask --all-targets -- -D warnings
+
+      - name: tests (manager, bridge v1, generators, shared files)
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p fa-islands -p fa-island-proto -p s1-bridge -p faustian-proto -p xtask
+
+      - name: cargo xtask bridge --check (generated files match the schema)
+        if: ${{ !cancelled() }}
+        run: cargo xtask bridge --check
+
+      # The drift check must fail when the schema or a generated file changes alone.
+      - name: self-check of the drift check
+        if: ${{ !cancelled() }}
+        run: |
+          set -u
+          fail=0
+          sed -i 's/"maxType": 48/"maxType": 47/' schema/island-bridge.json
+          git diff --quiet schema/island-bridge.json && { echo "planting the schema change failed"; exit 1; }
+          if cargo xtask bridge --check; then echo "MISSED: schema changed, check passed"; fail=1; else echo "CAUGHT: schema changed"; fi
+          git checkout -- schema/island-bridge.json
+          echo "// planted" >> islands/shared/bridge-catalogue.js
+          if cargo xtask bridge --check; then echo "MISSED: generated file changed, check passed"; fail=1; else echo "CAUGHT: generated file changed"; fi
+          git checkout -- islands/shared/bridge-catalogue.js
+          cargo xtask bridge --check
+          exit $fail
+
+      - name: Node golden cases (the JS catalogue says what Rust says; a v0 page reads v1)
+        if: ${{ !cancelled() }}
+        run: node --test schema/tools/island-bridge.test.mjs
+
+      - name: TypeScript types compile
+        if: ${{ !cancelled() }}
+        run: >
+          npx -y -p typescript@5.9.3 tsc --noEmit --strict --target es2022 --module esnext
+          --moduleResolution bundler islands/shared/bridge.d.ts
+
+  linux:
+    name: chats-5 ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu,  runner: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: v2 pages (pinned commit of main, only the page files and the strings)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.V2_COMMIT }}
+          path: v2
+          sparse-checkout: |
+            extension/media
+            extension/i18n.js
+            extension/i18n-browser.js
+            extension/i18n-machines.js
+          sparse-checkout-cone-mode: false
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Linux packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
+            xvfb x11-utils fonts-dejavu-core dbus dbus-x11 at-spi2-core
+          dpkg-query -W libwebkit2gtk-4.1-0 xvfb
+          nproc; free -m | head -2
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fa-islands-${{ matrix.target }}
+
+      - name: clippy (with the hosts)
+        run: cargo clippy --locked -p fa-islands-e2e --all-targets --all-features -- -D warnings
+
+      - name: test
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p fa-islands-e2e --all-features
+
+      - name: build release (normal, and with test-hooks for the self-check)
+        id: build
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --locked --release -p fa-islands-e2e --features test-hooks
+          cp target/release/faustian-islands-e2e target/faustian-islands-e2e-hooks
+          cargo build --locked --release -p fa-islands-e2e
+
+      - name: v2 strings
+        if: ${{ !cancelled() }}
+        run: crates/s3-chats/ci/prepare.sh v2/extension out/strings.json
+
+      - name: chats-5 scene
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          crates/fa-islands-e2e/ci/run-linux.sh target/release/faustian-islands-e2e \
+            v2/extension/media out/strings.json out/scene
+
+      - name: self-check (four faults on purpose, test-hooks build)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          mkdir -p out/faults
+          crates/fa-islands-e2e/ci/mutations.sh target/faustian-islands-e2e-hooks \
+            v2/extension/media out/strings.json out/faults | tee out/faults/result.txt
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### chats-5 ${{ matrix.target }} (${{ matrix.runner }})"
+            echo '```'
+            grep '"event":"check"' out/scene/run.jsonl 2>/dev/null \
+              | sed -E 's/.*"name":"([^"]*)".*"pass":(true|false).*/\2 \1/' || echo "no run"
+            echo '```'
+            echo "#### self-check"
+            echo '```'; cat out/faults/result.txt 2>/dev/null || echo "no result"; echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: fa-islands-${{ matrix.target }}
+          path: out/
+          if-no-files-found: warn
+
+  windows:
+    name: chats-5 ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc,  runner: windows-2025 }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: v2 pages (pinned commit of main, only the page files and the strings)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.V2_COMMIT }}
+          path: v2
+          sparse-checkout: |
+            extension/media
+            extension/i18n.js
+            extension/i18n-browser.js
+            extension/i18n-machines.js
+          sparse-checkout-cone-mode: false
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fa-islands-${{ matrix.target }}
+
+      - name: clippy (with the hosts)
+        run: cargo clippy --locked -p fa-islands-e2e --all-targets --all-features -- -D warnings
+
+      - name: test
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p fa-islands-e2e --all-features -p fa-islands -p fa-island-proto
+
+      - name: build release (normal, and with test-hooks for the self-check)
+        id: build
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --locked --release -p fa-islands-e2e --features test-hooks
+          cp target/release/faustian-islands-e2e.exe target/faustian-islands-e2e-hooks.exe
+          cargo build --locked --release -p fa-islands-e2e
+
+      - name: v2 strings
+        if: ${{ !cancelled() }}
+        run: crates/s3-chats/ci/prepare.sh v2/extension out/strings.json
+
+      - name: chats-5 scene
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: >
+          crates/fa-islands-e2e/ci/run-win.ps1 -Exe target/release/faustian-islands-e2e.exe
+          -Media v2/extension/media -Strings out/strings.json -Out out/scene
+
+      - name: self-check (four faults on purpose, test-hooks build)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/faults | Out-Null
+          crates/fa-islands-e2e/ci/mutations.ps1 -Exe target/faustian-islands-e2e-hooks.exe `
+            -Media v2/extension/media -Strings out/strings.json -Out out/faults *>&1 |
+            Tee-Object -FilePath out/faults/result.txt
+          exit $LASTEXITCODE
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### chats-5 ${{ matrix.target }} (${{ matrix.runner }})"
+            echo '```'
+            grep '"event":"check"' out/scene/run.jsonl 2>/dev/null \
+              | sed -E 's/.*"name":"([^"]*)".*"pass":(true|false).*/\2 \1/' || echo "no run"
+            echo '```'
+            echo "#### self-check"
+            echo '```'; cat out/faults/result.txt 2>/dev/null || echo "no result"; echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: fa-islands-${{ matrix.target }}
+          path: out/
+          if-no-files-found: warn

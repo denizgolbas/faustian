@@ -1,0 +1,1000 @@
+//! HUB-11's integration test (item c98tv5): against a hub process started on demand, on the
+//! socket (Unix) or pipe (Windows) the data root names.
+//!
+//! **The hub comes from one place, [`hub_under_test`]:** `FAUSTIAN_TEST_HUBD` (the real faustiand,
+//! once it has its wire layer; started with `FAUSTIAN_TEST_OPS=1`), else the test-only stand-in
+//! `faustian-hubd-stub` (faustian-hub-life's real life cycle with a few ops; see its docs). What
+//! the tests need from a hub:
+//! - the handshake: NDJSON, `welcome` with protocol 4, `client` and `nonce`, then the cookie's
+//!   `auth`;
+//! - `hub.status` (`HubStatusData` with `protocol` and `pid`), `hub.stop` (clean stop);
+//! - `chat.subscribe {chat, since?}` → `ChatPage` with `sub`, `epoch`, `seq`, then `chat.delta`
+//!   events with the subscription's `seq`; with `since` in the ring, exactly the missed deltas,
+//!   else `reset: true`; a new epoch for each start; `chat.unsubscribe {sub}`;
+//! - test ops: `test.emit {chat, n, text}` → `{seq, live}` (deltas whose text op adds
+//!   `"<text> <seq>"`), `test.drop {client}` (closes that connection at once).
+//!
+//! The tests of the client's own start errors and races (a failed start, a hub never ready, a hung
+//! hub, a start that meets a stop, a crash storm, a lost lock) use the stand-in always: they need a
+//! hub that misbehaves on purpose (its flags).
+//!
+//! Every test uses its own scratch data root, and kills every hub process it spawned (the
+//! `Starter` records them), never by name.
+
+use faustian_hub_client::client::MAX_RESTARTS;
+use faustian_hub_client::{
+    ConnectError, HubClient, HubOpts, HubProgram, StartError, ensure_running,
+};
+use faustian_hub_life::Root;
+use faustian_hub_life::hub_json::{self, HubJson, HubState};
+use faustian_hub_life::liveness::{pid_alive, same_process};
+use faustian_link::LinkError;
+use faustian_link::{Backoff, StreamItem};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::time::Duration;
+use tokio::time::{Instant, timeout};
+
+const STUB: &str = env!("CARGO_BIN_EXE_faustian-hubd-stub");
+
+/// A scratch data root with a short path (a Unix socket path must stay under ~100 bytes). On
+/// drop, the hub it ran (if still alive) is killed.
+struct Scratch {
+    dir: tempfile::TempDir,
+    /// Shared by every client of the test, so every process they spawned is known.
+    starter: faustian_hub_client::Starter,
+}
+
+impl Scratch {
+    fn new() -> Scratch {
+        let base = if cfg!(unix) {
+            PathBuf::from("/tmp")
+        } else {
+            std::env::temp_dir()
+        };
+        let dir = tempfile::Builder::new()
+            .prefix("fhc")
+            .tempdir_in(base)
+            .unwrap();
+        let starter = faustian_hub_client::Starter::new(Root::new(dir.path()));
+        Scratch { dir, starter }
+    }
+
+    fn root(&self) -> Root {
+        Root::new(self.dir.path())
+    }
+
+    fn hub_pid(&self) -> Option<u32> {
+        hub_json::read(&self.root().hub_json())
+            .ok()
+            .flatten()
+            .map(|j| j.pid)
+    }
+
+    fn hub_state(&self) -> Option<HubState> {
+        hub_json::read(&self.root().hub_json())
+            .ok()
+            .flatten()
+            .map(|j| j.state)
+    }
+
+    fn opts(&self, may_start: bool) -> HubOpts {
+        self.opts_with(may_start, hub_under_test())
+    }
+
+    fn opts_with(&self, may_start: bool, program: HubProgram) -> HubOpts {
+        let mut o = HubOpts::new(self.root(), "hub-client-test").may_start(may_start);
+        o.starter = self.starter.clone();
+        o.starter.program = Some(program);
+        o.link.timeout = Duration::from_secs(10);
+        o.link.reconnect = Some(Backoff {
+            first: Duration::from_millis(100),
+            max: Duration::from_millis(400),
+            give_up_after: Some(Duration::from_secs(20)),
+        });
+        o
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        // The hub hub.json names, if it is that very process (a test may plant a stale file).
+        if let Ok(Some(j)) = hub_json::read(&self.root().hub_json())
+            && j.state != HubState::Stopping
+            && same_process(j.pid, j.pid_start)
+        {
+            kill(j.pid);
+        }
+        // Anything spawned that still runs (a late starter that became the next hub as the
+        // test's hub stopped) is killed, and reaped before the folder goes.
+        for (pid, status) in self.starter.spawned() {
+            if status.is_none() {
+                kill(pid);
+            }
+        }
+        assert!(
+            self.starter.wait_spawned(Duration::from_secs(10)),
+            "spawned hubs did not end: {:?}",
+            self.starter.spawned()
+        );
+    }
+}
+
+/// The hub the tests run against: `FAUSTIAN_TEST_HUBD`, else the stand-in, which exits by itself
+/// after 20 s without a connection (a test that fails half-way leaves nothing running for long).
+fn hub_under_test() -> HubProgram {
+    match std::env::var_os("FAUSTIAN_TEST_HUBD").filter(|p| !p.is_empty()) {
+        Some(real) => HubProgram::new(real).env("FAUSTIAN_TEST_OPS", "1"),
+        None => HubProgram::new(STUB).arg("--idle-ms").arg("20000"),
+    }
+}
+
+fn kill(pid: u32) {
+    #[cfg(unix)]
+    // SAFETY: kill has no memory preconditions; the pid is the test's own hub.
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/PID", &pid.to_string()])
+            .output();
+    }
+}
+
+fn fails(r: Result<faustian_link::Link, ConnectError>) -> ConnectError {
+    match r {
+        Ok(_) => panic!("connected, but an error was expected"),
+        Err(e) => e,
+    }
+}
+
+/// Waits until `f` holds, checking every 20 ms (the hub is another process: there is no event to
+/// wait on), and fails the test after `limit`.
+async fn wait_until(what: &str, limit: Duration, mut f: impl FnMut() -> bool) {
+    let end = Instant::now() + limit;
+    let mut check = tokio::time::interval(Duration::from_millis(20));
+    while !f() {
+        assert!(Instant::now() < end, "timed out waiting: {what}");
+        check.tick().await;
+    }
+}
+
+/// The next stream item, within 10 s.
+async fn next(s: &mut faustian_link::EventStream) -> StreamItem {
+    timeout(Duration::from_secs(10), s.next())
+        .await
+        .expect("a stream item within 10 s")
+        .expect("the stream has not ended")
+}
+
+/// A delta's seq and its text.
+fn seq_text(item: &StreamItem) -> (u64, String) {
+    match item {
+        StreamItem::Event(e) => {
+            assert_eq!(e.event, "chat.delta");
+            (
+                e.seq.expect("a delta has a seq"),
+                e.data["ops"][0]["add"].as_str().unwrap().to_string(),
+            )
+        }
+        other => panic!("expected a delta, got {other:?}"),
+    }
+}
+
+/// How many `hub.log` lines are the event `what`.
+fn log_events(scratch: &Scratch, what: &str) -> usize {
+    std::fs::read_to_string(scratch.root().log_file())
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.split_whitespace().nth(1) == Some(what))
+        .count()
+}
+
+fn stub(flags: &[&str]) -> HubProgram {
+    flags.iter().fold(
+        HubProgram::new(STUB).arg("--idle-ms").arg("20000"),
+        |p, f| p.arg(*f),
+    )
+}
+
+/// A call made while no hub is there fails at once with `not-running`, not at its timeout.
+async fn fails_at_once(c: &HubClient) -> String {
+    let began = Instant::now();
+    let e = c.call_raw("hub.status", json!({})).await.unwrap_err();
+    assert!(matches!(e, LinkError::NotRunning(_)), "{e:?}");
+    assert!(
+        began.elapsed() < Duration::from_secs(3),
+        "not-running after {:?}, not at once",
+        began.elapsed()
+    );
+    e.to_string()
+}
+
+async fn stop_hub(c: &HubClient, scratch: &Scratch) {
+    let pid = scratch.hub_pid().unwrap();
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    wait_until("the hub ends cleanly", Duration::from_secs(10), || {
+        !pid_alive(pid)
+    })
+    .await;
+    assert_eq!(scratch.hub_state(), Some(HubState::Stopping));
+}
+
+/// The acceptance box: start on demand, call, subscribe, drop the socket, resume with no lost
+/// delta (and none twice).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn starts_on_demand_calls_subscribes_and_resumes_after_a_drop() {
+    let scratch = Scratch::new();
+    assert_eq!(scratch.hub_pid(), None, "no hub before the first client");
+
+    // Start on demand.
+    let a = HubClient::connect(scratch.opts(true))
+        .await
+        .expect("started");
+    let pid = scratch.hub_pid().expect("hub.json written");
+    assert_eq!(scratch.hub_state(), Some(HubState::Ready));
+    assert!(pid_alive(pid));
+    #[cfg(unix)]
+    assert_eq!(
+        // SAFETY: getsid only reads.
+        unsafe { libc::getsid(pid as libc::pid_t) },
+        pid as libc::pid_t,
+        "the hub leads its own session (setsid): a closed terminal does not reach it"
+    );
+
+    // Call.
+    let status: Value = a.call_raw("hub.status", json!({})).await.unwrap();
+    assert_eq!(
+        status["pid"], pid,
+        "the call reached the hub that was started"
+    );
+    assert_eq!(status["protocol"], faustian_proto::PROTOCOL);
+
+    // A second client finds the running hub: no second start.
+    let b = HubClient::connect(scratch.opts(true)).await.unwrap();
+    let st_b: Value = b.call_raw("hub.status", json!({})).await.unwrap();
+    assert_eq!(st_b["pid"], pid);
+
+    // Subscribe.
+    let (page, mut stream) = a.subscribe_chat("c1").await.unwrap();
+    assert_eq!(page["seq"].as_u64(), Some(0));
+    let epoch = page["epoch"].as_u64().expect("the page has an epoch");
+
+    let emit = |n: u64| {
+        let b = b.clone();
+        async move {
+            b.call_raw("test.emit", json!({"chat": "c1", "n": n, "text": "d"}))
+                .await
+                .unwrap()
+        }
+    };
+    let r = emit(20).await;
+    assert_eq!(
+        (r["seq"].as_u64(), r["live"].as_u64()),
+        (Some(20), Some(20))
+    );
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        seen.push(seq_text(&next(&mut stream).await));
+    }
+
+    // Drop the socket (the hub closes A's connection), then 30 deltas while A is away.
+    let dropped = b
+        .call_raw("test.drop", json!({"client": a.welcome().client}))
+        .await
+        .unwrap();
+    assert_eq!(dropped["dropped"], true);
+    let r = emit(30).await;
+    assert_eq!(
+        (r["seq"].as_u64(), r["live"].as_u64()),
+        (Some(50), Some(0)),
+        "the 30 deltas were made while A had no connection, so none reached it live"
+    );
+
+    // A notices, reconnects and resumes exactly.
+    match next(&mut stream).await {
+        StreamItem::Disconnected(_) => {}
+        other => panic!("expected Disconnected, got {other:?}"),
+    }
+    match next(&mut stream).await {
+        StreamItem::Resumed { exact: true, data } => {
+            assert_eq!(data["epoch"].as_u64(), Some(epoch));
+            assert!(data.get("reset").is_none(), "{data}");
+        }
+        other => panic!("expected an exact resume, got {other:?}"),
+    }
+    for _ in 0..30 {
+        seen.push(seq_text(&next(&mut stream).await));
+    }
+    // And live again.
+    let r = emit(5).await;
+    assert_eq!(r["live"].as_u64(), Some(5));
+    for _ in 0..5 {
+        seen.push(seq_text(&next(&mut stream).await));
+    }
+
+    let want: Vec<(u64, String)> = (1..=55).map(|n| (n, format!("d {n}"))).collect();
+    assert_eq!(seen, want, "every delta once, in order");
+    assert!(
+        stream.try_next().is_none(),
+        "nothing after the last delta (no duplicate)"
+    );
+    assert_eq!(a.link().stats().connections, 2, "one reconnect");
+    let st: Value = b.call_raw("hub.status", json!({})).await.unwrap();
+    // The stand-in counts resumes; a hub without the counters is judged by the stream alone.
+    if st.get("resumes").is_some() {
+        assert_eq!(
+            (st["resumes"].as_u64(), st["resets"].as_u64()),
+            (Some(1), Some(0)),
+            "the hub replayed from the client's seq; it did not reset"
+        );
+    }
+    assert_eq!(st["pid"], pid, "the same hub throughout");
+
+    stop_hub(&b, &scratch).await;
+}
+
+/// No hub and no permission to start one: `not-running` (exit 3), and nothing is spawned.
+#[tokio::test]
+async fn without_may_start_nothing_is_started() {
+    let scratch = Scratch::new();
+    let err = fails(ensure_running(&scratch.opts(false)).await);
+    assert!(matches!(err, ConnectError::NotRunning(_)), "{err:?}");
+    assert_eq!((err.word().as_str(), err.exit()), ("not-running", 3));
+    assert!(scratch.starter.spawned().is_empty(), "nothing was spawned");
+    assert!(!scratch.root().hub_json().exists(), "no hub was started");
+}
+
+/// plan/05 §11: two `ensure_running` at once → one hub.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn starters_at_once_reach_one_hub() {
+    let scratch = Scratch::new();
+    let mut tasks = Vec::new();
+    for _ in 0..6 {
+        let o = scratch.opts(true);
+        tasks.push(tokio::spawn(async move { HubClient::connect(o).await }));
+    }
+    let mut pids = Vec::new();
+    let mut clients = Vec::new();
+    for t in tasks {
+        let c = t.await.unwrap().expect("every starter connects");
+        let st: Value = c.call_raw("hub.status", json!({})).await.unwrap();
+        pids.push(st["pid"].as_u64().unwrap());
+        clients.push(c);
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    assert_eq!(pids.len(), 1, "one hub for all starters: {pids:?}");
+    assert_eq!(Some(pids[0] as u32), scratch.hub_pid());
+    assert_eq!(
+        scratch.starter.spawned().len(),
+        1,
+        "start.lock: one starter spawned, the others waited for its hub"
+    );
+    stop_hub(&clients[0], &scratch).await;
+
+    // A hub stopped on purpose is not started again by the clients that stay connected: each
+    // dials three more times (back-off rounds) and finds nothing, and nothing is spawned.
+    let spawned = scratch.starter.spawned().len();
+    let before: Vec<u64> = clients.iter().map(HubClient::dials).collect();
+    wait_until(
+        "three reconnect rounds of every client",
+        Duration::from_secs(10),
+        || clients.iter().zip(&before).all(|(c, b)| c.dials() >= b + 3),
+    )
+    .await;
+    assert_eq!(
+        scratch.starter.spawned().len(),
+        spawned,
+        "no restart after a clean stop"
+    );
+    assert_eq!(scratch.hub_state(), Some(HubState::Stopping));
+    assert!(
+        clients[1].link().stats().connections == 1,
+        "still dialling, not reconnected"
+    );
+    // A client that stayed connected gets `not-running` at once (plan/05 §2.3 step 2).
+    fails_at_once(&clients[1]).await;
+}
+
+/// The hub dies (`kill -9`): the client's next dial finds nothing, starts a new hub, and the
+/// subscription comes back as `reset` (new epoch: nothing to replay from).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_killed_hub_is_started_again_and_the_stream_resets() {
+    let scratch = Scratch::new();
+    let a = HubClient::connect(scratch.opts(true)).await.unwrap();
+    let first = scratch.hub_pid().unwrap();
+    let (page, mut stream) = a.subscribe_chat("c1").await.unwrap();
+    let old_epoch = page["epoch"].as_u64().unwrap();
+    a.call_raw("test.emit", json!({"chat": "c1", "n": 3}))
+        .await
+        .unwrap();
+    for _ in 0..3 {
+        seq_text(&next(&mut stream).await);
+    }
+
+    kill(first);
+    match next(&mut stream).await {
+        StreamItem::Disconnected(_) => {}
+        other => panic!("expected Disconnected, got {other:?}"),
+    }
+    match next(&mut stream).await {
+        StreamItem::Reset(data) => {
+            assert_eq!(data["reset"], true);
+            assert_ne!(
+                data["epoch"].as_u64(),
+                Some(old_epoch),
+                "a new hub, a new epoch"
+            );
+            assert_eq!(data["seq"].as_u64(), Some(0));
+        }
+        other => panic!("expected Reset, got {other:?}"),
+    }
+    let second = scratch.hub_pid().unwrap();
+    assert_ne!(second, first, "a new hub process");
+    assert!(!pid_alive(first));
+    let j = hub_json::read(&scratch.root().hub_json()).unwrap().unwrap();
+    assert_eq!(j.crashes.len(), 1, "the killed hub is in the crash journal");
+
+    // The stream goes on from the new hub.
+    a.call_raw("test.emit", json!({"chat": "c1", "n": 2, "text": "new"}))
+        .await
+        .unwrap();
+    assert_eq!(seq_text(&next(&mut stream).await), (1, "new 1".into()));
+    assert_eq!(seq_text(&next(&mut stream).await), (2, "new 2".into()));
+    stop_hub(&a, &scratch).await;
+}
+
+/// A hub that ended `failed` (#155: it let go before it was ever ready) is treated like one that
+/// stopped: the clients still connected do not start another, and it is no crash; an explicit
+/// `ensure_running` starts the next one.
+#[tokio::test]
+async fn a_failed_hub_is_not_restarted_by_reconnects_and_is_no_crash() {
+    let scratch = Scratch::new();
+    let a = HubClient::connect(scratch.opts(true)).await.unwrap();
+    let first = scratch.hub_pid().unwrap();
+    let path = scratch.root().hub_json();
+    let mut j = hub_json::read(&path).unwrap().unwrap();
+    j.state = HubState::Failed;
+    hub_json::write(&path, &j).unwrap();
+    let spawned = scratch.starter.spawned().len();
+    kill(first);
+    let before = a.dials();
+    wait_until("three reconnect rounds", Duration::from_secs(10), || {
+        a.dials() >= before + 3
+    })
+    .await;
+    assert_eq!(scratch.starter.spawned().len(), spawned, "no restart");
+    assert_eq!(scratch.hub_state(), Some(HubState::Failed));
+    fails_at_once(&a).await;
+
+    let b = HubClient::connect(scratch.opts(true)).await.unwrap();
+    let second = scratch.hub_pid().unwrap();
+    assert_ne!(second, first, "a new hub process");
+    let j = hub_json::read(&path).unwrap().unwrap();
+    assert!(j.crashes.is_empty(), "failed is no crash: {:?}", j.crashes);
+    stop_hub(&b, &scratch).await;
+}
+
+/// A start that fails says so at once, with what the hub printed.
+#[tokio::test]
+async fn a_failed_start_carries_the_log_tail() {
+    let scratch = Scratch::new();
+    let mut o = scratch.opts_with(true, HubProgram::new(STUB).arg("--fail-start"));
+    o.starter.timeout = Duration::from_secs(10);
+    let began = Instant::now();
+    let err = fails(ensure_running(&o).await);
+    match &err {
+        ConnectError::Start(StartError::Failed { log_tail, .. }) => {
+            assert!(log_tail.contains("planted start failure"), "{log_tail}");
+        }
+        other => panic!("expected a failed start, got {other:?}"),
+    }
+    assert!(
+        began.elapsed() < Duration::from_secs(5),
+        "reported when the process exits, not at the deadline"
+    );
+    assert_eq!(err.exit(), 3);
+}
+
+/// A program that is not there.
+#[tokio::test]
+async fn a_missing_program_is_a_spawn_error() {
+    let scratch = Scratch::new();
+    let o = scratch.opts_with(
+        true,
+        HubProgram::new(scratch.dir.path().join("no-such-faustiand")),
+    );
+    let err = fails(ensure_running(&o).await);
+    assert!(
+        matches!(err, ConnectError::Start(StartError::Spawn { .. })),
+        "{err:?}"
+    );
+}
+
+/// A hub that comes up but never says `ready`: the start times out, and says what the log says.
+#[tokio::test]
+async fn a_hub_that_is_never_ready_times_out() {
+    let scratch = Scratch::new();
+    let mut o = scratch.opts_with(
+        true,
+        HubProgram::new(STUB)
+            .arg("--never-ready")
+            .arg("--idle-ms")
+            .arg("3000"),
+    );
+    o.starter.timeout = Duration::from_millis(1500);
+    let err = fails(ensure_running(&o).await);
+    match &err {
+        ConnectError::Start(StartError::Timeout { waited, log_tail }) => {
+            assert!(*waited >= Duration::from_millis(1500));
+            assert!(
+                log_tail.contains("ready"),
+                "the hub's log is quoted: {log_tail}"
+            );
+        }
+        other => panic!("expected a start timeout, got {other:?}"),
+    }
+    assert_eq!(scratch.hub_state(), Some(HubState::Starting));
+}
+
+// ---------------------------------------------------------------- what else answers there
+
+/// Something at the address that accepts and stays silent: a hung hub, reported (never killed).
+#[tokio::test]
+async fn a_hub_that_never_welcomes_is_not_answering() {
+    let scratch = Scratch::new();
+    let _silent = Fake::listen(&scratch.root(), None).await;
+    let mut o = scratch.opts(true);
+    o.welcome_timeout = Duration::from_millis(500);
+    let began = Instant::now();
+    let err = fails(ensure_running(&o).await);
+    assert!(matches!(err, ConnectError::NotAnswering { .. }), "{err:?}");
+    assert_eq!((err.word().as_str(), err.exit()), ("timeout", 124));
+    assert!(began.elapsed() < Duration::from_secs(5));
+    assert!(!scratch.root().hub_json().exists(), "no start was tried");
+}
+
+/// v2's hub (protocol 3) at the address: reported, not used.
+#[tokio::test]
+async fn a_v2_hub_is_reported() {
+    let scratch = Scratch::new();
+    let _v2 = Fake::listen(
+        &scratch.root(),
+        Some(r#"{"t":"welcome","protocol":3,"features":[],"client":"w1"}"#),
+    )
+    .await;
+    let err = fails(ensure_running(&scratch.opts(true)).await);
+    assert!(
+        matches!(err, ConnectError::V2HubRunning { protocol: 3 }),
+        "{err:?}"
+    );
+    assert_eq!(err.exit(), 10);
+}
+
+/// A hub older than any protocol the link speaks (the link refuses its welcome): reported the
+/// same way, with its number.
+#[tokio::test]
+async fn a_hub_older_than_the_link_speaks_is_reported() {
+    let scratch = Scratch::new();
+    let _old = Fake::listen(
+        &scratch.root(),
+        Some(r#"{"t":"welcome","protocol":2,"features":[],"client":"w1"}"#),
+    )
+    .await;
+    let err = fails(ensure_running(&scratch.opts(true)).await);
+    assert!(
+        matches!(err, ConnectError::V2HubRunning { protocol: 2 }),
+        "{err:?}"
+    );
+    assert!(scratch.starter.spawned().is_empty());
+}
+
+/// A stale `hub.json` naming another process (pid 1) beside a silent listener: the report names
+/// no pid, so `faustian hub stop --kill` is never offered for a process that is not the hub.
+#[tokio::test]
+async fn a_hung_address_with_a_stale_hub_json_names_no_pid() {
+    let scratch = Scratch::new();
+    let _silent = Fake::listen(&scratch.root(), None).await;
+    let root = scratch.root();
+    faustian_hub_life::paths::ensure_private_dir(&root.run_dir()).unwrap();
+    hub_json::write(
+        &root.hub_json(),
+        &HubJson {
+            v: 1,
+            pid: 1,
+            version: "0.0.0".into(),
+            build: "stale".into(),
+            protocol: 4,
+            socket: "stale".into(),
+            pid_start: Some(1),
+            http_port: None,
+            mcp_port: None,
+            started: 0,
+            state: HubState::Ready,
+            crashes: Vec::new(),
+        },
+    )
+    .unwrap();
+    let mut o = scratch.opts(true);
+    o.welcome_timeout = Duration::from_millis(500);
+    let err = fails(ensure_running(&o).await);
+    assert!(
+        matches!(err, ConnectError::NotAnswering { pid: None, .. }),
+        "{err:?}"
+    );
+    assert!(!err.to_string().contains("pid 1"), "{err}");
+    assert!(scratch.starter.spawned().is_empty(), "no start was tried");
+}
+
+/// A real hub process that is hung (accepts, never welcomes): reported with its pid, and left
+/// running (plan/05 §9: never killed automatically); no second hub is started.
+#[tokio::test]
+async fn a_hung_hub_is_reported_with_its_pid_and_left_alone() {
+    let scratch = Scratch::new();
+    let mut starter = scratch.starter.clone();
+    starter.program = Some(stub(&["--mute"]));
+    let target = faustian_link::transport::Target::from(scratch.root().address());
+    // The muted hub is ready and accepts (a plain dial works); it just never says welcome.
+    drop(starter.start(|| target.dial()).await.unwrap().unwrap());
+    let hub = scratch.hub_pid().unwrap();
+    let spawned = scratch.starter.spawned().len();
+
+    let mut o = scratch.opts(true);
+    o.welcome_timeout = Duration::from_millis(500);
+    let err = fails(ensure_running(&o).await);
+    match &err {
+        ConnectError::NotAnswering { pid, .. } => assert_eq!(*pid, Some(hub), "{err}"),
+        other => panic!("expected NotAnswering, got {other:?}"),
+    }
+    assert!(err.to_string().contains(&format!("pid {hub}")), "{err}");
+    assert_eq!((err.word().as_str(), err.exit()), ("timeout", 124));
+    // Never killed: asked again (a whole welcome timeout later, long after a killed process is
+    // gone), the same hung hub is reported, and nothing new was started in its place.
+    match fails(ensure_running(&o).await) {
+        ConnectError::NotAnswering { pid, .. } => assert_eq!(pid, Some(hub)),
+        other => panic!("a hung hub is never killed; got {other:?}"),
+    }
+    assert!(
+        target.dial().await.is_ok() && pid_alive(hub),
+        "it still accepts"
+    );
+    assert_eq!(scratch.starter.spawned().len(), spawned, "no start tried");
+}
+
+/// The cookie on disk is not the hub's: refused (`unauthenticated`), and no hub is started for it.
+#[tokio::test]
+async fn a_wrong_cookie_is_refused() {
+    let scratch = Scratch::new();
+    let a = HubClient::connect(scratch.opts(true)).await.unwrap();
+    // A fresh cookie in the file: the running hub knows only its own.
+    faustian_link::auth::write_cookie(&scratch.root().data_root().cookie()).unwrap();
+    // The hub answers a wrong MAC with `bye UNAUTHENTICATED`; the protocol has no auth
+    // acknowledgement, so the bye may come after the connect, on the first call.
+    let word = match ensure_running(&scratch.opts(true)).await {
+        Err(e) => e.word(),
+        Ok(link) => link
+            .call_raw("hub.status", json!({}), None)
+            .await
+            .expect_err("a wrong cookie is refused")
+            .word(),
+    };
+    assert_eq!(word, "unauthenticated");
+    assert_eq!(
+        scratch.starter.spawned().len(),
+        1,
+        "nothing more was started"
+    );
+    stop_hub(&a, &scratch).await;
+}
+
+/// A data folder that cannot be used says which folder and why, with or without `may_start`
+/// (review of #177, finding 6).
+#[tokio::test]
+async fn a_refused_data_folder_names_its_path_and_reason() {
+    let scratch = Scratch::new();
+    let file = scratch.dir.path().join("root-is-a-file");
+    std::fs::write(&file, b"x").unwrap();
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut cases = vec![(file.clone(), "not a folder")];
+    #[cfg(unix)]
+    let locked = {
+        use std::os::unix::fs::PermissionsExt;
+        let d = scratch.dir.path().join("locked");
+        std::fs::create_dir(&d).unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // SAFETY: geteuid only reads. Root reads any folder, so the case means nothing there.
+        if unsafe { libc::geteuid() } != 0 {
+            cases.push((d.clone(), "denied"));
+        }
+        d
+    };
+    for (path, why) in &cases {
+        for may_start in [false, true] {
+            let mut o = HubOpts::new(Root::new(path), "hub-client-test").may_start(may_start);
+            o.starter.program = Some(stub(&[]));
+            let err = fails(ensure_running(&o).await);
+            match &err {
+                ConnectError::Folder { path: p, why: w } => {
+                    assert!(p.ends_with(path.file_name().unwrap()), "{err}");
+                    assert!(w.to_lowercase().contains(why), "{err}");
+                }
+                other => panic!("{}: expected a folder error, got {other:?}", path.display()),
+            }
+            assert!(
+                err.to_string().contains(&path.display().to_string()),
+                "{err}"
+            );
+            assert_eq!((err.word().as_str(), err.exit()), ("failed", 1));
+            assert!(o.starter.spawned().is_empty(), "nothing was spawned");
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}
+
+/// A start that meets a hub on its way out (listener closed, `hub.json` still `ready`, the lock
+/// still held: the window a real hub spends flushing) waits for it to leave and then starts the
+/// next hub, at once and not at the 10 s deadline (review of #177, finding 1). The stand-in's
+/// `--linger-ms` holds that window open for 0–196 ms; 50 rounds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_that_meets_a_stopping_hub_starts_the_next_one() {
+    let scratch = Scratch::new();
+    let program = |round: u64| {
+        let linger = (round * 4 % 200).to_string();
+        stub(&["--linger-ms", linger.as_str()])
+    };
+    let mut c = HubClient::connect(scratch.opts_with(true, program(0)))
+        .await
+        .unwrap();
+    for round in 1..=50u64 {
+        let old = scratch.hub_pid().unwrap();
+        let closed = log_events(&scratch, "closed");
+        c.call_raw("hub.stop", json!({})).await.unwrap();
+        wait_until(
+            "the old hub closed its listener",
+            Duration::from_secs(10),
+            || log_events(&scratch, "closed") > closed,
+        )
+        .await;
+        let began = Instant::now();
+        let next = HubClient::connect(scratch.opts_with(true, program(round)))
+            .await
+            .unwrap_or_else(|e| panic!("round {round}: {e}"));
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "round {round}: the next hub took {:?}",
+            began.elapsed()
+        );
+        let pid = scratch.hub_pid().unwrap();
+        assert_ne!(pid, old, "round {round}: a new hub");
+        let st: Value = next.call_raw("hub.status", json!({})).await.unwrap();
+        assert_eq!(st["pid"], pid, "round {round}");
+        c = next;
+    }
+    stop_hub(&c, &scratch).await;
+}
+
+/// A spawned process that exits 0 found the lock held ("already running"). When no live hub is
+/// named, the start spawns again and goes on, inside the same deadline.
+#[tokio::test]
+async fn a_process_that_lost_the_lock_is_followed_by_another() {
+    let scratch = Scratch::new();
+    let marker = scratch.dir.path().join("exit-0-once");
+    let marker_arg = marker.to_str().unwrap();
+    let o = scratch.opts_with(true, stub(&["--exit-0-once", marker_arg]));
+    let a = HubClient::connect(o)
+        .await
+        .expect("the second process is the hub");
+    let spawned = scratch.starter.spawned();
+    assert_eq!(spawned.len(), 2, "{spawned:?}");
+    assert!(
+        spawned[0].1.is_some_and(|s| s.success()),
+        "the first said already running: {spawned:?}"
+    );
+    assert_eq!(Some(spawned[1].0), scratch.hub_pid());
+    stop_hub(&a, &scratch).await;
+}
+
+/// After a crash, clients whose restarts keep failing stop starting after `MAX_RESTARTS` each
+/// (start.lock lets one spawn at a time), calls fail at once meanwhile, and once a start works
+/// again (someone runs `ensure_running`) every client is back and its stream resets.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_crash_failing_restarts_are_bounded_and_clients_come_back() {
+    let scratch = Scratch::new();
+    let fail = scratch.dir.path().join("fail-start");
+    let fail_arg = fail.to_str().unwrap().to_string();
+    let program = || stub(&["--fail-start-file", fail_arg.as_str()]);
+    let mut clients = Vec::new();
+    for _ in 0..4 {
+        clients.push(
+            HubClient::connect(scratch.opts_with(true, program()))
+                .await
+                .unwrap(),
+        );
+    }
+    let (_, mut stream) = clients[0].subscribe_chat("c1").await.unwrap();
+    assert_eq!(scratch.starter.spawned().len(), 1);
+
+    std::fs::write(&fail, b"").unwrap();
+    kill(scratch.hub_pid().unwrap());
+    match next(&mut stream).await {
+        StreamItem::Disconnected(_) => {}
+        other => panic!("expected Disconnected, got {other:?}"),
+    }
+    wait_until(
+        "every client stopped starting",
+        Duration::from_secs(15),
+        || {
+            clients
+                .iter()
+                .all(|c| c.no_hub().is_some_and(|w| w.contains("starts no more")))
+        },
+    )
+    .await;
+    let spawned = scratch.starter.spawned().len();
+    assert!(
+        spawned <= 1 + clients.len() * MAX_RESTARTS as usize,
+        "{spawned} processes"
+    );
+    let before: Vec<u64> = clients.iter().map(HubClient::dials).collect();
+    wait_until("three more dial rounds", Duration::from_secs(10), || {
+        clients.iter().zip(&before).all(|(c, b)| c.dials() >= b + 3)
+    })
+    .await;
+    assert_eq!(scratch.starter.spawned().len(), spawned, "no more starts");
+    let why = fails_at_once(&clients[1]).await;
+    assert!(why.contains("starts no more"), "{why}");
+
+    std::fs::remove_file(&fail).unwrap();
+    let fresh = HubClient::connect(scratch.opts_with(true, program()))
+        .await
+        .expect("an explicit start works again");
+    match next(&mut stream).await {
+        StreamItem::Reset(data) => assert_eq!(data["seq"].as_u64(), Some(0)),
+        other => panic!("expected Reset, got {other:?}"),
+    }
+    // Each client finds the new hub on its next reconnect dial.
+    wait_until("every client is back", Duration::from_secs(10), || {
+        clients.iter().all(|c| c.no_hub().is_none())
+    })
+    .await;
+    for c in &clients {
+        let st: Value = c.call_raw("hub.status", json!({})).await.unwrap();
+        assert_eq!(st["pid"].as_u64(), scratch.hub_pid().map(u64::from));
+        assert!(c.no_hub().is_none());
+    }
+    stop_hub(&fresh, &scratch).await;
+}
+
+const HELPER_ROOT: &str = "FHC_HELPER_ROOT";
+
+/// The hub holds none of its starter's output: a process that starts a hub and leaves closes its
+/// stdout and stderr for real (review of #177: a pipe on stdout must reach EOF).
+#[tokio::test]
+async fn the_hub_holds_none_of_the_callers_output() {
+    use std::io::Read;
+    let scratch = Scratch::new();
+    let mut helper = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "start_a_hub_and_leave",
+            "--exact",
+            "--include-ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(HELPER_ROOT, scratch.dir.path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let pipes: [Box<dyn Read + Send>; 2] = [
+        Box::new(helper.stdout.take().unwrap()),
+        Box::new(helper.stderr.take().unwrap()),
+    ];
+    for mut pipe in pipes {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = pipe.read_to_end(&mut b);
+            let _ = tx.send(String::from_utf8_lossy(&b).into_owned());
+        });
+    }
+    let mut out = String::new();
+    for _ in 0..2 {
+        out += &rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the helper's output ended: the hub holds no copy of it");
+    }
+    assert!(helper.wait().unwrap().success(), "{out}");
+    let hub = scratch.hub_pid().expect("the helper started a hub");
+    assert!(pid_alive(hub), "and the hub still runs");
+    kill(hub);
+    wait_until("the helper's hub ended", Duration::from_secs(10), || {
+        !pid_alive(hub)
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "run by the_hub_holds_none_of_the_callers_output, in a child process"]
+async fn start_a_hub_and_leave() {
+    let Some(root) = std::env::var_os(HELPER_ROOT) else {
+        return;
+    };
+    let mut o = HubOpts::new(Root::new(root), "hub-client-helper").may_start(true);
+    o.starter.program = Some(HubProgram::new(STUB).arg("--idle-ms").arg("60000"));
+    let c = HubClient::connect(o).await.unwrap();
+    c.close().await;
+}
+
+/// A listener at the root's address that answers every connection with `welcome` (one NDJSON
+/// line) or, without one, reads and says nothing.
+struct Fake {
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Fake {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl Fake {
+    async fn listen(root: &Root, welcome: Option<&'static str>) -> Fake {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+            mut s: S,
+            welcome: Option<&'static str>,
+        ) {
+            if let Some(w) = welcome {
+                let _ = s.write_all(format!("{w}\n").as_bytes()).await;
+            }
+            let mut b = [0u8; 4096];
+            while matches!(s.read(&mut b).await, Ok(n) if n > 0) {}
+        }
+        let address = root.address();
+        #[cfg(unix)]
+        let task = {
+            let faustian_link::discover::Address::Socket(path) = address else {
+                unreachable!()
+            };
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let l = tokio::net::UnixListener::bind(&path).unwrap();
+            tokio::spawn(async move {
+                while let Ok((s, _)) = l.accept().await {
+                    tokio::spawn(serve(s, welcome));
+                }
+            })
+        };
+        #[cfg(windows)]
+        let task = {
+            use tokio::net::windows::named_pipe::ServerOptions;
+            let faustian_link::discover::Address::Pipe(name) = address else {
+                unreachable!()
+            };
+            let mut server = ServerOptions::new()
+                .first_pipe_instance(true)
+                .create(&name)
+                .unwrap();
+            tokio::spawn(async move {
+                loop {
+                    if server.connect().await.is_err() {
+                        return;
+                    }
+                    let conn =
+                        std::mem::replace(&mut server, ServerOptions::new().create(&name).unwrap());
+                    tokio::spawn(serve(conn, welcome));
+                }
+            })
+        };
+        Fake { task }
+    }
+}

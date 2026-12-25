@@ -475,3 +475,18 @@ Koordinatörün uygulaması (yorum bana ait):
   ücretli hiçbir şey yok; sahibin kurulu uygulamasına ve gerçek verisine dokunulmaz; test penceresi öne gelmez.
 - Önceki "birleştirme = bağımsız kabul + Linux ve Windows yeşili" kuralı ve "hızlandırma kuralları"nın inceleme maddeleri
   bu kararla yürürlükten kalktı.
+
+### İlk ürün (Ü0): açılan ve bir ajanla konuşulan uygulama (koordinatör tanımı, 25 Aralık akşam)
+
+Bugün depoda çalıştırılabilir tek bir uygulama yok; her parça ayrı deneme ikilisinde. Ü0 şudur:
+
+- `cargo run -p faustian-app` sahibin Mac'inde bir pencere açar (yerel başlık, v2 kabuğu web adasında, en az bir sohbet bölmesi).
+- Sahip bir hesap seçer, mesaj yazar, gerçek bir ajan (Claude Code) cevap verir; cevap akarak çizilir.
+- Veri kökü `~/.faustian-preview`; sahibin gerçek `~/.faustian` klasörüne ve kurulu uygulamasına dokunulmaz.
+- Önce macOS; Windows ve Linux derlenir ama Ü0'ın şartı değildir.
+
+Ü0'a hizmet etmeyen her iş (ses, CLI eşliği, LSP, editör çekirdeği, sürüm hattı, ölçüm raporları, kalan denemeler) Ü0 açılana
+kadar başlatılmaz. Ü0'dan sonra sıra: çoklu sohbet ve ray, hesaplar, kalıcılık, sonra planın geri kalanı.
+
+Parçalar ve sahipleri: uygulama + pencere + kabuk adası (ydm9g7, 6ywhky): Uşak 95. Sohbet bölmesi ve chat.* bağdaştırıcısı
+(g3y7t7): 3d71k6 yazarı. Oturumları çalıştıran hub (srgfc4): zzweap yazarı, c98tv5 yazarı istemci tarafında.

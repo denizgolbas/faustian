@@ -23,7 +23,7 @@ pub mod lossy;
 pub mod stream;
 pub mod transport;
 
-pub use client::{Backoff, ConnectOpts, Link, Resume, Stats, Subscription};
+pub use client::{Backoff, ConnectOpts, Link, RESULT_MAX, Resume, Stats, Subscription};
 pub use error::LinkError;
 pub use faustian_proto::Framing;
 pub use stream::{EventStream, StreamItem};

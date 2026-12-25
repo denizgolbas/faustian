@@ -13,9 +13,13 @@
 //! - `schema/gen/review-ledger.js` and `crates/faustian-review-ledger/src/generated.rs`: the review
 //!   ledger's constants, string shapes and field order (`ledger.rs`).
 //!
+//! `cargo xtask bridge [--check]` does the same for the island bridge (`schema/island-bridge.json`,
+//! `bridge.rs`).
+//!
 //! With `--check` nothing is written: it fails, naming the files, when any differs from what the
 //! schema makes now (the CI drift check).
 
+mod bridge;
 mod feed;
 mod gen_docs;
 mod gen_rust;
@@ -41,10 +45,12 @@ fn main() -> ExitCode {
         ["schema", "--check"] => run(true),
         ["tokens"] => tokens::run(&repo(), false),
         ["tokens", "--check"] => tokens::run(&repo(), true),
+        ["bridge"] => run_bridge(false),
+        ["bridge", "--check"] => run_bridge(true),
         ["feed", rest @ ..] => feed::main(rest),
         _ => {
             eprintln!(
-                "usage: cargo xtask schema [--check] | cargo xtask tokens [--check] | cargo xtask feed …"
+                "usage: cargo xtask schema [--check] | cargo xtask tokens [--check] | cargo xtask bridge [--check] | cargo xtask feed …"
             );
             ExitCode::from(2)
         }
@@ -67,8 +73,35 @@ fn run(check: bool) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    let dirs = ["crates/faustian-proto/src/generated", "schema/gen"];
+    // schema/gen also holds the bridge's table; it is `cargo xtask bridge`'s, not stale here.
+    write_or_check(&root, "schema", check, &outputs, &dirs, bridge::OUTPUTS)
+}
+
+fn run_bridge(check: bool) -> ExitCode {
+    let root = repo();
+    let outputs = match bridge::generate(&root) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("bridge: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    write_or_check(&root, "bridge", check, &outputs, &[], &[])
+}
+
+/// Writes `outputs` (or, with `check`, only compares them). A file in one of `dirs` that no
+/// output names, and that is not in `others`, is drift too.
+fn write_or_check(
+    root: &Path,
+    what: &str,
+    check: bool,
+    outputs: &[(String, String)],
+    dirs: &[&str],
+    others: &[&str],
+) -> ExitCode {
     let mut stale = Vec::new();
-    for (rel, text) in &outputs {
+    for (rel, text) in outputs {
         let path = root.join(rel);
         let now = std::fs::read_to_string(&path).ok();
         if now.as_deref() == Some(text.as_str()) {
@@ -83,11 +116,11 @@ fn run(check: bool) -> ExitCode {
         }
     }
     // A generated file nobody makes any more is drift too.
-    for dir in ["crates/faustian-proto/src/generated", "schema/gen"] {
+    for dir in dirs {
         if let Ok(list) = std::fs::read_dir(root.join(dir)) {
             for e in list.flatten() {
                 let rel = format!("{dir}/{}", e.file_name().to_string_lossy());
-                if !outputs.iter().any(|(r, _)| *r == rel) {
+                if !outputs.iter().any(|(r, _)| *r == rel) && !others.contains(&rel.as_str()) {
                     stale.push(format!("{rel} (no longer generated)"));
                     if !check {
                         let _ = std::fs::remove_file(e.path());
@@ -98,17 +131,17 @@ fn run(check: bool) -> ExitCode {
     }
     if check {
         if stale.is_empty() {
-            println!("schema: {} generated files match schema/", outputs.len());
+            println!("{what}: {} generated files match schema/", outputs.len());
             ExitCode::SUCCESS
         } else {
-            eprintln!("schema: generated files differ from schema/ (run `cargo xtask schema`):");
+            eprintln!("{what}: generated files differ from schema/ (run `cargo xtask {what}`):");
             for s in &stale {
                 eprintln!("  {s}");
             }
             ExitCode::from(1)
         }
     } else {
-        println!("schema: {} files, {} changed", outputs.len(), stale.len());
+        println!("{what}: {} files, {} changed", outputs.len(), stale.len());
         ExitCode::SUCCESS
     }
 }
