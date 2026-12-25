@@ -462,7 +462,10 @@ impl ShellPane {
         if self.starting {
             return match dialog {
                 true => self
-                    .to_page(state::new_done(Some(BUSY)))
+                    .to_page(state::new_done(Some(state::say(
+                        BUSY,
+                        "Another agent is starting; try again in a moment.",
+                    ))))
                     .into_iter()
                     .collect(),
                 false => vec![],

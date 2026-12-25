@@ -5,9 +5,23 @@
 // owner signed in in a terminal and comes back, the state says so and v2's own screen returns.
 // v2 does not draw the column again when only the accounts changed: its own text is kept and
 // put back once an account is signed in.
+// Its words are in the page's language (`<html lang>`, which the app sets from
+// `faustian_app::lang`): Turkish today, as v2's shell page is; the English ones are ready.
 (() => {
   const F = window.faustianShell;
   const field = (v, k) => (v && typeof v[k] === "string" && v[k].trim()) || null;
+  // `who`: the account's label when there are several, else null.
+  const W = (document.documentElement.lang || "tr").toLowerCase().startsWith("tr")
+    ? {
+        title: "Önce giriş yap",
+        noCommand: (who) => `${who ? `${who} hesabının` : "Hesabının"} oturumu kapalı; giriş komutunu hub söylemedi.`,
+        how: (who, then) => `${who ? `${who} hesabının` : "Hesabının"} oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca ${then} yaz, sonra buraya dön:`,
+      }
+    : {
+        title: "Sign in first",
+        noCommand: (who) => `${who ? `The account ${who}` : "Your account"} is signed out; the hub did not say how to sign in.`,
+        how: (who, then) => `${who ? `The account ${who}` : "Your account"} is signed out. Run this in a terminal, type ${then} when Claude opens, then come back here:`,
+      };
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -34,17 +48,17 @@
     if (!kept.has(none)) kept.set(none, [...none.childNodes]);
     none.dataset.faSignIn = key;
     none.classList.add("fa-signin");
-    const parts = [el("h1", null, "Önce giriş yap")];
+    const parts = [el("h1", null, W.title)];
     for (const a of accounts) {
       const command = field(a.signIn, "command");
-      const name = accounts.length > 1 ? `${a.label || a.id} hesabının` : "Hesabının";
+      const who = accounts.length > 1 ? a.label || a.id : null;
       if (!command) {
-        parts.push(el("div", null, `${name} oturumu kapalı; giriş komutunu hub söylemedi.`));
+        parts.push(el("div", null, W.noCommand(who)));
         continue;
       }
       const then = field(a.signIn, "then") || "/login";
       parts.push(
-        el("div", null, `${name} oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca ${then} yaz, sonra buraya dön:`),
+        el("div", null, W.how(who, then)),
         el("pre", "fa-cmd", command),
       );
     }

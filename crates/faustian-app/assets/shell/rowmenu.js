@@ -4,9 +4,22 @@
 // chat, nickname?}}`, through compat.js (`window.faustianShell`), which also finds the row's
 // chat by its name (the hub keeps names unique). The menu is drawn again with every state, so
 // the options are added whenever a menu appears.
+// Its words are in the page's language (`<html lang>`, which the app sets from
+// `faustian_app::lang`): Turkish today, as v2's shell page is; the English ones are ready.
 (() => {
   const F = window.faustianShell;
   const post = (msg) => F && F.post({ type: "areaMsg", area: "ajanlar", msg });
+  const W = (document.documentElement.lang || "tr").toLowerCase().startsWith("tr")
+    ? {
+        rename: "Yeniden adlandır", renameTitle: "Sohbeti yeniden adlandır", cancel: "Vazgeç", save: "Kaydet", forget: "Sil",
+        forgetTitle: "Sohbet silinsin mi?",
+        forgetText: (of) => `${of}: sohbet ve geçmişi silinir, geri alınamaz. Ajanın yazdığı dosyalar durur.`,
+      }
+    : {
+        rename: "Rename", renameTitle: "Rename the chat", cancel: "Cancel", save: "Save", forget: "Delete",
+        forgetTitle: "Delete the chat?",
+        forgetText: (of) => `${of}: the chat and its history are deleted and cannot be brought back. The files the agent wrote stay.`,
+      };
   const S = window.FaustianStates;
   // The row the menu was opened on: its name, read when it was right-clicked.
   let name = null;
@@ -34,18 +47,18 @@
       const box = el("div", "st-dialog fa-rename");
       box.setAttribute("role", "dialog");
       box.setAttribute("aria-modal", "true");
-      box.setAttribute("aria-label", "Sohbeti yeniden adlandır");
+      box.setAttribute("aria-label", W.renameTitle);
       const input = el("input");
       input.type = "text";
       input.value = old;
       input.maxLength = 200;
       const acts = el("div", "st-d-acts");
-      const no = el("button", "btn", "Vazgeç");
+      const no = el("button", "btn", W.cancel);
       no.type = "button";
-      const yes = el("button", "btn primary", "Kaydet");
+      const yes = el("button", "btn primary", W.save);
       yes.type = "button";
       acts.append(no, yes);
-      box.append(el("b", "st-d-title", "Sohbeti yeniden adlandır"), input, acts);
+      box.append(el("b", "st-d-title", W.renameTitle), input, acts);
       scrim.append(box);
       const done = (answer) => {
         document.removeEventListener("keydown", onKey, true);
@@ -85,17 +98,17 @@
   function addTo(menu) {
     if (menu.querySelector(".fa-o")) return;
     menu.append(
-      option("Yeniden adlandır", async (of) => {
+      option(W.rename, async (of) => {
         const nickname = await askName(of);
         const chat = F && F.chatId(of);
         if (nickname && chat) post({ op: "rename", chat, nickname });
       }),
-      option("Sil", async (of) => {
+      option(W.forget, async (of) => {
         const ok = S && (await S.confirm({
-          title: "Sohbet silinsin mi?",
-          text: `${of}: sohbet ve geçmişi silinir, geri alınamaz. Ajanın yazdığı dosyalar durur.`,
-          yes: { text: "Sil", danger: true },
-          no: "Vazgeç",
+          title: W.forgetTitle,
+          text: W.forgetText(of),
+          yes: { text: W.forget, danger: true },
+          no: W.cancel,
         }));
         const chat = F && F.chatId(of);
         if (ok && chat) post({ op: "forget", chat });
