@@ -381,6 +381,20 @@ mod on {
                 let _ = this.update_in(cx, |w, window, _| w.close(window));
                 Some(())
             }
+            // The chat island frozen (its page saves its draft, its web view goes) and made
+            // again; the app's `chat_frozen` / `chat_ready` events say when each is done.
+            "chat.freeze" | "chat.thaw" => {
+                let done = this.update_in(cx, |w, window, cx| match m.as_str() {
+                    "chat.freeze" => w.freeze_chat(),
+                    _ => w.thaw_chat(window, cx),
+                });
+                with(|d| {
+                    d.send(match done {
+                        Ok(true) => Response::ok(re, json!({})),
+                        _ => Response::err(re, "no_chat", format!("{m}: no chat in that state")),
+                    })
+                })
+            }
             "quit" => {
                 with(|d| {
                     d.send(Response::ok(re, json!({})));

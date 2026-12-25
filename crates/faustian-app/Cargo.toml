@@ -43,6 +43,7 @@ anyhow = "1"
 fa-chat-live = { path = "../fa-chat-live" }
 fa-chat-pane = { path = "../fa-chat-pane" }
 fa-island-proto = { path = "../fa-island-proto" }
+fa-islands = { path = "../fa-islands" }
 faustian-hub-client = { path = "../faustian-hub-client" }
 faustian-hub-life = { path = "../faustian-hub-life" }
 faustian-link = { path = "../faustian-link" }
