@@ -224,6 +224,23 @@ fn plan_entries(update: &Value) -> Value {
     Value::Array(entries)
 }
 
+/// An ACP `available_commands_update`'s commands as the meta's: `{name, description}`. Sign-in
+/// commands are left out (as v2 does): accounts are signed in from the accounts list.
+fn commands(update: &Value) -> Vec<Value> {
+    update["availableCommands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let name = c["name"].as_str()?;
+            let sign_in = name.eq_ignore_ascii_case("login") || name.eq_ignore_ascii_case("logout");
+            (!sign_in).then(
+                || json!({"name": name, "description": c["description"].as_str().unwrap_or("")}),
+            )
+        })
+        .collect()
+}
+
 /// A turn ended on `error` (or its agent's last words): on the usage limit, or cut off.
 fn stopped_by(e: &mut Entry, error: &str) {
     if limit::is_limit_error(error) {
@@ -999,6 +1016,7 @@ impl Hub {
         }
         e.chat.close_open();
         e.chat.options.clear();
+        e.chat.commands.clear();
         e.chat.set_state("idle");
         e.chat.asleep = true;
         e.chat.closed = true;
@@ -1160,6 +1178,7 @@ impl Hub {
                     };
                     e.chat.add("notice", &text);
                     e.chat.set_options(Vec::new());
+                    e.chat.set_commands(Vec::new());
                     e.chat.set_state("failed");
                     false
                 }
@@ -1169,6 +1188,12 @@ impl Hub {
                     {
                         e.chat.set_usage(used, size);
                     }
+                    false
+                }
+                AgentEvent::Other { update, .. }
+                    if update["sessionUpdate"] == "available_commands_update" =>
+                {
+                    e.chat.set_commands(commands(&update));
                     false
                 }
                 AgentEvent::Other { update, .. } if update["sessionUpdate"] == "plan" => {

@@ -929,6 +929,9 @@ pub struct ChatMeta {
     /// The user's messages waiting for the running turn to end, oldest first (empty when none).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued: Option<Vec<String>>,
+    /// The agent's slash commands (ACP available_commands_update), as it last said, without login and logout; empty while no agent runs or before it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<Vec<ChatMetaCommands>>,
     #[serde(rename = "autoApprove")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_approve: Option<bool>,
@@ -944,6 +947,12 @@ pub struct ChatMeta {
     #[serde(rename = "resetsAt")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMetaCommands {
+    pub name: String,
+    pub description: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

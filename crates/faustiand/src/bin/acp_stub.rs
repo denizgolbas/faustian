@@ -30,7 +30,8 @@
 //! output in a console fence) and an edit (one `tool_call`, completed, with a diff and where).
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
-//! `usage_update` (52 000 of 200 000 tokens).
+//! `usage_update` (52 000 of 200 000 tokens). One containing "commands?" sends an
+//! `available_commands_update`: review and compact, with login and logout among them.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -199,6 +200,16 @@ fn main() {
                     send(
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
                         "update": {"sessionUpdate": "usage_update", "used": 52000, "size": 200000}}}),
+                    );
+                }
+                if text.contains("commands?") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "available_commands_update", "availableCommands": [
+                            {"name": "review", "description": "Review the changes", "input": null},
+                            {"name": "login", "description": "Sign in"},
+                            {"name": "compact"},
+                            {"name": "Logout", "description": "Sign out"}]}}}),
                     );
                 }
                 if text.contains("make-plan") {
