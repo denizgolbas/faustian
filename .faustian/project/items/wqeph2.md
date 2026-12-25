@@ -3,14 +3,14 @@ id: wqeph2
 parent: 63sd4d
 order: z
 title: "Köprü v0: zarf, hello/init/ready/ping, CSP, gezinme engeli"
-status: toReview
+status: done
 flags: [p0, ui, opus]
 blockedBy: [esk68f, 4q2zwf, a155pd]
 createdBy: agent Planlayıcı
 owner: agent Yalancı Cevat
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-25T03:53:36Z
-rev: 7
+updated: 2026-12-25T11:04:50Z
+rev: 8
 account: claude-ravenbord
 effort: high
 mode: auto
