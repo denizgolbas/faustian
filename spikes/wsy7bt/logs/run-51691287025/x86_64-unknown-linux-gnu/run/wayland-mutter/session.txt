@@ -1,0 +1,1 @@
+session=wayland-mutter WAYLAND_DISPLAY=wl-wayland-mutter DISPLAY=

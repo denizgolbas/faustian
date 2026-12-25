@@ -1,0 +1,43 @@
+### image: ubuntu:24.04 (Ubuntu 24.04.5 LTS), 2026-12-25T00:07:25Z, arch arm64
+Components: main universe restricted multiverse
+$ apt-cache search --names-only "libwpe|wpebackend|wpewebkit"
+$ apt-cache policy libwpewebkit-2.0-dev libwpewebkit-1.1-dev libwpe-1.0-dev libwpebackend-fdo-1.0-dev
+
+### image: ubuntu:26.04 (Ubuntu 26.04.1 LTS), 2026-12-25T00:07:37Z, arch arm64
+Components: main universe restricted multiverse
+$ apt-cache search --names-only "libwpe|wpebackend|wpewebkit"
+$ apt-cache policy libwpewebkit-2.0-dev libwpewebkit-1.1-dev libwpe-1.0-dev libwpebackend-fdo-1.0-dev
+
+### image: debian:trixie (Debian GNU/Linux 13 (trixie)), 2026-12-25T00:07:47Z, arch arm64
+Components: main
+$ apt-cache search --names-only "libwpe|wpebackend|wpewebkit"
+libwpe-1.0-1 - Base library for the WPE WebKit port
+libwpe-1.0-dev - Base library for the WPE WebKit port - development files
+libwpebackend-fdo-1.0-1 - WPE backend for FreeDesktop.org
+libwpebackend-fdo-1.0-dev - WPE backend for FreeDesktop.org - Development files
+libwpewebkit-1.0-doc - WPE WebKit documentation - Transitional dummy package
+libwpewebkit-2.0-1 - Web content engine for embedded devices
+libwpewebkit-2.0-dev - Web content engine for embedded devices - development files
+libwpewebkit-doc - Web content engine for embedded devices - documentation
+wpewebkit-driver - WPE WebKit WebDriver support - transitional dummy package
+wpewebkit-webdriver - WPE WebKit WebDriver support
+$ apt-cache policy libwpewebkit-2.0-dev libwpewebkit-1.1-dev libwpe-1.0-dev libwpebackend-fdo-1.0-dev
+libwpewebkit-2.0-dev:
+  Installed: (none)
+  Candidate: 2.48.3-1
+  Version table:
+     2.48.3-1 500
+        500 http://deb.debian.org/debian trixie/main arm64 Packages
+libwpe-1.0-dev:
+  Installed: (none)
+  Candidate: 1.16.2-1
+  Version table:
+     1.16.2-1 500
+        500 http://deb.debian.org/debian trixie/main arm64 Packages
+libwpebackend-fdo-1.0-dev:
+  Installed: (none)
+  Candidate: 1.16.0-1
+  Version table:
+     1.16.0-1 500
+        500 http://deb.debian.org/debian trixie/main arm64 Packages
+
