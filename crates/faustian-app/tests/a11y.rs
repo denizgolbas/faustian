@@ -504,6 +504,32 @@ fn the_chat_pages_newer_parts_say_what_a_screen_reader_needs() {
             sub["focusable"] == true && sub["st"]["expanded"] == "false",
             "{sub}"
         );
+        // A change's lines: a sign in the line number column (generated content, so the line's
+        // text stays as v2 wrote it), with a word for a reader where the engine has alternative
+        // text for generated content; added and removed no longer differ by colour only.
+        let lines = d.chat(
+            "return [...document.querySelectorAll('#log .diff .l.a, #log .diff .l.d')].map((l) => \
+               [l.classList.contains('a') ? 'a' : 'd', \
+                getComputedStyle(l.querySelector(':scope > .ln'), '::before').content, \
+                l.textContent]).concat([[CSS.supports('content', '\"a\" / \"b\"')]]);",
+        )?;
+        let alt = lines[2][0] == true;
+        let sign = |mark: &str, tr_word: &'static str, en: &'static str| {
+            if alt {
+                format!("\"{mark}\" / \"{}\"", word(tr_word, en))
+            } else {
+                format!("\"{mark}\"")
+            }
+        };
+        assert_eq!(
+            lines,
+            json!([
+                ["d", sign("−", "silindi", "removed"), "old"],
+                ["a", sign("+", "eklendi", "added"), "new"],
+                [alt],
+            ]),
+            "a change's lines are not marked"
+        );
         // The buttons that open a menu say so; the model's says what it is.
         for name in ["Komutlar", "Çalışma şekli", word("Ayarlar: ", "Settings: ")] {
             let b = node(&tree, "button", name);

@@ -265,6 +265,29 @@ impl AppWindow {
         }
     }
 
+    /// The key table as a menu bar needs it (`focus::Shortcut`): the actions, their chords on
+    /// this OS, and which of them the app does something for today.
+    #[allow(dead_code)] // for the menu bar (6ywhky), not built yet
+    pub(crate) fn focus_shortcuts(&self) -> Vec<focus::Shortcut> {
+        self.focus_state.focus.shortcuts()
+    }
+
+    /// Runs an action of the key table that came from a menu item, not from a key: the same
+    /// `action` event line as a key's (source "menu", no chord), then what the app does for it.
+    #[allow(dead_code)] // for the menu bar (6ywhky), not built yet
+    pub(crate) fn focus_menu_action(
+        &mut self,
+        action: &str,
+        args: Option<&Value>,
+        window: &mut Window,
+    ) {
+        report(
+            "action",
+            json!({"id": action, "args": args, "chord": Value::Null, "source": "menu"}),
+        );
+        self.focus_run(action, args, window);
+    }
+
     /// Runs an action of the key table, if the app has something for it today.
     fn focus_run(&mut self, action: &str, args: Option<&Value>, window: &mut Window) {
         match focus::app_action(action, args) {
