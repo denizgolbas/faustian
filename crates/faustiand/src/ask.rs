@@ -1,7 +1,9 @@
-//! `faustiand ask [--account ID] [--folder DIR] [--timeout-s N] TEXT`: start the hub when it is
-//! not running (faustian-hub-client's `ensure_running`, with this program as faustiand), open a
-//! chat with an agent, send TEXT, print the agent's answer as it streams, exit when the turn ends.
-//! Exit 0 when the turn ended, 1 when the chat failed (its notices go to stderr), 2 for usage.
+//! `faustiand ask [--account ID] [--folder DIR] [--timeout-s N] [--allow] TEXT`: start the hub
+//! when it is not running (faustian-hub-client's `ensure_running`, with this program as
+//! faustiand), open a chat with an agent, send TEXT, print the agent's answer as it streams, exit
+//! when the turn ends. The agent's permission questions are rejected, or allowed once with
+//! `--allow`; each is named on stderr. Exit 0 when the turn ended, 1 when the chat failed (its
+//! notices go to stderr), 2 for usage.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -17,12 +19,15 @@ pub struct AskOpts {
     pub folder: PathBuf,
     pub text: String,
     pub timeout: Duration,
+    /// Answer permission questions "allow once" (else "reject").
+    pub allow: bool,
 }
 
 pub fn parse(args: &[String]) -> Result<AskOpts, String> {
     let mut account = "claude".to_string();
     let mut folder = std::env::current_dir().map_err(|e| e.to_string())?;
     let mut timeout = Duration::from_secs(300);
+    let mut allow = false;
     let mut words = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -36,6 +41,7 @@ pub fn parse(args: &[String]) -> Result<AskOpts, String> {
                     .ok_or("--timeout-s needs a number")?;
                 timeout = Duration::from_secs(s);
             }
+            "--allow" => allow = true,
             w => words.push(w.to_string()),
         }
     }
@@ -49,6 +55,7 @@ pub fn parse(args: &[String]) -> Result<AskOpts, String> {
         folder,
         text: words.join(" "),
         timeout,
+        allow,
     })
 }
 
@@ -59,6 +66,8 @@ pub struct Printer {
     pub notices: Vec<String>,
     pub state: String,
     pub ran: bool,
+    /// Permission questions seen open and not taken yet: (item id, title, options).
+    pub questions: Vec<(String, String, Vec<Value>)>,
 }
 
 impl Printer {
@@ -76,6 +85,11 @@ impl Printer {
                             let _ = write!(out, "{text}");
                         }
                         "notice" => self.notices.push(text.to_string()),
+                        "permission" if item["state"] == "open" => self.questions.push((
+                            item["id"].as_str().unwrap_or("").to_string(),
+                            item["title"].as_str().unwrap_or("").to_string(),
+                            item["options"].as_array().cloned().unwrap_or_default(),
+                        )),
                         _ => {}
                     }
                     self.kinds.insert(n, kind);
@@ -96,6 +110,16 @@ impl Printer {
             }
             self.state = s.to_string();
         }
+    }
+
+    /// The option to answer a question with: the first of `kind`, else `None`.
+    pub fn pick(options: &[Value], allow: bool) -> Option<String> {
+        let kind = if allow { "allow_once" } else { "reject_once" };
+        options
+            .iter()
+            .find(|o| o["kind"] == kind)
+            .and_then(|o| o["id"].as_str())
+            .map(str::to_string)
     }
 
     /// The turn this command started is over (or the chat failed).
@@ -165,7 +189,28 @@ async fn ask(root: Root, opts: &AskOpts) -> Result<i32, String> {
     while !p.done() {
         match events.next().await {
             Some(StreamItem::Event(ev)) if ev.event == "chat.delta" => {
-                p.delta(&Value::Object(ev.data), &mut out)
+                p.delta(&Value::Object(ev.data), &mut out);
+                for (item, title, options) in std::mem::take(&mut p.questions) {
+                    let Some(option) = Printer::pick(&options, opts.allow) else {
+                        eprintln!(
+                            "faustiand ask: the agent asks to run {title}; no option to answer with"
+                        );
+                        continue;
+                    };
+                    let how = if opts.allow {
+                        "allowed once"
+                    } else {
+                        "refused"
+                    };
+                    eprintln!("faustiand ask: the agent asks to run {title}: {how}");
+                    client
+                        .call_raw(
+                            "permission.answer",
+                            json!({"chat": chat, "item": item, "option": option}),
+                        )
+                        .await
+                        .map_err(|e| format!("permission.answer: {e}"))?;
+                }
             }
             Some(StreamItem::End(e)) | Some(StreamItem::Disconnected(e)) => {
                 return Err(format!("the hub went away: {e}"));

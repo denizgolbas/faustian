@@ -20,8 +20,14 @@ fn scratch() -> tempfile::TempDir {
 }
 
 fn ask(home: &Path, folder: &Path, text: &str) -> (i32, String, String) {
+    ask_with(home, folder, &[], text)
+}
+
+fn ask_with(home: &Path, folder: &Path, flags: &[&str], text: &str) -> (i32, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_faustiand"))
-        .args(["ask", "--timeout-s", "60", "--folder"])
+        .args(["ask", "--timeout-s", "60"])
+        .args(flags)
+        .arg("--folder")
         .arg(folder)
         .arg(text)
         .env("FAUSTIAN_HOME", home)
@@ -46,13 +52,18 @@ fn ask_starts_the_hub_sends_and_prints_the_streamed_answer() {
     assert_eq!(code, 0, "stdout {out:?} stderr {err:?}");
     assert_eq!(out.trim(), "echo: hello there", "stderr {err:?}");
 
+    // The agent's permission question: rejected, or allowed once with --allow.
     let (code, out, err) = ask(&home, &folder, "please permission");
     assert_eq!(code, 0, "stderr {err:?}");
-    assert_eq!(out.trim(), "echo: please permission");
+    assert_eq!(out.trim(), "echo: please permission (rejected)");
     assert!(
-        err.contains("refused"),
+        err.contains("touch a file: refused"),
         "the refused permission is reported: {err:?}"
     );
+    let (code, out, err) = ask_with(&home, &folder, &["--allow"], "please permission");
+    assert_eq!(code, 0, "stderr {err:?}");
+    assert_eq!(out.trim(), "echo: please permission (allowed)");
+    assert!(err.contains("touch a file: allowed once"), "{err:?}");
 
     // A turn that ends for another reason than the end of the answer says so.
     let (code, out, err) = ask(&home, &folder, "please refuse");
@@ -80,7 +91,7 @@ fn ask_starts_the_hub_sends_and_prints_the_streamed_answer() {
             .await
             .expect("the hub is still running");
         let chats = client.call_raw("chats.list", json!({})).await.unwrap();
-        assert_eq!(chats.as_array().unwrap().len(), 4, "{chats}");
+        assert_eq!(chats.as_array().unwrap().len(), 5, "{chats}");
         let stop = client.call_raw("hub.stop", json!({})).await.unwrap();
         assert_eq!(stop["stopping"], true);
     });
