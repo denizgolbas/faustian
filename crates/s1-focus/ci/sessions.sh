@@ -6,6 +6,9 @@
 #
 #   sessions.sh <binary> <out-dir> <key table> [session ...]
 #
+# <key table> is a built-in table's name (klavye, plan03) or, with a slash in it, the path of a
+# key table file.
+#
 # FOCUS_ARGS, if set, is added to the app's command line (word-split), for example
 # FOCUS_ARGS="--mutate no-leave" for ci/mutations.sh (a `test-hooks` build only).
 #
@@ -35,8 +38,9 @@ if [ "${1:-}" = "--inner" ]; then
     xdpyinfo 2>/dev/null | grep -E "vendor string|vendor release|dimensions" || echo "xdpyinfo failed"
   } >"$out/session.txt"
 
+  case "$keys" in */*) keys_arg="--keys-file" ;; *) keys_arg="--keys" ;; esac
   # shellcheck disable=SC2086
-  "$bin" --keys "$keys" --focus-test --real-keys --exit-after-ms 120000 ${FOCUS_ARGS:-} >"$log" 2>"$out/stderr.txt" &
+  "$bin" "$keys_arg" "$keys" --focus-test --real-keys --exit-after-ms 120000 ${FOCUS_ARGS:-} >"$log" 2>"$out/stderr.txt" &
   pid=$!
   code=timeout
   for _ in $(seq 1 1300); do

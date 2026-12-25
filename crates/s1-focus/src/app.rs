@@ -102,9 +102,14 @@ struct Tick {
 }
 
 impl FocusView {
-    fn new(args: &Args, events: Events, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        args: &Args,
+        table: KeyTable,
+        events: Events,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let platform = Platform::current();
-        let table = KeyTable::builtin(&args.keys).expect("the arguments named a built-in table");
         let handover = Handover::new(test_run::ring(), table.clone(), platform);
         let stops: Vec<(String, FocusHandle)> = handover
             .ring()
@@ -490,7 +495,7 @@ fn window_options(args: &Args, cx: &App) -> WindowOptions {
 
 /// Runs the app and returns the exit code: 0 the test passed (or the window was closed), 1 a
 /// check failed, 3 the run timed out or could not start.
-pub fn run(args: Args) -> i32 {
+pub fn run(args: Args, table: KeyTable) -> i32 {
     let code = Rc::new(Cell::new(0));
     let exit = code.clone();
     let app = host::application(&args);
@@ -500,7 +505,7 @@ pub fn run(args: Args) -> i32 {
         let view_events = events.clone();
         let opened = cx.open_window(window_options(&args, cx), move |window, cx| {
             emit("window_open", json!({}));
-            cx.new(|cx| FocusView::new(&view_args, view_events, window, cx))
+            cx.new(|cx| FocusView::new(&view_args, table, view_events, window, cx))
         });
         cx.spawn(async move |cx| {
             let window = match opened.await {

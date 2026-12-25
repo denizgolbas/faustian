@@ -1,7 +1,7 @@
 {
  "name": "plan03",
  "source": "plan/03-ui-stack-deep.md §3.4 (first action set) and §3.5 (reserved chords)",
- "status": "One of two candidate tables. The owner has not chosen between this and `klavye` (design/KLAVYE.md, 'Plandan ayrılanlar'); nothing in code prefers either.",
+ "status": "Not in force where it differs from `klavye` (plan/13-sahip-kararlari.md, D-G, 25 Aralık 2026). Kept as a second table: the focus test runs against both, which is what shows that the key table is data.",
  "notes": [
   "`island: true` marks a reserved chord: the app keeps it while a web island has focus.",
   "Where plan/03 writes only the macOS key, `other` is that key with ⌘ → Ctrl; those rows carry a note.",

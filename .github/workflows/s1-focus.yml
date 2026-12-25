@@ -3,7 +3,8 @@ name: s1-focus
 # UI-S1.7: focus handover between the native shell and a web island (focus.enter/leave,
 # reserved chords, F6 regions), on top of bridge v0. Every job runs the same scripted focus
 # test (`faustian-focus --focus-test`, crates/s1-focus/src/test_run.rs) with real key presses,
-# once per candidate key table (plan03, klavye): the table is data and not decided.
+# once per built-in key table: klavye (in force since D-G, plan/13) and plan03 (what plan/03
+# said). The two disagree, so passing with both shows the key table is data.
 on:
   push:
     branches: [v3]
@@ -88,13 +89,19 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo build --locked --release -p s1-focus
 
+      - name: focus test, key table klavye (X11 and XWayland, mutter and kwin)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: crates/s1-focus/ci/sessions.sh target/release/faustian-focus out/klavye klavye
+
       - name: focus test, key table plan03 (X11 and XWayland, mutter and kwin)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: crates/s1-focus/ci/sessions.sh target/release/faustian-focus out/plan03 plan03
 
-      - name: focus test, key table klavye (X11 and XWayland, mutter and kwin)
+      # plan/13 (D-G): changing one row of the key table must need no code change. The same
+      # binary, a copy of klavye.json with one row changed, no rebuild.
+      - name: focus test with one row of the key table changed in a file (no rebuild)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: crates/s1-focus/ci/sessions.sh target/release/faustian-focus out/klavye klavye
+        run: crates/s1-focus/ci/row-change.sh target/release/faustian-focus out/row-change
 
       # Self-test of the focus test: one run per deliberate fault (s1-focus/src/mutate.rs).
       # Each must turn its guarding check red while every check stays listed; a fault the test
@@ -104,8 +111,8 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           cargo build --locked --release -p s1-focus --features test-hooks
-          crates/s1-focus/ci/mutations.sh target/release/faustian-focus out-faults/plan03 plan03
           crates/s1-focus/ci/mutations.sh target/release/faustian-focus out-faults/klavye klavye
+          crates/s1-focus/ci/mutations.sh target/release/faustian-focus out-faults/plan03 plan03
 
       - name: summary
         if: always()
@@ -167,11 +174,11 @@ jobs:
 
       # Keys are SendInput events: they go to whichever window has the keyboard, so the test
       # window must be the foreground window (its first check says whether it was).
-      - name: focus test, key tables plan03 and klavye
+      - name: focus test, key tables klavye and plan03
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           failed=0
-          for keys in plan03 klavye; do
+          for keys in klavye plan03; do
             mkdir -p "out/$keys"
             code=0
             target/release/faustian-focus.exe --keys "$keys" --focus-test --real-keys --exit-after-ms 120000 \
@@ -191,7 +198,7 @@ jobs:
         run: |
           {
             echo "### ${{ matrix.target }} (${{ matrix.runner }})"
-            for keys in plan03 klavye; do
+            for keys in klavye plan03; do
               echo "#### $keys"
               echo '```'; cat "out/$keys/checks.txt" 2>/dev/null || echo "no results"; echo '```'
             done
@@ -234,10 +241,10 @@ jobs:
       - name: build release
         run: cargo build --locked --release -p s1-focus --features runtime-shaders
 
-      - name: focus test in the hidden mode, key tables plan03 and klavye
+      - name: focus test in the hidden mode, key tables klavye and plan03
         run: |
-          crates/s1-focus/ci/macos.sh target/release/faustian-focus out/plan03 plan03
           crates/s1-focus/ci/macos.sh target/release/faustian-focus out/klavye klavye
+          crates/s1-focus/ci/macos.sh target/release/faustian-focus out/plan03 plan03
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

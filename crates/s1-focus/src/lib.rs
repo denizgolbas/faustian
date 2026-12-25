@@ -1,9 +1,9 @@
 //! UI-S1.7 spike (h5mf9j): focus handover between the native shell and a web island, on top
 //! of bridge v0 (s1-bridge).
 //!
-//! - [`args`]: the binary's arguments (`--keys` is required: no table is the default);
+//! - [`args`]: the binary's arguments;
 //! - [`chord`]: a key chord and its one spelling (`cmd-k`, `shift-f6`);
-//! - [`keymap`]: the key table as data, with the two candidate tables in `keys/`;
+//! - [`keymap`]: the key table as data: `klavye` (in force) and `plan03` in `keys/`, or a file;
 //! - [`msg`]: `focus.enter`, `focus.leave`, `focus.changed`, `key.chord`, `key.reserved`;
 //! - [`handover`]: who has the keyboard and where it goes next: Tab order, F6 regions,
 //!   reserved chords, and what a page may and may not ask for;

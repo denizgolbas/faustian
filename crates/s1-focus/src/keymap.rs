@@ -1,10 +1,13 @@
 //! The key table: which chord runs which action on which OS, and which chords are reserved
 //! (the app keeps them while a web island has focus, plan/03 §3.5 and §4.6).
 //!
-//! The table is data. Two candidate tables ship in `keys/`: `plan03` (plan/03-ui-stack-deep.md)
-//! and `klavye` (design/KLAVYE.md). They disagree, and the owner has not chosen; so nothing
-//! here picks one, the binary has no default (`--keys <name>` is required), and the focus test
-//! runs against both. A table is one JSON file:
+//! The table is data: JSON files in `keys/`, read when the app starts. Two ship in the
+//! binary. `klavye` (design/KLAVYE.md) is the one in force: plan/13-sahip-kararlari.md, D-G of
+//! 25 December 2026, says KLAVYE.md holds wherever it differs from plan/03 and that the table
+//! stays data, so that changing a row is no code change. `plan03` (plan/03-ui-stack-deep.md)
+//! is what the plan said before; it is kept because the focus test runs against both tables,
+//! and two tables that disagree are what shows nothing in the code depends on either. Any
+//! other table comes from a file (`--keys-file`), without a rebuild. A table is one JSON file:
 //!
 //! ```json
 //! { "name": "…", "source": "…", "status": "…", "notes": ["…"],
@@ -25,9 +28,12 @@ use crate::chord::Chord;
 
 /// The tables compiled into the binary, by name.
 pub const BUILTIN: [(&str, &str); 2] = [
-    ("plan03", include_str!("../keys/plan03.json")),
     ("klavye", include_str!("../keys/klavye.json")),
+    ("plan03", include_str!("../keys/plan03.json")),
 ];
+
+/// The table used when none is named: the one in force (plan/13, D-G).
+pub const DEFAULT: &str = "klavye";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -167,7 +173,7 @@ mod tests {
     const ALL: [Platform; 3] = [Platform::Mac, Platform::Win, Platform::Linux];
 
     #[test]
-    fn both_candidate_tables_load() {
+    fn both_builtin_tables_load() {
         for (name, _) in BUILTIN {
             let table = KeyTable::builtin(name).unwrap();
             assert_eq!(table.name, name);
@@ -191,12 +197,14 @@ mod tests {
             }
         }
         assert!(KeyTable::builtin("nope").is_none());
+        assert!(KeyTable::builtin(DEFAULT).is_some());
     }
 
-    /// The two tables really disagree, which is why the table is data: each chord below is
-    /// reserved in one and not in the other.
+    /// The two tables really disagree: each chord below is reserved in one and not in the
+    /// other. That is what makes running the focus test against both a test of "the table is
+    /// data".
     #[test]
-    fn the_candidates_disagree_where_the_owner_has_not_decided() {
+    fn the_two_tables_disagree() {
         let plan = KeyTable::builtin("plan03").unwrap();
         let klavye = KeyTable::builtin("klavye").unwrap();
         for (p, modifier) in [(Platform::Mac, "cmd"), (Platform::Linux, "ctrl")] {

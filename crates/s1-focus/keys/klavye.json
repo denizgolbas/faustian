@@ -1,7 +1,7 @@
 {
  "name": "klavye",
  "source": "design/KLAVYE.md (item k4asqg): 'Her yerde', 'Ajanlar ve düzen', 'Ayrılmış tuşlar', and the macOS → Windows/Linux rule table",
- "status": "One of two candidate tables. The owner has not chosen between this and `plan03`; KLAVYE.md says of its own differences from the plan: 'Bu tablodaki hiçbir şey karar değildir.' Nothing in code prefers either.",
+ "status": "In force: plan/13-sahip-kararlari.md, 'Karar: tasarım kapısı D-G geçti (25 Aralık 2026)' says design/KLAVYE.md holds wherever it differs from plan/03, and that the key table stays data. A row is changed here, not in code.",
  "notes": [
   "`island: true` marks a reserved chord: the app keeps it while a web island has focus. KLAVYE.md also keeps these while the editor or a terminal has focus; this spike has neither.",
   "Action ids that plan/03 does not have (chat.new, chat.search, agent.give, page.goto, notifications.toggle) are this file's own names for KLAVYE.md's rows.",

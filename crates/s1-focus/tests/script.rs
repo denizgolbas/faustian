@@ -1,5 +1,5 @@
 //! The focus test's script against the real handover and a model page, with no fault:
-//! every check passes, with each host's capabilities and both candidate key tables.
+//! every check passes, with each host's capabilities and both built-in key tables.
 
 mod sim;
 

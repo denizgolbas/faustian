@@ -24,7 +24,7 @@
 //! wants were met, so a key that lands on both sides or an action that runs twice fails it.
 //!
 //! The expectations that depend on the key table are computed from the table the host was
-//! started with (`--keys plan03` or `--keys klavye`), so the same script checks both.
+//! started with (`--keys klavye`, `--keys plan03` or a file), so the same script checks any.
 //!
 //! The report always lists every check; a step that was never reached fails.
 
@@ -83,7 +83,7 @@ pub fn modifier(platform: Platform) -> &'static str {
     }
 }
 
-/// A chord neither candidate table binds: the test's "never reserved" chord.
+/// A chord neither built-in table binds: the test's "never reserved" chord.
 pub fn unbound_chord(platform: Platform) -> String {
     format!("{}-b", modifier(platform))
 }
@@ -596,7 +596,7 @@ fn script(platform: Platform, table: &KeyTable, caps: Caps) -> Vec<Step> {
             ..Want::default()
         },
     );
-    // Two chords the candidate tables disagree on, then one neither binds.
+    // Two chords the built-in tables disagree on, then one neither binds.
     for (name, chord) in [
         (
             "mod+J in the island follows the key table",
@@ -706,7 +706,7 @@ fn script(platform: Platform, table: &KeyTable, caps: Caps) -> Vec<Step> {
             ..native_key("f6", Island(FIELD))
         },
     );
-    // Shift+F6 is reserved in one candidate table and not in the other.
+    // Shift+F6 is reserved in one built-in table and not in the other.
     let shift_f6_reserved = table.is_reserved(platform, "shift-f6");
     if shift_f6_reserved {
         key(
