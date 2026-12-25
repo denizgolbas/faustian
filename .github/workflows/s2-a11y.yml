@@ -12,7 +12,9 @@ on:
     branches: [v3]
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s2-a11y/**", ".github/workflows/s2-a11y.yml"]
   pull_request:
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s2-a11y/**", ".github/workflows/s2-a11y.yml"]
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
+    paths: ["crates/s2-a11y/**", ".github/workflows/s2-a11y.yml"]
   workflow_dispatch:
 
 permissions:

@@ -11,15 +11,15 @@ fn main() {
     std::process::exit(run(args));
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 fn run(args: s3_chats::args::Args) -> i32 {
     s3_chats::app::run(args)
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 fn run(_args: s3_chats::args::Args) -> i32 {
     eprintln!(
-        "faustian-s3-chats: this spike has hosts for Linux (WebKitGTK) and Windows (WebView2) only"
+        "faustian-s3-chats: this spike has hosts for Linux (WebKitGTK), Windows (WebView2) and macOS (WKWebView) only"
     );
     2
 }

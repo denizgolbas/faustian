@@ -26,10 +26,9 @@ on:
       - "islands/shared/**"
       - ".github/workflows/fa-islands.yml"
   pull_request:
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
     paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
       - "crates/fa-islands/**"
       - "crates/fa-islands-e2e/**"
       - "crates/fa-island-proto/**"

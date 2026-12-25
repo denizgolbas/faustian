@@ -1,0 +1,35 @@
+name: workflow-rules
+
+# The rules every workflow file keeps, checked whenever one changes (plan/13, "hızlandırma
+# kuralları"): no duplicate key, the pull-request-only concurrency group, no macOS job on
+# pull_request, `permissions: contents: read`, and pull_request paths without Cargo.lock or
+# another catch-all outside the workspace-wide checks. .github/scripts/workflow_rules.rb says
+# what each rule is; its self-test plants a fault for each and runs first. Linux only.
+on:
+  push:
+    branches: [v3]
+    paths: [".github/workflows/**", ".github/scripts/workflow_rules.rb"]
+  pull_request:
+    paths: [".github/workflows/**", ".github/scripts/workflow_rules.rb"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-rules-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: workflow rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: self-test (planted faults)
+        run: ruby .github/scripts/workflow_rules.rb --self-test
+      - name: every workflow file
+        run: ruby .github/scripts/workflow_rules.rb .github/workflows/*.yml

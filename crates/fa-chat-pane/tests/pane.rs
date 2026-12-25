@@ -471,3 +471,50 @@ fn a_permission_decision_becomes_permission_answer() {
         }]
     );
 }
+
+/// fa-chat-live passes these arguments to the hub as they are: the full form (v2's page cannot
+/// fetch the rest of a cut text) and the tail.
+#[test]
+fn the_subscribe_call_asks_for_the_full_form_and_a_tail() {
+    let mut pane = ChatPane::new(CHAT);
+    let out = pane.start();
+    let call = calls(&out)[0];
+    assert_eq!(call.op, "chat.subscribe");
+    assert_eq!(call.args["form"], "full");
+    assert_eq!(call.args["tail"], fa_chat_pane::pane::TAIL);
+    assert_eq!(call.tag, None);
+}
+
+#[test]
+fn faustiands_header_is_filled_in_to_what_v2s_page_reads() {
+    use fa_chat_pane::pane::page_meta;
+    let hub = json!({ "nickname": "Chat 1", "state": "idle", "cwd": "/w", "account": "claude-2" });
+    let m = page_meta(&hub);
+    for k in ["options", "peers", "queued", "commands"] {
+        assert_eq!(m[k], json!([]), "{k}");
+    }
+    assert_eq!(
+        m["account"],
+        json!({ "id": "claude-2", "tool": "claude", "label": "claude-2" })
+    );
+    assert_eq!(
+        (m["nickname"].as_str(), m["state"].as_str()),
+        (Some("Chat 1"), Some("idle"))
+    );
+    // A v2 header (the replay's) keeps what it has.
+    let v2 = json!({ "account": { "id": "a", "tool": "codex", "label": "Work" }, "queued": ["x"], "options": [{ "id": "mode" }] });
+    let m = page_meta(&v2);
+    assert_eq!(m["account"]["label"], "Work");
+    assert_eq!(m["queued"], json!(["x"]));
+    assert_eq!(m["options"][0]["id"], "mode");
+    assert_eq!(m["peers"], json!([]));
+    // And what the page is sent carries it.
+    let mut pane = ChatPane::new(CHAT);
+    pane.on_page_ready();
+    let mut page = page_of(1, vec![item(0, "user", "hi")], None);
+    page["meta"] = hub;
+    let out = pane.on_hub(HubIn::Page(page));
+    let b = posts(&out)[0].b.clone().unwrap();
+    assert_eq!(b["meta"]["account"]["tool"], "claude");
+    assert_eq!(b["meta"]["commands"], json!([]));
+}

@@ -15,8 +15,8 @@
 //! - [`layout`], [`args`], [`stats`]: the pane grid, the command line, percentiles;
 //! - [`mutate`]: deliberate faults (cargo feature `test-hooks`) the checks must catch.
 //!
-//! The hosts (`host_linux`, `host_win`) and the scenario driver (`app`) are in the binary's
-//! side of the crate and only build on Linux and Windows.
+//! The hosts (`host_linux`, `host_win`, `host_mac`) and the scenario driver (`app`) each
+//! build on their own OS only.
 
 use std::{borrow::Cow, sync::Arc};
 
@@ -34,10 +34,12 @@ pub mod synth;
 
 #[cfg(target_os = "linux")]
 pub mod host_linux;
+#[cfg(target_os = "macos")]
+pub mod host_mac;
 #[cfg(windows)]
 pub mod host_win;
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 pub mod app;
 
 /// A rectangle in the parent window's client area, in physical pixels.

@@ -1,0 +1,110 @@
+//! `faustian-app` (Ü0, plan/13 "İlk ürün"): the Faustian window. A native GPUI top bar and,
+//! under it, the shell as a web island on bridge v1 (`fa-island-proto`, kind `shell`).
+//!
+//! What is here builds and is tested on every OS without a display: the arguments, the shell
+//! page's files and the hub connection ([`hub`]: `AppHub` on its own thread; the app starts
+//! faustiand from its own executable, `--hubd`). The window and the island host are `src/mac` (macOS first, Ü0); the
+//! Linux and Windows hosts come from S3's.
+
+use std::time::Duration;
+
+pub mod hub;
+pub mod shell;
+
+/// Height of the native top bar, logical px. The island fills the rest.
+pub const TOP_BAR_HEIGHT: f32 = 40.0;
+
+/// A window opened with `--hidden` cannot be closed by hand: without `--exit-after-ms` it
+/// quits after this.
+pub const HIDDEN_DEFAULT_EXIT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Args {
+    /// Never show or focus the window (checks on a desk machine: nothing comes to the front).
+    pub hidden: bool,
+    /// Quit after this long.
+    pub exit_after: Option<Duration>,
+    /// Hidden, and quit as soon as the shell page is ready and the hub connected (exit 0), or
+    /// with exit 1 when there is no hub or the exit timer comes first.
+    pub smoke: bool,
+    /// No window: connect to the hub (starting it), print its accounts, exit (0, or 1 when
+    /// there is no hub).
+    pub hub_check: bool,
+}
+
+impl Args {
+    /// The quit timer: the explicit one, or [`HIDDEN_DEFAULT_EXIT`] when hidden.
+    pub fn effective_exit_after(&self) -> Option<Duration> {
+        self.exit_after
+            .or(self.hidden.then_some(HIDDEN_DEFAULT_EXIT))
+    }
+}
+
+pub const USAGE: &str =
+    "usage: faustian-app [--hidden] [--smoke] [--exit-after-ms N] | --hub-check | --hubd";
+
+pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
+    let mut out = Args::default();
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--hidden" => out.hidden = true,
+            "--hub-check" => out.hub_check = true,
+            "--smoke" => {
+                out.smoke = true;
+                out.hidden = true;
+            }
+            "--exit-after-ms" => {
+                let v = it.next().ok_or("--exit-after-ms needs a number")?;
+                let ms: u64 = v.parse().map_err(|_| format!("bad --exit-after-ms: {v}"))?;
+                out.exit_after = Some(Duration::from_millis(ms));
+            }
+            other => return Err(format!("unknown argument: {other}")),
+        }
+    }
+    Ok(out)
+}
+
+/// One event line on stdout (JSON), for the checks that run the window hidden.
+pub fn event_line(event: &str, fields: serde_json::Value) -> String {
+    let mut v = serde_json::json!({"event": event, "os": std::env::consts::OS});
+    if let (Some(o), serde_json::Value::Object(f)) = (v.as_object_mut(), fields) {
+        o.extend(f);
+    }
+    v.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn s(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn arguments() {
+        assert_eq!(parse_args(s(&[])).unwrap(), Args::default());
+        assert_eq!(Args::default().effective_exit_after(), None);
+        let a = parse_args(s(&["--hidden", "--exit-after-ms", "900"])).unwrap();
+        assert!(a.hidden && !a.smoke);
+        assert_eq!(a.effective_exit_after(), Some(Duration::from_millis(900)));
+        let smoke = parse_args(s(&["--smoke"])).unwrap();
+        assert!(smoke.smoke && smoke.hidden, "a smoke run is always hidden");
+        assert_eq!(smoke.effective_exit_after(), Some(HIDDEN_DEFAULT_EXIT));
+        assert!(parse_args(s(&["--exit-after-ms", "soon"])).is_err());
+        assert!(parse_args(s(&["--exit-after-ms"])).is_err());
+        assert!(parse_args(s(&["--show"])).is_err());
+        assert!(parse_args(s(&["--hub-check"])).unwrap().hub_check);
+    }
+
+    #[test]
+    fn event_lines_are_json_with_the_os() {
+        let l: serde_json::Value =
+            serde_json::from_str(&event_line("ready", json!({"ms": 12.5}))).unwrap();
+        assert_eq!(l["event"], "ready");
+        assert_eq!(l["ms"], 12.5);
+        assert_eq!(l["os"], std::env::consts::OS);
+    }
+}

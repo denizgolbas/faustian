@@ -7,7 +7,9 @@ on:
     branches: [v3]
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
   pull_request:
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
+    paths: ["crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
   workflow_dispatch:
 
 # Pull requests: a newer push to the PR replaces the run that is still going for it.

@@ -72,6 +72,35 @@ pub struct ChatPane {
     next_tag: u32,
 }
 
+/// The chat's header as v2's page reads it. v2's page reads `options`, `peers`, `queued` and
+/// `commands` as arrays and `account` as an object (`{id, tool, label}`) without checking;
+/// faustiand's header is `{nickname, state, cwd, account: "<id>"}`. What is missing is filled
+/// in, an account id becomes that object; a header that has them keeps them.
+pub fn page_meta(meta: &Value) -> Value {
+    let mut out = match meta {
+        Value::Object(o) => o.clone(),
+        _ => Default::default(),
+    };
+    for k in ["options", "peers", "queued", "commands"] {
+        if !out.get(k).is_some_and(Value::is_array) {
+            out.insert(k.into(), Value::Array(vec![]));
+        }
+    }
+    let account = match out.get("account") {
+        Some(Value::Object(_)) => None,
+        Some(Value::String(id)) => {
+            // An account id starts with its tool ("claude", "claude-2", "codex:work").
+            let tool = id.split(['-', '_', ':', '.']).next().unwrap_or(id);
+            Some(json!({ "id": id, "tool": tool, "label": id }))
+        }
+        _ => Some(json!({ "id": "", "tool": "", "label": "" })),
+    };
+    if let Some(a) = account {
+        out.insert("account".into(), a);
+    }
+    Value::Object(out)
+}
+
 fn post(env: Envelope) -> Out {
     debug_assert!(
         check_host(&env).is_ok(),
@@ -146,7 +175,7 @@ impl ChatPane {
                 // The page draws on the full update, so it comes last, with every item held.
                 post(Envelope::event(
                     "chat.update",
-                    Some(json!({ "meta": m.meta, "order": order, "items": chunk, "full": i == last })),
+                    Some(json!({ "meta": page_meta(&m.meta), "order": order, "items": chunk, "full": i == last })),
                 ))
             })
             .collect()
@@ -155,7 +184,7 @@ impl ChatPane {
     fn partial(&self, ids: &[String]) -> Option<Out> {
         let m = self.model.as_ref()?;
         let items: Vec<&Value> = ids.iter().filter_map(|id| m.by_id(id)).collect();
-        let b = json!({ "meta": m.meta, "order": m.order(), "items": items, "full": false });
+        let b = json!({ "meta": page_meta(&m.meta), "order": m.order(), "items": items, "full": false });
         Some(post(Envelope::event("chat.update", Some(b))))
     }
 

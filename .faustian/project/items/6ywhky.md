@@ -3,15 +3,14 @@ id: 6ywhky
 parent: wzrxzy
 order: t
 title: "Kabuk adası: sayfaların taşınması ve yeni tasarıma uyarlanması"
-status: todo
+status: running
 flags: [p1, ui, sonnet]
 blockedBy: [3d71k6, yz9pm4]
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:59:21Z
-rev: 4
-account: claude-ravenboard
+updated: 2026-12-25T18:44:09Z
+rev: 5
+account: claude-retrocket
 effort: high
 mode: auto
 model: sonnet
