@@ -8,3 +8,9 @@
 # owner = "name of the person or agent who fixes it"
 # since = "2026-12-25"
 # reason = "one line: how it fails"
+
+[[test]]
+name = "faustian-proto::zz_flaky_demo passes_only_on_retry"
+owner = "rmt1nm"
+since = "2026-12-25"
+reason = "demo: fails on the first attempt of every run"
