@@ -392,3 +392,17 @@ Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit)
 - **`edit` yetkisi** ajanlarda varsayılandır. Şart: hizmet, ajanın proje argümanını kendi projesiyle sınırlar ve hassas dosya listesini uygular. `changesDecide` ajanlarda varsayılan değildir.
 - **`editor.apply` aralıkları** şimdilik UTF-8 bayt ofsetidir (geçici). MCP aracı çıkmadan önce ajanlar için metne çapalı biçim (`oldText`/`newText`) eklenir.
 - **`attribution`:** alan yoksa "bilinmiyor" demektir. Okuyucu `"unknown"` değerini yok sayılmış gibi okur, yazıcı bu değeri yazmayı reddeder.
+
+## Karar: tasarım kapısı D-G geçti (25 Aralık 2026)
+
+Sahibin kararı. Sahip tasarım klasörünü açtırdı ve sohbette şunu yazdı: "tamam onayladım tasarımı da yap artık". Kapı maddesi: yz9pm4.
+
+Sahip ayrı bir seçim bildirmedi; onay, önüne konan önerilerle birlikte alınmış sayıldı (bu okuma koordinatöründür: Düdüklü Vahit). Sahip sonradan birini değiştirirse o satır değişir, tasarım turu yeniden açılmaz:
+
+- **Pano:** A (bekleyen iş en üstte).
+- **Koyu yüzey:** nötr. Sıcak koyu belirteç setinde kalır, varsayılan değildir.
+- **Klavye:** `design/KLAVYE.md` "Plandan ayrılanlar" bölümündeki 19 satır çizildiği gibi geçerlidir; plan/03 ile çeliştiği yerde `design/KLAVYE.md` esastır. Tuş tablosu veri olarak tutulur (h5mf9j), tek satırı değiştirmek kod değişikliği istemez.
+- **Adlar:** `design/DEVIR.md` bölüm 5'teki 13 sınır adı, üç ayar anahtarı ve CLI komut adları çizildiği gibi kullanılır.
+- **Etkileşim:** tasarım sistemiyle gelen genel hover ve basılı kuralları (0mf43w) onayın içindedir.
+
+Onaydan sonra tasarım değişikliği yine sahibin onayıyla olur. Sahipten inceleme notu gelmedi; `design/notes.md` açılmadı (açık madde 0).

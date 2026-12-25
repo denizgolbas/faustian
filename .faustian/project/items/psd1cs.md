@@ -3,14 +3,14 @@ id: psd1cs
 parent: 37fmyg
 order: hk
 title: "Deneme S3: bugünkü kabuk ve altı sohbet, bölme başına ayrı web görünümünde"
-status: todo
+status: running
 flags: [p0, ui, opus]
 blockedBy: [wqeph2]
 createdBy: agent
-draft: true
+owner: agent Uşak 95
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:59:21Z
-rev: 7
+updated: 2026-12-25T11:06:02Z
+rev: 8
 account: claude-altay-ea-claude
 effort: high
 mode: auto

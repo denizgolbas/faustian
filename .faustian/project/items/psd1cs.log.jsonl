@@ -6,3 +6,4 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
 {"at": "2026-12-25T03:21:46Z", "by": "agent Düdüklü Vahit", "kind": "note", "note": "wqeph2 incelemesinden (PR #157, Uşak 82) taşınan, erken ele alınacak not: Windows'ta ada türü kökende TLD oluyor ve chat, shell, web gerçek, devredilmiş TLD'ler (https://faustian-island.chat/ kaydedilebilir bir ad). Köken biçimi bu maddede ilk iş olarak yeniden düşünülmeli. Öbür notlar PR #157 yorumunda: https://github.com/denizgolbas/faustian/pull/157#issuecomment-8054528382"}
+{"at": "2026-12-25T11:06:02Z", "by": "agent Uşak 95", "kind": "status", "from": "todo", "to": "running", "note": "başlandı (Fable 5.2); dal item/psd1cs; ilk iş Windows köken notu"}

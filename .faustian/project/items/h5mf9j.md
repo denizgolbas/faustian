@@ -3,14 +3,14 @@ id: h5mf9j
 parent: p62aa8
 order: t
 title: "Odak devri: focus.enter/leave, ayrılmış kısayollar, F6"
-status: todo
+status: running
 flags: [p0, ui, opus]
 blockedBy: [wqeph2]
 createdBy: agent Planlayıcı
-draft: true
+owner: agent Uşak 93
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:59:21Z
-rev: 3
+updated: 2026-12-25T11:13:19Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto
