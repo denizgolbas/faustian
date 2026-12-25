@@ -436,6 +436,52 @@ fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
     r.end(steps, "quit");
 }
 
+/// Nothing opens a file yet and nothing undoes an edit: a change's card keeps its lines but
+/// shows no button ("Kodda aç", "Geri al", "Farkı aç"), and its file path is not drawn as a
+/// link.
+#[test]
+fn a_changes_card_shows_no_button_that_does_nothing() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "run-tools")?;
+        drawn(&r, "echo: run-tools")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .step.ok .diff .lines .l", "timeout_ms": 20000}),
+        )?;
+        let page = r.call(
+            "island.eval",
+            json!({"js": "const shown = (e) => getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0; \
+                const box = document.querySelector('#log .step.ok .diff'); \
+                const path = box.closest('.step').querySelector('.head [data-act=\"file\"]'); \
+                return JSON.stringify({ \
+                  buttons: [...box.querySelectorAll('.dh button, .dh a')].map((b) => b.textContent), \
+                  shown: [...box.querySelectorAll('.dh button, .dh a')].filter(shown).map((b) => b.textContent), \
+                  lines: box.querySelectorAll('.lines .l').length, \
+                  path: path ? { text: path.textContent, cursor: getComputedStyle(path).cursor, \
+                    line: getComputedStyle(path).textDecorationLine } : null });"}),
+        )?;
+        let page: Value = serde_json::from_str(page.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {page}"))?;
+        // v2's skin draws the buttons; the pane's rules hide every one of them.
+        assert!(page["buttons"].to_string().contains("Kodda aç"), "{page}");
+        assert_eq!(page["shown"], json!([]), "{page}");
+        assert!(page["lines"].as_u64().unwrap_or(0) >= 2, "{page}");
+        let path = &page["path"];
+        assert!(
+            path["text"].as_str().unwrap_or("").contains("notes.md"),
+            "{page}"
+        );
+        assert_ne!(path["cursor"], "pointer", "{page}");
+        assert_eq!(path["line"], "none", "{page}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An agent that dies in the middle of a turn: the page says why as the error box (the
 /// chat's last notice), the turn's working line goes, and the next message starts the agent
 /// again and is answered.
