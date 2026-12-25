@@ -2251,3 +2251,59 @@ fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
     })();
     r.end(steps, "quit");
 }
+
+/// The window opens where it was when it last closed (`<root>/app/window.json`): the first run
+/// opens 1280 × 800 and keeps that when closed; a kept place is where the next run opens, and
+/// quitting keeps it again; a place on no display is not used.
+#[test]
+fn the_window_opens_where_it_was_when_it_closed() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let file = s.home().join("app").join("window.json");
+    let kept = || -> Value { serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap() };
+    let size = |v: &Value| {
+        (
+            v["w"].as_f64().unwrap_or(0.0),
+            v["h"].as_f64().unwrap_or(0.0),
+        )
+    };
+
+    // First run: the default size; closing keeps it.
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        let at = r.call("window.place", json!({}))?;
+        assert_eq!(size(&at), (1280.0, 800.0), "{at}");
+        Ok(())
+    })();
+    r.end(steps, "close");
+    let first = kept();
+    assert_eq!(size(&first), (1280.0, 800.0), "{first}");
+
+    // A place kept somewhere else: the next run opens there; quitting keeps it.
+    let place = json!({"x": 90.0, "y": 110.0, "w": 1000.0, "h": 700.0, "maximized": false});
+    std::fs::write(&file, place.to_string()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        let at = r.call("window.place", json!({}))?;
+        for k in ["x", "y", "w", "h"] {
+            assert_eq!(at[k].as_f64(), place[k].as_f64(), "{k}: {at}");
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+    assert_eq!(kept(), place);
+
+    // A place on no display (one unplugged since): the default again.
+    let gone = json!({"x": -90000.0, "y": -90000.0, "w": 1000.0, "h": 700.0, "maximized": false});
+    std::fs::write(&file, gone.to_string()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        let at = r.call("window.place", json!({}))?;
+        assert_eq!(size(&at), (1280.0, 800.0), "{at}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}

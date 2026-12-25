@@ -471,6 +471,19 @@ mod on {
                     })
                 })
             }
+            // Where the window is: x, y, w, h in screen points, and whether it fills the screen.
+            "window.place" => {
+                let place = cx.update(|window, _| crate::window::place_of(window));
+                with(|d| {
+                    d.send(match place {
+                        Ok(p) => Response::ok(
+                            re,
+                            json!({"x": p.x, "y": p.y, "w": p.w, "h": p.h, "maximized": p.maximized}),
+                        ),
+                        Err(e) => Response::err(re, "gone", e.to_string()),
+                    })
+                })
+            }
             // The menu bar as set (each item's name, chord and system action), and an item of
             // the app's run as choosing it does.
             "menu.items" => {

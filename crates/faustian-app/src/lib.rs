@@ -12,6 +12,7 @@ pub mod chat;
 pub mod focus;
 pub mod hub;
 pub mod last;
+pub mod place;
 pub mod seen;
 pub mod shell;
 
