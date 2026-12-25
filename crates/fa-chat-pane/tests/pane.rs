@@ -472,6 +472,75 @@ fn a_permission_decision_becomes_permission_answer() {
     );
 }
 
+/// faustiand's permission question (#210) drawn as v2's card: options with v2's labels and
+/// keys, buttons while it is open, "Decision: <the chosen label>" once decided, "Stopped." once
+/// cancelled; a v2 card (the replay's) keeps its own fields.
+#[test]
+fn faustiands_permission_question_becomes_v2s_card() {
+    use fa_chat_pane::pane::page_item;
+    let options = json!([
+        { "id": "allow", "name": "Allow", "kind": "allow_once" },
+        { "id": "reject", "name": "Reject", "kind": "reject_once" },
+        { "id": "a2", "name": "Yes, and don't ask again", "kind": "allow_always" },
+        { "id": "a3", "name": "Yes, in this folder", "kind": "allow_always" }
+    ]);
+    let open = json!({ "id": "p1", "n": 1, "rev": 0, "kind": "permission", "title": "Run ls", "options": options, "state": "open" });
+    let mut pane = ChatPane::new(CHAT);
+    pane.on_page_ready();
+    let mut page = page_of(2, vec![item(0, "user", "hi"), open.clone()], None);
+    page["meta"]["state"] = "permission".into();
+    let out = pane.on_hub(HubIn::Page(page));
+    let b = posts(&out)[0].b.clone().unwrap();
+    assert_eq!(b["meta"]["state"], "permission");
+    let card = &b["items"][1];
+    assert!(card["decision"].is_null(), "open: the buttons");
+    let o = &card["options"];
+    assert_eq!(
+        (&o[0]["label"], &o[0]["key"]),
+        (&json!("Allow"), &json!("allowOnce"))
+    );
+    assert_eq!(
+        (&o[1]["label"], &o[1]["key"]),
+        (&json!("Reject"), &json!("rejectOnce"))
+    );
+    // Two of one kind: the agent's own words, no v2 string.
+    assert_eq!(o[2]["label"], "Yes, and don't ask again");
+    assert!(o[2].get("key").is_none() && o[3].get("key").is_none());
+    assert_eq!(o[0]["id"], "allow", "the id the click answers with");
+
+    // Answered: the delta's upsert becomes the decision.
+    let mut decided = open.clone();
+    decided["rev"] = 1.into();
+    decided["state"] = "decided".into();
+    decided["chosenId"] = "allow".into();
+    decided["decision"] = "allow_once".into();
+    decided["decidedBy"] = "you".into();
+    let out = pane.on_hub(HubIn::Delta(delta(
+        json!([{ "op": "upsert", "item": decided }]),
+    )));
+    let card = posts(&out)[0].b.clone().unwrap()["items"][0].clone();
+    assert_eq!(
+        (&card["decision"], &card["decisionKey"]),
+        (&json!("Allow"), &json!("allowOnce"))
+    );
+
+    let mut cancelled = open.clone();
+    cancelled["state"] = "cancelled".into();
+    let card = page_item(&cancelled);
+    assert_eq!(
+        (&card["decision"], &card["decisionKey"]),
+        (&json!("Stopped."), &json!("stopCancelled"))
+    );
+
+    // A v2 card keeps its decision and labels.
+    let v2 = json!({ "id": "p2", "kind": "permission", "title": "t", "decision": "Erlauben", "options": [{ "id": "x", "label": "Erlauben", "kind": "allow_once" }] });
+    let card = page_item(&v2);
+    assert_eq!(card["decision"], "Erlauben");
+    assert_eq!(card["options"][0]["label"], "Erlauben");
+    // Other items pass as they are.
+    assert_eq!(page_item(&item(0, "agent", "x")), item(0, "agent", "x"));
+}
+
 /// fa-chat-live passes these arguments to the hub as they are: the full form (v2's page cannot
 /// fetch the rest of a cut text) and the tail.
 #[test]
