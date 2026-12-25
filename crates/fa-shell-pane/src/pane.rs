@@ -144,6 +144,8 @@ pub struct ShellPane {
     starting: bool,
     waiting: Vec<(u32, Waiting)>,
     next_tag: u32,
+    /// The user's home folder: the sign-in command says it as `$HOME` ([`state::from_home`]).
+    home: Option<String>,
 }
 
 fn called(method: &'static str, chat: &str, error: Option<String>) -> Out {
@@ -178,7 +180,14 @@ impl ShellPane {
             starting: false,
             waiting: Vec::new(),
             next_tag: 1,
+            home: None,
         }
+    }
+
+    /// The user's home folder, so the sign-in command on screen says `$HOME` for it.
+    pub fn with_home(mut self, home: Option<String>) -> Self {
+        self.home = home.filter(|h| !h.is_empty());
+        self
     }
 
     /// The data the page is drawn from.
@@ -433,9 +442,15 @@ impl ShellPane {
                     .accounts
                     .iter()
                     .find(|a| a.id == account)
-                    .and_then(|a| a.sign_in.as_ref());
+                    .and_then(|a| a.sign_in.clone())
+                    .map(|mut how| {
+                        if let (Some(home), Some(c)) = (&self.home, how["command"].as_str()) {
+                            how["command"] = json!(state::from_home(c, home));
+                        }
+                        how
+                    });
                 let mut out: Vec<Out> = self
-                    .to_page(state::new_done(Some(&state::sign_in_text(how))))
+                    .to_page(state::new_done(Some(&state::sign_in_text(how.as_ref()))))
                     .into_iter()
                     .collect();
                 out.push(Out::App(App::SignIn(account)));

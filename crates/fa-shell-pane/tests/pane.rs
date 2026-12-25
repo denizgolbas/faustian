@@ -972,6 +972,74 @@ fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
 }
 
 #[test]
+fn the_sign_in_command_says_the_home_folder_as_home_and_still_runs() {
+    use fa_shell_pane::state::from_home;
+    // A made-up home: no real path in the test.
+    let home = "/home/u";
+    assert_eq!(
+        from_home(
+            "CLAUDE_CONFIG_DIR='/home/u/.faustian-preview/accounts/claude' claude",
+            home
+        ),
+        r#"CLAUDE_CONFIG_DIR="$HOME/.faustian-preview/accounts/claude" claude"#
+    );
+    assert_eq!(
+        from_home("CLAUDE_CONFIG_DIR='/home/u/' claude", "/home/u/"),
+        r#"CLAUDE_CONFIG_DIR="$HOME/" claude"#
+    );
+    // The hub's quoted quote, and what double quotes would expand, escaped.
+    assert_eq!(
+        from_home(
+            r"CLAUDE_CONFIG_DIR='/home/u/it'\''s $x `y` \z' claude",
+            home
+        ),
+        r#"CLAUDE_CONFIG_DIR="$HOME/it's \$x \`y\` \\z" claude"#
+    );
+    // PowerShell: $HOME is its own too; the folder's case does not count there.
+    assert_eq!(
+        from_home(
+            r"$env:CLAUDE_CONFIG_DIR='C:\Users\U\.f\accounts\it''s $a'; claude",
+            r"c:\users\u"
+        ),
+        r#"$env:CLAUDE_CONFIG_DIR="$HOME\.f\accounts\it's `$a"; claude"#
+    );
+    // Outside the home, a look-alike folder, another shape, no home: left as it is.
+    for c in [
+        "CLAUDE_CONFIG_DIR='/srv/accounts/claude' claude",
+        "CLAUDE_CONFIG_DIR='/home/user2/accounts/claude' claude",
+        "CLAUDE_CONFIG_DIR='/Home/U/accounts/claude' claude",
+        "claude --config /home/u/x",
+    ] {
+        assert_eq!(from_home(c, home), c);
+    }
+    assert_eq!(
+        from_home("CLAUDE_CONFIG_DIR='/home/u/x' claude", ""),
+        "CLAUDE_CONFIG_DIR='/home/u/x' claude"
+    );
+
+    // The dialog's line says $HOME, never the folder itself.
+    let list = json!({"accounts": [{"id": "claude", "label": "claude", "tool": "claude",
+        "signedIn": false, "signIn": {"command": "CLAUDE_CONFIG_DIR='/home/u/.fp/accounts/claude' claude", "then": "/login"}}]});
+    let mut p = ShellPane::new("/w", "/v2/tools/").with_home(Some(home.into()));
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list),
+    });
+    let out = p.on_page(&area(json!({"op": "newSignIn", "account": "claude"})));
+    let said = page_msg(&out)["msg"]["error"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    assert!(
+        said.ends_with("\nCLAUDE_CONFIG_DIR=\"$HOME/.fp/accounts/claude\" claude"),
+        "{said}"
+    );
+    assert!(!said.contains("/home/u"), "{said}");
+}
+
+#[test]
 fn the_sign_in_text_has_the_hubs_command_on_its_own_and_makes_none_up() {
     use fa_shell_pane::state::sign_in_text;
     let t = sign_in_text(Some(
