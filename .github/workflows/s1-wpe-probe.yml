@@ -16,7 +16,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Only pull-request runs share a group (and cancel each other); every push or dispatch run
+  # on v3 gets its own group, so merges never wait for or cancel one another.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -71,11 +73,12 @@ jobs:
           cargo test --locked -p s1-wpe-probe
       - name: build
         run: cargo build --locked --release -p s1-wpe-probe
-      - name: run the probe (headless mutter and kwin, native Wayland)
+      - name: run the probe (headless mutter and kwin, native Wayland, plus the EGL export attempt)
         run: |
           crates/s1-wpe-probe/ci/run.sh target/release/faustian-wpe-probe out/run | tee out/summary.txt
           ok=${PIPESTATUS[0]}
           for f in out/run/*/numbers.txt; do echo "== $f"; cat "$f"; done
+          echo "== EGL export attempt"; cat out/run/egl-kwin/egl.txt || true
           { echo "### ${{ matrix.target }}"; tail -n 4 out/summary.txt; } >> "$GITHUB_STEP_SUMMARY"
           exit "$ok"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

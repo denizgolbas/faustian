@@ -28,7 +28,7 @@ struct Probe {
     _private: [u8; 0],
 }
 
-type FrameFn = extern "C" fn(*mut c_void, *const u8, u32, u32, u32, u32);
+type FrameFn = extern "C" fn(*mut c_void, *const c_char, *const u8, u32, u32, u32, u32);
 type EventFn = extern "C" fn(*mut c_void, *const c_char, *const c_char);
 type StartedFn = extern "C" fn(*mut c_void, *mut Probe);
 
@@ -37,6 +37,7 @@ unsafe extern "C" {
         width: u32,
         height: u32,
         html: *const c_char,
+        egl_mode: c_int,
         on_frame: FrameFn,
         on_event: EventFn,
         started: StartedFn,
@@ -118,9 +119,23 @@ impl Shared {
     }
 }
 
-extern "C" fn on_frame(ud: *mut c_void, data: *const u8, w: u32, h: u32, stride: u32, fmt: u32) {
-    // SAFETY: `ud` is the leaked `Arc<Shared>` pointer given to probe_run.
-    let shared = unsafe { &*(ud as *const Shared) };
+extern "C" fn on_frame(
+    ud: *mut c_void,
+    via: *const c_char,
+    data: *const u8,
+    w: u32,
+    h: u32,
+    stride: u32,
+    fmt: u32,
+) {
+    // SAFETY: `ud` is the leaked `Arc<Shared>` pointer given to probe_run; `via` is a static
+    // NUL-terminated string.
+    let (shared, via) = unsafe {
+        (
+            &*(ud as *const Shared),
+            CStr::from_ptr(via).to_string_lossy(),
+        )
+    };
     let seq = shared.frames.fetch_add(1, Ordering::Relaxed) + 1;
     let t0 = Instant::now();
     // SAFETY: WPE guarantees `stride * h` readable bytes between begin and end access.
@@ -129,7 +144,7 @@ extern "C" fn on_frame(ud: *mut c_void, data: *const u8, w: u32, h: u32, stride:
     let copy_us = t0.elapsed().as_micros() as u64;
     shared.report(
         "frame",
-        json!({ "seq": seq, "kind": "shm", "w": w, "h": h, "stride": stride, "fmt": fmt,
+        json!({ "seq": seq, "kind": "shm", "via": via, "w": w, "h": h, "stride": stride, "fmt": fmt,
                 "copy_us": copy_us, "ok": copied.is_some() }),
     );
     if let Some(bgra) = copied {
@@ -167,7 +182,7 @@ extern "C" fn on_started(ud: *mut c_void, p: *mut Probe) {
     shared.report("wpe_started", json!({ "ok": !p.is_null() }));
 }
 
-fn start_wpe(shared: &Arc<Shared>, width: u32, height: u32) {
+fn start_wpe(shared: &Arc<Shared>, width: u32, height: u32, egl_mode: bool) {
     let ud = Arc::into_raw(shared.clone()) as usize;
     let html = CString::new(PAGE).expect("page has no NUL");
     std::thread::Builder::new()
@@ -180,6 +195,7 @@ fn start_wpe(shared: &Arc<Shared>, width: u32, height: u32) {
                     width,
                     height,
                     html.as_ptr(),
+                    c_int::from(egl_mode),
                     on_frame,
                     on_event,
                     on_started,
@@ -256,7 +272,8 @@ impl Render for ProbeView {
             self.shared.report(
                 "paint",
                 json!({ "seq": f.seq, "n": self.painted, "export_to_render_us": lat,
-                        "wrap_us": t0.elapsed().as_micros() as u64 }),
+                        "wrap_us": t0.elapsed().as_micros() as u64,
+                        "active": window.is_window_active() }),
             );
         }
 
@@ -322,14 +339,13 @@ impl Render for ProbeView {
     }
 }
 
-fn exit_after() -> Option<Duration> {
+/// The value after `--<name>` on the command line.
+fn arg(name: &str) -> Option<String> {
+    let flag = format!("--{name}");
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
-        if a == "--exit-after-ms" {
-            return args
-                .next()
-                .and_then(|v| v.parse().ok())
-                .map(Duration::from_millis);
+        if a == flag {
+            return args.next();
         }
     }
     None
@@ -359,13 +375,33 @@ pub fn main() {
         json!({ "versions": versions, "wayland_display": env("WAYLAND_DISPLAY"),
                 "display": env("DISPLAY"), "gpui_backend": "wayland" }),
     );
-    let exit_after = exit_after();
+    let exit_after = arg("exit-after-ms")
+        .and_then(|v| v.parse().ok())
+        .map(Duration::from_millis);
+    // `--export egl`: the dmabuf attempt (shim/wpe_shim.c). The default is SHM.
+    let egl_mode = match arg("export").as_deref() {
+        None | Some("shm") => false,
+        Some("egl") => true,
+        Some(other) => {
+            eprintln!("faustian-wpe-probe: bad --export {other} (shm or egl)");
+            std::process::exit(2);
+        }
+    };
+    shared.report(
+        "export_mode",
+        json!({ "mode": if egl_mode { "egl" } else { "shm" } }),
+    );
 
     // Native Wayland only: GPUI may not fall back to an X server.
     gpui_platform::linux(WindowingModes::WAYLAND).run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            // GPUI caps a window without keyboard focus at ~30 fps by default. Under headless
+            // mutter the window has focus only while a RemoteDesktop session exists, so the
+            // cap made the frame rate depend on the test driver. A texture island would
+            // inherit the same cap unless this is set.
+            inactive_frame_interval: None,
             ..Default::default()
         };
         let view_shared = shared.clone();
@@ -378,10 +414,21 @@ pub fn main() {
                 "window_open",
                 json!({ "w": f32::from(vp.width), "h": f32::from(vp.height), "scale": scale }),
             );
+            let gpu = window.gpu_specs();
+            view_shared.report(
+                "gpu",
+                json!({
+                    "device": gpu.as_ref().map(|g| g.device_name.clone()),
+                    "driver": gpu.as_ref().map(|g| g.driver_name.clone()),
+                    "driver_info": gpu.as_ref().map(|g| g.driver_info.clone()),
+                    "software": gpu.as_ref().map(|g| g.is_software_emulated),
+                }),
+            );
             start_wpe(
                 &view_shared,
                 (f32::from(vp.width) * scale).round() as u32,
                 (f32::from(vp.height) * scale).round() as u32,
+                egl_mode,
             );
             let focus = cx.focus_handle();
             window.focus(&focus, cx);

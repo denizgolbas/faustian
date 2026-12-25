@@ -4,23 +4,40 @@
  * probe_run() blocks on the calling thread and runs the GLib default main loop there. The other
  * probe_* calls may come from any thread: they hand their work to that loop.
  *
- * Frames: with wpe_fdo_initialize_shm() the web process renders and the view backend exports
- * each frame as a wl_shm buffer. The bytes are handed to Rust synchronously, then the buffer is
- * released and the next frame is allowed. The other two export paths (a wl_buffer resource for
- * an EGLImage, a dmabuf) are only counted: with SHM mode they are not expected. */
+ * Two export modes, chosen by probe_run's `egl_mode`:
+ *
+ * SHM (default): wpe_fdo_initialize_shm(). WPEBackend-fdo then builds its SHM implementation,
+ * which offers clients only wl_shm and exports only SHM buffers: export_shm_buffer is the only
+ * callback that can fire, on any machine. The bytes are handed to Rust synchronously, then the
+ * buffer is released and the next frame is allowed.
+ *
+ * EGL (the dmabuf attempt): wpe_fdo_initialize_for_egl_display() with a surfaceless Mesa EGL
+ * display. This is the mode in which WPEBackend-fdo offers linux-dmabuf and wl_drm to the web
+ * process. Whatever arrives is reported: a dmabuf (size, fourcc, modifier, planes), a wl_buffer
+ * that is really SHM (then copied and drawn like the SHM mode), or another wl_buffer, for which
+ * an EGLImage is created and destroyed again. The attempt ends at "we hold it": nothing is
+ * imported into GPUI. */
 
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <wayland-server.h>
+#include <wpe/fdo-egl.h>
 #include <wpe/fdo.h>
 #include <wpe/unstable/fdo-shm.h>
 #include <wpe/webkit.h>
 
-typedef void (*probe_frame_fn)(void *ud, const uint8_t *data, uint32_t width, uint32_t height,
-                               uint32_t stride, uint32_t format);
+#ifndef EGL_WAYLAND_BUFFER_WL
+#define EGL_WAYLAND_BUFFER_WL 0x31D5
+#endif
+
+typedef void (*probe_frame_fn)(void *ud, const char *via, const uint8_t *data, uint32_t width,
+                               uint32_t height, uint32_t stride, uint32_t format);
 typedef void (*probe_event_fn)(void *ud, const char *kind, const char *text);
 
 struct probe {
@@ -30,7 +47,43 @@ struct probe {
     probe_frame_fn on_frame;
     probe_event_fn on_event;
     void *ud;
+    EGLDisplay egl; /* EGL mode only */
+    int button1_down;
+    unsigned long dmabufs, egl_buffers, shm_buffers;
 };
+
+static void *xcalloc(size_t n, size_t size)
+{
+    void *ptr = calloc(n, size);
+    if (!ptr) {
+        fprintf(stderr, "wpe_shim: out of memory\n");
+        abort();
+    }
+    return ptr;
+}
+
+/* Reports the first three and then every 120th of a kind, so a 30 s run stays readable. */
+static int worth_reporting(unsigned long n) { return n <= 3 || n % 120 == 0; }
+
+static void report(struct probe *p, const char *kind, const char *fmt, ...) G_GNUC_PRINTF(3, 4);
+static void report(struct probe *p, const char *kind, const char *fmt, ...)
+{
+    char text[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    p->on_event(p->ud, kind, text);
+}
+
+static void hand_over_shm(struct probe *p, const char *via, struct wl_shm_buffer *buf)
+{
+    wl_shm_buffer_begin_access(buf);
+    p->on_frame(p->ud, via, wl_shm_buffer_get_data(buf), (uint32_t)wl_shm_buffer_get_width(buf),
+                (uint32_t)wl_shm_buffer_get_height(buf), (uint32_t)wl_shm_buffer_get_stride(buf),
+                wl_shm_buffer_get_format(buf));
+    wl_shm_buffer_end_access(buf);
+}
 
 struct probe_task {
     struct probe *probe;
@@ -43,12 +96,7 @@ struct probe_task {
 static void export_shm(void *data, struct wpe_fdo_shm_exported_buffer *exported)
 {
     struct probe *p = data;
-    struct wl_shm_buffer *buf = wpe_fdo_shm_exported_buffer_get_shm_buffer(exported);
-    wl_shm_buffer_begin_access(buf);
-    p->on_frame(p->ud, wl_shm_buffer_get_data(buf), (uint32_t)wl_shm_buffer_get_width(buf),
-                (uint32_t)wl_shm_buffer_get_height(buf), (uint32_t)wl_shm_buffer_get_stride(buf),
-                wl_shm_buffer_get_format(buf));
-    wl_shm_buffer_end_access(buf);
+    hand_over_shm(p, "shm_export", wpe_fdo_shm_exported_buffer_get_shm_buffer(exported));
     wpe_view_backend_exportable_fdo_dispatch_release_shm_exported_buffer(p->exportable, exported);
     wpe_view_backend_exportable_fdo_dispatch_frame_complete(p->exportable);
 }
@@ -56,7 +104,27 @@ static void export_shm(void *data, struct wpe_fdo_shm_exported_buffer *exported)
 static void export_resource(void *data, struct wl_resource *resource)
 {
     struct probe *p = data;
-    p->on_event(p->ud, "export", "buffer_resource");
+    struct wl_shm_buffer *shm = wl_shm_buffer_get(resource);
+    if (shm) {
+        /* The web process could not use dmabuf or wl_drm and fell back to wl_shm. */
+        if (worth_reporting(++p->shm_buffers))
+            report(p, "export", "buffer_resource #%lu is wl_shm %dx%d stride %d format %u", p->shm_buffers,
+                   wl_shm_buffer_get_width(shm), wl_shm_buffer_get_height(shm),
+                   wl_shm_buffer_get_stride(shm), wl_shm_buffer_get_format(shm));
+        hand_over_shm(p, "egl_mode_shm_buffer", shm);
+    } else {
+        ++p->egl_buffers;
+        PFNEGLCREATEIMAGEKHRPROC create = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
+        PFNEGLDESTROYIMAGEKHRPROC destroy = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
+        EGLImageKHR image = EGL_NO_IMAGE_KHR;
+        if (create && p->egl != EGL_NO_DISPLAY)
+            image = create(p->egl, EGL_NO_CONTEXT, EGL_WAYLAND_BUFFER_WL, (EGLClientBuffer)resource, NULL);
+        if (worth_reporting(p->egl_buffers))
+            report(p, "export", "buffer_resource #%lu is not wl_shm; EGLImage from it: %s (EGL error 0x%x)",
+                   p->egl_buffers, image != EGL_NO_IMAGE_KHR ? "held" : "failed", eglGetError());
+        if (image != EGL_NO_IMAGE_KHR && destroy)
+            destroy(p->egl, image);
+    }
     wpe_view_backend_exportable_fdo_dispatch_release_buffer(p->exportable, resource);
     wpe_view_backend_exportable_fdo_dispatch_frame_complete(p->exportable);
 }
@@ -64,7 +132,14 @@ static void export_resource(void *data, struct wl_resource *resource)
 static void export_dmabuf(void *data, struct wpe_view_backend_exportable_fdo_dmabuf_resource *res)
 {
     struct probe *p = data;
-    p->on_event(p->ud, "export", "dmabuf");
+    if (worth_reporting(++p->dmabufs)) {
+        uint32_t f = res->format;
+        report(p, "export",
+               "dmabuf #%lu held: %ux%u fourcc %c%c%c%c planes %u fd0 %d stride0 %u offset0 %u modifier0 0x%016llx",
+               p->dmabufs, res->width, res->height, (char)(f & 0xff), (char)((f >> 8) & 0xff),
+               (char)((f >> 16) & 0xff), (char)(f >> 24), res->n_planes, res->fds[0], res->strides[0],
+               res->offsets[0], (unsigned long long)res->modifiers[0]);
+    }
     wpe_view_backend_exportable_fdo_dispatch_release_buffer(p->exportable, res->buffer_resource);
     wpe_view_backend_exportable_fdo_dispatch_frame_complete(p->exportable);
 }
@@ -84,14 +159,15 @@ static void on_script_message(WebKitUserContentManager *ucm, JSCValue *value, gp
     g_free(text);
 }
 
-static void on_load_failed(WebKitWebView *view, WebKitLoadEvent ev, char *uri, GError *err,
-                           gpointer data)
+static gboolean on_load_failed(WebKitWebView *view, WebKitLoadEvent ev, char *uri, GError *err,
+                               gpointer data)
 {
     (void)view;
     (void)ev;
     (void)uri;
     struct probe *p = data;
     p->on_event(p->ud, "load_failed", err ? err->message : "");
+    return FALSE;
 }
 
 static void on_web_process_terminated(WebKitWebView *view, WebKitWebProcessTerminationReason r,
@@ -109,6 +185,10 @@ static gboolean run_task(gpointer data)
     struct wpe_view_backend *backend = wpe_view_backend_exportable_fdo_get_view_backend(p->exportable);
     switch (t->kind) {
     case 0:
+        /* WPE wants the held buttons on every pointer event, motion included (drag selection). */
+        if (t->pointer.type == wpe_input_pointer_event_type_button && t->pointer.button == 1)
+            p->button1_down = t->pointer.state != 0;
+        t->pointer.modifiers = p->button1_down ? wpe_input_pointer_modifier_button1 : 0;
         wpe_view_backend_dispatch_pointer_event(backend, &t->pointer);
         break;
     case 1:
@@ -135,7 +215,7 @@ static uint32_t now_ms(void) { return (uint32_t)(g_get_monotonic_time() / 1000);
 
 void probe_pointer(struct probe *p, uint32_t type, int x, int y, uint32_t button, uint32_t state)
 {
-    struct probe_task *t = calloc(1, sizeof *t);
+    struct probe_task *t = xcalloc(1, sizeof *t);
     t->probe = p;
     t->kind = 0;
     t->pointer.type = type == 1 ? wpe_input_pointer_event_type_button : wpe_input_pointer_event_type_motion;
@@ -144,13 +224,12 @@ void probe_pointer(struct probe *p, uint32_t type, int x, int y, uint32_t button
     t->pointer.y = y;
     t->pointer.button = button;
     t->pointer.state = state;
-    t->pointer.modifiers = state && button == 1 ? wpe_input_pointer_modifier_button1 : 0;
     post(t);
 }
 
 void probe_key(struct probe *p, uint32_t keysym, int pressed)
 {
-    struct probe_task *t = calloc(1, sizeof *t);
+    struct probe_task *t = xcalloc(1, sizeof *t);
     t->probe = p;
     t->kind = 1;
     t->key.time = now_ms();
@@ -161,7 +240,7 @@ void probe_key(struct probe *p, uint32_t keysym, int pressed)
 
 void probe_resize(struct probe *p, uint32_t width, uint32_t height)
 {
-    struct probe_task *t = calloc(1, sizeof *t);
+    struct probe_task *t = xcalloc(1, sizeof *t);
     t->probe = p;
     t->kind = 2;
     t->width = width;
@@ -171,7 +250,7 @@ void probe_resize(struct probe *p, uint32_t width, uint32_t height)
 
 void probe_quit(struct probe *p)
 {
-    struct probe_task *t = calloc(1, sizeof *t);
+    struct probe_task *t = xcalloc(1, sizeof *t);
     t->probe = p;
     t->kind = 3;
     post(t);
@@ -186,13 +265,63 @@ void probe_versions(char *out, size_t len)
              wpe_fdo_get_minor_version(), wpe_fdo_get_micro_version());
 }
 
+static int has_ext(const char *list, const char *name)
+{
+    size_t n = strlen(name);
+    for (const char *at = list; at && (at = strstr(at, name)); at += n)
+        if ((at == list || at[-1] == ' ') && (at[n] == ' ' || at[n] == '\0'))
+            return 1;
+    return 0;
+}
+
+/* The EGL mode's display: surfaceless Mesa (no window system, no DRM device needed), else the
+ * default display. Reports what it found. Returns 0 when WPEBackend-fdo accepted it. */
+static int init_egl(struct probe *p)
+{
+    const char *client = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
+    report(p, "egl", "client extensions: platform_surfaceless=%d platform_device=%d platform_gbm=%d",
+           has_ext(client, "EGL_MESA_platform_surfaceless"), has_ext(client, "EGL_EXT_platform_device"),
+           has_ext(client, "EGL_KHR_platform_gbm") || has_ext(client, "EGL_MESA_platform_gbm"));
+    PFNEGLGETPLATFORMDISPLAYEXTPROC get_platform_display =
+        (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");
+    const char *which = "surfaceless";
+    p->egl = EGL_NO_DISPLAY;
+    if (get_platform_display && has_ext(client, "EGL_MESA_platform_surfaceless"))
+        p->egl = get_platform_display(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
+    if (p->egl == EGL_NO_DISPLAY) {
+        which = "default";
+        p->egl = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    }
+    EGLint major = 0, minor = 0;
+    if (p->egl == EGL_NO_DISPLAY || !eglInitialize(p->egl, &major, &minor)) {
+        report(p, "egl_init", "failed: no EGL display (%s), EGL error 0x%x", which, eglGetError());
+        return 1;
+    }
+    const char *ext = eglQueryString(p->egl, EGL_EXTENSIONS);
+    report(p, "egl", "display %s, EGL %d.%d, vendor %s, WL_bind_wayland_display=%d "
+           "EXT_image_dma_buf_import=%d EXT_image_dma_buf_import_modifiers=%d MESA_image_dma_buf_export=%d "
+           "MESA_drm_image=%d KHR_image_base=%d",
+           which, major, minor, eglQueryString(p->egl, EGL_VENDOR),
+           has_ext(ext, "EGL_WL_bind_wayland_display"), has_ext(ext, "EGL_EXT_image_dma_buf_import"),
+           has_ext(ext, "EGL_EXT_image_dma_buf_import_modifiers"),
+           has_ext(ext, "EGL_MESA_image_dma_buf_export"), has_ext(ext, "EGL_MESA_drm_image"),
+           has_ext(ext, "EGL_KHR_image_base"));
+    if (!wpe_fdo_initialize_for_egl_display(p->egl)) {
+        report(p, "egl_init", "failed: wpe_fdo_initialize_for_egl_display returned false (%s display)", which);
+        return 1;
+    }
+    report(p, "egl_init", "ok: wpe_fdo_initialize_for_egl_display accepted the %s display", which);
+    return 0;
+}
+
 /* Runs until probe_quit(). `started` gets the handle for the probe_* calls before the loop
  * starts; on a setup error it gets NULL and the reason goes to on_event("error", ...). */
-int probe_run(uint32_t width, uint32_t height, const char *html, probe_frame_fn on_frame,
+int probe_run(uint32_t width, uint32_t height, const char *html, int egl_mode, probe_frame_fn on_frame,
               probe_event_fn on_event, void (*started)(void *ud, struct probe *p), void *ud)
 {
     /* Lives until process exit: tasks may still be queued for it when the loop ends. */
-    struct probe *pp = calloc(1, sizeof *pp);
+    struct probe *pp = xcalloc(1, sizeof *pp);
+    pp->egl = EGL_NO_DISPLAY;
     pp->on_frame = on_frame;
     pp->on_event = on_event;
     pp->ud = ud;
@@ -201,13 +330,18 @@ int probe_run(uint32_t width, uint32_t height, const char *html, probe_frame_fn 
         started(ud, NULL);
         return 1;
     }
-    if (!wpe_fdo_initialize_shm()) {
-        on_event(ud, "error", "wpe_fdo_initialize_shm failed");
+    if (egl_mode ? init_egl(pp) != 0 : !wpe_fdo_initialize_shm()) {
+        on_event(ud, "error", egl_mode ? "EGL mode could not start (see egl_init)" : "wpe_fdo_initialize_shm failed");
         started(ud, NULL);
         return 1;
     }
     pp->loop = g_main_loop_new(NULL, FALSE);
     pp->exportable = wpe_view_backend_exportable_fdo_create(&exportable_client, pp, width, height);
+    if (!pp->exportable) {
+        on_event(ud, "error", "wpe_view_backend_exportable_fdo_create failed");
+        started(ud, NULL);
+        return 1;
+    }
     struct wpe_view_backend *backend = wpe_view_backend_exportable_fdo_get_view_backend(pp->exportable);
     wpe_view_backend_add_activity_state(backend, wpe_view_activity_state_visible |
                                                      wpe_view_activity_state_focused |

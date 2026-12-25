@@ -11,6 +11,9 @@
 #   wayland-kwin    kwin_wayland --virtual; frames and GPUI's drawing calls only. Neither input
 #                   injection nor KWin's screenshot API is available here: ScreenShot2 needs
 #                   OpenGL compositing, and without a DRM device kwin falls back to QPainter.
+#   egl-kwin        kwin_wayland --virtual, the probe started with `--export egl`: the one attempt
+#                   at WPEBackend-fdo's EGL export mode (dmabuf / EGLImage). Its checks only
+#                   require that the attempt reports how it ended; egl.txt lists what came out.
 # (Weston was tried for a second screenshot: its headless backend has no wl_seat, and GPUI 0.3.0
 # refuses to start without one.)
 #
@@ -65,8 +68,57 @@ if [ "${1:-}" = "--inner" ]; then
   }
 
   echo "session=$session WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-} DISPLAY=${DISPLAY:-}" >"$out/session.txt"
-  env -u DISPLAY "$bin" --exit-after-ms "${PROBE_RUN_MS:-30000}" >"$log" 2>"$out/stderr.txt" &
+  if [ "$session" = egl-kwin ]; then
+    # WAYLAND_DEBUG=client in the app and its web process: the protocol lines about buffers
+    # (linux-dmabuf, wl_shm, wpe_bridge) go to wayland-debug.txt, the rest of stderr as usual.
+    debug_pat='linux_dmabuf|linux_buffer_params|wl_shm|wpe_bridge|dmabuf_pool'
+    env -u DISPLAY WAYLAND_DEBUG=client "$bin" --exit-after-ms "${PROBE_EGL_RUN_MS:-10000}" --export egl \
+      >"$log" 2> >(tee >(grep -E "$debug_pat" >"$out/wayland-debug.txt") \
+                   | grep -v -E '^\[ *[0-9.]+\]' >"$out/stderr.txt") &
+  else
+    env -u DISPLAY "$bin" --exit-after-ms "${PROBE_RUN_MS:-30000}" --export shm \
+      >"$log" 2>"$out/stderr.txt" &
+  fi
   pid=$!
+  # wait_exit: sets $code to the exit code, or "timeout" (then the app is killed)
+  wait_exit() {
+    code=timeout
+    for _ in $(seq 1 600); do
+      if ! kill -0 "$pid" 2>/dev/null; then wait "$pid"; code=$?; break; fi
+      sleep 0.1
+    done
+    [ "$code" = timeout ] && kill -9 "$pid" 2>/dev/null
+    echo "  exit code: $code" >>"$res"
+  }
+
+  if [ "$session" = egl-kwin ]; then
+    # The dmabuf attempt. Not a pass/fail on dmabuf: the checks require only that the attempt
+    # ran and reported how it ended. What happened is in egl.txt.
+    check "started in EGL export mode"            wait_count 1 10 '"event":"export_mode"' '"mode":"egl"'
+    check "EGL attempt reported its result"       wait_count 1 30 '"kind":"egl_init"'
+    wait_exit
+    check "clean quit (exit 0)" [ "$code" = 0 ]
+    no_panic() { ! grep -q 'panicked' "$out/stderr.txt"; }
+    check "no panic" no_panic
+    {
+      grep -E '"kind":"(egl|egl_init|export|error|web_process_terminated)"|"event":"(wpe_started|gpu)"' "$log"
+      echo "frames: $(count '"event":"frame"') (via: $(grep '"event":"frame"' "$log" | grep -o '"via":"[^"]*"' | sort | uniq -c | tr -s ' ' | tr '\n' ';'))"
+      echo "paints: $(count '"event":"paint"')"
+      echo "page ready: $(count '"t":"ready"')"
+      sleep 1  # the stderr filters finish after the app
+      d="$out/wayland-debug.txt"
+      echo "web process side, from WAYLAND_DEBUG (count of lines):"
+      for p in '"zwp_linux_dmabuf_v1", ' 'zwp_linux_dmabuf_v1#[0-9]+\.modifier' \
+               'zwp_linux_dmabuf_v1#[0-9]+\.create_params' 'zwp_linux_buffer_params' \
+               'zwp_linux_dmabuf_v1#[0-9]+\.destroy' 'wl_shm#[0-9]+\.create_pool' \
+               'wl_shm_pool#[0-9]+\.create_buffer'; do
+        echo "  $p: $(grep -c -E -- "$p" "$d" 2>/dev/null)"
+      done
+    } >"$out/egl.txt"
+    cat "$out/egl.txt" >>"$res"
+    echo "$fails" >"$out/done"
+    exit 0
+  fi
 
   check "native Wayland client, no X display"   wait_count 1 10 '"event":"start"' '"display":""'
   check "GPUI window opened"                    wait_count 1 30 '"event":"window_open"'
@@ -86,7 +138,9 @@ if [ "${1:-}" = "--inner" ]; then
     wayland-mutter)
       # A screenshot, then a click in the page's input field and typing into it.
       python3 -I "$here/drive.py" mutter "$out" 640 500 merhaba >"$out/drive.txt" 2>&1
+      drive_code=$?
       cat "$out/drive.txt" >>"$res"
+      check "drive.py finished without error" [ "$drive_code" = 0 ]
       check "screenshot taken"              [ -f "$out/shot.png" ]
       check "shot: red band at the top"     px "$out/shot.png" 640 50 229 72 77
       check "shot: green page background"   px "$out/shot.png" 640 150 48 164 108
@@ -106,13 +160,7 @@ if [ "${1:-}" = "--inner" ]; then
   esac
 
   # Let it run to its own exit: the frame rate needs a few seconds of numbers.
-  code=timeout
-  for _ in $(seq 1 600); do
-    if ! kill -0 "$pid" 2>/dev/null; then wait "$pid"; code=$?; break; fi
-    sleep 0.1
-  done
-  [ "$code" = timeout ] && kill -9 "$pid" 2>/dev/null
-  echo "  exit code: $code" >>"$res"
+  wait_exit
   check "clean quit (exit 0)" [ "$code" = 0 ]
   no_web_crash() { ! grep -q '"web_process_terminated"' "$log"; }
   no_panic() { ! grep -q 'panicked' "$out/stderr.txt"; }
@@ -139,7 +187,7 @@ fi
 
 # ---- outer: start each session, run the inner part in it, tear it down ----
 bin=$(realpath "$1"); out="$2"; shift 2
-[ $# -gt 0 ] || set -- wayland-mutter wayland-kwin
+[ $# -gt 0 ] || set -- wayland-mutter wayland-kwin egl-kwin
 mkdir -p "$out"; out=$(realpath "$out")
 self=$(realpath "$0")
 
@@ -171,7 +219,7 @@ for session in "$@"; do
       mutter --wayland --headless --no-x11 --virtual-monitor 1280x800 --wayland-display "wl-$session" \
         -- "${inner[@]}" >"$dir/compositor.txt" 2>&1 &
       cpid=$! ;;
-    wayland-kwin)
+    wayland-kwin | egl-kwin)
       kwin_wayland --virtual --width 1280 --height 800 \
         --no-lockscreen --no-global-shortcuts --socket "wl-$session" \
         --exit-with-session "$(printf '%q ' "${inner[@]}")" >"$dir/compositor.txt" 2>&1 &

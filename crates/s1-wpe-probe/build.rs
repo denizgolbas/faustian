@@ -6,6 +6,7 @@
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(has_wpe)");
     println!("cargo::rerun-if-changed=shim/wpe_shim.c");
+    println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-env-changed=FAUSTIAN_REQUIRE_WPE");
     let require = std::env::var("FAUSTIAN_REQUIRE_WPE").is_ok_and(|v| v == "1");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
@@ -22,6 +23,7 @@ fn main() {
         "wpebackend-fdo-1.0",
         "wpe-1.0",
         "wayland-server",
+        "egl",
     ]
     .iter()
     .map(|name| cfg.probe(name))
