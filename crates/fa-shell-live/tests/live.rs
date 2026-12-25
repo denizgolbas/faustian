@@ -239,14 +239,15 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
             .unwrap();
         state_until(&mut out_rx, &mut seen, |s| rows(s, "chats").iter().any(|c| c["name"] == "Bea")).await;
 
-        // Starred from the row: the list has it so.
+        // Starred from the row: the list has it so, titled with the first message.
         to_shell
             .send(area(json!({"op": "flag", "chat": chat, "flag": "starred", "on": true})))
             .unwrap();
-        state_until(&mut out_rx, &mut seen, |s| {
+        let st = state_until(&mut out_rx, &mut seen, |s| {
             rows(s, "chats").iter().any(|c| c["starred"] == true)
         })
         .await;
+        assert_eq!(rows(&st, "chats")[0]["title"], "hello shell", "{st}");
 
         to_shell.send(area(json!({"op": "close", "chat": chat}))).unwrap();
         let hidden = loop {
@@ -267,6 +268,7 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         let old = rows(&h["areaData"]["history"], "chats")[0].clone();
         assert_eq!(old["id"], chat.as_str());
         assert_eq!(old["name"], "Bea");
+        assert_eq!(old["title"], "hello shell");
 
         to_shell.send(area(json!({"op": "historyPick", "id": chat}))).unwrap();
         let p = state_until(&mut out_rx, &mut seen, |s| !s["areaData"]["history"]["pick"].is_null()).await;
