@@ -119,7 +119,7 @@ jobs:
         run: |
           {
             echo "### ${{ matrix.target }} (${{ matrix.runner }})"
-            for d in out/*/*/ out-faults/*/*/x11-bare/; do
+            for d in out/klavye/*/ out/plan03/*/ out/row-change/run/*/ out-faults/*/*/x11-bare/; do
               [ -d "$d" ] || continue
               echo "#### $d"
               echo '```'; cat "$d/session.txt" "$d/checks.txt" 2>/dev/null || echo "no results"; echo '```'

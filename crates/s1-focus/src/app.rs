@@ -244,11 +244,25 @@ impl FocusView {
     }
 
     fn apply(&mut self, effects: Vec<Effect>, window: &mut Window, cx: &mut Context<Self>) {
+        self.carry_out(effects, true, window, cx);
+    }
+
+    /// Carries out the handover's effects. `take_keyboard` is false only for the first
+    /// effect of a window that is not under test: it focuses its first stop without asking
+    /// the OS for the keyboard, as any window that just opened.
+    fn carry_out(
+        &mut self,
+        effects: Vec<Effect>,
+        take_keyboard: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         for effect in effects {
             match effect {
                 Effect::FocusNative { stop } => {
                     emit("effect", json!({ "focus_native": stop }));
                     if let Some(island) = &self.island
+                        && take_keyboard
                         && !mutate::on(Mutation::NoKeyboardOut)
                     {
                         island.keyboard_out(window, cx);
@@ -301,22 +315,29 @@ impl FocusView {
             tick.done = Some(3);
             return tick;
         }
+        // Only the focus test takes the keyboard for the window (X input focus, the Windows
+        // foreground). Without it this is an ordinary window: it gets the keyboard when the
+        // person, or the window manager, gives it, and never pulls itself to the front.
+        let testing = self.test.is_some();
         if !self.begun
             && let Some(island) = &self.island
         {
             self.begun = true;
-            self.keyboard_asked = Instant::now();
-            island.check_keyboard(window, cx);
+            if testing {
+                self.keyboard_asked = Instant::now();
+                island.check_keyboard(window, cx);
+            }
             let start = self.handover.start();
-            self.apply(start, window, cx);
+            self.carry_out(start, testing, window, cx);
         }
         // A click on a native stop moves GPUI's focus at once, but its focus listeners only run
         // with the next frame, and a window whose island has the keyboard may not draw one
         // for a while (measured on X11: seconds). So the focused stop is also read here.
         self.native_focus_moved(window, cx);
         // A window that is not mapped yet, or not yet the foreground window, cannot take the
-        // keyboard; ask again until it can.
-        if !self.keyboard_ok
+        // keyboard; the test asks again until it can.
+        if testing
+            && !self.keyboard_ok
             && self.keyboard_asked.elapsed() >= KEYBOARD_RETRY
             && let Some(island) = &self.island
         {

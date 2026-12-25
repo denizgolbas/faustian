@@ -191,7 +191,8 @@ impl Island {
         });
     }
 
-    /// Takes X input focus for GPUI's window and reports whether the server gave it.
+    /// Takes X input focus for GPUI's window and reports whether the server gave it. Only
+    /// the focus test calls this.
     pub fn check_keyboard(&self, _window: &mut Window, _cx: &mut App) {
         let parent = self.parent_xid;
         let events = self.events.clone();
