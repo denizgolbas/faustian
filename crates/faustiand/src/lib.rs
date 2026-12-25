@@ -5,6 +5,7 @@
 //! - [`hub`]: the ops and the agent sessions; [`chats`]: transcripts, deltas, subscribers.
 //! - The agent processes are faustian-agent's (ACP over the agent's stdio).
 //! - [`events`]: hub-wide events (`events.subscribe`: the live chat list).
+//! - [`options`]: a chat's settings (model, mode) as the agent offers them; automatic modes.
 //! - [`store`]: chats on disk under the data root, so they outlive the hub.
 //! - [`ask`]: `faustiand ask`, a command-line client (start the hub if needed, send, print).
 
@@ -13,4 +14,5 @@ pub mod chats;
 pub mod daemon;
 pub mod events;
 pub mod hub;
+pub mod options;
 pub mod store;
