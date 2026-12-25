@@ -5850,6 +5850,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "s1-freeze"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "gpui",
+ "gpui_platform",
+ "gtk",
+ "image",
+ "raw-window-handle",
+ "s1-bridge",
+ "s1-island-linux",
+ "serde",
+ "serde_json",
+ "webkit2gtk",
+ "webview2-com",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "wry",
+ "x11rb",
+]
+
+[[package]]
 name = "s1-hello"
 version = "0.0.0"
 dependencies = [
