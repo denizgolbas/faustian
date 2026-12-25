@@ -205,11 +205,21 @@ impl Replay {
                 vec![HubIn::Page(page)]
             }
             "chat.page" => {
-                let before = a["before"].as_u64().unwrap_or(0) as usize;
                 let limit = a["limit"].as_u64().unwrap_or(100).clamp(1, 200) as usize;
-                let to = before.min(self.items.len());
-                let page = self.page(to.saturating_sub(limit), to);
-                vec![HubIn::Earlier {
+                let len = self.items.len();
+                let (from, to) = match (a["before"].as_u64(), a["around"].as_u64()) {
+                    (Some(before), _) => {
+                        let to = (before as usize).min(len);
+                        (to.saturating_sub(limit), to)
+                    }
+                    (None, Some(around)) => {
+                        let from = (around as usize).saturating_sub(limit / 2).min(len);
+                        (from, (from + limit).min(len))
+                    }
+                    (None, None) => (len.saturating_sub(limit), len),
+                };
+                let page = self.page(from, to);
+                vec![HubIn::Paged {
                     tag: call.tag.unwrap_or(0),
                     page,
                 }]
