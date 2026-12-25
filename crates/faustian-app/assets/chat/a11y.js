@@ -62,16 +62,24 @@
     document.body.appendChild(el);
     return el;
   }
-  // The signs of a change's lines. A style sheet made in script: the island CSP allows no
+  // The signs of a change's lines, and a copy button that has focus. A style sheet made in script: the island CSP allows no
   // inline style, and the page's files are not this script's to change.
   try {
     const sheet = new CSSStyleSheet();
     const sign = (cls, mark, said) => `.diff .l.${cls} > .ln::before { content: "${mark}"; content: "${mark}" / "${said}"; }`;
-    sheet.replaceSync(`${sign("a", "+", W.added)} ${sign("d", "−", W.removed)}`);
+    // v2 shows a copy button only under the pointer; one that has focus must be seen too. (By
+    // an attribute as well: WebKit matches :focus only in the window that has the keyboard.)
+    sheet.replaceSync(`${sign("a", "+", W.added)} ${sign("d", "−", W.removed)} button.copy:focus, button.copy[data-fa-focus] { opacity: 1; }`);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   } catch (e) {
     // An engine without such sheets: the lines stay as they were.
   }
+  document.addEventListener("focusin", (e) => {
+    if (e.target.matches && e.target.matches("button.copy")) e.target.setAttribute("data-fa-focus", "");
+  });
+  document.addEventListener("focusout", (e) => {
+    if (e.target.removeAttribute) e.target.removeAttribute("data-fa-focus");
+  });
   const polite = region("fa-live", "status", "polite");
   const alert = region("fa-alert", "alert", "assertive");
 

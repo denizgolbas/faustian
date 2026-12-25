@@ -566,8 +566,17 @@ fn the_chat_pages_newer_parts_say_what_a_screen_reader_needs() {
         node(&tree, "menuitem", "/review, Review the changes");
         d.chat(&press("Escape", "Escape", ""))?;
 
-        // A copy button (a click is the browser's Enter on a focused button).
-        d.chat("const b = document.querySelector('#log .step button.copy'); b.focus(); b.click(); return true;")?;
+        // A copy button is seen when it has focus, not only under the pointer (read without
+        // v2's fade, which a hidden page does not play); pressed (a click is the browser's Enter
+        // on a focused button), "Kopyalandı" is said.
+        let seen = d.chat(
+            "const b = document.querySelector('#log .user button.copy'); \
+             b.style.transition = 'none'; const rest = getComputedStyle(b).opacity; b.focus(); \
+             const focused = getComputedStyle(b).opacity; b.blur(); b.style.transition = ''; \
+             return [rest, focused];",
+        )?;
+        assert_eq!(seen, json!(["0", "1"]), "a focused copy button is not seen");
+        d.chat("const b = document.querySelector('#log .user button.copy'); b.focus(); b.click(); return true;")?;
         said(d, "chat", word("Kopyalandı", "Copied"))?;
 
         // A message sent while the agent works waits in the queue, a list.
