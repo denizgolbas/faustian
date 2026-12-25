@@ -85,6 +85,7 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         serve.cookie = Some(cookie);
         serve.features = vec!["page".into()];
         let server = Server::new(serve, ops.clone());
+        ops.set_server(server.clone());
         hub.ready()?;
         let srv = server.clone();
         let serving = tokio::spawn(async move { srv.serve(listener).await });

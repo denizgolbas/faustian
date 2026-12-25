@@ -1,6 +1,9 @@
 //! The ops faustiand answers (Ü0 scope) and the agent sessions behind them.
 //!
-//! - `hub.status`, `hub.stop`
+//! - `hub.status` (with `clients` connected and chats whose agent is `working`)
+//! - `hub.stop {ifIdle?}` → `{stopping}`: stops the hub (its agents are shut down). With
+//!   `ifIdle: true` (the app's window closing) only when no other client is connected and no
+//!   agent is at work; else `{stopping: false, clients, working}` and the idle rule ends it later
 //! - `agent.start {account, folder, prompt?}` → `{chat, nickname, state}`: a new chat; the agent
 //!   starts in the background (ACP `initialize`, `session/new`), then the prompt is sent
 //! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
@@ -69,6 +72,8 @@ pub struct Hub {
     test_ops: bool,
     /// A line in the hub's log.
     say: Say,
+    /// The server, for how many clients are connected (set once it exists).
+    server: std::sync::OnceLock<faustian_hub_wire::Server>,
     /// The connections that made a call, by `welcome.client` (only with `test_ops`).
     conns: Mutex<HashMap<String, Conn>>,
 }
@@ -168,6 +173,7 @@ impl Hub {
             me: me.clone(),
             test_ops,
             say,
+            server: std::sync::OnceLock::new(),
             conns: Mutex::new(HashMap::new()),
         })
     }
@@ -236,6 +242,16 @@ impl Hub {
             }
             None => conn.reply(id, Ok(json!({"dropped": false}))),
         }
+    }
+
+    /// Tells the hub its server (for [`Hub::clients`]).
+    pub fn set_server(&self, server: faustian_hub_wire::Server) {
+        let _ = self.server.set(server);
+    }
+
+    /// Clients connected now.
+    pub fn clients(&self) -> usize {
+        self.server.get().map_or(0, |s| s.conns().len())
     }
 
     /// Chats that exist.
@@ -728,10 +744,20 @@ impl Handler for Hub {
                 "state": "ready",
                 "epoch": self.epoch,
                 "chats": self.chat_count(),
+                "clients": self.clients(),
+                "working": self.working_count(),
             })),
             "hub.stop" => {
-                let _ = self.stop.send(true);
-                Ok(json!({"stopping": true}))
+                let if_idle = args.get("ifIdle").and_then(Value::as_bool) == Some(true);
+                // The caller is one of the clients.
+                let others = self.clients().saturating_sub(1);
+                let working = self.working_count();
+                if if_idle && (others > 0 || working > 0) {
+                    Ok(json!({"stopping": false, "clients": others, "working": working}))
+                } else {
+                    let _ = self.stop.send(true);
+                    Ok(json!({"stopping": true}))
+                }
             }
             "agent.start" => me.agent_start(&args),
             "chat.send" => me.chat_send(&args),
