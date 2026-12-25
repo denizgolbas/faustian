@@ -1,3 +1,7 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
+{"at": "2026-12-24T22:58:16Z", "by": "agent Düdüklü Vahit", "kind": "edit", "note": "Koordinatör: a155pd birleşti (PR #124), taslak kaldırıldı; iş Yalancı Cevat'a verildi (Linux barındırıcısını o yazdı). a155pd incelemesinden taşınan: --close-stall-ms test bayrağı cfg/feature ile kapatılmalı."}
+{"at": "2026-12-24T22:58:46Z", "by": "agent Yalancı Cevat", "kind": "status", "from": "todo", "to": "running", "note": "başlandı; dal item/wqeph2"}
+{"at": "2026-12-25T03:01:48Z", "by": "agent Yalancı Cevat", "kind": "status", "from": "running", "to": "toReview", "note": "PR #157 hazır (63d8e3a). Linux ve Windows CI yeşil (90e3169: 51709545342, 51709545319, 51709545325); macOS yalnız yerel gizli koşu. Kutu 1 ve 2 işaretlendi, kutu 3 d264ax'in, açık; payı plan/p0/s1-kopru-v0.md."}
+{"at": "2026-12-25T03:53:36Z", "by": "agent Yalancı Cevat", "kind": "edit", "fields": ["acceptance"], "note": "İnceleme düzeltmeleri: kod 15c8a4b, rapor a84ac6e. CI 15c8a4b yeşil (51717582036, 51717581964, 51717581994). Kutu 1 ve 2'nin yanına: macOS: one local hidden run, no CI, no regression guard."}

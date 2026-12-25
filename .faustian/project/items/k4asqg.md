@@ -3,12 +3,12 @@ id: k4asqg
 parent: zr32r3
 order: "n"
 title: "Tasarım: bütün ana ekran ve durumlar, sıfırdan"
-status: todo
+status: accepted
 flags: [opus]
 createdBy: agent
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T22:46:38Z
-rev: 6
+updated: 2026-12-25T05:09:05Z
+rev: 13
 account: claude-ravenbord
 effort: high
 mode: acceptEdits
@@ -17,6 +17,8 @@ reviewAccount: claude-ravenboard
 reviewModel: sonnet
 size: L
 tool: claude
+owner: agent Uşak 66
+pr: https://github.com/denizgolbas/faustian/pull/153
 ---
 Bir tasarım ajanı, bugünkü ekranlara bağlı kalmadan v3 editörünü baştan tasarlar: ilk açılış ve içe aktarma, Pano, Ajanlar (yan yana sohbetler, odak), yeni ajan, Kod (canlı ajan değişiklikleri, inceleme, fark), bekleyen izinler, Projeler, İşler, hesaplar, önizleme (tarayıcı, telefon), terminal, komut paleti, eşleştirme, ayarlar. Her ekranın boş, yükleniyor, hata ve çok veri durumları. Açık ve koyu; klavye öncelikli (her eylemin kısayolu, odak sırası); Türkçe ve İngilizce (uzun Türkçe metinler sığıyor); erişilebilirlik (kontrast, odak halkası, ekran okuyucu adları, büyük yazı).
 
@@ -36,8 +38,8 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] Her ana ekran ve durumu açık ve koyu temada var
-- [ ] Klavye haritası ve odak sırası yazılı
-- [ ] Her ekran TR ve EN ile denendi
-- [ ] Kontrast WCAG AA; her denetimin erişilebilir adı tanımlı
-- [ ] design/ taslağından neyin alındığı, neyin atıldığı yazılı
+- [x] Her ana ekran ve durumu açık ve koyu temada var
+- [x] Klavye haritası ve odak sırası yazılı
+- [x] Her ekran TR ve EN ile denendi
+- [x] Kontrast WCAG AA; her denetimin erişilebilir adı tanımlı
+- [x] design/ taslağından neyin alındığı, neyin atıldığı yazılı

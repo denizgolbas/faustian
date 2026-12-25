@@ -1,0 +1,28 @@
+{"event":"ax_trusted","trusted":true}
+{"event":"tree_ready","found":true,"ms":1047}
+{"depth":0,"event":"ax_node","id":"","name":"Faustian S2 erişilebilirlik","role":"AXWindow"}
+{"depth":1,"event":"ax_node","id":"","name":"","role":"AXGroup"}
+{"depth":2,"event":"ax_node","id":"","name":"Ekran okuyucu denemesi","role":"Heading"}
+{"depth":2,"event":"ax_node","id":"agent-list","name":"Ajanlar","role":"AXList"}
+{"depth":3,"event":"ax_node","id":"agent-0","name":"Test onarımı","role":"AXGroup"}
+{"depth":3,"event":"ax_node","id":"agent-1","name":"Belge yazımı","role":"AXGroup"}
+{"depth":3,"event":"ax_node","id":"agent-2","name":"Kod incelemesi","role":"AXGroup"}
+{"depth":2,"event":"ax_node","id":"message","name":"Mesaj","role":"AXTextField"}
+{"depth":2,"event":"ax_node","id":"send","name":"Gönder","role":"AXButton"}
+{"depth":2,"event":"ax_node","id":"status","name":"Durum: hazır","role":"AXStaticText"}
+{"depth":2,"event":"ax_node","id":"editor","name":"Editör: main.rs","role":"AXTextArea"}
+{"depth":2,"event":"ax_node","id":"caret","name":"Satır 1, sütun 1: fn main() {","role":"AXStaticText"}
+{"depth":1,"event":"ax_node","id":"","name":"","role":"AXButton"}
+{"depth":1,"event":"ax_node","id":"","name":"","role":"AXButton"}
+{"depth":2,"event":"ax_node","id":"","name":"","role":"AXGroup"}
+{"depth":3,"event":"ax_node","id":"","name":"","role":"AXGroup"}
+{"depth":1,"event":"ax_node","id":"","name":"","role":"AXButton"}
+{"depth":1,"event":"ax_node","id":"","name":"Faustian S2 erişilebilirlik","role":"AXStaticText"}
+{"detail":"AXList 'Ajanlar'","event":"check","name":"role_and_name:agent-list","ok":true,"os":"macos"}
+{"detail":"AXButton 'Gönder'","event":"check","name":"role_and_name:send","ok":true,"os":"macos"}
+{"detail":"AXTextField 'Mesaj'","event":"check","name":"role_and_name:message","ok":true,"os":"macos"}
+{"detail":"AXTextArea 'Editör: main.rs'","event":"check","name":"role_and_name:editor","ok":true,"os":"macos"}
+{"detail":"Test onarımı, Belge yazımı, Kod incelemesi","event":"check","name":"list_items","ok":true,"os":"macos"}
+{"detail":"value=merhaba ğüş","event":"check","name":"field_echo","ok":true,"os":"macos"}
+{"detail":"status='Gönderildi: merhaba ğüş'","event":"check","name":"button_press","ok":true,"os":"macos"}
+{"detail":"line=2 text='    println!(\"merhaba {ad}\");\n' caret_label='Satır 3, sütun 5: println!(\"merhaba {ad}\");'","event":"check","name":"editor_line","ok":true,"os":"macos"}

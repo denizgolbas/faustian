@@ -24,7 +24,6 @@ use crate::liveness::pid_alive;
 use crate::lock::{HubLock, LockAttempt};
 use crate::log::RotatingLog;
 use crate::paths::{Root, ensure_private_dir};
-use crate::standin;
 use std::io;
 use std::time::Duration;
 
@@ -120,8 +119,8 @@ impl Hub {
             pid: std::process::id(),
             version: info.version.clone(),
             build: info.build.clone(),
-            protocol: standin::PROTOCOL,
-            socket: standin::socket_address(root),
+            protocol: faustian_proto::PROTOCOL,
+            socket: root.address_text(),
             http_port: None,
             mcp_port: None,
             started: now,

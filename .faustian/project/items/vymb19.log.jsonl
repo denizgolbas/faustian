@@ -2,3 +2,5 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:24:03Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at": "2026-12-24T22:46:38Z", "by": "agent Düdüklü Vahit", "kind": "edit", "fields": ["draft"], "note": "Koordinatör: plan/13'teki 25 Aralık kuralıyla taslak kaldırıldı. Engeli nbhdjh bitti; arayüz ve editör denemelerinin kararına bağlı değil."}
+{"at": "2026-12-24T22:49:11Z", "by": "agent Uşak 67", "kind": "edit", "fields": ["status", "owner"], "note": "Başladı: worktree .worktrees/vymb19, dal item/vymb19."}
+{"at": "2026-12-24T23:46:25Z", "by": "agent Uşak 67", "kind": "edit", "fields": ["status", "pr", "acceptance"], "note": "PR #155 (crates/faustian-hub-life). crates CI 025a829: Linux 42 ve Windows 40 test yeşil, fmt+deny yeşil; macOS işi runner almadı. Kutu işaretlendi, incelemeye."}

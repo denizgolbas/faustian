@@ -1,0 +1,108 @@
+Running kernel seems to be up-to-date.
+     Running unittests src/lib.rs (target/debug/build/faustian-bench/899766fe7c658e28/out/faustian_bench-899766fe7c658e28)
+test result::tests::metric_checks_its_gate ... ok
+test result::tests::round_trips_as_json ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.72s
+     Running unittests src/bin/faustian.rs (target/debug/build/faustian-bench/a9356cba0f618dd5/out/faustian-a9356cba0f618dd5)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/bin/fbench-probe.rs (target/debug/build/faustian-bench/aa1d8320232471a3/out/fbench_probe-aa1d8320232471a3)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/build/faustian-oracle/f1a8d82a78ee182d/out/faustian_oracle-f1a8d82a78ee182d)
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+     Running unittests src/main.rs (target/debug/build/faustian-oracle/d9bcc2961a529636/out/oracle-d9bcc2961a529636)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/cannot_be_fooled.rs (target/debug/build/faustian-oracle/90ceda522f0e0786/out/cannot_be_fooled-90ceda522f0e0786)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.64s
+     Running tests/hub_options.rs (target/debug/build/faustian-oracle/9b678756faea2659/out/hub_options-9b678756faea2659)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.56s
+     Running tests/launch_stub.rs (target/debug/build/faustian-oracle/6ad0c430da31a8f8/out/launch_stub-6ad0c430da31a8f8)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+     Running tests/oracle_set.rs (target/debug/build/faustian-oracle/a52b86dd45f44ada/out/oracle_set-a52b86dd45f44ada)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/remote_vectors.rs (target/debug/build/faustian-oracle/f70bf647bd8b69df/out/remote_vectors-f70bf647bd8b69df)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/rust_hub_detect.rs (target/debug/build/faustian-oracle/139311697dde0092/out/rust_hub_detect-139311697dde0092)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/scratch_home.rs (target/debug/build/faustian-oracle/7fff65b0a9b82593/out/scratch_home-7fff65b0a9b82593)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/workflow.rs (target/debug/build/faustian-oracle/75ad9d0bc7653a9e/out/workflow-75ad9d0bc7653a9e)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/build/faustian-parity/af014a3c5a458534/out/faustian_parity-af014a3c5a458534)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/main.rs (target/debug/build/faustian-parity/bba6e1d30778bd53/out/faustian_parity-bba6e1d30778bd53)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/parity.rs (target/debug/build/faustian-parity/0f3094e9e327d10b/out/parity-0f3094e9e327d10b)
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running unittests src/lib.rs (target/debug/build/faustian-proto/f89deec23f90271a/out/faustian_proto-f89deec23f90271a)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/changes.rs (target/debug/build/faustian-proto/7a77e84bc4597760/out/changes-7a77e84bc4597760)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/codec.rs (target/debug/build/faustian-proto/38c69d6671402806/out/codec-38c69d6671402806)
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+     Running tests/golden.rs (target/debug/build/faustian-proto/32dc5a2831d69cfe/out/golden-32dc5a2831d69cfe)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.93s
+     Running tests/roundtrip.rs (target/debug/build/faustian-proto/caec8b50b5c55486/out/roundtrip-caec8b50b5c55486)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running unittests src/lib.rs (target/debug/build/faustian-review-ledger/d0dbc6c9127bb388/out/faustian_review_ledger-d0dbc6c9127bb388)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/fixtures.rs (target/debug/build/faustian-review-ledger/dc5d8ce8b079a6a1/out/fixtures-dc5d8ce8b079a6a1)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
+     Running unittests src/lib.rs (target/debug/build/faustian-v2home/21de81ce9b8f96e1/out/faustian_v2home-21de81ce9b8f96e1)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/main.rs (target/debug/build/faustian-v2home/068b54d5c888aa5c/out/faustian_v2home-068b54d5c888aa5c)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/inventory.rs (target/debug/build/faustian-v2home/c42c0d6b52d61372/out/inventory-c42c0d6b52d61372)
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+     Running tests/refuse.rs (target/debug/build/faustian-v2home/1eb824e60b9b3705/out/refuse-1eb824e60b9b3705)
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running unittests src/lib.rs (target/debug/build/s1-hello/5e09cd0e876d4498/out/s1_hello-5e09cd0e876d4498)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/main.rs (target/debug/build/s1-hello/f39d764d0fd513fa/out/faustian_hello-f39d764d0fd513fa)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/build/s1-island/bed829221027a640/out/s1_island-bed829221027a640)
+     Running unittests src/main.rs (target/debug/build/s1-island/b4c5405b8be1adc3/out/faustian_island-b4c5405b8be1adc3)
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/build/s1-island-linux/f50d1fb88cc10304/out/s1_island_linux-f50d1fb88cc10304)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/main.rs (target/debug/build/s1-island-linux/aba58d8550f007d3/out/faustian_island_linux-aba58d8550f007d3)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/build/s1-island-win/0055974630a6c74e/out/s1_island_win-0055974630a6c74e)
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/main.rs (target/debug/build/s1-island-win/4aecca9a472b9201/out/faustian_island_win-4aecca9a472b9201)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/build/s11-ime/5e9dc242e901b6b9/out/s11_ime-5e9dc242e901b6b9)
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running unittests src/main.rs (target/debug/build/s11-ime/2e763f41918c5bbd/out/faustian_ime_trial-2e763f41918c5bbd)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/field.rs (target/debug/build/s11-ime/db45758409cb5668/out/field-db45758409cb5668)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.33s
+     Running unittests src/lib.rs (target/debug/build/t02-headless/32884b002e5f608f/out/t02_headless-32884b002e5f608f)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/render_image.rs (target/debug/build/t02-headless/64184d5f7c6ecd6a/out/render_image-64184d5f7c6ecd6a)
+     Running tests/view_logic.rs (target/debug/build/t02-headless/0155040f317aa9a4/out/view_logic-0155040f317aa9a4)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running unittests src/main.rs (target/debug/build/xtask/e5aef60f1611c0d0/out/xtask-e5aef60f1611c0d0)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (crates/faustian-item-run/target/debug/build/faustian-item-run/fe8538777efe4f03/out/faustian_item_run-fe8538777efe4f03)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/golden.rs (crates/faustian-item-run/target/debug/build/faustian-item-run/0f4c4e96c13e297e/out/golden-0f4c4e96c13e297e)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (crates/faustian-net/target/debug/build/faustian-net/2eaafa868b68d216/out/faustian_net-2eaafa868b68d216)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running unittests src/main.rs (crates/faustian-net/target/debug/build/faustian-net/895dddd41e2c1051/out/faustian_net-895dddd41e2c1051)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

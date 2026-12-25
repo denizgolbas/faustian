@@ -1,58 +1,75 @@
 //! The data root `R` and the life-cycle files under it (plan/05 §2.2).
 
+use faustian_link::discover::{Address, Channel, DataRoot};
 use std::path::{Path, PathBuf};
 
-/// The environment variable that overrides the data root (tests, CI).
-pub const HOME_ENV: &str = "FAUSTIAN_HOME";
+pub use faustian_link::discover::HOME_ENV;
 
-/// The data root's folder name under the user's home in P1–P3 (Preview beside v2, plan/08 §2).
-/// From P4 it becomes `.faustian`.
-pub const DEFAULT_DIR: &str = ".faustian-preview";
+/// The channel this build serves: Preview in P1–P3 (beside v2, plan/08 §2). It picks the default
+/// folder (`.faustian-preview`) and the pipe name's infix.
+pub const CHANNEL: Channel = Channel::Preview;
 
-/// A data root, and whether it is the default one under a home folder or was given
-/// (`FAUSTIAN_HOME`, `--home`). The Windows pipe name depends on which (plan/13, "Windows boru
-/// adının özeti").
+/// A data root. Where its hub listens is `faustian_link::discover`'s rule, never a copy here
+/// (plan/13, "Windows boru adının özeti").
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Root(PathBuf, Option<PathBuf>);
+pub struct Root(DataRoot);
 
 impl Root {
-    /// A data root given explicitly (`FAUSTIAN_HOME`, `--home`, tests).
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self(path.into(), None)
+    /// A data root given explicitly (a test's temp folder): it is never the default root, so its
+    /// pipe name hashes the root itself.
+    pub fn new(path: impl AsRef<Path>) -> Self {
+        Self(DataRoot::overridden(path.as_ref(), CHANNEL))
     }
 
     /// The default data root of a home folder: `<home>/.faustian-preview`.
-    pub fn default_in(home: impl Into<PathBuf>) -> Self {
-        let home = home.into();
-        Self(home.join(DEFAULT_DIR), Some(home))
+    pub fn default_in(home: impl AsRef<Path>) -> Self {
+        Self(DataRoot::default_in(home.as_ref(), CHANNEL))
     }
 
-    /// `FAUSTIAN_HOME` if set and not empty, else `~/.faustian-preview`. `None` when neither the
-    /// variable nor a home folder is known.
+    /// `FAUSTIAN_HOME` if set and not empty, else `~/.faustian-preview` (`DataRoot::from_env`).
+    /// `None` when neither the variable nor a home folder is known.
     pub fn from_env() -> Option<Self> {
-        if let Some(v) = std::env::var_os(HOME_ENV).filter(|v| !v.is_empty()) {
-            return Some(Self::new(PathBuf::from(v)));
-        }
-        home_dir().map(Self::default_in)
+        DataRoot::from_env(CHANNEL).map(Self)
     }
 
-    pub fn path(&self) -> &Path {
+    /// A root named on the command line (`--home DIR`): like `FAUSTIAN_HOME`, so naming the
+    /// default root itself still counts as the default.
+    pub fn from_flag(path: impl AsRef<Path>) -> Self {
+        let home = faustian_link::discover::home_from_env();
+        DataRoot::resolve(Some(path.as_ref()), home.as_deref(), CHANNEL)
+            .map(Self)
+            .unwrap_or_else(|| Self::new(path))
+    }
+
+    pub fn data_root(&self) -> &DataRoot {
         &self.0
     }
 
-    /// The home folder when this is the default data root; `None` when the root was given.
-    pub fn default_home(&self) -> Option<&Path> {
-        self.1.as_deref()
+    pub fn path(&self) -> &Path {
+        self.0.path()
+    }
+
+    /// Where this root's hub listens.
+    pub fn address(&self) -> Address {
+        self.0.address()
+    }
+
+    /// [`Root::address`] as `hub.json.socket` writes it: the socket path or the pipe name.
+    pub fn address_text(&self) -> String {
+        match self.address() {
+            Address::Socket(p) => p.display().to_string(),
+            Address::Pipe(name) => name,
+        }
     }
 
     /// `R/run`
     pub fn run_dir(&self) -> PathBuf {
-        self.0.join("run")
+        self.path().join("run")
     }
 
     /// `R/remote`
     pub fn remote_dir(&self) -> PathBuf {
-        self.0.join("remote")
+        self.path().join("remote")
     }
 
     /// `R/run/faustiand.lock`
@@ -69,13 +86,6 @@ impl Root {
     pub fn log_file(&self) -> PathBuf {
         self.remote_dir().join("hub.log")
     }
-}
-
-fn home_dir() -> Option<PathBuf> {
-    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    std::env::var_os(var)
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
 }
 
 /// Creates a folder (and its parents) that only the owner can enter, on Unix. The data root holds

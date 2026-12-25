@@ -43,12 +43,13 @@ pub fn node(n: &Node) -> Value {
     match n {
         Node::Any => put("t", json!("any")),
         Node::Bool => put("t", json!("bool")),
-        Node::Str { max, enumv } => {
+        Node::Str { max, enumv, open } => {
             put("t", json!("str"));
             if let Some(x) = max {
                 put("max", num(*x));
             }
-            if let Some(e) = enumv {
+            // An open enum is not checked: a newer peer may send a value this build has not.
+            if let (Some(e), false) = (enumv, open) {
                 put("enum", json!(e));
             }
         }

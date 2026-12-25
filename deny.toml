@@ -24,6 +24,13 @@ allow = [
 # The allow-list is the policy, not the current inventory, so unused entries are fine.
 unused-allowed-license = "allow"
 
+# target-lexicon is a build-time dependency of the gtk-rs `-sys` crates (system-deps → cfg-expr),
+# which wry needs on Linux (crates/s1-island-linux). It is not linked into any binary. The LLVM
+# exception only adds permissions to Apache-2.0, so it is allowed for this one crate.
+[[licenses.exceptions]]
+crate = "target-lexicon"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
 [licenses.private]
 # Our own workspace crates (publish = false) are MIT; check them too.
 ignore = false

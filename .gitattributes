@@ -8,3 +8,6 @@ spikes/s4/fuzz/corpus/** -text
 
 # The review ledger fixture (ED-S4-12) is compared byte for byte, and hunk hashes depend on its bytes.
 spikes/s4/crates/kod_review/tests/fixtures/review/** -text
+
+# The review ledger fixtures (ED-M1-29) are compared byte for byte: golden segments, the torn-line corpus.
+schema/tests/review-ledger/** -text

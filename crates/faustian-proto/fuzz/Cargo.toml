@@ -1,0 +1,35 @@
+# HUB-10 fuzz targets for faustian-proto's two codecs (plan/05-deep §11: "round-trip and fuzz
+# targets for both codecs"). Its own workspace: cargo-fuzz needs nightly, the root workspace stays
+# on its pinned stable toolchain. Run from this directory:
+#   cargo fuzz run ndjson -- -max_total_time=60
+#   cargo fuzz run frame -- -max_total_time=60
+[package]
+name = "faustian-proto-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+faustian-proto = { path = ".." }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "ndjson"
+path = "fuzz_targets/ndjson.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "frame"
+path = "fuzz_targets/frame.rs"
+test = false
+doc = false
+bench = false

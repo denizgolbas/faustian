@@ -1,0 +1,5 @@
+runner: windows-2025 (Windows X64)
+commit: c7e4b123b4510b83ff1e40dd14bfd50927fd2b4c
+ripgrep 16.0.0 (rev 669cb4c755)
+INTEL(R) XEON(R) PLATINUM 8573C
+4

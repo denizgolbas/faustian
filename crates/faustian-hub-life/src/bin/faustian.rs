@@ -37,7 +37,7 @@ fn main() -> ExitCode {
     if words != ["hub", "status"] {
         return usage();
     }
-    let root = match home.map(Root::new).or_else(Root::from_env) {
+    let root = match home.map(Root::from_flag).or_else(Root::from_env) {
         Some(r) => r,
         None => {
             eprintln!("faustian: no home folder; pass --home or set FAUSTIAN_HOME");

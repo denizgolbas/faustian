@@ -349,3 +349,46 @@ Sahibin talimatı (koordinatör sohbeti, 25 Aralık): "diğer kısımlarda da ba
 - İlk başlatılan: **s0dggk** (`faustian-proto` crate'i; hub/CLI tarafı, engeli vs799w kabul edildi).
 - Aynı gün başlatılanlar: **vymb19** (faustiand yaşam döngüsü) ve, sahip D işini sorunca, **k4asqg** (Tasarım: bütün ana ekran ve durumlar; madde 'bağımsız' türünde). Kapı D-G (yz9pm4) yine sahibin onayını bekler.
 - Sıradaki adaylar: vmsjzd (s0dggk bitince; aynı crate), kzejng, 0mf43w (k4asqg ilk ekranları verince). GPUI penceresi, web adası ve editör görünümü isteyen P1/P2 işleri G0'ı bekler.
+
+## Karar: `Apache-2.0 WITH LLVM-exception` yalnız `target-lexicon` için (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: PR #124 (a155pd, Linux ada barındırıcısı).
+
+- `target-lexicon` paketinin lisansı `Apache-2.0 WITH LLVM-exception`. LLVM istisnası Apache-2.0'a yalnız izin ekler, yükümlülük eklemez; copyleft değildir.
+- Paket yalnız derleme betiklerinde kullanılıyor (gtk-rs `-sys` → system-deps → cfg-expr → target-lexicon), hiçbir ikiliye bağlanmıyor. Bu tanım bağımsız incelemede doğrulanacak; doğru çıkmazsa karar yeniden ele alınır.
+- İzin `deny.toml`'da yalnız bu paket için istisna olarak durur; genel izin listesine girmez.
+
+## Karar: ajan sayısı sınırı kalktı; dört bağımsız P1 işi daha başladı (25 Aralık 2026)
+
+Sahibin talimatı (koordinatör sohbeti, 25 Aralık): "Sınırsızsın." Koordinatör (Düdüklü Vahit) bunu "aynı anda çalışan ajan sayısında sınır yok" diye uyguluyor; önceki üç koşul (engeller bitmiş, verilmemiş deneme kararına dayanmıyor, hesapta yer var) aynen geçerli.
+
+- **kzejng** (inceleme defteri v1 ve `changes.*` işlemleri; engeli mnn733 birleşti).
+- **c1ef6v** (Rust çalışma alanı, lisans kuralları, performans CI). T2 yalnız GitHub'ın koşucularında çalışır; referans makine yok ve alınmayacak.
+- **rmt1nm** (Test T-1.1 + T-1.2: CI şeritleri ve test kuralları).
+- **6z0rqg** (güncelleyici: imzalı akış, kanallar, sürdürülebilir indirme). Yalnız test anahtarlarıyla; gerçek kök/sürüm anahtarı üretilmez, anahtar töreni sahibindir, sürüm ya da etiket çıkarılmaz. Maddedeki hesap (Altay Gmail) sınırda olduğu için Altay EA Claude'da çalışıyor.
+- Başlatılmayanlar: sonraki aşamaların engelsiz görünen maddeleri (ör. qkzqje, nhnx10, e0dch9, T-2.x testleri); bunların gerçek ön koşulları henüz ortada yok.
+
+## Karar: `0BSD` lisansı izinli; gece işleri v3 varsayılan dal olana kadar elle tetiklenir (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: c1ef6v (PR #156).
+
+- `0BSD` hiçbir yükümlülük getirmez (atıf şartı bile yok); copyleft değildir. Genel izin listesine girer. Şu an `interprocess` üzerinden gelen `doctest-file` ve `recvmsg` paketlerinde görülüyor (`spikes/cdm56e`).
+- GitHub `schedule` yalnız varsayılan dalda (`main`, v2) çalışır; `main`'e dokunulmaz. Bu yüzden T2 gibi gece işleri v3'te `workflow_dispatch` ile elle tetiklenir. "Her gece çalışıyor" kutuları v3 varsayılan dal olana kadar açık kalır.
+
+## Karar: Windows boru adının özeti (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: PR #155 (vymb19) ile PR #164 (vmsjzd) boru adını farklı türetiyordu; plan/05 §2.2 yalnız v2'nin `platform.js:23-29` kuralına atıf yapıyor.
+
+- Veri kökü değiştirilmemişse (varsayılan) ad, v2'nin `hubSocket()` kuralıyla bayt bayt aynıdır (özet ev klasöründen); böylece v2 istemcileri hub'ı bulmaya devam eder. Bunu v2'nin kendi çıktısıyla karşılaştıran bir test gösterir.
+- Veri kökü `FAUSTIAN_HOME` ile değiştirilmişse özet veri kökünden alınır; aynı kullanıcının iki ayrı veri kökü (testler, CI) Windows'ta çakışmaz.
+- Kuralın tek sahibi `faustian_link::discover`'dır; hub tarafı (`faustian-hub-life`) aynı işlevi kullanır, kendi kopyasını tutmaz. Preview ayrımı `-preview` ekiyle sürer.
+
+## Karar: inceleme defteri v1 biçim seçimleri (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: kzejng (PR #159), yazarın raporundaki dört yorum ve bağımsız incelemenin önerileri (Uşak 81, Opus 5.5).
+
+- **Enum'lar:** `kind`, `state`, `mode`, `diffAlgo` kapalıdır; yeni değer `v` 2 ister. Yalnız gösterim için kullanılan enum'lar (`source`, `eol`, `by.kind`, `verb`, `reason`, `attribution`) açıktır; bilinmeyen değer "other" olarak okunur, defter hasarlı sayılmaz. Böylece her yeni gösterim değeri biçim sürümünü zorlamaz.
+- **Yollar:** defterde `\` içeren yol reddedilmez (Unix'te geçerli bir dosya adı karakteridir). Ret yalnız Windows'ta yol çözülürken yapılır (`:` ve aygıt adları gibi).
+- **`edit` yetkisi** ajanlarda varsayılandır. Şart: hizmet, ajanın proje argümanını kendi projesiyle sınırlar ve hassas dosya listesini uygular. `changesDecide` ajanlarda varsayılan değildir.
+- **`editor.apply` aralıkları** şimdilik UTF-8 bayt ofsetidir (geçici). MCP aracı çıkmadan önce ajanlar için metne çapalı biçim (`oldText`/`newText`) eklenir.
+- **`attribution`:** alan yoksa "bilinmiyor" demektir. Okuyucu `"unknown"` değerini yok sayılmış gibi okur, yazıcı bu değeri yazmayı reddeder.

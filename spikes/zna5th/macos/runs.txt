@@ -1,0 +1,5 @@
+run 1 (debug): app types seen: 28 type="UIElement"  | 8/8 checks ok | a11y_active at 605 ms
+run 2 (debug): app types seen: 16 type="UIElement"  | 8/8 checks ok | a11y_active at 590 ms
+run 3 (debug): app types seen: 22 type="UIElement"  | 8/8 checks ok | a11y_active at 688 ms
+run 4 (debug): app types seen: 30 type="UIElement"  | 8/8 checks ok | a11y_active at 577 ms
+run 5 (debug): app types seen: 30 type="UIElement"  | 8/8 checks ok | a11y_active at 581 ms

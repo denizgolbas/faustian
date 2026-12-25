@@ -1,0 +1,4 @@
+monitor Meta-0, PipeWire node 43
+grab /__w/faustian/faustian/out/run/wayland-mutter/shot.png: exit 0 
+injected click at 640,500 and 7 keysyms
+grab /__w/faustian/faustian/out/run/wayland-mutter/shot-after.png: exit 0 

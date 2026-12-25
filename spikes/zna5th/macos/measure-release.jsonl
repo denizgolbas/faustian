@@ -1,0 +1,15 @@
+{"event":"draw_stats","os":"macos","run":1,"a11y_active":false,"frames":20,"mean_us":100}
+{"event":"ax_touch","os":"macos","run":1,"nodes_before_activation":1}
+{"event":"a11y_active","os":"macos","run":1,"active":true,"ms":4326}
+{"event":"draw_stats","os":"macos","run":1,"a11y_active":true,"frames":20,"mean_us":199}
+{"run":1,"app_types":" 58 type=\"UIElement\" "}
+{"event":"draw_stats","os":"macos","run":2,"a11y_active":false,"frames":20,"mean_us":92}
+{"event":"ax_touch","os":"macos","run":2,"nodes_before_activation":1}
+{"event":"a11y_active","os":"macos","run":2,"active":true,"ms":4170}
+{"event":"draw_stats","os":"macos","run":2,"a11y_active":true,"frames":20,"mean_us":184}
+{"run":2,"app_types":" 55 type=\"UIElement\" "}
+{"event":"draw_stats","os":"macos","run":3,"a11y_active":false,"frames":20,"mean_us":89}
+{"event":"ax_touch","os":"macos","run":3,"nodes_before_activation":1}
+{"event":"a11y_active","os":"macos","run":3,"active":true,"ms":4140}
+{"event":"draw_stats","os":"macos","run":3,"a11y_active":true,"frames":20,"mean_us":196}
+{"run":3,"app_types":" 58 type=\"UIElement\" "}

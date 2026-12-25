@@ -317,7 +317,7 @@ fn a_killed_hub_process_releases_the_lock() {
     #[cfg(unix)]
     let sock = {
         // Stand in for the socket the child would listen on; Rust's listener leaves the file.
-        let p = std::path::PathBuf::from(faustian_hub_life::standin::socket_address(&root));
+        let p = std::path::PathBuf::from(root.address_text());
         drop(std::os::unix::net::UnixListener::bind(&p).unwrap());
         p
     };
@@ -379,7 +379,7 @@ fn a_hub_process_that_stops_cleanly_leaves_no_crash() {
 #[test]
 fn something_else_at_the_socket_path_is_not_removed() {
     let (_d, root) = temp_root();
-    let p = std::path::PathBuf::from(faustian_hub_life::standin::socket_address(&root));
+    let p = std::path::PathBuf::from(root.address_text());
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(&p, b"not a socket").unwrap();
     let mut pause = || {};

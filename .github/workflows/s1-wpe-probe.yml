@@ -1,0 +1,89 @@
+name: s1-wpe-probe
+
+# UI-S1.5 (plan/03 §5.4): a WPE WebKit page drawn as a GPUI texture on native Wayland, with
+# click and text forwarded to it. Ubuntu's archive has no WPE WebKit, so the job runs on the
+# same free Ubuntu runners inside a pinned Debian trixie container (coordinator decision,
+# spikes/wsy7bt/RAPOR.md). Software rendering only: no GPU on these runners.
+on:
+  push:
+    branches: [v3]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-wpe-probe/**", ".github/workflows/s1-wpe-probe.yml"]
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-wpe-probe/**", ".github/workflows/s1-wpe-probe.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Only pull-request runs share a group (and cancel each other); every push or dispatch run
+  # on v3 gets its own group, so merges never wait for or cancel one another.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  FAUSTIAN_REQUIRE_WPE: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  probe:
+    name: wpe probe ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    container:
+      # debian:trixie, multi-arch index digest; the same image as crates/s1-wpe-probe/ci/Dockerfile.
+      image: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+      # kwin_wayland raises its file limit at start, and its binary carries cap_sys_nice: without
+      # these two in the container it aborts or cannot even be started.
+      options: --cap-add SYS_RESOURCE --cap-add SYS_NICE
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
+    steps:
+      - name: git for checkout
+        run: apt-get update -q && apt-get install -yq --no-install-recommends git ca-certificates
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Debian packages (versions go to the log and the artifact)
+        run: |
+          xargs -a crates/s1-wpe-probe/ci/packages.txt apt-get install -yq --no-install-recommends
+          mkdir -p out
+          { uname -a; cat /etc/debian_version; dpkg-query -W; } > out/packages.txt
+          grep -E '^(libwpe|libwpewebkit|libwpebackend|mutter|kwin-wayland|libmutter|mesa-vulkan|libgl1-mesa|libegl-mesa)' out/packages.txt || true
+          dpkg-query -W libwpewebkit-2.0-1 libwpe-1.0-1 libwpebackend-fdo-1.0-1 mutter kwin-wayland mesa-vulkan-drivers
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" show active-toolchain || "$HOME/.cargo/bin/rustup" toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+      - name: fmt + clippy + test (with WPE)
+        run: |
+          cargo fmt -p s1-wpe-probe --check
+          cargo clippy --locked -p s1-wpe-probe --all-targets -- -D warnings
+          cargo test --locked -p s1-wpe-probe
+      - name: build
+        run: cargo build --locked --release -p s1-wpe-probe
+      - name: run the probe (headless mutter and kwin, native Wayland, plus the EGL export attempt)
+        run: |
+          crates/s1-wpe-probe/ci/run.sh target/release/faustian-wpe-probe out/run | tee out/summary.txt
+          ok=${PIPESTATUS[0]}
+          for f in out/run/*/numbers.txt; do echo "== $f"; cat "$f"; done
+          echo "== EGL export attempt"; cat out/run/egl-kwin/egl.txt || true
+          { echo "### ${{ matrix.target }}"; tail -n 4 out/summary.txt; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$ok"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: s1-wpe-probe-${{ matrix.target }}
+          path: out
+          if-no-files-found: warn

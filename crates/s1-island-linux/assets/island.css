@@ -1,0 +1,8 @@
+/* Flat colours at fixed places so ci/matrix.sh can check pixels. */
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: #30a46c; color: #fff; font: 16px sans-serif; }
+h1 { position: fixed; left: 20px; top: 10px; margin: 0; font-size: 22px; }
+#size { position: fixed; left: 20px; top: 50px; margin: 0; }
+#field { position: fixed; left: 20px; top: 100px; width: 200px; height: 30px; box-sizing: border-box; }
+#btn { position: fixed; left: 20px; top: 150px; width: 160px; height: 30px; }
+#corner { position: fixed; right: 0; bottom: 0; width: 24px; height: 24px; background: #e5484d; }

@@ -996,6 +996,8 @@ One JSON object per line, UTF-8, `\n`-terminated. Every record has `v`, `seq` (s
 }
 ```
 
+`attribution` left out means unknown: `schema/review-ledger.json` (the v 1 as built) lists only `exact` and `probable`, a reader takes the value `"unknown"` as left out, and a writer does not write it (plan/13, "inceleme defteri v1 biçim seçimleri").
+
 `cs.closed` is written when every hunk of a change set is decided or stale. `chain.folded {path, newBase}` folds decided links into a new base (§3.5). `stale.marked {hunks, reason}` records stale hunks. `ask.sent {hunk, chat, verb}` records an Ask.
 
 ### 4.3 Rules

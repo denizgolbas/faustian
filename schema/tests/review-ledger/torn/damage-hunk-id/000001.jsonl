@@ -1,0 +1,3 @@
+{"v":1,"seq":1,"t":1798142400001,"type":"cs.open","cs":"01jg7k00000000000000000001","chat":"chat-a","agentName":"Agent A","color":"#3366ff","source":"acp-diff","said":"işaret ş 😀 son"}
+{"v":1,"seq":2,"t":1798142400002,"type":"file.observed","cs":"01jg7k00000000000000000001","file":0,"path":"src/a.rs","before":"absent","after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"created","diffAlgo":"histogram-v1"}
+{"v":1,"seq":3,"t":1798142400003,"type":"hunk.decided","hunk":"01jg7k00000000000000000001:00:0","state":"accepted","by":{"kind":"user"},"contentHash":"0123456789abcdef"}

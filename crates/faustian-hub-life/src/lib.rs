@@ -12,9 +12,9 @@
 //! - [`status`]: what `faustian hub status --json` prints, read from the files without
 //!   connecting and without touching the lock.
 //!
-//! Nothing here speaks the wire protocol. The few protocol facts the life cycle needs (the
-//! protocol number, the socket or pipe name) sit in [`standin`] until `faustian-proto` and
-//! `faustian-link` provide them.
+//! Nothing here speaks the wire protocol. The protocol number comes from `faustian-proto`; where
+//! the hub listens (socket or pipe name) comes from `faustian_link::discover`, the rule's only
+//! owner (plan/13, "Windows boru adının özeti").
 
 pub mod clock;
 pub mod hub_json;
@@ -23,7 +23,6 @@ pub mod liveness;
 pub mod lock;
 pub mod log;
 pub mod paths;
-pub mod standin;
 pub mod start;
 pub mod status;
 

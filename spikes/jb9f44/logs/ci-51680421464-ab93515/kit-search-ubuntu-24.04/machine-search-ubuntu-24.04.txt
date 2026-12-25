@@ -1,0 +1,6 @@
+runner: ubuntu-24.04 (Linux X64)
+commit: 9123f43dfbb7a4f4be9abdcd6b59e7528a5c778a
+ripgrep 14.1.0
+model name	: Intel(R) Xeon(R) 6975P-C
+4
+/dev/mapper/cow-root  145G   57G   88G  40% /
