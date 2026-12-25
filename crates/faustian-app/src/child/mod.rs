@@ -76,6 +76,16 @@ impl Render for ShellOnly {
     }
 }
 
+/// The shell page as this OS's island: its files and its navigation rule, under the plan's
+/// island CSP.
+fn shell_spec() -> Spec {
+    Spec::new(
+        shell::start(Platform::current()),
+        |url| shell::serve(url, Platform::current()),
+        |url| shell::allow(url, Platform::current()),
+    )
+}
+
 /// `--smoke` on Linux and Windows: a window with the shell island, through `host`. Exit 0
 /// when the shell page said `sys.ready` over the bridge and its title was read back, 1 when
 /// that did not happen in time. The window is a real one (the web view is its child
@@ -101,11 +111,7 @@ pub fn run(args: Args) -> i32 {
         let opened = cx.open_window(options, move |window: &mut Window, cx: &mut App| {
             report("window_open", json!({"ms": ms(started)}));
             let platform = Platform::current();
-            let spec = Spec::new(
-                shell::start(platform),
-                |url| shell::serve(url, Platform::current()),
-                |url| shell::allow(url, Platform::current()),
-            );
+            let spec = shell_spec();
             let inbox: Inbox = Rc::default();
             // Inside the update, as the shared window calls it.
             let island = match Island::create(spec, inbox.clone(), window, cx) {
@@ -172,4 +178,32 @@ pub fn run(args: Args) -> i32 {
         .detach();
     });
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the smoke run gives the host: the shell's own start page is served, another
+    /// island's is not, and the page may not connect anywhere.
+    #[test]
+    fn the_shell_spec_serves_its_start_page_under_a_csp_that_does_not_connect() {
+        let spec = shell_spec();
+        let page = fa_island_host::respond(&spec, &spec.start);
+        assert_eq!(page.status().as_u16(), 200, "{}", spec.start);
+        let csp = page.headers()["content-security-policy"].to_str().unwrap();
+        assert!(csp.contains("connect-src 'none'"), "{csp}");
+        assert_eq!(fa_island_host::csp_of(&spec), s1_bridge::origin::CSP);
+        let other = s1_bridge::origin::start_url("chat", "/index.html");
+        assert_eq!(
+            fa_island_host::respond(&spec, &other).status().as_u16(),
+            404
+        );
+        assert!((spec.allow)(&s1_bridge::origin::url(
+            shell::KIND,
+            "/index.html",
+            Platform::current()
+        )));
+        assert!(!(spec.allow)("https://example.com/"));
+    }
 }
