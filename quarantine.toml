@@ -8,9 +8,3 @@
 # owner = "name of the person or agent who fixes it"
 # since = "2026-12-25"
 # reason = "one line: how it fails"
-
-[[test]]
-name = "faustian-bench sample::tests::reads_own_process"
-owner = "faustian-bench author (coordinator assigns)"
-since = "2026-12-25"
-reason = "Linux: own RSS read below 1 MiB (assert u.mem > 1<<20) in 6 of 10 nightly stress iterations; passes in a plain run"

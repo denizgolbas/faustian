@@ -72,6 +72,15 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: ${{ inputs.cold && format('ci-full-cold-{0}', github.run_id) || 'ci-full' }}
+      - name: fmt (push to v3 only; ci-pr-fast runs it on a pull request)
+        if: runner.os == 'Linux' && github.event_name != 'pull_request'
+        run: |
+          cargo fmt --all --check
+          for manifest in crates/*/Cargo.toml; do
+            if grep -q '^\[workspace\]' "$manifest"; then
+              cargo fmt --manifest-path "$manifest" --check
+            fi
+          done
       - name: clippy (Linux runs it in ci-pr-fast on a pull request)
         if: runner.os != 'Linux' || github.event_name != 'pull_request'
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
@@ -106,6 +115,30 @@ jobs:
             target/nextest/ci/junit.xml
             flake-report/
           if-no-files-found: ignore
+
+  deny:
+    # Push to v3 and by hand only; on a pull request ci-pr-fast runs cargo-deny. A job of this run, not a new run.
+    name: cargo-deny (push to v3)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (root workspace)
+        run: cargo deny --locked check licenses bans sources advisories
+      - name: cargo deny (stand-alone crates with their own deny.toml)
+        run: |
+          for manifest in crates/*/Cargo.toml; do
+            dir=$(dirname "$manifest")
+            [ -f "$dir/deny.toml" ] || continue
+            echo "== $dir"
+            cargo deny --manifest-path "$manifest" --locked check licenses bans sources advisories
+          done
 
   stress:
     name: stress (changed crates x30, half under CPU load)

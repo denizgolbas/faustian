@@ -75,6 +75,48 @@ class SleepLintScan(unittest.TestCase):
         self.assertEqual(self.hits("crates/a/tests/t.rs", "use std::thread::sleep as nap;\nfn t() { nap(d); }"), [2])
         self.assertEqual(self.hits("crates/a/tests/t.rs", "use tokio::time::{sleep, Duration};\nasync fn t() { sleep(d).await; }"), [2])
 
+    def test_sleep_ok_marker_rules(self):
+        f = "crates/a/tests/t.rs"
+        S = "tokio::time::sleep(d).await;"
+        ok = "sleep-ok: the fake server throttles on purpose"
+        # valid: end of the same line, or a comment line of its own directly above
+        self.assertEqual(self.hits(f, f"{S} // {ok}"), [])
+        self.assertEqual(self.hits(f, f"// {ok}\n{S}"), [])
+        self.assertEqual(self.hits(f, f"    /* {ok} */\n{S}"), [])
+        # reason: at least 8 characters and two words with letters
+        self.assertEqual(self.hits(f, f"// sleep-ok:\n{S}"), [2])
+        self.assertEqual(self.hits(f, f"// sleep-ok: abcdefg\n{S}"), [2])
+        self.assertEqual(self.hits(f, f"// sleep-ok: xxxxxxxx\n{S}"), [2])
+        self.assertEqual(self.hits(f, f"// sleep-ok: 1234 5678\n{S}"), [2])
+        self.assertEqual(self.hits(f, f"// sleep-ok: ab cdef\n{S}"), [2])  # 7 characters
+        self.assertEqual(self.hits(f, f"// sleep-ok: ab cdefg\n{S}"), [])  # 8
+        # a blank line between, or a marker below, does not count
+        self.assertEqual(self.hits(f, f"// {ok}\n\n{S}"), [3])
+        self.assertEqual(self.hits(f, f"{S}\n// {ok}"), [1])
+        # a marker at the end of a sleep line does not cover the sleep below it
+        self.assertEqual(self.hits(f, f"{S} // {ok}\n{S}"), [2])
+        # a marker inside a string literal is no marker
+        self.assertEqual(self.hits(f, f'let s = "// {ok}"; {S}'), [1])
+        self.assertEqual(self.hits(f, f'let s = "// {ok}";\n{S}'), [2])
+        self.assertEqual(self.hits(f, f'{S} let s = "x"; // {ok}'), [])
+
+    def test_block_comment_does_not_hide_a_sleep(self):
+        f = "crates/a/tests/t.rs"
+        T = "std::thread::sleep(d);"
+        ok = "sleep-ok: throttle on purpose"
+        self.assertEqual(self.hits(f, T), [1])
+        self.assertEqual(self.hits(f, f"/* x */ {T}"), [1])
+        self.assertEqual(self.hits(f, f"/**/{T}"), [1])
+        self.assertEqual(self.hits(f, f"/* {ok} */ {T}"), [1])  # a marker before the code is not at its end
+        self.assertEqual(self.hits(f, f"/* {ok} */ std::thread::sleep(a);\n{T}"), [1, 2])
+        self.assertEqual(self.hits(f, f"{T} /* {ok} */"), [])
+        self.assertEqual(self.hits(f, f"/* {ok} */\n{T}"), [])
+        # a block comment over several lines hides nothing after its end
+        self.assertEqual(self.hits(f, f"/* a\n b */ {T}"), [2])
+        self.assertEqual(self.hits(f, f"/* {ok}\n*/ {T}"), [])  # the comment-only line above carries it
+        self.assertEqual(self.hits(f, f"/* {T}\n still comment */"), [])
+        self.assertEqual(self.hits("hub/x/a.test.js", "/* x */ await new Promise(r => setTimeout(r, 50));"), [1])
+
     def test_scope(self):
         src = "fn run() { std::thread::sleep(d); }\n#[cfg(test)]\nmod t { fn x() { thread::sleep(d); } }\n"
         self.assertEqual(self.hits("crates/a/src/lib.rs", src), [3])
@@ -95,6 +137,21 @@ class SleepLintScan(unittest.TestCase):
 
 
 class SleepLintMain(unittest.TestCase):
+    def test_sleep_ok_markers_are_listed(self):
+        r = Repo({"crates/a/tests/t.rs": "fn t() {}\n"})
+        r.git("branch", "base")
+        r.write({"crates/a/tests/t.rs": "fn t() {\n    // sleep-ok: the fake server paces on purpose\n    tokio::time::sleep(d).await;\n}\n"})
+        r.commit()
+        out = run("sleep_lint.py", "--root", r.d, "--base", "base", cwd=r.d)
+        self.assertEqual(out.returncode, 0, out.stdout)
+        self.assertIn("sleep-ok markers honoured: 1", out.stdout)
+        self.assertIn("crates/a/tests/t.rs:3: the fake server paces on purpose", out.stdout)
+        self.assertIn("sleep-ok markers added by this change: 1", out.stdout)
+        # the same marker already on the base is listed but not "added"
+        r.git("branch", "base2")
+        out = run("sleep_lint.py", "--root", r.d, "--base", "base2", cwd=r.d)
+        self.assertIn("sleep-ok markers added by this change: 0", out.stdout)
+
     def test_exit_codes_and_allowlist(self):
         r = Repo({"crates/a/tests/t.rs": "fn t() { cx.run_until_parked(); }\n", "ci/sleep-allowlist.txt": "# none\n"})
         self.assertEqual(run("sleep_lint.py", "--root", r.d, cwd=r.d).returncode, 0)
