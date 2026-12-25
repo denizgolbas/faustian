@@ -1,5 +1,7 @@
 //! A scratch data root for runs of the app: its hub (a `faustian-app --hubd` process the app
 //! started) is stopped and gone when the root is dropped, so a test leaves nothing running.
+//! Each test file uses part of it.
+#![allow(dead_code)]
 
 use faustian_hub_client::{HubClient, HubOpts};
 use faustian_hub_life::Root;
@@ -30,12 +32,20 @@ impl Scratch {
 
     /// Runs the app with this root (and no `FAUSTIAN_HUBD`: the app is its own hub).
     pub fn app(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_faustian-app"))
-            .args(args)
+        self.app_with(args, &[])
+    }
+
+    /// [`Scratch::app`] with more environment (the hub it starts inherits it).
+    pub fn app_with(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_faustian-app"));
+        c.args(args)
             .env("FAUSTIAN_HOME", self.home())
             .env_remove("FAUSTIAN_HUBD")
-            .output()
-            .unwrap()
+            .env_remove("FAUSTIAN_TEST_ACP");
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        c.output().unwrap()
     }
 
     /// The hub process `hub.json` names, if it runs.
