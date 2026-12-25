@@ -38,6 +38,11 @@ pub struct Args {
     /// this text, and quit (exit 0) when the agent's whole answer is drawn on the chat page;
     /// exit 1 at the exit timer.
     pub smoke_chat: Option<String>,
+    /// TEST ONLY (cargo feature `automation`): the test runner's loopback address; the app
+    /// connects to it and answers its calls (`mac::drive`). Always hidden.
+    pub automation: Option<String>,
+    /// The runner's scratch folder for `--automation` (its mark file and tokens).
+    pub automation_home: Option<std::path::PathBuf>,
 }
 
 impl Args {
@@ -48,7 +53,7 @@ impl Args {
     }
 }
 
-pub const USAGE: &str = "usage: faustian-app [--hidden] [--smoke | --smoke-chat TEXT] [--exit-after-ms N] | --hub-check | --chat-check TEXT | --hubd";
+pub const USAGE: &str = "usage: faustian-app [--hidden] [--smoke | --smoke-chat TEXT] [--exit-after-ms N] [--automation ADDR --automation-home DIR] | --hub-check | --chat-check TEXT | --hubd";
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut out = Args::default();
@@ -66,6 +71,14 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
                 out.smoke = true;
                 out.hidden = true;
             }
+            "--automation" => {
+                out.automation = Some(it.next().ok_or("--automation needs an address")?);
+                out.hidden = true;
+            }
+            "--automation-home" => {
+                out.automation_home =
+                    Some(it.next().ok_or("--automation-home needs a folder")?.into());
+            }
             "--exit-after-ms" => {
                 let v = it.next().ok_or("--exit-after-ms needs a number")?;
                 let ms: u64 = v.parse().map_err(|_| format!("bad --exit-after-ms: {v}"))?;
@@ -73,6 +86,9 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
             }
             other => return Err(format!("unknown argument: {other}")),
         }
+    }
+    if out.automation.is_some() != out.automation_home.is_some() {
+        return Err("--automation and --automation-home go together".into());
     }
     Ok(out)
 }
@@ -118,6 +134,16 @@ mod tests {
         assert!(smoke.smoke && smoke.hidden, "a smoke run is always hidden");
         assert_eq!(smoke.effective_exit_after(), Some(HIDDEN_DEFAULT_EXIT));
         assert!(parse_args(s(&["--exit-after-ms", "soon"])).is_err());
+        let auto = parse_args(s(&[
+            "--automation",
+            "127.0.0.1:9",
+            "--automation-home",
+            "/x",
+        ]))
+        .unwrap();
+        assert!(auto.hidden, "a driven run is always hidden");
+        assert_eq!(auto.automation.as_deref(), Some("127.0.0.1:9"));
+        assert!(parse_args(s(&["--automation", "127.0.0.1:9"])).is_err());
         assert!(parse_args(s(&["--exit-after-ms"])).is_err());
         assert!(parse_args(s(&["--show"])).is_err());
         assert!(parse_args(s(&["--hub-check"])).unwrap().hub_check);
