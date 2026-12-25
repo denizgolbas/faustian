@@ -5,7 +5,8 @@
 //!   chat page's composer, presses send, and waits until the agent's streamed answer is on the
 //!   page;
 //! - after that, it closes the window (as its close button would: the hub and its agent end),
-//!   opens the app again, and the last chat comes back with its items on the page.
+//!   opens the app again, and the last chat comes back with its items on the page; a new
+//!   message there is answered by an agent that took up the old session (ACP `session/load`).
 //!
 //! The scratch root's hub is stopped when a test ends.
 
@@ -251,6 +252,24 @@ fn after_the_window_is_closed_the_next_start_brings_the_last_chat_back() {
         // The user's message is on the page too, not only the answer.
         let asked = text.replace("echo: merhaba", "");
         assert!(asked.contains("merhaba"), "no user message in {text:?}");
+
+        // A new message wakes the chat: its agent takes up the saved session and answers.
+        send(&again, "again")?;
+        let text = drawn(&again, "echo: again")?;
+        assert!(
+            text.contains("echo: merhaba"),
+            "the old items went: {text:?}"
+        );
+        assert!(
+            !text.contains("replayed"),
+            "the agent's replayed history was added again: {text:?}"
+        );
+        let loaded = std::fs::read_to_string(s.work().join("loaded"))
+            .map_err(|e| format!("the agent did not load a session: {e}"))?;
+        assert_eq!(
+            loaded, "stub-1",
+            "session/load with the first run's session"
+        );
         Ok(())
     })();
     again.end(steps, "quit");
