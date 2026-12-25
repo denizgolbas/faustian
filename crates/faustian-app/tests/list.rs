@@ -142,6 +142,20 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             assert_eq!(found.as_array().map(Vec::len), Some(1), "{id}: {found}");
         }
 
+        // The right panel, whose tabs have nothing behind them yet, is not shown: the chat's
+        // column runs to the page's right edge (v2's padding aside).
+        let side = in_shell(
+            "const p = document.querySelector('#root .ajan .ctxp'); \
+             const c = document.querySelector('#root .ajan .panel.chat').getBoundingClientRect(); \
+             return [p ? getComputedStyle(p).display : null, Math.round(innerWidth - c.right)];"
+                .into(),
+        )?;
+        assert_eq!(side[0], "none", "the right panel: {side}");
+        assert!(
+            side[1].as_i64().is_some_and(|gap| gap <= 12),
+            "the chat's column: {side}"
+        );
+
         // Chat 2 from the shell's dialog; it is shown when it starts.
         let before = last_seq()?;
         let pressed = in_shell(
