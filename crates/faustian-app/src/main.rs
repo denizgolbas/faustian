@@ -6,8 +6,10 @@
 #[cfg(target_os = "macos")]
 mod mac;
 
-use faustian_app::hub::{self, FromHub, HUBD_ARG};
+use fa_chat_pane::{Call, ChatPane, HubIn, Out};
+use faustian_app::hub::{self, FromHub, HUBD_ARG, ToHub};
 use serde_json::json;
+use std::time::Duration;
 
 /// `faustian-app --hubd`: this executable as the hub (faustiand), started detached by the
 /// app's own `ensure_running`. The root is `FAUSTIAN_HOME` (the starter sets it) or
@@ -44,7 +46,83 @@ fn hub_check() -> i32 {
             );
             1
         }
-        None => 1,
+        _ => 1,
+    }
+}
+
+/// `--chat-check TEXT`: what the window does with a chat, without one: the hub thread and the
+/// chat pane (its model is kept by the deltas), the answer printed when the turn is over.
+fn chat_check(text: &str) -> i32 {
+    let say =
+        |event: &str, f: serde_json::Value| println!("{}", faustian_app::event_line(event, f));
+    let limit = Duration::from_secs(120);
+    let t = hub::spawn(hub::opts());
+    let account = match t.recv() {
+        Some(FromHub::Ready { accounts }) => accounts
+            .first()
+            .map_or_else(|| "claude".to_string(), |a| a.id.clone()),
+        Some(FromHub::Failed { word, why }) => {
+            say("hub_failed", json!({"word": word, "why": why}));
+            return 1;
+        }
+        _ => return 1,
+    };
+    let folder = std::env::current_dir().unwrap_or_else(|_| "/".into());
+    t.ask(ToHub::StartChat {
+        account: account.clone(),
+        folder,
+    });
+    let chat = match t.recv_timeout(limit) {
+        Some(FromHub::Chat { chat }) => chat,
+        Some(FromHub::StartFailed { why }) => {
+            say("chat_start_failed", json!({"why": why}));
+            return 1;
+        }
+        _ => return 1,
+    };
+    say("chat_started", json!({"chat": chat, "account": account}));
+    let mut pane = ChatPane::new(&chat);
+    let route = |outs: Vec<Out>| {
+        for o in outs {
+            if let Out::Hub(call) = o {
+                t.ask(ToHub::Pane(call));
+            }
+        }
+    };
+    route(pane.start());
+    let mut sent = false;
+    loop {
+        let Some(msg) = t.recv_timeout(limit) else {
+            say("timeout", json!({"chat": chat}));
+            return 1;
+        };
+        let FromHub::Pane(input) = msg else { continue };
+        let idle = matches!(&input, HubIn::Delta(d)
+            if d.get("meta").and_then(|m| m.get("state")).and_then(|s| s.as_str()) == Some("idle"));
+        if let HubIn::Failed { op, msg, .. } = &input {
+            say("call_failed", json!({"op": op, "msg": msg}));
+            return 1;
+        }
+        let page = matches!(input, HubIn::Page(_));
+        route(pane.on_hub(input));
+        if page && !sent {
+            sent = true;
+            t.ask(ToHub::Pane(Call {
+                op: "chat.send",
+                args: json!({"chat": chat, "text": text}),
+                tag: None,
+            }));
+        }
+        let answer = pane.model().and_then(|m| {
+            m.items()
+                .filter(|i| i["kind"] == "agent")
+                .last()
+                .and_then(|i| i["text"].as_str().map(str::to_string))
+        });
+        if let (true, Some(answer)) = (idle && sent, answer) {
+            say("chat_answer", json!({"chat": chat, "text": answer}));
+            return 0;
+        }
     }
 }
 
@@ -62,6 +140,9 @@ fn main() {
     };
     if args.hub_check {
         std::process::exit(hub_check());
+    }
+    if let Some(text) = &args.chat_check {
+        std::process::exit(chat_check(text));
     }
     #[cfg(target_os = "macos")]
     std::process::exit(mac::run(args));

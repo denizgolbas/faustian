@@ -31,6 +31,13 @@ pub struct Args {
     /// No window: connect to the hub (starting it), print its accounts, exit (0, or 1 when
     /// there is no hub).
     pub hub_check: bool,
+    /// No window: start a chat with the first account (else `claude`), send this text through
+    /// the chat pane, print the agent's answer when its turn is over, exit.
+    pub chat_check: Option<String>,
+    /// Hidden: start a chat with the first account (else `claude`) once the hub is there, send
+    /// this text, and quit (exit 0) when the agent's whole answer is drawn on the chat page;
+    /// exit 1 at the exit timer.
+    pub smoke_chat: Option<String>,
 }
 
 impl Args {
@@ -41,8 +48,7 @@ impl Args {
     }
 }
 
-pub const USAGE: &str =
-    "usage: faustian-app [--hidden] [--smoke] [--exit-after-ms N] | --hub-check | --hubd";
+pub const USAGE: &str = "usage: faustian-app [--hidden] [--smoke | --smoke-chat TEXT] [--exit-after-ms N] | --hub-check | --chat-check TEXT | --hubd";
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut out = Args::default();
@@ -51,6 +57,11 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
         match arg.as_str() {
             "--hidden" => out.hidden = true,
             "--hub-check" => out.hub_check = true,
+            "--smoke-chat" => {
+                out.smoke_chat = Some(it.next().ok_or("--smoke-chat needs a text")?);
+                out.hidden = true;
+            }
+            "--chat-check" => out.chat_check = Some(it.next().ok_or("--chat-check needs a text")?),
             "--smoke" => {
                 out.smoke = true;
                 out.hidden = true;
@@ -98,6 +109,19 @@ mod tests {
         assert!(parse_args(s(&["--exit-after-ms"])).is_err());
         assert!(parse_args(s(&["--show"])).is_err());
         assert!(parse_args(s(&["--hub-check"])).unwrap().hub_check);
+        assert_eq!(
+            parse_args(s(&["--chat-check", "hi"]))
+                .unwrap()
+                .chat_check
+                .as_deref(),
+            Some("hi")
+        );
+        assert!(parse_args(s(&["--chat-check"])).is_err());
+        let sc = parse_args(s(&["--smoke-chat", "hi"])).unwrap();
+        assert!(
+            sc.hidden && sc.smoke_chat.as_deref() == Some("hi"),
+            "a smoke chat is hidden"
+        );
     }
 
     #[test]
