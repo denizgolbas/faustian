@@ -1771,6 +1771,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fa-chat-pane"
+version = "0.0.0"
+dependencies = [
+ "fa-island-proto",
+ "s1-bridge",
+ "serde_json",
+]
+
+[[package]]
 name = "fa-island-proto"
 version = "0.0.0"
 dependencies = [
