@@ -1,0 +1,44 @@
+[package]
+name = "s3-chats"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "S3 spike (psd1cs): today's shell page and six chat pages, one web view per pane, on bridge v0; synthetic chats, memory, first paint, scroll"
+
+[[bin]]
+name = "faustian-s3-chats"
+path = "src/main.rs"
+
+[features]
+# Deliberate faults for the scenario checks' self-test (`--mutate`). Off in a normal build.
+test-hooks = ["s1-bridge/test-hooks"]
+
+[dependencies]
+s1-bridge = { path = "../s1-bridge" }
+http = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The hosts are Linux (WebKitGTK, X11 child) and Windows (WebView2). The pure parts (synthetic
+# chats, page packaging, the origin rule, the controller, memory bookkeeping) build and are
+# tested on every OS; on macOS the binary only says that its host is not written.
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Pinned like the S1 hosts: a bump reruns the matrix.
+wry = { version = "=0.58.2", default-features = false, features = ["os-webview", "x11"] }
+gtk = "0.19"
+
+[target.'cfg(windows)'.dependencies]
+wry = { version = "=0.58.2", default-features = false }
+windows-sys = { version = "0.61", features = [
+    "Wdk_System_Threading",
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }

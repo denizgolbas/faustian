@@ -5865,6 +5865,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "s3-chats"
+version = "0.0.0"
+dependencies = [
+ "gpui",
+ "gpui_platform",
+ "gtk",
+ "http",
+ "raw-window-handle",
+ "s1-bridge",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "wry",
+]
+
+[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

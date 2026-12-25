@@ -1,0 +1,157 @@
+{
+ "nickname": "Ajan 1",
+ "account": {
+  "id": "acc-claude-1",
+  "tool": "claude",
+  "label": "Kişisel",
+  "color": "#d97757",
+  "logo": "claude",
+  "logoSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\" fill=\"#d97757\"/></svg>"
+ },
+ "sessionId": "sess-101",
+ "cwd": "/work/ornek-proje",
+ "project": "ornek-proje",
+ "state": "idle",
+ "options": [
+  {
+   "id": "model",
+   "name": "Model",
+   "category": "model",
+   "current": "opus",
+   "currentName": "Opus 4.5",
+   "choices": [
+    {
+     "value": "default",
+     "name": "Default (recommended)"
+    },
+    {
+     "value": "opus",
+     "name": "Opus 4.5"
+    },
+    {
+     "value": "sonnet",
+     "name": "Sonnet 4.5"
+    },
+    {
+     "value": "haiku",
+     "name": "Haiku 4.5"
+    }
+   ]
+  },
+  {
+   "id": "thought_level",
+   "name": "Thinking",
+   "category": "thought_level",
+   "current": "high",
+   "currentName": "High",
+   "choices": [
+    {
+     "value": "off",
+     "name": "Off"
+    },
+    {
+     "value": "low",
+     "name": "Low"
+    },
+    {
+     "value": "medium",
+     "name": "Medium"
+    },
+    {
+     "value": "high",
+     "name": "High"
+    }
+   ]
+  },
+  {
+   "id": "mode",
+   "name": "Mode",
+   "category": "mode",
+   "current": "default",
+   "currentName": "Default",
+   "choices": [
+    {
+     "value": "default",
+     "name": "Default"
+    },
+    {
+     "value": "acceptEdits",
+     "name": "Accept Edits"
+    },
+    {
+     "value": "plan",
+     "name": "Plan Mode"
+    },
+    {
+     "value": "bypassPermissions",
+     "name": "Bypass Permissions"
+    }
+   ]
+  }
+ ],
+ "commands": [
+  {
+   "name": "compact",
+   "description": "Sohbeti özetleyip bağlamı boşalt"
+  },
+  {
+   "name": "mcp",
+   "description": "MCP sunucularını yönet"
+  },
+  {
+   "name": "review",
+   "description": "Değişiklikleri incele"
+  }
+ ],
+ "queued": [],
+ "canSteer": true,
+ "steerable": [],
+ "peers": [
+  {
+   "id": "chat-2",
+   "nickname": "Ajan 2",
+   "title": "Sipariş uç noktası için testler",
+   "label": "Codex · İş",
+   "linked": true
+  },
+  {
+   "id": "chat-3",
+   "nickname": "Ajan 3",
+   "title": "Bağımlılıkları güncelle",
+   "label": "Claude Code · Kişisel",
+   "linked": false
+  }
+ ],
+ "accounts": [
+  {
+   "id": "acc-codex-1",
+   "name": "Codex · İş",
+   "color": "#10a37f"
+  },
+  {
+   "id": "acc-deepseek-1",
+   "name": "DeepSeek · Yedek",
+   "color": "#4d6bfe",
+   "noCredit": true
+  }
+ ],
+ "usage": {
+  "used": 76000,
+  "size": 200000
+ },
+ "autoApprove": false,
+ "sleeping": false,
+ "waking": false,
+ "restartable": false,
+ "machine": {
+  "name": "ornek-mac",
+  "online": true,
+  "here": true
+ },
+ "outcome": {
+  "key": "done",
+  "children": 0,
+  "resetsAt": null,
+  "text": "Bitti"
+ }
+}
