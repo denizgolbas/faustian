@@ -35,10 +35,10 @@ n=0; asn=""; seen=0; deadline=$((SECONDS + 300))
 while kill -0 "$drive" 2>/dev/null && [ "$SECONDS" -lt "$deadline" ]; do
   # Each repeat is a new app process; follow whichever one is running.
   pid="$(pgrep -f "$app/Contents/MacOS/faustian-t01" | head -n 1 || true)"
-  [ -n "$pid" ] || continue
+  [ -n "$pid" ] || { sleep 0.05; continue; } # between repeats: no app yet
   seen=1
   asn="$(lsappinfo find pid="$pid" 2>/dev/null | asn_of || true)"
-  [ -n "$asn" ] || continue
+  [ -n "$asn" ] || { sleep 0.05; continue; }
   type="$(lsappinfo info -only ApplicationType "ASN:$asn:" 2>/dev/null | grep -oE '"[A-Za-z]+"$' | tr -d '"' || true)"
   front="$(lsappinfo front 2>/dev/null | asn_of || true)"
   [ -n "$type" ] || continue # the app quit between the two calls
