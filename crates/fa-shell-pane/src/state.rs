@@ -89,6 +89,25 @@ impl Default for Shell {
     }
 }
 
+/// A chat's mark (the hub's `chat.flag {flag}`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flag {
+    /// "Takip et".
+    Starred,
+    /// "Önemli".
+    Important,
+}
+
+impl Flag {
+    /// Its name, as v2 and the hub write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Flag::Starred => "starred",
+            Flag::Important => "important",
+        }
+    }
+}
+
 /// The agents area's view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {
@@ -103,8 +122,8 @@ pub fn history_row(c: &Value) -> Value {
     let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
     json!({
         "id": s("key"),
-        // The hub keeps no title: the nickname names it.
-        "title": s("nickname"),
+        // The first message's first line; none before a message (v2's empty-chat words).
+        "title": c["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Henüz mesaj yok"),
         "name": s("nickname"),
         "account": s("account"),
         "accountName": s("account"),
@@ -359,6 +378,8 @@ pub enum Ask {
     Forget(String),
     /// Give this chat another nickname.
     Rename { chat: String, nickname: String },
+    /// Set or clear a mark (`starred` or `important`) on this chat.
+    Flag { chat: String, flag: Flag, on: bool },
     /// Change the view (v2's `route`).
     Route(Route),
     /// Pick a closed chat in the history.
@@ -394,6 +415,17 @@ pub fn ask(m: &Value) -> Ask {
                     (Some(chat), Some(nickname)) => Ask::Rename { chat, nickname },
                     _ => Ask::Nothing,
                 },
+                Some("flag") => {
+                    let flag = match a["flag"].as_str() {
+                        Some("starred") => Some(Flag::Starred),
+                        Some("important") => Some(Flag::Important),
+                        _ => None,
+                    };
+                    match (text(&a["chat"]), flag, a["on"].as_bool()) {
+                        (Some(chat), Some(flag), Some(on)) => Ask::Flag { chat, flag, on },
+                        _ => Ask::Nothing,
+                    }
+                }
                 Some("route") => match a["route"].as_str() {
                     Some("chat") => Ask::Route(Route::Chat),
                     Some("history") => Ask::Route(Route::History),

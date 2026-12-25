@@ -16,6 +16,7 @@
 //! | `chat.close {chat, stop?}` | a row's `close`, [`ShellPane::close`] | [`App::Hide`] when it was shown; [`App::Failed`] (`NEEDS_CONFIRM` for one at work without `stop`) |
 //! | `chat.forget {chat}` | `forget`, [`ShellPane::forget`] | it leaves the history; [`App::Hide`] when it was shown |
 //! | `chat.rename {chat, nickname}` | `rename`, [`ShellPane::rename`] | its rows redrawn with the nickname (the hub sends no list for it) |
+//! | `chat.flag {chat, flag, on}` | a row's star or menu (`flag`), [`ShellPane::flag`] | the row redrawn with the mark |
 //! | `chats.history` | `route: "history"`, [`ShellPane::route`] | the history view's data (`areaData.history`) |
 //! | `chat.resume {chat}` | `resume` (history's "Kaldığı yerden devam et"), [`ShellPane::resume`] | the chat shown, the view back on the chats; an open chat is shown without the call |
 
@@ -23,4 +24,4 @@ pub mod pane;
 pub mod state;
 
 pub use pane::{App, Call, HubIn, Out, ShellPane, Slot};
-pub use state::{Ask, Route, Start};
+pub use state::{Ask, Flag, Route, Start};

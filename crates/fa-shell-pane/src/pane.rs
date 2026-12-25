@@ -7,12 +7,12 @@
 //! the area's `newAgent` open the new agent dialog (`shell.pageMsg {page: "v2", msg}` with its
 //! data); its `newStart` becomes `agent.start`, answered `newDone`; `shell.pageMsg {page:
 //! "layout", msg: {slot}}` says where the chat's island goes. A row's `close` becomes
-//! `chat.close`, `forget` `chat.forget`, `rename` `chat.rename`; `route: "history"` fetches
+//! `chat.close`, `forget` `chat.forget`, `rename` `chat.rename`, `flag` `chat.flag`; `route: "history"` fetches
 //! `chats.history` and draws it, `historyPick` / `historyDays` redraw it, `resume` opens a
 //! closed chat again (`chat.resume`) and shows it. Hub side: the chat list and the accounts
 //! redraw the page; `chat.gone` takes a shown chat that closed away ([`App::Hide`]).
 
-use crate::state::{self, Account, Ask, Route, Shell, Start};
+use crate::state::{self, Account, Ask, Flag, Route, Shell, Start};
 use s1_bridge::envelope::Envelope;
 use serde_json::{Value, json};
 
@@ -67,7 +67,7 @@ pub enum App {
     /// The shown chat closed or was deleted: its island goes (nothing is shown over the slot).
     Hide(String),
     /// A call on a chat failed (`op`: `chat.close`, `chat.forget`, `chat.rename`,
-    /// `chat.resume`); `why` as the hub said (`NEEDS_CONFIRM` for a chat at work closed
+    /// `chat.flag`, `chat.resume`); `why` as the hub said (`NEEDS_CONFIRM` for a chat at work closed
     /// without `stop`).
     Failed {
         op: &'static str,
@@ -106,6 +106,7 @@ enum Waiting {
     Close(String),
     Forget(String),
     Rename { chat: String, nickname: String },
+    Flag { chat: String, flag: Flag, on: bool },
     History,
     Resume(String),
 }
@@ -246,6 +247,19 @@ impl ShellPane {
         )]
     }
 
+    /// Sets or clears a mark on `chat`.
+    pub fn flag(&mut self, chat: &str, flag: Flag, on: bool) -> Vec<Out> {
+        vec![self.call(
+            "chat.flag",
+            json!({ "chat": chat, "flag": flag.name(), "on": on }),
+            Waiting::Flag {
+                chat: chat.into(),
+                flag,
+                on,
+            },
+        )]
+    }
+
     /// Opens `chat` again and shows it: an open one at once, a closed one after `chat.resume`.
     pub fn resume(&mut self, chat: &str) -> Vec<Out> {
         if self.shell.chats.iter().any(|c| c["key"] == chat) {
@@ -349,6 +363,7 @@ impl ShellPane {
             Ask::Close { chat, stop } => self.close(&chat, stop),
             Ask::Forget(chat) => self.forget(&chat),
             Ask::Rename { chat, nickname } => self.rename(&chat, &nickname),
+            Ask::Flag { chat, flag, on } => self.flag(&chat, flag, on),
             Ask::Route(r) => self.route(r),
             Ask::HistoryPick(chat) => {
                 self.shell.pick = Some(chat);
@@ -421,6 +436,16 @@ impl ShellPane {
                         }
                         self.state().into_iter().collect()
                     }
+                    // Drawn at once (the hub's list follows with it).
+                    (Waiting::Flag { chat, flag, on }, Ok(v)) => {
+                        let key = v["chat"].as_str().unwrap_or(&chat).to_string();
+                        for c in self.shell.chats.iter_mut() {
+                            if c["key"] == key.as_str() {
+                                c[flag.name()] = json!(on);
+                            }
+                        }
+                        self.state().into_iter().collect()
+                    }
                     (Waiting::Resume(chat), Ok(v)) => {
                         let key = v["chat"].as_str().unwrap_or(&chat).to_string();
                         self.shell.history.retain(|c| c["key"] != key.as_str());
@@ -434,6 +459,7 @@ impl ShellPane {
                     (Waiting::Forget(chat), Err(why)) => failed("chat.forget", chat, why),
                     (Waiting::Rename { chat, .. }, Err(why)) => failed("chat.rename", chat, why),
                     (Waiting::Resume(chat), Err(why)) => failed("chat.resume", chat, why),
+                    (Waiting::Flag { chat, .. }, Err(why)) => failed("chat.flag", chat, why),
                     (Waiting::Start { start, dialog }, result) => {
                         self.starting = false;
                         let chat = result.and_then(|v| {

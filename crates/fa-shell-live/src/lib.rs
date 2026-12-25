@@ -12,13 +12,13 @@
 //! // its Inbound::App(env)              → to_shell.send(ShellIn::App(env))
 //! // the island gone                    → to_shell.send(ShellIn::Gone)
 //! // the app shows or starts a chat     → ShellIn::Show(chat) / ShellIn::Start(start)
-// … closes, deletes, renames, reopens → ShellIn::Close / Forget / Rename / Resume
+// … closes, deletes, renames, reopens, marks → ShellIn::Close / Forget / Rename / Resume / Flag
 //! // out_rx: ToWindow::Post(env)        → post it to the shell island (env.to_page_script())
 //! //         ToWindow::App(app)         → show the chat over the slot, keep the started one,
 //                                       drop a hidden one's island, say a failed call, …
 //! ```
 
-use fa_shell_pane::{App, Call, HubIn, Out, ShellPane, Start};
+use fa_shell_pane::{App, Call, Flag, HubIn, Out, ShellPane, Start};
 use faustian_hub_client::AppHub;
 use faustian_link::{EventStream, StreamItem, Subscription};
 use s1_bridge::envelope::Envelope;
@@ -46,6 +46,8 @@ pub enum ShellIn {
     Rename { chat: String, nickname: String },
     /// The app opens a closed chat again and shows it.
     Resume(String),
+    /// The app sets or clears a mark on a chat.
+    Flag { chat: String, flag: Flag, on: bool },
 }
 
 /// What the shell pane asks of the window.
@@ -106,6 +108,7 @@ pub async fn run(
                 Some(ShellIn::Forget(chat)) => outs = pane.forget(&chat),
                 Some(ShellIn::Rename { chat, nickname }) => outs = pane.rename(&chat, &nickname),
                 Some(ShellIn::Resume(chat)) => outs = pane.resume(&chat),
+                Some(ShellIn::Flag { chat, flag, on }) => outs = pane.flag(&chat, flag, on),
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {
