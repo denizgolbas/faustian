@@ -29,15 +29,23 @@ use s1_focus::{
 use serde_json::json;
 use windows_sys::Win32::{
     Foundation::HWND,
-    System::Threading::{AttachThreadInput, GetCurrentThreadId},
+    System::{
+        StationsAndDesktops::{
+            CloseDesktop, GetUserObjectInformationW, OpenInputDesktop, UOI_NAME,
+        },
+        Threading::{AttachThreadInput, GetCurrentThreadId},
+    },
     UI::{
         Input::KeyboardAndMouse::{
-            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_BACK,
-            VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT, VK_LWIN,
-            VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+            INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+            MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN,
+            VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR,
+            VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
         },
         WindowsAndMessaging::{
-            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+            BringWindowToTop, GetClassNameW, GetForegroundWindow, GetWindowTextW,
+            GetWindowThreadProcessId, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, ShowWindow,
+            SwitchToThisWindow,
         },
     },
 };
@@ -119,6 +127,8 @@ pub struct Island {
     last: Cell<Option<PhysRect>>,
     data_dir: PathBuf,
     events: Events,
+    /// How many times the window asked to be the foreground window.
+    foreground_attempts: Cell<u32>,
 }
 
 impl Island {
@@ -173,6 +183,7 @@ impl Island {
             last: Cell::new(Some(rect)),
             data_dir,
             events,
+            foreground_attempts: Cell::new(0),
         })
     }
 
@@ -214,15 +225,111 @@ impl Island {
     }
 
     /// Makes GPUI's window the foreground window with the keyboard and reports whether
-    /// Windows agreed. `SendInput` keys go to the foreground window.
+    /// Windows agreed. `SendInput` keys go to the foreground window. Called again until it
+    /// works; each call tries one more way ([`take_foreground`]).
     pub fn check_keyboard(&self, _window: &mut Window, _cx: &mut App) {
         let hwnd = self.parent.get() as HWND;
-        // SAFETY: plain Win32 calls on this thread with this window's live handle. Attaching
-        // to the foreground thread's input is the documented way past the foreground lock.
-        let foreground = unsafe {
-            let before = GetForegroundWindow();
-            if before != hwnd {
-                let other = GetWindowThreadProcessId(before, std::ptr::null_mut());
+        let attempt = self.foreground_attempts.get() + 1;
+        self.foreground_attempts.set(attempt);
+        // SAFETY: plain Win32 calls on this thread with this window's live handle.
+        let (before, how, foreground, desktop) = unsafe {
+            let before = describe_window(GetForegroundWindow());
+            let how = take_foreground(hwnd, attempt);
+            (before, how, GetForegroundWindow(), input_desktop())
+        };
+        let _ = self.webview.focus_parent();
+        let _ = self.events.unbounded_send(HostEvent::Keyboard {
+            ok: foreground == hwnd,
+            detail: format!(
+                "foreground window {:#x}, this window {:#x}; attempt {attempt}: {how}; in front before: {before}; input desktop: {desktop}",
+                foreground as usize, hwnd as usize
+            ),
+        });
+    }
+
+    pub fn close(self) -> bool {
+        true
+    }
+}
+
+/// The name of the desktop that gets the session's input: "Default" for a logged-on
+/// desktop, "Winlogon" while the session is locked or at the logon screen (keys then reach
+/// no application window).
+///
+/// # Safety
+///
+/// Plain queries with a local buffer.
+unsafe fn input_desktop() -> String {
+    // SAFETY: the handle is checked and closed; the buffer is as long as the length passed.
+    unsafe {
+        let desktop = OpenInputDesktop(0, 0, 0x0001 /* DESKTOP_READOBJECTS */);
+        if desktop.is_null() {
+            return "cannot be opened".into();
+        }
+        let mut name = [0u16; 64];
+        let mut needed = 0u32;
+        let ok = GetUserObjectInformationW(
+            desktop,
+            UOI_NAME,
+            name.as_mut_ptr().cast(),
+            (name.len() * 2) as u32,
+            &mut needed,
+        );
+        CloseDesktop(desktop);
+        if ok == 0 {
+            return "name not readable".into();
+        }
+        let len = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+        String::from_utf16_lossy(&name[..len])
+    }
+}
+
+/// A window for the log: handle, class and title.
+///
+/// # Safety
+///
+/// Plain queries; `hwnd` may be null or gone.
+unsafe fn describe_window(hwnd: HWND) -> String {
+    if hwnd.is_null() {
+        return "none".into();
+    }
+    let mut class = [0u16; 128];
+    let mut title = [0u16; 128];
+    // SAFETY: each buffer is as long as the length passed with it.
+    let (class_len, title_len) = unsafe {
+        (
+            GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32).max(0) as usize,
+            GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32).max(0) as usize,
+        )
+    };
+    format!(
+        "{:#x} class {:?} title {:?}",
+        hwnd as usize,
+        String::from_utf16_lossy(&class[..class_len]),
+        String::from_utf16_lossy(&title[..title_len])
+    )
+}
+
+/// Asks Windows to make `hwnd` the foreground window and says which way it tried last.
+/// Windows refuses a plain `SetForegroundWindow` from a process that did not get the last
+/// input, so each attempt goes one step further; every step is something a test may do in a
+/// session of its own (`--real-keys`), none presses a key that types anything.
+///
+/// # Safety
+///
+/// `hwnd` is this thread's live top-level window.
+unsafe fn take_foreground(hwnd: HWND, attempt: u32) -> &'static str {
+    // SAFETY: plain Win32 calls with a live window handle; the INPUT arrays are live and
+    // sized as passed.
+    unsafe {
+        let front = GetForegroundWindow();
+        if front == hwnd {
+            return "already the foreground window";
+        }
+        match attempt % 5 {
+            1 => {
+                // Attached to the foreground thread's input, the call is allowed.
+                let other = GetWindowThreadProcessId(front, std::ptr::null_mut());
                 let this = GetCurrentThreadId();
                 let attached =
                     other != 0 && other != this && AttachThreadInput(this, other, 1) != 0;
@@ -231,21 +338,47 @@ impl Island {
                 if attached {
                     AttachThreadInput(this, other, 0);
                 }
+                "SetForegroundWindow, attached to the foreground thread's input"
             }
-            GetForegroundWindow()
-        };
-        let _ = self.webview.focus_parent();
-        let _ = self.events.unbounded_send(HostEvent::Keyboard {
-            ok: foreground == hwnd,
-            detail: format!(
-                "foreground window {:#x}, this window {:#x}",
-                foreground as usize, hwnd as usize
-            ),
-        });
-    }
-
-    pub fn close(self) -> bool {
-        true
+            2 => {
+                // An input event from this process (a pointer move by nothing) first.
+                let nudge = INPUT {
+                    r#type: INPUT_MOUSE,
+                    Anonymous: INPUT_0 {
+                        mi: MOUSEINPUT {
+                            dx: 0,
+                            dy: 0,
+                            mouseData: 0,
+                            dwFlags: MOUSEEVENTF_MOVE,
+                            time: 0,
+                            dwExtraInfo: 0,
+                        },
+                    },
+                };
+                SendInput(1, &nudge, size_of::<INPUT>() as i32);
+                SetForegroundWindow(hwnd);
+                "SetForegroundWindow after a zero pointer move from this process"
+            }
+            3 => {
+                // With Alt held, Windows lets the foreground change.
+                let down = key_input(VK_MENU, false);
+                let up = key_input(VK_MENU, true);
+                SendInput(1, &down, size_of::<INPUT>() as i32);
+                SetForegroundWindow(hwnd);
+                SendInput(1, &up, size_of::<INPUT>() as i32);
+                "SetForegroundWindow with Alt held"
+            }
+            4 => {
+                ShowWindow(hwnd, SW_MINIMIZE);
+                ShowWindow(hwnd, SW_RESTORE);
+                SetForegroundWindow(hwnd);
+                "minimize, restore, SetForegroundWindow"
+            }
+            _ => {
+                SwitchToThisWindow(hwnd, 1);
+                "SwitchToThisWindow"
+            }
+        }
     }
 }
 
