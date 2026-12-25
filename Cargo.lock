@@ -1788,6 +1788,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "fa-islands-e2e"
+version = "0.0.0"
+dependencies = [
+ "fa-islands",
+ "gpui",
+ "gpui_platform",
+ "gtk",
+ "http",
+ "raw-window-handle",
+ "s1-bridge",
+ "s3-chats",
+ "serde_json",
+ "wry",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
