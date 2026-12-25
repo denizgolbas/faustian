@@ -144,10 +144,11 @@ pub fn account_dir(root: &Path, id: &str) -> PathBuf {
 }
 
 /// The Claude Code config folders under `<root>/accounts`, sorted, as `accounts.list` items
-/// (`{id, label, tool, toolName, signedIn, signIn?}`). Signed in: its own `.claude.json` has an
-/// `oauthAccount` (what `/login` writes); only that key's presence is read, nothing of it is
-/// returned. One not signed in says how: `signIn: {command, then}`, the command to paste in a
-/// terminal ([`sign_in_command`]) and what to type in it after (`/login`).
+/// (`{id, label, tool, toolName, signedIn, signIn?, plan?}`). Signed in: its own `.claude.json`
+/// has an `oauthAccount` (what `/login` writes); of it only `planDisplayName` is returned, as
+/// `plan` (at most 30 characters; v2's usage.js reads the same). One not signed in says how:
+/// `signIn: {command, then}`, the command to paste in a terminal ([`sign_in_command`]) and what
+/// to type in it after (`/login`).
 pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
     let mut ids: Vec<String> = std::fs::read_dir(root.join("accounts"))
         .into_iter()
@@ -167,6 +168,9 @@ pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
                 row["signIn"] =
                     serde_json::json!({"command": sign_in_command(&dir), "then": "/login"});
             }
+            if let Some(plan) = plan(&dir) {
+                row["plan"] = serde_json::json!(plan);
+            }
             row
         })
         .collect()
@@ -179,6 +183,15 @@ pub fn signed_in(dir: &Path) -> bool {
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .is_some_and(|v| v.get("oauthAccount").is_some_and(|a| !a.is_null()))
+}
+
+/// The plan the account is signed in with (`oauthAccount.planDisplayName` in its `.claude.json`,
+/// such as "Claude Max"), at most 30 characters; none when it does not say.
+fn plan(dir: &Path) -> Option<String> {
+    let b = std::fs::read(dir.join(".claude.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&b).ok()?;
+    let p = v["oauthAccount"]["planDisplayName"].as_str()?.trim();
+    (!p.is_empty()).then(|| p.chars().take(30).collect())
 }
 
 /// How to sign in once with the account folder `dir`: the command for a terminal.
@@ -469,6 +482,37 @@ mod tests {
         assert!(
             a[0].get("oauthAccount").is_none(),
             "nothing of the login is sent"
+        );
+    }
+
+    #[test]
+    fn a_signed_in_account_says_its_plan_and_nothing_else_of_its_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("accounts/max")).unwrap();
+        std::fs::create_dir_all(root.join("accounts/bare")).unwrap();
+        std::fs::write(
+            root.join("accounts/max/.claude.json"),
+            r#"{"oauthAccount": {"accountUuid": "0", "emailAddress": "someone@example.com",
+                "planDisplayName": " Claude Max with a very long plan name here "}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("accounts/bare/.claude.json"),
+            r#"{"oauthAccount": {"accountUuid": "1"}}"#,
+        )
+        .unwrap();
+        let a = list_accounts(root);
+        assert_eq!(a[0]["id"], "bare");
+        assert!(a[0].get("plan").is_none(), "it does not say");
+        assert_eq!(
+            a[1]["plan"], "Claude Max with a very long pl",
+            "trimmed, cut at 30"
+        );
+        assert!(
+            !a[1].to_string().contains("example.com"),
+            "nothing else of the login: {}",
+            a[1]
         );
     }
 

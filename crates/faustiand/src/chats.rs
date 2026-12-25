@@ -96,6 +96,9 @@ pub struct Chat {
     pub commands: Vec<Value>,
     /// How many of its subagents run now (the hub counts them).
     pub subagents: usize,
+    /// The settings its agent offered last (kept when the agent ends): the new agent dialog
+    /// offers its account's model and effort choices from them.
+    pub seen_options: Vec<Value>,
 }
 
 impl Chat {
@@ -126,6 +129,7 @@ impl Chat {
             usage: None,
             commands: Vec::new(),
             subagents: 0,
+            seen_options: Vec::new(),
         }
     }
 
@@ -521,6 +525,9 @@ impl Chat {
     pub fn set_options(&mut self, options: Vec<Value>) {
         if self.options == options {
             return;
+        }
+        if !options.is_empty() {
+            self.seen_options = options.clone();
         }
         self.options = options;
         let last = self.last_activity;
