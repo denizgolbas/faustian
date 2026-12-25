@@ -124,6 +124,20 @@ async fn a_permission_question_is_an_item_answered_by_permission_answer() {
         ])
     );
     let item = q["id"].as_str().unwrap();
+    // The chat's row says what it asks.
+    let row = |list: Value| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["key"] == chat)
+            .cloned()
+            .unwrap()
+    };
+    let r = row(a.call_raw("chats.list", json!({})).await.unwrap());
+    assert_eq!(
+        r["permission"],
+        json!({"title": "touch a file", "item": item})
+    );
     let wrong = a
         .call_raw(
             "permission.answer",
@@ -149,6 +163,8 @@ async fn a_permission_question_is_an_item_answered_by_permission_answer() {
                 .is_some_and(|i| i["text"] == "echo: permission one (allowed)")
     })
     .await;
+    let r = row(a.call_raw("chats.list", json!({})).await.unwrap());
+    assert!(r.get("permission").is_none(), "answered: {r}");
     let decided = v.items[&q["n"].as_u64().unwrap()].clone();
     assert_eq!(decided["state"], "decided");
     assert_eq!(decided["chosenId"], "allow");
