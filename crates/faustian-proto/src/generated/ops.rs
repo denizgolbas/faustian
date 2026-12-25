@@ -646,6 +646,48 @@ pub struct ChatRenameData {
     pub nickname: String,
 }
 
+/// `chat.flag` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatFlagArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// The mark.
+    pub flag: ChatFlagArgsFlag,
+    /// Set (true) or clear (false).
+    pub on: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatFlagArgsFlag {
+    #[serde(rename = "starred")]
+    Starred,
+    #[serde(rename = "important")]
+    Important,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChatFlagArgsFlag {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChatFlagArgsFlag::Starred => "starred",
+            ChatFlagArgsFlag::Important => "important",
+            ChatFlagArgsFlag::Unknown => "",
+        }
+    }
+}
+
+/// `chat.flag` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatFlagData {
+    pub chat: String,
+    pub flag: String,
+    pub on: bool,
+}
+
 /// `chat.forget` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatForgetArgs {
@@ -3002,6 +3044,29 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "nickname", kind: "string", required: true, cli: false, description: "The new nickname (trimmed; not empty)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.flag",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::Path(&["flag"]),
+        description: "Sets or clears one of a chat's marks: starred (followed) or important. Saved with the chat; its row (ChatSummary starred, important) says so.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "flag", kind: "string", required: true, cli: false, description: "The mark." },
+            ArgInfo { name: "on", kind: "boolean", required: true, cli: false, description: "Set (true) or clear (false)." },
         ],
         has_data: true,
     },

@@ -75,6 +75,9 @@ pub struct Chat {
     pub asleep: bool,
     /// Closed: in the history (`chats.history`), not the open list.
     pub closed: bool,
+    /// Its marks (`chat.flag`), saved with it.
+    pub starred: bool,
+    pub important: bool,
 }
 
 impl Chat {
@@ -96,6 +99,8 @@ impl Chat {
             dirty: true,
             asleep: false,
             closed: false,
+            starred: false,
+            important: false,
         }
     }
 
@@ -109,6 +114,8 @@ impl Chat {
         c.dirty = false;
         c.asleep = true;
         c.closed = s.closed;
+        c.starred = s.starred;
+        c.important = s.important;
         c
     }
 
@@ -123,6 +130,8 @@ impl Chat {
             last_activity: self.last_activity,
             items: self.items.clone(),
             closed: self.closed,
+            starred: self.starred,
+            important: self.important,
         }
     }
 
@@ -148,6 +157,8 @@ impl Chat {
             "waitingPermission": self.state == "permission",
             "autoApprove": false,
             "sleeping": self.asleep && self.state == "idle",
+            "starred": self.starred,
+            "important": self.important,
             "outcome": self.outcome(),
             "lastActivity": self.last_activity,
         });
