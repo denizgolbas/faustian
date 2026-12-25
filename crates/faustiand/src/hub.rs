@@ -26,6 +26,11 @@
 //!   `important` (saved with the chat; its row says so)
 //! - `chat.rename {chat, nickname}` → `{chat, nickname}`: trimmed, at most 200 characters; one
 //!   another chat has (as a nickname or a key) is refused, so a nickname names one chat
+//! - `chat.option {chat, option, value, confirmed?}` → `{chat, options}`: sets one of the chat's
+//!   settings (its row's and meta's `options`, the agent's ACP `configOptions`) on its running
+//!   agent ([`crate::options`]); a mode that acts without asking needs `confirmed` ("yes" or the
+//!   value), else `NEEDS_CONFIRM`. A chat whose agent starts in such a mode is set back to one
+//!   that asks, with a notice, before its first message goes.
 //! - `permission.answer {chat, item, option}` → `{chat, decision, decidedBy}`: answers the
 //!   agent's open permission question (a `permission` item, state `open`; the chat's state is
 //!   `permission` meanwhile) with an "allow once" or "reject" option. Questions still open when
