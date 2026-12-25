@@ -1,0 +1,774 @@
+//! The ACP conversation against a fake agent: this test binary again, filtered to `fake_agent`,
+//! which answers ACP on stdin/stdout the way Claude Code's adapter does. No network, no account.
+
+use faustian_agent::{
+    ADAPTERS_ENV, Agent, AgentError, AgentEvent, AgentSpec, ClaudeOpts, KEEP_ENV, PermAnswer,
+    PermissionPolicy, SessionId, SessionOpts, StopReason, TEST_ACP_ENV, adapter_entry,
+    claude_spec_in,
+};
+use serde_json::{Value, json};
+use std::ffi::OsString;
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::sync::mpsc::UnboundedReceiver;
+
+const FAKE: &str = "FAUSTIAN_AGENT_TEST_FAKE";
+const STUBBORN: &str = "FAUSTIAN_AGENT_TEST_STUBBORN";
+const X: &str = "FAUSTIAN_AGENT_TEST_X";
+
+// ------------------------------------------------------------------ the fake agent
+
+fn send(out: &mut std::io::Stdout, v: Value) {
+    writeln!(out, "{v}").unwrap();
+    out.flush().unwrap();
+}
+
+fn update(sid: &str, u: Value) -> Value {
+    json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}})
+}
+
+fn chunk(sid: &str, kind: &str, text: &str) -> Value {
+    update(
+        sid,
+        json!({"sessionUpdate": kind, "content": {"type": "text", "text": text}}),
+    )
+}
+
+/// Not a test of its own: the fake agent, when started by `spec()`.
+#[test]
+fn fake_agent() {
+    if std::env::var_os(FAKE).is_none() {
+        return;
+    }
+    let stdin = std::io::stdin();
+    let mut lines = stdin.lock().lines();
+    let mut out = std::io::stdout();
+    // The harness has printed `test fake_agent ... ` without a newline: start on a fresh line.
+    writeln!(out).unwrap();
+    let mut init = Value::Null;
+    let mut waiting: Option<Value> = None; // a prompt waiting for session/cancel
+    while let Some(Ok(line)) = lines.next() {
+        let Ok(m) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let id = m.get("id").cloned().unwrap_or(Value::Null);
+        let params = m.get("params").cloned().unwrap_or(Value::Null);
+        let sid = params["sessionId"].as_str().unwrap_or("").to_string();
+        let done = |out: &mut std::io::Stdout, reason: &str| {
+            send(
+                out,
+                json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": reason}}),
+            )
+        };
+        match m["method"].as_str() {
+            Some("initialize") => {
+                init = params;
+                send(
+                    &mut out,
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": 1, "agentCapabilities": {}, "agentInfo": {"name": "fake"}}}),
+                );
+            }
+            Some("session/new") => {
+                send(
+                    &mut out,
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "s1"}}),
+                );
+                let names: Vec<String> = std::env::vars_os()
+                    .map(|(k, _)| k.to_string_lossy().into_owned())
+                    .collect();
+                send(
+                    &mut out,
+                    update(
+                        "s1",
+                        json!({"sessionUpdate": "x_seen", "init": init, "new": params,
+                               "env": names, "x": std::env::var(X).ok()}),
+                    ),
+                );
+            }
+            Some("session/cancel") => {
+                if let Some(pid) = waiting.take() {
+                    send(
+                        &mut out,
+                        json!({"jsonrpc": "2.0", "id": pid, "result": {"stopReason": "cancelled"}}),
+                    );
+                }
+            }
+            Some("session/prompt") => {
+                let text = params["prompt"][0]["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                // Sends a request to the client and waits for its answer.
+                let mut ask = |out: &mut std::io::Stdout, rid: u64, method: &str, p: Value| {
+                    send(
+                        out,
+                        json!({"jsonrpc": "2.0", "id": rid, "method": method, "params": p}),
+                    );
+                    for l in lines.by_ref() {
+                        let r: Value = serde_json::from_str(&l.unwrap()).unwrap();
+                        if r["id"] == json!(rid) && r.get("method").is_none() {
+                            return r;
+                        }
+                    }
+                    std::process::exit(9);
+                };
+                match text.as_str() {
+                    "hello" => {
+                        send(&mut out, chunk(&sid, "agent_thought_chunk", "hmm"));
+                        send(&mut out, chunk(&sid, "agent_message_chunk", "Hel"));
+                        send(&mut out, chunk(&sid, "agent_message_chunk", "lo"));
+                        send(
+                            &mut out,
+                            update(
+                                &sid,
+                                json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Read a.txt", "kind": "read", "status": "pending"}),
+                            ),
+                        );
+                        send(
+                            &mut out,
+                            update(
+                                &sid,
+                                json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"}),
+                            ),
+                        );
+                        send(
+                            &mut out,
+                            update(&sid, json!({"sessionUpdate": "plan", "entries": []})),
+                        );
+                        done(&mut out, "end_turn");
+                    }
+                    "permission" => {
+                        let r = ask(
+                            &mut out,
+                            900,
+                            "session/request_permission",
+                            json!({
+                                "sessionId": sid,
+                                "toolCall": {"toolCallId": "t2", "title": "Run ls"},
+                                "options": [
+                                    {"optionId": "a", "name": "Always", "kind": "allow_always"},
+                                    {"optionId": "o", "name": "Once", "kind": "allow_once"},
+                                    {"optionId": "r", "name": "No", "kind": "reject_once"}
+                                ]
+                            }),
+                        );
+                        let o = &r["result"]["outcome"];
+                        let said = o["optionId"]
+                            .as_str()
+                            .unwrap_or(o["outcome"].as_str().unwrap_or("?"));
+                        send(
+                            &mut out,
+                            chunk(&sid, "agent_message_chunk", &format!("chose {said}")),
+                        );
+                        done(&mut out, "end_turn");
+                    }
+                    "unknown" => {
+                        let r = ask(
+                            &mut out,
+                            901,
+                            "fs/read_text_file",
+                            json!({"sessionId": sid, "path": "/x"}),
+                        );
+                        send(
+                            &mut out,
+                            chunk(
+                                &sid,
+                                "agent_message_chunk",
+                                &format!("error {}", r["error"]["code"]),
+                            ),
+                        );
+                        done(&mut out, "end_turn");
+                    }
+                    "error" => send(
+                        &mut out,
+                        json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "nope"}}),
+                    ),
+                    "wait" => waiting = Some(id.clone()),
+                    "crash" => {
+                        eprintln!("fake: going down");
+                        std::process::exit(3);
+                    }
+                    #[cfg(unix)]
+                    #[allow(clippy::zombie_processes)]
+                    // ended by the client's group kill
+                    "spawn" => {
+                        let c = std::process::Command::new("sleep")
+                            .arg("600")
+                            .spawn()
+                            .unwrap();
+                        send(
+                            &mut out,
+                            chunk(&sid, "agent_message_chunk", &c.id().to_string()),
+                        );
+                        done(&mut out, "end_turn");
+                    }
+                    other => {
+                        send(&mut out, chunk(&sid, "agent_message_chunk", other));
+                        done(&mut out, "max_tokens");
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    // End of input: an ACP agent exits. A stubborn one does not.
+    if std::env::var_os(STUBBORN).is_some() {
+        loop {
+            std::thread::park();
+        }
+    }
+    std::process::exit(0);
+}
+
+fn spec(stubborn: bool) -> AgentSpec {
+    let mut s = AgentSpec::new(std::env::current_exe().unwrap(), std::env::temp_dir());
+    s.args = ["--exact", "fake_agent", "--nocapture", "--test-threads=1"]
+        .map(String::from)
+        .to_vec();
+    s.env = vec![(FAKE.into(), "1".into()), (X.into(), "x".into())];
+    if stubborn {
+        s.env.push((STUBBORN.into(), "1".into()));
+    }
+    s
+}
+
+async fn start(policy: PermissionPolicy) -> (Agent, UnboundedReceiver<AgentEvent>, SessionId) {
+    let (agent, events) = Agent::start(spec(false), policy).await.unwrap();
+    let s = agent
+        .new_session(&std::env::temp_dir(), &SessionOpts::default())
+        .await
+        .unwrap();
+    (agent, events, s)
+}
+
+/// Events received so far (after a turn ended they have all arrived: the turn's end is
+/// emitted before `prompt` returns).
+fn drain(events: &mut UnboundedReceiver<AgentEvent>) -> Vec<AgentEvent> {
+    let mut v = Vec::new();
+    while let Ok(e) = events.try_recv() {
+        v.push(e);
+    }
+    v
+}
+
+fn text_of(events: &[AgentEvent]) -> String {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+// ------------------------------------------------------------------ tests
+
+#[tokio::test]
+async fn a_message_streams_its_answer_then_the_end_of_the_turn() {
+    let (agent, mut events, s) = start(PermissionPolicy::Reject).await;
+    assert_eq!(agent.init_result()["agentInfo"]["name"], "fake");
+    assert_eq!(
+        agent.prompt(&s, "hello").await.unwrap(),
+        StopReason::EndTurn
+    );
+    let ev = drain(&mut events);
+    let s1 = SessionId("s1".into());
+    assert!(
+        matches!(&ev[0], AgentEvent::Other { update, .. } if update["sessionUpdate"] == "x_seen")
+    );
+    assert_eq!(
+        ev[1..],
+        [
+            AgentEvent::Thought {
+                session: s1.clone(),
+                text: "hmm".into()
+            },
+            AgentEvent::Text {
+                session: s1.clone(),
+                text: "Hel".into()
+            },
+            AgentEvent::Text {
+                session: s1.clone(),
+                text: "lo".into()
+            },
+            AgentEvent::ToolCall {
+                session: s1.clone(),
+                id: "t1".into(),
+                title: "Read a.txt".into(),
+                kind: "read".into(),
+                status: "pending".into()
+            },
+            AgentEvent::ToolCallUpdate {
+                session: s1.clone(),
+                id: "t1".into(),
+                status: Some("completed".into()),
+                title: None
+            },
+            AgentEvent::Other {
+                session: s1.clone(),
+                update: json!({"sessionUpdate": "plan", "entries": []})
+            },
+            // The end of the turn, in the same stream, after its updates.
+            AgentEvent::TurnEnded {
+                session: s1.clone(),
+                stop: StopReason::EndTurn
+            },
+        ]
+    );
+    // Another turn on the same session, with another stop reason.
+    assert_eq!(
+        agent.prompt(&s, "abc").await.unwrap(),
+        StopReason::MaxTokens
+    );
+    let ev = drain(&mut events);
+    assert_eq!(text_of(&ev), "abc");
+    assert_eq!(
+        ev.last(),
+        Some(&AgentEvent::TurnEnded {
+            session: s1,
+            stop: StopReason::MaxTokens
+        })
+    );
+    let exit = agent.shutdown().await;
+    assert_eq!((exit.code, exit.killed), (Some(0), false));
+    assert!(matches!(
+        events.recv().await,
+        Some(AgentEvent::Exited { code: Some(0), .. })
+    ));
+    assert!(events.recv().await.is_none(), "Exited is the last event");
+}
+
+/// What the client says in `initialize` and `session/new`, and the environment the agent gets.
+#[tokio::test]
+async fn the_handshake_and_the_environment() {
+    let (agent, mut events) = Agent::start(spec(false), PermissionPolicy::Reject)
+        .await
+        .unwrap();
+    agent
+        .new_session(Path::new("/w"), &SessionOpts { persist: false })
+        .await
+        .unwrap();
+    let Some(AgentEvent::Other { update: seen, .. }) = events.recv().await else {
+        panic!()
+    };
+    let init = &seen["init"];
+    assert_eq!(init["protocolVersion"], 1);
+    assert_eq!(init["clientCapabilities"]["fs"]["readTextFile"], false);
+    assert_eq!(init["clientCapabilities"]["terminal"], false);
+    assert_eq!(init["clientInfo"]["name"], "faustian");
+    assert_eq!(seen["new"]["cwd"], "/w");
+    assert_eq!(seen["new"]["mcpServers"], json!([]));
+    assert_eq!(
+        seen["new"]["_meta"]["claudeCode"]["options"]["persistSession"],
+        false
+    );
+    // An allow-list, not the parent's environment: nothing else reaches the agent.
+    assert_eq!(seen["x"], "x");
+    let names: Vec<&str> = seen["env"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    for n in &names {
+        assert!(
+            KEEP_ENV.contains(n) || [FAKE, X].contains(n),
+            "{n} was passed on"
+        );
+    }
+    assert!(names.contains(&"PATH"));
+    agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_persisted_session_sends_no_meta() {
+    let (agent, mut events, _s) = start(PermissionPolicy::Reject).await;
+    let Some(AgentEvent::Other { update: seen, .. }) = events.recv().await else {
+        panic!()
+    };
+    assert!(seen["new"].get("_meta").is_none());
+    agent.shutdown().await;
+}
+
+/// The policy answers (never "always"), and the request is still reported so the user can see
+/// why the agent stopped.
+#[tokio::test]
+async fn permission_policies_answer_and_report() {
+    for (policy, chosen) in [
+        (PermissionPolicy::AllowOnce, "o"),
+        (PermissionPolicy::Reject, "r"),
+    ] {
+        let (agent, mut events, s) = start(policy).await;
+        agent.prompt(&s, "permission").await.unwrap();
+        let ev = drain(&mut events);
+        let reported: Vec<_> = ev
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::Permission {
+                    title, answered, ..
+                } => Some((title.as_str(), answered.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            reported,
+            [("Run ls", Some(PermAnswer::Selected(chosen.into())))],
+            "{policy:?}"
+        );
+        assert_eq!(text_of(&ev), format!("chose {chosen}"), "{policy:?}");
+        agent.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn an_asked_permission_waits_for_the_answer() {
+    for (answer, said) in [
+        (PermAnswer::Selected("a".into()), "chose a"),
+        (PermAnswer::Cancelled, "chose cancelled"),
+    ] {
+        let (agent, mut events, s) = start(PermissionPolicy::Ask).await;
+        let agent = std::sync::Arc::new(agent);
+        let turn = tokio::spawn({
+            let agent = agent.clone();
+            let s = s.clone();
+            async move { agent.prompt(&s, "permission").await }
+        });
+        let (id, options) = loop {
+            if let AgentEvent::Permission {
+                id,
+                title,
+                options,
+                session,
+                answered,
+            } = events.recv().await.unwrap()
+            {
+                assert_eq!(
+                    (title.as_str(), session, answered),
+                    ("Run ls", s.clone(), None)
+                );
+                break (id, options);
+            }
+        };
+        assert_eq!(
+            options.iter().map(|o| o.kind.as_str()).collect::<Vec<_>>(),
+            ["allow_always", "allow_once", "reject_once"]
+        );
+        agent.answer_permission(id, answer);
+        // Already answered: ignored.
+        agent.answer_permission(id, PermAnswer::Selected("o".into()));
+        assert_eq!(turn.await.unwrap().unwrap(), StopReason::EndTurn);
+        assert_eq!(text_of(&drain(&mut events)), said);
+        agent.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn requests_we_did_not_offer_are_method_not_found() {
+    let (agent, mut events, s) = start(PermissionPolicy::Reject).await;
+    agent.prompt(&s, "unknown").await.unwrap();
+    assert_eq!(text_of(&drain(&mut events)), "error -32601");
+    agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_error_answer_fails_the_turn() {
+    let (agent, mut events, s) = start(PermissionPolicy::Reject).await;
+    match agent.prompt(&s, "error").await {
+        Err(AgentError::Rpc { code, message }) => {
+            assert_eq!((code, message.as_str()), (-32000, "nope"))
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(drain(&mut events).iter().any(|e| matches!(e,
+        AgentEvent::TurnFailed { session, error } if session == &s && error.contains("nope"))));
+    agent.shutdown().await;
+}
+
+/// `cancel` from another task while `prompt` waits (the agent is shared by reference).
+#[tokio::test]
+async fn cancel_from_another_task_ends_the_turn() {
+    let (agent, mut events, s) = start(PermissionPolicy::Reject).await;
+    let agent = std::sync::Arc::new(agent);
+    let turn = tokio::spawn({
+        let agent = agent.clone();
+        let s = s.clone();
+        async move { agent.prompt(&s, "wait").await }
+    });
+    // A cancel that reaches the agent before the prompt is ignored by it; send until it lands.
+    while !turn.is_finished() {
+        agent.cancel(&s);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(turn.await.unwrap().unwrap(), StopReason::Cancelled);
+    assert!(drain(&mut events).iter().any(|e| matches!(
+        e,
+        AgentEvent::TurnEnded {
+            stop: StopReason::Cancelled,
+            ..
+        }
+    )));
+    agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_agent_that_dies_fails_the_turn_and_every_later_call() {
+    let (agent, mut events, s) = start(PermissionPolicy::Reject).await;
+    match agent.prompt(&s, "crash").await {
+        Err(AgentError::Exited { code, stderr_tail }) => {
+            assert_eq!(code, Some(3));
+            assert!(stderr_tail.contains("fake: going down"), "{stderr_tail}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        agent.prompt(&s, "hello").await,
+        Err(AgentError::Exited { code: Some(3), .. })
+    ));
+    let last = loop {
+        match events.recv().await {
+            Some(e @ AgentEvent::Exited { .. }) => break e,
+            Some(_) => continue,
+            None => panic!("no Exited event"),
+        }
+    };
+    assert!(matches!(last, AgentEvent::Exited { code: Some(3), .. }));
+    assert!(events.recv().await.is_none(), "Exited is the last event");
+    assert!(agent.has_exited());
+    let e = agent.shutdown().await;
+    assert_eq!((e.code, e.killed), (Some(3), false));
+}
+
+#[tokio::test]
+async fn shutdown_twice_reports_the_same_end() {
+    let (agent, _events, _s) = start(PermissionPolicy::Reject).await;
+    let a = agent.shutdown().await;
+    let b = agent.shutdown().await;
+    assert_eq!(a, b);
+    assert_eq!((a.code, a.killed), (Some(0), false));
+}
+
+#[tokio::test]
+async fn an_agent_that_ignores_end_of_input_is_killed() {
+    let (agent, _events) = Agent::start(spec(true), PermissionPolicy::Reject)
+        .await
+        .unwrap();
+    let e = agent.shutdown_with(Duration::from_millis(300)).await;
+    assert!(e.killed);
+    assert_eq!(e.code, None, "ended by a signal");
+}
+
+/// Stopping the agent ends what it started too (its process group).
+#[cfg(unix)]
+#[tokio::test]
+async fn shutdown_ends_what_the_agent_started() {
+    let (agent, mut events, s) = start(PermissionPolicy::Reject).await;
+    agent.prompt(&s, "spawn").await.unwrap();
+    let pid: i32 = text_of(&drain(&mut events)).parse().unwrap();
+    // SAFETY: kill with signal 0 only checks that the process exists.
+    let alive = |pid: i32| unsafe { libc::kill(pid, 0) } == 0;
+    assert!(alive(pid));
+    let e = agent.shutdown().await;
+    assert!(!e.killed);
+    // Killed at once; it may take a moment to be reaped by init.
+    for _ in 0..500 {
+        if !alive(pid) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the agent's child {pid} is still running");
+}
+
+#[tokio::test]
+async fn a_missing_program_is_a_spawn_error() {
+    let mut s = spec(false);
+    s.executable = std::env::temp_dir().join("no-such-agent-program");
+    assert!(matches!(
+        Agent::start(s, PermissionPolicy::Reject).await,
+        Err(AgentError::Spawn(_))
+    ));
+}
+
+// ------------------------------------------------------------------ claude_spec
+
+/// Installs a stand-in adapter (an empty entry file and its package.json) in an adapters folder.
+fn adapters_in(dir: &Path) -> PathBuf {
+    let entry = adapter_entry(dir);
+    std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+    std::fs::write(&entry, "").unwrap();
+    std::fs::write(
+        entry
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("package.json"),
+        r#"{"version": "0.116.0"}"#,
+    )
+    .unwrap();
+    entry
+}
+
+fn opts(root: &Path) -> ClaudeOpts {
+    ClaudeOpts {
+        data_root: root.into(),
+        account_dir: Some(root.join("accounts").join("claude")),
+        cwd: root.join("w"),
+        node: Some(root.join("bin-a").join("node")),
+        claude: Some(root.join("bin-b").join("claude")),
+    }
+}
+
+/// The environment `claude_spec` reads, with a home of our own (never the real `~/.faustian`).
+fn env_of(pairs: &[(&str, &Path)]) -> impl Fn(&str) -> Option<OsString> + use<> {
+    let pairs: Vec<(String, OsString)> = pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.as_os_str().to_owned()))
+        .collect();
+    move |k| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+}
+
+const HOME: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+#[test]
+fn claude_spec_needs_the_adapter_and_says_how_to_install_it() {
+    let d = tempfile::tempdir().unwrap();
+    let e = claude_spec_in(&opts(d.path()), &env_of(&[(HOME, d.path())])).unwrap_err();
+    let t = e.to_string();
+    assert!(matches!(e, AgentError::Missing(_)));
+    assert!(
+        t.contains("npm install --prefix")
+            && t.contains("@agentclientprotocol/claude-agent-acp@0.116.0"),
+        "{t}"
+    );
+}
+
+#[test]
+fn claude_spec_runs_the_adapter_on_node_for_the_account() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("root");
+    let entry = adapters_in(&root.join("adapters"));
+    let o = opts(&root);
+    let s = claude_spec_in(&o, &env_of(&[(HOME, d.path())])).unwrap();
+    assert_eq!(s.executable, root.join("bin-a").join("node"));
+    assert_eq!(s.args, [entry.to_string_lossy()]);
+    assert_eq!(s.cwd, root.join("w"));
+    assert!(s.notes.is_empty(), "{:?}", s.notes);
+    assert_eq!(
+        s.keep_env,
+        KEEP_ENV.iter().map(|s| s.to_string()).collect::<Vec<_>>()
+    );
+    let env = |k: &str| s.env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    assert_eq!(
+        env("CLAUDE_CODE_EXECUTABLE"),
+        Some(root.join("bin-b").join("claude").to_string_lossy().into())
+    );
+    assert_eq!(
+        env("CLAUDE_CONFIG_DIR"),
+        Some(
+            root.join("accounts")
+                .join("claude")
+                .to_string_lossy()
+                .into()
+        )
+    );
+    let path = env("PATH").unwrap();
+    let dirs: Vec<_> = std::env::split_paths(&path).collect();
+    assert_eq!(dirs[..2], [root.join("bin-a"), root.join("bin-b")]);
+    for name in [
+        "CLAUDECODE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CONFIG_DIR",
+        "ANTHROPIC_API_KEY",
+        "FAUSTIAN_CHAT_TOKEN",
+    ] {
+        assert!(!KEEP_ENV.contains(&name), "{name}");
+    }
+
+    // No account: no CLAUDE_CONFIG_DIR at all (Claude Code's own sign-in).
+    let s = claude_spec_in(
+        &ClaudeOpts {
+            account_dir: None,
+            ..o
+        },
+        &env_of(&[(HOME, d.path())]),
+    )
+    .unwrap();
+    assert!(s.env.iter().all(|(n, _)| n != "CLAUDE_CONFIG_DIR"));
+}
+
+/// FAUSTIAN_ACP_ADAPTERS, then `<root>/adapters`, then v2's install (read only, with a note).
+#[test]
+fn the_adapter_is_looked_for_in_order() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("root");
+    let home = d.path().join("home");
+    let v2 = adapters_in(&home.join(".faustian").join("adapters"));
+    let env = env_of(&[(HOME, &home)]);
+    let s = claude_spec_in(&opts(&root), &env).unwrap();
+    assert_eq!(s.args, [v2.to_string_lossy()]);
+    assert!(
+        s.notes
+            .iter()
+            .any(|n| n.contains("v2's adapter install") && n.contains("read only")),
+        "{:?}",
+        s.notes
+    );
+
+    let own = adapters_in(&root.join("adapters"));
+    let s = claude_spec_in(&opts(&root), &env).unwrap();
+    assert_eq!(s.args, [own.to_string_lossy()]);
+    assert!(s.notes.is_empty());
+
+    let named_dir = d.path().join("named");
+    let named = adapters_in(&named_dir);
+    std::fs::write(
+        named
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("package.json"),
+        r#"{"version": "0.200.0"}"#,
+    )
+    .unwrap();
+    let s = claude_spec_in(
+        &opts(&root),
+        &env_of(&[(HOME, &home), (ADAPTERS_ENV, &named_dir)]),
+    )
+    .unwrap();
+    assert_eq!(s.args, [named.to_string_lossy()]);
+    assert!(
+        s.notes
+            .iter()
+            .any(|n| n.contains("0.200.0") && n.contains("0.116.0")),
+        "{:?}",
+        s.notes
+    );
+}
+
+/// FAUSTIAN_TEST_ACP replaces the whole command (faustiand's and the app's tests use it).
+#[test]
+fn the_test_stand_in_replaces_the_command() {
+    let d = tempfile::tempdir().unwrap();
+    let stub = d.path().join("stub");
+    let s = claude_spec_in(
+        &opts(d.path()),
+        &env_of(&[(HOME, d.path()), (TEST_ACP_ENV, &stub)]),
+    )
+    .unwrap();
+    assert_eq!(s.executable, stub);
+    assert!(s.args.is_empty());
+    assert_eq!(
+        s.env,
+        [(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            d.path()
+                .join("accounts")
+                .join("claude")
+                .to_string_lossy()
+                .into_owned()
+        )]
+    );
+}
