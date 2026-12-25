@@ -9,6 +9,10 @@
 //!   `chat.delta` events; `chat.unsubscribe {sub}`
 //! - `chat.page {chat, before?|after?|around?, limit?}` → `ChatPage`
 //! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn, drops waiting messages
+//! - `permission.answer {chat, item, option}` → `{chat, decision, decidedBy}`: answers the
+//!   agent's open permission question (a `permission` item, state `open`; the chat's state is
+//!   `permission` meanwhile) with an "allow once" or "reject" option. Questions still open when
+//!   the turn stops or ends are answered "cancelled".
 //! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn}]}` (folders under
 //!   `<root>/accounts`)
 //! - `chats.list` → `ChatSummary` rows
@@ -23,8 +27,8 @@
 
 use crate::chats::{Chat, Sub, TAIL, delta};
 use faustian_agent::{
-    self as agent, Agent, AgentEvent, ClaudeOpts, PermissionPolicy, SessionId, SessionOpts,
-    StopReason,
+    self as agent, Agent, AgentEvent, ClaudeOpts, PermAnswer, PermissionId, PermissionPolicy,
+    SessionId, SessionOpts, StopReason,
 };
 use faustian_hub_wire::{Conn, Handler, HubError, Lane};
 use faustian_proto::{Call, ErrorCode};
@@ -44,6 +48,8 @@ struct Session {
     session_id: Option<SessionId>,
     busy: bool,
     queue: VecDeque<String>,
+    /// Open permission questions: item id → the agent's request and the item's `n`.
+    perms: HashMap<String, (PermissionId, usize)>,
 }
 
 struct Entry {
@@ -65,6 +71,23 @@ pub struct Hub {
     say: Say,
     /// The connections that made a call, by `welcome.client` (only with `test_ops`).
     conns: Mutex<HashMap<String, Conn>>,
+}
+
+/// Answers the open permission questions "cancelled" (the turn stopped or ended) and marks
+/// their items so.
+fn cancel_perms(e: &mut Entry) {
+    for (_, (perm, n)) in e.session.perms.drain() {
+        if let Some(agent) = &e.session.agent {
+            agent.answer_permission(perm, PermAnswer::Cancelled);
+        }
+        e.chat.update_item(n, |it| {
+            it.insert("state".into(), json!("cancelled"));
+        });
+    }
+    if e.chat.state == "permission" {
+        e.chat
+            .set_state(if e.session.busy { "running" } else { "idle" });
+    }
 }
 
 /// A turn is over: the chat is idle again (unless it failed); `true`: send the next message.
@@ -124,6 +147,7 @@ impl Hub {
                     session_id: None,
                     busy: false,
                     queue: VecDeque::new(),
+                    perms: HashMap::new(),
                 },
             },
         );
@@ -243,6 +267,7 @@ impl Hub {
                     session_id: None,
                     busy: false,
                     queue,
+                    perms: HashMap::new(),
                 },
             },
         );
@@ -281,8 +306,8 @@ impl Hub {
                 e.chat.add("notice", n);
             }
         });
-        // Permissions are not in this preview yet: every request is refused, and shown.
-        let (agent, mut events) = match Agent::start(spec, PermissionPolicy::Reject).await {
+        // Every permission question waits for `permission.answer`.
+        let (agent, mut events) = match Agent::start(spec, PermissionPolicy::Ask).await {
             Ok(started) => started,
             Err(e) => return fail(&self, format!("the agent did not start: {e}")),
         };
@@ -302,7 +327,13 @@ impl Hub {
             .await
         {
             Ok(sid) => sid,
-            Err(e) => return fail(&self, format!("the agent could not open a session: {e}")),
+            Err(e) => {
+                // The process (and the Claude Code under it) must not outlive the failed chat.
+                self.with_chat(&key, |e| e.session.agent = None);
+                fail(&self, format!("the agent could not open a session: {e}"));
+                agent.shutdown_with(Duration::from_secs(1)).await;
+                return;
+            }
         };
         self.with_chat(&key, |e| {
             e.session.session_id = Some(sid);
@@ -348,37 +379,63 @@ impl Hub {
                 }
                 AgentEvent::ToolCall { title, .. } => {
                     e.chat.close_open();
-                    let title = if title.is_empty() { "a tool".into() } else { title };
+                    let title = if title.is_empty() {
+                        "a tool".into()
+                    } else {
+                        title
+                    };
                     e.chat.add("notice", &format!("Tool: {title}"));
                     false
                 }
                 AgentEvent::Permission {
+                    id,
                     title,
-                    answered: Some(_),
+                    options,
+                    answered: None,
                     ..
                 } => {
                     e.chat.close_open();
-                    let title = if title.is_empty() { "an action".into() } else { title };
-                    e.chat.add(
-                        "notice",
-                        &format!("The agent asked to run {title}; refused (permissions are not in this preview yet)."),
-                    );
+                    let title = if title.is_empty() {
+                        "an action".into()
+                    } else {
+                        title
+                    };
+                    let options: Vec<Value> = options
+                        .iter()
+                        .map(|o| json!({"id": o.id, "name": o.name, "kind": o.kind}))
+                        .collect();
+                    let mut item = Map::new();
+                    item.insert("kind".into(), json!("permission"));
+                    item.insert("title".into(), json!(title));
+                    item.insert("options".into(), Value::Array(options));
+                    item.insert("state".into(), json!("open"));
+                    let (n, item_id) = e.chat.add_item(item);
+                    e.session.perms.insert(item_id, (id, n));
+                    e.chat.set_state("permission");
                     false
                 }
                 AgentEvent::TurnEnded { stop, .. } => {
+                    cancel_perms(e);
                     e.chat.close_open();
                     if !matches!(stop, StopReason::EndTurn | StopReason::Cancelled) {
-                        e.chat
-                            .add("notice", &format!("the turn ended: {}", stop.as_str()));
+                        let why = match stop.as_str() {
+                            "" => "the turn ended with no reason given".to_string(),
+                            r => format!("the turn ended: {r}"),
+                        };
+                        e.chat.add("notice", &why);
                     }
                     end_turn(e)
                 }
                 AgentEvent::TurnFailed { error, .. } => {
+                    cancel_perms(e);
                     e.chat.close_open();
                     e.chat.add("notice", &format!("the turn failed: {error}"));
                     end_turn(e)
                 }
+                // Ended by the hub (it is stopping, or the session never opened): nothing to say.
+                AgentEvent::Exited { .. } if e.session.agent.is_none() => false,
                 AgentEvent::Exited { code, stderr_tail } => {
+                    cancel_perms(e);
                     e.session.agent = None;
                     e.session.busy = false;
                     e.chat.close_open();
@@ -387,7 +444,11 @@ impl Hub {
                         Some(c) => format!("the agent process exited (code {c})"),
                         None => "the agent process exited".to_string(),
                     };
-                    let text = if tail.is_empty() { why } else { format!("{why}: {tail}") };
+                    let text = if tail.is_empty() {
+                        why
+                    } else {
+                        format!("{why}: {tail}")
+                    };
                     e.chat.add("notice", &text);
                     e.chat.set_state("failed");
                     false
@@ -499,12 +560,64 @@ impl Hub {
         let e = Self::find(&mut chats, name)
             .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
         e.session.queue.clear();
+        // ACP: a cancelled turn's open permission questions are answered "cancelled".
+        cancel_perms(e);
         if e.session.busy
             && let (Some(agent), Some(sid)) = (&e.session.agent, &e.session.session_id)
         {
             agent.cancel(sid);
         }
         Ok(json!({"chat": e.chat.key, "state": e.chat.state}))
+    }
+
+    /// `permission.answer`: the user's choice for an open permission question.
+    fn answer_permission(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let s = |k: &str| {
+            args.get(k)
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad(format!("permission.answer needs {k}")))
+        };
+        let (name, item, option) = (s("chat")?, s("item")?, s("option")?);
+        let mut chats = self.chats.lock().unwrap();
+        let e = Self::find(&mut chats, name)
+            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        let &(perm, n) = e.session.perms.get(item).ok_or_else(|| {
+            HubError::new(
+                ErrorCode::NotFound,
+                format!("no open permission question {item:?} in chat {name:?}"),
+            )
+        })?;
+        let kind = e.chat.items[n]["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|o| o["id"] == option)
+            .and_then(|o| o["kind"].as_str())
+            .ok_or_else(|| bad(format!("question {item:?} has no option {option:?}")))?
+            .to_string();
+        // "Allow always" would change what the agent may do from now on: not in this preview.
+        if !matches!(
+            kind.as_str(),
+            "allow_once" | "reject_once" | "reject_always"
+        ) {
+            return Err(bad(format!(
+                "option {option:?} is {kind:?}; answer with an \"allow once\" or \"reject\" option"
+            )));
+        }
+        e.session.perms.remove(item);
+        if let Some(agent) = &e.session.agent {
+            agent.answer_permission(perm, PermAnswer::Selected(option.to_string()));
+        }
+        e.chat.update_item(n, |it| {
+            it.insert("state".into(), json!("decided"));
+            it.insert("chosenId".into(), json!(option));
+            it.insert("decision".into(), json!(kind));
+            it.insert("decidedBy".into(), json!("you"));
+        });
+        if e.session.perms.is_empty() && e.chat.state == "permission" {
+            e.chat.set_state("running");
+        }
+        Ok(json!({"chat": e.chat.key, "decision": kind, "decidedBy": "you"}))
     }
 
     fn unsubscribe(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
@@ -552,6 +665,7 @@ impl Handler for Hub {
             "chat.unsubscribe" => self.unsubscribe(conn, &args),
             "chat.page" => self.page(&args),
             "chat.stop" => self.stop_turn(&args),
+            "permission.answer" => self.answer_permission(&args),
             "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),
             "test.emit" if self.test_ops => self.test_emit(&args),
             "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),

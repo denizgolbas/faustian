@@ -118,7 +118,10 @@
       const kept = init && init.state && init.state.draft;
       if (typeof kept === "string" && kept) deliver({ type: "draft", text: kept });
       for (const m of waiting.splice(0)) post(m);
-      requestAnimationFrame(() => B.ready());
+      // After the first frame; a hidden page (a warm island, a window not shown) gets no
+      // frames, so it says ready on the next task instead of never.
+      if (document.visibilityState === "hidden") setTimeout(() => B.ready(), 0);
+      else requestAnimationFrame(() => B.ready());
     },
     (e) => console.error(`sys.hello failed: ${e && e.message}`),
   );

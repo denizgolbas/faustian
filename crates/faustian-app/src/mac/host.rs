@@ -99,6 +99,14 @@ impl Island {
         })
     }
 
+    /// Runs `js` in the page and hands its JSON result to `done` (the smoke checks read what
+    /// the page drew).
+    pub fn read(&self, js: &str, done: impl Fn(String) + Send + 'static) {
+        if let Err(e) = self.webview.evaluate_script_with_callback(js, done) {
+            eprintln!("faustian-app: island read failed: {e}");
+        }
+    }
+
     /// Hands the page one script (a bridge envelope's `to_page_script`).
     pub fn post(&self, script: &str) {
         if let Err(e) = self.webview.evaluate_script(script) {

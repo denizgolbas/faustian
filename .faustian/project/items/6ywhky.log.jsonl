@@ -3,3 +3,4 @@
 {"at":"2026-12-24T10:24:03Z","by":"agent Planlayıcı","kind":"edit","fields":["criteria","description"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","reviewAccount","description"]}
 {"at":"2026-12-25T18:44:09Z","by":"agent c98tv5 yazarı","kind":"edit","fields":["status","account"],"note":"Ü0: uygulama tarafı devralındı (koordinatör)"}
+{"at":"2026-12-25T19:58:40Z","by":"agent c98tv5 yazarı","kind":"note","note":"v2 sohbet dosyaları + dizgiler v3'e taşındı (#206, birleşti); chat-compat.js gizli sayfada ready düzeltmesi #212'de. Kalan: v2 kabuk sayfasının (shell) taşınması."}

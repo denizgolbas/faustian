@@ -238,6 +238,41 @@ impl Chat {
         n
     }
 
+    /// Adds an item made of `fields` (its `kind` and the rest; `id`, `n`, `rev` and `time` are
+    /// set here); its `n` and `id`.
+    pub fn add_item(&mut self, fields: Map<String, Value>) -> (usize, String) {
+        let n = self.items.len();
+        let id = new_id();
+        let mut item = Map::new();
+        item.insert(
+            "kind".into(),
+            fields.get("kind").cloned().unwrap_or(json!("notice")),
+        );
+        item.insert("id".into(), json!(id));
+        item.insert("n".into(), json!(n));
+        item.insert("rev".into(), json!(0));
+        item.insert("time".into(), json!(now_ms()));
+        for (k, v) in fields {
+            item.entry(k).or_insert(v);
+        }
+        let item = Value::Object(item);
+        self.items.push(item.clone());
+        self.emit(vec![json!({"op": "upsert", "item": item})], false);
+        (n, id)
+    }
+
+    /// Changes item `n` with `f` (its `rev` goes up) and sends it again whole.
+    pub fn update_item(&mut self, n: usize, f: impl FnOnce(&mut Map<String, Value>)) {
+        let Some(Value::Object(item)) = self.items.get_mut(n) else {
+            return;
+        };
+        f(item);
+        let rev = item.get("rev").and_then(Value::as_u64).unwrap_or(0) + 1;
+        item.insert("rev".into(), json!(rev));
+        let item = Value::Object(item.clone());
+        self.emit(vec![json!({"op": "upsert", "item": item})], false);
+    }
+
     /// Appends text to item `n`'s `text`.
     pub fn append(&mut self, n: usize, add: &str) {
         if add.is_empty() {
