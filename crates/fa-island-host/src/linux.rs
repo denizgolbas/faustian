@@ -3,7 +3,7 @@
 //! From the S3 host (`s3-chats/src/host_linux.rs`) and S1's before it: GPUI's Linux backend
 //! has no GTK main loop, so the islands live on one thread that runs `gtk::main()` with its
 //! own X connection, and every call crosses to it as a queued closure. That thread is never
-//! ended. The engine's reports come from that thread, which is why an [`Inbox`] can cross
+//! ended. The engine's reports come from that thread, which is why [`Reports`] can cross
 //! threads.
 //!
 //! Every island after the first is put into the first one's web process (`related-view`,
@@ -36,7 +36,7 @@ use wry::{
 };
 
 use crate::{
-    Inbox, PhysRect, Spec,
+    PhysRect, Reports, Spec,
     child::{Change, Slot},
     message, navigation, new_window, respond,
 };
@@ -126,7 +126,7 @@ fn to_wry(rect: PhysRect) -> Rect {
 }
 
 /// On the island thread.
-fn build(id: usize, spec: Spec, inbox: Inbox, parent: u32) -> Result<(), String> {
+fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<(), String> {
     let start = spec.start.clone();
     let (files, rule) = (spec.clone(), spec);
     let (nav, popups, messages) = (inbox.clone(), inbox.clone(), inbox);
@@ -167,17 +167,17 @@ fn build(id: usize, spec: Spec, inbox: Inbox, parent: u32) -> Result<(), String>
 }
 
 /// One island: its web view lives on the island thread, this is its handle.
-pub struct Island {
+pub struct Web {
     id: usize,
     slot: Rc<Slot>,
 }
 
-impl Island {
+impl Web {
     /// Creates the island in `window`, from a task (outside any window update). The same
     /// call on every OS. Returns when the web view exists.
     pub fn open(
         spec: Spec,
-        inbox: Inbox,
+        inbox: Reports,
         window: AnyWindowHandle,
         cx: &mut AsyncApp,
     ) -> anyhow::Result<Self> {
@@ -186,7 +186,7 @@ impl Island {
     }
 
     /// `parent` is the GPUI window's X window id.
-    pub fn create(spec: Spec, inbox: Inbox, parent: u32) -> anyhow::Result<Self> {
+    pub fn create(spec: Spec, inbox: Reports, parent: u32) -> anyhow::Result<Self> {
         gtk_thread().map_err(anyhow::Error::msg)?;
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
@@ -266,7 +266,7 @@ impl Island {
     }
 }
 
-impl Drop for Island {
+impl Drop for Web {
     /// Destroys the web view and waits until the X server has done it (the GPUI window must
     /// outlive its child windows; see the S1 host's `close`).
     fn drop(&mut self) {
