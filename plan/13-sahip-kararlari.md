@@ -406,3 +406,12 @@ Sahip ayrı bir seçim bildirmedi; onay, önüne konan önerilerle birlikte alı
 - **Etkileşim:** tasarım sistemiyle gelen genel hover ve basılı kuralları (0mf43w) onayın içindedir.
 
 Onaydan sonra tasarım değişikliği yine sahibin onayıyla olur. Sahipten inceleme notu gelmedi; `design/notes.md` açılmadı (açık madde 0).
+
+## Karar: arayüz yapımı D-G onayıyla başladı; adaya bağlı olmayan kısım G0'ı beklemez (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Sahip D-G onayında "tasarımı da yap artık" dedi.
+
+- **cbs19b** (beta için ekran görüntüleri) başladı; yalnız D-G'ye bağlıydı.
+- **v57vpn** (fa-ui crate'i, lint, belirteç hattı, i18n) başladı. Maddenin 3d71k6'ya (ada yöneticisi) bağı yalnız UI-1.3'ün "adalara canlı tema geçişi" yarısı içindir; o yarı 3d71k6 birleşene kadar açık kalır, madde o zamana dek `done` olabilir, `accepted` olamaz.
+- **Risk, bilerek alındı:** G0 denemeleri (S3, sürücü, dondurma, odak) sürüyor. G0 arayüz yığınını değiştirirse v57vpn'in yerel (GPUI) kısmı yeniden yazılır. Belirteç hattı, lint kuralı ve metin tabloları yığından bağımsızdır.
+- 3d71k6'ya bağlı diğer arayüz maddeleri (ydm9g7, 9k7wqw, 6ywhky, gymy0f, 00fyzh, 3n1by1) sıralarını bekler.
