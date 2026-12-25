@@ -24,7 +24,7 @@ use std::future::Future;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -161,6 +161,14 @@ impl Starter {
             .collect()
     }
 
+    /// Waits until every process this starter spawned has ended (reaped), for at most `limit`.
+    /// `true` when all have.
+    pub fn wait_spawned(&self, limit: Duration) -> bool {
+        let deadline = std::time::Instant::now() + limit;
+        let all: Vec<Spawned> = self.spawned.lock().unwrap().clone();
+        all.iter().all(|s| s.wait_until(deadline))
+    }
+
     /// Spawns the hub and waits until `probe` succeeds against a ready hub. `probe` is tried only
     /// once `hub.json` says `ready` for a live process; a probe that fails with a retryable error
     /// (not running yet, a stale `ready`) is tried again on the next poll. Any other probe error
@@ -226,12 +234,26 @@ pub fn start_err(root: &Root) -> PathBuf {
 #[derive(Debug, Clone)]
 struct Spawned {
     pid: u32,
-    status: Arc<Mutex<Option<ExitStatus>>>,
+    /// The exit status once the reaper has it; the condition variable is told then.
+    status: Arc<(Mutex<Option<ExitStatus>>, Condvar)>,
 }
 
 impl Spawned {
     fn exited(&self) -> Option<ExitStatus> {
-        *self.status.lock().unwrap()
+        *self.status.0.lock().unwrap()
+    }
+
+    fn wait_until(&self, deadline: std::time::Instant) -> bool {
+        let (m, cv) = &*self.status;
+        let mut g = m.lock().unwrap();
+        while g.is_none() {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            g = cv.wait_timeout(g, left).unwrap().0;
+        }
+        true
     }
 }
 
@@ -250,13 +272,14 @@ fn spawn_detached(program: &HubProgram, root: &Root) -> io::Result<Spawned> {
     detach(&mut cmd);
     let mut child = cmd.spawn()?;
     let pid = child.id();
-    let status = Arc::new(Mutex::new(None));
+    let status = Arc::new((Mutex::new(None), Condvar::new()));
     let slot = status.clone();
     std::thread::Builder::new()
         .name("faustiand-reaper".into())
         .spawn(move || {
             if let Ok(s) = child.wait() {
-                *slot.lock().unwrap() = Some(s);
+                *slot.0.lock().unwrap() = Some(s);
+                slot.1.notify_all();
             }
         })?;
     Ok(Spawned { pid, status })

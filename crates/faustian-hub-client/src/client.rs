@@ -35,7 +35,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 /// How to reach (and, if allowed, start) the hub of one data root.
@@ -156,11 +156,14 @@ struct LocalDial {
     /// Starting from inside a dial is armed after the first connection: before it,
     /// [`ensure_running`] runs the start itself and reports its errors as they are.
     armed: AtomicBool,
+    /// Dials made (the first connection's, and every reconnect's).
+    dials: AtomicU64,
 }
 
 impl Dial for LocalDial {
     fn dial(&self) -> DialFuture<'_> {
         Box::pin(async move {
+            self.dials.fetch_add(1, Ordering::Relaxed);
             match self.target.dial().await {
                 Err(LinkError::NotRunning(why)) if self.armed.load(Ordering::Acquire) => {
                     let Some(starter) = self.starter.as_ref().filter(|s| crashed(&s.root)) else {
@@ -197,10 +200,15 @@ fn crashed(root: &Root) -> bool {
 
 /// Connects to the root's hub, starting it first when allowed and needed. See the module docs.
 pub async fn ensure_running(opts: &HubOpts) -> Result<Link, ConnectError> {
+    Ok(ensure(opts).await?.0)
+}
+
+async fn ensure(opts: &HubOpts) -> Result<(Link, Arc<LocalDial>), ConnectError> {
     let dial = Arc::new(LocalDial {
         target: Target::from(opts.root.address()),
         starter: opts.may_start.then(|| opts.starter.clone()),
         armed: AtomicBool::new(false),
+        dials: AtomicU64::new(0),
     });
     let mut lo = opts.link.clone();
     lo.target = Target::Custom(dial.clone());
@@ -229,7 +237,7 @@ pub async fn ensure_running(opts: &HubOpts) -> Result<Link, ConnectError> {
         return Err(ConnectError::V2HubRunning { protocol });
     }
     dial.armed.store(true, Ordering::Release);
-    Ok(link)
+    Ok((link, dial))
 }
 
 /// One connection attempt, with the welcome deadline on top of the link's own.
@@ -264,14 +272,20 @@ fn classify(e: LinkError, root: &Root) -> ConnectError {
 #[derive(Clone)]
 pub struct HubClient {
     link: Link,
+    dial: Arc<LocalDial>,
 }
 
 impl HubClient {
     /// [`ensure_running`], then a client on its link.
     pub async fn connect(opts: HubOpts) -> Result<HubClient, ConnectError> {
-        Ok(HubClient {
-            link: ensure_running(&opts).await?,
-        })
+        let (link, dial) = ensure(&opts).await?;
+        Ok(HubClient { link, dial })
+    }
+
+    /// Dials the link has made: the first connection's, and every reconnect's (`faustian doctor`,
+    /// tests that wait for a few reconnect rounds).
+    pub fn dials(&self) -> u64 {
+        self.dial.dials.load(Ordering::Relaxed)
     }
 
     /// The link underneath (stats, `follow`, `events.subscribe`).

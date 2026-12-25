@@ -102,26 +102,16 @@ impl Drop for Scratch {
         }
         // Anything spawned that still runs (a late starter that became the next hub as the
         // test's hub stopped) is killed, and reaped before the folder goes.
-        let end = std::time::Instant::now() + Duration::from_secs(10);
-        loop {
-            let left: Vec<u32> = self
-                .starter
-                .spawned()
-                .into_iter()
-                .filter(|(_, s)| s.is_none())
-                .map(|(p, _)| p)
-                .collect();
-            if left.is_empty() {
-                break;
+        for (pid, status) in self.starter.spawned() {
+            if status.is_none() {
+                kill(pid);
             }
-            left.iter().for_each(|p| kill(*p));
-            assert!(
-                std::time::Instant::now() < end,
-                "spawned hubs did not end: {:?}",
-                self.starter.spawned()
-            );
-            std::thread::sleep(Duration::from_millis(20));
         }
+        assert!(
+            self.starter.wait_spawned(Duration::from_secs(10)),
+            "spawned hubs did not end: {:?}",
+            self.starter.spawned()
+        );
     }
 }
 
@@ -155,11 +145,14 @@ fn fails(r: Result<faustian_link::Link, ConnectError>) -> ConnectError {
     }
 }
 
+/// Waits until `f` holds, checking every 20 ms (the hub is another process: there is no event to
+/// wait on), and fails the test after `limit`.
 async fn wait_until(what: &str, limit: Duration, mut f: impl FnMut() -> bool) {
     let end = Instant::now() + limit;
+    let mut check = tokio::time::interval(Duration::from_millis(20));
     while !f() {
         assert!(Instant::now() < end, "timed out waiting: {what}");
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        check.tick().await;
     }
 }
 
@@ -309,7 +302,7 @@ async fn without_may_start_nothing_is_started() {
     let err = fails(ensure_running(&scratch.opts(false)).await);
     assert!(matches!(err, ConnectError::NotRunning(_)), "{err:?}");
     assert_eq!((err.word().as_str(), err.exit()), ("not-running", 3));
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(scratch.starter.spawned().is_empty(), "nothing was spawned");
     assert!(!scratch.root().hub_json().exists(), "no hub was started");
 }
 
@@ -330,15 +323,22 @@ async fn starters_at_once_reach_one_hub() {
         pids.push(st["pid"].as_u64().unwrap());
         clients.push(c);
     }
+    pids.sort_unstable();
     pids.dedup();
     assert_eq!(pids.len(), 1, "one hub for all starters: {pids:?}");
     assert_eq!(Some(pids[0] as u32), scratch.hub_pid());
     stop_hub(&clients[0], &scratch).await;
 
-    // A hub stopped on purpose is not started again by the clients that stay connected: they
-    // dial (a few back-off rounds in 1.5 s) and find nothing, and nothing is spawned.
+    // A hub stopped on purpose is not started again by the clients that stay connected: each
+    // dials three more times (back-off rounds) and finds nothing, and nothing is spawned.
     let spawned = scratch.starter.spawned().len();
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let before: Vec<u64> = clients.iter().map(HubClient::dials).collect();
+    wait_until(
+        "three reconnect rounds of every client",
+        Duration::from_secs(10),
+        || clients.iter().zip(&before).all(|(c, b)| c.dials() >= b + 3),
+    )
+    .await;
     assert_eq!(
         scratch.starter.spawned().len(),
         spawned,
