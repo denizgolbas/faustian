@@ -1,0 +1,57 @@
+name: design
+
+# k4asqg: tasarım maketlerinin denetimi (design/tools/check.mjs).
+# - tokens.css, tokens.json'dan üretilmiş ve güncel mi
+# - belirteç çiftlerinin kontrastı (WCAG 2.2 AA)
+# - her ekran × durum × tema (açık/koyu) × dil (TR/EN): axe-core, erişilebilirlik ağacında adsız öğe yok,
+#   ekran görüntüsünden ölçülen yazı kontrastı (maske, örtü, gölge dahil), kırpma ve taşma, klavye yapısı
+#   (pozitif tabindex, inert, tek Tab durağı, F6 sırası), odak halkası.
+# - selftest: bilinen bozukluklar enjekte edilir; denetimin her birinde kırmızı verdiği sınanır.
+# Görünmez Chromium (Playwright headless shell); pencere açılmaz.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "design/**"
+      - ".github/workflows/design.yml"
+  pull_request:
+    paths:
+      - "design/**"
+      - ".github/workflows/design.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Yalnız pull_request çalışmaları gruplanır (aynı dala yeni itme eskisini iptal eder); v3'e itmeler hep sonuna kadar koşar.
+concurrency:
+  group: design-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: design/tools
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps --only-shell chromium
+      - name: selftest
+        run: node selftest.mjs
+      - name: check
+        if: always()
+        run: node check.mjs
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: design-denetim
+          path: design/denetim/
+          if-no-files-found: ignore
