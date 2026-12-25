@@ -12,16 +12,18 @@
 //! gives the web view the keyboard, focusing a stop takes it back. Reserved chords are bound
 //! to one action passed to `NativeView::reserve_action`, so GPUI takes them before the web
 //! view and the page cannot keep them (measured in UI-S1.7, spikes/h5mf9j/RAPOR.md).
+//!
+//! On Linux and Windows the island is a child window (`crate::child::host`) with neither:
+//! there the page's `focus.js` alone sends reserved chords back as `key.chord`, and focusing
+//! the island only tells the page where (moving the OS focus to the child window comes with
+//! the host's own focus call, later).
 
 use std::collections::HashMap;
 
 use fa_chat_live::PageIn;
 use faustian_app::focus::{self, AppAction, Focus};
 use faustian_app::hub::FromHub;
-use gpui::{
-    App, Context, FocusHandle, Focusable as _, KeyBinding, KeyDownEvent, Keystroke, NativeView,
-    Window, actions,
-};
+use gpui::{App, Context, FocusHandle, KeyBinding, KeyDownEvent, Keystroke, Window, actions};
 use s1_bridge::{envelope::Envelope, origin::Platform};
 use s1_focus::{
     chord::Chord,
@@ -29,7 +31,7 @@ use s1_focus::{
 };
 use serde_json::json;
 
-use super::{AppWindow, report};
+use super::{AppWindow, Island, report};
 
 actions!(
     faustian_focus,
@@ -40,10 +42,27 @@ actions!(
     ]
 );
 
-/// Makes the key table's reserved chords the app's own in this island view.
-pub(super) fn reserve(view: &NativeView) {
-    view.reserve_action::<ReservedChord>();
+/// Makes the key table's reserved chords the app's own in this island's view.
+#[cfg(target_os = "macos")]
+pub(super) fn reserve(island: &Island) {
+    island.view.reserve_action::<ReservedChord>();
 }
+
+/// A child window's island has no such call: its page's `focus.js` sends them back.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn reserve(_: &Island) {}
+
+/// Gives the island's web view the keyboard (macOS: its first responder through GPUI).
+#[cfg(target_os = "macos")]
+fn focus_view(island: &Island, window: &mut Window, cx: &mut App) {
+    use gpui::Focusable as _;
+    let handle = island.view.focus_handle(cx);
+    window.focus(&handle, cx);
+}
+
+/// Not yet on a child window (see the module comment): the page is still told where.
+#[cfg(not(target_os = "macos"))]
+fn focus_view(_: &Island, _: &mut Window, _: &mut App) {}
 
 pub(super) struct FocusState {
     focus: Focus,
@@ -189,8 +208,7 @@ impl AppWindow {
                 Effect::FocusIsland { entry } => {
                     if let Some(island) = self.island() {
                         // The web view becomes first responder; then the page is told where.
-                        let handle = island.view.focus_handle(cx);
-                        window.focus(&handle, cx);
+                        focus_view(island, window, cx);
                         island.post(&Focus::enter(entry).to_page_script());
                     }
                     self.focus_state.native = None;

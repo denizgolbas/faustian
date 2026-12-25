@@ -51,7 +51,7 @@ pub struct Args {
     /// list; exit 1 at the exit timer.
     pub smoke_shell: Option<String>,
     /// TEST ONLY (cargo feature `automation`): the test runner's loopback address; the app
-    /// connects to it and answers its calls (`mac::drive`). Always hidden.
+    /// connects to it and answers its calls (`drive`, macOS only so far). Always hidden.
     pub automation: Option<String>,
     /// The runner's scratch folder for `--automation` (its mark file and tokens).
     pub automation_home: Option<std::path::PathBuf>,

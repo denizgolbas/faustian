@@ -3,7 +3,9 @@
 //! runner on loopback and answers its calls. Nothing comes to the front: the window is hidden,
 //! native clicks enter through GPUI's `Window::dispatch_event`, island calls run as scripts in
 //! the page. A build without the feature has none of it (the functions below do nothing, and
-//! `--automation` is refused).
+//! `--automation` is refused). The driver works on macOS only so far (its frame end draws
+//! through the window's layer); on Linux and Windows a build with the feature refuses
+//! `--automation` too.
 //!
 //! Calls: `query`, `tree`, `events`, `wait_for` (an app event: each `report` line is one; or an
 //! element's text or presence), `click` (a tagged native element), `island.query`,
@@ -11,13 +13,13 @@
 //! (a selector whose text contains `text`; a MutationObserver in the page answers through the
 //! bridge's `test.event`, nothing polls), `close` (the window, as its close button), `quit`.
 
-#[cfg(feature = "automation")]
+#[cfg(all(feature = "automation", target_os = "macos"))]
 pub use on::*;
 
-#[cfg(not(feature = "automation"))]
+#[cfg(not(all(feature = "automation", target_os = "macos")))]
 pub use off::*;
 
-#[cfg(not(feature = "automation"))]
+#[cfg(not(all(feature = "automation", target_os = "macos")))]
 mod off {
     use crate::window::AppWindow;
     use faustian_app::Args;
@@ -26,7 +28,9 @@ mod off {
 
     pub fn start(args: &Args) -> Result<(), String> {
         match args.automation {
-            Some(_) => Err("this build has no driver (cargo feature `automation`)".into()),
+            Some(_) => {
+                Err("this build has no driver (cargo feature `automation`, on macOS)".into())
+            }
             None => Ok(()),
         }
     }
@@ -47,7 +51,7 @@ mod off {
     pub fn tick(_: &WeakEntity<AppWindow>, _: &mut AsyncWindowContext) {}
 }
 
-#[cfg(feature = "automation")]
+#[cfg(all(feature = "automation", target_os = "macos"))]
 mod on {
     use std::{
         cell::RefCell,

@@ -15,7 +15,7 @@ runtime-shaders = ["gpui_platform/runtime_shaders"]
 # TEST ONLY: builds faustiand's stand-in ACP agent (it echoes) as a binary of this crate, so
 # the chat tests run a whole chat without a real account. CI builds with --all-features.
 test-acp-stub = []
-# TEST ONLY: the test driver (`t01-driver`'s socket, `--automation`; `src/mac/drive.rs`). A
+# TEST ONLY: the test driver (`t01-driver`'s socket, `--automation`; `src/drive.rs`). A
 # shipped build leaves it off; `--automation` is then refused.
 automation = ["dep:t01-driver", "t01-driver/automation"]
 

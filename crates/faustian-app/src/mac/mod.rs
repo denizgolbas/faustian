@@ -1,11 +1,11 @@
 //! macOS: the app's run loop and the WKWebView island host (`host`). The window itself is
 //! `crate::window`, shared with the Linux and Windows hosts as they come.
 
-pub mod drive;
 pub mod host;
 
 use std::time::Instant;
 
+use crate::drive;
 use crate::window::{AppWindow, ms};
 use faustian_app::{Args, TOP_BAR_HEIGHT};
 use gpui::{App, AppContext as _, Bounds, Window, WindowBounds, WindowOptions, px, size};

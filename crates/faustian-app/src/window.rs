@@ -30,11 +30,11 @@ use s1_bridge::{envelope::Envelope, origin::Platform, session::Inbound};
 use serde_json::{Value, json};
 use tokio::sync::mpsc as tmpsc;
 
+#[cfg(any(target_os = "linux", windows))]
+use crate::child::host::{Inbox, Incoming, Island, Spec};
+use crate::drive;
 #[cfg(target_os = "macos")]
-use crate::mac::{
-    drive,
-    host::{Inbox, Incoming, Island, Spec},
-};
+use crate::mac::host::{Inbox, Incoming, Island, Spec};
 
 mod focus_glue;
 
@@ -61,7 +61,7 @@ impl Page {
         let inbox: Inbox = Rc::default();
         let island = Island::create(spec, inbox.clone(), window, cx)?;
         island.view.set_background(rgb(ISLAND_BG), cx);
-        let bridge = IslandBridge::new(kind, Platform::Mac, drive::active())
+        let bridge = IslandBridge::new(kind, Platform::current(), drive::active())
             .ok_or_else(|| anyhow::anyhow!("the schema has no island kind {kind}"))?;
         Ok(Page {
             island,
@@ -243,14 +243,14 @@ fn report(event: &str, fields: serde_json::Value) {
 impl AppWindow {
     pub fn new(args: &Args, started: Instant, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let spec = Spec {
-            start: shell::start(Platform::Mac),
-            serve: |url| shell::serve(url, Platform::Mac),
-            allow: |url| shell::allow(url, Platform::Mac),
+            start: shell::start(Platform::current()),
+            serve: |url| shell::serve(url, Platform::current()),
+            allow: |url| shell::allow(url, Platform::current()),
         };
         let shell = match Page::open(shell::KIND, spec, window, cx) {
             Ok(p) => {
                 report("island_created", json!({"ms": ms(started)}));
-                focus_glue::reserve(&p.island.view);
+                focus_glue::reserve(&p.island);
                 Some(p)
             }
             Err(e) => {
@@ -693,16 +693,16 @@ impl AppWindow {
         cx: &mut gpui::App,
     ) -> Option<Page> {
         let spec = Spec {
-            start: chat::start(Platform::Mac),
-            serve: |url| chat::serve(url, Platform::Mac),
-            allow: |url| chat::allow(url, Platform::Mac),
+            start: chat::start(Platform::current()),
+            serve: |url| chat::serve(url, Platform::current()),
+            allow: |url| chat::allow(url, Platform::current()),
         };
         match Page::open(chat::KIND, spec, window, cx) {
             Ok(mut page) => {
                 page.bridge.set_bind(Some(chat_key), None);
                 page.bridge.set_state(saved);
                 // The app's chords are the app's in this web view too.
-                focus_glue::reserve(&page.island.view);
+                focus_glue::reserve(&page.island);
                 Some(page)
             }
             Err(e) => {
