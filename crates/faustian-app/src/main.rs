@@ -3,6 +3,11 @@
 //! event per line on stdout. `--hub-check` connects to the hub (starting it) without a window;
 //! `--hubd` is the hub itself (faustiand), as the app starts it.
 
+// The Linux and Windows island host. The shared window (`window`) is still built for macOS
+// only, so nothing uses it yet; it is built and tested on its own until the window is.
+#[cfg(any(target_os = "linux", windows))]
+#[allow(dead_code)]
+mod child;
 #[cfg(target_os = "macos")]
 mod mac;
 /// The window: the top bar and the islands, on the platform's island host (`mac::host`; the
