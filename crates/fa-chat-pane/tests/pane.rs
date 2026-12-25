@@ -1006,3 +1006,56 @@ fn a_failed_chat_offers_to_start_its_agent_again() {
     assert_eq!(calls(&out)[0].op, "chat.restart");
     assert_eq!(calls(&out)[0].args, json!({ "chat": CHAT }));
 }
+
+#[test]
+fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn_when_the_agent_can() {
+    use fa_chat_pane::pane::page_meta;
+    // v2's page draws ↑ where `steerable` says: while a turn runs on an agent that can take one.
+    let m = |state: &str, can: bool| {
+        page_meta(&json!({ "state": state, "canSteer": can, "queued": ["a", "b"] }))["steerable"]
+            .clone()
+    };
+    assert_eq!(m("running", true), json!([true, true]));
+    assert_eq!(m("permission", true), json!([true, true]));
+    assert_eq!(m("running", false), json!([false, false]));
+    assert_eq!(m("idle", true), json!([false, false]));
+    assert_eq!(
+        page_meta(&json!({ "state": "running" }))["steerable"],
+        json!([]),
+        "nothing waits"
+    );
+    // A v2 header (the replay's) keeps its own.
+    assert_eq!(
+        page_meta(&json!({ "steerable": [true], "queued": ["a"] }))["steerable"],
+        json!([true])
+    );
+    // The ↑: faustiand's `chat.steer`, with the message there so one sent meanwhile is not.
+    let mut pane = ChatPane::new(CHAT);
+    let out = pane.on_page(&Envelope::event(
+        "chat.steerQueued",
+        Some(json!({ "index": 0 })),
+    ));
+    assert!(
+        matches!(
+            &out[..],
+            [Out::Hub(Call { op: "chat.steer", args, .. })] if *args == json!({"chat": CHAT, "index": 0})
+        ),
+        "{out:?}"
+    );
+    assert!(
+        pane.on_page(&Envelope::event("chat.steerQueued", Some(json!({}))))
+            .is_empty()
+    );
+    let mut page = page_of(1, vec![item(0, "user", "hi")], None);
+    page["meta"]["queued"] = json!(["first", "second"]);
+    pane.on_hub(HubIn::Page(page));
+    let out = pane.on_page(&Envelope::event(
+        "chat.steerQueued",
+        Some(json!({ "index": 1 })),
+    ));
+    assert_eq!(calls(&out)[0].op, "chat.steer");
+    assert_eq!(
+        calls(&out)[0].args,
+        json!({"chat": CHAT, "index": 1, "text": "second"})
+    );
+}
