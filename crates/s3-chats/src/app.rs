@@ -19,12 +19,15 @@ use gpui::{
     ParentElement as _, Render, Styled as _, TitlebarOptions, Window, WindowBounds, WindowOptions,
     div, px, rgb, size,
 };
+#[cfg(any(target_os = "linux", windows))]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use s1_bridge::origin::Platform;
 use serde_json::{Value, json};
 
 #[cfg(target_os = "linux")]
 use crate::host_linux::Hosts;
+#[cfg(target_os = "macos")]
+use crate::host_mac::Hosts;
 #[cfg(windows)]
 use crate::host_win::Hosts;
 use crate::{
@@ -60,12 +63,27 @@ fn emit(event: &str, mut fields: Value) {
     println!("{fields}");
 }
 
-struct Bar;
+/// The window's root view: the native top bar. On macOS it also paints the islands, which
+/// are GPUI native views there (`crate::host_mac`); on Linux and Windows they are child
+/// windows the engine places itself.
+#[derive(Default)]
+pub struct Bar {
+    #[cfg(target_os = "macos")]
+    pub(crate) panes: crate::host_mac::Panes,
+}
 
 impl Render for Bar {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "macos")]
+        let panes = self.panes.elements(window.scale_factor());
+        #[cfg(not(target_os = "macos"))]
+        let panes: Vec<gpui::AnyElement> = {
+            let _ = window;
+            Vec::new()
+        };
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(rgb(0x1e1f24))
@@ -84,6 +102,7 @@ impl Render for Bar {
                             .child("S3 · kabuk ve altı sohbet, bölme başına bir web görünümü"),
                     ),
             )
+            .children(panes)
     }
 }
 
@@ -118,6 +137,9 @@ impl Driver {
         for (id, script) in due {
             self.hosts.post(id, script);
         }
+        // A hidden macOS window gets no frames of its own.
+        #[cfg(target_os = "macos")]
+        self.hosts.pump();
     }
 
     async fn pause(&self, d: Duration) {
@@ -1047,15 +1069,26 @@ fn platform() -> Platform {
 }
 
 #[cfg(target_os = "linux")]
-fn application() -> gpui::Application {
+fn application(_hidden: bool) -> gpui::Application {
     // Islands are X11 child windows: on a Wayland session the app runs through XWayland
     // (plan/03 §5.4, as the S1 Linux host does).
     gpui_platform::linux(gpui::WindowingModes::X11)
 }
 
 #[cfg(windows)]
-fn application() -> gpui::Application {
+fn application(_hidden: bool) -> gpui::Application {
     gpui_platform::application()
+}
+
+#[cfg(target_os = "macos")]
+fn application(hidden: bool) -> gpui::Application {
+    let app = gpui_platform::application();
+    if hidden {
+        // A desk machine (RULES.md UPDATE 2): no Dock icon, no activation, no shown window.
+        app.with_windowing(gpui::WindowingRequest::Headless)
+    } else {
+        app
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -1082,6 +1115,33 @@ fn hosts(
         Ok(RawWindowHandle::Win32(h)) => Ok(Hosts::new(h.hwnd, ctl, serve, shared)),
         other => Err(format!("not a Win32 window: {other:?}")),
     }
+}
+
+/// The island host of this OS for `window`.
+#[cfg(any(target_os = "linux", windows))]
+fn make_hosts(
+    window: gpui::WindowHandle<Bar>,
+    cx: &mut AsyncApp,
+    ctl: Arc<Mutex<Controller>>,
+    serve: Serve,
+    args: &Args,
+) -> Result<Hosts, String> {
+    window
+        .update(cx, |_, window, _| hosts(window, ctl, serve, args.shared))
+        .map_err(|e| e.to_string())?
+}
+
+/// The island host of this OS for `window`. On macOS the islands are GPUI native views of
+/// the window's root view, so the host keeps the window's handle instead of a raw one.
+#[cfg(target_os = "macos")]
+fn make_hosts(
+    window: gpui::WindowHandle<Bar>,
+    cx: &mut AsyncApp,
+    ctl: Arc<Mutex<Controller>>,
+    serve: Serve,
+    args: &Args,
+) -> Result<Hosts, String> {
+    Hosts::new(window, cx, ctl, serve, args.hidden)
 }
 
 /// Runs one scenario and returns the process exit code: 0 every check passed, 1 a check
@@ -1121,7 +1181,9 @@ pub fn run(args: Args) -> i32 {
         })
     };
     let started = Instant::now();
-    application().run(move |cx: &mut App| {
+    // macOS: other apps' WebKit processes exist already; they are not this app's.
+    mem::baseline();
+    application(args.hidden).run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(WINDOW.0), px(WINDOW.1)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -1129,12 +1191,15 @@ pub fn run(args: Args) -> i32 {
                 title: Some("Faustian S3 denemesi".into()),
                 ..Default::default()
             }),
-            show: true,
-            focus: false,
+            show: !args.hidden,
+            // Never in front on a desk machine, whatever was asked (see `Args::front`).
+            focus: args.front
+                && !args.hidden
+                && std::env::var("GITHUB_ACTIONS").is_ok_and(|v| v == "true"),
             ..Default::default()
         };
         let opened = cx.open_window(options, |_window: &mut Window, cx: &mut App| {
-            cx.new(|_| Bar)
+            cx.new(|_| Bar::default())
         });
         let exit_after = args.exit_after;
         cx.spawn(async move |cx: &mut AsyncApp| {
@@ -1152,15 +1217,16 @@ pub fn run(args: Args) -> i32 {
                 Ok(window) => window
                     .update(cx, |_, window, _| {
                         let viewport = window.viewport_size();
-                        let layout = Layout {
+                        Layout {
                             width: viewport.width.into(),
                             height: viewport.height.into(),
                             scale: window.scale_factor(),
-                        };
-                        hosts(window, ctl.clone(), serve.clone(), args.shared).map(|h| (h, layout))
+                        }
                     })
                     .map_err(|e| e.to_string())
-                    .and_then(|r| r),
+                    .and_then(|layout| {
+                        make_hosts(window, cx, ctl.clone(), serve.clone(), &args).map(|h| (h, layout))
+                    }),
                 Err(e) => Err(format!("window did not open: {e}")),
             };
             let (hosts, layout) = match made {
@@ -1213,6 +1279,9 @@ pub fn run(args: Args) -> i32 {
                 "webkit_compositing_disabled": std::env::var("WEBKIT_DISABLE_COMPOSITING_MODE").is_ok_and(|v| v == "1"),
                 "csp": if args.style_attr { crate::pages::style_attr_csp() } else { s1_bridge::origin::CSP.to_string() },
                 "mutation": args.mutate.map(Fault::name),
+                // macOS on a desk machine only: the window was never shown, so the page may
+                // have had no animation frames. Such a run measures nothing.
+                "hidden_window": args.hidden,
                 "window": { "width": layout.width, "height": layout.height, "scale": layout.scale,
                             "chat_pane": layout.chat(0), "shell_pane": layout.shell() },
                 "v2_files": pages.summary(),
@@ -1230,6 +1299,11 @@ pub fn run(args: Args) -> i32 {
                 json!({ "scenario": args.scenario.name(), "pass": pass, "path": path }),
             );
             EXIT_CODE.store(if pass { 0 } else { 1 }, Ordering::SeqCst);
+            // GPUI ends a macOS app with `NSApplication terminate:`, which exits 0 whatever
+            // happened (S1); the verdict has to be the exit code.
+            #[cfg(target_os = "macos")]
+            std::process::exit(if pass { 0 } else { 1 });
+            #[cfg(not(target_os = "macos"))]
             cx.update(|cx| cx.quit());
         })
         .detach();

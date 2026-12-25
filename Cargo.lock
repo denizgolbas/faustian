@@ -5577,6 +5577,8 @@ dependencies = [
  "gpui_platform",
  "gtk",
  "http",
+ "libc",
+ "objc2 0.6.5",
  "raw-window-handle",
  "s1-bridge",
  "serde",

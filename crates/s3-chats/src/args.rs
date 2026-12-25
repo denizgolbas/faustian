@@ -7,7 +7,7 @@ use crate::{mutate::Fault, safe_origin};
 pub const USAGE: &str = "usage: faustian-s3-chats --scenario <origin|render|stream|switch|scroll|memory> \
 --pages <v2 extension/media dir> --out <dir> [--strings <json>] [--sharing separate|shared] [--suffix .localhost] \
 [--origin-mode strict|open] [--csp plan|style-attr] [--chat-items N] [--exit-after-ms N] [--settle-ms N] [--steady-ms N] [--verbose] \
-[--mutate <fault>]";
+[--hidden] [--front] [--mutate <fault>]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scenario {
@@ -75,6 +75,13 @@ pub struct Args {
     /// How long the `chats-5` state is held before its sample (plan/09: 30 s).
     pub steady: Duration,
     pub verbose: bool,
+    /// macOS, on a desk machine: never show the window (RULES.md UPDATE 2). Not a
+    /// measurement mode: a hidden web view may get no animation frames.
+    pub hidden: bool,
+    /// macOS, on a CI runner only: activate the window, so that the web views are surely on
+    /// screen and get animation frames. Ignored outside GitHub Actions: on a desk machine
+    /// nothing of this spike may come to the front.
+    pub front: bool,
     pub mutate: Option<Fault>,
 }
 
@@ -96,6 +103,8 @@ pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         settle: Duration::from_secs(3),
         steady: Duration::from_secs(30),
         verbose: false,
+        hidden: false,
+        front: false,
         mutate: None,
     };
     let ms = |name: &str, v: Option<String>| -> Result<Duration, String> {
@@ -154,6 +163,8 @@ pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--settle-ms" => args.settle = ms("--settle-ms", it.next())?,
             "--steady-ms" => args.steady = ms("--steady-ms", it.next())?,
             "--verbose" => args.verbose = true,
+            "--hidden" => args.hidden = true,
+            "--front" => args.front = true,
             "--mutate" => {
                 let v = value("--mutate")?;
                 if !cfg!(feature = "test-hooks") {
@@ -186,7 +197,12 @@ mod tests {
         assert_eq!(a.settle, Duration::from_millis(500));
         assert_eq!(a.suffix, ".localhost");
         let a = p("--scenario origin --pages m --out o --origin-mode open --suffix none").unwrap();
-        assert!(a.origin_open && !a.style_attr);
+        assert!(a.origin_open && !a.style_attr && !a.hidden);
+        assert!(
+            p("--scenario render --pages m --out o --hidden")
+                .unwrap()
+                .hidden
+        );
         assert!(
             p("--scenario render --pages m --out o --csp style-attr")
                 .unwrap()

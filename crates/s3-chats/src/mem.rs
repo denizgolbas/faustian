@@ -5,7 +5,9 @@
 //! - Linux: PSS from `/proc/<pid>/smaps_rollup` (shared pages divided among their users);
 //!   RSS when that file cannot be read;
 //! - Windows: the private working set (`PROCESS_MEMORY_COUNTERS_EX2`); the working set when
-//!   the system does not fill that field.
+//!   the system does not fill that field;
+//! - macOS: `phys_footprint` (`proc_pid_rusage`), Activity Monitor's "Memory". There the
+//!   engine's processes are not descendants; see the macOS part below for which ones count.
 //!
 //! Which island a web process belongs to is found by sampling before and after each island
 //! is created ([`new_since`]): no engine here gives "the pid of this web view" through wry.
@@ -136,6 +138,15 @@ pub fn classify(name: &str, cmdline: &str) -> Role {
     if name.contains("webkitgpuprocess") {
         return Role::Gpu;
     }
+    // macOS: WebKit's XPC services.
+    if let Some(service) = name.strip_prefix("com.apple.webkit.") {
+        return match service {
+            s if s.starts_with("webcontent") => Role::Web,
+            s if s.starts_with("networking") => Role::Network,
+            s if s.starts_with("gpu") => Role::Gpu,
+            _ => Role::Helper,
+        };
+    }
     if name.contains("msedgewebview2") {
         let kind = cmdline
             .split_whitespace()
@@ -151,7 +162,14 @@ pub fn classify(name: &str, cmdline: &str) -> Role {
     Role::Helper
 }
 
-/// This process and its descendants, now.
+/// macOS only: remembers which WebKit processes already exist (other apps'), so that
+/// [`sample`] does not count them. Call before the first island; a no-op elsewhere.
+pub fn baseline() {
+    #[cfg(target_os = "macos")]
+    os::baseline();
+}
+
+/// This process and the engine's processes that belong to it, now.
 pub fn sample() -> Sample {
     let me = std::process::id();
     let mut procs = os::sample(me);
@@ -386,7 +404,164 @@ mod os {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+mod os {
+    //! macOS: WebKit's processes (`com.apple.WebKit.WebContent`, `.Networking`, `.GPU`) are
+    //! XPC services started by launchd, not descendants of the app. A WebKit process counts
+    //! as this app's when it did not exist when the app started ([`baseline`]) and, where
+    //! the system tells who a process is run on behalf of, when that is who this app is run
+    //! on behalf of. The number is `phys_footprint`, what Activity Monitor shows as "Memory".
+
+    use super::{Proc, classify, descendants};
+    use std::{collections::HashSet, ffi::CStr, mem, sync::OnceLock};
+
+    static BASELINE: OnceLock<HashSet<u32>> = OnceLock::new();
+
+    fn pids() -> Vec<u32> {
+        // SAFETY: the first call asks how many pids there are; the second fills a buffer of
+        // the size passed with it and returns how many it wrote.
+        unsafe {
+            let count = libc::proc_listallpids(std::ptr::null_mut(), 0);
+            if count <= 0 {
+                return Vec::new();
+            }
+            let mut buf = vec![0i32; count as usize + 64];
+            let bytes = (buf.len() * mem::size_of::<i32>()) as libc::c_int;
+            let got = libc::proc_listallpids(buf.as_mut_ptr().cast(), bytes);
+            buf.truncate(got.max(0) as usize);
+            buf.into_iter()
+                .filter(|p| *p > 0)
+                .map(|p| p as u32)
+                .collect()
+        }
+    }
+
+    /// The parent and the name of `pid`, if it may be asked.
+    fn info(pid: u32) -> Option<(u32, String)> {
+        // SAFETY: a zeroed struct of the size passed; the call writes at most that much.
+        unsafe {
+            let mut bsd: libc::proc_bsdinfo = mem::zeroed();
+            let size = mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+            let got = libc::proc_pidinfo(
+                pid as libc::c_int,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                (&raw mut bsd).cast(),
+                size,
+            );
+            if got != size {
+                return None;
+            }
+            let mut path = [0u8; 4096];
+            let n = libc::proc_pidpath(
+                pid as libc::c_int,
+                path.as_mut_ptr().cast(),
+                path.len() as u32,
+            );
+            let name = if n > 0 {
+                let full = String::from_utf8_lossy(&path[..n as usize]).into_owned();
+                full.rsplit('/').next().unwrap_or(&full).to_string()
+            } else {
+                CStr::from_ptr(bsd.pbi_name.as_ptr())
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            Some((bsd.pbi_ppid, name))
+        }
+    }
+
+    /// `(phys_footprint, resident size)` of `pid` in KiB.
+    fn footprint(pid: u32) -> Option<(u64, u64)> {
+        // SAFETY: a zeroed rusage_info_v2 for the flavor asked.
+        unsafe {
+            let mut usage: libc::rusage_info_v2 = mem::zeroed();
+            let got = libc::proc_pid_rusage(
+                pid as libc::c_int,
+                libc::RUSAGE_INFO_V2,
+                (&raw mut usage).cast(),
+            );
+            (got == 0).then_some((
+                usage.ri_phys_footprint / 1024,
+                usage.ri_resident_size / 1024,
+            ))
+        }
+    }
+
+    /// Who `pid` runs on behalf of, where libSystem says (`responsibility_get_pid_responsible_for_pid`,
+    /// not a public header; looked up at run time so that its absence only loses precision).
+    fn responsible(pid: u32) -> Option<u32> {
+        type Get = unsafe extern "C" fn(libc::pid_t) -> libc::pid_t;
+        static GET: OnceLock<Option<Get>> = OnceLock::new();
+        let get = GET.get_or_init(|| {
+            // SAFETY: dlsym with a NUL-terminated name; a non-null result is that function.
+            unsafe {
+                let sym = libc::dlsym(
+                    libc::RTLD_DEFAULT,
+                    c"responsibility_get_pid_responsible_for_pid".as_ptr(),
+                );
+                (!sym.is_null()).then(|| mem::transmute::<*mut libc::c_void, Get>(sym))
+            }
+        });
+        // SAFETY: the function takes a pid and returns a pid, or a value below 1.
+        let who = unsafe { (*get)?(pid as libc::pid_t) };
+        (who > 0).then_some(who as u32)
+    }
+
+    fn is_webkit(name: &str) -> bool {
+        name.starts_with("com.apple.WebKit.")
+    }
+
+    /// Remembers the WebKit processes that exist now: they belong to somebody else. Call
+    /// once, before the first island.
+    pub(super) fn baseline() {
+        BASELINE.get_or_init(|| {
+            pids()
+                .into_iter()
+                .filter(|p| info(*p).is_some_and(|(_, n)| is_webkit(&n)))
+                .collect()
+        });
+    }
+
+    pub(super) fn sample(root: u32) -> Vec<Proc> {
+        baseline();
+        let before = BASELINE.get().expect("baseline was just taken");
+        let all: Vec<(u32, u32, String)> = pids()
+            .into_iter()
+            .filter_map(|p| info(p).map(|(ppid, name)| (p, ppid, name)))
+            .collect();
+        let pairs: Vec<(u32, u32)> = all.iter().map(|(pid, ppid, _)| (*pid, *ppid)).collect();
+        let tree: HashSet<u32> = descendants(root, &pairs).into_iter().collect();
+        let mine = responsible(root);
+        let mut out = Vec::new();
+        for (pid, ppid, name) in &all {
+            let ours = tree.contains(pid)
+                || (is_webkit(name)
+                    && !before.contains(pid)
+                    && match (mine, responsible(*pid)) {
+                        (Some(a), Some(b)) => a == b,
+                        _ => true,
+                    });
+            if !ours {
+                continue;
+            }
+            let Some((kb, rss_kb)) = footprint(*pid) else {
+                continue;
+            };
+            out.push(Proc {
+                pid: *pid,
+                ppid: *ppid,
+                role: classify(name, ""),
+                name: name.clone(),
+                kb,
+                metric: "phys_footprint",
+                rss_kb,
+            });
+        }
+        out
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 mod os {
     use super::Proc;
 
@@ -438,6 +613,9 @@ mod tests {
         );
         assert_eq!(classify("WebKitNetworkProcess", ""), Role::Network);
         assert_eq!(classify("bwrap", "bwrap --args 3"), Role::Helper);
+        assert_eq!(classify("com.apple.WebKit.WebContent", ""), Role::Web);
+        assert_eq!(classify("com.apple.WebKit.Networking", ""), Role::Network);
+        assert_eq!(classify("com.apple.WebKit.GPU", ""), Role::Gpu);
         let exe = "msedgewebview2.exe";
         assert_eq!(
             classify(
@@ -498,6 +676,18 @@ mod tests {
         assert_eq!(new_since(&before, &after), [4]);
         assert!(new_since(&after, &after).is_empty());
         assert_eq!(after.summary()["web_processes"], 2);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn this_process_has_a_footprint() {
+        baseline();
+        let me = sample();
+        assert_eq!(me.procs[0].role, Role::App);
+        assert_eq!(me.procs[0].metric, "phys_footprint");
+        assert!(me.procs[0].kb > 1000, "{:?}", me.procs[0]);
+        // Nobody else's WebKit processes are counted: none of them is new since the baseline.
+        assert_eq!(me.count(Role::Web), 0);
     }
 
     #[cfg(target_os = "linux")]
