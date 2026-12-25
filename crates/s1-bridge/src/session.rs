@@ -408,6 +408,28 @@ mod tests {
     }
 
     #[test]
+    fn passed_sys_types_reach_the_host_and_others_stay_unknown() {
+        let painted = r#"{"v":1,"t":"sys.painted","b":{"ms":12}}"#;
+        let nope = r#"{"v":1,"t":"sys.nope","id":7}"#;
+        let mut s = session();
+        let r = s.receive(FROM, painted, Instant::now());
+        assert_eq!(r.inbound, Inbound::Dropped(Refusal::UnknownType));
+        s.pass_sys_types(["sys.painted".to_string()]);
+        let r = s.receive(FROM, painted, Instant::now());
+        assert!(
+            matches!(r.inbound, Inbound::App(ref e) if e.t == "sys.painted"),
+            "{r:?}"
+        );
+        assert!(r.reply.is_none());
+        let r = s.receive(FROM, nope, Instant::now());
+        assert_eq!(r.inbound, Inbound::Dropped(Refusal::UnknownType));
+        assert_eq!(r.reply.unwrap().err.unwrap().code, ErrorCode::UnknownType);
+        // v0's own sys types are still handled by the session.
+        let r = s.receive(FROM, &hello(2), Instant::now());
+        assert!(matches!(r.inbound, Inbound::Hello(_)));
+    }
+
+    #[test]
     fn ping_pong_measures_round_trip() {
         let mut s = session();
         let t0 = Instant::now();

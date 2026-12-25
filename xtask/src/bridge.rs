@@ -112,6 +112,10 @@ fn load(root: &Path) -> Result<Bridge, String> {
     let path = root.join("schema").join(FILE);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("schema/{FILE}: {e}"))?;
     let doc: Value = serde_json::from_str(&text).map_err(|e| format!("schema/{FILE}: {e}"))?;
+    parse(&doc)
+}
+
+fn parse(doc: &Value) -> Result<Bridge, String> {
     let at = |k: &str| format!("schema/{FILE} {k}");
     let get = |k: &str| doc.get(k).ok_or(format!("{}: missing", at(k)));
 
@@ -348,7 +352,7 @@ fn load(root: &Path) -> Result<Bridge, String> {
     }
     Ok(Bridge {
         id,
-        description: ir::text_of(&doc, "description"),
+        description: ir::text_of(doc, "description"),
         consts,
         kinds,
         automation,
@@ -830,4 +834,114 @@ pub fn generate(root: &Path) -> Result<Vec<(String, String)>, String> {
         (TS.into(), ts(&b)?),
         (MD.into(), markdown(&b)),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn schema() -> Value {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let text = std::fs::read_to_string(root.join("schema").join(FILE)).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn row(doc: &mut Value, t: &str) -> usize {
+        doc["x-messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|m| m["t"] == t)
+            .unwrap_or_else(|| panic!("no row {t}"))
+    }
+
+    #[test]
+    fn the_schema_loads_and_generates() {
+        let b = parse(&schema()).unwrap();
+        assert!(b.msgs.len() >= 60);
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let files = generate(&root).unwrap();
+        let names: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(names, OUTPUTS);
+    }
+
+    #[test]
+    fn broken_schemas_are_refused() {
+        type Break = fn(&mut Value);
+        let cases: &[(&str, Break, &str)] = &[
+            (
+                "type twice",
+                |d| {
+                    let first = d["x-messages"][0].clone();
+                    d["x-messages"].as_array_mut().unwrap().push(first);
+                },
+                "twice",
+            ),
+            (
+                "bad type name",
+                |d| {
+                    let i = row(d, "sys.hello");
+                    d["x-messages"][i]["t"] = "Sys.Hello".into();
+                },
+                "not <area>.<name>",
+            ),
+            (
+                "bad direction",
+                |d| {
+                    let i = row(d, "sys.hello");
+                    d["x-messages"][i]["dir"] = "sideways".into();
+                },
+                "dir must be",
+            ),
+            (
+                "unknown key",
+                |d| {
+                    let i = row(d, "sys.hello");
+                    d["x-messages"][i]["extra"] = true.into();
+                },
+                "unknown key",
+            ),
+            (
+                "body not a def",
+                |d| {
+                    let i = row(d, "sys.hello");
+                    d["x-messages"][i]["body"] = "NoSuchDef".into();
+                },
+                "is not a def",
+            ),
+            (
+                "reply not a message",
+                |d| {
+                    let i = row(d, "sys.hello");
+                    d["x-messages"][i]["reply"] = "sys.nothing".into();
+                },
+                "is not a message",
+            ),
+            (
+                "bad area in a kind",
+                |d| {
+                    d["x-kinds"]["chat"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push("Bad Area".into());
+                },
+                "bad area",
+            ),
+            (
+                "missing constant",
+                |d| {
+                    d["x-bridge"].as_object_mut().unwrap().remove("maxMessage");
+                },
+                "maxMessage missing",
+            ),
+        ];
+        for (what, f, words) in cases {
+            let mut doc = schema();
+            f(&mut doc);
+            match parse(&doc) {
+                Ok(_) => panic!("{what}: accepted"),
+                Err(e) => assert!(e.contains(words), "{what}: {e}"),
+            }
+        }
+    }
 }

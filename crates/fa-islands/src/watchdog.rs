@@ -105,16 +105,8 @@ impl Watchdog {
         }
     }
 
-    /// Times one island call on the UI thread. Do not use it where the call may let the UI
-    /// thread run a frame callback that reaches this watchdog (wry's WebView2 creation): use
-    /// [`Self::begin`] and [`Self::end`] around it without holding the watchdog.
-    pub fn time<R>(&mut self, call: &'static str, f: impl FnOnce() -> R) -> R {
-        self.begin(call, Instant::now());
-        let r = f();
-        self.end(Instant::now());
-        r
-    }
-
+    /// An island call begins on the UI thread. Do not hold the watchdog across the call: it may
+    /// let the UI thread draw a frame (wry's WebView2 creation pumps messages).
     pub fn begin(&mut self, call: &'static str, at: Instant) {
         if self.open.is_some() {
             self.depth += 1;
@@ -305,18 +297,5 @@ mod tests {
         call(&mut w, "create", t0, 2, 40);
         w.frame_at(at(t0, 41));
         assert_eq!(w.report().over[0].island_ms, 38.0);
-    }
-
-    #[test]
-    fn time_measures_the_call() {
-        let mut w = Watchdog::new(Duration::from_millis(1));
-        w.frame_at(Instant::now());
-        let v = w.time("sleep", || {
-            std::thread::sleep(Duration::from_millis(3));
-            7
-        });
-        w.frame_at(Instant::now());
-        assert_eq!(v, 7);
-        assert_eq!(w.frames_over(), 1);
     }
 }

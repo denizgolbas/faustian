@@ -556,4 +556,42 @@ mod tests {
             .collect();
         assert_eq!(keys, ["2", "10", "b", "a", "01", "4294967295"]);
     }
+
+    #[test]
+    fn checker_on_the_hub_tables_says_what_validate_says() {
+        let c = Checker::new(TABLES).unwrap();
+        let v: Value = serde_json::from_str(TABLES).unwrap();
+        let names: Vec<&String> = v["defs"].as_object().unwrap().keys().collect();
+        assert!(names.len() > 10);
+        let samples = [
+            None,
+            Some(serde_json::json!({})),
+            Some(serde_json::json!(1)),
+            Some(serde_json::json!("x")),
+            Some(serde_json::json!([])),
+            Some(serde_json::json!({"t": "x", "id": "a"})),
+        ];
+        for name in names {
+            assert!(c.has(name));
+            for s in &samples {
+                assert_eq!(
+                    c.validate(name, s.as_ref()),
+                    validate(name, s.as_ref()),
+                    "{name} {s:?}"
+                );
+            }
+        }
+        assert!(!c.has("NoSuchType"));
+        assert_eq!(c.validate("NoSuchType", None), "unknown type: NoSuchType");
+    }
+
+    #[test]
+    fn checker_tables_need_defs_but_not_ops() {
+        let c = Checker::new(r#"{"defs":{"N":{"t":"int","min":1}}}"#).unwrap();
+        assert_eq!(c.validate("N", Some(&serde_json::json!(2))), "");
+        assert_ne!(c.validate("N", Some(&serde_json::json!(0))), "");
+        assert!(Checker::new(r#"{"ops":{}}"#).is_err());
+        assert!(Checker::new(r#"{"defs":{},"ops":[]}"#).is_err());
+        assert!(Checker::new("{").is_err());
+    }
 }
