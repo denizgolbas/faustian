@@ -8,6 +8,19 @@
 //! make on the hub (`faustian-hub-client`). Until the hub runs chats, [`replay::Replay`]
 //! plays a recorded (synthetic) session and answers `chat.send` with a scripted reply.
 //!
+//! With `faustian_hub_client::AppHub` (the app's side):
+//!
+//! | [`Out::Hub`] call | do | then feed back |
+//! |---|---|---|
+//! | `chat.subscribe` | `open_chat(chat)` | `page` as [`HubIn::Page`]; each `StreamItem::Event` `chat.delta` as [`HubIn::Delta`]; `Reset(data)` and `Resumed {exact: false, data}` as [`HubIn::Page`] |
+//! | `chat.send` | `send(chat, text)` | nothing: the answer streams as deltas |
+//! | `chat.stop` | `stop(chat)` | nothing |
+//! | `chat.page` | `hub().call_raw("chat.page", args)` | [`HubIn::Earlier`] with the call's `tag` |
+//!
+//! Any failed call: [`HubIn::Failed`]. Page side: hand [`ChatPane::on_page_ready`] the
+//! island's `Inbound::Ready` and [`ChatPane::on_page`] its `Inbound::App` envelopes; post
+//! every [`Out::Page`] envelope to the island.
+//!
 //! - [`model`]: the items the pane holds, kept in step by `chat.delta`.
 //! - [`pane`]: the pane's state machine.
 //! - [`page`]: the shim that lets v2's `chat.js` (written for a VS Code web view) talk bridge
