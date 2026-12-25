@@ -14,6 +14,12 @@
 //! - `chats.list` → `ChatSummary` rows
 //!
 //! A chat's `meta.state`: starting → idle ⇄ running; failed when the agent cannot start or exits.
+//!
+//! With `FAUSTIAN_TEST_OPS=1` (hub-client's suite runs against this hub so), also:
+//! - `test.emit {chat, n?, text?}` → `{seq, live}`: `n` deltas, each a text op on item 0 adding
+//!   `"<text> <seq>"`; `live` = deltas handed to subscribers
+//! - `test.drop {client}` → `{dropped}`: ends that connection (`welcome.client`) with no `bye`
+//! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
 use crate::acp::{Acp, FromAgent};
 use crate::agent;
@@ -21,7 +27,7 @@ use crate::chats::{Chat, Sub, TAIL, delta};
 use faustian_hub_wire::{Conn, Handler, HubError, Lane};
 use faustian_proto::{Call, ErrorCode};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -47,6 +53,10 @@ pub struct Hub {
     next_sub: AtomicU64,
     stop: watch::Sender<bool>,
     me: Weak<Hub>,
+    /// `FAUSTIAN_TEST_OPS=1`: the test ops are answered.
+    test_ops: bool,
+    /// The connections that made a call, by `welcome.client` (only with `test_ops`).
+    conns: Mutex<HashMap<String, Conn>>,
 }
 
 fn bad(msg: impl Into<String>) -> HubError {
@@ -67,7 +77,7 @@ fn text_of(content: &Value) -> String {
 }
 
 impl Hub {
-    pub fn new(root: &Path, epoch: u64, stop: watch::Sender<bool>) -> Arc<Hub> {
+    pub fn new(root: &Path, epoch: u64, stop: watch::Sender<bool>, test_ops: bool) -> Arc<Hub> {
         Arc::new_cyclic(|me| Hub {
             root: root.to_path_buf(),
             epoch,
@@ -76,7 +86,74 @@ impl Hub {
             next_sub: AtomicU64::new(0),
             stop,
             me: me.clone(),
+            test_ops,
+            conns: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Test ops only: makes the chat `name` (no agent behind it) when there is none.
+    fn test_chat(&self, chats: &mut BTreeMap<String, Entry>, name: &str) {
+        if !self.test_ops || Self::find(chats, name).is_some() {
+            return;
+        }
+        let mut chat = Chat::new(
+            name.into(),
+            name.into(),
+            "test".into(),
+            String::new(),
+            self.epoch,
+        );
+        chat.state = "idle".into();
+        chats.insert(
+            name.into(),
+            Entry {
+                chat,
+                session: Session {
+                    acp: None,
+                    session_id: None,
+                    busy: false,
+                    queue: VecDeque::new(),
+                },
+            },
+        );
+    }
+
+    fn test_emit(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("test.emit needs chat"))?;
+        let n = args.get("n").and_then(Value::as_u64).unwrap_or(1);
+        let text = args.get("text").and_then(Value::as_str).unwrap_or("delta");
+        let mut chats = self.chats.lock().unwrap();
+        self.test_chat(&mut chats, name);
+        let e = Self::find(&mut chats, name).expect("made above");
+        let (mut seq, mut live) = (e.chat.seq, 0);
+        for _ in 0..n {
+            let (s, l) = e.chat.test_text(text);
+            seq = s;
+            live += l;
+        }
+        Ok(json!({"seq": seq, "live": live}))
+    }
+
+    /// `test.drop`: ends the connection `client` with no bye. The caller dropping itself gets no
+    /// answer (its connection is gone).
+    fn test_drop(&self, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let client = args
+            .get("client")
+            .and_then(Value::as_str)
+            .map_or_else(|| conn.label(), str::to_string);
+        let target = self.conns.lock().unwrap().remove(&client);
+        match target {
+            Some(t) => {
+                t.abort();
+                if t.id() != conn.id() {
+                    conn.reply(id, Ok(json!({"dropped": true})));
+                }
+            }
+            None => conn.reply(id, Ok(json!({"dropped": false}))),
+        }
     }
 
     /// Chats that exist (an idle hub with none may exit).
@@ -108,6 +185,14 @@ impl Hub {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
         let account = s("account").ok_or_else(|| bad("agent.start needs account"))?;
         agent::check_account(account).map_err(bad)?;
+        // The account folder exists from now on (accounts.list shows it at once).
+        let dir = agent::account_dir(&self.root, account);
+        faustian_hub_life::paths::ensure_private_dir(&dir).map_err(|e| {
+            HubError::new(
+                ErrorCode::Failed,
+                format!("account folder {}: {e}", dir.display()),
+            )
+        })?;
         let folder = s("folder").ok_or_else(|| bad("agent.start needs folder"))?;
         let folder_path = Path::new(folder);
         if !folder_path.is_absolute() || !folder_path.is_dir() {
@@ -326,7 +411,13 @@ impl Hub {
         let since = args
             .get("since")
             .and_then(|s| Some((s.get("epoch")?.as_u64()?, s.get("seq")?.as_u64()?)));
+        // Items carry nothing that `full` would add yet, so the form asked for is only echoed.
+        let form = match args.get("form").and_then(Value::as_str) {
+            Some("full") => "full",
+            _ => "light",
+        };
         let mut chats = self.chats.lock().unwrap();
+        self.test_chat(&mut chats, name);
         let Some(e) = Self::find(&mut chats, name) else {
             return conn.reply(
                 id,
@@ -338,9 +429,10 @@ impl Hub {
         };
         let sub = format!("s{}", self.next_sub.fetch_add(1, Ordering::Relaxed) + 1);
         let replay = since.and_then(|(ep, n)| e.chat.since(ep, n));
-        let page = e
+        let mut page = e
             .chat
             .page(tail, Some(&sub), since.is_some() && replay.is_none());
+        page["form"] = json!(form);
         // The page goes in the chat lane, then what is replayed, then live deltas: one order.
         conn.reply_in(Lane::Chat, id, Ok(page));
         for (n, d) in replay.unwrap_or_default() {
@@ -403,6 +495,13 @@ impl Handler for Hub {
         // `self` is behind the server's Arc; the session tasks need an Arc of their own.
         let me = self.arc();
         let args = call.args.unwrap_or_default();
+        if self.test_ops {
+            self.conns
+                .lock()
+                .unwrap()
+                .entry(conn.label())
+                .or_insert_with(|| conn.clone());
+        }
         let r = match call.op.as_str() {
             "hub.status" => Ok(json!({
                 "protocol": faustian_proto::PROTOCOL,
@@ -423,6 +522,8 @@ impl Handler for Hub {
             "chat.page" => self.page(&args),
             "chat.stop" => self.stop_turn(&args),
             "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),
+            "test.emit" if self.test_ops => self.test_emit(&args),
+            "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),
             "chats.list" => Ok(Value::Array(
                 self.chats
                     .lock()
@@ -440,6 +541,9 @@ impl Handler for Hub {
     }
 
     fn closed(&self, conn: &Conn) {
+        if self.test_ops {
+            self.conns.lock().unwrap().remove(&conn.label());
+        }
         for e in self.chats.lock().unwrap().values_mut() {
             e.chat.subs.retain(|s| s.conn.id() != conn.id());
         }
