@@ -949,3 +949,38 @@ fn a_long_output_the_hub_cut_keeps_its_note_within_what_v2_shows() {
         IO_SHOWN
     );
 }
+
+#[test]
+fn a_waiting_messages_x_takes_it_back_with_its_text() {
+    let mut pane = ChatPane::new(CHAT);
+    // No chat drawn yet: the index alone.
+    let out = pane.on_page(&Envelope::event(
+        "chat.unqueue",
+        Some(json!({ "index": 0 })),
+    ));
+    assert!(
+        matches!(
+            &out[..],
+            [Out::Hub(Call { op: "chat.unqueue", args, .. })] if *args == json!({"chat": CHAT, "index": 0})
+        ),
+        "{out:?}"
+    );
+    // No index: nothing.
+    assert!(
+        pane.on_page(&Envelope::event("chat.unqueue", Some(json!({}))))
+            .is_empty()
+    );
+    // With the chat's meta: the message at that place goes with it, so one sent meanwhile is
+    // not taken back in its stead.
+    let mut page = page_of(1, vec![item(0, "user", "hi")], None);
+    page["meta"]["queued"] = json!(["first", "second"]);
+    pane.on_hub(HubIn::Page(page));
+    let out = pane.on_page(&Envelope::event(
+        "chat.unqueue",
+        Some(json!({ "index": 1 })),
+    ));
+    assert_eq!(
+        calls(&out)[0].args,
+        json!({"chat": CHAT, "index": 1, "text": "second"})
+    );
+}
