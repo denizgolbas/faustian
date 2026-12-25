@@ -1,7 +1,7 @@
 use fa_chat_pane::{
     Call, ChatPane, HubIn, Out,
     model::{Applied, ChatModel, placeholder},
-    page::{COMPAT_JS, Urls, chat_html},
+    page::{COMPAT_JS, PANE_CSS, Urls, chat_html},
     replay::{PLAYED, Replay},
 };
 use fa_island_proto::check_host;
@@ -901,4 +901,17 @@ fn a_setting_picked_on_the_page_goes_to_the_hub_and_modes_that_act_alone_are_hel
         ))
         .is_empty()
     );
+}
+
+#[test]
+fn the_pane_hides_a_changes_buttons_that_nothing_answers() {
+    // No editor opens a file and no hub op undoes an edit yet (the window's drive test checks
+    // the drawn card).
+    for rule in [
+        ".diff .dh [data-act=\"diff\"]",
+        ".diff .dh.skin > button.sb",
+        "[data-act=\"file\"]",
+    ] {
+        assert!(PANE_CSS.contains(rule), "{rule}");
+    }
 }
