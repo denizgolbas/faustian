@@ -191,6 +191,8 @@ pub enum Ask {
     NewAgent,
     /// Start an agent.
     Start(Start),
+    /// The dialog's "Giriş yap" for a signed-out account: the dialog is told how to sign it in.
+    SignIn(String),
     /// Anything else: nothing to do yet.
     Nothing,
 }
@@ -209,6 +211,7 @@ pub fn ask(m: &Value) -> Ask {
             match a["op"].as_str() {
                 Some("show") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Show),
                 Some("newAgent") => Ask::NewAgent,
+                Some("newSignIn") => text(&a["account"]).map_or(Ask::Nothing, Ask::SignIn),
                 Some("newStart") => match text(&a["account"]) {
                     Some(account) => Ask::Start(Start {
                         account,
@@ -225,6 +228,19 @@ pub fn ask(m: &Value) -> Ask {
     }
 }
 
+impl Shell {
+    /// What the dialog says for "Giriş yap" on `account`: the hub's `signIn` command to copy
+    /// into a terminal (fa-shell-pane's words; the app starts nothing itself).
+    pub fn sign_in(&self, account: &str) -> String {
+        let row = self
+            .accounts
+            .iter()
+            .find(|a| a.id == account)
+            .and_then(|a| a.raw.get("signIn"));
+        fa_shell_pane::state::sign_in_text(row)
+    }
+}
+
 /// The new agent dialog's answer: started, or why not (`areaMsg {op: "newDone"}`).
 pub fn new_done(error: Option<&str>) -> Value {
     match error {
@@ -236,6 +252,28 @@ pub fn new_done(error: Option<&str>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn giris_yap_tells_the_dialog_the_hubs_sign_in_command() {
+        let m = area_msg(json!({"op": "newSignIn", "account": "claude"}));
+        assert_eq!(ask(&m), Ask::SignIn("claude".into()));
+        let shell = Shell {
+            accounts: vec![account(
+                "claude",
+                json!({"id": "claude", "signedIn": false,
+                    "signIn": {"command": "CLAUDE_CONFIG_DIR='/r/accounts/claude' claude", "then": "/login"}}),
+            )],
+            ..Shell::default()
+        };
+        let text = shell.sign_in("claude");
+        assert!(
+            text.contains("CLAUDE_CONFIG_DIR='/r/accounts/claude' claude"),
+            "{text}"
+        );
+        assert!(text.contains("/login"), "{text}");
+        // An account the hub says nothing of: no command made up.
+        assert!(!shell.sign_in("other").contains("CLAUDE_CONFIG_DIR"));
+    }
 
     fn account(id: &str, raw: Value) -> Account {
         Account {

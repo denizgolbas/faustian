@@ -62,9 +62,9 @@ pub enum App {
     Slot(Option<Slot>),
     /// The new agent dialog opened.
     Dialog,
-    /// Sign this account in (the dialog's "Giriş yap"): the window opens its sign-in (as v2
-    /// did, Claude Code with the account's folder as `CLAUDE_CONFIG_DIR`), then sends
-    /// `ShellIn::Accounts` so the accounts are read again.
+    /// "Giriş yap" was pressed for this account: the dialog shows how to sign it in (the hub's
+    /// command, to copy into a terminal; the app starts nothing itself). The window may report
+    /// it, and sends `ShellIn::Accounts` when the accounts should be read again.
     SignIn(String),
     /// `agent.start` made this chat (it is shown too: an [`App::Show`] follows).
     Started { chat: String, start: Start },
@@ -426,7 +426,21 @@ impl ShellPane {
                 out.extend(self.read_accounts());
                 out
             }
-            Ask::SignIn(account) => vec![Out::App(App::SignIn(account))],
+            // How to sign in, in the dialog (its foot's line, selectable); the window is told.
+            Ask::SignIn(account) => {
+                let how = self
+                    .shell
+                    .accounts
+                    .iter()
+                    .find(|a| a.id == account)
+                    .and_then(|a| a.sign_in.as_ref());
+                let mut out: Vec<Out> = self
+                    .to_page(state::new_done(Some(&state::sign_in_text(how))))
+                    .into_iter()
+                    .collect();
+                out.push(Out::App(App::SignIn(account)));
+                out
+            }
             Ask::Start(s) => self.start_from(s, true),
             Ask::Close { chat, stop } => self.close(&chat, stop),
             Ask::Forget(chat) => self.forget(&self.key_of(&chat)),

@@ -21,6 +21,7 @@ fn account(id: &str, signed_in: Option<bool>) -> Account {
         label: None,
         signed_in,
         tool: None,
+        sign_in: None,
     }
 }
 
@@ -856,7 +857,8 @@ fn the_host_row_menus_names_and_a_rows_continue_are_carried_out() {
 fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
     // faustiand's accounts.list (#264): `signedIn: false` when the account's folder has none.
     let list = json!({"accounts": [
-        {"id": "claude", "label": "claude", "tool": "claude", "toolName": "Claude Code", "signedIn": false}
+        {"id": "claude", "label": "claude", "tool": "claude", "toolName": "Claude Code", "signedIn": false,
+         "signIn": {"command": "CLAUDE_CONFIG_DIR='/r/accounts/claude' claude", "then": "/login"}}
     ]});
     let a = Account::list(&list);
     assert_eq!(
@@ -885,10 +887,21 @@ fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
     assert_eq!(c.len(), 1);
     assert_eq!(c[0].op, "accounts.list");
 
-    // "Giriş yap": the window signs it in.
+    // "Giriş yap": the dialog is told how (the hub's command, to copy); the window is told.
     let out = p.on_page(&area(json!({"op": "newSignIn", "account": "claude"})));
     assert_eq!(apps(&out), vec![&App::SignIn("claude".into())]);
     assert!(calls(&out).is_empty());
+    let m = page_msg(&out)["msg"].clone();
+    assert_eq!(
+        (m["op"].clone(), m["ok"].clone()),
+        (json!("newDone"), json!(false))
+    );
+    let said = m["error"].as_str().unwrap_or("");
+    assert!(
+        said.contains("CLAUDE_CONFIG_DIR='/r/accounts/claude' claude"),
+        "{said}"
+    );
+    assert!(said.contains("/login"), "{said}");
 
     // Signed in meanwhile: the window says so, the dialog gets the accounts again.
     let out = p.read_accounts();
@@ -904,4 +917,24 @@ fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
     assert_eq!(m["op"], "newAccounts");
     assert_eq!(m["accounts"][0]["signedIn"], true);
     assert!(m["best"].is_null());
+}
+
+#[test]
+fn the_sign_in_text_has_the_hubs_command_on_its_own_and_makes_none_up() {
+    use fa_shell_pane::state::sign_in_text;
+    let t = sign_in_text(Some(
+        &json!({"command": "CLAUDE_CONFIG_DIR='/r/a' claude", "then": "/login"}),
+    ));
+    assert!(
+        t.ends_with("\nCLAUDE_CONFIG_DIR='/r/a' claude"),
+        "the command last, on its own line: {t}"
+    );
+    assert!(t.contains("/login yaz"), "{t}");
+    for none in [None, Some(json!({})), Some(json!({"command": " "}))] {
+        let t = sign_in_text(none.as_ref());
+        assert!(
+            !t.contains("CLAUDE_CONFIG_DIR") && t.contains("oturumu kapalı"),
+            "{t}"
+        );
+    }
 }
