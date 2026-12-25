@@ -117,8 +117,8 @@ const dataJs = `/* ÜRETİLDİ: design/catalogue/components.json → node design
 const dataFile = process.env.FAUSTIAN_COMPONENTS_JS || join(root, 'catalogue', 'components.data.js');
 {
   const R = [];
-  R.push('/// One entry of the component catalogue (`design/catalogue/components.json`).', '#[derive(Clone, Copy, Debug, PartialEq, Eq)]', 'pub struct Component {', '    /// Catalogue id, also the middle segment of an instance\'s `test_id`.', '    pub id: &\'static str,', '    /// WAI-ARIA role (the AccessKit role is derived from it in the UI crate).', '    pub role: &\'static str,', '    pub interactive: bool,', '}', '', `pub const STATES: [&str; 6] = ${JSON.stringify(cat.states)};`, '', 'pub const COMPONENTS: &[Component] = &[');
-  for (const c of cat.components) R.push(`    Component { id: "${c.id}", role: "${c.role}", interactive: ${!!c.interactive} },`);
+  R.push('/// One entry of the component catalogue (`design/catalogue/components.json`).', '#[derive(Clone, Copy, Debug, PartialEq, Eq)]', 'pub struct Component {', '    /// Catalogue id, also the middle segment of an instance\'s `test_id`.', '    pub id: &\'static str,', '    /// WAI-ARIA role (the AccessKit role is derived from it in the UI crate).', '    pub role: &\'static str,', '    pub interactive: bool,', '    /// Where the accessible name comes from: `text` (the visible text), `aria-label`, `label` (a field label) or `none` (no name needed).', '    pub name: &\'static str,', '    /// AccessKit role name (`gpui.role`), e.g. `Button`; `None` for decoration.', '    pub gpui_role: &\'static str,', '    /// How the text reaches AccessKit: `label`, `value` (static text, zna5th) or `none`.', '    pub gpui_text: &\'static str,', '}', '', `pub const STATES: [&str; 6] = ${JSON.stringify(cat.states)};`, '', 'pub const COMPONENTS: &[Component] = &[');
+  for (const c of cat.components) R.push(`    Component { id: "${c.id}", role: "${c.role}", interactive: ${!!c.interactive}, name: "${c.name}", gpui_role: "${c.gpui.role}", gpui_text: "${c.gpui.text}" },`);
   R.push('];', '');
   rsOut += '\n' + R.join('\n');
 }

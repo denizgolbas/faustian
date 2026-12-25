@@ -4,6 +4,9 @@
   const { t, ic, k, btn, num } = F;
 
   const css = `
+  /* v57vpn: uzun (sözde dil) metinde tablo kabın dışına taşmasın: hücreler sarılır */
+  .ia .tbl th, .ia .tbl td { white-space: normal; }
+  .ia .tbl td .btn { height: auto; min-height: var(--h-control-sm); white-space: normal; text-align: center; padding-block: 2px; }
   .ia { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s5); min-height: 0; flex: 1; }
   .ia-src { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
   .ia-src > .btn { align-self: flex-start; }

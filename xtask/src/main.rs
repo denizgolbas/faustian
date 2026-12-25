@@ -21,6 +21,7 @@ mod gen_ts;
 mod grants;
 mod ir;
 mod ledger;
+mod tokens;
 mod vir;
 
 use std::path::{Path, PathBuf};
@@ -36,8 +37,10 @@ fn main() -> ExitCode {
     {
         ["schema"] => run(false),
         ["schema", "--check"] => run(true),
+        ["tokens"] => tokens::run(&repo(), false),
+        ["tokens", "--check"] => tokens::run(&repo(), true),
         _ => {
-            eprintln!("usage: cargo xtask schema [--check]");
+            eprintln!("usage: cargo xtask schema [--check] | cargo xtask tokens [--check]");
             ExitCode::from(2)
         }
     }

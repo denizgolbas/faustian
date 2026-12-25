@@ -11,7 +11,7 @@
 //        KLAVYE.md'nin tuş tablolarında var; aria-keyshortcuts görünen tuşun karşılığı
 //     f. odak halkası: türü başına bir denetimde :focus-visible çizilir ve zemine göre ≥ 3:1 (koyu·TR, açık·EN, sıcak)
 // Çıktı: design/denetim/sonuc.json, OZET.md, ADLAR.md. Hata varsa çıkış 1. Denetimin kendisi selftest.mjs ile sınanır.
-// Kullanım: node check.mjs [--screen a,b] [--quick]   (--quick: yalnız koyu+TR ve açık+EN)
+// Kullanım: node check.mjs [--screen a,b] [--lang tr,en,pseudo] [--quick]   (--quick: yalnız koyu+TR ve açık+EN)
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -74,6 +74,9 @@ export function inKlavye(label, text = KEYS) {
   return alts.length > 0 && alts.every(a => has(a, text) || (/\+/.test(a) && macCandidates(a).some(c => has(c, text))));
 }
 const INTERACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'combobox', 'slider', 'spinbutton', 'treeitem', 'listbox', 'gridcell']);
+
+/** Sözde dil sayfası gerçekten çevrilmiş mi: köşeli parantezli, aksanlı metin var. */
+export const pseudoTranslated = page => page.evaluate(() => /\[[^\]]*[À-ž][^\]]*~[^\]]*\]/.test(document.body.innerText));
 
 export async function newAuditPage(browser) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: DSF, reducedMotion: 'reduce' });
@@ -149,16 +152,19 @@ async function main() {
   for (const s of cat) {
     if (only && !only.includes(s.id)) continue;
     const warmStates = s.id === 'katalog' ? s.states : ['normal'];
-    for (const state of s.states) for (const theme of ['dark', 'light']) for (const lang of ['tr', 'en']) {
+    // sözde dil (v57vpn, UI-1.29): İngilizce metin aksanlı ve %40 uzun; yalnız koyu temada, kırpma ve taşma denetimi dahil
+    for (const state of s.states) for (const theme of ['dark', 'light']) for (const lang of ['tr', 'en', 'pseudo']) {
+      if (lang === 'pseudo' && theme !== 'dark') continue;
+      if (arg('lang') && !arg('lang').split(',').includes(lang)) continue;
       if (quick && !((theme === 'dark' && lang === 'tr') || (theme === 'light' && lang === 'en'))) continue;
-      jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme, lang });
+      jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme, lang, ...(lang === 'pseudo' ? { info: true, pseudo: true } : {}) });
     }
     // renk varyantı B (sıcak grafit): her ekranın normal durumu da denetlenir
-    if (!quick) for (const state of warmStates) jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme: 'dark-warm', lang: 'tr' });
+    if (!quick && !arg("lang")) for (const state of warmStates) jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme: 'dark-warm', lang: 'tr' });
     // ray sağda: DOM sırası (Tab ve F6) ekrandaki sırayla aynı olmalı
-    if (!quick && s.id === 'ajanlar') jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark', lang: 'tr', extra: 'rail=right' });
+    if (!quick && !arg("lang") && s.id === 'ajanlar') jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark', lang: 'tr', extra: 'rail=right' });
     // bilgi amaçlı (kırmızı yapmaz, OZET.md'de sayılır): büyük yazı (%125) ve sıkı yoğunluk, normal durum, koyu, TR
-    if (!quick) for (const extra of ['scale=125', 'density=compact']) jobs.push({ screen: s.id, no: s.no, title: s.title, state: warmStates[0], theme: 'dark', lang: 'tr', extra, info: true });
+    if (!quick && !arg("lang")) for (const extra of ['scale=125', 'density=compact']) jobs.push({ screen: s.id, no: s.no, title: s.title, state: warmStates[0], theme: 'dark', lang: 'tr', extra, info: true });
   }
   const results = [];
   const W = 4;
@@ -171,6 +177,7 @@ async function main() {
       await page.waitForSelector('body[data-ready="1"]');
       const focus = !j.info && ((j.theme === 'dark' && j.lang === 'tr') || (j.theme === 'light' && j.lang === 'en') || j.theme === 'dark-warm');
       const r = await auditPage(page, cdp, { pixels: !j.info, focus, catalogue: j.screen === 'katalog' && !j.info ? { group: j.state } : null });
+      if (j.pseudo) r.pseudoOk = await pseudoTranslated(page);
       results.push({ ...j, ...r });
     }
     await page.close();
@@ -178,9 +185,17 @@ async function main() {
   await browser.close();
   results.sort((a, b) => (a.no + a.screen + a.state + a.theme + a.lang).localeCompare(b.no + b.screen + b.state + b.theme + b.lang));
 
-  const info = results.filter(r => r.info);
+  // Sözde dil (UI-1.29): kırpılan metin sayısı bütçeyi (design/i18n/pseudo-budget.json) aşarsa kırmızı; çevrilmeyen sayfa her zaman kırmızı.
+  const pseudo = results.filter(r => r.pseudo);
+  const pseudoClip = pseudo.flatMap(r => r.clip.map(c => `${r.screen}/${r.state}: ${c.why}: "${c.text}" (${c.cls})`));
+  const budget = process.env.FAUSTIAN_PSEUDO_BUDGET !== undefined ? Number(process.env.FAUSTIAN_PSEUDO_BUDGET) : JSON.parse(readFileSync(join(design, 'i18n', 'pseudo-budget.json'), 'utf8')).clip;
+  for (const r of pseudo) if (!r.pseudoOk) failures.push({ where: `${r.screen}/${r.state}/pseudo`, what: 'sözde dil çevrilmedi (metin köşeli parantezli ve aksanlı değil)' });
+  if (pseudoClip.length > budget) failures.push({ where: 'sözde dil', what: `kırpılan metin ${pseudoClip.length} > bütçe ${budget} (design/i18n/pseudo-budget.json); yeni kırpma getirmeyin ya da düzeltin` });
+  if (!arg('lang') || arg('lang').includes('pseudo')) console.log(`sözde dil: ${pseudo.length} sayfa, ${pseudoClip.length} kırpılan metin (bütçe ${budget})`);
+  const info = results.filter(r => r.info && !r.pseudo);
   const warnings = info.flatMap(r => pageFailures(r, `${r.screen}/${r.extra}`).map(f => `${f.where}: ${f.what}`));
   results.splice(0, results.length, ...results.filter(r => !r.info));
+  if (process.env.FAUSTIAN_PSEUDO_LIST) writeFileSync(process.env.FAUSTIAN_PSEUDO_LIST, pseudoClip.join('\n') + '\n');
   for (const r of results) failures.push(...pageFailures(r, `${r.screen}/${r.state}/${r.theme}/${r.lang}${r.extra ? '/' + r.extra : ''}`));
 
   const outDir = join(design, 'denetim');
@@ -202,6 +217,7 @@ async function main() {
     tokenPairs: tc.length, tokenPairsFailed: tc.filter(r => !r.ok).length,
     failures: failures.length,
     infoPages: info.length, infoWarnings: warnings.length,
+    pseudoPages: pseudo.length, pseudoClipped: pseudoClip.length, pseudoBudget: budget,
   };
   if (!only && !quick) {
     writeFileSync(join(outDir, 'sonuc.json'), JSON.stringify({ summary, failures, pages: results.map(r => ({ screen: r.screen, state: r.state, theme: r.theme, lang: r.lang, controls: r.controls.length, unnamed: r.unnamed.length, axe: r.axe.violations.map(v => v.id), texts: r.px.measured.length, below: r.px.measured.filter(m => !(m.ratio >= m.min)).length, minText: r.px.measured.length ? Math.min(...r.px.measured.map(m => m.ratio)) : null, clip: r.clip.length, keys: r.keys.length, focus: r.focus.length })) }, null, 1));

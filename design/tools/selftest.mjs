@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { url } from './shoot.mjs';
-import { newAuditPage, auditPage, pageFailures } from './check.mjs';
+import { newAuditPage, auditPage, pageFailures, pseudoTranslated } from './check.mjs';
+import { createRequire } from 'node:module';
 import { lintComponents } from './lint-components.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -57,6 +58,7 @@ const CASES = [
   ['katalog: test_id deseni bozuk (Büyük_Harf)', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'test_id', { js: `document.querySelector('[data-test-id="katalog.button.default"]').setAttribute('data-test-id', 'Katalog_Button');` }],
   ['katalog: iki öğede aynı test_id', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'test_id', { js: `document.querySelector('[data-test-id="katalog.button.hover"]').setAttribute('data-test-id', 'katalog.button.default');` }],
   ['katalog: rol tanımdakiyle aynı değil (anahtar düğme oldu)', 'screen=katalog&state=girdiler&theme=dark&lang=tr', 'rol', { js: `document.querySelector('[data-test-id="katalog.toggle.default"]').setAttribute('role', 'button');` }],
+  ['sözde dil: düğme dar kaba sığmadı ve kesildi (UI-1.29)', 'screen=pano&state=normal&theme=dark&lang=pseudo', 'kırpma', { css: '.btn { max-width: 30px !important; overflow: hidden !important; }' }],
   ['katalog: ikon düğmesinin adı silindi', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'rol', { js: `const b = document.querySelector('[data-test-id="katalog.icon-button.hover"]'); b.removeAttribute('aria-label'); b.removeAttribute('title');` }],
 ];
 
@@ -135,8 +137,27 @@ async function main() {
     rmSync(dir, { recursive: true, force: true });
   }
 
+  // sözde dil (v57vpn, UI-1.29): algoritma Rust'la aynı durumları vermeli; bütçe aşılırsa denetim kırmızı
+  {
+    const { pseudo } = createRequire(import.meta.url)(join(design, 'i18n', 'pseudo.js'));
+    const cases = JSON.parse(readFileSync(join(design, 'i18n', 'pseudo-cases.json'), 'utf8')).cases;
+    const wrong = cs => cs.filter(([en, want]) => pseudo(en) !== want).length;
+    const bent = cases.map(([en, want], i) => (i === 0 ? [en, want + 'x'] : [en, want]));
+    rows.push({ name: 'sözde dil: JavaScript algoritması Rust ile paylaşılan durumlardan saptı', kind: 'sözde dil', red: wrong(bent) > 0, clean: wrong(cases) === 0 });
+    const runBudget = budget => { try { execFileSync(process.execPath, [join(here, 'check.mjs'), '--screen', 'pano', '--lang', 'pseudo'], { env: { ...process.env, FAUSTIAN_PSEUDO_BUDGET: String(budget) }, stdio: 'pipe' }); return false; } catch { return true; } };
+    rows.push({ name: 'sözde dil: kırpılan metin bütçeyi aştı', kind: 'sözde dil', red: runBudget(-1), clean: !runBudget(1000) });
+  }
+
   const browser = await chromium.launch({ headless: true });
   const { page, cdp } = await newAuditPage(browser);
+  {
+    await page.goto(url('screen=pano&state=normal&theme=dark&lang=en'));
+    await page.waitForSelector('body[data-ready="1"]');
+    const enTranslated = await pseudoTranslated(page);
+    await page.goto(url('screen=pano&state=normal&theme=dark&lang=pseudo'));
+    await page.waitForSelector('body[data-ready="1"]');
+    rows.push({ name: 'sözde dil: sayfa sözde dile çevrilmedi (İngilizce kaldı)', kind: 'sözde dil', red: !enTranslated, clean: await pseudoTranslated(page) });
+  }
   const baseline = new Map();
   for (const [name, q, kind, mut] of CASES) {
     if (!baseline.has(q)) baseline.set(q, await pageCase(page, cdp, q, null));

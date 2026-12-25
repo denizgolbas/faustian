@@ -7,13 +7,13 @@
 | Denetlenen sayfa (ekran × durum × tema × dil) | 521 |
 | Etkileşimli öğe / adsız | 22064 / 0 |
 | axe ihlali (WCAG 2.2 A/AA) | 0 |
-| Çizilmiş kontrastı ölçülen yazı / AA altı | 62570 / 0 |
+| Çizilmiş kontrastı ölçülen yazı / AA altı | 62552 / 0 |
 | En düşük oran (normal yazı eşiğine göre) | 4.55 |
-| Ölçülmeyen yazı (neden) | ekran okuyucuya özel 10777, etkin olmayan (inert, devre dışı) 13618, resmin parçası 843, salt emoji 0, görünmez 11660, açık menünün altında kalan 122 |
+| Ölçülmeyen yazı (neden) | ekran okuyucuya özel 10777, etkin olmayan (inert, devre dışı) 13618, resmin parçası 843, salt emoji 0, görünmez 11678, açık menünün altında kalan 122 |
 | Odak halkası denetlenen / başarısız | 1601 / 0 |
 | Klavye yapısı bulgusu | 0 |
 | Kırpma ve taşma | 0 |
-| Belirteç çifti / başarısız | 861 / 0 |
+| Belirteç çifti / başarısız | 1435 / 0 |
 
 ## Ekran başına
 
@@ -22,7 +22,7 @@
 | 01 İlk açılış | 5 | 21 | 223 | 0 | 0 | 1205 | 0 | 5.85 | 0 | 0 |
 | 02 İçe aktarma | 5 | 21 | 189 | 0 | 0 | 1650 | 0 | 5.76 | 0 | 0 |
 | 03 Pano | 6 | 25 | 1022 | 0 | 0 | 3222 | 0 | 4.79 | 0 | 0 |
-| 04 Ajanlar · yan yana | 8 | 34 | 1896 | 0 | 0 | 5368 | 0 | 4.58 | 0 | 0 |
+| 04 Ajanlar · yan yana | 8 | 34 | 1896 | 0 | 0 | 5350 | 0 | 4.58 | 0 | 0 |
 | 05 Odak · tek ajan | 7 | 29 | 1495 | 0 | 0 | 3625 | 0 | 4.79 | 0 | 0 |
 | 06 Yeni ajan | 5 | 21 | 324 | 0 | 0 | 953 | 0 | 4.73 | 0 | 0 |
 | 07 Kod · canlı ajan değişiklikleri | 5 | 21 | 1210 | 0 | 0 | 4355 | 0 | 4.79 | 0 | 0 |
@@ -62,7 +62,9 @@
 
 *Her ekranın normal durumu, koyu tema, TR; 42 sayfa. Bu iki kip kırmızı yapmaz; bulunanlar aşağıda.*
 
-- ice-aktarma/scale=125: kırpma: denetim pencerenin dışına taşıyor: "⌃⌥⌘N tuşuna taşı" (btn sm)
+- ice-aktarma/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%100" (num)
+- ice-aktarma/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%90" (num)
+- ice-aktarma/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%80" (num)
 - kod/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "Test onarımı" (kau c2)
 - kod/scale=125: kırpma: denetim kabının kenarını geçiyor: "SorS" (btn ghost sm)
 - projeler/scale=125: kırpma: denetimin yazısı tamamen kesildi: "Sepet toplamı tek yuvarlama" (ell )
@@ -84,7 +86,6 @@
 - projeler/scale=125: kırpma: denetim kabının kenarını geçiyor: "#198" (t-meta ink-info row)
 - projeler/scale=125: kırpma: denetim kabının kenarını geçiyor: "#211" (t-meta ink-info row)
 - projeler/scale=125: kırpma: denetim kabının kenarını geçiyor: "#204" (t-meta ink-info row)
-- onizleme-tarayici/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "JPEG kareler · 15 fps · yalnız izlersin, tıklamaların ajana " ()
 - onizleme-telefon/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%62" (t-meta)
 - onizleme-telefon/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%18" (t-meta)
 - onizleme-telefon/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%40" (t-meta)

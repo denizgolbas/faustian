@@ -15,7 +15,7 @@
   .pj-main .tbl td.id { font: var(--t-meta) var(--font-mono); color: var(--tx-2); }
   .pj-main .tbl { table-layout: fixed; }
   .pj-main .tbl td.ttl { overflow: hidden; padding-top: 6px; padding-bottom: 6px; }
-  .pj-sub { display: flex; align-items: center; gap: 6px; font-size: var(--t-meta); color: var(--tx-2); min-width: 0; margin-top: 1px; }
+  .pj-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: var(--t-meta); color: var(--tx-2); min-width: 0; margin-top: 1px; }
   .pj-sub .mono { font-size: 11px; }
   .pj-grp td { background: var(--bg-1); font-size: var(--t-meta) !important; font-weight: var(--w-semi); color: var(--tx-2); padding-top: 10px !important; }
   .acc { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-meta); color: var(--tx-2); }
@@ -61,7 +61,7 @@
     const pctv = Math.round((it.acc[0] / it.acc[1]) * 100);
     return `<tr class="${sel ? 'sel' : ''}" ${sel ? 'aria-selected="true"' : ''}>
       <td class="ttl"><button type="button" class="ell ${it.s === 'dropped' ? 'strike' : ''}" style="font-weight:var(--w-medium);display:block;max-width:100%">${it.title}</button>
-        <span class="pj-sub"><span class="mono">${it.id}</span>${c ? `<span class="av xs ${c.c}" aria-hidden="true">${c.ini}</span><span class="ell">${c.name}</span>` : `<span>${t('Atanmadı', 'Unassigned')}</span>`}${it.deps ? `<span class="nowrap">· ${ic('link', 'xs')} ${t(`${it.deps} maddeyi bekliyor`, `waits for ${it.deps}`)}</span>` : ''}</span></td>
+        <span class="pj-sub"><span class="mono">${it.id}</span>${c ? `<span class="av xs ${c.c}" aria-hidden="true">${c.ini}</span><span class="ell">${c.name}</span>` : `<span>${t('Atanmadı', 'Unassigned')}</span>`}${it.deps ? `<span>· ${ic('link', 'xs')} ${t(`${it.deps} maddeyi bekliyor`, `waits for ${it.deps}`)}</span>` : ''}</span></td>
       <td>${stp(it.s)}</td>
       <td><span class="acc"><span class="meter ${pctv === 100 ? 'ok' : ''}"><i style="width:${pctv}%"></i></span><span class="num">${it.acc[0]}/${it.acc[1]}</span></span></td>
       <td>${it.pr ? `<a href="#" class="t-meta ink-info row" style="gap:4px">${ic('pr', 'xs')}${it.pr}</a>` : '<span class="tx-3" aria-hidden="true">—</span>'}</td>

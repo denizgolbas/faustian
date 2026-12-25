@@ -1,0 +1,1 @@
+{ "$comment": "Sözde dilde (design/i18n/pseudo.js) kırpılan metinlerin en çok izin verilen sayısı; yalnız aşağı iner (UI-1.29). Sıfır olunca kutu tamamdır. Kalanlar: kod ve terminal ekranlarında imleç etiketi ve terminal sekmesi, yeni-ajan hesap seçicisinin yüzdesi.", "clip": 5 }
