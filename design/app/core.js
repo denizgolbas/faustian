@@ -37,11 +37,13 @@
   /** aria-keyshortcuts değeri (WAI-ARIA: "Meta+Shift+Enter"; birden çok seçenek boşlukla). '⌘[ / ⌘]' iki kısayol verir. */
   const KEYN = { '↵': 'Enter', '⎋': 'Escape', 'Esc': 'Escape', '←': 'ArrowLeft', '→': 'ArrowRight', '↑': 'ArrowUp', '↓': 'ArrowDown', '⇥': 'Tab', '⌫': 'Backspace', '␣': 'Space' };
   const MODN = { '⌃': 'Control', '⌥': 'Alt', '⇧': 'Shift', '⌘': 'Meta' };
+  // Akorlar (⌘K D gibi, arada boşluk) aria-keyshortcuts ile yazılamaz: o seçenek atlanır.
   const ks = s => (s || '').split(/\s*\/\s*/).map(one => {
     let mods = [], rest = one.trim();
+    if (/\s/.test(rest)) return '';
     while (rest && MODN[rest[0]] && rest.length > 1) { mods.push(MODN[rest[0]]); rest = rest.slice(1); }
     return [...mods, KEYN[rest] || rest].join('+');
-  }).filter(Boolean).join(' ');
+  }).filter(Boolean).join(' ') || undefined;
   const attrs = o => Object.entries(o || {}).filter(([, v]) => v !== undefined && v !== null && v !== false).map(([a, v]) => (v === true ? ` ${a}` : ` ${a}="${esc(v)}"`)).join('');
 
   /** Düğme. o: {kind:'primary'|'ghost'|'danger', sm, lg, icon, kbd, label (erişilebilir ad, görünen metin yoksa), disabled, cls, attrs} */

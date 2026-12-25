@@ -196,7 +196,7 @@
       body: layout({
         tree: tree(), tabs: tabs(TABS()), crumbs: crumbs({ lang: `<span class="ink-halt row" style="gap:4px;min-width:0">${ic('alert', 'xs')}<span class="ell">TypeScript · ${t('LSP yeniden başladı (2/3)', 'LSP restarted (2/3)')}</span></span>` }),
         banner: `<div class="banner err" role="alert">${ic('alert', 'sm')}<span><b>${t('sepet.ts diskte değişti.', 'sepet.ts changed on disk.')}</b> ${t('Bu sırada Ödeme akışı aynı dosyaya yazıyordu; ajanı bu dosyada durdurdum. Hangisi kalsın?', 'Checkout flow was writing to the same file, so I paused the agent in this file. Which one should stay?')}</span>
-          <span class="end">${btn(t('Farkı göster', 'Show diff'), { sm: true, kbd: '⌥⌘D' })}${btn(t('Diskteki kalsın', 'Keep disk version'), { sm: true })}${btn(t('Editördeki kalsın', 'Keep editor version'), { sm: true, kind: 'primary' })}</span></div>
+          <span class="end">${btn(t('Farkı göster', 'Show diff'), { sm: true, kbd: '⌘K D' })}${btn(t('Diskteki kalsın', 'Keep disk version'), { sm: true })}${btn(t('Editördeki kalsın', 'Keep editor version'), { sm: true, kind: 'primary' })}</span></div>
           <div class="banner halt" role="status">${ic('pause', 'sm')}<span>${t('Ajanın bu dosyadaki 2 parçası incelemede bekliyor; hangisini seçersen seç kaybolmaz.', 'The agent\'s 2 hunks in this file wait in Review; nothing is lost whichever you choose.')}</span><span class="end">${btn(t('Dil sunucusu kaydı', 'Language server log'), { sm: true, kind: 'ghost' })}</span></div>`,
         editor: editor(), dock: dock(),
       }),

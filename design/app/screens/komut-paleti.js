@@ -167,7 +167,7 @@
 
   function commandMode() {
     const rows = [
-      [t('Yeni ajan', 'New agent'), '⌘N', 'plus'], [t('Yeni sohbet', 'New chat'), '⌘J', 'message'], [t('Yeni sohbet, yeni bölmede', 'New chat in a new pane'), '⌘⇧J', 'split'], [t('Bekleyenleri aç', 'Open Waiting on you'), '⌘I', 'inbox'], [t('Düzen: Izgara', 'Layout: Grid'), '⌥⌘1', 'grid'], [t('Düzen: Yığın', 'Layout: Stack'), '⌥⌘2', 'stack'],
+      [t('Yeni ajan', 'New agent'), '⌘N', 'plus'], [t('Yeni sohbet', 'New chat'), '⌘J', 'message'], [t('Yeni sohbet, yeni bölmede', 'New chat in a new pane'), null, 'split'], [t('Bekleyenleri aç', 'Open Waiting on you'), '⌘I', 'inbox'], [t('Düzen: Izgara', 'Layout: Grid'), '⌥⌘1', 'grid'], [t('Düzen: Yığın', 'Layout: Stack'), '⌥⌘2', 'stack'],
       [t('Düzen: Odak', 'Layout: Focus'), '⌥⌘3', 'focus'], [t('Düzeni kaydet…', 'Save layout…'), null, 'layers'], [t('Rayı sağa al', 'Move rail to the right'), null, 'sidebar'], [t('Terminali aç/kapat', 'Toggle terminal'), '⌃`', 'terminal'],
       [t('Tema: açık', 'Theme: light'), null, 'sun'], [t('Ajanı durdur', 'Stop agent'), '⌘.', 'stop'],
     ];

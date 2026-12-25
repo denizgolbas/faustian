@@ -83,13 +83,13 @@
         F.seg(t('Hareket', 'Motion'), [['s', t('Sistemi izle', 'Follow system')], ['r', t('Azalt', 'Reduce')], ['f', t('Tam', 'Full')]], 's'), t('Kullanılan: Tam (sistemden)', 'In use: Full (from system)'))}
       ${set(t('Yüksek kontrast', 'High contrast'), t('Kenarlar ve odak halkası kalınlaşır, soluk metin koyulaşır.', 'Borders and the focus ring get thicker, faint text gets darker.'), 'faustian ui contrast auto',
         F.toggle(t('Yüksek kontrast', 'High contrast'), false), t('Kapalı · sistem ayarı açılırsa kendiliğinden açılır', 'Off · turns on with the system setting'))}
-      ${set(t('Dil', 'Language'), t('Arayüz, bildirimler ve sesli kip.', 'Interface, notifications and voice mode.'), `faustian config set ui.lang ${F.EN ? 'en' : 'tr'}`,
+      ${set(t('Dil', 'Language'), t('Arayüz, bildirimler ve sesli kip.', 'Interface, notifications and voice mode.'), `faustian settings set ui.lang ${F.EN ? 'en' : 'tr'}`,
         `<div style="width:200px">${F.select(t('Dil', 'Language'), t('Türkçe', 'English'), { hideLabel: true })}</div>`, t('Kullanılan: sistemden', 'In use: from system'))}`;
   }
 
   const LIMITS = () => [
-    [t('Bölme sayısı', 'Panes per window'), 'ui.maxPanes', 12, 12, '1–24', t('Pencere', 'Window')],
-    [t('Canlı sohbet adası', 'Live chat islands'), 'ui.liveIslands', 6, 6, '1–12', t('Pencere', 'Window')],
+    [t('Bölme sayısı', 'Panes per window'), 'ui.maxPanes', 12, 6, '1–64', t('Pencere', 'Window')],
+    [t('Canlı sohbet adası', 'Live chat islands'), 'ui.liveIslands', 6, 6, '1–16', t('Pencere', 'Window')],
     [t('Ada bellek bütçesi (MB)', 'Island memory budget (MB)'), 'islands.chat.budgetMb', 195, 195, '64–1024', t('Uygulama', 'App')],
     [t('Yüklü sohbet öğesi', 'Loaded chat items'), 'chat.loadedItems', 200, 200, '50–2000', t('Sohbet', 'Chat')],
     [t('Aynı anda çalışan ajan', 'Concurrent agents'), 'agents.maxConcurrent', 8, 8, '1–32', t('Bilgisayar', 'Computer'), true],
@@ -108,9 +108,9 @@
     const rows = LIMITS().slice(0, o.short ? 6 : 99).map(([n, key, v, d, r, sc, prot], i) => {
       const err = o.err && key === 'ui.maxPanes';
       return `<tr><td><span class="col"><span class="w-med">${n}${prot ? ` <span class="tag ember" title="${t('Seni korur: gevşetmek kartla onay ister', 'Protects you: loosening needs a card approval')}">${ic('shield', 'xs')}${t('korur', 'protects')}</span>` : ''}</span><span class="key">${key}</span></span></td>
-        <td><div class="field ${err ? 'err' : ''}"><input class="num" aria-label="${F.stripTags(n)}" value="${err ? 40 : v}" ${err ? 'aria-invalid="true" aria-describedby="lim-err"' : ''}></div></td>
+        <td><div class="field ${err ? 'err' : ''}"><input class="num" aria-label="${F.stripTags(n)}" value="${err ? 80 : v}" ${err ? 'aria-invalid="true" aria-describedby="lim-err"' : ''}></div></td>
         <td class="t-meta tx-2">${d}</td><td class="t-meta tx-2 num">${r}</td><td class="t-meta tx-2">${sc}</td></tr>
-        ${err ? `<tr><td colspan="5" style="border-bottom:0;padding-top:0"><div class="help err row" id="lim-err" role="alert">${ic('alert', 'xs')}<span>${t('40 kabul edilmedi: 1–24 arası olmalı. Değer 12 olarak kaldı; hiçbir şey değişmedi.', '40 was rejected: must be 1–24. The value stays 12; nothing changed.')}</span></div></td></tr>` : ''}`;
+        ${err ? `<tr><td colspan="5" style="border-bottom:0;padding-top:0"><div class="help err row" id="lim-err" role="alert">${ic('alert', 'xs')}<span>${t('80 kabul edilmedi: 1–64 arası olmalı. Değer 12 olarak kaldı; hiçbir şey değişmedi.', '80 was rejected: must be 1–64. The value stays 12; nothing changed.')}</span></div></td></tr>` : ''}`;
     }).join('');
     return `<div class="sx-h"><h2 class="t-h2">${t('Limitler', 'Limits')}</h2><span class="t-meta tx-2">${t('14 limit · tek kayıt · CLI, telefon ve MCP aynı değerleri görür', '14 limits · one registry · the CLI, phone and MCP see the same values')}</span><span class="grow"></span>${btn(t('Geçmiş', 'History'), { sm: true, icon: 'clock' })}${btn(t('Hepsini varsayılana döndür', 'Reset all to defaults'), { sm: true, kind: 'ghost' })}</div>
       <div class="lim"><table class="tbl" aria-label="${t('Limitler', 'Limits')}"><thead><tr><th>${t('Limit', 'Limit')}</th><th>${t('Değer', 'Value')}</th><th>${t('Varsayılan', 'Default')}</th><th>${t('Aralık', 'Range')}</th><th>${t('Kapsam', 'Scope')}</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -124,11 +124,11 @@
       [t('Bekleyenler', 'Waiting on you'), '⌘I', t('Varsayılan', 'Default'), true], [t('Ajana git 1…9', 'Go to agent 1…9'), '⌘1…⌘9', t('Varsayılan', 'Default')], [t('Pano', 'Home'), '⌃⌘1', t('Varsayılan', 'Default')],
       [t('Seçimi ajana gönder', 'Send selection to agent'), '⌘L', t('Sen', 'You')], [t('Ajanı durdur', 'Stop agent'), '⌘.', t('Varsayılan', 'Default')], [t('Terminal çekmecesi', 'Terminal drawer'), '⌃`', 'VS Code'],
       [t('Bölgeler arası', 'Next region'), 'F6', t('Varsayılan', 'Default')], [t('Ayarlar', 'Settings'), '⌘,', 'VS Code'],
-      [t('Yeni sohbet', 'New chat'), '⌘J', 'v2'], [t('Yeni sohbet, yeni bölmede', 'New chat in a new pane'), '⌘⇧J', 'v2'], [t('Sohbetlerde ara', 'Search chats'), '⌥⌘J', 'v2'],
+      [t('Yeni sohbet', 'New chat'), '⌘J', 'v2'], [t('Yeni sohbet (ikinci tuş)', 'New chat (second key)'), '⌘⇧J', 'v2'], [t('Sohbetlerde ara', 'Search chats'), '⌥⌘J', 'v2'],
       [t('Sonraki / önceki bölme', 'Next / previous pane'), '⌥⌘→ / ⌥⌘←', 'VS Code'],
     ];
     return `<div class="sx-h"><h2 class="t-h2">${t('Klavye', 'Keyboard')}</h2><span class="t-meta tx-2">${t('Taban VS Code düzeni; üstüne Faustian\'ın tuşları, en üstte seninkiler.', 'Base is the VS Code layout; Faustian\'s keys on top, yours above all.')}</span><span class="grow"></span>${btn(t('keymap.json\'u aç', 'Open keymap.json'), { sm: true, icon: 'file' })}</div>
-      <div class="banner halt" style="border:0;border-radius:var(--r-md);margin-bottom:8px">${ic('alert', 'sm')}<span><b>${t('1 çakışma:', '1 conflict:')}</b> ${t('⌘I hem Bekleyenler (Faustian, ayrılmış) hem Satır içi sohbet (VS Code). Ayrılmış tuş her yerde kazanır; Satır içi sohbet Kod\'da ⌃I olur.', '⌘I is both Waiting on you (Faustian, reserved) and Inline chat (VS Code). Reserved keys win everywhere; Inline chat becomes ⌃I in Code.')}</span><span class="end">${btn(t('Başka tuş ata', 'Assign another key'), { sm: true })}</span></div>
+      <div class="banner halt" style="border:0;border-radius:var(--r-md);margin-bottom:8px">${ic('alert', 'sm')}<span><b>${t('1 çakışma:', '1 conflict:')}</b> ${t('⌘I hem Bekleyenler (Faustian, ayrılmış) hem Satır içi sohbet (VS Code). Ayrılmış tuş her yerde kazanır; Satır içi sohbet Kod\'da varsayılan tuş almaz; seçimi ⌘L ile ajana ver.', '⌘I is both Waiting on you (Faustian, reserved) and Inline chat (VS Code). Reserved keys win everywhere; Inline chat gets no default key in Code; send the selection to an agent with ⌘L.')}</span><span class="end">${btn(t('Başka tuş ata', 'Assign another key'), { sm: true })}</span></div>
       <div class="field focus" style="margin-bottom:6px">${ic('search', 'sm tx-2')}<input aria-label="${t('Eylem ya da tuş ara', 'Search action or key')}" placeholder="${t('Eylem ya da tuş ara…', 'Search action or key…')}"></div>
       <div class="km"><table class="tbl" aria-label="${t('Kısayollar', 'Shortcuts')}"><thead><tr><th>${t('Eylem', 'Action')}</th><th>${t('Kısayol', 'Shortcut')}</th><th>${t('Kaynak', 'Source')}</th><th><span class="sr-only">${t('Düzenle', 'Edit')}</span></th></tr></thead><tbody>
         ${R.map(([a, key, src, conf], i) => `<tr ${i === 6 ? 'aria-selected="true"' : ''}><td>${a}${conf ? ` <span class="tag halt">${t('çakışma', 'conflict')}</span>` : ''}</td><td>${i === 6 ? `<span class="chip rec">${ic('keyboard', 'xs')}${t('Yeni tuşa bas… (Esc vazgeç)', 'Press new keys… (Esc cancels)')}</span>` : `<kbd class="kbd">${key}</kbd>`}</td><td class="t-meta tx-2">${src}</td><td>${btn(t('Değiştir', 'Change'), { sm: true, kind: 'ghost', sr: a })}</td></tr>`).join('')}
@@ -154,13 +154,13 @@
       + `<div class="mt"><table class="tbl" aria-label="${t('Hesap başına varsayılan model', 'Default model per account')}"><thead><tr><th>${t('Hesap', 'Account')}</th><th>${t('Araç', 'Tool')}</th><th>${t('Varsayılan model', 'Default model')}</th></tr></thead><tbody>${rows}</tbody></table></div>`
       + set(t('Worktree, başlarken', 'Worktree, on start'), t('Otomatik, aynı projede başka ajan çalışıyorsa kendisi yeni worktree açar.', 'Automatic opens a new worktree itself when another agent works in the same project.'), 'faustian start --worktree auto',
         sel(t('Worktree, başlarken', 'Worktree, on start'), `${t('Otomatik', 'Automatic')} <span class="tx-2">→ ${t('Aynı klasör', 'Same folder')}</span>`), t('Şu an: Aynı klasör (kumbara\'da başka ajan yok) · varsayılan Otomatik', 'Now: Same folder (no other agent in kumbara) · default Automatic'))
-      + set(t('Worktree, sohbet kapanınca ya da devredilince', 'Worktree, when the chat closes or is handed over'), t('Bekleyen değişiklik varsa Temizle yine sorar.', 'Clean still asks when changes are pending.'), 'faustian config set worktree.onClose ask',
+      + set(t('Worktree, sohbet kapanınca ya da devredilince', 'Worktree, when the chat closes or is handed over'), t('Bekleyen değişiklik varsa Temizle yine sorar.', 'Clean still asks when changes are pending.'), 'faustian limit set worktree.onClose ask',
         F.seg(t('Worktree, sohbet kapanınca', 'Worktree, when the chat closes'), [['ask', t('Sor', 'Ask')], ['keep', t('Tut', 'Keep')], ['clean', t('Temizle', 'Clean')]], 'ask'), t('Varsayılan: Sor', 'Default: Ask'))
       + set(t('Ajanın çalıştığı yer', 'Where the agent runs'), t('Konteynerde: proje klasörü bağlanır, geri kalan her şey yalıtılır.', 'In a container: the project folder is mounted, everything else is isolated.'), 'faustian start --in host',
         F.seg(t('Ajanın çalıştığı yer', 'Where the agent runs'), [['host', t('Bu bilgisayarda', 'On this computer')], ['box', t('Konteynerde', 'In a container')]], 'host'), t('Varsayılan: Bu bilgisayarda', 'Default: On this computer'))
       + set(t('Docker motoru', 'Docker engine'), t('Docker Desktop, OrbStack, Colima, Podman ya da Bilgisayarlar altındaki bir sunucu.', 'Docker Desktop, OrbStack, Colima, Podman or a server under Computers.'), 'faustian docker engine auto',
         sel(t('Docker motoru', 'Docker engine'), `${t('Otomatik', 'Automatic')} <span class="tx-2">→ OrbStack 1.9</span>`), t('Kullanılan: OrbStack (çalışan tek motor)', 'In use: OrbStack (the only engine running)'))
-      + set(t('Ajan web sayfası açınca', 'When an agent opens a web page'), t('Ajan tarayıcısı ayrı ve geçici profil kullanır; senin tarayıcına dokunmaz.', 'The agent browser uses a separate, temporary profile; it never touches your browser.'), 'faustian config set agents.web preview',
+      + set(t('Ajan web sayfası açınca', 'When an agent opens a web page'), t('Ajan tarayıcısı ayrı ve geçici profil kullanır; senin tarayıcına dokunmaz.', 'The agent browser uses a separate, temporary profile; it never touches your browser.'), 'faustian settings set agents.web preview',
         `<div class="row gap-2">${backAuto(t('Ajan web sayfası açınca', 'When an agent opens a web page'))}${F.seg(t('Ajan web sayfası açınca', 'When an agent opens a web page'), [['auto', t('Otomatik', 'Automatic')], ['br', t('Ajan tarayıcısı', 'Agent browser')], ['pv', t('Önizleme', 'Preview')]], 'pv')}</div>`,
         t('Elle seçildi: Önizleme · Otomatik olsa: Ajan tarayıcısı', 'Chosen by you: Preview · Automatic would use: Agent browser'));
   }
@@ -195,7 +195,7 @@
   function updates() {
     return head(t('Güncellemeler', 'Updates'), t('Faustian 3.0.0-beta.4 · son denetim 14 dk önce', 'Faustian 3.0.0-beta.4 · last checked 14 min ago'), btn(t('Şimdi denetle', 'Check now'), { sm: true, icon: 'refresh', kbd: '⌘R' }))
       + `<div class="banner">${ic('download', 'sm tx-2')}<span><b>3.0.0-beta.5</b> ${t('indirildi. 2 ajan çalışıyor; turları bitince sessizce kurulur, üst çubukta rozet çıkar.', 'is downloaded. 2 agents are working; it installs quietly when their turns end, with a badge in the top bar.')}</span><span class="end">${btn(t('Sürüm notları', 'Release notes'), { sm: true, kind: 'ghost' })}</span></div>`
-      + set(t('Güncellemeleri denetle', 'Check for updates'), t('Dosyalar GitHub\'da; akış imzalı ve 30 gün geçerli.', 'Files are on GitHub; the feed is signed and valid for 30 days.'), 'faustian config set updates.check on',
+      + set(t('Güncellemeleri denetle', 'Check for updates'), t('Dosyalar GitHub\'da; akış imzalı ve 30 gün geçerli.', 'Files are on GitHub; the feed is signed and valid for 30 days.'), 'faustian limit set updates.check on',
         F.toggle(t('Güncellemeleri denetle', 'Check for updates'), true), t('Açık (varsayılan)', 'On (default)'))
       + set(t('Kanal', 'Channel'), t('Beta yeni özellikleri önce alır.', 'Beta gets new features first.'), 'faustian update channel beta',
         F.seg(t('Kanal', 'Channel'), [['stable', t('Kararlı', 'Stable')], ['beta', 'Beta']], 'beta'), t('Varsayılan: Beta', 'Default: Beta'))
@@ -253,9 +253,9 @@
   function privacy() {
     const SENS = ['~/.zshrc', '~/.bashrc', '~/.ssh/', '~/Library/LaunchAgents', 'systemd --user', '.git/hooks', '.github/workflows', '~/.faustian/settings'];
     return head(t('Gizlilik ve güvenlik', 'Privacy and security'), t('"Güvenlik" işaretli bir ayarı ajan yalnız sıkılaştırabilir; gevşetmek her zaman kartla senin onayını ister.', 'An agent can only tighten a setting marked "security"; loosening it always needs your approval on a card.'))
-      + set(t('Çökme raporları', 'Crash reports') + G(), t('İlk çökmede bir kez sorulur. Bellek dökümü asla kendiliğinden gitmez.', 'Asked once, at the first crash. A memory dump is never sent on its own.'), 'faustian config set crash.send ask',
+      + set(t('Çökme raporları', 'Crash reports') + G(), t('İlk çökmede bir kez sorulur. Bellek dökümü asla kendiliğinden gitmez.', 'Asked once, at the first crash. A memory dump is never sent on its own.'), 'faustian limit set crash.send ask',
         F.seg(t('Çökme raporları', 'Crash reports'), [['ask', t('Sor', 'Ask')], ['always', t('Her zaman', 'Always')], ['never', t('Asla', 'Never')]], 'ask'), t('Varsayılan: Sor · hiç rapor gönderilmedi', 'Default: Ask · no report sent yet'))
-      + set(t('Ajanlara ekran görüntüsü', 'Screenshots for agents') + G(), t('Yalnız Faustian penceresinden; öbür sohbet bölmeleri bulanık.', 'Only from the Faustian window; other chat panes are blurred.'), 'faustian config set agents.screenshots off',
+      + set(t('Ajanlara ekran görüntüsü', 'Screenshots for agents') + G(), t('Yalnız Faustian penceresinden; öbür sohbet bölmeleri bulanık.', 'Only from the Faustian window; other chat panes are blurred.'), 'faustian settings set agents.screenshots off',
         F.toggle(t('Ajanlara ekran görüntüsü', 'Screenshots for agents'), false), t('Kapalı · 1 projede hatırlandı: harita-servisi', 'Off · remembered in 1 project: harita-servisi'))
       + set(t('Otomatik kabul (proje: kumbara)', 'Auto-accept (project: kumbara)') + G(), t('Hassas dosyalar yine bekler; her şey defterde kalır ve geri alınır. Yalnız sen değiştirirsin.', 'Sensitive files still wait; everything stays in the ledger and can be undone. Only you can change it.'), 'faustian project auto-accept kumbara off',
         F.toggle(t('Otomatik kabul (proje: kumbara)', 'Auto-accept (project: kumbara)'), false), t('Kapalı (varsayılan)', 'Off (default)'))
@@ -283,9 +283,9 @@
         numf(t('MCP araç çağrısı zaman aşımı (saniye)', 'MCP tool call timeout (seconds)'), 150, t('sn', 's')), t('Varsayılan 150 · aralık 10–900', 'Default 150 · range 10–900'))
       + set(t('Günlük dosyası', 'Log file'), t('Hub günlüğü temizlenir; sırlar yazılmaz.', 'The hub log is cleaned; secrets are never written.'), 'faustian logs',
         `<div class="row gap-2">${btn(t('Günlüğü aç', 'Open the log'), { sm: true, icon: 'file' })}<span class="t-meta tx-2 num">10 MB × 3</span></div>`, t('Varsayılan 10 MB × 3', 'Default 10 MB × 3'))
-      + set(t('Veri klasörü', 'Data folder'), t('Sohbetler, ayarlar ve denetim günlüğü burada.', 'Chats, settings and the audit log live here.'), 'faustian config path',
+      + set(t('Veri klasörü', 'Data folder'), t('Sohbetler, ayarlar ve denetim günlüğü burada.', 'Chats, settings and the audit log live here.'), 'faustian settings path',
         `<div class="row gap-2">${btn(t('Klasörü göster', 'Show folder'), { sm: true, icon: 'folder' })}<span class="mono t-meta">~/.faustian</span></div>`, '')
-      + set(t('Bütün ayarları sıfırla', 'Reset all settings'), t('Hesaplar, eşleşmeler ve sohbetler kalır.', 'Accounts, pairings and chats stay.'), 'faustian config reset',
+      + set(t('Bütün ayarları sıfırla', 'Reset all settings'), t('Hesaplar, eşleşmeler ve sohbetler kalır.', 'Accounts, pairings and chats stay.'), 'faustian settings reset',
         btn(t('Sıfırla…', 'Reset…'), { sm: true, kind: 'danger' }), '');
   }
 

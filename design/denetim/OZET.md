@@ -7,7 +7,7 @@
 | Denetlenen sayfa (ekran × durum × tema × dil) | 501 |
 | Etkileşimli öğe / adsız | 21442 / 0 |
 | axe ihlali (WCAG 2.2 A/AA) | 0 |
-| Çizilmiş kontrastı ölçülen yazı / AA altı | 61366 / 0 |
+| Çizilmiş kontrastı ölçülen yazı / AA altı | 61362 / 0 |
 | En düşük oran (normal yazı eşiğine göre) | 4.55 |
 | Ölçülmeyen yazı (neden) | ekran okuyucuya özel 10557, etkin olmayan (inert, devre dışı) 13528, resmin parçası 843, salt emoji 0, görünmez 11660, açık menünün altında kalan 122 |
 | Odak halkası denetlenen / başarısız | 1601 / 0 |
@@ -35,7 +35,7 @@
 | 14 Önizleme · tarayıcı | 5 | 21 | 1077 | 0 | 0 | 1981 | 0 | 4.79 | 0 | 0 |
 | 15 Önizleme · telefon | 5 | 21 | 1052 | 0 | 0 | 1972 | 0 | 4.79 | 0 | 0 |
 | 16 Terminal | 6 | 25 | 1585 | 0 | 0 | 5390 | 0 | 4.74 | 0 | 0 |
-| 17 Komut paleti | 6 | 25 | 317 | 0 | 0 | 1378 | 0 | 5.03 | 0 | 0 |
+| 17 Komut paleti | 6 | 25 | 317 | 0 | 0 | 1374 | 0 | 5.03 | 0 | 0 |
 | 18 Eşleştirme | 5 | 21 | 963 | 0 | 0 | 2379 | 0 | 4.79 | 0 | 0 |
 | 19 Ayarlar | 13 | 53 | 2935 | 0 | 0 | 6484 | 0 | 4.79 | 0 | 0 |
 | 20 Bildirimler | 7 | 29 | 592 | 0 | 0 | 1686 | 0 | 4.79 | 0 | 0 |
