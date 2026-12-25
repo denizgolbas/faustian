@@ -19,6 +19,10 @@
 //   host → page: chat.update, chat.insert, chat.draft arrive as {type: "update" | "insert" |
 //   "draft", …body}.
 //
+// Freezing: on sys.visibility {freezing} the half-typed message goes out as sys.stateSave
+// {data: {draft}} (the island manager destroys the web view once it came, fa-islands
+// IslandManager::saved). The next page's sys.init.state brings it back as {type: "draft"}.
+//
 // Messages posted before sys.init arrived wait and go out in order.
 (() => {
   const B = window.faustianBridge;
@@ -100,9 +104,19 @@
   });
   B.on("chat.insert", (env) => deliver({ type: "insert", ...env.b }));
   B.on("chat.draft", (env) => deliver({ type: "draft", ...env.b }));
+  // At most 64 KB as JSON: 15 000 characters stay under it whatever they are.
+  const DRAFT_MAX = 15000;
+  const box = () => document.getElementById("input");
+  B.on("sys.visibility", (env) => {
+    if (!env.b || env.b.state !== "freezing") return;
+    const input = box();
+    B.send("sys.stateSave", { data: { draft: input ? String(input.value).slice(0, DRAFT_MAX) : "" } });
+  });
   B.hello({ kind: "chat", page: "fa-chat-pane-0.1.0", caps: [] }).then(
-    () => {
+    (init) => {
       live = true;
+      const kept = init && init.state && init.state.draft;
+      if (typeof kept === "string" && kept) deliver({ type: "draft", text: kept });
       for (const m of waiting.splice(0)) post(m);
       requestAnimationFrame(() => B.ready());
     },

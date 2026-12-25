@@ -405,6 +405,9 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
     assert!(!html.contains("<script>"), "no inline script");
     assert!(html.contains("id=\"input\"") && html.contains("id=\"log\""));
     for t in [
+        "sys.visibility",
+        "sys.stateSave",
+        "init.state",
         "chat.send",
         "chat.cancel",
         "chat.fetchEarlier",
