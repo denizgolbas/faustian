@@ -256,6 +256,13 @@ impl AppWindow {
             let _ = this.update(cx, |this, _| this.closing());
             true
         });
+        // Back in the window (after signing in in a terminal, say): the accounts are read again.
+        cx.observe_window_activation(window, |this, window, _| {
+            if window.is_window_active() {
+                this.activated();
+            }
+        })
+        .detach();
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
@@ -705,6 +712,14 @@ impl AppWindow {
             }
         }
         cx.notify();
+    }
+
+    /// The window became the active one (the driver's `window.activated` under test, where the
+    /// window is never activated): the shell pane reads the accounts again, so a sign-in made
+    /// meanwhile shows (the first screen, the new agent dialog).
+    pub(crate) fn activated(&mut self) {
+        report("accounts_read", json!({"ms": ms(self.started)}));
+        let _ = self.to_shell.send(ShellIn::Accounts);
     }
 
     /// The folder picked for a new agent (none when the picker was closed): the pane lists it

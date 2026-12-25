@@ -70,6 +70,8 @@ pub fn asset(path: &str) -> Option<Asset> {
         ),
         "/shell/compat.js" => (JS, include_bytes!("../assets/shell/compat.js")),
         "/shell/rowmenu.js" => (JS, include_bytes!("../assets/shell/rowmenu.js")),
+        // The first screen while no account is signed in: how to sign in, not "+ Yeni ajan".
+        "/shell/firstrun.js" => (JS, include_bytes!("../assets/shell/firstrun.js")),
         // The app's rules over v2's (what is hidden until the app can do it).
         "/shell/app.css" => (CSS, include_bytes!("../assets/shell/app.css")),
         // The focus handover (crate::focus): the page's parts and its list's keys; Escape
