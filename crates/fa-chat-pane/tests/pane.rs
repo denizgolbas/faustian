@@ -678,13 +678,13 @@ fn faustiands_header_is_filled_in_to_what_v2s_page_reads() {
 
 #[test]
 fn a_setting_picked_on_the_page_goes_to_the_hub_and_modes_that_act_alone_are_held_back() {
-    use fa_chat_pane::pane::{is_automatic, page_meta};
+    use fa_chat_pane::pane::page_meta;
     // faustiand's rows (its `options`), as Claude's adapter gives them.
     let mode = json!({"id": "mode", "name": "Mode", "category": "mode", "current": "default",
         "currentName": "Default", "choices": [
-            {"value": "default", "name": "Default"}, {"value": "acceptEdits", "name": "Accept Edits"},
-            {"value": "plan", "name": "Plan Mode"}, {"value": "bypassPermissions", "name": "Bypass Permissions"},
-            {"value": "dontAsk", "name": "Don't ask"}]});
+            {"value": "default", "name": "Default"}, {"value": "acceptEdits", "name": "Accept Edits", "automatic": true},
+            {"value": "plan", "name": "Plan Mode"}, {"value": "bypassPermissions", "name": "Bypass Permissions", "automatic": true},
+            {"value": "dontAsk", "name": "Don't ask", "automatic": true}]});
     let mode_raw = mode.clone();
     let effort = json!({"id": "effort", "name": "Effort", "category": "thought_level",
         "current": "auto", "currentName": "Auto", "choices": [
@@ -705,14 +705,13 @@ fn a_setting_picked_on_the_page_goes_to_the_hub_and_modes_that_act_alone_are_hel
         ["default", "plan"],
         "only the modes that ask"
     );
-    // Not a mode: every choice stays, "auto" too.
+    // Nothing marked: every choice stays, "auto" too.
     assert_eq!(values(&m["options"][1]), ["low", "high", "auto"]);
-    assert!(is_automatic(&m["options"][0], "bypassPermissions", ""));
-    assert!(is_automatic(&m["options"][0], "dontAsk", ""));
-    assert!(is_automatic(&m["options"][0], "x", "dont-ask"));
-    assert!(!is_automatic(&m["options"][0], "plan", "Plan Mode"));
-    assert!(!is_automatic(&m["options"][1], "auto", "Auto"));
-    assert!(!is_automatic(&m["options"][1], "low", "Low"));
+    // The hub's mark decides, not the words: a model named "Auto" that it does not mark stays.
+    let model = json!({"id": "model", "category": "model", "current": "default", "choices": [
+        {"value": "default", "name": "Default"}, {"value": "auto", "name": "Auto"}]});
+    let m2 = page_meta(&json!({"options": [model]}));
+    assert_eq!(values(&m2["options"][0]), ["default", "auto"]);
     // One already chosen (elsewhere) stays, so the bar names it.
     let mut stuck = mode_raw;
     stuck["current"] = json!("bypassPermissions");
