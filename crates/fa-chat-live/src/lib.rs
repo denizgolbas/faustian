@@ -9,6 +9,8 @@
 //! tokio::spawn(fa_chat_live::run(app.clone(), chat, page_rx, post_tx));
 //! // the island bridge's Inbound::Ready → page_tx.send(PageIn::Ready)
 //! // its Inbound::App(env)              → page_tx.send(PageIn::App(env))
+//! // the island destroyed (frozen)      → page_tx.send(PageIn::Gone); a new island's Ready
+//! //                                       then gets the whole chat
 //! // every envelope from post_rx        → post it to the island (env.to_page_script())
 //! ```
 //!
@@ -29,6 +31,9 @@ pub enum PageIn {
     Ready,
     /// `Inbound::App`: a chat message.
     App(Envelope),
+    /// The page is gone (its island frozen or closed): nothing is posted until the next
+    /// [`PageIn::Ready`], which gets the whole chat (`ChatPane::on_page_gone`).
+    Gone,
 }
 
 /// What a hub call came back with.
@@ -69,6 +74,7 @@ pub async fn run(
             got = page.recv() => match got {
                 Some(PageIn::Ready) => outs = pane.on_page_ready(),
                 Some(PageIn::App(env)) => outs = pane.on_page(&env),
+                Some(PageIn::Gone) => pane.on_page_gone(),
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {
