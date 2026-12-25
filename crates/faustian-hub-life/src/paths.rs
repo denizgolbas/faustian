@@ -105,6 +105,55 @@ pub fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Refuses a life-cycle folder that another local user could change: on Unix one owned by
+/// someone else or writable by group or others, and (with `no_symlink`) one that is itself a
+/// symbolic link. It never changes the mode itself; the error says how to fix it.
+///
+/// Windows: only "not a symbolic link (reparse point)" is checked. Folder ACLs are not read; the
+/// data root under the user profile inherits the profile's owner-only ACL.
+pub fn check_private_dir(dir: &Path, no_symlink: bool) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let link = std::fs::symlink_metadata(dir)?;
+    if no_symlink && link.file_type().is_symlink() {
+        return Err(Error::new(
+            ErrorKind::PermissionDenied,
+            format!(
+                "{} is a symbolic link; Faustian keeps its lock and hub.json only in a real folder. Remove the link and start again.",
+                dir.display()
+            ),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = std::fs::metadata(dir)?;
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        if meta.uid() != me {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                format!(
+                    "{} belongs to another user (uid {}); Faustian's data must be yours.",
+                    dir.display(),
+                    meta.uid()
+                ),
+            ));
+        }
+        if meta.mode() & 0o022 != 0 {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                format!(
+                    "{} can be changed by other users (mode {:o}). Run: chmod go-w '{}'",
+                    dir.display(),
+                    meta.mode() & 0o7777,
+                    dir.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,5 +164,59 @@ mod tests {
         assert_eq!(r.lock_file(), Path::new("/data/run/faustiand.lock"));
         assert_eq!(r.hub_json(), Path::new("/data/run/hub.json"));
         assert_eq!(r.log_file(), Path::new("/data/remote/hub.log"));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod unix_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn new_folders_are_owner_only_and_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("a").join("run");
+        ensure_private_dir(&d).unwrap();
+        for p in [d.as_path(), d.parent().unwrap()] {
+            assert_eq!(
+                std::fs::metadata(p).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
+        check_private_dir(&d, true).unwrap();
+    }
+
+    #[test]
+    fn a_folder_others_can_write_is_refused_and_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        for mode in [0o777, 0o770, 0o702] {
+            let d = dir.path().join(format!("m{mode:o}"));
+            std::fs::create_dir(&d).unwrap();
+            std::fs::set_permissions(&d, std::fs::Permissions::from_mode(mode)).unwrap();
+            let e = check_private_dir(&d, true).unwrap_err();
+            assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
+            assert!(e.to_string().contains("chmod go-w"), "{e}");
+            assert_eq!(
+                std::fs::metadata(&d).unwrap().permissions().mode() & 0o777,
+                mode,
+                "not changed silently"
+            );
+        }
+    }
+
+    #[test]
+    fn a_symlinked_folder_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        ensure_private_dir(&real).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(
+            check_private_dir(&link, true)
+                .unwrap_err()
+                .to_string()
+                .contains("symbolic link")
+        );
+        check_private_dir(&link, false).unwrap();
     }
 }

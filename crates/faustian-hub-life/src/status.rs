@@ -9,7 +9,7 @@
 
 use crate::clock::Clock;
 use crate::hub_json::{self, HubState};
-use crate::liveness::pid_alive;
+use crate::liveness::same_process;
 use crate::paths::Root;
 use serde::Serialize;
 use std::io;
@@ -50,7 +50,9 @@ pub struct HubStatus {
 impl HubStatus {
     pub fn read(root: &Root, clock: &dyn Clock) -> io::Result<Self> {
         let json = hub_json::read(&root.hub_json())?;
-        let alive = json.as_ref().is_some_and(|j| pid_alive(j.pid));
+        let alive = json
+            .as_ref()
+            .is_some_and(|j| same_process(j.pid, j.pid_start));
         let j = json.as_ref();
         // A hub that wrote `stopping` takes nothing new; for a client it is gone.
         let running = alive && j.is_some_and(|j| j.state != HubState::Stopping);

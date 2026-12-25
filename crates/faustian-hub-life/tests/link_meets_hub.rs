@@ -94,6 +94,74 @@ fn naming_the_default_root_keeps_the_default_address() {
     assert_eq!(by_default.data_root(), &link);
 }
 
+fn try_begin(root: &Root, clock: &FakeClock) -> std::io::Result<Begin> {
+    let mut pause = || {};
+    Hub::begin_with(
+        root,
+        &HubInfo {
+            version: "3.0.0-test".into(),
+            build: "hub-life-test".into(),
+        },
+        faustian_hub_life::StartOpts {
+            clock,
+            busy_tries: 0,
+            pause: &mut pause,
+        },
+    )
+}
+
+/// Something answers at the hub's address but holds no lock (a hub whose lock file was deleted,
+/// or another program on the name). Starts are refused, write nothing and count no crash; once
+/// it is gone, the next start runs.
+#[tokio::test(flavor = "current_thread")]
+async fn a_start_never_removes_an_address_that_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = Root::new(dir.path().join("R"));
+    faustian_hub_life::paths::ensure_private_dir(&root.remote_dir()).unwrap();
+    let clock = FakeClock::new(1_798_000_000_000);
+    let server = listen(&root.address());
+    for _ in 0..3 {
+        let e = try_begin(&root, &clock).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse, "{e}");
+        assert_eq!(hub_json::read(&root.hub_json()).unwrap(), None);
+    }
+    #[cfg(unix)]
+    assert!(
+        std::path::Path::new(&root.address_text()).exists(),
+        "its socket stays"
+    );
+    drop(server);
+    let Begin::Owner(hub) = try_begin(&root, &clock).unwrap() else {
+        panic!("free again");
+    };
+    assert!(hub.json().crashes.is_empty());
+    hub.stop().unwrap();
+}
+
+/// `rm run/faustiand.lock` under a running, listening hub: the next start takes a new lock file
+/// but finds the live socket and refuses, leaving the running hub's socket and hub.json alone.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn a_deleted_lock_file_does_not_let_a_second_hub_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = Root::new(dir.path().join("R"));
+    let clock = FakeClock::new(1_000);
+    let Ok(Begin::Owner(mut first)) = try_begin(&root, &clock) else {
+        panic!("first hub");
+    };
+    let server = listen(&root.address());
+    first.ready().unwrap();
+    let before = hub_json::read(&root.hub_json()).unwrap();
+    std::fs::remove_file(root.lock_file()).unwrap();
+
+    let e = try_begin(&root, &clock).unwrap_err();
+    assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse, "{e}");
+    assert!(std::path::Path::new(&root.address_text()).exists());
+    assert_eq!(hub_json::read(&root.hub_json()).unwrap(), before);
+    drop(server);
+    first.stop().unwrap();
+}
+
 // ---------------------------------------------------------------- the hub's end, per OS
 
 #[cfg(unix)]

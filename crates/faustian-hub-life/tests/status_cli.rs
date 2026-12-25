@@ -109,6 +109,42 @@ fn status_does_not_take_the_lock() {
     );
 }
 
+/// A probe that took the lock would create `faustiand.lock` (or find it free and hold it): here
+/// there is a live hub's `hub.json` but no lock file, and status must leave it that way.
+#[test]
+fn status_never_creates_or_takes_the_lock_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = Root::new(dir.path().join("R"));
+    faustian_hub_life::paths::ensure_private_dir(&root.run_dir()).unwrap();
+    let me = std::process::id();
+    hub_json::write(
+        &root.hub_json(),
+        &faustian_hub_life::HubJson {
+            v: 1,
+            pid: me,
+            pid_start: faustian_hub_life::liveness::process_start(me),
+            version: "3.0.0-test".into(),
+            build: "hub-life-test".into(),
+            protocol: 4,
+            socket: root.address_text(),
+            http_port: None,
+            mcp_port: None,
+            started: 1,
+            state: HubState::Ready,
+            crashes: vec![],
+        },
+    )
+    .unwrap();
+    let (code, v) = json(&root);
+    assert_eq!((code, v["state"].clone()), (0, "ready".into()));
+    assert!(!root.lock_file().exists(), "status created the lock file");
+    let names: Vec<_> = std::fs::read_dir(root.run_dir())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, ["hub.json"]);
+}
+
 #[test]
 fn text_form_and_usage() {
     let dir = tempfile::tempdir().unwrap();

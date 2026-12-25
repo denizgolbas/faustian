@@ -5,7 +5,8 @@
 //! (blocking reads, no sleeps). Every root is a fresh temp folder.
 
 use faustian_hub_life::{
-    Begin, FakeClock, Hub, HubInfo, HubState, HubStatus, Root, StartOpts, SystemClock, hub_json,
+    Begin, FakeClock, Hub, HubInfo, HubJson, HubLock, HubState, HubStatus, LockAttempt, Root,
+    StartOpts, SystemClock, hub_json, liveness,
 };
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -33,7 +34,7 @@ fn begin(root: &Root, clock: &FakeClock) -> Begin {
         &info(),
         StartOpts {
             clock,
-            stopping_tries: 0,
+            busy_tries: 0,
             pause: &mut pause,
         },
     )
@@ -242,7 +243,7 @@ fn a_starter_waits_for_a_stopping_hub_to_let_go() {
         &info(),
         StartOpts {
             clock: &clock,
-            stopping_tries: 10,
+            busy_tries: 10,
             pause: &mut pause,
         },
     )
@@ -265,7 +266,7 @@ fn a_starter_gives_up_on_a_hub_that_stays_stopping() {
         &info(),
         StartOpts {
             clock: &clock,
-            stopping_tries: 3,
+            busy_tries: 3,
             pause: &mut pause,
         },
     )
@@ -389,11 +390,351 @@ fn something_else_at_the_socket_path_is_not_removed() {
         &info(),
         StartOpts {
             clock: &clock,
-            stopping_tries: 0,
+            busy_tries: 0,
             pause: &mut pause,
         },
     )
     .unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
     assert_eq!(std::fs::read(&p).unwrap(), b"not a socket");
+    assert_eq!(
+        hub_json::read(&root.hub_json()).unwrap(),
+        None,
+        "nothing written"
+    );
+}
+
+// ------------------------------------------------------------------ review of #155
+
+fn dead_pid() -> u32 {
+    let mut c = if cfg!(windows) {
+        Command::new("cmd").args(["/C", "exit 0"]).spawn()
+    } else {
+        Command::new("true").spawn()
+    }
+    .unwrap();
+    let pid = c.id();
+    c.wait().unwrap();
+    pid
+}
+
+fn foreign_json(root: &Root, pid: u32, pid_start: Option<u64>, state: HubState) -> HubJson {
+    HubJson {
+        v: 1,
+        pid,
+        pid_start,
+        version: "other".into(),
+        build: "other".into(),
+        protocol: 4,
+        socket: root.address_text(),
+        http_port: Some(1234),
+        mcp_port: None,
+        started: 1_000,
+        state,
+        crashes: vec![],
+    }
+}
+
+fn hold_lock(root: &Root) -> HubLock {
+    match HubLock::try_acquire(root).unwrap() {
+        LockAttempt::Acquired(l) => l,
+        LockAttempt::Busy => panic!("busy"),
+    }
+}
+
+/// The review's Hub-level loop: dropping a hub while another thread spawns children must free
+/// the lock every time (an inherited descriptor copy kept it held before `Drop` unlocked).
+#[cfg(unix)]
+#[test]
+fn a_dropped_hub_frees_the_lock_while_children_spawn() {
+    let (_d, root) = temp_root();
+    let clock = FakeClock::new(1_000);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let spawner = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = Command::new("true").status();
+            }
+        })
+    };
+    let mut lost = 0;
+    for _ in 0..300 {
+        match begin(&root, &clock) {
+            Begin::Owner(h) => drop(h),
+            Begin::AlreadyRunning { .. } => lost += 1,
+        }
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    spawner.join().unwrap();
+    assert_eq!(lost, 0, "starts that found the lock still held");
+}
+
+/// Stop order: `stopping` is on disk while the lock is still held, and only then is the lock
+/// released.
+#[test]
+fn stop_writes_stopping_before_it_releases_the_lock() {
+    let (_d, root) = temp_root();
+    let clock = FakeClock::new(1_000);
+    let mut hub = owner(begin(&root, &clock));
+    hub.ready().unwrap();
+    let mut seen = false;
+    hub.stop_with(|_| {
+        assert_eq!(
+            hub_json::read(&root.hub_json()).unwrap().unwrap().state,
+            HubState::Stopping
+        );
+        assert!(
+            matches!(HubLock::try_acquire(&root).unwrap(), LockAttempt::Busy),
+            "the lock is still held while stopping is written"
+        );
+        seen = true;
+    })
+    .unwrap();
+    assert!(seen);
+    assert!(matches!(
+        HubLock::try_acquire(&root).unwrap(),
+        LockAttempt::Acquired(_)
+    ));
+}
+
+/// A hub that never came up (its caller dropped it while `starting`) leaves `stopping`, and
+/// three such failures count no crash.
+#[test]
+fn a_hub_dropped_while_starting_is_no_crash() {
+    let (_d, root) = temp_root();
+    let clock = FakeClock::new(1_798_000_000_000);
+    for _ in 0..3 {
+        let h = owner(begin(&root, &clock));
+        drop(h); // e.g. listening failed
+        assert_eq!(
+            hub_json::read(&root.hub_json()).unwrap().unwrap().state,
+            HubState::Stopping
+        );
+        let s = HubStatus::read(&root, &clock).unwrap();
+        assert!(!s.running);
+        clock.advance(std::time::Duration::from_secs(10));
+    }
+    assert!(owner(begin(&root, &clock)).json().crashes.is_empty());
+}
+
+/// Three starts refused by a stray file at the socket path write nothing and count no crash.
+#[cfg(unix)]
+#[test]
+fn three_refused_starts_count_no_crash() {
+    let (_d, root) = temp_root();
+    let clock = FakeClock::new(1_798_000_000_000);
+    // A hub that crashed once before, so there is a journal to keep.
+    let mut h = owner(begin(&root, &clock));
+    h.ready().unwrap();
+    drop(h);
+    let before = hub_json::read(&root.hub_json()).unwrap().unwrap();
+
+    let p = std::path::PathBuf::from(root.address_text());
+    std::fs::write(&p, b"stray").unwrap();
+    for _ in 0..3 {
+        clock.advance(std::time::Duration::from_secs(5));
+        let mut pause = || {};
+        let e = Hub::begin_with(
+            &root,
+            &info(),
+            StartOpts {
+                clock: &clock,
+                busy_tries: 0,
+                pause: &mut pause,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            hub_json::read(&root.hub_json()).unwrap().unwrap(),
+            before,
+            "untouched"
+        );
+    }
+    std::fs::remove_file(&p).unwrap();
+    let h = owner(begin(&root, &clock));
+    assert_eq!(
+        h.json().crashes,
+        [before.started],
+        "only the one real crash"
+    );
+}
+
+/// The busy branch trusts only a live process that is the one in hub.json: a dead pid, or our
+/// own pid with another start time (pid reuse), is not a running hub; the starter waits and
+/// then reports no pid.
+#[test]
+fn a_busy_lock_with_a_dead_or_reused_pid_is_not_a_running_hub() {
+    let me = std::process::id();
+    let my_start = liveness::process_start(me);
+    let mut cases = vec![(dead_pid(), None)];
+    if let Some(s) = my_start {
+        cases.push((me, Some(s ^ 1)));
+    }
+    for (pid, start) in cases {
+        let (_d, root) = temp_root();
+        let _held = hold_lock(&root);
+        hub_json::write(
+            &root.hub_json(),
+            &foreign_json(&root, pid, start, HubState::Ready),
+        )
+        .unwrap();
+        let clock = FakeClock::new(1_000);
+        let mut pauses = 0;
+        let mut pause = || pauses += 1;
+        let b = Hub::begin_with(
+            &root,
+            &info(),
+            StartOpts {
+                clock: &clock,
+                busy_tries: 3,
+                pause: &mut pause,
+            },
+        )
+        .unwrap();
+        assert!(
+            matches!(
+                b,
+                Begin::AlreadyRunning {
+                    pid: None,
+                    state: None
+                }
+            ),
+            "{pid}: {b:?}"
+        );
+        assert_eq!(pauses, 3, "{pid}: waited for the holder to settle");
+
+        let s = HubStatus::read(&root, &clock).unwrap();
+        assert!(!s.running, "{pid}");
+        assert!(s.stale, "{pid}");
+        assert_eq!(s.pid, None);
+        assert_eq!(s.http_port, None);
+        assert_eq!(s.uptime_ms, None);
+    }
+}
+
+/// With the same live process in hub.json, a busy lock is answered at once.
+#[test]
+fn a_busy_lock_with_the_live_hub_answers_without_waiting() {
+    let (_d, root) = temp_root();
+    let _held = hold_lock(&root);
+    let me = std::process::id();
+    hub_json::write(
+        &root.hub_json(),
+        &foreign_json(&root, me, liveness::process_start(me), HubState::Ready),
+    )
+    .unwrap();
+    let clock = FakeClock::new(1_000);
+    let mut pause = || panic!("must not wait");
+    let b = Hub::begin_with(
+        &root,
+        &info(),
+        StartOpts {
+            clock: &clock,
+            busy_tries: 3,
+            pause: &mut pause,
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        b,
+        Begin::AlreadyRunning {
+            pid: Some(p),
+            state: Some(HubState::Ready)
+        } if p == me
+    ));
+}
+
+#[test]
+fn status_fields_of_a_live_hub() {
+    let (_d, root) = temp_root();
+    let clock = FakeClock::new(1_798_000_000_000);
+    let mut hub = owner(begin(&root, &clock));
+    hub.set_ports(Some(4000), Some(4001)).unwrap();
+    hub.ready().unwrap();
+    clock.advance(std::time::Duration::from_millis(61_500));
+    let s = HubStatus::read(&root, &clock).unwrap();
+    assert!(s.running);
+    assert_eq!(s.pid, Some(std::process::id()));
+    assert_eq!(s.uptime_ms, Some(61_500));
+    assert_eq!(s.started, Some(1_798_000_000_000));
+    assert_eq!((s.http_port, s.mcp_port), (Some(4000), Some(4001)));
+    hub.stop().unwrap();
+}
+
+#[test]
+fn a_leftover_temp_file_is_gone_after_a_start() {
+    let (_d, root) = temp_root();
+    let clock = FakeClock::new(1_000);
+    owner(begin(&root, &clock)).stop().unwrap();
+    let orphan = root.run_dir().join("hub.json.999999.tmp");
+    std::fs::write(&orphan, b"{").unwrap();
+    owner(begin(&root, &clock)).stop().unwrap();
+    assert!(!orphan.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn folders_others_can_write_refuse_the_start() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_d, root) = temp_root();
+    let clock = FakeClock::new(1_000);
+    owner(begin(&root, &clock)).stop().unwrap();
+    for dir in [root.path().to_path_buf(), root.remote_dir()] {
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let mut pause = || {};
+        let e = Hub::begin_with(
+            &root,
+            &info(),
+            StartOpts {
+                clock: &clock,
+                busy_tries: 0,
+                pause: &mut pause,
+            },
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("chmod go-w"), "{e}");
+        assert_eq!(
+            std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o777,
+            "not changed silently"
+        );
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let hub = owner(begin(&root, &clock));
+    assert_eq!(mode(&root.remote_dir()), 0o700);
+    assert_eq!(mode(&root.lock_file()), 0o600);
+    assert_eq!(mode(&root.hub_json()), 0o600);
+    hub.stop().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_hub_json_refuses_the_start() {
+    let (_d, root) = temp_root();
+    let clock = FakeClock::new(1_000);
+    owner(begin(&root, &clock)).stop().unwrap();
+    let elsewhere = root.path().join("elsewhere.json");
+    std::fs::rename(root.hub_json(), &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, root.hub_json()).unwrap();
+    let mut pause = || {};
+    let e = Hub::begin_with(
+        &root,
+        &info(),
+        StartOpts {
+            clock: &clock,
+            busy_tries: 0,
+            pause: &mut pause,
+        },
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("symbolic link"), "{e}");
+    assert!(
+        std::fs::symlink_metadata(root.hub_json())
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
 }

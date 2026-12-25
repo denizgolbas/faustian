@@ -1,13 +1,15 @@
 //! The start and stop sequence (plan/05 §2.3 "faustiand main", steps 1–3 and 6).
 //!
 //! ```text
-//! 1  open R/run/faustiand.lock, try exclusive lock
-//!      held → read hub.json; a live pid → "already running" (exit 0)
-//!             a live pid that is stopping → wait for it to let go, then try again
-//! 2  crash journal: the previous hub.json not marked `stopping` was an unclean end
-//! 3  write hub.json {state: starting}
-//! 4  remove a stale socket file (Unix; safe, because we hold the lock)
-//!    … the caller listens, loads sessions …
+//! 1  open R/run/faustiand.lock (a plain file in an owner-only run/), try exclusive lock
+//!      held → read hub.json; the same live process (pid + start time), settled
+//!             → "already running" (exit 0)
+//!             stopping, no file yet, or a dead pid → wait a little, then try again
+//! 2  check the folders; dial the address: something answers → refuse; a stale socket → remove
+//!    (Unix; safe, because we hold the lock). Nothing is written before this passes.
+//! 3  crash journal: a previous hub that reached `ready` and ended without `stopping` crashed
+//! 4  write hub.json {state: starting}
+//!    … the caller listens, loads sessions (dropping the Hub now writes `stopping`) …
 //! 5  hub.ready() → hub.json {state: ready}
 //!    … idle policy, `hub stop`, upgrade …
 //! 6  hub.stop() → hub.json {state: stopping}, release the lock
@@ -20,10 +22,10 @@
 
 use crate::clock::Clock;
 use crate::hub_json::{self, HubJson, HubState};
-use crate::liveness::pid_alive;
+use crate::liveness::{process_start, same_process};
 use crate::lock::{HubLock, LockAttempt};
 use crate::log::RotatingLog;
-use crate::paths::{Root, ensure_private_dir};
+use crate::paths::{Root, check_private_dir, ensure_private_dir};
 use std::io;
 use std::time::Duration;
 
@@ -43,8 +45,9 @@ pub struct HubInfo {
 /// How a starter waits for a hub that is stopping.
 pub struct StartOpts<'a> {
     pub clock: &'a dyn Clock,
-    /// Tries while the lock is held by a live hub in state `stopping`.
-    pub stopping_tries: u32,
+    /// Tries while the lock is busy but no live hub has settled in it (it is stopping, has not
+    /// written `hub.json` yet, or is a dead hub's copy held by a child mid-spawn).
+    pub busy_tries: u32,
     /// Called between those tries (the real one sleeps 50 ms; tests release the old hub here).
     pub pause: &'a mut dyn FnMut(),
 }
@@ -63,8 +66,9 @@ pub enum Begin {
     },
 }
 
-/// The running hub's life-cycle handle. Dropping it releases the lock without writing
-/// `stopping`, which the next start counts as a crash; call [`Hub::stop`] for a clean end.
+/// The running hub's life-cycle handle. Dropping it releases the lock; after `ready` it does so
+/// without writing `stopping`, which the next start counts as a crash. Call [`Hub::stop`] for a
+/// clean end.
 #[derive(Debug)]
 pub struct Hub {
     root: Root,
@@ -73,7 +77,8 @@ pub struct Hub {
 }
 
 impl Hub {
-    /// Steps 1–4 with the real pause (50 ms, up to 10 s for a stopping hub).
+    /// Steps 1–4 with the real pause (50 ms, up to 10 s while the lock is held by no live,
+    /// settled hub).
     pub fn begin(root: &Root, info: &HubInfo, clock: &dyn Clock) -> io::Result<Begin> {
         let mut pause = || std::thread::sleep(Duration::from_millis(50));
         Self::begin_with(
@@ -81,7 +86,7 @@ impl Hub {
             info,
             StartOpts {
                 clock,
-                stopping_tries: 200,
+                busy_tries: 200,
                 pause: &mut pause,
             },
         )
@@ -94,15 +99,16 @@ impl Hub {
                 LockAttempt::Acquired(lock) => break lock,
                 LockAttempt::Busy => {
                     let other = hub_json::read(&root.hub_json())?;
-                    let live = other.as_ref().filter(|j| pid_alive(j.pid));
-                    let stopping = live.is_some_and(|j| j.state == HubState::Stopping);
-                    if stopping && tries < opts.stopping_tries {
+                    let live = other.as_ref().filter(|j| same_process(j.pid, j.pid_start));
+                    // Settled: a live hub that is starting, ready or draining. Otherwise the
+                    // holder is a hub that is stopping, a new hub that has not written its file
+                    // yet, or a killed hub's copy in a child mid-spawn: all let go soon.
+                    let settled = live.is_some_and(|j| j.state != HubState::Stopping);
+                    if !settled && tries < opts.busy_tries {
                         tries += 1;
                         (opts.pause)();
                         continue;
                     }
-                    // A dead pid in a held lock's hub.json: a new hub took the lock and has not
-                    // written its own file yet.
                     return Ok(Begin::AlreadyRunning {
                         pid: live.map(|j| j.pid),
                         state: live.map(|j| j.state),
@@ -111,25 +117,33 @@ impl Hub {
             }
         };
 
-        let now = opts.clock.wall_ms();
+        // Everything that can refuse the start happens before hub.json is written, so a refused
+        // start leaves the previous file (and its crash journal) as it was.
+        check_private_dir(root.path(), false)?;
+        ensure_private_dir(&root.remote_dir())?;
+        check_private_dir(&root.remote_dir(), true)?;
+        hub_json::remove_orphan_temps(&root.hub_json())?;
         let previous = hub_json::read(&root.hub_json())?;
-        let crashes = crash_journal(previous.as_ref(), now);
+        let address = root.address_text();
+        clear_address(&address)?;
+
+        let now = opts.clock.wall_ms();
+        let pid = std::process::id();
         let json = HubJson {
             v: hub_json::VERSION,
-            pid: std::process::id(),
+            pid,
+            pid_start: process_start(pid),
             version: info.version.clone(),
             build: info.build.clone(),
             protocol: faustian_proto::PROTOCOL,
-            socket: root.address_text(),
+            socket: address,
             http_port: None,
             mcp_port: None,
             started: now,
             state: HubState::Starting,
-            crashes,
+            crashes: crash_journal(previous.as_ref(), now),
         };
         hub_json::write(&root.hub_json(), &json)?;
-        ensure_private_dir(&root.remote_dir())?;
-        remove_stale_socket(&json.socket)?;
         Ok(Begin::Owner(Hub {
             root: root.clone(),
             lock: Some(lock),
@@ -178,8 +192,16 @@ impl Hub {
     }
 
     /// A clean end: `hub.json` says `stopping`, then the lock goes. Close the listener first.
-    pub fn stop(mut self) -> io::Result<()> {
+    pub fn stop(self) -> io::Result<()> {
+        self.stop_with(|_| {})
+    }
+
+    /// [`Hub::stop`], calling `between` after `stopping` is written and before the lock is
+    /// released (tests check that order).
+    #[doc(hidden)]
+    pub fn stop_with(mut self, between: impl FnOnce(&Hub)) -> io::Result<()> {
         let r = self.set_state(HubState::Stopping);
+        between(&self);
         if let Some(lock) = self.lock.take() {
             lock.release();
         }
@@ -191,21 +213,41 @@ impl Hub {
     }
 }
 
-/// The crash times to carry into the new `hub.json`. A previous hub that wrote `stopping` ended
-/// cleanly and breaks the streak; one that did not adds its start time.
+impl Drop for Hub {
+    /// A hub dropped while still `starting` never came up (its caller failed to listen or load):
+    /// say `stopping` so it is not shown as starting nor counted as a crash. A hub dropped after
+    /// `ready` keeps its state, which the next start counts as a crash. The lock goes either way.
+    fn drop(&mut self) {
+        if self.lock.is_some() && self.json.state == HubState::Starting {
+            self.json.state = HubState::Stopping;
+            let _ = self.save();
+        }
+    }
+}
+
+/// The crash times to carry into the new `hub.json`.
+/// - A previous hub that wrote `stopping` ended cleanly and breaks the streak.
+/// - One that reached `ready` (or `draining`) and ended without `stopping` crashed: its start
+///   time joins the list.
+/// - One still `starting` never came up: nothing is added (a failed start is not a crash, so a
+///   stray file cannot walk the count to safe mode), and the earlier entries are carried.
+///
+/// Entries older than the window, or later than now (the clock was set back), fall out.
 pub fn crash_journal(previous: Option<&HubJson>, now_ms: u64) -> Vec<u64> {
     let Some(prev) = previous else {
         return Vec::new();
     };
-    if prev.state == HubState::Stopping {
-        return Vec::new();
-    }
+    let this_one = match prev.state {
+        HubState::Stopping => return Vec::new(),
+        HubState::Starting => None,
+        HubState::Ready | HubState::Draining => Some(prev.started),
+    };
     let mut v: Vec<u64> = prev
         .crashes
         .iter()
         .copied()
-        .chain(std::iter::once(prev.started))
-        .filter(|t| now_ms.saturating_sub(*t) <= CRASH_WINDOW_MS)
+        .chain(this_one)
+        .filter(|t| *t <= now_ms && now_ms - *t <= CRASH_WINDOW_MS)
         .collect();
     v.sort_unstable();
     v.dedup();
@@ -214,27 +256,71 @@ pub fn crash_journal(previous: Option<&HubJson>, now_ms: u64) -> Vec<u64> {
     v
 }
 
-/// Removes a socket file left by a hub that died (we hold the lock, so nobody listens on it).
-/// Only a socket is removed; anything else at that path is an error for the caller to report.
-fn remove_stale_socket(address: &str) -> io::Result<()> {
+/// Makes the hub's address free to listen on, or refuses the start.
+///
+/// We hold the lock, so no hub that follows the rules listens there. But one might anyway (its
+/// `faustiand.lock` was deleted under it, or something else took the name), and removing its
+/// socket would cut it off from every client. So the address is dialled first:
+/// - Unix: a socket that accepts → refuse (`AddrInUse`); one that refuses or is gone → stale,
+///   removed. Anything other than a socket at the path → refuse (`AlreadyExists`), untouched.
+/// - Windows: a pipe of that name that exists (open succeeds, is busy, or is someone else's) →
+///   refuse. A pipe ends with its server, so there is never a stale one to remove.
+fn clear_address(address: &str) -> io::Result<()> {
+    let answering = || {
+        io::Error::new(
+            io::ErrorKind::AddrInUse,
+            format!(
+                "something already answers at {address}: another hub may be running without its lock (was run/faustiand.lock removed?). Not starting; stop that hub first."
+            ),
+        )
+    };
     #[cfg(unix)]
     {
         use std::os::unix::fs::FileTypeExt;
         let path = std::path::Path::new(address);
         match std::fs::symlink_metadata(path) {
-            Ok(m) if m.file_type().is_socket() => std::fs::remove_file(path),
+            Ok(m) if m.file_type().is_socket() => {
+                match std::os::unix::net::UnixStream::connect(path) {
+                    Ok(_) => Err(answering()),
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+                        ) =>
+                    {
+                        std::fs::remove_file(path)
+                    }
+                    Err(e) => Err(io::Error::new(
+                        e.kind(),
+                        format!("cannot tell whether {address} is still in use: {e}"),
+                    )),
+                }
+            }
             Ok(_) => Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                format!("{address} exists and is not a socket"),
+                format!("{address} exists and is not a socket; remove it and start again"),
             )),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        // A named pipe ends with its server; there is never a stale one to remove.
-        let _ = address;
+        const ERROR_FILE_NOT_FOUND: i32 = 2;
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(address)
+        {
+            Ok(_) => Err(answering()),
+            Err(e) if e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND) => Ok(()),
+            // ERROR_PIPE_BUSY (231), ERROR_ACCESS_DENIED (5) and the rest: a pipe is there.
+            Err(_) => Err(answering()),
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (address, answering);
         Ok(())
     }
 }
@@ -251,6 +337,7 @@ mod tests {
             build: String::new(),
             protocol: 4,
             socket: String::new(),
+            pid_start: None,
             http_port: None,
             mcp_port: None,
             started,
@@ -267,13 +354,29 @@ mod tests {
         assert!(
             crash_journal(Some(&prev(HubState::Stopping, now - 1, vec![now - 2])), now).is_empty()
         );
-        // Any other state was a crash: its start joins the list.
-        for s in [HubState::Starting, HubState::Ready, HubState::Draining] {
+        // A hub that came up and ended without `stopping` crashed: its start joins the list.
+        for s in [HubState::Ready, HubState::Draining] {
             assert_eq!(
                 crash_journal(Some(&prev(s, now - 1_000, vec![now - 2_000])), now),
                 [now - 2_000, now - 1_000]
             );
         }
+        // A start that never came up is not a crash; earlier ones are carried.
+        assert_eq!(
+            crash_journal(
+                Some(&prev(HubState::Starting, now - 1_000, vec![now - 2_000])),
+                now
+            ),
+            [now - 2_000]
+        );
+        // Entries after now (the clock was set back) fall out.
+        assert_eq!(
+            crash_journal(
+                Some(&prev(HubState::Ready, now - 1_000, vec![now + 60_000])),
+                now
+            ),
+            [now - 1_000]
+        );
         // Older than 5 min falls out.
         assert_eq!(
             crash_journal(

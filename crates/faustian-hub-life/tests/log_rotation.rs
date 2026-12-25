@@ -141,3 +141,14 @@ fn log_files_are_owner_only() {
         assert_eq!(mode, 0o600, "{name}");
     }
 }
+
+#[test]
+fn a_first_line_over_the_limit_does_not_rotate_an_empty_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hub.log");
+    let mut log = RotatingLog::with_limits(&path, 10, 3).unwrap();
+    log.write_line(&"L".repeat(50)).unwrap();
+    drop(log);
+    assert_eq!(files_in(dir.path()), ["hub.log"]);
+    assert_eq!(size(&path), 51);
+}
