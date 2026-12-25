@@ -66,7 +66,7 @@ fn fake_agent() {
                 init = params;
                 send(
                     &mut out,
-                    json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": 1, "agentCapabilities": {}, "agentInfo": {"name": "fake"}}}),
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": true}, "agentInfo": {"name": "fake"}}}),
                 );
             }
             Some("session/new") => {
@@ -85,6 +85,13 @@ fn fake_agent() {
                                "env": names, "x": std::env::var(X).ok()}),
                     ),
                 );
+            }
+            // Replays the session's history, then answers.
+            Some("session/load") => {
+                let sid = params["sessionId"].as_str().unwrap_or("").to_string();
+                send(&mut out, chunk(&sid, "user_message_chunk", "earlier"));
+                send(&mut out, chunk(&sid, "agent_message_chunk", "replayed"));
+                send(&mut out, json!({"jsonrpc": "2.0", "id": id, "result": {}}));
             }
             Some("session/cancel") => {
                 if let Some(pid) = waiting.take() {
@@ -264,6 +271,27 @@ fn text_of(events: &[AgentEvent]) -> String {
 }
 
 // ------------------------------------------------------------------ tests
+
+#[tokio::test]
+async fn a_loaded_session_goes_on_without_its_replayed_history() {
+    let (agent, mut events) = Agent::start(spec(false), PermissionPolicy::Reject)
+        .await
+        .unwrap();
+    assert!(agent.can_load_session());
+    let s = SessionId("s9".into());
+    agent.load_session(&s, &std::env::temp_dir()).await.unwrap();
+    assert_eq!(
+        agent.prompt(&s, "hello").await.unwrap(),
+        StopReason::EndTurn
+    );
+    let seen = drain(&mut events);
+    assert_eq!(
+        text_of(&seen),
+        "Hello",
+        "the replay is not reported: {seen:?}"
+    );
+    agent.shutdown().await;
+}
 
 #[tokio::test]
 async fn a_message_streams_its_answer_then_the_end_of_the_turn() {
