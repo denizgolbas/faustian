@@ -362,16 +362,27 @@ mod tests {
     #[test]
     fn reads_own_process() {
         let me = std::process::id();
-        // Hold 8 MiB of touched, private memory. Linux reports PSS, which divides pages shared with
-        // other processes (the test binary's own code, with many tests running in parallel) among
-        // them, so a bare "more than 1 MiB" is not guaranteed; private pages count in full.
-        let mut held = vec![0u8; 8 << 20];
+        // Difference test: touch 8 MiB of private memory and require the reading to grow by about that
+        // much. A sampler that scales wrongly (x1024, a constant, a different size) fails the band.
+        // Why the lower bound is safe under stress: Linux reports PSS, which splits pages shared with
+        // other processes (the test binary's code, with many copies running at once) among them. That
+        // only moves the baseline, the same before and after. Anonymous pages that only this process
+        // maps count in full, so the growth is the full 8 MiB however many tests run beside us.
+        // The upper bound leaves room for allocator slack and the harness's own small allocations.
+        const MIB: u64 = 1 << 20;
+        let before = usage(me).expect("own usage").mem;
+        let mut held = vec![0u8; (8 * MIB) as usize];
         for page in held.chunks_mut(4096) {
             page[0] = 1;
         }
         let held = std::hint::black_box(held);
-        let u = usage(me).expect("own usage");
-        assert!(u.mem >= 8 << 20, "memory {} with {} bytes held", u.mem, held.len());
+        let after = usage(me).expect("own usage").mem;
+        drop(held);
+        let grew = after.saturating_sub(before);
+        assert!(
+            (7 * MIB..=16 * MIB).contains(&grew),
+            "memory grew {grew} bytes (before {before}, after {after}) for 8 MiB held"
+        );
         assert!(all_procs().iter().any(|p| p.pid == me));
         let start = start_time_us(me).expect("start time");
         let now = std::time::SystemTime::now()
