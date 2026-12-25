@@ -19,13 +19,18 @@ RUST = [
     re.compile(r"\bthread::sleep\s*\("),
     re.compile(r"\btime::sleep(?:_until)?\s*\("),
     re.compile(r"\bsleep\s*\(\s*" + DUR),
-    re.compile(r"\.timer\s*\(\s*" + DUR),
+    re.compile(r"\.timer\s*\(\s*(?:" + DUR + r"|[A-Z][A-Z0-9_]*\s*\))"),
+    re.compile(r"\bTimer::after\s*\("),
 ]
+# `use std::thread::sleep;` / `use tokio::time::{sleep, ..}` / `sleep as nap`: a bare call is a sleep.
+SLEEP_IMPORT = re.compile(r"\buse\s+[\w:]*(?:thread|time)::(?:\{[^}]*\bsleep(?:\s+as\s+(\w+))?[^}]*\}|sleep(?:\s+as\s+(\w+))?)")
+CFG_TEST = re.compile(r"^#\[cfg\((?!not\()(?:all|any)?\(?[^\]]*\btest\b")
+TEST_HELPER = re.compile(r"(?:^|/)(?:test_?utils?|test_?support|test_?helpers?|testing)\.rs$|/(?:testutils?|testing)/")
 JS = [
-    re.compile(r"\bsetTimeout\s*\(.*,\s*\d"),
+    re.compile(r"\bsetTimeout\s*\(.*,\s*[\w.]+\s*\)"),
     re.compile(r"\bsleep\s*\(\s*\d"),
 ]
-JS_TEST = re.compile(r"\.test\.(?:js|mjs|cjs|ts)$")
+JS_TEST = re.compile(r"(?:\.test\.(?:js|mjs|cjs|ts)$|/(?:helpers?|test-?utils?)\.(?:js|mjs|cjs|ts)$)")
 
 
 def tracked(root):
@@ -43,19 +48,26 @@ def is_js_scope(p):
 
 def whole_file_is_test(p):
     parts = p.split("/")
-    return "tests" in parts[:-1] or "benches" in parts[:-1] or parts[-1] == "tests.rs"
+    return ("tests" in parts[:-1] or "benches" in parts[:-1] or parts[-1] == "tests.rs"
+            or TEST_HELPER.search(p) is not None)
 
 
 def scan_text(path, text):
     hits = []
     pats = JS if is_js_scope(path) else RUST
     in_test = is_js_scope(path) or whole_file_is_test(path)
+    if pats is RUST:
+        pats = list(RUST)
+        for m in SLEEP_IMPORT.finditer(text):
+            for name in ("sleep", m.group(1), m.group(2)):
+                if name:
+                    pats.append(re.compile(r"(?<![\w:.])" + re.escape(name) + r"\s*\("))
     for no, line in enumerate(text.splitlines(), 1):
-        if not in_test and line.strip().startswith("#[cfg(test)]"):
+        if not in_test and CFG_TEST.match(line.strip()):
             in_test = True
         if not in_test:
             continue
-        code = line.split("//", 1)[0] if pats is RUST else line
+        code = line if is_js_scope(path) else line.split("//", 1)[0]
         if any(p.search(code) for p in pats):
             hits.append((no, line.strip()))
     return hits
@@ -76,12 +88,13 @@ def read_allowlist(root):
 def allowlist_growth(root, base):
     cur = read_allowlist(root)
     old = subprocess.run(["git", "show", f"{base}:{ALLOWLIST}"], cwd=root, capture_output=True, text=True)
+    if old.returncode != 0:
+        return []  # the list is being introduced by this change; later changes may only shrink it
     prev = set()
-    if old.returncode == 0:
-        for raw in old.stdout.splitlines():
-            line = raw.split("#", 1)[0].strip()
-            if line:
-                prev.add(line)
+    for raw in old.stdout.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line:
+            prev.add(line)
     return sorted(cur - prev)
 
 

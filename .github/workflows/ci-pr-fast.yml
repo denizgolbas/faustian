@@ -2,10 +2,12 @@ name: ci-pr-fast
 
 # Lane "PR fast" (plan/10 §6; budget 8 min): fmt, clippy, sleep lint, "no test, no merge",
 # quarantine check, unit tests on Linux, Node tests of the hub folders the PR touches.
-# Pull requests only, Linux only; cargo-deny and the perf lanes belong to other items.
+# Pull requests only, Linux only. No label triggers: the no-test job reads the current labels from the
+# API when it runs, so after a human sets `no-test-needed`, re-run the "rules" job.
+# With ci-pr-full this lane replaces the `crates` workflow (PR body names the jobs that become redundant).
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -19,13 +21,18 @@ on:
       - ".github/actions/rust-setup/**"
       - ".github/workflows/ci-pr-fast.yml"
   workflow_dispatch:
+    inputs:
+      cold:
+        description: "Use a cache key that cannot match an existing cache (cold-build timing)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-pr-fast-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -52,19 +59,18 @@ jobs:
         run: python3 -m unittest discover -s ci
       - name: Sleep lint
         run: python3 ci/sleep_lint.py ${{ github.event_name == 'pull_request' && format('--base origin/{0}', github.base_ref) || '' }}
-      - name: Quarantine file
-        run: python3 ci/quarantine.py check
+      - name: Quarantine file (7-day limit enforced here, on every PR)
+        run: python3 ci/quarantine.py check --expire
       - name: No test, no merge
         if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           PR_BODY: ${{ github.event.pull_request.body }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           flag=""
-          if echo "$LABELS" | grep -q '"no-test-needed"'; then
+          if gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' | grep -qx 'no-test-needed'; then
             who=$(gh api "repos/$REPO/issues/$PR/events" --paginate \
               --jq '[.[] | select(.event=="labeled" and .label.name=="no-test-needed")] | last | .actor.type')
             echo "label no-test-needed set by actor type: $who"
@@ -72,7 +78,7 @@ jobs:
           fi
           python3 ci/no_test_check.py --base "origin/${{ github.base_ref }}" --head HEAD $flag
       - name: Hub Node tests (folders this PR touches)
-        if: github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'unlabeled'
+        if: github.event_name == 'pull_request'
         run: |
           for d in $(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- hub | cut -d/ -f1-2 | sort -u); do
             if [ -d "$d" ] && ls "$d"/*.test.* >/dev/null 2>&1; then
@@ -83,16 +89,22 @@ jobs:
 
   rust:
     name: fmt + clippy + unit tests (linux)
-    if: github.event.action != 'labeled' && github.event.action != 'unlabeled' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
         with:
-          cache-key: ci-fast
-      - name: fmt
-        run: cargo fmt --all --check
+          cache-key: ${{ inputs.cold && format('ci-fast-cold-{0}', github.run_id) || 'ci-fast' }}
+      - name: fmt (root workspace and stand-alone crates)
+        run: |
+          cargo fmt --all --check
+          for manifest in crates/*/Cargo.toml; do
+            if grep -q '^\[workspace\]' "$manifest"; then
+              cargo fmt --manifest-path "$manifest" --check
+            fi
+          done
       - name: clippy
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: unit tests (nextest, quarantined tests left out)
@@ -112,3 +124,25 @@ jobs:
             target/nextest/ci/junit.xml
             flake-report/
           if-no-files-found: ignore
+
+  deny:
+    name: cargo-deny (licences, bans, sources, advisories)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (root workspace)
+        run: cargo deny --locked check licenses bans sources advisories
+      - name: cargo deny (stand-alone crates with their own deny.toml)
+        run: |
+          for manifest in crates/*/Cargo.toml; do
+            dir=$(dirname "$manifest")
+            [ -f "$dir/deny.toml" ] || continue
+            echo "== $dir"
+            cargo deny --manifest-path "$manifest" --locked check licenses bans sources advisories
+          done

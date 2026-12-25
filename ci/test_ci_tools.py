@@ -1,94 +1,346 @@
-"""Self-tests for the CI tools in this folder. Run: python3 -m unittest discover -s ci"""
+"""Self-tests for the CI tools in this folder. Run: python3 -m unittest discover -s ci
+
+The tools are also run as programs (exit code and output) in throw-away git repositories, so the
+main() paths and the allow-list check are covered, not only the helper functions.
+"""
 import datetime
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 import flake_report  # noqa: E402
-import no_test_check  # noqa: E402
+import no_test_check as ntc  # noqa: E402
 import quarantine  # noqa: E402
 import sleep_lint  # noqa: E402
 
 
-class SleepLint(unittest.TestCase):
+def run(script, *args, cwd, env=None):
+    e = dict(os.environ, **(env or {}))
+    return subprocess.run([sys.executable, os.path.join(HERE, script), *args], cwd=cwd, env=e,
+                          capture_output=True, text=True)
+
+
+class Repo:
+    """A throw-away git repo with a base commit on branch main and helpers to change it."""
+
+    def __init__(self, files):
+        self.d = tempfile.mkdtemp(prefix="ci-tools-")
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+        self.write(files)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+
+    def git(self, *a):
+        return subprocess.run(["git", *a], cwd=self.d, check=True, capture_output=True, text=True).stdout
+
+    def write(self, files):
+        for p, t in files.items():
+            full = os.path.join(self.d, p)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as f:
+                f.write(t)
+
+    def remove(self, p):
+        os.remove(os.path.join(self.d, p))
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "change")
+
+
+class SleepLintScan(unittest.TestCase):
     def hits(self, path, text):
         return [n for n, _ in sleep_lint.scan_text(path, text)]
 
-    def test_rust_test_code_is_flagged(self):
-        self.assertEqual(self.hits("crates/a/tests/t.rs", "fn t() {\n std::thread::sleep(std::time::Duration::from_millis(5));\n}"), [2])
-        self.assertEqual(self.hits("crates/a/tests/t.rs", "tokio::time::sleep(d).await;"), [1])
-        self.assertEqual(self.hits("crates/a/tests/t.rs", "sleep(Duration::from_secs(1)).await;"), [1])
-        self.assertEqual(self.hits("crates/a/tests/t.rs", "cx.background_executor().timer(Duration::from_millis(50)).await;"), [1])
+    def test_rust_forms(self):
+        for line in [
+            "std::thread::sleep(std::time::Duration::from_millis(5));",
+            "tokio::time::sleep(d).await;",
+            "sleep(Duration::from_secs(1)).await;",
+            "cx.background_executor().timer(Duration::from_millis(50)).await;",
+            "cx.background_executor().timer(WAIT).await;",
+            "smol::Timer::after(d).await;",
+        ]:
+            self.assertEqual(self.hits("crates/a/tests/t.rs", line), [1], line)
 
-    def test_rust_production_code_is_not(self):
+    def test_renamed_and_imported_sleep(self):
+        self.assertEqual(self.hits("crates/a/tests/t.rs", "use std::thread::sleep;\nfn t() { sleep(DELAY); }"), [2])
+        self.assertEqual(self.hits("crates/a/tests/t.rs", "use std::thread::sleep as nap;\nfn t() { nap(d); }"), [2])
+        self.assertEqual(self.hits("crates/a/tests/t.rs", "use tokio::time::{sleep, Duration};\nasync fn t() { sleep(d).await; }"), [2])
+
+    def test_scope(self):
         src = "fn run() { std::thread::sleep(d); }\n#[cfg(test)]\nmod t { fn x() { thread::sleep(d); } }\n"
         self.assertEqual(self.hits("crates/a/src/lib.rs", src), [3])
+        src = "fn run() { std::thread::sleep(d); }\n#[cfg(all(test, unix))]\nmod t { fn x() { thread::sleep(d); } }\n"
+        self.assertEqual(self.hits("crates/a/src/lib.rs", src), [3])
+        self.assertEqual(self.hits("crates/a/src/lib.rs", "#[cfg(not(test))]\nfn x() { thread::sleep(d); }"), [])
+        self.assertEqual(self.hits("crates/a/src/test_util.rs", "fn w() { thread::sleep(d); }"), [1])
 
     def test_comments_and_condition_waits_pass(self):
         self.assertEqual(self.hits("crates/a/tests/t.rs", "// thread::sleep(x) is banned\ncx.run_until_parked();"), [])
 
     def test_js(self):
-        self.assertEqual(self.hits("hub/x/a.test.js", "await new Promise(r => setTimeout(r, 50));"), [1])
-        self.assertEqual(self.hits("hub/x/a.test.js", "await sleep(100);"), [1])
+        for line in ["await new Promise(r => setTimeout(r, 50));", "await sleep(100);", "setTimeout(r, DELAY);"]:
+            self.assertEqual(self.hits("hub/x/a.test.js", line), [1], line)
         self.assertEqual(self.hits("hub/x/a.test.js", "await waitFor(() => ready);"), [])
+        self.assertEqual(self.hits("hub/x/helpers.js", "await sleep(10);"), [1])
 
 
-class NoTest(unittest.TestCase):
-    def test_src_without_test_fails(self):
-        src, ok = no_test_check.classify([("M", "crates/a/src/lib.rs")], lambda p: "+fn x() {}")
-        self.assertFalse(ok)
-        self.assertEqual(src, ["crates/a/src/lib.rs"])
+class SleepLintMain(unittest.TestCase):
+    def test_exit_codes_and_allowlist(self):
+        r = Repo({"crates/a/tests/t.rs": "fn t() { cx.run_until_parked(); }\n", "ci/sleep-allowlist.txt": "# none\n"})
+        self.assertEqual(run("sleep_lint.py", "--root", r.d, cwd=r.d).returncode, 0)
+        r.write({"crates/a/tests/t.rs": "fn t() { std::thread::sleep(d); }\n"})
+        r.commit()
+        out = run("sleep_lint.py", "--root", r.d, cwd=r.d)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("crates/a/tests/t.rs:1", out.stdout)
+        # allow-listed file passes; a longer path with the same prefix does not
+        r.write({"crates/a/tests/t.rs.rs": "fn t() { std::thread::sleep(d); }\n", "ci/sleep-allowlist.txt": "crates/a/tests/t.rs  # carried over\n"})
+        r.commit()
+        out = run("sleep_lint.py", "--root", r.d, cwd=r.d)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("t.rs.rs:1", out.stdout)
+        self.assertNotIn("tests/t.rs:", out.stdout)
 
-    def test_test_file_passes(self):
-        _, ok = no_test_check.classify([("M", "crates/a/src/lib.rs"), ("A", "crates/a/tests/t.rs")], lambda p: "")
-        self.assertTrue(ok)
+    def test_allowlist_may_not_grow(self):
+        r = Repo({"crates/a/tests/t.rs": "fn t() {}\n", "ci/sleep-allowlist.txt": "# none\n"})
+        r.git("branch", "base")
+        r.write({"crates/a/tests/t.rs": "fn t() { std::thread::sleep(d); }\n", "ci/sleep-allowlist.txt": "crates/a/tests/t.rs\n"})
+        r.commit()
+        out = run("sleep_lint.py", "--root", r.d, "--base", "base", cwd=r.d)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("new allow-list entry", out.stdout)
+        r.git("branch", "base2")
+        r.write({"ci/sleep-allowlist.txt": "# none\n", "crates/a/tests/t.rs": "fn t() {}\n"})
+        r.commit()
+        self.assertEqual(run("sleep_lint.py", "--root", r.d, "--base", "base2", cwd=r.d).returncode, 0)
 
-    def test_added_test_attribute_passes(self):
-        _, ok = no_test_check.classify([("M", "crates/a/src/lib.rs")], lambda p: "+#[test]\n+fn t() {}")
-        self.assertTrue(ok)
+    def test_first_introduction_of_the_list_is_not_growth(self):
+        r = Repo({"crates/a/tests/t.rs": "fn t() {}\n"})
+        r.git("branch", "base")
+        r.write({"ci/sleep-allowlist.txt": "crates/a/tests/t.rs\n"})
+        r.commit()
+        self.assertEqual(run("sleep_lint.py", "--root", r.d, "--base", "base", cwd=r.d).returncode, 0)
 
-    def test_non_product_change_passes(self):
-        _, ok = no_test_check.classify([("M", "README.md"), ("M", ".github/workflows/x.yml")], lambda p: "")
-        self.assertTrue(ok)
+
+T_OLD = "#[test]\nfn adds() { assert_eq!(1 + 1, 2); }\n"
 
 
-class Quarantine(unittest.TestCase):
+class NoTestUnits(unittest.TestCase):
+    def rt(self, path, text):
+        return ntc.rust_tests(path, text)
+
+    def test_counts_real_functions_only(self):
+        self.assertEqual(list(self.rt("crates/a/src/lib.rs", T_OLD)), [("crates/a/src/lib.rs", "adds")])
+        self.assertEqual(self.rt("crates/a/src/lib.rs", "// #[test]\nfn x() {}\n/* #[test]\nfn y() {} */"), {})
+        self.assertEqual(self.rt("crates/a/src/lib.rs", 'const S: &str = "#[test] fn z() {}";'), {})
+        self.assertEqual(list(self.rt("crates/a/src/lib.rs", "#[tokio::test]\nasync fn w() {}")), [("crates/a/src/lib.rs", "w")])
+        self.assertEqual(list(self.rt("crates/a/src/lib.rs", "proptest! {\n #[test]\n fn p(x in 0..5) { assert!(x < 5); }\n}")),
+                         [("crates/a/src/lib.rs", "p")])
+
+    def test_harness_false_file_counts_once_and_empty_file_not_at_all(self):
+        self.assertEqual(list(self.rt("crates/a/tests/render.rs", "fn main() { run(); }")), [("crates/a/tests/render.rs", "(whole file)")])
+        self.assertEqual(self.rt("crates/a/tests/empty.rs", "\n// nothing\n"), {})
+
+    def test_body_change_is_a_change(self):
+        a = self.rt("p.rs", "#[test]\nfn t() { assert_eq!(1, 1); }")
+        b = self.rt("p.rs", "#[test]\nfn t() { assert_eq!(1, 2); }")
+        self.assertNotEqual(a, b)
+
+
+def base_repo():
+    return Repo({
+        "crates/a/src/lib.rs": "pub fn f() -> u32 { 1 }\n",
+        "crates/a/tests/t.rs": T_OLD,
+        "crates/b/src/lib.rs": "pub fn g() {}\n",
+        "crates/b/tests/t.rs": T_OLD,
+        "hub/x/index.js": "exports.a = 1;\n",
+        "hub/x/x.test.js": "test('works', () => {});\n",
+    })
+
+
+class NoTestMain(unittest.TestCase):
+    def check(self, r, *extra, env=None):
+        r.git("branch", "-f", "base", "HEAD~1")
+        return run("no_test_check.py", "--base", "base", *extra, cwd=r.d, env=env)
+
+    def branch(self, change):
+        r = base_repo()
+        r.write(change)
+        return r
+
+    def test_pass_new_test_in_same_crate(self):
+        r = self.branch({"crates/a/src/lib.rs": "pub fn f() -> u32 { 2 }\n", "crates/a/tests/t.rs": T_OLD + "#[test]\nfn more() {}\n"})
+        r.commit()
+        out = self.check(r)
+        self.assertEqual(out.returncode, 0, out.stdout)
+
+    def test_pass_inline_test_added_to_source(self):
+        r = self.branch({"crates/a/src/lib.rs": "pub fn f() -> u32 { 2 }\n#[cfg(test)]\nmod t { #[test]\nfn n() {} }\n"})
+        r.commit()
+        self.assertEqual(self.check(r).returncode, 0)
+
+    def test_fail_source_only(self):
+        r = self.branch({"crates/a/src/lib.rs": "pub fn f() -> u32 { 2 }\n"})
+        r.commit()
+        out = self.check(r)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("crates/a", out.stdout)
+
+    def test_fail_deleted_test_file(self):
+        r = self.branch({"crates/a/src/lib.rs": "pub fn f() -> u32 { 2 }\n"})
+        r.remove("crates/a/tests/t.rs")
+        r.commit()
+        out = self.check(r)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("removed", out.stdout)
+
+    def test_fail_empty_test_file(self):
+        r = self.branch({"crates/a/src/lib.rs": "pub fn f() -> u32 { 2 }\n", "crates/a/tests/empty.rs": "\n"})
+        r.commit()
+        self.assertEqual(self.check(r).returncode, 1)
+
+    def test_fail_test_in_another_crate(self):
+        r = self.branch({"crates/a/src/lib.rs": "pub fn f() -> u32 { 2 }\n", "crates/b/tests/t.rs": T_OLD + "#[test]\nfn more() {}\n"})
+        r.commit()
+        self.assertEqual(self.check(r).returncode, 1)
+
+    def test_fail_commented_test(self):
+        r = self.branch({"crates/a/src/lib.rs": "pub fn f() -> u32 { 2 }\n// #[test]\n// fn nope() {}\n"})
+        r.commit()
+        self.assertEqual(self.check(r).returncode, 1)
+
+    def test_fail_weakened_test_removed_from_file(self):
+        r = self.branch({"crates/a/src/lib.rs": "pub fn f() -> u32 { 2 }\n", "crates/a/tests/t.rs": "#[test]\nfn other() {}\n"})
+        r.commit()
+        out = self.check(r)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("removed", out.stdout)
+
+    def test_hub_js(self):
+        r = self.branch({"hub/x/index.js": "exports.a = 2;\n"})
+        r.commit()
+        self.assertEqual(self.check(r).returncode, 1)
+        r.write({"hub/x/x.test.js": "test('works', () => {});\ntest('more', () => {});\n"})
+        r.commit()
+        self.assertEqual(self.check(r).returncode, 0)
+
+    def test_deleted_source_alone_is_not_a_source_change(self):
+        r = self.branch({})
+        r.remove("crates/b/src/lib.rs")
+        r.commit()
+        self.assertEqual(self.check(r).returncode, 0)
+
+    def test_no_product_change(self):
+        r = self.branch({"README.md": "x\n"})
+        r.commit()
+        out = self.check(r)
+        self.assertEqual(out.returncode, 0)
+        self.assertIn("no product source", out.stdout)
+
+    def test_label_waives_only_with_reason(self):
+        r = self.branch({"crates/a/src/lib.rs": "pub fn f() -> u32 { 2 }\n"})
+        r.commit()
+        self.assertEqual(self.check(r, "--label-by-human", env={"PR_BODY": "nothing"}).returncode, 1)
+        self.assertEqual(self.check(r, "--label-by-human", env={"PR_BODY": "x\nNo-test reason: doc only\n"}).returncode, 0)
+        self.assertEqual(self.check(r, env={"PR_BODY": "No-test reason: doc only"}).returncode, 1)
+
+
+class QuarantineTool(unittest.TestCase):
     TEXT = '[[test]]\nname = "a::b::flaky"\nowner = "someone"\nsince = "2026-12-20"\nreason = "x"\n'
+    TODAY = datetime.date(2026, 12, 25)
+
+    def root(self, text, acceptance=""):
+        d = tempfile.mkdtemp(prefix="ci-q-")
+        os.makedirs(os.path.join(d, "acceptance"))
+        for name, body in (("quarantine.toml", text), ("acceptance/p.yaml", acceptance)):
+            if body is not None:
+                with open(os.path.join(d, name), "w") as f:
+                    f.write(body)
+        return d
+
+    def prog(self, d, *a):
+        return run("quarantine.py", *a, cwd=d, env={"QUARANTINE_ROOT": d})
 
     def test_parse_and_filters(self):
         e = quarantine.parse(self.TEXT)
         self.assertEqual(quarantine.expr(e), "test(=a::b::flaky)")
-        self.assertEqual(quarantine.check(e, datetime.date(2026, 12, 25), True), [])
         self.assertEqual(quarantine.one("crate::bin a::b"), "(binary_id(=crate::bin) & test(=a::b))")
 
-    def test_expiry_and_limits(self):
+    def test_skip_and_only_commands(self):
+        d = self.root(self.TEXT)
+        self.assertEqual(self.prog(d, "skip").stdout.strip(), "not (test(=a::b::flaky))")
+        self.assertEqual(self.prog(d, "only").stdout.strip(), "(test(=a::b::flaky))")
+        d = self.root("# empty\n")
+        self.assertEqual(self.prog(d, "skip").stdout.strip(), "all()")
+        self.assertEqual(self.prog(d, "only").stdout.strip(), "none()")
+        d = self.root(None)
+        self.assertEqual(self.prog(d, "skip").stdout.strip(), "all()")
+
+    def test_check_command_exit_codes(self):
+        old = self.TEXT.replace("2026-12-20", "2020-01-01")
+        self.assertEqual(self.prog(self.root(old), "check").returncode, 0)
+        out = self.prog(self.root(old), "check", "--expire")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("limit 7", out.stdout)
+        self.assertEqual(self.prog(self.root("[[test]]\nname = \"x\"\n"), "check").returncode, 1)
+        self.assertEqual(self.prog(self.root("garbage line\n"), "check").returncode, 1)
+        out = self.prog(self.root(self.TEXT.replace("2026-12-20", "2999-01-01")), "check")
+        self.assertIn("future", out.stdout)
+        out = self.prog(self.root(self.TEXT * 2), "check")
+        self.assertIn("twice", out.stdout)
+        out = self.prog(self.root(self.TEXT.replace("2026-12-20", "2999-01-01"), "proof: a::b::flaky"), "check")
+        self.assertIn("acceptance", out.stdout)
+
+    def test_limits(self):
         e = quarantine.parse(self.TEXT)
-        self.assertEqual(quarantine.check(e, datetime.date(2026, 12, 25), False), [])
+        self.assertEqual(quarantine.check(e, self.TODAY, True), [])
         self.assertEqual(len(quarantine.check(e, datetime.date(2026, 12, 28), True)), 1)
-        many = quarantine.parse(self.TEXT * 11)
-        self.assertTrue(any("limit" in x for x in quarantine.check(many, datetime.date(2026, 12, 25), False)))
+        self.assertTrue(any("limit" in x for x in quarantine.check(quarantine.parse(self.TEXT * 11), self.TODAY, False)))
 
-    def test_missing_owner_and_gate_item(self):
-        e = quarantine.parse('[[test]]\nname = "a::flaky"\nsince = "2026-12-25"\nreason = "x"\n')
-        self.assertTrue(any("owner" in x for x in quarantine.check(e, datetime.date(2026, 12, 25), False)))
-        e = quarantine.parse(self.TEXT)
-        self.assertTrue(any("acceptance" in x for x in quarantine.check(e, datetime.date(2026, 12, 25), False, "proof: a::b::flaky")))
+    def test_report_rows_and_files(self):
+        d = self.root(self.TEXT + '\n[[test]]\nname = "bin a::ok"\nowner = "o"\nsince = "2026-12-24"\nreason = "r"\n')
+        x = os.path.join(d, "j.xml")
+        open(x, "w").write('<testsuites><testsuite><testcase classname="bin" name="a::ok"/>'
+                           '<testcase classname="c" name="a::b::flaky"><failure message="m"/></testcase></testsuite></testsuites>')
+        out = os.path.join(d, "out")
+        summ = os.path.join(d, "summary.md")
+        r = run("quarantine.py", "report", out, x, cwd=d, env={"QUARANTINE_ROOT": d, "GITHUB_STEP_SUMMARY": summ})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = {r["name"]: r for r in json.load(open(os.path.join(out, "quarantine.json")))}
+        self.assertEqual(rows["a::b::flaky"]["status"], "FAIL")
+        self.assertEqual(rows["bin a::ok"]["status"], "pass")
+        self.assertTrue(os.path.getsize(summ) > 0)
+        r = run("quarantine.py", "report", out, os.path.join(d, "missing.xml"), cwd=d, env={"QUARANTINE_ROOT": d})
+        self.assertIn("not run", r.stdout)
 
 
-class Flake(unittest.TestCase):
+class FlakeReport(unittest.TestCase):
     XML = ('<testsuites><testsuite name="x"><testcase name="steady" classname="c"/>'
            '<testcase name="wobbly" classname="c"><flakyFailure message="boom" type="t"/></testcase>'
+           '<testcase name="err" classname="c"><flakyError message="bang" type="t"/></testcase>'
            '</testsuite></testsuites>')
 
-    def test_detects_only_retried_passes(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False) as f:
-            f.write(self.XML)
-        found = flake_report.flaky_tests([f.name])
-        os.unlink(f.name)
-        self.assertEqual([x["test"] for x in found], ["c wobbly"])
-        self.assertIn("`c wobbly`", flake_report.render(found, "t"))
+    def test_detects_only_retried_passes_and_writes_outputs(self):
+        d = tempfile.mkdtemp(prefix="ci-f-")
+        x = os.path.join(d, "j.xml")
+        open(x, "w").write(self.XML)
+        found = flake_report.flaky_tests([x])
+        self.assertEqual([f["test"] for f in found], ["c err", "c wobbly"])
+        summ = os.path.join(d, "s.md")
+        r = run("flake_report.py", os.path.join(d, "out"), x, cwd=d, env={"GITHUB_STEP_SUMMARY": summ, "FLAKE_LABEL": "lane"})
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("`c wobbly`", open(summ).read())
+        self.assertEqual(len(json.load(open(os.path.join(d, "out", "flaky.json")))), 2)
+        self.assertEqual(run("flake_report.py", cwd=d).returncode, 2)
 
 
 if __name__ == "__main__":

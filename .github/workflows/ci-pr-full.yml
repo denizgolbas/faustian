@@ -1,10 +1,10 @@
 name: ci-pr-full
 
-# Lane "PR full" (plan/10 §6; budget 25 min): every test target (unit, integration, view tests) on
-# Linux and Windows with two retries, flaky-test report, and the 30x stress run of the crates the PR
-# changes. Runs on ready pull requests (not drafts) and on every push to v3. No macOS job on pull
-# requests; macOS runs in the nightly lane. Stand-alone crates (faustian-item-run, faustian-net,
-# outside the root workspace) stay in crates.yml.
+# Lane "PR full" (plan/10 §6; budget 25 min): integration and view tests on Linux (unit tests ran in
+# ci-pr-fast), everything on Windows (clippy, all test targets), stand-alone crates on both, two retries,
+# flaky-test report, and the stress run of the crates the PR changes. Ready pull requests (not drafts)
+# and every push to v3; on a push the Linux job runs all targets, since ci-pr-fast does not run there.
+# No macOS job here; macOS runs in the nightly lane, by hand.
 on:
   push:
     branches: [v3]
@@ -33,13 +33,18 @@ on:
       - ".github/actions/rust-setup/**"
       - ".github/workflows/ci-pr-full.yml"
   workflow_dispatch:
+    inputs:
+      cold:
+        description: "Use a cache key that cannot match an existing cache (cold-build timing)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-pr-full-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -63,15 +68,28 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
         with:
-          cache-key: ci-full
+          cache-key: ${{ inputs.cold && format('ci-full-cold-{0}', github.run_id) || 'ci-full' }}
+      - name: clippy (Windows; Linux runs it in ci-pr-fast)
+        if: runner.os == 'Windows'
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: tests (nextest, 2 retries, quarantined tests left out)
         run: |
-          cargo nextest run --locked --workspace --all-features --all-targets --profile ci \
+          # Linux on a PR: only the integration tests (unit tests ran in ci-pr-fast). Else every target.
+          if [ "$RUNNER_OS" = Linux ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then targets="--test *"; else targets="--all-targets"; fi
+          cargo nextest run --locked --workspace --all-features $targets --profile ci \
             --no-tests=pass -E "$(python3 ci/quarantine.py skip)"
       - name: harness=false test binaries (cargo test)
         run: cargo test --locked -p t02-headless --all-features --test render_image
       - name: doc tests
         run: cargo test --locked --workspace --all-features --doc
+      - name: stand-alone crates (own Cargo.lock; outside the root workspace)
+        run: |
+          for manifest in crates/*/Cargo.toml; do
+            grep -q '^\[workspace\]' "$manifest" || continue
+            echo "== $manifest"
+            cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+            cargo test --locked --manifest-path "$manifest"
+          done
       - name: Flaky-test report
         if: always()
         env:

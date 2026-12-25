@@ -4,24 +4,18 @@ name: ci-nightly
 # a stress run of everything, the quarantined tests (they run here and do not block), the
 # quarantine expiry check and the flaky-test issue. Pixel goldens, T2 perf, soak, fuzz and live
 # tests are added by the items that own them.
-# Note: GitHub starts scheduled workflows only from the default branch (now `main`), so the cron
-# below begins to fire when v3 becomes the default branch; until then start it with workflow_dispatch.
+# Dispatch only (`gh workflow run ci-nightly.yml --ref v3`): GitHub starts scheduled workflows only from
+# the default branch (now `main`), so there is no cron. Add `schedule:` when v3 becomes the default branch.
+# Never started by a pull request; the quarantine file is checked in ci-pr-fast.
 on:
-  schedule:
-    - cron: "17 1 * * *"
   workflow_dispatch:
-  # A change to this file runs it once, Linux and Windows only (no macOS job on pull requests; the
-  # flaky-test issue is printed, not opened). Also how the file is exercised before the default
-  # branch can dispatch it.
-  pull_request:
-    paths: [".github/workflows/ci-nightly.yml", "quarantine.toml"]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-nightly-${{ github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -39,14 +33,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "windows-2025"]' || '["ubuntu-24.04", "windows-2025", "macos-15"]') }}
+        os: [ubuntu-24.04, windows-2025, macos-15]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: ci-nightly
-      - name: quarantine file (fails on entries older than 7 days)
-        run: python3 ci/quarantine.py check --expire
       - name: tests (nextest, 2 retries)
         run: |
           cargo nextest run --locked --workspace --all-features --all-targets --profile ci \
@@ -58,16 +50,18 @@ jobs:
         run: |
           cargo nextest run --locked --workspace --all-features --all-targets --profile ci --retries 0 \
             --no-tests=pass -E "$(python3 ci/quarantine.py skip)" --stress-count 10
-      - name: quarantined tests (run, never block)
+      - name: quarantined tests (run; failures are reported, never block)
         run: |
           cargo nextest run --locked --workspace --all-features --all-targets --profile ci \
-            --no-tests=pass -E "$(python3 ci/quarantine.py only)" || echo "::warning::quarantined tests failed (not blocking)"
+            --no-tests=pass -E "$(python3 ci/quarantine.py only)" || echo "quarantined tests failed (not blocking; see the quarantine report)"
           cp target/nextest/ci/junit.xml junit-quarantine.xml || true
       - name: Flaky-test report
         if: always()
         env:
           FLAKE_LABEL: nightly ${{ matrix.os }}
-        run: python3 ci/flake_report.py flake-report junit-main.xml
+        run: |
+          python3 ci/flake_report.py flake-report junit-main.xml
+          python3 ci/quarantine.py report flake-report junit-quarantine.xml
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -99,21 +93,27 @@ jobs:
         run: |
           python3 - <<'PY' > issue.md
           import glob, json
-          rows = []
+          rows, qrows = [], []
           for f in sorted(glob.glob("flaky/*/flake-report/flaky.json")):
               os_name = f.split("/")[1].removeprefix("nightly-flaky-")
               for t in json.load(open(f)):
                   rows.append(f"| {os_name} | `{t['test']}` | {t['failed_attempts']} | {t['message'].replace('|', '/')} |")
+          for f in sorted(glob.glob("flaky/*/flake-report/quarantine.json")):
+              os_name = f.split("/")[1].removeprefix("nightly-flaky-")
+              for q in json.load(open(f)):
+                  if q["status"] == "FAIL" or (q["days_left"] is not None and q["days_left"] <= 2):
+                      qrows.append(f"| {os_name} | `{q['name']}` | {q['status']} | {q['days_left']} | {q['owner']} |")
           if rows:
               print("Tests that passed only on a retry in the nightly run.\n\n| os | test | failed attempts | first failure |\n|---|---|---|---|")
               print("\n".join(rows))
-              print("\nFix each one or add it to `quarantine.toml` with an owner (limit 10, 7 days each).")
+              print("\nFix each one or add it to `quarantine.toml` with an owner (limit 10, 7 days each).\n")
+          if qrows:
+              print("Quarantined tests that fail or are about to expire.\n\n| os | test | status | days left | owner |\n|---|---|---|---|---|")
+              print("\n".join(qrows))
           PY
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            echo "pull request run: issue not opened; it would read:"; cat issue.md
-          elif [ -s issue.md ]; then
+          if [ -s issue.md ]; then
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> issue.md
             gh issue create -R "$GITHUB_REPOSITORY" --title "Flaky tests: nightly $(date -u +%F)" --body-file issue.md
           else
-            echo "no flaky tests tonight"
+            echo "no flaky tests and no failing quarantined tests tonight"
           fi

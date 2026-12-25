@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { url } from './shoot.mjs';
 import { newAuditPage, auditPage, pageFailures } from './check.mjs';
-import { lintComponents } from './lint-components.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const design = join(here, '..');
@@ -44,20 +43,6 @@ const CASES = [
   ['KLAVYE.md\'de yalnız "kullanılmaz" diye geçen ⌘0', 'screen=pano&state=normal&theme=dark&lang=tr', 'tuş', { js: `const k = document.createElement('kbd'); k.className = 'kbd'; k.textContent = '⌘0'; document.querySelector('main').append(k);` }],
   ['KLAVYE.md\'de yalnız "kullanılmaz" diye geçen ⌥⌘D, düğme yazısında', 'screen=kod&state=hata&theme=dark&lang=tr', 'tuş', { js: `const b = [...document.querySelectorAll('.btn > span')].find(e => /Farkı göster/.test(e.textContent)); b.textContent = 'Farkı göster (⌥⌘D)';` }],
   ['anahtarın adı silindi', 'screen=ayarlar&state=normal&theme=dark&lang=tr', 'ad', { js: `document.querySelectorAll('[role=switch]').forEach(e => e.removeAttribute('aria-label'));` }],
-  // --- 0mf43w: bileşen kataloğu ---
-  ['katalog: bir durum çizilmedi (varsayılan, "na" yok)', 'screen=katalog&state=girdiler&theme=dark&lang=tr', 'durum', { js: `document.querySelector('td[data-component="toggle"][data-state="pressed"]').innerHTML = '';` }],
-  ['katalog: üzerinde kuralı silindi (hover = varsayılan)', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'durum', { css: '.btn:not(.primary):not(.ghost):not(.danger):not(.err):hover { background: var(--bg-3) !important; border-color: var(--line-2) !important; }' }],
-  ['katalog: basılı kuralı silindi (pressed = hover)', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'durum', { css: '.chip:is(button):active { background: var(--bg-4) !important; box-shadow: none !important; }' }],
-  ['katalog: devre dışı görünmüyor (disabled = varsayılan)', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'durum', { css: '.ibtn[aria-disabled="true"] { color: var(--tx-2) !important; }' }],
-  ['katalog: odak halkası yok', 'screen=katalog&state=dugmeler&theme=light&lang=en', 'odak', { css: ':focus-visible, .is-focus { outline: none !important; }' }],
-  ['katalog: odak halkası zeminde seçilmiyor', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'odak', { css: ':focus-visible { outline-color: #1a1a1e !important; }' }],
-  ['katalog: hata yalnız renk (ikon ve yazı yok)', 'screen=katalog&state=girdiler&theme=dark&lang=tr', 'durum', { js: `document.querySelector('td[data-component="toggle"][data-state="error"] .help').remove();` }],
-  ['katalog: bir örnekte test_id yok', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'test_id', { js: `document.querySelector('[data-test-id="katalog.button-ghost.hover"]').removeAttribute('data-test-id');` }],
-  ['katalog: etkileşimli öğe test_id\'siz eklendi', 'screen=katalog&state=gezinme&theme=dark&lang=tr', 'test_id', { js: `const b = document.createElement('button'); b.textContent = 'Yeni'; document.querySelector('.cat').append(b);` }],
-  ['katalog: test_id deseni bozuk (Büyük_Harf)', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'test_id', { js: `document.querySelector('[data-test-id="katalog.button.default"]').setAttribute('data-test-id', 'Katalog_Button');` }],
-  ['katalog: iki öğede aynı test_id', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'test_id', { js: `document.querySelector('[data-test-id="katalog.button.hover"]').setAttribute('data-test-id', 'katalog.button.default');` }],
-  ['katalog: rol tanımdakiyle aynı değil (anahtar düğme oldu)', 'screen=katalog&state=girdiler&theme=dark&lang=tr', 'rol', { js: `document.querySelector('[data-test-id="katalog.toggle.default"]').setAttribute('role', 'button');` }],
-  ['katalog: ikon düğmesinin adı silindi', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'rol', { js: `const b = document.querySelector('[data-test-id="katalog.icon-button.hover"]'); b.removeAttribute('aria-label'); b.removeAttribute('title');` }],
 ];
 
 async function pageCase(page, cdp, q, mut) {
@@ -68,8 +53,7 @@ async function pageCase(page, cdp, q, mut) {
     if (mut.js) await page.evaluate(mut.js);
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   }
-  const km = /screen=katalog&state=(\w+)/.exec(q);
-  const r = await auditPage(page, cdp, { pixels: true, focus: true, catalogue: km ? { group: km[1] } : null });
+  const r = await auditPage(page, cdp, { pixels: true, focus: true });
   return pageFailures(r, q);
 }
 
@@ -98,40 +82,6 @@ async function main() {
     let cleanRed = false;
     try { execFileSync(process.execPath, [join(here, 'token-contrast.mjs')], { stdio: 'pipe' }); } catch { cleanRed = true; }
     rows.push({ name: 'belirteç rengi zayıfladı (koyu tx-2)', red, clean: !cleanRed });
-    rmSync(dir, { recursive: true, force: true });
-  }
-
-  // dosya düzeyi (0mf43w): bileşen tanımı (lint), üretimin güncelliği (Rust, CSS, tarayıcı verisi)
-  {
-    const base = JSON.parse(readFileSync(join(design, 'catalogue', 'components.json'), 'utf8'));
-    const mut = fn => { const d = JSON.parse(JSON.stringify(base)); fn(d); return d; };
-    const find = (d, id) => d.components.find(c => c.id === id);
-    const LINT = [
-      ['bileşenin test_id\'si silindi', d => delete find(d, 'toggle').testId],
-      ['bileşenin test_id\'si büyük harfli', d => { find(d, 'toggle').testId = 'Toggle'; }],
-      ['bileşenin test_id\'si id\'den farklı', d => { find(d, 'toggle').testId = 'switch'; }],
-      ['etkileşimli bileşene "na" yazıldı (durum atlandı)', d => { find(d, 'button').na = { pressed: 'gerek yok' }; }],
-      ['"na" gerekçesiz', d => { find(d, 'badge').na.hover = ''; }],
-      ['durağan metin aria_label ile veriliyor (zna5th)', d => { find(d, 'status-pill').gpui.text = 'label'; }],
-      ['başlık rolü, platform tuhaflığı yazılmadan (zna5th)', d => { const c = find(d, 'badge'); c.role = 'heading'; c.gpui = { role: 'Heading', text: 'label' }; }],
-      ['bileşenin rolü yok', d => { delete find(d, 'tab').role; }],
-      ['etkileşimli bileşenin adı yok', d => { delete find(d, 'tab').name; }],
-    ];
-    for (const [name, fn] of LINT) rows.push({ name: `bileşen tanımı: ${name}`, kind: 'lint', red: lintComponents(mut(fn)).length > 0, clean: lintComponents(base).length === 0 });
-    // üretim: tanım değişti ama Rust/tarayıcı çıktısı yeniden üretilmedi; Rust dosyası elle düzenlendi
-    const dir = mkdtempSync(join(tmpdir(), 'k4self-'));
-    const j = join(dir, 'components.json');
-    writeFileSync(j, JSON.stringify(mut(d => { find(d, 'toggle').role = 'button'; })));
-    const run = env => { try { execFileSync(process.execPath, [join(here, 'tokens.mjs'), '--check'], { env: { ...process.env, ...env }, stdio: 'pipe' }); return false; } catch { return true; } };
-    rows.push({ name: 'bileşen tanımı değişti, Rust ve tarayıcı çıktısı güncellenmedi', kind: 'üretim', red: run({ FAUSTIAN_COMPONENTS_JSON: j }), clean: !run({}) });
-    const rs = join(dir, 'generated.rs');
-    writeFileSync(rs, readFileSync(join(design, '..', 'crates', 'faustian-tokens', 'src', 'generated.rs'), 'utf8').replace('0x1d, 0x0b, 0x04', '0x1d, 0x0b, 0x05'));
-    rows.push({ name: 'generated.rs elle düzenlendi (belirteçten saptı)', kind: 'üretim', red: run({ FAUSTIAN_TOKENS_RS: rs }), clean: !run({}) });
-    const T = JSON.parse(readFileSync(join(design, 'tokens', 'tokens.json'), 'utf8'));
-    T.color.dark['err'] = '#ff7a8d';
-    const tj = join(dir, 'tokens.json');
-    writeFileSync(tj, JSON.stringify(T));
-    rows.push({ name: 'belirteç rengi değişti, Rust çıktısı yeniden üretilmedi', kind: 'üretim', red: run({ FAUSTIAN_TOKENS_JSON: tj }), clean: !run({}) });
     rmSync(dir, { recursive: true, force: true });
   }
 

@@ -22,8 +22,6 @@ import { catalogue, open, url } from './shoot.mjs';
 import { clipCheck, keyCheck, keyLabels, keyMentions } from './probes.mjs';
 import { pixelContrast, focusRing, DSF } from './pixels.mjs';
 import { tokenContrast } from './token-contrast.mjs';
-import { forceStates, catalogueAudit, loadComponents } from './catalogue.mjs';
-import { lintComponents } from './lint-components.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const design = join(here, '..');
@@ -83,8 +81,6 @@ export async function newAuditPage(browser) {
 
 /** Bir sayfanın bütün denetimleri. o.pixels: çizilmiş kontrast; o.focus: odak halkası. */
 export async function auditPage(page, cdp, o = { pixels: true, focus: false }) {
-  // katalog sayfası: üzerinde, basılı ve odak durumları gerçek CSS durumu olarak zorlanır (tools/catalogue.mjs)
-  if (o.catalogue) await forceStates(page, cdp);
   await page.addScriptTag({ content: axeSource });
   const axe = await page.evaluate(async () => {
     const r = await window.axe.run(document, {
@@ -111,9 +107,8 @@ export async function auditPage(page, cdp, o = { pixels: true, focus: false }) {
   keymap.mentions = await page.evaluate(keyMentions);
   const regions = await page.evaluate(() => [...document.querySelectorAll('[data-region]')].map(e => `${e.dataset.region}:${e.getAttribute('aria-label') || e.tagName}`));
   const px = o.pixels ? await pixelContrast(page) : { measured: [], skipped: {}, candidates: 0 };
-  const focus = o.focus && !o.catalogue ? await focusRing(page, cdp) : [];
-  const cat = o.catalogue ? await catalogueAudit(page, cdp, o.catalogue.group) : null;
-  return { axe, controls, unnamed, clip, keys, keymap, regions, px, focus, cat };
+  const focus = o.focus ? await focusRing(page, cdp) : [];
+  return { axe, controls, unnamed, clip, keys, keymap, regions, px, focus };
 }
 
 /** Bir sayfanın sonucundan hata satırları. */
@@ -127,7 +122,6 @@ export function pageFailures(r, where) {
   for (const l of [...r.keymap.shown, ...r.keymap.ariaOnly]) if (!inKlavye(l)) f.push({ where, kind: 'tuş', what: `tuş KLAVYE.md'nin tuş tablolarında yok: "${l}"` });
   for (const k of new Set(r.keymap.mentions.map(m => m.key))) if (!inKlavye(k)) f.push({ where, kind: 'tuş', what: `yazıda geçen tuş KLAVYE.md'nin tuş tablolarında yok: "${k}" (${r.keymap.mentions.find(m => m.key === k).ctx})` });
   for (const m of r.keymap.mismatch) f.push({ where, kind: 'tuş', what: `aria-keyshortcuts görünen tuşla aynı değil: "${m.label}" → ${m.aria} (olmalı ${m.want}): "${m.text}"` });
-  if (r.cat) for (const x of r.cat.failures) f.push({ where: `${where}: ${x.where}`, kind: x.kind, what: x.what });
   for (const x of r.focus) if (!x.ok) f.push({ where, kind: 'odak', what: `odak halkası: oran ${x.ratio} (≥ 3), değişen piksel ${x.changed}/${x.need}: "${x.text}"` });
   return f;
 }
@@ -136,7 +130,6 @@ async function main() {
   const failures = [];
   // 1-2. belirteçler
   try { execFileSync(process.execPath, [join(here, 'tokens.mjs'), '--check'], { stdio: 'pipe' }); } catch (e) { failures.push({ where: 'tokens', what: 'tokens.css güncel değil' }); }
-  for (const x of lintComponents(loadComponents())) failures.push({ where: x.where, kind: x.kind, what: x.what });
   const tc = tokenContrast();
   for (const r of tc.filter(r => !r.ok)) failures.push({ where: `tokens/${r.theme}`, what: `${r.fg} / ${r.bg} = ${r.ratio.toFixed(2)} < ${r.min}` });
 
@@ -148,17 +141,16 @@ async function main() {
   const jobs = [];
   for (const s of cat) {
     if (only && !only.includes(s.id)) continue;
-    const warmStates = s.id === 'katalog' ? s.states : ['normal'];
     for (const state of s.states) for (const theme of ['dark', 'light']) for (const lang of ['tr', 'en']) {
       if (quick && !((theme === 'dark' && lang === 'tr') || (theme === 'light' && lang === 'en'))) continue;
       jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme, lang });
     }
     // renk varyantı B (sıcak grafit): her ekranın normal durumu da denetlenir
-    if (!quick) for (const state of warmStates) jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme: 'dark-warm', lang: 'tr' });
+    if (!quick) jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark-warm', lang: 'tr' });
     // ray sağda: DOM sırası (Tab ve F6) ekrandaki sırayla aynı olmalı
     if (!quick && s.id === 'ajanlar') jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark', lang: 'tr', extra: 'rail=right' });
     // bilgi amaçlı (kırmızı yapmaz, OZET.md'de sayılır): büyük yazı (%125) ve sıkı yoğunluk, normal durum, koyu, TR
-    if (!quick) for (const extra of ['scale=125', 'density=compact']) jobs.push({ screen: s.id, no: s.no, title: s.title, state: warmStates[0], theme: 'dark', lang: 'tr', extra, info: true });
+    if (!quick) for (const extra of ['scale=125', 'density=compact']) jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark', lang: 'tr', extra, info: true });
   }
   const results = [];
   const W = 4;
@@ -170,7 +162,7 @@ async function main() {
       await page.goto(url(`screen=${j.screen}&state=${j.state}&theme=${j.theme}&lang=${j.lang}${j.extra ? '&' + j.extra : ''}`));
       await page.waitForSelector('body[data-ready="1"]');
       const focus = !j.info && ((j.theme === 'dark' && j.lang === 'tr') || (j.theme === 'light' && j.lang === 'en') || j.theme === 'dark-warm');
-      const r = await auditPage(page, cdp, { pixels: !j.info, focus, catalogue: j.screen === 'katalog' && !j.info ? { group: j.state } : null });
+      const r = await auditPage(page, cdp, { pixels: !j.info, focus });
       results.push({ ...j, ...r });
     }
     await page.close();

@@ -5,5 +5,3 @@
 {"at":"2026-12-24T10:36:52Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
 {"at":"2026-12-25T07:30:00Z","by":"agent Sonnet 5.5 (0mf43w)","kind":"edit","fields":["status","owner","draft"],"note":"başladı: item/0mf43w, PR hazırlanıyor"}
-{"at":"2026-12-25T09:00:00Z","by":"agent Sonnet 5.5 (0mf43w)","kind":"edit","fields":["status","pr","acceptance"],"note":"PR #165 kafa 8bd6ba0: design ve crates yeşil; oracle ve s1-island-linux kırmızısı bu işten değil (v3 de kırmızı)"}
-{"at": "2026-12-25T10:57:53Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "accepted", "note": "PR #165 birlesti (bas 8bd6ba0, inceleyici Usak 92, Opus 5.5, kabul; 40/40 ekilen hata kirmizi, 718/720 ekran ayni, +0,26 MB). Uc kutu CI'da gosterildi. Iki koyu yuzey de tasiniyor, secim sahibin (D-G). PR #165 birleşti (c33a81f)."}
