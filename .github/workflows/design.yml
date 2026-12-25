@@ -7,16 +7,22 @@ name: design
 #   ekran görüntüsünden ölçülen yazı kontrastı (maske, örtü, gölge dahil), kırpma ve taşma, klavye yapısı
 #   (pozitif tabindex, inert, tek Tab durağı, F6 sırası), odak halkası.
 # - selftest: bilinen bozukluklar enjekte edilir; denetimin her birinde kırmızı verdiği sınanır.
+# 0mf43w: belirteçler tek kaynaktan CSS'e, Rust'a (crates/faustian-tokens/src/generated.rs) ve tarayıcı verisine üretilir; üçünün
+#   güncelliği denetlenir. Bileşen kataloğu (design/catalogue, katalog ekranı): her bileşenin altı durumu (varsayılan, üzerinde,
+#   basılı, odakta, devre dışı, hata) iki temada, sıcak koyuda, TR ve EN'de çizilir; eksik durum, ayırt edilemeyen durum, rol/ad,
+#   odak halkası ve test_id (design/components.md) kırmızı verir. selftest bunların bilerek bozulmuş örneklerini de koşturur.
 # Görünmez Chromium (Playwright headless shell); pencere açılmaz.
 on:
   push:
     branches: [v3]
     paths:
       - "design/**"
+      - "crates/faustian-tokens/**"
       - ".github/workflows/design.yml"
   pull_request:
     paths:
       - "design/**"
+      - "crates/faustian-tokens/**"
       - ".github/workflows/design.yml"
   workflow_dispatch:
 

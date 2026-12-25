@@ -11,11 +11,11 @@ import { textItems, HIDE_TEXT_CSS, focusSamples } from './probes.mjs';
 const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
 const LUT = Float64Array.from({ length: 256 }, (_, i) => lin(i));
 const lum = (d, i) => 0.2126 * LUT[d[i]] + 0.7152 * LUT[d[i + 1]] + 0.0722 * LUT[d[i + 2]];
-const ratioAt = (a, b, i) => { const x = lum(a, i), y = lum(b, i); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-const diffAt = (a, b, i) => Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+export const ratioAt = (a, b, i) => { const x = lum(a, i), y = lum(b, i); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+export const diffAt = (a, b, i) => Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
 
 export const DSF = 2;
-const GLYPH = 10; // değişim eşiği (0-255): bunun altı yazı değil
+export const GLYPH = 10; // değişim eşiği (0-255): bunun altı yazı değil
 
 function sliceRatio(A, B, W, x0, x1, y0, y1) {
   const vals = [];
