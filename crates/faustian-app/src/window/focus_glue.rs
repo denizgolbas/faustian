@@ -15,7 +15,8 @@
 
 use std::collections::HashMap;
 
-use faustian_app::focus::{self, Focus};
+use fa_chat_live::PageIn;
+use faustian_app::focus::{self, AppAction, Focus};
 use faustian_app::hub::FromHub;
 use gpui::{
     App, Context, FocusHandle, Focusable as _, KeyBinding, KeyDownEvent, Keystroke, NativeView,
@@ -177,6 +178,7 @@ impl AppWindow {
     }
 
     fn focus_apply(&mut self, effects: Vec<Effect>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut actions = Vec::new();
         for effect in effects {
             match effect {
                 Effect::FocusNative { stop } => {
@@ -200,11 +202,17 @@ impl AppWindow {
                     args,
                     chord,
                     source,
-                } => report(
-                    "action",
-                    json!({"id": action, "args": args, "chord": chord, "source": source}),
-                ),
+                } => {
+                    report(
+                        "action",
+                        json!({"id": action, "args": args, "chord": chord, "source": source}),
+                    );
+                    actions.push(action);
+                }
             }
+        }
+        for action in actions {
+            self.focus_run(&action, window);
         }
         let owner = self.focus_state.focus.owner().clone();
         if self.focus_state.reported.as_ref() != Some(&owner) {
@@ -214,8 +222,42 @@ impl AppWindow {
         }
     }
 
-    /// A key GPUI dispatched in the window: Tab, Shift+Tab, the key table's chords, and
-    /// Enter or Space on an account button.
+    /// Runs an action of the key table, if the app has something for it today.
+    fn focus_run(&mut self, action: &str, window: &mut Window) {
+        match focus::app_action(action) {
+            Some(AppAction::StopTurn) => {
+                self.focus_stop_turn();
+            }
+            Some(AppAction::CloseWindow) => self.close(window),
+            // Carried out with the next tick, like what a page asks for.
+            Some(AppAction::FocusComposer) => {
+                let effects = self.focus_state.focus.focus_composer();
+                self.focus_state.pending.extend(effects);
+            }
+            None => {}
+        }
+    }
+
+    /// Stops the open chat's turn if one is running (as v2's Escape in the composer does:
+    /// `chat.cancel` to the pane, the hub's `chat.stop`). True if it asked.
+    fn focus_stop_turn(&mut self) -> bool {
+        let Some(c) = self
+            .chat
+            .as_ref()
+            .filter(|c| matches!(c.seen.state.as_str(), "running" | "permission"))
+        else {
+            return false;
+        };
+        let _ = c
+            .to_pane
+            .send(PageIn::App(Envelope::event("chat.cancel", Some(json!({})))));
+        report("turn_stop", json!({"chat": c.chat}));
+        true
+    }
+
+    /// A key GPUI dispatched in the window: Tab, Shift+Tab, the key table's chords, Enter or
+    /// Space on an account button, and Escape at a native stop (it stops a running turn, as
+    /// it does in the chat's composer).
     pub(super) fn focus_key(
         &mut self,
         event: &KeyDownEvent,
@@ -232,6 +274,12 @@ impl AppWindow {
             let account = account.to_string();
             cx.stop_propagation();
             return self.start_chat(account, cx);
+        }
+        if matches!(self.focus_state.focus.owner(), Owner::Native(_))
+            && chord.to_string() == "escape"
+            && self.focus_stop_turn()
+        {
+            return cx.stop_propagation();
         }
         let effects = self.focus_state.focus.key(&chord);
         if !effects.is_empty() {

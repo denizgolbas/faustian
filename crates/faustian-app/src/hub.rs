@@ -11,8 +11,9 @@
 use crate::last;
 use fa_chat_live::PageIn;
 use faustian_hub_client::{Account, AppHub, ConnectError, HubClient, HubOpts, HubProgram};
+use faustian_link::{StreamItem, Subscription};
 use s1_bridge::envelope::Envelope;
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use tokio::sync::mpsc as tmpsc;
@@ -31,6 +32,8 @@ pub enum FromHub {
     Chat { chat: String },
     /// `agent.start` failed.
     StartFailed { why: String },
+    /// The hub's chats ([`ToHub::WatchChats`]): the whole list, each time it changed.
+    Chats(Vec<Value>),
     /// [`ToHub::Reopen`]: the hub no longer has the last chat (or none was kept).
     NothingToReopen,
     /// [`ToHub::Close`] is done: the hub was asked to stop if idle, the connection closed.
@@ -40,8 +43,15 @@ pub enum FromHub {
 /// What the window asks of the hub thread.
 #[derive(Debug)]
 pub enum ToHub {
-    /// `agent.start {account, folder}`, answered with [`FromHub::Chat`].
-    StartChat { account: String, folder: PathBuf },
+    /// `agent.start {account, folder, prompt?, nickname?}`, answered with [`FromHub::Chat`].
+    StartChat {
+        account: String,
+        folder: PathBuf,
+        prompt: Option<String>,
+        nickname: Option<String>,
+    },
+    /// `events.subscribe`: the chat list now and whenever it changes, as [`FromHub::Chats`].
+    WatchChats,
     /// Runs `chat`'s pane against the hub (`fa_chat_live::run`) until `page` closes: what its
     /// island says goes in on `page`, the envelopes to post to it come out on `post`.
     Live {
@@ -173,8 +183,24 @@ fn failed(e: &dyn ErrorWord) -> FromHub {
 /// chat again.
 async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<FromHub>) {
     match what {
-        ToHub::StartChat { account, folder } => {
-            let msg = match app.start_chat(&account, &folder, None).await {
+        ToHub::StartChat {
+            account,
+            folder,
+            prompt,
+            nickname,
+        } => {
+            let mut args = json!({"account": account, "folder": folder.display().to_string()});
+            if let Some(p) = prompt {
+                args["prompt"] = json!(p);
+            }
+            if let Some(n) = nickname {
+                args["nickname"] = json!(n);
+            }
+            let started = match app.hub().call_raw("agent.start", args).await {
+                Ok(v) => faustian_hub_client::app::started_of(v),
+                Err(e) => Err(e),
+            };
+            let msg = match started {
                 Ok(c) => {
                     let kept = last::Last {
                         chat: c.chat.clone(),
@@ -189,6 +215,30 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
                 Err(e) => FromHub::StartFailed { why: e.to_string() },
             };
             let _ = tx.send(msg);
+        }
+        ToHub::WatchChats => {
+            let opened = app.hub().subscribe(Subscription::events(Map::new())).await;
+            let Ok((first, mut events)) = opened else {
+                return;
+            };
+            let list = |v: &Value| v["list"].as_array().cloned().unwrap_or_default();
+            if tx.send(FromHub::Chats(list(&first))).is_err() {
+                return;
+            }
+            while let Some(item) = events.next().await {
+                let now = match item {
+                    StreamItem::Event(e) if e.event == "chat.list" => list(&Value::Object(e.data)),
+                    // A new hub, or missed changes: its answer is the list from the start.
+                    StreamItem::Reset(data) | StreamItem::Resumed { exact: false, data } => {
+                        list(&data)
+                    }
+                    StreamItem::End(_) => break,
+                    _ => continue,
+                };
+                if tx.send(FromHub::Chats(now)).is_err() {
+                    break;
+                }
+            }
         }
         ToHub::Live { chat, page, post } => {
             fa_chat_live::run(app.clone(), chat, page, post).await;

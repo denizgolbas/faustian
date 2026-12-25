@@ -33,7 +33,8 @@ pub fn run(args: Args) -> i32 {
         app
     };
     let exit_after = args.effective_exit_after();
-    let smoke = args.smoke || args.smoke_chat.is_some() || args.smoke_reopen;
+    let smoke =
+        args.smoke || args.smoke_chat.is_some() || args.smoke_reopen || args.smoke_shell.is_some();
     app.run(move |cx: &mut App| {
         // The last window closed: the app ends (the window has told the hub by then).
         cx.on_window_closed(|cx, _| {

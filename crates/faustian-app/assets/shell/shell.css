@@ -1,5 +1,0 @@
-:root { color-scheme: light dark; font: 14px -apple-system, system-ui, sans-serif; }
-body { margin: 0; background: #f4efe6; color: #23211d; }
-main { padding: 24px; }
-h1 { font-size: 20px; margin: 0 0 8px; }
-@media (prefers-color-scheme: dark) { body { background: #1e1f24; color: #f2f2f2; } }

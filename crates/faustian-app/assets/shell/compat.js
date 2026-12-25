@@ -1,0 +1,114 @@
+"use strict";
+// v2's shell page (media/shell/shell.js and its areas) was written for a VS Code web view: it
+// calls acquireVsCodeApi() once, posts {type, …} and listens for window "message" events. This
+// runs it on bridge v1 (/bridge.js, window.faustianBridge), kind "shell"
+// (schema/island-bridge.json):
+//
+//   page → host                      bridge v1
+//   {type:"ready"}                   nothing: the bridge's sys.ready says it
+//   {type:"openChat", chat}          shell.openChat {chat}
+//   {type:"newChat"}                 shell.newChat {}
+//   anything else                    shell.pageMsg {page: "v2", msg: <the message as it is>}
+//                                    (areaMsg, panelMsg, area, timing, …; the host reads type)
+//
+//   host → page
+//   shell.state {page: "v2", data}   {type: "state", …data}
+//   shell.pageMsg {page: "v2", msg}  msg as it is ({type: "areaMsg", area, msg}, …)
+//
+// The agents area lays a chat over its middle column (`#root .ajan .slot`); here the chat is a
+// native island, so its place is sent to the host whenever it may have moved:
+// shell.pageMsg {page: "layout", msg: {slot: {x, y, w, h} | null}} (CSS px of this page; null
+// when no chat is shown there or the new agent dialog covers it).
+//
+// Messages posted before sys.init arrived wait and go out in order.
+(() => {
+  const B = window.faustianBridge;
+  let live = false;
+  let state;
+  let shown = null;
+  const waiting = [];
+  const deliver = (data) => window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin }));
+  const post = (m) => {
+    if (!m || typeof m.type !== "string") return;
+    if (m.type === "ready") return;
+    if (m.type === "openChat") B.send("shell.openChat", { chat: String(m.chat || "") });
+    else if (m.type === "newChat") B.send("shell.newChat", {});
+    else B.send("shell.pageMsg", { page: "v2", msg: m });
+  };
+  const api = Object.freeze({
+    postMessage(m) {
+      if (live) post(m);
+      else waiting.push(m);
+    },
+    getState: () => state,
+    setState(s) {
+      state = s;
+      return s;
+    },
+  });
+  let taken = false;
+  window.acquireVsCodeApi = () => {
+    if (taken) throw new Error("acquireVsCodeApi may only be called once");
+    taken = true;
+    return api;
+  };
+
+  // Where the chat goes: the agents area's middle column, while a chat is shown in it.
+  let drawn = null;
+  const slotNow = () => {
+    if (!drawn || drawn.area !== "ajanlar" || !drawn.areaData || !drawn.areaData.chat) return null;
+    if (document.body.classList.contains("na-open")) return null;
+    const slot = document.querySelector("#root .ajan .slot");
+    if (!slot) return null;
+    const r = slot.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return null;
+    return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+  };
+  let queued = false;
+  const tell = () => {
+    if (queued) return;
+    queued = true;
+    // After the page drew (v2 draws on the state, then lays out); timers run on a hidden page too.
+    setTimeout(() => {
+      queued = false;
+      if (!live) return;
+      const slot = slotNow();
+      const key = JSON.stringify(slot);
+      if (key === shown) return;
+      shown = key;
+      B.send("shell.pageMsg", { page: "layout", msg: { slot } });
+    }, 0);
+  };
+  window.addEventListener("resize", tell);
+  new MutationObserver(tell).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+
+  B.on("shell.state", (env) => {
+    if (!env.b || env.b.page !== "v2" || !env.b.data) return;
+    drawn = env.b.data;
+    deliver({ ...env.b.data, type: "state" });
+    tell();
+  });
+  B.on("shell.pageMsg", (env) => {
+    if (env.b && env.b.page === "v2" && env.b.msg) deliver(env.b.msg);
+  });
+  B.hello({ kind: "shell", page: "faustian-app-shell-0.1.0", caps: [] }).then(
+    () => {
+      live = true;
+      for (const m of waiting.splice(0)) post(m);
+      // After the first frame; a hidden page gets no frames, so it says ready on the next task.
+      let said = false;
+      const ready = () => {
+        if (said) return;
+        said = true;
+        B.ready();
+      };
+      if (document.visibilityState === "hidden") setTimeout(ready, 0);
+      else {
+        document.addEventListener("visibilitychange", () => setTimeout(ready, 0), { once: true });
+        requestAnimationFrame(ready);
+      }
+      tell();
+    },
+    (e) => console.error(`sys.hello failed: ${e && e.message}`),
+  );
+})();

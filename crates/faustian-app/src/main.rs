@@ -3,6 +3,10 @@
 //! event per line on stdout. `--hub-check` connects to the hub (starting it) without a window;
 //! `--hubd` is the hub itself (faustiand), as the app starts it.
 
+// The Linux and Windows island host, and a smoke run of it with the shell page. The shared
+// window (`window`) is still built for macOS only.
+#[cfg(any(target_os = "linux", windows))]
+mod child;
 #[cfg(target_os = "macos")]
 mod mac;
 /// The window: the top bar and the islands, on the platform's island host (`mac::host`; the
@@ -78,6 +82,8 @@ fn chat_check(text: &str) -> i32 {
     t.ask(ToHub::StartChat {
         account: account.clone(),
         folder,
+        prompt: None,
+        nickname: None,
     });
     let chat = match t.recv_timeout(limit) {
         Some(FromHub::Chat { chat }) => chat,
@@ -155,15 +161,16 @@ fn main() {
     }
     #[cfg(target_os = "macos")]
     std::process::exit(mac::run(args));
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(any(target_os = "linux", windows))]
+    std::process::exit(child::run(args));
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = args;
-        // The Linux (WebKitGTK) and Windows (WebView2) island hosts come from S3's.
         println!(
             "{}",
             faustian_app::event_line(
                 "unsupported",
-                serde_json::json!({"msg": "the island host is macOS-only so far"})
+                serde_json::json!({"msg": "no island host for this OS"})
             )
         );
         std::process::exit(3);
