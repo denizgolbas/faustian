@@ -607,3 +607,275 @@ fn the_chat_pages_newer_parts_say_what_a_screen_reader_needs() {
         Ok(())
     });
 }
+
+/// What shows that an element has focus, for every Tab stop of the page and the rows that take
+/// focus by script: `outline (…)`, `default ring` (the engine's, no rule took it away),
+/// `box-shadow`, `colour change only`, `its container only` (a `:focus-within` look of an
+/// ancestor) or `NONE`. Read from the style rules, with their specificity and order: a page in
+/// a window without the keyboard matches no `:focus` rule, so the computed style cannot say.
+const RING_JS: &str = r#"
+// For every Tab stop (and the menu's rows): what shows that it has focus, read from the style
+// rules (a page in a window without the keyboard matches no :focus rule, so it cannot be
+// read from the computed style).
+const STOPS = 'a[href], button, input, select, textarea, [tabindex], [contenteditable]';
+const stops = [...document.querySelectorAll(STOPS)].filter((e) => !e.disabled && (e.tabIndex >= 0 || e.matches('#menu .it, [role="option"], [role="tab"], [role="menuitem"]')) && e.getClientRects().length && !e.hasAttribute('data-faustian-sentinel'));
+const rules = [];
+let order = 0;
+const walk = (list) => { for (const r of list) { if (r.selectorText !== undefined) rules.push([r, order++]); else if (r.cssRules) { if (r.conditionText && /prefers-reduced-motion|max-width|print/.test(r.conditionText) && !matchMedia(r.conditionText).matches) continue; walk(r.cssRules); } } };
+for (const sheet of [...document.styleSheets, ...(document.adoptedStyleSheets || [])]) { try { walk(sheet.cssRules); } catch (e) {} }
+const FOCUS = /:focus(-visible|-within)?/g;
+const parts = (text) => { const out = []; let depth = 0, cur = ''; for (const ch of text) { if (ch === '(') depth++; if (ch === ')') depth--; if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
+const spec = (sel) => { const s = sel.replace(/:(is|where|not|has)\(/g, '('); const a = (s.match(/#[\w-]+/g) || []).length; const b = (s.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)[\w-]+/g) || []).length; const c = (s.replace(/#[\w-]+|\.[\w-]+|\[[^\]]+\]|::?[\w-]+(\([^)]*\))?/g, ' ').match(/[a-zA-Z][\w-]*/g) || []).length; return a * 10000 + b * 100 + c; };
+const name = (e) => e.tagName.toLowerCase() + (e.id && !/^fa-row/.test(e.id) ? '#' + e.id : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).filter((c) => c !== 'on').join('.') : '') + (e.getAttribute('role') ? '[' + e.getAttribute('role') + ']' : '');
+const DEAD = new Set(['none', 'unset', 'initial', 'revert', 'hidden']);
+const out = new Map();
+for (const el of stops) {
+  // the declarations that hold while `el` has focus: [specificity, order, value, selector]
+  let outline = null, shadow = null, container = null, change = null;
+  const better = (cur, s, o) => !cur || s > cur[0] || (s === cur[0] && o > cur[1]);
+  for (const [r, o] of rules) {
+    const st = r.style;
+    for (const sel of parts(r.selectorText)) {
+      if (/::/.test(sel)) continue;
+      const focus = FOCUS.test(sel); FOCUS.lastIndex = 0;
+      const base = focus ? (sel.replace(FOCUS, '').trim() || '*') : sel;
+      let self = false, anc = false;
+      try { self = el.matches(base); anc = !self && /:focus-within/.test(sel) && !!el.closest(base); } catch (e) { continue; }
+      if (!self && !anc) continue;
+      const s = spec(sel);
+      if (self) {
+        // (A shorthand with a var() in it has no longhands to read: its text is read. An
+        // outline with no line style in it is none: WebKit writes `outline: none` as "medium".)
+        const said = /(?:^|;)\s*(all|outline(?:-style)?)\s*:\s*([^;]+)/.exec(st.cssText);
+        if (said && better(outline, s, o)) outline = [s, o, said[1] === 'all' || !/\b(solid|dashed|dotted|double|auto|groove|ridge|inset|outset)\b/.test(said[2]) ? null : said[2].trim(), sel];
+        if (focus && st.boxShadow && !DEAD.has(st.boxShadow)) shadow = sel;
+        if (focus && /(?:^|;)\s*(background|background-color|border-color|border)\s*:\s*(?!none|unset|initial)/.test(st.cssText)) change = sel;
+      } else if (anc && ((st.boxShadow && !DEAD.has(st.boxShadow)) || st.borderColor || (st.outlineStyle && !DEAD.has(st.outlineStyle)))) container = sel;
+    }
+  }
+  const verdict = outline && outline[2] ? 'outline (' + outline[2] + ')' : !outline ? 'default ring' : shadow ? 'box-shadow' : change ? 'colour change only' : container ? 'its container only' : 'NONE';
+  const key = name(el) + '|' + verdict;
+  if (!out.has(key)) out.set(key, { el: name(el), verdict, by: (outline && outline[3]) || shadow || change || container || '', stop: el.tabIndex >= 0 });
+}
+return [...out.values()];
+"#;
+
+/// How the page fits its window: whether it scrolls sideways (`hscroll`), text and controls
+/// that are `cut` (their own content, or by an ancestor that hides what goes past it) or `off`
+/// the window's sides, and text shortened with an ellipsis (`ellipsis`, meant to be).
+const FIT_JS: &str = r#"
+const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).join('.') : '');
+const path = (e) => { const p = e.parentElement; return (p && p !== document.body ? name(p) + ' > ' : '') + name(e); };
+const doc = document.documentElement;
+const out = { inner: [innerWidth, innerHeight], scroll: [doc.scrollWidth, doc.scrollHeight], client: [doc.clientWidth, doc.clientHeight], hscroll: doc.scrollWidth > doc.clientWidth + 1, cut: [], ellipsis: [], off: [], squeezed: [] };
+const seen = new Set();
+const STOPS = 'a[href], button, input, select, textarea, [tabindex]';
+for (const el of document.querySelectorAll('body *')) {
+  if (!el.getClientRects().length || el.closest('#fa-live, #fa-alert, #said, [data-faustian-sentinel], [data-fa-said]')) continue;
+  const cs = getComputedStyle(el);
+  const r = el.getBoundingClientRect();
+  const text = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.nodeValue.trim());
+  const ctl = el.matches(STOPS);
+  if (!text && !ctl) continue;
+  const key = path(el);
+  // its own content does not fit and is cut
+  if (text && (cs.overflowX === 'hidden' || cs.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 1) {
+    const k = 'own|' + key; if (!seen.has(k)) { seen.add(k); (cs.textOverflow === 'ellipsis' ? out.ellipsis : out.cut).push({ el: key, text: el.textContent.trim().slice(0, 30), need: el.scrollWidth, has: el.clientWidth }); }
+  }
+  // cut by an ancestor that hides what goes past it
+  for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+    const as = getComputedStyle(a);
+    if (as.overflowX === 'visible') continue;
+    const ar = a.getBoundingClientRect();
+    const over = Math.max(r.right - ar.right, ar.left - r.left);
+    if (over > 2 && (as.overflowX === 'hidden' || as.overflowX === 'clip')) { const k = 'anc|' + key; if (!seen.has(k)) { seen.add(k); out.cut.push({ el: key, text: el.textContent.trim().slice(0, 30), by: name(a), over: Math.round(over) }); } }
+    break;
+  }
+  if (r.right > innerWidth + 2 || r.left < -2) { const k = 'off|' + key; if (!seen.has(k)) { seen.add(k); out.off.push({ el: key, text: el.textContent.trim().slice(0, 30), left: Math.round(r.left), right: Math.round(r.right) }); } }
+  if (ctl && (r.width < 16 || r.height < 12)) { const k = 'sq|' + key; if (!seen.has(k)) { seen.add(k); out.squeezed.push({ el: key, w: Math.round(r.width), h: Math.round(r.height) }); } }
+}
+return out;
+"#;
+
+/// The stops of a page that do not show focus on themselves.
+fn unseen(d: &Driven, island: &str) -> Result<Vec<String>, String> {
+    let all = d.call("island.eval", json!({"island": island, "js": RING_JS}))?;
+    let stops = all.as_array().cloned().unwrap_or_default();
+    assert!(stops.len() >= 4, "{island}: too few stops looked at: {all}");
+    Ok(stops
+        .iter()
+        .filter(|s| s["verdict"] == "NONE" || s["verdict"] == "its container only")
+        .map(|s| {
+            format!(
+                "{} ({})",
+                s["el"].as_str().unwrap_or(""),
+                s["by"].as_str().unwrap_or("")
+            )
+        })
+        .collect())
+}
+
+/// Whether the page's own style sheets end animations and transitions when the system asks
+/// for less motion. (The setting itself cannot be turned on from a test.)
+const STILL_JS: &str = "const found = []; \
+     const walk = (list, media) => { for (const r of list) { \
+       if (r.selectorText !== undefined) { if (media) found.push(r.style.cssText); } \
+       else if (r.cssRules) walk(r.cssRules, media || /prefers-reduced-motion:\\s*reduce/.test(r.conditionText || '')); } }; \
+     for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) { try { walk(sheet.cssRules, false); } catch (e) {} } \
+     const all = found.join(' '); \
+     return [/animation-duration:[^;]*!important/.test(all), /transition-duration:[^;]*!important/.test(all)];";
+
+/// Every Tab stop shows that it has focus, in the chat (with a permission card and a menu
+/// open), the shell's list with a row's menu, and the new agent dialog; and both pages end
+/// their animations when the system asks for less motion.
+#[test]
+fn every_stop_shows_focus_and_motion_can_be_reduced() {
+    driven(|d| {
+        d.start_chat()?;
+        for text in ["commands? usage?", "run-subagent"] {
+            d.call("island.type", json!({"selector": "#input", "text": text}))?;
+            d.call("island.click", json!({"selector": "#go"}))?;
+            d.call(
+                "island.wait_for",
+                json!({"selector": "#log", "text": format!("echo: {text}"), "timeout_ms": WAIT_MS}),
+            )?;
+            d.there("chat", "#go[data-act=\"send\"]")?;
+        }
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "permission please"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.there("chat", "button[data-act=\"decide\"]")?;
+        d.chat("const b = document.querySelector('button[data-act=\"settings\"]'); b.focus(); b.click(); return true;")?;
+        // The composer's text box is the one stop whose look is its container's (v2's `#input`
+        // has no outline; `#composer:focus-within` glows): the box around it is its own box.
+        assert_eq!(
+            unseen(d, "chat")?,
+            ["textarea#input (#input)"],
+            "chat stops that do not show focus"
+        );
+        d.chat(&press("Escape", "Escape", ""))?;
+
+        d.shell("document.querySelector('#root .inbox .list > .it').focus(); return true;")?;
+        assert_eq!(d.shell(&press("F10", "F10", "shiftKey: true,"))?, true);
+        assert_eq!(unseen(d, "shell")?, Vec::<String>::new(), "shell stops");
+        d.shell(&press("Escape", "Escape", ""))?;
+        d.shell(
+            "const b = [...document.querySelectorAll('#root .inbox button')]\
+             .find((x) => x.textContent.includes('Yeni ajan')); b.focus(); b.click(); return true;",
+        )?;
+        d.there("shell", "textarea.txt")?;
+        assert_eq!(unseen(d, "shell")?, Vec::<String>::new(), "dialog stops");
+        d.shell(&press("Escape", "Escape", ""))?;
+
+        assert_eq!(d.chat(STILL_JS)?, json!([true, true]), "the chat page");
+        assert_eq!(d.shell(STILL_JS)?, json!([true, true]), "the shell page");
+        // The permission is answered so the app can close.
+        d.chat("document.querySelector('button[data-act=\"decide\"]').click(); return true;")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        Ok(())
+    });
+}
+
+/// What does not fit in a page: sideways scrolling, and text or controls cut or off the side.
+fn misfits(d: &Driven, island: &str) -> Result<Vec<String>, String> {
+    let fit = d.call("island.eval", json!({"island": island, "js": FIT_JS}))?;
+    let mut out = Vec::new();
+    if fit["hscroll"] == true {
+        out.push(format!(
+            "scrolls sideways: {} > {}",
+            fit["scroll"][0], fit["client"][0]
+        ));
+    }
+    for kind in ["cut", "off"] {
+        for e in fit[kind].as_array().cloned().unwrap_or_default() {
+            out.push(format!("{kind}: {e}"));
+        }
+    }
+    Ok(out)
+}
+
+/// The window made narrow (the driver resizes it as it is, hidden): its pages lay out anew.
+fn narrow(d: &Driven, width: f64) -> Result<(), String> {
+    d.call("window.resize", json!({"w": width, "h": 800.0}))?;
+    for _ in 0..500 {
+        if d.shell("return innerWidth;")?
+            .as_f64()
+            .is_some_and(|w| w <= width + 1.0)
+        {
+            return Ok(());
+        }
+    }
+    Err(format!("the shell page did not get {width} px wide"))
+}
+
+/// In a window 800 and 640 points wide (as wide as a 1280 one at 160 % and 200 %) nothing is
+/// cut and no page scrolls sideways: the history with a chat picked, the agents view, the new
+/// agent dialog, and a chat with tool cards, a change and a permission request.
+#[test]
+fn the_pages_fit_a_narrow_window() {
+    driven(|d| {
+        d.open_history()?;
+        d.shell("document.querySelector('#root .hs-list .items > .hc').click(); return true;")?;
+        d.there("shell", "#root .hs-rp .acts button.primary")?;
+        for width in [800.0, 640.0] {
+            narrow(d, width)?;
+            assert_eq!(
+                misfits(d, "shell")?,
+                Vec::<String>::new(),
+                "the history at {width}"
+            );
+        }
+        // The chat again, with things in it.
+        let t = d.last_seq()?;
+        d.shell(
+            "document.querySelector('#root .hs-rp .acts button.primary').click(); return true;",
+        )?;
+        d.event("chat_ready", t)?;
+        d.there("shell", "#root > .ajan")?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "run-tools"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "echo: run-tools", "timeout_ms": WAIT_MS}),
+        )?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "permission please"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.there("chat", "button[data-act=\"decide\"]")?;
+        for width in [800.0, 640.0] {
+            narrow(d, width)?;
+            assert_eq!(
+                misfits(d, "shell")?,
+                Vec::<String>::new(),
+                "the agents view at {width}"
+            );
+            assert_eq!(
+                misfits(d, "chat")?,
+                Vec::<String>::new(),
+                "the chat at {width}"
+            );
+        }
+        d.shell(
+            "const b = [...document.querySelectorAll('#root .inbox button')]\
+             .find((x) => x.textContent.includes('Yeni ajan')); b.focus(); b.click(); return true;",
+        )?;
+        d.there("shell", "textarea.txt")?;
+        assert_eq!(
+            misfits(d, "shell")?,
+            Vec::<String>::new(),
+            "the dialog at 640"
+        );
+        d.shell(&press("Escape", "Escape", ""))?;
+        d.chat("document.querySelector('button[data-act=\"decide\"]').click(); return true;")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        Ok(())
+    });
+}

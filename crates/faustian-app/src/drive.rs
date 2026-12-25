@@ -422,6 +422,19 @@ mod on {
                 let _ = this.update_in(cx, |w, window, _| w.close(window));
                 Some(())
             }
+            // The window's content size in points, for how the pages lay out in a narrow
+            // window (h5mf9j). The window is resized as it is: a hidden one stays hidden.
+            "window.resize" => {
+                let side = |k: &str| gpui::px(p[k].as_f64().unwrap_or(0.0) as f32);
+                let (w, h) = (side("w"), side("h"));
+                let done = this.update_in(cx, |_, window, _| window.resize(gpui::size(w, h)));
+                with(|d| {
+                    d.send(match done {
+                        Ok(()) => Response::ok(re, json!({})),
+                        Err(e) => Response::err(re, "window", e.to_string()),
+                    })
+                })
+            }
             // The chat island frozen (its page saves its draft, its web view goes) and made
             // again; the app's `chat_frozen` / `chat_ready` events say when each is done.
             "chat.freeze" | "chat.thaw" => {
