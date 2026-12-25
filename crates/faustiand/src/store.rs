@@ -25,6 +25,9 @@ pub struct Saved {
     pub items: Vec<Value>,
     /// Closed (in the history, not the open list).
     pub closed: bool,
+    /// Its marks (`chat.flag`).
+    pub starred: bool,
+    pub important: bool,
 }
 
 impl Saved {
@@ -41,8 +44,14 @@ impl Saved {
         if let Some(s) = &self.session_id {
             v["sessionId"] = json!(s);
         }
-        if self.closed {
-            v["closed"] = json!(true);
+        for (k, on) in [
+            ("closed", self.closed),
+            ("starred", self.starred),
+            ("important", self.important),
+        ] {
+            if on {
+                v[k] = json!(true);
+            }
         }
         v
     }
@@ -61,6 +70,8 @@ impl Saved {
             last_activity: v["lastActivity"].as_u64().unwrap_or(0),
             items: v["items"].as_array()?.clone(),
             closed: v["closed"].as_bool() == Some(true),
+            starred: v["starred"].as_bool() == Some(true),
+            important: v["important"].as_bool() == Some(true),
         })
     }
 }
@@ -208,6 +219,8 @@ mod tests {
                 json!({"kind": "user", "id": "a", "n": 0, "rev": 0, "time": 1, "text": "hi"}),
             ],
             closed: n == 2,
+            starred: n == 1,
+            important: n == 3,
         }
     }
 

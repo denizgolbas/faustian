@@ -121,10 +121,11 @@ async fn the_chat_list_comes_as_events_and_resumes() {
     b.call_raw("chat.send", json!({"chat": chat, "text": "hello"}))
         .await
         .unwrap();
-    row_until(&mut events, |r| {
+    let done = row_until(&mut events, |r| {
         r["key"] == chat.as_str() && r["outcome"] == "done"
     })
     .await;
+    assert_eq!(done["title"], "hello", "its first message is its title");
 
     // A new hub (another client starts it; the link finds it): another epoch, so a reset with
     // the list that hub has.
