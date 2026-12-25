@@ -136,11 +136,47 @@ async fn the_app_talks_to_an_agent_through_faustiand() {
         "the message itself is an item: {kinds:?}"
     );
 
-    // A permission the hub cannot ask anyone about (Ü0) is refused and shown as a notice.
+    // The agent's permission question is an item; the app answers it as the chat pane does
+    // (`permission.answer`), and the turn goes on.
     app.send(&chat, "please permission").await.unwrap();
+    let question = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let item = open.events.next().await.expect("the stream has not ended");
+            let StreamItem::Event(e) = item else {
+                panic!("expected a delta, got {item:?}")
+            };
+            let ops = e.data.get("ops").and_then(Value::as_array).cloned();
+            if let Some(q) = ops.into_iter().flatten().find(|op| {
+                op["op"] == "upsert"
+                    && op["item"]["kind"] == "permission"
+                    && op["item"]["state"] == "open"
+            }) {
+                break q["item"].clone();
+            }
+        }
+    })
+    .await
+    .expect("the question within 60 s");
+    let reject = question["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["kind"] == "reject_once")
+        .expect("a reject option")["id"]
+        .clone();
+    app.hub()
+        .call_raw(
+            "permission.answer",
+            json!({"chat": chat, "item": question["id"], "option": reject}),
+        )
+        .await
+        .unwrap();
     let (text, kinds, _) = one_turn(&mut open).await;
-    assert_eq!(text, "echo: please permission");
-    assert!(kinds.iter().any(|k| k == "notice"), "{kinds:?}");
+    assert_eq!(text, "echo: please permission (rejected)");
+    assert!(
+        kinds.iter().any(|k| k == "permission"),
+        "the decided card: {kinds:?}"
+    );
 
     let stopped = app.stop(&chat).await.unwrap();
     assert_eq!(stopped.chat, chat);

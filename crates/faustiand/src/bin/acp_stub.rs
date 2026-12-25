@@ -1,8 +1,10 @@
 //! `faustian-acp-stub`: a test stand-in for an ACP agent (faustiand's tests use it through
 //! `FAUSTIAN_TEST_ACP`; never used otherwise). It answers `initialize` and `session/new`, and a
 //! `session/prompt` with "echo: <text>" sent in three `agent_message_chunk` updates. A prompt
-//! containing "permission" first asks for a permission; one containing "exit" ends the process;
-//! one containing "refuse" ends its turn with `stopReason` "refusal".
+//! containing "permission" first asks for a permission (options `allow` = allow once, `reject` =
+//! reject once), waits for the answer and adds it to the echo ("(allowed)", "(rejected)",
+//! "(cancelled)"); one containing "exit" ends the process; one containing "refuse" ends its turn
+//! with `stopReason` "refusal".
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -15,9 +17,9 @@ fn send(v: &Value) {
 
 fn main() {
     let stdin = std::io::stdin();
+    let mut lines = stdin.lock().lines();
     let mut next = 1000u64;
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
+    while let Some(Ok(line)) = lines.next() {
         let Ok(m) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -42,14 +44,32 @@ fn main() {
                 if text.contains("exit") {
                     std::process::exit(3);
                 }
+                let mut answer = String::new();
                 if text.contains("permission") {
                     next += 1;
                     send(
                         &json!({"jsonrpc": "2.0", "id": next, "method": "session/request_permission",
-                        "params": {"sessionId": sid, "toolCall": {"title": "touch a file"}, "options": []}}),
+                        "params": {"sessionId": sid, "toolCall": {"title": "touch a file"}, "options": [
+                            {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                            {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]}}),
                     );
+                    // The answer to this request (a session/cancel may come first: ignored).
+                    while let Some(Ok(l)) = lines.next() {
+                        let Ok(r) = serde_json::from_str::<Value>(&l) else {
+                            continue;
+                        };
+                        if r["id"] == json!(next) && r.get("method").is_none() {
+                            let o = &r["result"]["outcome"];
+                            answer = match (o["outcome"].as_str(), o["optionId"].as_str()) {
+                                (Some("selected"), Some("allow")) => " (allowed)".into(),
+                                (Some("selected"), _) => " (rejected)".into(),
+                                _ => " (cancelled)".into(),
+                            };
+                            break;
+                        }
+                    }
                 }
-                let reply = format!("echo: {text}");
+                let reply = format!("echo: {text}{answer}");
                 let third = reply.len().div_ceil(3);
                 let chars: Vec<char> = reply.chars().collect();
                 for part in chars.chunks(third.max(1)) {
