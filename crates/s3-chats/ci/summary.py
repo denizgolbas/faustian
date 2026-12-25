@@ -130,21 +130,38 @@ def memory(d):
 
 
 def origin(d):
-    table(["mode", "host", "looked up", "in packets", "in DNS log", "page works", "hello ms", "own WebSocket", "CSP reports"])
-    for mode in ("strict", "open"):
-        m = d.get(mode)
-        if not m:
-            continue
-        for c in m["candidates"]:
-            ws = c.get("own_socket")
-            row(mode, c["host"], c["looked_up"], c["in_packets"], c["in_dns_log"], c["works"], c["hello_ms"],
-                f"{ws['outcome']} ({ws['ms']} ms)" if ws else "-", "; ".join(c.get("csp") or []))
-        row(mode, "controls (must be seen)", f"os {m['os_control_seen']}, engine {m['engine_control_seen']}", m["os_control_in_packets"], "", "", "",
-            f"pktmon started {m['pktmon_started']}, pcapng {m.get('pcap_bytes')} bytes", f"exit {m['exit']}")
-    print(f"\nchosen: `{d.get('chosen')}`; problems: {d.get('problems')}")
+    passes = [p for p in ("strict", "open", "planted", "pages") if d.get(p)]
+    table(["pass", "island names looked up", "os control seen", "engine control seen", "planted name seen", "capture", "app"])
+    for name in passes:
+        m = d[name]
+        row(name, ", ".join(m.get("island_names_looked_up") or []) or "none", m["os_control_seen"], m["engine_control_seen"],
+            m.get("planted_seen"), f"pktmon started {m['pktmon_started']}, pcapng {m.get('pcap_bytes')} bytes",
+            f"exit {m['exit']}, checks pass={m.get('report_pass')}")
+    print()
+    table(["pass", "island", "origin", "page works", "hello ms", "own WebSocket", "planted fetch", "CSP reports"])
+    for name in passes:
+        for c in d[name].get("islands") or []:
+            ws, planted = c.get("own_socket"), c.get("planted")
+            row(name, c["kind"], c["origin"], c["works"], c["hello_ms"], f"{ws['outcome']} ({ws['ms']} ms)" if ws else "-",
+                f"{planted['outcome']} ({planted['ms']} ms)" if planted else "-", "; ".join(c.get("csp") or []))
+    print()
+    table(["pass", "first chat island tried", "kept", "kept for Domain=localhost", "shell island found", "second chat island found"])
+    for name in passes:
+        k = d[name].get("cookies")
+        if k:
+            row(name, "; ".join(k.get("first_chat_island_tried") or []), k.get("first_chat_island_kept"),
+                k.get("kept_for_parent_domain_localhost"), repr(k.get("shell_island_found")), repr(k.get("second_chat_island_found")))
+    print(f"\nplanted name: `{d.get('planted_name')}`; problems: {d.get('problems')}")
 
 
-PRINTERS = {"render": render, "stream": stream, "switch": switch, "scroll": scroll, "memory": memory}
+def origin_run(d):
+    table(["island", "origin", "works", "hello ms", "cookies found before setting", "cookies kept"])
+    for c in d["islands"]:
+        page = c.get("page") or {}
+        row(c["kind"], c["expected_origin"], c["works"], c["hello_ms"], repr(page.get("cookies_before")), repr(page.get("cookies_after")))
+
+
+PRINTERS = {"render": render, "stream": stream, "switch": switch, "scroll": scroll, "memory": memory, "origin": origin_run}
 
 
 def main():
@@ -162,10 +179,6 @@ def main():
                 printer(report["data"])
             except (KeyError, TypeError, IndexError) as e:
                 print(f"(could not print {name}: {e!r})")
-        elif report["scenario"] == "origin" and report.get("data"):
-            table(["suffix", "origin", "works", "hello ms", "own file"])
-            for c in report["data"]["candidates"]:
-                row(c["suffix"] or "(none)", c["expected_origin"], c["works"], c["hello_ms"], (c["page"] or {}).get("own_file"))
     if len(sys.argv) > 2:
         dns = load(os.path.join(sys.argv[2], "origin-dns.json"))
         print("\n#### origin experiment (DNS)\n")

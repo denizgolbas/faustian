@@ -16,13 +16,14 @@ use std::{borrow::Cow, collections::HashMap, fs, path::Path};
 use http::{Response, StatusCode, header};
 use s1_bridge::{
     assets::{self, Asset},
-    origin::Platform,
+    origin::{self, Platform},
 };
 use serde_json::{Value, json};
 
 use crate::{
+    args::OriginMode,
     mutate::{self, Fault},
-    safe_origin, synth,
+    synth,
 };
 
 /// The chat page's files, as v2's shell gives them to a chat frame (`ajanlar.js` `frameOf`).
@@ -53,6 +54,8 @@ pub const SHELL_PANELS: [&str; 6] = [
     "settings",
 ];
 pub const SHELL_PAGES: [&str; 2] = ["notlar", "ilk-acilis"];
+/// The island kinds this spike serves.
+pub const KINDS: [&str; 2] = ["chat", "shell"];
 /// Host → page message types of each page (`<html data-inbound>`).
 const CHAT_INBOUND: &str = "update earlier insert draft";
 const SHELL_INBOUND: &str = "state panelMsg areaMsg";
@@ -60,6 +63,35 @@ const SHELL_INBOUND: &str = "state panelMsg areaMsg";
 /// The origin experiment's control: a name under IANA's example domain that nobody answers.
 /// Looking it up shows that the DNS capture sees this engine's lookups.
 pub const CONTROL_HOST: &str = "s3-origin-control.example.com";
+/// The origin experiment's fault on purpose: a name that begins like an island's host name,
+/// under the same example domain. The DNS check must report it (`--origin-mode planted`).
+pub const PLANTED_HOST: &str = "faustian-island.s3-planted.example.com";
+
+/// How the scheme handler serves the files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Serving {
+    /// Every file with the plan's CSP.
+    Plan,
+    /// Every file with [`style_attr_csp`].
+    StyleAttr,
+    /// The origin scenario: the plan's CSP, and the probe pages that may try the network
+    /// ([`OPEN_PAGES`]), which no other scenario serves.
+    Experiment,
+}
+
+/// The probe pages served without the island CSP, and only in the origin scenario.
+pub const OPEN_PAGES: [&str; 2] = ["/origin-probe-open.html", "/origin-probe-planted.html"];
+
+/// Whether `found` (a page's `document.cookie`) holds a cookie set by the origin probe page
+/// of `kind`: the probe names its cookies `s3probe_…` and gives them its kind as the value.
+pub fn has_probe_cookie_of(found: &str, kind: &str) -> bool {
+    found.split(';').any(|cookie| {
+        cookie
+            .trim()
+            .split_once('=')
+            .is_some_and(|(name, value)| name.starts_with("s3probe_") && value == kind)
+    })
+}
 
 /// The plan's CSP with style attributes allowed (`style="…"` in markup and through
 /// `setAttribute`), and nothing else: `<style>` elements and inline scripts stay blocked.
@@ -209,12 +241,17 @@ pub fn shell_html(has: impl Fn(&str) -> bool) -> String {
     )
 }
 
-fn origin_probe_html(open: bool) -> String {
+fn origin_probe_html(kind: &str, mode: OriginMode) -> String {
+    let planted = if mode == OriginMode::Planted {
+        format!(" data-planted=\"{PLANTED_HOST}\"")
+    } else {
+        String::new()
+    };
     format!(
-        "<!DOCTYPE html>\n<html lang=\"en\" data-kind=\"chat\" data-mode=\"{}\" data-control=\"{CONTROL_HOST}\">\n\
+        "<!DOCTYPE html>\n<html lang=\"en\" data-kind=\"{kind}\" data-mode=\"{}\" data-control=\"{CONTROL_HOST}\"{planted}>\n\
          <head><meta charset=\"utf-8\"><title>origin probe</title></head>\n<body>\n  \
          <script src=\"/bridge.js\"></script>\n  <script src=\"/s3/origin-probe.js\"></script>\n</body>\n</html>\n",
-        if open { "open" } else { "strict" }
+        mode.name()
     )
 }
 
@@ -332,14 +369,14 @@ impl Pages {
             ),
         );
         files.insert("shell/index.html".into(), (HTML, leak(shell.into_bytes())));
-        files.insert(
-            "chat/origin-probe.html".into(),
-            (HTML, leak(origin_probe_html(false).into_bytes())),
-        );
-        files.insert(
-            "chat/origin-probe-open.html".into(),
-            (HTML, leak(origin_probe_html(true).into_bytes())),
-        );
+        for kind in KINDS {
+            for mode in OriginMode::ALL {
+                files.insert(
+                    format!("{kind}{}", mode.page()),
+                    (HTML, leak(origin_probe_html(kind, mode).into_bytes())),
+                );
+            }
+        }
 
         let fixture =
             |text: &str| -> Value { serde_json::from_str(text).expect("fixture is JSON") };
@@ -380,27 +417,30 @@ impl Pages {
         })
     }
 
-    /// The scheme handler's answer for `url`. `suffixes` are the origin suffixes accepted
-    /// (one in every scenario but the origin experiment). `style_attr` serves the files with
-    /// [`style_attr_csp`] instead of the plan's CSP.
+    /// The scheme handler's answer for `url`, which is spelled as the bridge spells requests
+    /// on `platform` (`s1_bridge::origin`).
     pub fn respond(
         &self,
         url: &str,
         platform: Platform,
-        suffixes: &[&str],
-        style_attr: bool,
+        serving: Serving,
     ) -> Response<Cow<'static, [u8]>> {
-        let found = suffixes
-            .iter()
-            .find_map(|s| safe_origin::request(url, platform, s));
+        let found = KINDS.iter().find_map(|kind| {
+            origin::request_path_on(url, kind, platform).map(|path| (*kind, path))
+        });
         let Some((kind, path)) = found else {
             return assets::response(None);
         };
-        let csp = if path == "/origin-probe-open.html" {
-            // On purpose without the island CSP: this page must be allowed to try the network.
+        let open = OPEN_PAGES.contains(&path);
+        if open && serving != Serving::Experiment {
+            return assets::response(None);
+        }
+        let csp = if open {
+            // On purpose without the island CSP: these pages must be allowed to try the
+            // network.
             Some(OPEN_CSP.to_string())
         } else {
-            style_attr.then(style_attr_csp)
+            (serving == Serving::StyleAttr).then(style_attr_csp)
         };
         match (self.asset(kind, path), csp) {
             (Some(asset), Some(csp)) => Response::builder()
@@ -458,6 +498,12 @@ impl Pages {
     }
 }
 
+/// The pages of this crate's unit tests: every v2 file the pages list, with a dummy body.
+#[cfg(test)]
+pub(crate) fn test_pages() -> Pages {
+    tests::pages()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -489,16 +535,11 @@ mod tests {
     }
 
     /// The answer with the plan's CSP.
-    fn get(
-        p: &Pages,
-        url: &str,
-        platform: Platform,
-        suffixes: &[&str],
-    ) -> Response<Cow<'static, [u8]>> {
-        p.respond(url, platform, suffixes, false)
+    fn get(p: &Pages, url: &str, platform: Platform) -> Response<Cow<'static, [u8]>> {
+        p.respond(url, platform, Serving::Plan)
     }
 
-    fn pages() -> Pages {
+    pub(super) fn pages() -> Pages {
         Pages::build(
             tree(),
             &json!({ "lang": "tr", "copy": "Kopyala </script>" }),
@@ -561,103 +602,161 @@ mod tests {
     fn files_are_served_per_kind_with_the_island_csp() {
         let p = pages();
         let w = Platform::Win;
-        let ok = get(
-            &p,
-            "faustian-island://chat.localhost/v2/chat.js?x",
-            w,
-            &[".localhost"],
-        );
+        let ok = get(&p, "faustian-island://chat.localhost/v2/chat.js?x", w);
         assert_eq!(ok.status(), StatusCode::OK);
         assert_eq!(ok.headers()[header::CONTENT_TYPE], JS);
-        assert_eq!(
-            ok.headers()[header::CONTENT_SECURITY_POLICY],
-            s1_bridge::origin::CSP
-        );
+        assert_eq!(ok.headers()[header::CONTENT_SECURITY_POLICY], origin::CSP);
         assert_eq!(ok.body().as_ref(), b"/* chat.js */");
-        let index = get(&p, "faustian-island://shell.localhost/", w, &[".localhost"]);
+        let index = get(&p, "faustian-island://shell.localhost/", w);
         assert_eq!(index.headers()[header::CONTENT_TYPE], HTML);
         assert_eq!(
-            get(
-                &p,
-                "faustian-island://chat.localhost/bridge.js",
-                w,
-                &[".localhost"]
-            )
-            .status(),
+            get(&p, "faustian-island://chat.localhost/bridge.js", w).status(),
             StatusCode::OK
         );
-        assert_eq!(
-            get(
-                &p,
-                "faustian-island://shell.localhost/v2/tools/claude.svg",
-                w,
-                &[".localhost"]
-            )
-            .headers()[header::CONTENT_TYPE],
-            "image/svg+xml"
+        let logo = get(
+            &p,
+            "faustian-island://shell.localhost/v2/tools/claude.svg",
+            w,
         );
+        assert_eq!(logo.headers()[header::CONTENT_TYPE], "image/svg+xml");
         for missing in [
+            // The kind as a bare top-level domain, another suffix, another kind.
             "faustian-island://chat/v2/chat.js",
             "faustian-island://chat.invalid/v2/chat.js",
+            "faustian-island://chat.localhost.localhost/v2/chat.js",
             "faustian-island://web.localhost/index.html",
             "faustian-island://chat.localhost/v2/../chat.js",
             "faustian-island://chat.localhost/v2/nope.js",
-            "faustian-island://shell.localhost/origin-probe.html",
         ] {
             assert_eq!(
-                get(&p, missing, w, &[".localhost"]).status(),
+                get(&p, missing, w).status(),
                 StatusCode::NOT_FOUND,
                 "{missing}"
             );
         }
-        // The origin experiment accepts every candidate; Linux has no suffix at all.
-        assert_eq!(
-            get(
-                &p,
-                "faustian-island://chat.invalid/origin-probe.html",
-                w,
-                &safe_origin::CANDIDATES
-            )
-            .status(),
-            StatusCode::OK
-        );
-        assert_eq!(
-            get(
-                &p,
-                "faustian-island://chat/index.html",
-                Platform::Linux,
-                &[".localhost"]
-            )
-            .status(),
-            StatusCode::OK
-        );
+        // Linux and macOS have no host name: the kind alone, and never the Windows spelling.
+        for unix in [Platform::Linux, Platform::Mac] {
+            assert_eq!(
+                get(&p, "faustian-island://chat/index.html", unix).status(),
+                StatusCode::OK
+            );
+            assert_eq!(
+                get(&p, "faustian-island://chat.localhost/index.html", unix).status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        // What the bridge gives wry as the start URL is what this serves, on every platform.
+        for platform in [Platform::Win, Platform::Linux, Platform::Mac] {
+            for kind in KINDS {
+                let start = origin::start_url_on(kind, "/index.html", platform);
+                assert_eq!(
+                    get(&p, &start, platform).status(),
+                    StatusCode::OK,
+                    "{start}"
+                );
+            }
+        }
     }
 
+    /// The two pages that may try the network (open and planted) are the only ones without
+    /// the island CSP, and they are served in the origin scenario only.
     #[test]
     fn only_the_open_probe_page_has_another_csp() {
         let p = pages();
-        let strict = get(
-            &p,
-            "faustian-island://chat/origin-probe.html",
-            Platform::Linux,
-            &[""],
-        );
-        assert_eq!(
-            strict.headers()[header::CONTENT_SECURITY_POLICY],
-            s1_bridge::origin::CSP
-        );
-        let open = get(
-            &p,
-            "faustian-island://chat/origin-probe-open.html",
-            Platform::Linux,
-            &[""],
-        );
-        assert_eq!(open.headers()[header::CONTENT_SECURITY_POLICY], OPEN_CSP);
-        assert!(
-            std::str::from_utf8(open.body())
-                .unwrap()
-                .contains(CONTROL_HOST)
-        );
+        let l = Platform::Linux;
+        for kind in KINDS {
+            let url = |mode: OriginMode| format!("faustian-island://{kind}{}", mode.page());
+            for serving in [Serving::Plan, Serving::StyleAttr, Serving::Experiment] {
+                let strict = p.respond(&url(OriginMode::Strict), l, serving);
+                assert_eq!(strict.status(), StatusCode::OK);
+                let csp = strict.headers()[header::CONTENT_SECURITY_POLICY]
+                    .to_str()
+                    .unwrap();
+                assert!(csp.contains("connect-src 'none'"), "{csp}");
+                let html = std::str::from_utf8(strict.body()).unwrap();
+                assert!(html.contains(&format!("data-kind=\"{kind}\" data-mode=\"strict\"")));
+                assert!(!html.contains("data-planted"));
+            }
+            for mode in [OriginMode::Open, OriginMode::Planted] {
+                assert!(OPEN_PAGES.contains(&mode.page()));
+                let open = p.respond(&url(mode), l, Serving::Experiment);
+                assert_eq!(open.headers()[header::CONTENT_SECURITY_POLICY], OPEN_CSP);
+                let html = std::str::from_utf8(open.body()).unwrap();
+                assert!(html.contains(CONTROL_HOST));
+                assert_eq!(html.contains(PLANTED_HOST), mode == OriginMode::Planted);
+                for serving in [Serving::Plan, Serving::StyleAttr] {
+                    assert_eq!(
+                        p.respond(&url(mode), l, serving).status(),
+                        StatusCode::NOT_FOUND
+                    );
+                }
+            }
+        }
+        // The planted name is one the DNS check's rule matches: its first label is the scheme.
+        assert!(PLANTED_HOST.starts_with(&format!("{}.", origin::SCHEME)));
+        assert!(PLANTED_HOST.ends_with(".example.com") && CONTROL_HOST.ends_with(".example.com"));
+    }
+
+    /// The condition of the `.localhost` decision (plan/13): a request the host cannot
+    /// answer (a WebSocket) would go to 127.0.0.1, so no island page may connect anywhere.
+    /// The only exceptions are the origin experiment's two pages.
+    #[test]
+    fn every_island_file_forbids_connections() {
+        let p = pages();
+        let mut seen = 0;
+        for key in p.files.keys() {
+            let (kind, path) = key.split_once('/').unwrap();
+            let path = format!("/{path}");
+            for serving in [Serving::Plan, Serving::StyleAttr, Serving::Experiment] {
+                let url = format!("faustian-island://{kind}{path}");
+                let got = p.respond(&url, Platform::Linux, serving);
+                if OPEN_PAGES.contains(&path.as_str()) {
+                    assert_eq!(
+                        serving == Serving::Experiment,
+                        got.status() == StatusCode::OK
+                    );
+                    continue;
+                }
+                assert_eq!(got.status(), StatusCode::OK, "{url}");
+                let csp = got.headers()[header::CONTENT_SECURITY_POLICY]
+                    .to_str()
+                    .unwrap();
+                assert!(csp.contains("connect-src 'none'"), "{url}: {csp}");
+                assert!(csp.starts_with("default-src 'none'"), "{url}: {csp}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 45, "{seen}");
+    }
+
+    /// The other condition: the host gives an island no cookie.
+    #[test]
+    fn no_response_sets_a_cookie() {
+        let p = pages();
+        for key in p.files.keys() {
+            let (kind, path) = key.split_once('/').unwrap();
+            let url = format!("faustian-island://{kind}/{path}");
+            for serving in [Serving::Plan, Serving::StyleAttr, Serving::Experiment] {
+                let got = p.respond(&url, Platform::Linux, serving);
+                assert!(!got.headers().contains_key(header::SET_COOKIE), "{url}");
+            }
+        }
+        let missing = get(&p, "faustian-island://chat/nope.js", Platform::Linux);
+        assert!(!missing.headers().contains_key(header::SET_COOKIE));
+    }
+
+    #[test]
+    fn probe_cookies_are_told_apart_by_kind() {
+        let found = "s3probe_host=chat; s3probe_dom_chat_localhost=chat; other=shell";
+        assert!(has_probe_cookie_of(found, "chat"));
+        // Another page's cookie with the same value is not the probe's.
+        assert!(!has_probe_cookie_of(found, "shell"));
+        assert!(has_probe_cookie_of(
+            "a=b;s3probe_dom_localhost=shell",
+            "shell"
+        ));
+        assert!(!has_probe_cookie_of("", "chat"));
+        assert!(!has_probe_cookie_of("s3probe_host=chatty", "chat"));
     }
 
     #[test]
@@ -670,18 +769,17 @@ mod tests {
         );
         let p = pages();
         let url = "faustian-island://chat/v2/chat.js";
-        let relaxed = p.respond(url, Platform::Linux, &[""], true);
+        let relaxed = p.respond(url, Platform::Linux, Serving::StyleAttr);
         assert_eq!(
             relaxed.headers()[header::CONTENT_SECURITY_POLICY],
             csp.as_str()
         );
-        assert_eq!(relaxed.body(), get(&p, url, Platform::Linux, &[""]).body());
+        assert_eq!(relaxed.body(), get(&p, url, Platform::Linux).body());
         // A missing file is s1-bridge's 404 in both modes.
         let missing = p.respond(
             "faustian-island://chat/nope.js",
             Platform::Linux,
-            &[""],
-            true,
+            Serving::StyleAttr,
         );
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
