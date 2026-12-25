@@ -17,6 +17,8 @@
 // - The list's group headings ("Bugün", "Seni bekliyor · 2") are groups that own the rows
 //   under them (`aria-owns`: v2 draws heading and rows side by side). The context panel's
 //   tabs (a tablist, in focus-start.js) are named.
+// - The history view: its columns, its list ("Eski sohbetler"), a chat's card, the days as
+//   groups, the account filter and the period as named groups of choices, the search box.
 // - In the new agent dialog: the task box, the switch, the groups of choices (account, folder,
 //   work place, work mode) and a menu are named.
 (() => {
@@ -63,7 +65,7 @@
     let owned = [];
     const close = () => set(group, "aria-owns", owned.join(" "));
     for (const el of list ? list.children : []) {
-      if (el.classList.contains("grp")) {
+      if (el.matches(".grp, .day")) {
         close();
         group = el;
         owned = [];
@@ -71,12 +73,36 @@
         set(el, "aria-label", clean(el.textContent));
         // Its text is the group's name; read once.
         for (const child of el.children) set(child, "aria-hidden", "true");
-      } else if (group && el.matches(".it, button.fold")) {
+      } else if (group && el.matches(".it, button.fold, .hc")) {
         if (!el.id) el.id = `fa-row-${++rowIds}`;
         owned.push(el.id);
       }
     }
     close();
+  }
+
+  function history() {
+    const hs = root.querySelector(":scope > .hs");
+    if (!hs) return;
+    set(hs.querySelector("aside.hs-list"), "aria-label", "Geçmiş sohbetler");
+    const middle = hs.querySelector("section.hs-cen");
+    set(middle, "role", "region");
+    set(middle, "aria-label", middle ? textOf(middle, "h1") : "");
+    set(hs.querySelector("aside.hs-rp"), "aria-label", "Seçili sohbet");
+    const list = hs.querySelector(".hs-list .items");
+    set(list, "aria-label", "Eski sohbetler");
+    for (const card of hs.querySelectorAll(".hs-list .items > .hc")) {
+      set(card, "aria-label", [textOf(card, ".n"), textOf(card, ".s"), textOf(card, ".t")].filter(Boolean).join(", "));
+    }
+    groups(list);
+    const filter = hs.querySelector(".hs-list .flt");
+    set(filter, "role", "radiogroup");
+    set(filter, "aria-label", "Hesap");
+    set(hs.querySelector(".hs-list .flt select"), "aria-label", "Proje");
+    for (const seg of hs.querySelectorAll(".seg")) {
+      set(seg, "role", "radiogroup");
+      set(seg, "aria-label", "Dönem");
+    }
   }
 
   function dress() {
@@ -90,9 +116,8 @@
       set(chat, "aria-label", ["Sohbet", textOf(chat, ".chead h1")].filter(Boolean).join(": "));
     }
     set(root.querySelector("aside.panel.ctxp"), "aria-label", "Bağlam");
-    const search = root.querySelector(".inbox .search input");
-    if (search) {
-      set(search, "aria-label", search.placeholder);
+    for (const search of root.querySelectorAll("label.search input, label.srch input")) {
+      set(search, "aria-label", search.placeholder.replace(/…$/, ""));
       const hint = search.parentElement.querySelector(".kbd");
       if (hint) {
         set(hint, "aria-hidden", "true");
@@ -105,6 +130,7 @@
     }
     for (const row of root.querySelectorAll(".inbox .list > .it")) set(row, "aria-label", rowName(row));
     groups(root.querySelector(".inbox .list"));
+    history();
     set(root.querySelector(".ctxp .aj-tabs"), "aria-label", "Bağlam sekmeleri");
     set(root.querySelector(".rowmenu"), "aria-label", "Sohbet menüsü");
 

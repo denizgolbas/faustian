@@ -25,22 +25,35 @@
 //   is put on again after each change, and an element that had focus gets it back: a row by
 //   its name (v2's rows carry no id, and the list is sorted by last activity), anything else
 //   by its place among the Tab stops of its part or layer.
+// - The history view has the same three parts (its list, its middle, the picked chat) and its
+//   list the same keys: one Tab stop, the arrows, Enter picks a chat. Its filters and its
+//   period are choices like the dialog's; a chat's name in "En çok kullanan sohbetler" is a
+//   link. When the view opens focus goes to its list, and back to what opened it when it
+//   closes (Escape, v2's key).
 // - ⌘1…⌘9 (the key table's `agent.goto`) come from the host as shell.pageMsg {page: "focus",
 //   msg: {goto: n}}, passed on by compat.js as a "faustian-page" event: the n-th chat row as
 //   drawn is clicked.
 (() => {
   const F = window.faustianFocus;
-  const PARTS = { inbox: "#root aside.panel.inbox", head: "#root section.panel.chat .chead", ctx: "#root aside.panel.ctxp" };
+  // The agents view's columns, and the history view's.
+  const PARTS = {
+    inbox: "#root aside.panel.inbox, #root aside.panel.hs-list",
+    head: "#root section.panel.chat .chead, #root section.panel.hs-cen",
+    ctx: "#root aside.panel.ctxp, #root aside.panel.hs-rp",
+  };
   F.start({ reserved: [] }, { escape: false, parts: PARTS });
 
   const STOPS = "a[href], button, input, select, textarea, [tabindex], [contenteditable]";
   const CHATS = "#root .inbox .list > .it";
-  const ROWS = `${CHATS}, #root .inbox .list > button.fold`;
+  const OLD = "#root .hs-list .items > .hc"; // the history's chats
+  const ROWS = `${CHATS}, #root .inbox .list > button.fold, ${OLD}`;
+  const LISTS = "#root .inbox .list, #root .hs-list .items";
   const TABS = "#root .ctxp .aj-tabs > a";
   const MENU = "#root .rowmenu";
   // The layers, the topmost first.
   const LAYERS = [".st-dialog", ".na-modal", MENU];
-  const CHOICES = ".na-modal .nacc, .na-modal .proj, .na-modal .seg > a, .na-modal .menu .o";
+  const CHOICES = ".na-modal .nacc, .na-modal .proj, .na-modal .seg > a, .na-modal .menu .o, #root .hs .seg > a, #root .hs-list .flt > span";
+  const LINKS = "#root .hs .wy > span.ell";
 
   const shown = (el) => el.getClientRects().length > 0;
   const stops = (scope) =>
@@ -57,6 +70,7 @@
     return null;
   };
   const nameOf = (row) => {
+    if (row.matches(OLD)) return `old ${row.textContent}`;
     const chat = row.classList.contains("it");
     const text = row.querySelector(chat ? ".nm" : ".fl");
     return (chat ? "chat " : "fold ") + (text ? text.textContent : "");
@@ -74,6 +88,9 @@
   let spot = null;
   let outside = null;
   let open = null; // the layer that is there now
+  let view = null; // "hs" while the history view is shown, else "main"
+  let before = null; // where focus was when the history view opened
+  let landing = false; // the history view opened and its list was not there yet
 
   function spotOf(el) {
     if (!el || !el.closest) return null;
@@ -124,17 +141,17 @@
     }
     at = Math.max(0, Math.min(all.length - 1, at));
     name = all[at] ? nameOf(all[at]) : null;
-    const list = document.querySelector("#root .inbox .list");
+    const list = document.querySelector(LISTS);
     if (list && all.length) set(list, "role", "listbox");
     all.forEach((row, i) => {
       const here = i === at;
       set(row, "tabindex", here ? "0" : "-1");
       if (here) set(row, "data-home", "");
       else if (row.hasAttribute("data-home")) row.removeAttribute("data-home");
-      if (!row.classList.contains("it")) return;
+      if (row.tagName === "BUTTON") return; // a fold
       set(row, "role", "option");
       set(row, "aria-selected", row.classList.contains("on") ? "true" : "false");
-      set(row, "aria-haspopup", "menu");
+      if (row.matches(CHATS)) set(row, "aria-haspopup", "menu");
       for (const b of row.querySelectorAll("button")) set(b, "tabindex", here ? "0" : "-1");
     });
     // The context panel's tabs: the shown one is the Tab stop.
@@ -156,6 +173,10 @@
       set(el, "tabindex", "0");
       set(el, "role", option ? "option" : "radio");
       set(el, option ? "aria-selected" : "aria-checked", el.classList.contains("on") ? "true" : "false");
+    }
+    for (const el of document.querySelectorAll(LINKS)) {
+      set(el, "tabindex", "0");
+      set(el, "role", "link");
     }
     for (const el of document.querySelectorAll(".na-modal")) set(el, "aria-modal", "true");
     for (const el of document.querySelectorAll(MENU)) {
@@ -190,16 +211,37 @@
       if (spot && spot.layer && spot.layer !== now) spot = outside;
       open = now;
     }
+    // The history view opened (focus goes to its list) or closed (back to what opened it).
+    const shown = document.querySelector("#root > .hs") ? "hs" : "main";
+    let entered = false;
+    if (shown !== view) {
+      if (shown === "hs" && view) {
+        before = spot;
+        spot = null;
+        held = false;
+        entered = true;
+        landing = true;
+      } else if (view === "hs") {
+        spot = before;
+        held = !!(spot && spot.row);
+        if (held) name = spot.row;
+      }
+      view = shown;
+    }
     const a = document.activeElement;
     const lost = !a || a === document.body || !a.isConnected;
     if (L) {
       if (lost || !L.contains(a)) into(L);
-    } else if (lost && spot) {
+    } else if (lost && (spot || entered)) {
       // A row that is gone (its chat was closed): the list's stop, else the column's first.
       const column = document.querySelector(PARTS.inbox);
-      const el = find(spot) || (spot.row ? all[at] || (column && stops(column)[0]) : null);
-      if (el && el.matches(ROWS)) toRow(el);
-      else if (el) el.focus({ preventScroll: true });
+      const first = () => all[at] || (column && stops(column)[0]);
+      // The history's chats come a moment after the view: focus goes on to them then.
+      const el = landing && all[at] ? all[at] : spot ? find(spot) || (spot.row ? first() : null) : first();
+      if (el && el.matches(ROWS)) {
+        landing = false;
+        toRow(el);
+      } else if (el) el.focus({ preventScroll: true });
     }
     F.refresh();
   }
@@ -223,7 +265,14 @@
     else seen(e.target);
   });
   // WebKit does not focus a button the mouse presses: the press says where the user is, too.
-  document.addEventListener("mousedown", (e) => seen(e.target.closest ? e.target.closest(STOPS) : null), true);
+  document.addEventListener(
+    "mousedown",
+    (e) => {
+      landing = false;
+      seen(e.target.closest ? e.target.closest(STOPS) : null);
+    },
+    true,
+  );
 
   // Keys in a layer: Tab goes round inside it, the arrows walk a menu, Enter or Space picks a
   // choice that is not a button (a button's own click is the browser's).
@@ -252,6 +301,7 @@
 
   document.addEventListener("keydown", (e) => {
     // A key says where focus is, too.
+    landing = false;
     seen(e.target);
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const chord = F.chordOf(e);
@@ -264,6 +314,12 @@
       const r = chat.getBoundingClientRect();
       const at = { bubbles: true, cancelable: true, clientX: r.left + 24, clientY: r.top + r.height / 2 };
       chat.dispatchEvent(new MouseEvent("contextmenu", at));
+      return;
+    }
+    // A choice or a link that v2 draws as a plain element with a click.
+    if ((chord === "enter" || chord === "space") && e.target.matches(`${CHOICES}, ${LINKS}`) && e.target.tagName !== "BUTTON") {
+      e.preventDefault();
+      e.target.click();
       return;
     }
     const tab = e.target.closest ? e.target.closest(TABS) : null;
@@ -289,7 +345,7 @@
       case "end": to = all.length - 1; break;
       case "enter":
       case "space":
-        if (!e.target.classList.contains("it")) return; // a fold is a button: its own click
+        if (e.target.tagName === "BUTTON") return; // a fold is a button: its own click
         e.preventDefault();
         e.target.click();
         return;

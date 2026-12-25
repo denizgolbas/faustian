@@ -5,7 +5,14 @@ name: faustian-app
 # message and its answer, stopping a long answer, a permission question, closing and reopening).
 # ci-pr-full runs the same tests on macOS, but on every crate change to v3 a newer push cancels
 # that whole-workspace run; this one starts only when the app or a crate it builds from changes,
-# and builds one package. macOS only, so: push to v3 and by hand, never on a pull request.
+# and builds one package. The macOS job runs on push to v3 and by hand, never on a pull
+# request.
+#
+# Linux and Windows (`linux`, `windows`): the app's window for real on a runner, on pull
+# requests too. There a web view is a child window of the GPUI window (WebKitGTK under Xvfb,
+# WebView2), from `crates/fa-island-host`. `crates/faustian-app/ci/window-smoke.sh` runs the
+# island host alone, then the app: window, shell island ready, hub connected, and a chat with
+# the stand-in agent drawn on the chat page; one run with a 1 ms timer must fail.
 on:
   push:
     branches: [v3]
@@ -26,6 +33,19 @@ on:
       - "crates/faustiand/**"
       - "crates/s1-bridge/**"
       - "crates/t01-driver/**"
+      - "crates/fa-island-host/**"
+      - ".github/workflows/faustian-app.yml"
+  pull_request:
+    # No Cargo.lock, root Cargo.toml or toolchain file here: a pull request starts only the
+    # workflows of the parts it touches (the push to v3 above sees them).
+    paths:
+      - "crates/faustian-app/**"
+      - "crates/fa-island-host/**"
+      - "crates/fa-chat-pane/**"
+      - "crates/fa-island-proto/**"
+      - "crates/faustian-hub-client/**"
+      - "crates/faustiand/**"
+      - "crates/s1-bridge/**"
       - ".github/workflows/faustian-app.yml"
   workflow_dispatch:
 
@@ -50,6 +70,7 @@ defaults:
 jobs:
   macos:
     name: faustian-app macos-15
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -70,3 +91,63 @@ jobs:
           cargo test --locked -p faustian-app --all-features --test drive -- --list --format terse \
             | tee "$RUNNER_TEMP/drive.list"
           test "$(grep -c ': test$' "$RUNNER_TEMP/drive.list")" -ge 4
+
+  linux:
+    name: faustian-app window, ubuntu-24.04 (Xvfb)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+      - name: Linux packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
+            xvfb x11-utils fonts-dejavu-core dbus dbus-x11 at-spi2-core
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-app-linux
+      - name: build
+        run: |
+          cargo build --locked -p faustian-app --features test-acp-stub
+          cargo build --locked -p fa-island-host --features smoke
+      - name: the window, for real (island host, shell, a chat; one run must fail)
+        run: crates/faustian-app/ci/window-smoke.sh target/debug out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: faustian-app-window-linux
+          path: out/
+          if-no-files-found: warn
+
+  windows:
+    name: faustian-app window, windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-app-windows
+      - name: build
+        run: |
+          cargo build --locked -p faustian-app --features test-acp-stub
+          cargo build --locked -p fa-island-host --features smoke
+      - name: the window, for real (island host, shell, a chat; one run must fail)
+        run: crates/faustian-app/ci/window-smoke.sh target/debug out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: faustian-app-window-windows
+          path: out/
+          if-no-files-found: warn

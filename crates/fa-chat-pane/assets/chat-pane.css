@@ -29,3 +29,15 @@
   white-space: pre-wrap;
   user-select: text;
 }
+
+/* A folded box's label as a button (the shim's): it looks as v2's label did, and shows where the
+   keyboard is. */
+.thought > .fa-fold-head {
+  all: unset;
+  cursor: pointer;
+}
+.thought > .fa-fold-head:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, currentColor);
+  outline-offset: 2px;
+  border-radius: 3px;
+}

@@ -236,6 +236,9 @@ pub(crate) enum Change {
 thread_local! {
     /// The live child islands of this process (the UI thread's).
     static SLOTS: RefCell<Vec<Weak<Slot>>> = const { RefCell::new(Vec::new()) };
+    /// The windows whose draw is running and has a reconcile queued. One per draw: a second
+    /// reconcile after the same draw would find no island laid out and hide them all.
+    static DRAWING: RefCell<Vec<WindowId>> = const { RefCell::new(Vec::new()) };
 }
 
 /// One island's place in its window.
@@ -247,8 +250,6 @@ pub(crate) struct Slot {
     seen: Cell<bool>,
     /// Laid out in the last reconciled draw.
     laid_out: Cell<bool>,
-    /// A reconcile of this slot's window is queued.
-    queued: Cell<bool>,
     /// What the app asked for with `set_visible`.
     wanted: Cell<bool>,
     /// What the child window was last told.
@@ -264,7 +265,6 @@ impl Slot {
             placed: Cell::new(None),
             seen: Cell::new(false),
             laid_out: Cell::new(false),
-            queued: Cell::new(false),
             wanted: Cell::new(true),
             shown: Cell::new(false),
         });
@@ -282,19 +282,26 @@ impl Slot {
         }
     }
 
-    /// This draw laid the island out at `rect`. True when a reconcile has to be queued.
+    /// This draw laid the island out at `rect`. True when a reconcile has to be queued: for
+    /// the first island of the window that this draw lays out.
     fn laid_out_at(&self, rect: PhysRect, window: WindowId) -> bool {
         self.window.set(Some(window));
         if self.placed.replace(Some(rect)) != Some(rect) {
             (self.apply)(Change::Bounds(rect));
         }
         self.seen.set(true);
-        !self.queued.replace(true)
+        DRAWING.with(|drawing| {
+            let mut drawing = drawing.borrow_mut();
+            let first = !drawing.contains(&window);
+            if first {
+                drawing.push(window);
+            }
+            first
+        })
     }
 
     /// After a draw of the slot's window.
     fn settle(&self) {
-        self.queued.set(false);
         let seen = self.seen.replace(false);
         self.laid_out.set(seen);
         self.show(seen && self.wanted.get());
@@ -335,6 +342,7 @@ impl Slot {
 
 /// Shows the islands of `window` that the draw laid out and hides the others.
 fn reconcile(window: WindowId) {
+    DRAWING.with(|drawing| drawing.borrow_mut().retain(|w| *w != window));
     let slots: Vec<Rc<Slot>> =
         SLOTS.with(|slots| slots.borrow().iter().filter_map(Weak::upgrade).collect());
     for slot in slots {
@@ -404,6 +412,41 @@ mod tests {
             took(&log),
             ["shell at 10,36 800x600", "shell shown", "chat hidden"]
         );
+    }
+
+    /// The chat is laid out over the shell: two islands in one draw. Each island's prepaint
+    /// must not queue its own reconcile, or the second one, finding nothing laid out any
+    /// more, would hide both (it did: the app's chat never became visible on Linux).
+    #[test]
+    fn two_islands_laid_out_in_one_draw_are_both_shown() {
+        let log = Log::default();
+        let window = WindowId::from(11u64);
+        let (shell, chat) = (slot("shell", &log), slot("chat", &log));
+        let mut queued = 0;
+        for _draw in 0..3 {
+            for island in [&shell, &chat] {
+                if island.laid_out_at(rect(0), window) {
+                    queued += 1;
+                }
+            }
+            // What the draw queued runs when it is over.
+            for _ in 0..std::mem::take(&mut queued) {
+                reconcile(window);
+            }
+        }
+        assert_eq!(
+            took(&log),
+            [
+                "shell at 0,36 800x600",
+                "chat at 0,36 800x600",
+                "shell shown",
+                "chat shown"
+            ]
+        );
+        // The chat leaves (the new agent dialog takes its room): only it is hidden.
+        assert!(shell.laid_out_at(rect(0), window));
+        reconcile(window);
+        assert_eq!(took(&log), ["chat hidden"]);
     }
 
     #[test]
