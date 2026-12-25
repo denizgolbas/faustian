@@ -48,7 +48,7 @@
     ['⌘I', t('Satır içi sohbet', 'Inline chat'), t('Bekleyenler', 'Waiting on you'), { text: t('tuşsuz; yerine ⌘L', 'no key; use ⌘L') }],
     ['⌘K', t('Akor başlangıcı', 'Chord prefix'), t('Komut paleti (akorlar boş paletten tamamlanır)', 'Command palette (chords complete from the empty palette)'), null],
     ['⌘N', t('Yeni dosya', 'New file'), t('Yeni ajan', 'New agent'), '⌃⌥⌘N'],
-    ['⌘1', t('1. düzenleyici grubu', 'Editor group 1'), t('1. sohbete git', 'Go to chat 1'), { text: t('gruplar: ⌘K ⌘← / ⌘K ⌘→', 'groups: ⌘K ⌘← / ⌘K ⌘→') }],
+    ['⌘1', t('1. düzenleyici grubu', 'Editor group 1'), t('1. sohbete git', 'Go to chat 1'), { text: '⌘K ⌘← / ⌘K ⌘→' }],
   ];
   function conflicts(list, extra = 0) {
     return `<section class="card" aria-labelledby="ia-cf" style="flex:none"><div class="card-h"><h3 id="ia-cf" class="t-h3">${t('Çakışan tuşlar', 'Clashing keys')}</h3><span class="tag ember">${list.length + extra}</span><span class="tx-2 t-meta">${t('Faustian\'ın tuşu kalır; seninkini başka tuşa taşıyabilirsin', 'Faustian\'s key wins; you can move yours to another key')}</span></div>
