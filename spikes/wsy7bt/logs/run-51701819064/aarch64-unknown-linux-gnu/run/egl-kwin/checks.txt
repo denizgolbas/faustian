@@ -1,0 +1,21 @@
+PASS started in EGL export mode
+PASS EGL attempt reported its result
+  exit code: 0
+PASS clean quit (exit 0)
+PASS no panic
+{"device":"llvmpipe (LLVM 19.1.7, 128 bits)","driver":"llvmpipe","driver_info":"Mesa 25.0.7-2+deb13u1 (LLVM 19.1.7)","software":true,"event":"gpu","t_us":170892}
+{"kind":"egl","text":"client extensions: platform_surfaceless=1 platform_device=1 platform_gbm=1","event":"wpe","t_us":171122}
+{"kind":"egl","text":"display surfaceless, EGL 1.5, vendor Mesa Project, WL_bind_wayland_display=0 EXT_image_dma_buf_import=1 EXT_image_dma_buf_import_modifiers=1 MESA_image_dma_buf_export=0 MESA_drm_image=0 KHR_image_base=1","event":"wpe","t_us":173198}
+{"kind":"egl_init","text":"ok: wpe_fdo_initialize_for_egl_display accepted the surfaceless display","event":"wpe","t_us":173296}
+{"ok":true,"event":"wpe_started","t_us":184839}
+frames: 607 (via:  607 "via":"shm_export";)
+paints: 498
+page ready: 1
+web process side, from WAYLAND_DEBUG (count of lines):
+  "zwp_linux_dmabuf_v1", : 7
+  zwp_linux_dmabuf_v1#[0-9]+\.modifier: 104
+  zwp_linux_dmabuf_v1#[0-9]+\.create_params: 0
+  zwp_linux_buffer_params: 0
+  zwp_linux_dmabuf_v1#[0-9]+\.destroy: 2
+  wl_shm#[0-9]+\.create_pool: 14
+  wl_shm_pool#[0-9]+\.create_buffer: 13

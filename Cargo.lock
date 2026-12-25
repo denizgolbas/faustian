@@ -5494,6 +5494,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "s1-wpe-probe"
+version = "0.0.0"
+dependencies = [
+ "cc",
+ "futures",
+ "gpui",
+ "gpui_platform",
+ "image",
+ "pkg-config",
+ "serde_json",
+]
+
+[[package]]
 name = "s11-ime"
 version = "0.0.0"
 dependencies = [
