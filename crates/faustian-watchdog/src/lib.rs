@@ -544,6 +544,7 @@ mod tests {
         {
             let _turn = dog.span("slow-event");
             if burn_cpu(Duration::from_millis(120)).is_none() {
+                // sleep-ok: the watchdog measures real elapsed time, so time must pass here
                 sleep(Duration::from_millis(120)); // no CPU clock: wall time is the limit
             }
         }
@@ -564,6 +565,7 @@ mod tests {
         let dog = Watchdog::new(LIMIT);
         for _ in 0..5 {
             let _t = dog.span("ordinary");
+            // sleep-ok: the watchdog measures real elapsed time, so time must pass here
             sleep(Duration::from_millis(1));
         }
         {
@@ -574,6 +576,7 @@ mod tests {
     }
 
     fn sleep_120() {
+        // sleep-ok: the watchdog measures real elapsed time, so time must pass here
         sleep(Duration::from_millis(120));
     }
 
@@ -585,6 +588,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let peer = std::thread::spawn(move || {
             let (mut c, _) = listener.accept().unwrap();
+            // sleep-ok: the watchdog measures real elapsed time, so time must pass here
             sleep(Duration::from_millis(120));
             c.write_all(b"x").unwrap();
         });
@@ -632,6 +636,7 @@ mod tests {
         let dog = Watchdog::new(LIMIT_T);
         {
             let _turn = dog.span("blocked");
+            // sleep-ok: the watchdog measures real elapsed time, so time must pass here
             sleep(Duration::from_millis(150));
         }
         assert_eq!(dog.failing().len(), 1);
@@ -822,10 +827,12 @@ mod tests {
         let dog = Watchdog::start(Duration::ZERO, false);
         for _ in 0..3 {
             let _a = dog.span("a");
+            // sleep-ok: the watchdog measures real elapsed time, so time must pass here
             sleep(Duration::from_millis(1));
         }
         {
             let _b = dog.span("b");
+            // sleep-ok: the watchdog measures real elapsed time, so time must pass here
             sleep(Duration::from_millis(1));
         }
         let ids: Vec<_> = dog.stalls().iter().map(|s| (s.label, s.ordinal)).collect();
@@ -949,6 +956,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(30);
         while dog.stalls().is_empty() {
             assert!(Instant::now() < deadline, "watcher never fired");
+            // sleep-ok: the watchdog measures real elapsed time, so time must pass here
             sleep(Duration::from_millis(5));
         }
         let stalls = dog.stalls();
@@ -968,6 +976,7 @@ mod tests {
         let dog = Watchdog::start(LIMIT_T, false);
         {
             let _turn = dog.span("late-watcher");
+            // sleep-ok: the watchdog measures real elapsed time, so time must pass here
             sleep(Duration::from_millis(70)); // over 50 ms, under 100 ms
         }
         let stalls = dog.stalls();
@@ -984,6 +993,7 @@ mod tests {
         let dog = Watchdog::new(LIMIT_T);
         {
             let _turn = dog.span("slow");
+            // sleep-ok: the watchdog measures real elapsed time, so time must pass here
             sleep(Duration::from_millis(300));
         }
         let stalls = dog.stalls();
@@ -998,6 +1008,7 @@ mod tests {
         for _ in 0..100 {
             let _turn = dog.span("tick");
         }
+        // sleep-ok: the watchdog measures real elapsed time, so time must pass here
         sleep(Duration::from_millis(30)); // idle time between turns is not a stall
         assert!(dog.stalls().is_empty());
     }
@@ -1038,6 +1049,7 @@ mod tests {
             for _ in 0..100 {
                 let _turn = dog.span("short");
                 ran &= burn_cpu(Duration::from_millis(2)).is_some();
+                // sleep-ok: the watchdog measures real elapsed time, so time must pass here
                 sleep(Duration::from_micros(50));
             }
             stop.store(true, Ordering::Relaxed);
@@ -1063,6 +1075,7 @@ mod tests {
         {
             let _turn = dog.span("slow");
             if burn_cpu(Duration::from_millis(100)).is_none() {
+                // sleep-ok: the watchdog measures real elapsed time, so time must pass here
                 sleep(Duration::from_millis(100));
             }
         }
@@ -1077,6 +1090,7 @@ mod tests {
             {
                 let _inner = dog.span("inner");
             }
+            // sleep-ok: the watchdog measures real elapsed time, so time must pass here
             sleep(Duration::from_millis(150));
         }
         let stalls = dog.stalls();
@@ -1102,6 +1116,7 @@ mod tests {
         let Some(t0) = cpu::thread_cpu_time() else {
             return;
         };
+        // sleep-ok: the watchdog measures real elapsed time, so time must pass here
         sleep(Duration::from_millis(100));
         let slept = cpu::thread_cpu_time().unwrap() - t0;
         assert!(slept < Duration::from_millis(50), "{slept:?}");

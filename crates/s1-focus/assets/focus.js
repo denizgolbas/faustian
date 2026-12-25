@@ -1,0 +1,217 @@
+"use strict";
+// Focus handover, page side (plan/03-ui-stack-deep.md §4.6). Loaded after /bridge.js by every
+// island that takes part in the window's Tab order; one file for all three engines.
+//
+//   faustianFocus.start(init)   init is what bridge.hello() resolved with (sys.init)
+//   faustianFocus.chordOf(e)    the chord of a keydown event, or null (a bare modifier, a dead key)
+//
+// What it does once started:
+// - focus.enter {entry} from the host: focus the first, last or last-focused element, or the
+//   composer ([data-composer]).
+// - Two sentinels, one before and one after the page's content. Tab past the last element lands
+//   on the end sentinel: focus.leave {dir:"next"}. Shift+Tab before the first lands on the start
+//   sentinel: focus.leave {dir:"prev"}. A sentinel focused from outside the document (the
+//   engine's own focus move) passes focus on to the first or last element.
+// - Escape that no handler of the page used (not defaultPrevented when it reaches window):
+//   focus.leave {dir:"escape"}.
+// - A keydown whose chord is in the reserved list: preventDefault, stop, key.chord {chord,
+//   repeat}. Never while the key belongs to an input method (isComposing or keyCode 229).
+// - focus.changed {has, editable, role?, label?} whenever any of the four changes.
+// - key.reserved {chords} from the host replaces the reserved list.
+//
+// The chord text is the one of crates/s1-focus/src/chord.rs: ctrl, alt, shift, cmd in that
+// order, then the key, joined by "-", lowercase.
+(() => {
+  const g = globalThis;
+  const doc = g.document;
+  const bridge = g.faustianBridge;
+
+  const NAMED = {
+    Tab: "tab", Enter: "enter", Escape: "escape", " ": "space", Backspace: "backspace", Delete: "delete",
+    ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+    Home: "home", End: "end", PageUp: "pageup", PageDown: "pagedown",
+  };
+  // Keys named by position: with Shift or Option the character changes, the key does not.
+  const BY_CODE = {
+    Backquote: "`", Backslash: "\\", Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'",
+    BracketLeft: "[", BracketRight: "]", Minus: "-", Equal: "=",
+  };
+
+  // The same keys by position, for an engine that does not name the key: WebKitGTK reports
+  // Shift+Tab as key "Unidentified", code "Tab" (X sends ISO_Left_Tab for it; measured).
+  const NAMED_BY_CODE = {
+    Tab: "tab", Enter: "enter", NumpadEnter: "enter", Escape: "escape", Space: "space", Backspace: "backspace",
+    Delete: "delete", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+    Home: "home", End: "end", PageUp: "pageup", PageDown: "pagedown",
+  };
+  const FUNCTION_KEY = /^F([1-9]|1[0-9]|2[0-4])$/;
+
+  function keyName(e) {
+    const key = e.key;
+    const code = e.code || "";
+    if (Object.prototype.hasOwnProperty.call(NAMED, key)) return NAMED[key];
+    if (FUNCTION_KEY.test(key)) return key.toLowerCase();
+    if (key === "Unidentified") {
+      if (Object.prototype.hasOwnProperty.call(NAMED_BY_CODE, code)) return NAMED_BY_CODE[code];
+      if (FUNCTION_KEY.test(code)) return code.toLowerCase();
+    }
+    const digit = /^Digit([0-9])$/.exec(code);
+    if (digit) return digit[1];
+    if (Object.prototype.hasOwnProperty.call(BY_CODE, code)) return BY_CODE[code];
+    if (typeof key === "string" && /^[A-Za-z]$/.test(key)) return key.toLowerCase();
+    // Option on macOS turns a letter into another character; the key is still that letter.
+    const letter = /^Key([A-Z])$/.exec(code);
+    if (letter) return letter[1].toLowerCase();
+    if (typeof key === "string" && key.length === 1 && key > " " && key <= "~") return key.toLowerCase();
+    return null;
+  }
+
+  function chordOf(e) {
+    const key = keyName(e);
+    if (!key) return null;
+    return (e.ctrlKey ? "ctrl-" : "") + (e.altKey ? "alt-" : "") + (e.shiftKey ? "shift-" : "") + (e.metaKey ? "cmd-" : "") + key;
+  }
+
+  let reserved = new Set();
+  let started = false;
+  let before = null; // the sentinel before the content
+  let after = null; // the sentinel after the content
+  let last = null; // the element that had focus last
+  let leaving = false; // focus.leave was sent and the host has not taken the keyboard yet
+  let reported = "";
+  let reportQueued = false;
+
+  const isSentinel = (el) => el === before || el === after;
+  const composing = (e) => e.isComposing || e.keyCode === 229;
+
+  function tabbables() {
+    const all = doc.querySelectorAll("a[href], button, input, select, textarea, [tabindex], [contenteditable]");
+    return Array.from(all).filter(
+      (el) => !isSentinel(el) && !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0,
+    );
+  }
+
+  function enter(entry) {
+    leaving = false;
+    const list = tabbables();
+    let el = null;
+    if (entry === "restore" && last && list.includes(last)) el = last;
+    if (entry === "composer") el = list.find((x) => x.hasAttribute("data-composer")) || null;
+    if (!el) el = entry === "last" ? list[list.length - 1] : list[0];
+    if (el) el.focus();
+    queueReport();
+  }
+
+  function leave(dir) {
+    leaving = true;
+    bridge.send("focus.leave", { dir });
+    queueReport();
+  }
+
+  const ROLES = { BUTTON: "button", A: "link", TEXTAREA: "textbox", SELECT: "combobox" };
+  const TEXT_INPUTS = ["", "text", "search", "url", "tel", "email", "password", "number"];
+
+  function describe() {
+    const el = doc.activeElement;
+    const real = el && el !== doc.body && el !== doc.documentElement && !isSentinel(el);
+    const state = { has: doc.hasFocus() && !leaving, editable: false };
+    if (!real) return state;
+    const textInput = el.tagName === "INPUT" && TEXT_INPUTS.includes((el.getAttribute("type") || "").toLowerCase());
+    state.editable = textInput || el.tagName === "TEXTAREA" || el.isContentEditable === true;
+    const role = el.getAttribute("role") || (textInput ? "textbox" : ROLES[el.tagName]);
+    if (role) state.role = role;
+    const named = el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].textContent) || el.textContent || "";
+    const label = named.replace(/\s+/g, " ").trim().slice(0, 80);
+    if (label) state.label = label;
+    return state;
+  }
+
+  function report() {
+    reportQueued = false;
+    const state = describe();
+    const text = JSON.stringify(state);
+    if (text === reported) return;
+    reported = text;
+    bridge.send("focus.changed", state);
+  }
+
+  // focusout and focusin come as a pair; one report after both.
+  function queueReport() {
+    if (reportQueued) return;
+    reportQueued = true;
+    g.setTimeout(report, 0);
+  }
+
+  function onSentinel(e) {
+    const dir = e.target === after ? "next" : "prev";
+    const from = e.relatedTarget;
+    if (from && !isSentinel(from) && doc.contains(from)) {
+      // Tab moved past the content. The sentinel must not keep focus: the engine would come
+      // back to it when the web view gets the keyboard again.
+      e.target.blur();
+      leave(dir);
+    } else {
+      enter(dir === "next" ? "last" : "first");
+    }
+  }
+
+  function onFocusIn(e) {
+    if (!isSentinel(e.target)) {
+      last = e.target;
+      leaving = false;
+    }
+    queueReport();
+  }
+
+  function onKeyDown(e) {
+    if (composing(e)) return;
+    const chord = chordOf(e);
+    if (chord === null || !reserved.has(chord)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    bridge.send("key.chord", { chord, repeat: e.repeat === true });
+  }
+
+  function onKeyDownUnused(e) {
+    if (e.defaultPrevented || composing(e) || chordOf(e) !== "escape") return;
+    leave("escape");
+  }
+
+  function sentinel() {
+    const el = doc.createElement("div");
+    el.tabIndex = 0;
+    el.setAttribute("data-faustian-sentinel", "");
+    el.setAttribute("aria-hidden", "true");
+    // Set through the CSSOM: the island CSP has no 'unsafe-inline' for style attributes.
+    Object.assign(el.style, { position: "fixed", width: "1px", height: "1px", opacity: "0", outline: "none", pointerEvents: "none" });
+    el.addEventListener("focus", onSentinel);
+    return el;
+  }
+
+  function setReserved(chords) {
+    reserved = new Set(Array.isArray(chords) ? chords.filter((c) => typeof c === "string") : []);
+  }
+
+  function start(init) {
+    if (started) return;
+    started = true;
+    setReserved(init && init.reserved);
+    before = sentinel();
+    after = sentinel();
+    doc.body.insertBefore(before, doc.body.firstChild);
+    doc.body.appendChild(after);
+    // Capture on window: before any handler of the page.
+    g.addEventListener("keydown", onKeyDown, true);
+    // Bubble on window: after every handler of the page.
+    g.addEventListener("keydown", onKeyDownUnused, false);
+    doc.addEventListener("focusin", onFocusIn);
+    doc.addEventListener("focusout", queueReport);
+    g.addEventListener("focus", queueReport);
+    g.addEventListener("blur", queueReport);
+    bridge.on("focus.enter", (msg) => enter(msg.b && msg.b.entry));
+    bridge.on("key.reserved", (msg) => setReserved(msg.b && msg.b.chords));
+    queueReport();
+  }
+
+  Object.defineProperty(g, "faustianFocus", { value: Object.freeze({ start, chordOf }) });
+})();

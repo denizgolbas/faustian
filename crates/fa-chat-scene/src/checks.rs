@@ -5,7 +5,18 @@ use serde_json::Value;
 /// Evaluated in the page: what the user sees of the chat and the text box.
 pub const PROBE_JS: &str = "JSON.stringify({ log: (document.getElementById('log') || {}).innerText || '', \
      input: (document.getElementById('input') || {}).value || '', \
-     bar: (document.getElementById('bar') || {}).innerText || '' })";
+     bar: (document.getElementById('bar') || {}).innerText || '', \
+     dot: (() => { const d = document.querySelector('#bar .dot'); \
+       return d ? { style: d.getAttribute('style') || '', bg: getComputedStyle(d).backgroundColor } : null; })() })";
+
+/// The account dot's colour for a claude account: v2 writes it as `style="background:#d97757"`
+/// (its TOOL_COLORS); without the attribute the dot has the stylesheet's grey.
+pub const CLAUDE_DOT: &str = "rgb(217, 119, 87)";
+
+/// The page's style attribute took effect: the dot carries one and is drawn in its colour.
+pub fn styled(seen: &Seen, want: &str) -> bool {
+    !seen.dot_style.is_empty() && seen.dot_bg == want
+}
 
 /// Typed into v2's text box and sent with Enter, as a user would.
 pub fn type_and_send(text: &str) -> String {
@@ -31,6 +42,9 @@ pub struct Seen {
     pub log: String,
     pub input: String,
     pub bar: String,
+    /// The account dot's `style` attribute and its computed background.
+    pub dot_style: String,
+    pub dot_bg: String,
 }
 
 pub fn parse_probe(json: &str) -> Option<Seen> {
@@ -45,6 +59,8 @@ pub fn parse_probe(json: &str) -> Option<Seen> {
         log: s("log"),
         input: s("input"),
         bar: s("bar"),
+        dot_style: v["dot"]["style"].as_str().unwrap_or("").to_string(),
+        dot_bg: v["dot"]["bg"].as_str().unwrap_or("").to_string(),
     })
 }
 

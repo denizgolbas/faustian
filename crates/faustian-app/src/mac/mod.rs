@@ -33,8 +33,15 @@ pub fn run(args: Args) -> i32 {
         app
     };
     let exit_after = args.effective_exit_after();
-    let smoke = args.smoke || args.smoke_chat.is_some();
+    let smoke = args.smoke || args.smoke_chat.is_some() || args.smoke_reopen;
     app.run(move |cx: &mut App| {
+        // The last window closed: the app ends (the window has told the hub by then).
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
         let bounds = Bounds::centered(None, size(px(1100.0), px(720.0 + TOP_BAR_HEIGHT)), cx);
         let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),

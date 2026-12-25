@@ -96,12 +96,16 @@ pub struct AppWindow {
     accounts: Vec<Account>,
     /// A chat is being started (`agent.start` sent).
     starting: bool,
-    /// `--smoke-chat`: the text to send, whether it was, and the page's drawn text as last read.
+    /// `--smoke-chat` / `--smoke-reopen`: the text to send, whether it was, and the page's drawn
+    /// text as last read.
     smoke_chat: Option<SmokeChat>,
+    /// [`AppWindow::closing`] ran.
+    closed: bool,
 }
 
 struct SmokeChat {
-    text: String,
+    /// What to send; none for `--smoke-reopen` (the reopened chat's answer is already there).
+    text: Option<String>,
     sent: bool,
     /// The chat's state from the deltas' `meta` (`idle` once the turn is over).
     state: String,
@@ -114,6 +118,9 @@ struct SmokeChat {
 /// Presses the first open permission card's "allow once" button (`--smoke-chat`).
 const ALLOW_JS: &str = "(() => { const b = document.querySelector('button[data-act=\"decide\"].pri'); \
      if (!b) return 'none'; b.click(); return 'clicked'; })()";
+
+/// How long the closing window waits for the hub thread's [`FromHub::Closed`].
+const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
 fn report(event: &str, fields: serde_json::Value) {
     drive::emit(event, &fields);
@@ -137,6 +144,12 @@ impl AppWindow {
                 None
             }
         };
+        // The close button: the hub stops now if it is idle (no agent at work, no other client).
+        let this = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |_, cx| {
+            let _ = this.update(cx, |this, _| this.closing());
+            true
+        });
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
@@ -165,8 +178,9 @@ impl AppWindow {
             hub_state: None,
             accounts: Vec::new(),
             starting: false,
-            smoke_chat: args.smoke_chat.clone().map(|text| SmokeChat {
-                text,
+            closed: false,
+            smoke_chat: (args.smoke_chat.is_some() || args.smoke_reopen).then(|| SmokeChat {
+                text: args.smoke_chat.clone(),
                 sent: false,
                 state: String::new(),
                 drawn: Arc::default(),
@@ -209,11 +223,13 @@ impl AppWindow {
                         outs.extend(pane.on_page_ready());
                         if let Some(sc) = self.smoke_chat.as_mut().filter(|sc| !sc.sent) {
                             sc.sent = true;
-                            outs.push(Out::Hub(Call {
-                                op: "chat.send",
-                                args: json!({"chat": pane.chat(), "text": sc.text}),
-                                tag: None,
-                            }));
+                            if let Some(text) = &sc.text {
+                                outs.push(Out::Hub(Call {
+                                    op: "chat.send",
+                                    args: json!({"chat": pane.chat(), "text": text}),
+                                    tag: None,
+                                }));
+                            }
                         }
                     }
                     Inbound::App(env) if drive::on_page(&env) => {}
@@ -224,12 +240,12 @@ impl AppWindow {
             }
         }
         self.route(outs);
-        self.smoke_chat_tick(cx);
+        self.smoke_chat_tick(window);
     }
 
     /// `--smoke-chat`: every quarter second, read the chat page's text; done when the agent's
     /// whole answer (the pane's model, its turn over) is on the page.
-    fn smoke_chat_tick(&mut self, cx: &mut Context<Self>) {
+    fn smoke_chat_tick(&mut self, window: &mut Window) {
         let (Some(sc), Some((page, pane))) = (self.smoke_chat.as_mut(), self.chat.as_ref()) else {
             return;
         };
@@ -237,7 +253,8 @@ impl AppWindow {
             return;
         }
         sc.ticks += 1;
-        let idle = sc.state == "idle";
+        // A reopened chat's turn is over (or goes on; its last answer is what was drawn).
+        let idle = sc.state == "idle" || sc.text.is_none();
         let answer = pane.model().and_then(|m| {
             m.items()
                 .filter(|i| i["kind"] == "agent")
@@ -250,11 +267,13 @@ impl AppWindow {
         if let (Some(answer), Some(drawn)) = (&answer, &drawn)
             && drawn.contains(answer.as_str())
         {
-            report(
-                "chat_drawn",
-                json!({"ms": ms(self.started), "answer": answer}),
-            );
-            cx.quit();
+            let event = if sc.text.is_some() {
+                "chat_drawn"
+            } else {
+                "chat_reopened"
+            };
+            report(event, json!({"ms": ms(self.started), "answer": answer}));
+            self.close(window);
             return;
         }
         if sc.ticks.is_multiple_of(15) {
@@ -289,11 +308,14 @@ impl AppWindow {
                     json!({"ms": ms(self.started), "accounts": ids}),
                 );
                 self.accounts = accounts.clone();
-                if self.smoke_chat.is_some() {
+                if self.smoke_chat.as_ref().is_some_and(|sc| sc.text.is_some()) {
                     let id = accounts
                         .first()
                         .map_or_else(|| "claude".to_string(), |a| a.id.clone());
                     self.start_chat(id, cx);
+                } else if self.chat.is_none() && !self.smoke {
+                    // The chat open when the app last ran, if the hub still has it.
+                    self.hub.ask(ToHub::Reopen);
                 }
                 self.hub_state = Some(FromHub::Ready { accounts });
                 self.smoke_done(cx);
@@ -313,6 +335,13 @@ impl AppWindow {
                 report("chat_start_failed", json!({"why": why}));
                 self.status = format!("sohbet başlamadı: {why}");
             }
+            FromHub::NothingToReopen => {
+                if self.smoke_chat.as_ref().is_some_and(|sc| sc.text.is_none()) {
+                    report("nothing_to_reopen", json!({"ms": ms(self.started)}));
+                    self.close(window);
+                }
+            }
+            FromHub::Closed => {}
             FromHub::Pane(input) => {
                 if let (Some(sc), fa_chat_pane::HubIn::Delta(d)) =
                     (self.smoke_chat.as_mut(), &input)
@@ -393,6 +422,29 @@ impl AppWindow {
                 json!({"stage": "chat island", "msg": e.to_string()}),
             ),
         }
+    }
+
+    /// The window is closing: asks the hub to stop if idle and closes the connection, waiting
+    /// a little for it (the process ends right after the window).
+    fn closing(&mut self) {
+        if std::mem::replace(&mut self.closed, true) {
+            return;
+        }
+        self.hub.ask(ToHub::Close);
+        let until = Instant::now() + CLOSE_WAIT;
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            match self.hub.recv_timeout(left) {
+                Some(FromHub::Closed) | None => break,
+                Some(_) => {}
+            }
+        }
+        report("closed", json!({"ms": ms(self.started)}));
+    }
+
+    /// Closes the window as its close button would (a smoke run that is done).
+    fn close(&mut self, window: &mut Window) {
+        self.closing();
+        window.remove_window();
     }
 
     /// `--smoke`: done when the shell is ready and the hub answered; exit 1 without a hub.

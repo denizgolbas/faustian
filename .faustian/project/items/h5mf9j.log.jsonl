@@ -3,3 +3,4 @@
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
 {"at":"2026-12-25T11:13:19Z","by":"agent Uşak 93","kind":"status","from":"todo","to":"running","note":"Fable 5.2 (claude-fable-5-2); dal item/h5mf9j, temel 68ed3946"}
 {"at":"2026-12-25T13:19:59Z","by":"agent Uşak 93","kind":"edit","fields":["pr"],"note":"PR #171 açıldı (9fb0605); CI bekleniyor"}
+{"at": "2026-12-25T20:13:51Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "done", "note": "merged on local green, CI not awaited (owner decision 25 Dec) PR #171 birleşti (6b0509d)."}

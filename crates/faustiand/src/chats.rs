@@ -65,6 +65,8 @@ pub struct Chat {
     pub open_agent: Option<usize>,
     pub open_thought: Option<usize>,
     pub last_activity: u64,
+    /// Changed since it was last saved.
+    pub dirty: bool,
 }
 
 impl Chat {
@@ -83,6 +85,31 @@ impl Chat {
             open_agent: None,
             open_thought: None,
             last_activity: now_ms(),
+            dirty: true,
+        }
+    }
+
+    /// A saved chat, back in a hub whose epoch is `epoch`: idle (its agent starts with the next
+    /// message), its items as they were, `seq` from 0.
+    pub fn from_saved(s: crate::store::Saved, epoch: u64) -> Self {
+        let mut c = Chat::new(s.key, s.nickname, s.account, s.folder, epoch);
+        c.state = "idle".into();
+        c.items = s.items;
+        c.last_activity = s.last_activity;
+        c.dirty = false;
+        c
+    }
+
+    /// The chat to save (`session_id`: its agent's session, if any).
+    pub fn to_saved(&self, session_id: Option<String>) -> crate::store::Saved {
+        crate::store::Saved {
+            key: self.key.clone(),
+            nickname: self.nickname.clone(),
+            account: self.account.clone(),
+            folder: self.folder.clone(),
+            session_id,
+            last_activity: self.last_activity,
+            items: self.items.clone(),
         }
     }
 
@@ -191,6 +218,7 @@ impl Chat {
     /// Raises `seq`, keeps the delta in the ring and sends it to the subscribers; how many got it.
     fn emit(&mut self, ops: Vec<Value>, with_meta: bool) -> usize {
         self.seq += 1;
+        self.dirty = true;
         self.last_activity = now_ms();
         let mut d = Map::new();
         d.insert("chat".into(), json!(self.key));
