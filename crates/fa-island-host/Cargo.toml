@@ -4,10 +4,10 @@ version = "0.0.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The web island host shared by the app and the test scenes: one web view per island, served from the island's own origin (macOS: WKWebView as a GPUI NativeView)."
+description = "The web island host shared by the app and the test scenes: one web view per island, served from the island's own origin. macOS (WKWebView), Windows (WebView2) and Linux (WebKitGTK) behind one interface."
 
-# `smoke`: a hidden try of the host on a Mac (`fa-island-host-smoke`, tests/smoke.rs). It pulls
-# in the GPUI application, so it is off in a normal build of the library.
+# `smoke`: a try of the host with a real web view (`fa-island-host-smoke`, tests/smoke.rs). It
+# pulls in the GPUI application, so it is off in a normal build of the library.
 [features]
 smoke = ["dep:gpui_platform"]
 
@@ -17,18 +17,26 @@ path = "src/bin/smoke.rs"
 required-features = ["smoke"]
 
 [dependencies]
-http = "1"
-s1-bridge = { path = "../s1-bridge" }
-
-# The macOS host (from S3's, psd1cs, and S1's before it). The Linux (WebKitGTK) and Windows
-# (WebView2) hosts of S3 move here next; until then only the engine-independent part builds
-# there.
-[target.'cfg(target_os = "macos")'.dependencies]
 anyhow = "1"
 gpui.workspace = true
-objc2 = "0.6"
+http = "1"
 raw-window-handle = "0.6"
+s1-bridge = { path = "../s1-bridge" }
+
+# wry is pinned like the S1 and S3 hosts this crate comes from.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
 wry = { version = "=0.58.2", default-features = false }
 # The shaders are compiled when the try starts, so that it builds without Xcode's Metal
 # Toolchain component.
 gpui_platform = { workspace = true, optional = true, features = ["runtime_shaders"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# wry's child web view is X11-only on Linux (plan/03 §5.4).
+wry = { version = "=0.58.2", default-features = false, features = ["os-webview", "x11"] }
+gtk = "0.19"
+gpui_platform = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+wry = { version = "=0.58.2", default-features = false }
+gpui_platform = { workspace = true, optional = true }

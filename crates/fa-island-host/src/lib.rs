@@ -12,18 +12,49 @@
 //! - it hands every page → host message to the app with the sender's URL ([`message`]); the
 //!   bridge session checks the origin, not the host.
 //!
-//! The engine's callbacks arrive on the main thread between GPUI updates, so they are queued
-//! in an [`Inbox`] and the window takes them when it is ready ([`take`]).
+//! The engine's callbacks do not arrive inside a GPUI update (on Linux not even on the same
+//! thread), so they are queued in an [`Inbox`] and the window takes them when it is ready.
 //!
-//! `mac` is the macOS host (WKWebView shown as a GPUI `NativeView`). The Windows (WebView2)
-//! and Linux (WebKitGTK) hosts are still in `s3-chats` and move here next.
+//! # One interface, three engines
+//!
+//! [`Island`] is the host of this OS: WKWebView shown as a GPUI `NativeView` ([`mac`]),
+//! WebView2 as a child window (`win`), WebKitGTK as an X11 child window on its own GTK
+//! thread (`linux`). The same five calls work on all three:
+//!
+//! ```ignore
+//! // From a task, outside any window update (WebView2 pumps window messages while it starts):
+//! let island = Island::open(spec, inbox.clone(), window_handle.into(), cx)?;
+//! // In `render`: the island is where this element is laid out.
+//! div().flex_1().relative().child(island.element())
+//! // From a timer: what the page said, and the answers.
+//! for incoming in inbox.take() { … island.post(&envelope.to_page_script()); }
+//! // An island that is left out of the layout is also told so:
+//! island.set_visible(false);
+//! ```
+//!
+//! Dropping an [`Island`] destroys its web view.
 
-use std::{borrow::Cow, cell::RefCell, rc::Rc, time::Instant};
+use std::{
+    borrow::Cow,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 use s1_bridge::assets::{self, Asset};
 
+#[cfg(target_os = "linux")]
+pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod mac;
+#[cfg(windows)]
+pub mod win;
+
+#[cfg(target_os = "linux")]
+pub use linux::Island;
+#[cfg(target_os = "macos")]
+pub use mac::Island;
+#[cfg(windows)]
+pub use win::Island;
 
 /// What the engine reported about one island.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,8 +71,25 @@ pub enum Incoming {
     NewWindowDenied(String),
 }
 
-/// The engine's reports for one island, oldest first. Main thread only.
-pub type Inbox = Rc<RefCell<Vec<Incoming>>>;
+/// The engine's reports for one island, oldest first. A clone is the same inbox.
+#[derive(Debug, Clone, Default)]
+pub struct Inbox(Arc<Mutex<Vec<Incoming>>>);
+
+impl Inbox {
+    /// Everything reported since the last call, oldest first.
+    pub fn take(&self) -> Vec<Incoming> {
+        std::mem::take(&mut *self.lock())
+    }
+
+    fn push(&self, incoming: Incoming) {
+        self.lock().push(incoming);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Incoming>> {
+        // A panic while the lock was held leaves a list that is still a list.
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
 
 /// The page an island shows: its start URL, its files, its navigation rule.
 ///
@@ -54,6 +102,28 @@ pub struct Spec {
     pub allow: fn(&str) -> bool,
 }
 
+/// A rectangle in the window's client area, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PhysRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl PhysRect {
+    /// The physical rectangle of a logical one at `scale`, never empty.
+    pub fn of(x: f32, y: f32, w: f32, h: f32, scale: f32) -> Self {
+        let px = |v: f32| (v * scale).round() as i32;
+        Self {
+            x: px(x),
+            y: px(y),
+            w: px(w).max(1),
+            h: px(h).max(1),
+        }
+    }
+}
+
 /// The scheme handler's answer: the file with the island CSP, or a plain 404.
 pub fn respond(spec: &Spec, url: &str) -> http::Response<Cow<'static, [u8]>> {
     assets::response((spec.serve)(url))
@@ -63,28 +133,28 @@ pub fn respond(spec: &Spec, url: &str) -> http::Response<Cow<'static, [u8]>> {
 pub fn navigation(spec: &Spec, inbox: &Inbox, url: String) -> bool {
     let ok = (spec.allow)(&url);
     if !ok {
-        inbox.borrow_mut().push(Incoming::NavigationDenied(url));
+        inbox.push(Incoming::NavigationDenied(url));
     }
     ok
 }
 
 /// A page asked for a new window: never, and it is reported.
 pub fn new_window(inbox: &Inbox, url: String) {
-    inbox.borrow_mut().push(Incoming::NewWindowDenied(url));
+    inbox.push(Incoming::NewWindowDenied(url));
 }
 
 /// One page → host message, stamped now.
 pub fn message(inbox: &Inbox, from: String, raw: String) {
-    inbox.borrow_mut().push(Incoming::Message {
+    inbox.push(Incoming::Message {
         at: Instant::now(),
         from,
         raw,
     });
 }
 
-/// Everything reported since the last call, oldest first.
+/// Everything reported since the last call, oldest first ([`Inbox::take`]).
 pub fn take(inbox: &Inbox) -> Vec<Incoming> {
-    std::mem::take(&mut *inbox.borrow_mut())
+    inbox.take()
 }
 
 #[cfg(test)]
@@ -162,5 +232,47 @@ mod tests {
             matches!(&got[3], Incoming::Message { from, raw, .. } if from == "from" && raw == "{}")
         );
         assert!(take(&inbox).is_empty(), "taken once");
+    }
+
+    #[test]
+    fn an_inbox_is_shared_by_its_clones_and_across_threads() {
+        let inbox = Inbox::default();
+        let other = inbox.clone();
+        // The Linux host's engine reports from its own thread.
+        std::thread::spawn(move || message(&other, "a".into(), "1".into()))
+            .join()
+            .unwrap();
+        message(&inbox, "b".into(), "2".into());
+        let froms: Vec<String> = inbox
+            .take()
+            .into_iter()
+            .map(|i| match i {
+                Incoming::Message { from, .. } => from,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(froms, ["a", "b"]);
+    }
+
+    #[test]
+    fn physical_rectangles_follow_the_scale_and_are_never_empty() {
+        assert_eq!(
+            PhysRect::of(10.0, 36.0, 300.5, 200.0, 2.0),
+            PhysRect {
+                x: 20,
+                y: 72,
+                w: 601,
+                h: 400
+            }
+        );
+        assert_eq!(
+            PhysRect::of(0.0, 0.0, 0.0, 0.2, 1.0),
+            PhysRect {
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1
+            }
+        );
     }
 }
