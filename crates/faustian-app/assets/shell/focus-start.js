@@ -12,6 +12,8 @@
 //   that had focus last, else the shown chat's. Only that row's own buttons are Tab stops.
 //   F6 into the list lands on it (`data-home`). Shift+F10 (or the menu key) on a chat's row
 //   opens its menu, as a right click does.
+// - The context panel's tabs (v2 draws plain `<a>`s with a click) are a tablist with one Tab
+//   stop, the shown tab; Left, Right, Home and End show another one and keep focus on it.
 // - A layer over the page (the new agent dialog, a row's menu, a dialog of the app's own) keeps
 //   the keyboard while it is there: focus goes into it, Tab and Shift+Tab go round inside it,
 //   and when it closes focus is back where it was before (a row is found again by its name).
@@ -34,6 +36,7 @@
   const STOPS = "a[href], button, input, select, textarea, [tabindex], [contenteditable]";
   const CHATS = "#root .inbox .list > .it";
   const ROWS = `${CHATS}, #root .inbox .list > button.fold`;
+  const TABS = "#root .ctxp .aj-tabs > a";
   const MENU = "#root .rowmenu";
   // The layers, the topmost first.
   const LAYERS = [".st-dialog", ".na-modal", MENU];
@@ -134,6 +137,14 @@
       set(row, "aria-haspopup", "menu");
       for (const b of row.querySelectorAll("button")) set(b, "tabindex", here ? "0" : "-1");
     });
+    // The context panel's tabs: the shown one is the Tab stop.
+    for (const tabs of document.querySelectorAll("#root .ctxp .aj-tabs")) set(tabs, "role", "tablist");
+    for (const tab of document.querySelectorAll(TABS)) {
+      const on = tab.classList.contains("on");
+      set(tab, "role", "tab");
+      set(tab, "aria-selected", on ? "true" : "false");
+      set(tab, "tabindex", on ? "0" : "-1");
+    }
     return all;
   }
 
@@ -253,6 +264,18 @@
       const r = chat.getBoundingClientRect();
       const at = { bubbles: true, cancelable: true, clientX: r.left + 24, clientY: r.top + r.height / 2 };
       chat.dispatchEvent(new MouseEvent("contextmenu", at));
+      return;
+    }
+    const tab = e.target.closest ? e.target.closest(TABS) : null;
+    if (tab) {
+      // Showing a tab draws the panel anew; focus comes back to the panel's Tab stop, the
+      // tab that is shown then.
+      const tabs = Array.from(document.querySelectorAll(TABS));
+      const i = tabs.indexOf(tab);
+      const to = { left: i - 1, right: i + 1, home: 0, end: tabs.length - 1, enter: i, space: i };
+      if (!Object.prototype.hasOwnProperty.call(to, chord)) return;
+      e.preventDefault();
+      tabs[(to[chord] + tabs.length) % tabs.length].click();
       return;
     }
     const all = rows();

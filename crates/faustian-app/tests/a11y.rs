@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 /// The page's declared accessibility tree: `nodes` in document order, each with its `depth`,
 /// `role`, `name` (and where it is `from`), whether it is a Tab stop (`focusable`), its
-/// `aria-live` (`live`) and its states (`st`); and `bad`, the Tab stops and widgets that have
+/// `aria-live` (`live`), its states (`st`) and the names of what it `owns` (`aria-owns`); and `bad`, the Tab stops and widgets that have
 /// no role or no name.
 const AX_JS: &str = r#"
 const hidden = (e) => e.getAttribute('aria-hidden') === 'true' || e.hidden || e.getClientRects().length === 0;
@@ -80,7 +80,8 @@ const nodes = [];
     const [name, from] = nameOf(e, role);
     const st = {};
     for (const a of ['aria-checked', 'aria-selected', 'aria-expanded', 'aria-pressed', 'aria-modal', 'aria-haspopup', 'aria-keyshortcuts']) if (e.hasAttribute(a)) st[a.slice(5)] = e.getAttribute(a);
-    nodes.push({ depth, role, name, from, focusable, live, st, el: e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).join('.') : '') + (e.id ? '#' + e.id : '') });
+    const owns = (e.getAttribute('aria-owns') || '').split(/\s+/).filter(Boolean).map((id) => { const o = document.getElementById(id); return o ? nameOf(o, roleOf(o))[0] : null; });
+    nodes.push({ depth, role, name, from, focusable, live, st, owns, el: e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).join('.') : '') + (e.id ? '#' + e.id : '') });
     d = depth + 1;
   }
   for (const c of e.children) walk(c, d);
@@ -188,6 +189,28 @@ fn the_chat_page_says_what_a_screen_reader_needs() {
         }
         // The user's message is an article named by who wrote it.
         node(&tree, "article", word("Sen", "You"));
+        // The card's box of what is asked opens from the keyboard: its label is a button.
+        let details = word("Adım ayrıntısı", "Step details");
+        let toggle = node(&tree, "button", details);
+        assert!(
+            toggle["focusable"] == true && toggle["st"]["expanded"] == "false",
+            "{toggle}"
+        );
+        d.chat(
+            "document.querySelector('.io > .row > .lab[role=\"button\"]').focus(); return true;",
+        )?;
+        assert_eq!(d.chat(&press("Enter", "Enter", ""))?, true);
+        let tree = d.chat(AX_JS)?;
+        assert_eq!(node(&tree, "button", details)["st"]["expanded"], "true");
+        assert_eq!(
+            d.chat("return document.querySelector('.io').classList.contains('open');")?,
+            true
+        );
+        // The box itself is no button: what it holds stays text a reader can read.
+        assert_eq!(
+            d.chat("return document.querySelector('.io').getAttribute('role');")?,
+            Value::Null
+        );
 
         // Answered: the agent's answer is said when its turn is over, and is an article.
         d.chat("document.querySelector('button[data-act=\"decide\"][data-option=\"allow\"]').click(); return true;")?;
@@ -225,6 +248,36 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         node(&tree, "complementary", "Bağlam");
         node(&tree, "region", "Sohbet");
         node(&tree, "listbox", "Açık sohbetler");
+        // The list's heading ("Bugün", or "Çalışıyor · 1" while the new chat starts) is a
+        // group that owns the rows under it.
+        let owns_chat = |g: &&&Value| {
+            g["owns"].as_array().is_some_and(|o| {
+                o.iter()
+                    .any(|n| n.as_str().is_some_and(|n| n.starts_with("Chat 1, ")))
+            })
+        };
+        let groups = with_role(&tree, "group");
+        let group = groups
+            .iter()
+            .find(owns_chat)
+            .unwrap_or_else(|| panic!("no group owns the chat's row: {groups:?}"));
+        assert!(
+            group["name"]
+                .as_str()
+                .is_some_and(|n| n.chars().count() >= 5),
+            "the group has no name: {group}"
+        );
+        // The context panel's tabs.
+        node(&tree, "tablist", "Bağlam sekmeleri");
+        let tabs = with_role(&tree, "tab");
+        assert_eq!(tabs.len(), 4, "{:?}", names(&tree, "tab"));
+        assert_eq!(
+            tabs.iter()
+                .filter(|t| t["st"]["selected"] == "true" && t["focusable"] == true)
+                .count(),
+            1,
+            "one tab is shown, and it is the Tab stop: {tabs:?}"
+        );
         // Named by what it searches, not by its key hint ("⌘⌥J").
         let search = node(&tree, "textbox", "Ajanlarda ve sohbetlerde ara");
         assert_eq!(search["st"]["keyshortcuts"], "Meta+Alt+J", "{search}");

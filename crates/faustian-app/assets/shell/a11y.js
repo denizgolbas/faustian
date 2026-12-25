@@ -14,6 +14,9 @@
 //   letters. The search box is named by what it searches, not by its key hint.
 // - A key hint drawn in a button ("⌘J") is hidden from the name and given as
 //   `aria-keyshortcuts`.
+// - The list's group headings ("Bugün", "Seni bekliyor · 2") are groups that own the rows
+//   under them (`aria-owns`: v2 draws heading and rows side by side). The context panel's
+//   tabs (a tablist, in focus-start.js) are named.
 // - In the new agent dialog: the task box, the switch, the groups of choices (account, folder,
 //   work place, work mode) and a menu are named.
 (() => {
@@ -53,6 +56,29 @@
   const rowName = (row) =>
     [textOf(row, ".nm"), textOf(row, ".l2"), textOf(row, ".l3").replace(/^✓\s*/, ""), textOf(row, ".l4"), textOf(row, ".tm")].filter(Boolean).join(", ");
 
+  // A heading and the rows that follow it, up to the next heading, as one group.
+  let rowIds = 0;
+  function groups(list) {
+    let group = null;
+    let owned = [];
+    const close = () => set(group, "aria-owns", owned.join(" "));
+    for (const el of list ? list.children : []) {
+      if (el.classList.contains("grp")) {
+        close();
+        group = el;
+        owned = [];
+        set(el, "role", "group");
+        set(el, "aria-label", clean(el.textContent));
+        // Its text is the group's name; read once.
+        for (const child of el.children) set(child, "aria-hidden", "true");
+      } else if (group && el.matches(".it, button.fold")) {
+        if (!el.id) el.id = `fa-row-${++rowIds}`;
+        owned.push(el.id);
+      }
+    }
+    close();
+  }
+
   function dress() {
     set(root, "aria-live", "off");
     const inbox = root.querySelector("aside.panel.inbox");
@@ -78,6 +104,8 @@
       set(hint.parentElement, "aria-keyshortcuts", shortcut(hint.textContent));
     }
     for (const row of root.querySelectorAll(".inbox .list > .it")) set(row, "aria-label", rowName(row));
+    groups(root.querySelector(".inbox .list"));
+    set(root.querySelector(".ctxp .aj-tabs"), "aria-label", "Bağlam sekmeleri");
     set(root.querySelector(".rowmenu"), "aria-label", "Sohbet menüsü");
 
     const modal = document.querySelector(".na-modal");
