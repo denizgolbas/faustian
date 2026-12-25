@@ -201,7 +201,7 @@ test('a reader beside a writing hub always sees a whole prefix', async (t) => {
   assert.deepEqual([final.status, final.out.lastSeq, final.out.torn], [0, batches * per, null]);
   assert.ok(final.out.segments.length > 3);
   t.diagnostic(`${reads} reads while the hub wrote, ${midway} of them midway`);
-  assert.ok(midway >= 1, `the reader ran while the hub wrote (${reads} reads)`);
+  assert.ok(midway >= 3, `the reader ran while the hub wrote (${reads} reads, ${midway} midway)`);
 });
 
 test('broken bytes: the writer and the reader agree on what is torn and what is damage', (t) => {
