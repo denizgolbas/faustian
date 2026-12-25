@@ -36,6 +36,7 @@ use crate::drive;
 use fa_island_host::{Inbox, Incoming, Island, Spec};
 
 mod focus_glue;
+pub(crate) mod menus;
 
 const ISLAND_BG: u32 = 0x0e0e11;
 const TICK: Duration = Duration::from_millis(16);
