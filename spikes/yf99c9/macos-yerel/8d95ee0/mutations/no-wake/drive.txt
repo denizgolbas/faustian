@@ -1,0 +1,25 @@
+PASS connect (0.0 ms): pid 21761 macos/aarch64 after 607 ms
+FAIL island attached (10575.4 ms): timeout: Event { event: "island.attached", after: 0 } not met in 10422 ms (1 checks, 4 events, 0 frames)
+PASS query native by test_id (39.9 ms): bounds [12.0, 8.5, 56.0, 30.5]
+PASS query native by role (0.2 ms): ["top.start"]
+PASS native click (7.6 ms): clicked at (40.0, 23.75); count 1 at frame 2
+FAIL wait_for app event without polling (10501.5 ms): timeout: Event { event: "job.done", after: 4 } not met in 10500 ms (1 checks, 1 events, 1 frames)
+FAIL wait_for does not block other calls (10401.0 ms): timeout: Text { test_id: "top.status", text: "done 2" } not met in 10390 ms (1 checks, 1 events, 1 frames)
+PASS native type (35.3 ms): "Merhaba ş1" at frame 17, focused
+PASS native key (23.3 ms): handled true
+PASS island query (1014.5 ms): #go at [242.25, 97.0] in the window = page [242.25, 49.0] + island origin [0.0, 48.0]
+PASS island type (4.7 ms): value and the page's input listener
+PASS island click reaches host over bridge (8.2 ms): demo.greet {"text":"Merhaba, Dünya"} → native label
+FAIL wait right after input answers at once (3153.2 ms): round 1 after 3153 ms: timeout: Text { test_id: "top.island", text: "Merhaba, Dünya1" } not met in 3149 ms (1 checks, 1 events, 1 frames)
+PASS island wait_for without polling (303.2 ms): waited 299.0 ms, 2 checks for 1 DOM changes
+PASS island eval (1.6 ms): "T-0.1 ada:3:object"
+PASS island eval error (1.5 ms): boom
+PASS island call without an answer fails by name (315.7 ms): after 316 ms: the page did not answer in time
+PASS island eval ignores blind answers (7.1 ms): 67 blind answers ignored; the driver object cannot be swapped
+PASS bridge rate limit surfaces as error (56.4 ms): 700 calls at once: 427 answered, 273 rate_limited, 0 other
+PASS wait_for timeout (315.6 ms): after 316 ms: Event { event: "never", after: 0 } not met in 315 ms (1 checks, 0 events, 0 frames)
+PASS unknown element refused (1.3 ms): no element top.nope in the last frame
+PASS quit (20.1 ms): connection closed; the process ended (an `open`ed app is not our child: no exit code)
+run 1/1: 18/22 checks passed
+expect red "wait_for app event without polling": red (caught)
+expect red "wait_for does not block other calls": red (caught)

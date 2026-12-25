@@ -1,0 +1,171 @@
+{
+  "os": "macos",
+  "arch": "aarch64",
+  "mutate": "no-wake",
+  "checks": [
+    {
+      "name": "connect",
+      "pass": true,
+      "ms": 0.0037500000000000003,
+      "detail": "pid 21761 macos/aarch64 after 607 ms"
+    },
+    {
+      "name": "island attached",
+      "pass": false,
+      "ms": 10575.369542,
+      "detail": "timeout: Event { event: \"island.attached\", after: 0 } not met in 10422 ms (1 checks, 4 events, 0 frames)"
+    },
+    {
+      "name": "query native by test_id",
+      "pass": true,
+      "ms": 39.857458,
+      "detail": "bounds [12.0, 8.5, 56.0, 30.5]"
+    },
+    {
+      "name": "query native by role",
+      "pass": true,
+      "ms": 0.22008299999999997,
+      "detail": "[\"top.start\"]"
+    },
+    {
+      "name": "native click",
+      "pass": true,
+      "ms": 7.598458,
+      "detail": "clicked at (40.0, 23.75); count 1 at frame 2"
+    },
+    {
+      "name": "wait_for app event without polling",
+      "pass": false,
+      "ms": 10501.478958,
+      "detail": "timeout: Event { event: \"job.done\", after: 4 } not met in 10500 ms (1 checks, 1 events, 1 frames)"
+    },
+    {
+      "name": "wait_for does not block other calls",
+      "pass": false,
+      "ms": 10400.971249999999,
+      "detail": "timeout: Text { test_id: \"top.status\", text: \"done 2\" } not met in 10390 ms (1 checks, 1 events, 1 frames)"
+    },
+    {
+      "name": "native type",
+      "pass": true,
+      "ms": 35.311917,
+      "detail": "\"Merhaba ş1\" at frame 17, focused"
+    },
+    {
+      "name": "native key",
+      "pass": true,
+      "ms": 23.277040999999997,
+      "detail": "handled true"
+    },
+    {
+      "name": "island query",
+      "pass": true,
+      "ms": 1014.52925,
+      "detail": "#go at [242.25, 97.0] in the window = page [242.25, 49.0] + island origin [0.0, 48.0]"
+    },
+    {
+      "name": "island type",
+      "pass": true,
+      "ms": 4.742792,
+      "detail": "value and the page's input listener"
+    },
+    {
+      "name": "island click reaches host over bridge",
+      "pass": true,
+      "ms": 8.196125,
+      "detail": "demo.greet {\"text\":\"Merhaba, Dünya\"} → native label"
+    },
+    {
+      "name": "wait right after input answers at once",
+      "pass": false,
+      "ms": 3153.2345,
+      "detail": "round 1 after 3153 ms: timeout: Text { test_id: \"top.island\", text: \"Merhaba, Dünya1\" } not met in 3149 ms (1 checks, 1 events, 1 frames)"
+    },
+    {
+      "name": "island wait_for without polling",
+      "pass": true,
+      "ms": 303.212709,
+      "detail": "waited 299.0 ms, 2 checks for 1 DOM changes"
+    },
+    {
+      "name": "island eval",
+      "pass": true,
+      "ms": 1.5927090000000002,
+      "detail": "\"T-0.1 ada:3:object\""
+    },
+    {
+      "name": "island eval error",
+      "pass": true,
+      "ms": 1.473583,
+      "detail": "boom"
+    },
+    {
+      "name": "island call without an answer fails by name",
+      "pass": true,
+      "ms": 315.728583,
+      "detail": "after 316 ms: the page did not answer in time"
+    },
+    {
+      "name": "island eval ignores blind answers",
+      "pass": true,
+      "ms": 7.090542,
+      "detail": "67 blind answers ignored; the driver object cannot be swapped"
+    },
+    {
+      "name": "bridge rate limit surfaces as error",
+      "pass": true,
+      "ms": 56.435582999999994,
+      "detail": "700 calls at once: 427 answered, 273 rate_limited, 0 other"
+    },
+    {
+      "name": "wait_for timeout",
+      "pass": true,
+      "ms": 315.555416,
+      "detail": "after 316 ms: Event { event: \"never\", after: 0 } not met in 315 ms (1 checks, 0 events, 0 frames)"
+    },
+    {
+      "name": "unknown element refused",
+      "pass": true,
+      "ms": 1.3302500000000002,
+      "detail": "no element top.nope in the last frame"
+    },
+    {
+      "name": "quit",
+      "pass": true,
+      "ms": 20.140291,
+      "detail": "connection closed; the process ended (an `open`ed app is not our child: no exit code)"
+    }
+  ],
+  "numbers": {
+    "connect_ms": 606.884333,
+    "attached_ms": 0.0,
+    "query": {
+      "n": 50,
+      "min": 0.09575,
+      "median": 0.279583,
+      "p95": 1.542416,
+      "max": 15.156958
+    },
+    "island_query": {
+      "n": 50,
+      "min": 0.938625,
+      "median": 25.080499999999997,
+      "p95": 26.922125,
+      "max": 30.540833
+    },
+    "wait_evals": 0,
+    "wait_events": 0,
+    "wait_frames": 0,
+    "wait_ms": 0.0,
+    "text_wait_evals": 0,
+    "text_wait_frames": 0,
+    "text_wait_ms": 0.0,
+    "island_wait_evals": 2,
+    "island_wait_changes": 1,
+    "island_wait_ms": 299.0,
+    "back_to_back_max_ms": 0.0,
+    "burst_ok": 427,
+    "burst_rate_limited": 273,
+    "burst_other": 0
+  }
+}

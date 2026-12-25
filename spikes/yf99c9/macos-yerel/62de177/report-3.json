@@ -1,0 +1,137 @@
+{
+  "os": "macos",
+  "arch": "aarch64",
+  "mutate": null,
+  "checks": [
+    {
+      "name": "connect",
+      "pass": true,
+      "ms": 0.004625,
+      "detail": "pid 83438 macos/aarch64 after 333 ms"
+    },
+    {
+      "name": "island attached",
+      "pass": true,
+      "ms": 274.25699999999995,
+      "detail": "607 ms after start"
+    },
+    {
+      "name": "query native by test_id",
+      "pass": true,
+      "ms": 51.831375,
+      "detail": "bounds [12.0, 8.5, 56.0, 30.5]"
+    },
+    {
+      "name": "query native by role",
+      "pass": true,
+      "ms": 3.217875,
+      "detail": "[\"top.start\"]"
+    },
+    {
+      "name": "native click",
+      "pass": true,
+      "ms": 4.22825,
+      "detail": "clicked at (40.0, 23.75); count 1 at frame 2"
+    },
+    {
+      "name": "wait_for app event without polling",
+      "pass": true,
+      "ms": 316.048167,
+      "detail": "waited 312.6 ms, 2 checks for 1 wake-ups"
+    },
+    {
+      "name": "wait_for does not block other calls",
+      "pass": true,
+      "ms": 317.85779199999996,
+      "detail": "query answered in 0.9 ms; the wait ended after 313.3 ms"
+    },
+    {
+      "name": "native type",
+      "pass": true,
+      "ms": 26.067,
+      "detail": "\"Merhaba ş1\" at frame 15, focused"
+    },
+    {
+      "name": "native key",
+      "pass": true,
+      "ms": 29.131708999999997,
+      "detail": "handled true"
+    },
+    {
+      "name": "island query",
+      "pass": true,
+      "ms": 990.0704999999999,
+      "detail": "#go at [242.25,97.0,55.625,22] (window coords)"
+    },
+    {
+      "name": "island type",
+      "pass": true,
+      "ms": 2.901083
+    },
+    {
+      "name": "island click reaches host over bridge",
+      "pass": true,
+      "ms": 8412.212042000001,
+      "detail": "demo.greet {\"text\":\"Merhaba, Dünya\"} → native label"
+    },
+    {
+      "name": "island wait_for without polling",
+      "pass": true,
+      "ms": 320.331792,
+      "detail": "waited 296.0 ms, 2 checks"
+    },
+    {
+      "name": "island eval",
+      "pass": true,
+      "ms": 2.810458,
+      "detail": "\"T-0.1 ada:3:object\""
+    },
+    {
+      "name": "island eval error",
+      "pass": true,
+      "ms": 1.176875,
+      "detail": "boom"
+    },
+    {
+      "name": "wait_for timeout",
+      "pass": true,
+      "ms": 315.525083,
+      "detail": "after 316 ms: Event { event: \"never\", after: 0 } not met in 315 ms (1 checks, 0 wake-ups)"
+    },
+    {
+      "name": "unknown element refused",
+      "pass": true,
+      "ms": 2.10975,
+      "detail": "no element top.nope in the last frame"
+    },
+    {
+      "name": "quit",
+      "pass": true,
+      "ms": 0.9250830000000001,
+      "detail": "connection closed"
+    }
+  ],
+  "numbers": {
+    "connect_ms": 332.56275,
+    "attached_ms": 606.861417,
+    "query": {
+      "n": 50,
+      "min": 0.099584,
+      "median": 0.41162499999999996,
+      "p95": 5.132834,
+      "max": 9.441667
+    },
+    "island_query": {
+      "n": 50,
+      "min": 0.337708,
+      "median": 24.389666000000002,
+      "p95": 37.643625,
+      "max": 45.716291999999996
+    },
+    "wait_evals": 2,
+    "wait_wakes": 1,
+    "wait_ms": 312.55258299999997,
+    "island_wait_evals": 2,
+    "island_wait_ms": 296.0
+  }
+}

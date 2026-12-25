@@ -3,14 +3,14 @@ id: cbs19b
 parent: zr32r3
 order: "y"
 title: Kapalı beta için prototip ekran görüntüleri
-status: toReview
+status: accepted
 flags: [haiku]
 blockedBy: [yz9pm4]
 createdBy: agent
 pr: https://github.com/denizgolbas/faustian/pull/168
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-25T14:40:00Z
-rev: 6
+updated: 2026-12-25T17:19:18Z
+rev: 7
 account: claude-altay-ea-claude
 effort: medium
 mode: auto

@@ -1908,6 +1908,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "faustian-watchdog"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "fax"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5895,6 +5903,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "s3-chats"
+version = "0.0.0"
+dependencies = [
+ "gpui",
+ "gpui_platform",
+ "gtk",
+ "http",
+ "raw-window-handle",
+ "s1-bridge",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "wry",
+]
+
+[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6561,6 +6585,23 @@ dependencies = [
  "pkg-config",
  "toml 1.2.3+spec-1.1.0",
  "version-compare",
+]
+
+[[package]]
+name = "t01-driver"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "gpui",
+ "gpui_platform",
+ "libc",
+ "objc2 0.6.5",
+ "raw-window-handle",
+ "s1-bridge",
+ "s1-island-linux",
+ "serde",
+ "serde_json",
+ "wry",
 ]
 
 [[package]]
