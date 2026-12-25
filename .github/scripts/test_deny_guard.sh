@@ -21,7 +21,8 @@ make_repo() { # fresh repo with the real scripts and root deny.toml
   git -C "$d" init -q; git -C "$d" config user.email t@example.com; git -C "$d" config user.name t
 }
 plant() { # dir, then "deny" (copy of the root file) or a file to use as deny.toml, or nothing
-  mkdir -p "$d/$1/src"; printf '[package]\nname="x"\nversion="0.1.0"\nedition="2021"\n[workspace]\n' >"$d/$1/Cargo.toml"
+  mkdir -p "$d/$1/src"
+  printf '%s\n[package]\nname="x"\nversion="0.1.0"\nedition="2021"\n%s\n' "${WS_TOP:-}" "${WS_TABLE-[workspace]}" >"$d/$1/Cargo.toml"
   echo '' >"$d/$1/src/lib.rs"
   case "${2:-}" in deny) cp "$d/deny.toml" "$d/$1/deny.toml" ;; "") ;; *) cp "$2" "$d/$1/deny.toml" ;; esac
   git -C "$d" add -A
@@ -63,10 +64,20 @@ make_repo; plant crates/x deny; plant crates/x/fuzz;         expect "nested work
 make_repo; plant crates/x deny; plant crates/x/fuzz deny;    expect "nested workspace with deny.toml is green" 0 run
 make_repo; plant crates/x "$(case_file)";                    expect "a plain local policy is green" 0 run
 make_repo; plant crates/x "$(TAIL='[[licenses.exceptions]]
-crate = "libfuzzer-sys"
-allow = ["NCSA"]' case_file)"; expect "plan/13 exception as a table is green" 0 run
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]' case_file)"; expect "plan/13 exception as a table is green" 0 run
+make_repo; plant crates/x/fuzz "$(LIC_EXTRA='exceptions = [ { allow = ["NCSA"], crate = "libfuzzer-sys" } ]' case_file)"
+expect "NCSA for libfuzzer-sys in a fuzz workspace is green" 0 run
 make_repo; plant crates/x "$(LIC_EXTRA='exceptions = [ { allow = ["NCSA"], crate = "libfuzzer-sys" } ]' case_file)"
-expect "plan/13 exception as an inline table is green" 0 run
+expect "NCSA for libfuzzer-sys outside a fuzz workspace is red" 1 run
+
+# How a workspace is spelled must not hide it from the guard.
+make_repo; WS_TABLE='[ workspace ]' plant crates/x/fuzz;     expect "'[ workspace ]' without deny.toml is red" 1 run
+make_repo; WS_TABLE='' WS_TOP='workspace = {}' plant crates/x/fuzz; expect "'workspace = {}' without deny.toml is red" 1 run
+make_repo; WS_TABLE='[workspace.package]' plant crates/x/fuzz; expect "'[workspace.package]' without deny.toml is red" 1 run
+make_repo; WS_TABLE='[ workspace ]' plant crates/x/fuzz "$(case_file)"; expect "'[ workspace ]' with a clean deny.toml is green" 0 run
+make_repo; WS_TABLE='[workspace' plant crates/x/fuzz;        expect "a Cargo.toml that does not parse is red" 1 run
+make_repo; WS_TABLE='' plant crates/x;                       expect "a plain package (no workspace key) needs no deny.toml" 0 run
 
 # The five bypasses of a hand-written parser, and more.
 make_repo; plant crates/x "$(ALLOW_EXTRA="'GPL-3.0-only'," case_file)";  expect "single-quoted GPL in allow is red" 1 run

@@ -2,6 +2,7 @@
 """A local deny.toml may not be looser than the root one: default deny, compared by meaning.
 
     deny_policy.py ROOT_DENY.toml LOCAL_DENY.toml
+    deny_policy.py workspaces CARGO_TOML...     # prints the ones that start a Cargo workspace
 
 Both files are parsed with `tomllib` (Python 3.11+; the script stops if it is missing, it never
 guesses), so quoting, spacing, inline tables and quoted keys cannot hide anything. Every key of the
@@ -20,6 +21,7 @@ local file must be one this script knows, and each is checked for what it can lo
 Anything new needs an owner decision in plan/13 first, then a line in EXCEPTIONS below.
 """
 import json
+import os
 import sys
 
 try:
@@ -32,8 +34,10 @@ EXCEPTIONS = {
     ("target-lexicon", "Apache-2.0 WITH LLVM-exception"),  # 25 Dec: build-time only
     ("webpki-roots", "CDLA-Permissive-2.0"),  # 24 Dec: root certificate data
     ("webpki-root-certs", "CDLA-Permissive-2.0"),  # 24 Dec: root certificate data
-    ("libfuzzer-sys", "NCSA"),  # 24 Dec: fuzz workspaces only
+    ("libfuzzer-sys", "NCSA"),  # 24 Dec: fuzz workspaces only (see FUZZ_ONLY)
 }
+# Exceptions that plan/13 allows only in a fuzz workspace (a directory named `fuzz` on its path).
+FUZZ_ONLY = {("libfuzzer-sys", "NCSA")}
 
 # cargo-deny's own defaults, used when the root file does not set the key.
 STRICT = {"allow": 0, "warn": 1, "deny": 2}
@@ -60,8 +64,9 @@ def subset_of_root(local, root, section, key, what, errors):
             errors.append(f"{section}.{key}: {canon(e)} is not in the root deny.toml ({what})")
 
 
-def check(root, local):
+def check(root, local, local_path=""):
     errors = []
+    in_fuzz = "fuzz" in os.path.normpath(os.path.dirname(local_path)).split(os.sep)
 
     def table(doc, name):
         v = doc.get(name, {})
@@ -93,8 +98,11 @@ def check(root, local):
         if extra:
             errors.append(f"licenses.exceptions: unknown keys {sorted(extra)}")
         for l in e.get("allow", []):
-            if (e.get("crate"), l) not in EXCEPTIONS | root_ex:
+            pair = (e.get("crate"), l)
+            if pair not in EXCEPTIONS | root_ex:
                 errors.append(f"licenses.exceptions: {e.get('crate')!r} -> {l!r} is not a plan/13 decision")
+            elif pair in FUZZ_ONLY and pair not in root_ex and not in_fuzz:
+                errors.append(f"licenses.exceptions: {e.get('crate')!r} -> {l!r} is allowed only in a fuzz workspace (plan/13)")
     subset_of_root(local, root, "licenses", "clarify", "a clarification can relabel a crate's licence", errors)
     if "version" in lic and lic["version"] != rlic.get("version"):
         errors.append("licenses.version differs from the root")
@@ -133,7 +141,26 @@ def check(root, local):
     return errors
 
 
+def workspaces(paths):
+    """Cargo.toml files that start a workspace: parsed, not grepped, so `[ workspace ]`,
+    `workspace = {}` and any other spelling count. A file that does not parse is an error."""
+    bad = False
+    for path in paths:
+        try:
+            with open(path, "rb") as f:
+                doc = tomllib.load(f)
+        except (OSError, tomllib.TOMLDecodeError) as e:
+            print(f"::error file={path}::cannot parse Cargo.toml, so its workspace status is unknown ({e})", file=sys.stderr)
+            bad = True
+            continue
+        if "workspace" in doc:
+            print(path)
+    return 1 if bad else 0
+
+
 def main(argv):
+    if len(argv) >= 2 and argv[1] == "workspaces":
+        return workspaces(argv[2:])
     with open(argv[1], "rb") as f:
         root = tomllib.load(f)
     with open(argv[2], "rb") as f:
@@ -141,7 +168,7 @@ def main(argv):
     if not root.get("licenses", {}).get("allow"):
         print(f"{argv[1]}: no licenses.allow list found")
         return 1
-    errors = check(root, local)
+    errors = check(root, local, argv[2])
     for e in errors:
         print(f"{argv[2]}: {e}")
     return 1 if errors else 0

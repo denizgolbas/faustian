@@ -51,8 +51,12 @@
 //! - On Windows a turn with CPU between limit − tick and the limit is classed `Busy` even if part of
 //!   its wall time was starvation, and the CPU reading itself can be one tick low.
 //! - On a virtual machine the host can steal CPU time that the guest counts as thread CPU time, so
-//!   a 2 ms turn can very rarely read as `Busy` (seen at about 1 in 1000 on a loaded Linux VM). The
-//!   load test retries up to three times for this; a real bug fails every attempt.
+//!   a 2 ms turn can very rarely read as `Busy`, or as `Blocked` (about 1 in 3000 turns on a loaded
+//!   Linux VM). A container CPU quota (CFS throttling) does the same: throttled time is neither CPU
+//!   time nor run-queue wait, so it counts as waiting (about 4 to 11 `Blocked` in 3000 turns at 4x
+//!   load on 2 CPUs). **On a loaded runner one `Blocked` or `Busy` stall is not proof**; the
+//!   same turn failing in every repeat of [`RepeatGate`] is. The load test retries up to three
+//!   times for this; a real bug fails every attempt.
 //! - Reading the thread's clocks costs a few system calls per span: for debug builds only.
 //! - Where thread CPU time is missing ([`cpu::thread_cpu_time`] returns `None`) every over-limit
 //!   turn is classed `Busy`: the limit is then plain wall time.
@@ -379,12 +383,23 @@ pub type TurnId = (&'static str, u64);
 ///
 /// A turn over the limit and `Starved` in only some repeats is reported, not failed.
 ///
-/// Limits: the turns of the repeats must line up (a scenario that is not deterministic in its span
-/// order compares the wrong turns); and a block that happens in only some repeats (a cold disk
-/// cache on the first run) is reported, not failed.
+/// Limits:
+/// - The turns of the repeats must line up (a scenario that is not deterministic in its span order
+///   compares the wrong turns).
+/// - A block that happens in only some repeats (a cold disk cache on the first run) is reported,
+///   not failed.
+/// - Noise can still hit the same turn in every repeat. If a fraction `p` of the turns of a run is
+///   starved, independently, a scenario of `N` turns false-fails with probability about
+///   `N * p^repeats` (1000 turns at 5 % starved: 12 % with 3 repeats, 0.03 % with 5). Measured
+///   on a Mac under heavy load, the failing turns were spread over the whole run, not at its start,
+///   so this is the arithmetic of the rule and not a warm-up effect; no turns are skipped. Where
+///   the machine is loaded, use more repeats, or [`RepeatGate::with_min_wall`]: the every-repeat
+///   rule then counts only stalls whose wall time is at least that long, and noise is rarely twice
+///   the limit while a blocking call is as long in every repeat.
 #[derive(Debug)]
 pub struct RepeatGate {
     repeats: usize,
+    min_wall: Duration,
     runs: Vec<Vec<Stall>>,
 }
 
@@ -401,8 +416,16 @@ impl RepeatGate {
         assert!(repeats >= 1);
         RepeatGate {
             repeats,
+            min_wall: Duration::ZERO,
             runs: Vec::new(),
         }
+    }
+
+    /// For the every-repeat rule, counts only stalls that lasted at least `min_wall` (for example
+    /// `2 * LIMIT`). `Busy`, `Blocked` and hangs fail whatever their length.
+    pub fn with_min_wall(mut self, min_wall: Duration) -> RepeatGate {
+        self.min_wall = min_wall;
+        self
     }
 
     /// Adds the stalls of one finished run.
@@ -430,7 +453,10 @@ impl RepeatGate {
                 .filter(is)
                 .any(|s| s.kind != Some(Kind::Starved));
             let every = self.runs.len() >= self.repeats
-                && self.runs.iter().all(|r| r.iter().any(|s| is(&s)));
+                && self
+                    .runs
+                    .iter()
+                    .all(|r| r.iter().any(|s| is(&s) && s.wall >= self.min_wall));
             if hard || every {
                 failing.push(turn);
             } else {
@@ -649,38 +675,84 @@ mod tests {
         assert!(g.verdict().failing.is_empty());
     }
 
-    /// 3 runs of 1000 turns with the same label; each run has random starved turns (a seeded
-    /// generator, 5 % of the turns, chosen so that no turn is hit in all three runs).
-    #[test]
-    #[allow(clippy::needless_range_loop)] // `run` is a column of `hit`, not a plain index
-    fn a_thousand_same_label_turns_with_random_noise_do_not_fail() {
-        let mut seed = 0x2545_f491_4f6c_dd1du64;
-        let mut next = move || {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed
-        };
-        let mut hit = vec![[false; 3]; 1000];
-        for run in 0..3 {
-            let mut n = 0;
-            while n < 50 {
-                let t = (next() % 1000) as usize;
-                let others = hit[t].iter().filter(|h| **h).count();
-                if !hit[t][run] && others < 2 {
-                    hit[t][run] = true;
-                    n += 1;
-                }
-            }
+    /// Seeded xorshift, for noise that is independent between runs.
+    fn rng(seed: u64) -> impl FnMut() -> u64 {
+        let mut x = seed;
+        move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
         }
+    }
+
+    /// 3 runs of 1000 turns with the same label; each run has independent random starved turns
+    /// (2 % per turn). The chance that some turn is hit in all three is about 1000 * 0.02^3 = 0.8 %,
+    /// and this seed has none. (The test can fail only by a rule change or by another seed.)
+    #[test]
+    fn independent_noise_of_two_percent_does_not_fail_with_this_seed() {
+        let mut next = rng(0x2545_f491_4f6c_dd1d);
         let mut g = RepeatGate::new(3);
-        for run in 0..3 {
-            let ids = (0..1000u64).filter(|t| hit[*t as usize][run]);
-            g.add_run(ids.map(|t| starved("key-down", t)).collect());
+        for _ in 0..3 {
+            let run = (0..1000u64)
+                .filter(|_| next() % 100 < 2)
+                .map(|t| starved("key-down", t))
+                .collect();
+            g.add_run(run);
         }
         let v = g.verdict();
         assert!(v.failing.is_empty(), "{v:?}");
-        assert!(v.reported.len() > 100);
+        assert!(!v.reported.is_empty());
+    }
+
+    /// The arithmetic of the rule, stated as a test: at 5 % noise the gate fails in a good
+    /// fraction of scenarios of 1000 turns (expected 12 %), with 5 repeats almost never.
+    #[test]
+    fn the_false_failure_rate_follows_n_times_p_to_the_repeats() {
+        let mut next = rng(0x9e37_79b9_7f4a_7c15);
+        let trial = |repeats: usize, next: &mut dyn FnMut() -> u64| {
+            let mut g = RepeatGate::new(repeats);
+            for _ in 0..repeats {
+                let run = (0..1000u64)
+                    .filter(|_| next() % 100 < 5)
+                    .map(|t| starved("key-down", t))
+                    .collect();
+                g.add_run(run);
+            }
+            !g.verdict().failing.is_empty()
+        };
+        let three = (0..400).filter(|_| trial(3, &mut next)).count();
+        let five = (0..400).filter(|_| trial(5, &mut next)).count();
+        // 12 % of 400 is about 47; 0.03 % of 400 is about 0.
+        assert!((20..=80).contains(&three), "3 repeats: {three} of 400");
+        assert!(five <= 2, "5 repeats: {five} of 400");
+    }
+
+    /// Noise that does hit the same turn in all three runs fails; that is the rule, stated.
+    #[test]
+    fn noise_that_hits_the_same_turn_in_every_repeat_fails() {
+        let mut g = RepeatGate::new(3);
+        for _ in 0..3 {
+            g.add_run(vec![starved("key-down", 20)]);
+        }
+        assert_eq!(g.verdict().failing, vec![("key-down", 20)]);
+    }
+
+    #[test]
+    fn a_minimum_wall_keeps_short_noise_out_of_the_every_repeat_rule() {
+        let long = |label, ordinal, ms| Stall {
+            wall: Duration::from_millis(ms),
+            ..starved(label, ordinal)
+        };
+        let mut g = RepeatGate::new(3).with_min_wall(2 * LIMIT);
+        // Turn 20: starved 80 ms in every run (noise, under 2 x the limit): not a failure.
+        // Turn 500: 130 ms in every run (a block): a failure.
+        for _ in 0..3 {
+            g.add_run(vec![long("k", 20, 80), long("k", 500, 130)]);
+        }
+        let v = g.verdict();
+        assert_eq!(v.failing, vec![("k", 500)]);
+        assert_eq!(v.reported, vec![("k", 20)]);
     }
 
     #[test]

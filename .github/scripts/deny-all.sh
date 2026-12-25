@@ -15,13 +15,17 @@ summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 { echo "### cargo-deny, stand-alone workspaces"; echo; echo "| workspace | result |"; echo "|---|---|"; } >>"$summary"
 
 # Every Cargo.toml under crates/, at any depth, that starts a workspace (crates/x, crates/x/fuzz, ...).
-standalone=()
-while IFS= read -r manifest; do
-  grep -q '^\[workspace\]' "$manifest" && standalone+=("$manifest")
-done < <(git ls-files 'crates/**/Cargo.toml' 'crates/*/Cargo.toml')
+# Decided by parsing the TOML (deny_policy.py), not by grepping a header: `[ workspace ]` and
+# `workspace = {}` count too, and a Cargo.toml that does not parse is an error. Works in bash 3.2.
+standalone=""
+manifests=$(git ls-files 'crates/**/Cargo.toml' 'crates/*/Cargo.toml' | sort -u)
+if [ -n "$manifests" ]; then
+  # shellcheck disable=SC2086
+  standalone=$(python3 "$(dirname "$0")/deny_policy.py" workspaces $manifests) || fail=1
+fi
 
 # Guards first (no network): a deny.toml must exist and must not be looser than the root one.
-for manifest in "${standalone[@]}"; do
+while IFS= read -r manifest; do [ -n "$manifest" ] || continue
   dir=$(dirname "$manifest")
   if [ ! -f "$dir/deny.toml" ]; then
     echo "::error file=$manifest::stand-alone workspace without deny.toml (copy deny.toml from the repo root)"
@@ -32,10 +36,10 @@ for manifest in "${standalone[@]}"; do
     echo "| $dir | **FAILED: looser than the root deny.toml** |" >>"$summary"
     fail=1
   fi
-done
+done <<< "$standalone"
 [ -z "${DENY_GUARDS_ONLY:-}" ] || exit "$fail"
 
-for manifest in "${standalone[@]}"; do
+while IFS= read -r manifest; do [ -n "$manifest" ] || continue
   dir=$(dirname "$manifest")
   [ -f "$dir/deny.toml" ] || continue
   # crates/<name> is run by ci-pr-fast (root workspace and every crates/*/deny.toml); only the
@@ -51,7 +55,7 @@ for manifest in "${standalone[@]}"; do
     echo "| $dir | **FAILED** |" >>"$summary"
     fail=1
   fi
-done
+done <<< "$standalone"
 
 while IFS= read -r lock; do
   dir=$(dirname "$lock")
