@@ -217,6 +217,17 @@ impl ChatPane {
         self.flush_full()
     }
 
+    /// The page is gone (its island frozen or closed). Until a new page says `sys.ready`, the
+    /// pane keeps following the chat (deltas go into the model) and posts nothing; the new
+    /// page then gets the whole chat in one full update, with no new subscription. An earlier
+    /// page asked for by the old page is dropped when it comes (its request was that page's).
+    pub fn on_page_gone(&mut self) {
+        self.page_ready = false;
+        self.page_waiting = false;
+        self.paging
+            .retain(|(_, p)| !matches!(p, Paging::Earlier(_)));
+    }
+
     fn flush_full(&mut self) -> Vec<Out> {
         if !self.page_waiting {
             return vec![];
@@ -247,6 +258,10 @@ impl ChatPane {
     }
 
     fn partial(&self, ids: &[String]) -> Option<Out> {
+        // No page, or one not ready yet: its full update will carry these.
+        if !self.page_ready {
+            return None;
+        }
         let m = self.model.as_ref()?;
         let items: Vec<Value> = ids
             .iter()
