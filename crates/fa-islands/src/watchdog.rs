@@ -2,10 +2,17 @@
 //! view calls too"). The host brackets every island call it makes on the UI thread with
 //! [`Watchdog::begin`] and [`Watchdog::end`], and marks frames with [`Watchdog::frame_at`] from
 //! its frame callback. A frame's island work is the part of those calls that falls between the
-//! frame and the one before it; a frame with more than [`FRAME_LIMIT`] of it is recorded with
-//! the calls. Measuring overlap, not call lengths, matters on Windows: wry pumps the message
-//! loop while WebView2 creates a view, so GPUI may draw frames in the middle of the call; only
-//! what a call really delays is counted.
+//! frame and the one before it.
+//!
+//! A frame is **over** when it was late (more than 1.5 frame limits after the one before: a
+//! missed display refresh) and more than [`FRAME_LIMIT`] of that interval was island work. Both
+//! parts matter on Windows: wry pumps the message loop while WebView2 creates a view, so GPUI
+//! may keep drawing on time in the middle of a long call; such a frame is not delayed by the
+//! call although the call covers its whole interval. Late frames with less island work than
+//! the limit are counted too (`frames_late`), as context: something else made them late.
+//!
+//! Calls may nest (WebView2 calls the IPC handler from inside the creation's message pump);
+//! the outer call covers the inner one.
 
 use std::{
     collections::BTreeMap,
@@ -39,8 +46,10 @@ pub struct OverFrame {
 pub struct Report {
     pub frames: u64,
     pub limit_ms: f64,
-    /// Frames whose island work was over the limit.
+    /// Late frames whose island work was over the limit.
     pub frames_over: u64,
+    /// Late frames, whatever made them late.
+    pub frames_late: u64,
     pub worst_frame_ms: f64,
     pub worst_call: Option<(String, f64)>,
     pub over: Vec<OverFrame>,
@@ -49,13 +58,18 @@ pub struct Report {
 
 pub struct Watchdog {
     limit: Duration,
+    /// A frame interval longer than this is a late frame.
+    late: Duration,
     frames: u64,
     last_frame: Option<Instant>,
     /// The call running now, if any.
     open: Option<(&'static str, Instant)>,
+    /// Calls begun inside the open one.
+    depth: u32,
     /// Calls that ended since the last frame: (name, start, end).
     done: Vec<(&'static str, Instant, Instant)>,
     frames_over: u64,
+    frames_late: u64,
     worst: Duration,
     worst_call: Option<(&'static str, Duration)>,
     over: Vec<OverFrame>,
@@ -76,11 +90,14 @@ impl Watchdog {
     pub fn new(limit: Duration) -> Self {
         Self {
             limit,
+            late: limit * 3 / 2,
             frames: 0,
             last_frame: None,
             open: None,
+            depth: 0,
             done: Vec::new(),
             frames_over: 0,
+            frames_late: 0,
             worst: Duration::ZERO,
             worst_call: None,
             over: Vec::new(),
@@ -99,11 +116,18 @@ impl Watchdog {
     }
 
     pub fn begin(&mut self, call: &'static str, at: Instant) {
-        debug_assert!(self.open.is_none(), "island calls do not nest");
-        self.open = Some((call, at));
+        if self.open.is_some() {
+            self.depth += 1;
+        } else {
+            self.open = Some((call, at));
+        }
     }
 
     pub fn end(&mut self, at: Instant) {
+        if self.depth > 0 {
+            self.depth -= 1;
+            return;
+        }
         let Some((call, start)) = self.open.take() else {
             return;
         };
@@ -122,6 +146,8 @@ impl Watchdog {
     pub fn frame_at(&mut self, at: Instant) {
         let from = self.last_frame.replace(at);
         self.frames += 1;
+        let late = from.is_some_and(|f| at.saturating_duration_since(f) > self.late);
+        self.frames_late += u64::from(late);
         let clip = |s: Instant, e: Instant| -> Duration {
             let s = from.map_or(s, |f| s.max(f));
             let e = e.min(at);
@@ -139,7 +165,7 @@ impl Watchdog {
         if work > self.worst {
             self.worst = work;
         }
-        if work > self.limit {
+        if late && work > self.limit {
             self.frames_over += 1;
             if self.over.len() < KEEP {
                 self.over.push(OverFrame {
@@ -160,6 +186,7 @@ impl Watchdog {
             frames: self.frames,
             limit_ms: ms(self.limit),
             frames_over: self.frames_over,
+            frames_late: self.frames_late,
             worst_frame_ms: ms(self.worst),
             worst_call: self.worst_call.map(|(c, d)| (c.to_string(), ms(d))),
             over: self.over.clone(),
@@ -203,13 +230,59 @@ mod tests {
         w.frame_at(at(t0, 16));
         call(&mut w, "create", t0, 17, 32);
         call(&mut w, "post", t0, 32, 34);
-        w.frame_at(at(t0, 40));
+        w.frame_at(at(t0, 41));
         let r = w.report();
         assert_eq!((r.frames, r.frames_over), (3, 1));
         assert_eq!(r.over[0].frame, 3);
         assert_eq!(r.over[0].island_ms, 17.0);
         assert_eq!(r.worst_call, Some(("create".into(), 15.0)));
         assert_eq!(r.by_call["post"].count, 2);
+        assert_eq!(r.frames_late, 1);
+    }
+
+    #[test]
+    fn on_time_frames_during_a_pumped_call_are_not_over() {
+        // Frames every 17 ms while a 100 ms creation pumps messages: on time, not delayed.
+        let t0 = Instant::now();
+        let mut w = Watchdog::default();
+        w.frame_at(t0);
+        w.begin("create", at(t0, 1));
+        for f in 1..=5 {
+            w.frame_at(at(t0, 17 * f));
+        }
+        // Then it blocks without pumping: the next frame comes 40 ms later.
+        w.frame_at(at(t0, 125));
+        w.end(at(t0, 126));
+        w.frame_at(at(t0, 142));
+        let r = w.report();
+        assert_eq!((r.frames_over, r.frames_late), (1, 1), "{r:?}");
+        assert_eq!(r.over[0].island_ms, 40.0);
+    }
+
+    #[test]
+    fn nested_calls_count_once() {
+        let t0 = Instant::now();
+        let mut w = Watchdog::default();
+        w.frame_at(t0);
+        w.begin("create", at(t0, 1));
+        call(&mut w, "ipc", t0, 3, 5);
+        w.end(at(t0, 30));
+        w.frame_at(at(t0, 31));
+        let r = w.report();
+        assert_eq!(r.over[0].island_ms, 29.0);
+        assert_eq!(r.over[0].calls, vec![("create".to_string(), 29.0)]);
+        assert!(!r.by_call.contains_key("ipc"));
+    }
+
+    #[test]
+    fn a_late_frame_without_island_work_is_late_not_over() {
+        let t0 = Instant::now();
+        let mut w = Watchdog::default();
+        w.frame_at(t0);
+        call(&mut w, "post", t0, 1, 2);
+        w.frame_at(at(t0, 50));
+        let r = w.report();
+        assert_eq!((r.frames_over, r.frames_late), (0, 1));
     }
 
     #[test]
