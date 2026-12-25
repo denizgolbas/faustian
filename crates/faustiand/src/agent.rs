@@ -6,9 +6,11 @@
 //! `CLAUDE_CONFIG_DIR=<that folder> claude` and `/login`. Nothing is written outside the data
 //! root; the agent's environment is built from a short allow-list, not inherited.
 //!
-//! The adapter is looked for in `FAUSTIAN_ACP_ADAPTERS`, then `<root>/adapters`, then v2's
-//! install (`~/.faustian/adapters`, read only). `FAUSTIAN_TEST_ACP` replaces the whole command
-//! with a stand-in agent program (tests).
+//! The adapter is looked for in `FAUSTIAN_ACP_ADAPTERS`, then `<root>/adapters` (the data root:
+//! `~/.faustian-preview/adapters` unless `FAUSTIAN_HOME` says otherwise), and only then in v2's
+//! install, `~/.faustian/adapters`: a read-only fallback, named in the hub's log when it is used
+//! ([`Launch::fallback`]). `FAUSTIAN_TEST_ACP` replaces the whole command with a stand-in agent
+//! program (tests).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -139,18 +141,32 @@ pub fn which(name: &str) -> Option<PathBuf> {
     None
 }
 
-fn adapter_entry(root: &Path) -> Option<PathBuf> {
-    let mut dirs: Vec<PathBuf> = Vec::new();
+/// The adapter's entry: the first of `own` (Faustian's folders, in order) that has it, else v2's
+/// folder `v2` (read only). `true` when it is v2's.
+fn find_adapter(own: &[PathBuf], v2: Option<&Path>) -> Option<(PathBuf, bool)> {
+    own.iter()
+        .map(|d| (d.join(ADAPTER_ENTRY), false))
+        .chain(v2.map(|d| (d.join(ADAPTER_ENTRY), true)))
+        .find(|(p, _)| p.is_file())
+}
+
+fn adapter_entry(root: &Path) -> Option<(PathBuf, bool)> {
+    let mut own: Vec<PathBuf> = Vec::new();
     if let Some(d) = std::env::var_os(ADAPTERS_ENV) {
-        dirs.push(d.into());
+        own.push(d.into());
     }
-    dirs.push(root.join("adapters"));
-    if let Some(home) = faustian_link::discover::home_from_env() {
-        dirs.push(home.join(".faustian").join("adapters"));
-    }
-    dirs.into_iter()
-        .map(|d| d.join(ADAPTER_ENTRY))
-        .find(|p| p.is_file())
+    own.push(root.join("adapters"));
+    let v2 = faustian_link::discover::home_from_env().map(|h| h.join(".faustian").join("adapters"));
+    find_adapter(&own, v2.as_deref())
+}
+
+/// How an agent is started.
+pub struct Launch {
+    pub cmd: Command,
+    /// To show in the chat (the adapter is not the pinned version).
+    pub note: Option<String>,
+    /// The adapter entry when it is v2's (`~/.faustian/adapters`, only read): the hub logs it.
+    pub fallback: Option<PathBuf>,
 }
 
 fn base(program: &Path, account_dir: &Path) -> Command {
@@ -168,29 +184,38 @@ fn base(program: &Path, account_dir: &Path) -> Command {
     cmd
 }
 
-/// The command that runs a Claude Code agent over ACP with `account` of `root`, and a note to
-/// show (the adapter is not the pinned version). Makes the account folder (0700) when missing.
-pub fn claude_command(root: &Path, account: &str) -> Result<(Command, Option<String>), String> {
+/// The command that runs a Claude Code agent over ACP with `account` of `root`. Makes the
+/// account folder (0700) when missing.
+pub fn claude_command(root: &Path, account: &str) -> Result<Launch, String> {
     check_account(account)?;
     let dir = account_dir(root, account);
     faustian_hub_life::paths::ensure_private_dir(&dir)
         .map_err(|e| format!("account folder {}: {e}", dir.display()))?;
     if let Some(stub) = std::env::var_os(TEST_ACP_ENV).filter(|v| !v.is_empty()) {
-        return Ok((base(Path::new(&stub), &dir), None));
+        return Ok(Launch {
+            cmd: base(Path::new(&stub), &dir),
+            note: None,
+            fallback: None,
+        });
     }
     let node = which("node").ok_or("node is not installed (the Claude adapter runs on it)")?;
-    let entry = adapter_entry(root).ok_or(format!(
+    let (entry, from_v2) = adapter_entry(root).ok_or(format!(
         "the Claude ACP adapter is not installed. Install it with: npm install --prefix {} @agentclientprotocol/claude-agent-acp@{ADAPTER_VERSION}",
         root.join("adapters").display()
     ))?;
     let note = version_note(adapter_version(&entry).as_deref());
     let mut cmd = base(&node, &dir);
+    let fallback = from_v2.then(|| entry.clone());
     cmd.arg(OsString::from(entry));
     // The adapter uses the Claude Code installed here instead of its bundled copy (v2 does too).
     if let Some(claude) = which("claude") {
         cmd.env("CLAUDE_CODE_EXECUTABLE", claude);
     }
-    Ok((cmd, note))
+    Ok(Launch {
+        cmd,
+        note,
+        fallback,
+    })
 }
 
 #[cfg(test)]
@@ -220,6 +245,30 @@ mod tests {
             a[0].get("oauthAccount").is_none(),
             "nothing of the login is sent"
         );
+    }
+
+    #[test]
+    fn faustians_adapter_folders_come_before_v2s_read_only_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let make = |name: &str| {
+            let d = dir.path().join(name);
+            let entry = d.join(ADAPTER_ENTRY);
+            std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+            std::fs::write(&entry, "").unwrap();
+            d
+        };
+        let (preview, v2) = (make("preview"), make("v2"));
+        let empty = dir.path().join("empty");
+        assert_eq!(
+            find_adapter(&[empty.clone(), preview.clone()], Some(&v2)),
+            Some((preview.join(ADAPTER_ENTRY), false))
+        );
+        assert_eq!(
+            find_adapter(std::slice::from_ref(&empty), Some(&v2)),
+            Some((v2.join(ADAPTER_ENTRY), true)),
+            "v2's folder only when none of Faustian's has it"
+        );
+        assert_eq!(find_adapter(&[empty], None), None);
     }
 
     #[test]
