@@ -42,10 +42,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request cancels the older run of that pull request. Every push to v3
-# gets its own group (run id), so no merge's gate result is cancelled by the next merge.
+# One group per pull request and one for v3: a newer push replaces the run that is still going,
+# so only the newest head is tested, with everything (macOS too on v3). Manual and scheduled
+# runs are alone in their group and are never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:

@@ -30,6 +30,30 @@ impl Scratch {
         self.dir.path().join("h")
     }
 
+    /// The folder the app runs in, so a chat's agent works there (the stand-in agent writes
+    /// its `stub.pid` in it).
+    pub fn work(&self) -> PathBuf {
+        self.dir.path().join("w")
+    }
+
+    /// The stand-in agent's pid, from its `stub.pid` in [`Scratch::work`].
+    pub fn stub_pid(&self) -> Option<u32> {
+        std::fs::read_to_string(self.work().join("stub.pid"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    }
+
+    /// Connects to this root's hub as another client (it keeps an idle hub running).
+    pub fn client(&self, rt: &tokio::runtime::Runtime) -> HubClient {
+        rt.block_on(HubClient::connect(HubOpts::new(
+            Root::new(self.home()),
+            "test",
+        )))
+        .expect("the hub answers")
+    }
+
     /// Runs the app with this root (and no `FAUSTIAN_HUBD`: the app is its own hub).
     pub fn app(&self, args: &[&str]) -> Output {
         self.app_with(args, &[])
@@ -37,8 +61,10 @@ impl Scratch {
 
     /// [`Scratch::app`] with more environment (the hub it starts inherits it).
     pub fn app_with(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        std::fs::create_dir_all(self.work()).unwrap();
         let mut c = Command::new(env!("CARGO_BIN_EXE_faustian-app"));
         c.args(args)
+            .current_dir(self.work())
             .env("FAUSTIAN_HOME", self.home())
             .env_remove("FAUSTIAN_HUBD")
             .env_remove("FAUSTIAN_TEST_ACP");
@@ -70,13 +96,16 @@ impl Drop for Scratch {
             // An app that quit early may have spawned a hub that is still starting (`run/` is
             // there, `hub.json` not ready yet): wait until it is ready, so that it can be
             // stopped and is not left behind.
+            // `Some(Some(pid))`: ready; `Some(None)`: its hub has ended (the window stopped
+            // it); `None`: not there yet.
             let ready = || {
-                faustian_hub_life::hub_json::read(&Root::new(&home).hub_json())
+                let j = faustian_hub_life::hub_json::read(&Root::new(&home).hub_json())
                     .ok()
-                    .flatten()
-                    .filter(|j| faustian_hub_life::liveness::same_process(j.pid, j.pid_start))
-                    .filter(|j| j.state == faustian_hub_life::hub_json::HubState::Ready)
-                    .map(|j| j.pid)
+                    .flatten()?;
+                if !faustian_hub_life::liveness::same_process(j.pid, j.pid_start) {
+                    return Some(None);
+                }
+                (j.state == faustian_hub_life::hub_json::HubState::Ready).then_some(Some(j.pid))
             };
             let wait = if home.join("run").exists() {
                 Duration::from_secs(10)
@@ -93,7 +122,8 @@ impl Drop for Scratch {
             })
             .await
             {
-                Ok(pid) => pid,
+                Ok(Some(pid)) => pid,
+                Ok(None) => return,
                 Err(_) => match self.hub_pid() {
                     Some(pid) => pid,
                     None => return,
@@ -114,6 +144,24 @@ impl Drop for Scratch {
             );
         });
     }
+}
+
+/// Whether `pid` ends within `limit` (checked every 50 ms).
+pub fn ends_within(pid: u32, limit: Duration) -> bool {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        tokio::time::timeout(limit, async {
+            while faustian_hub_life::liveness::pid_alive(pid) {
+                tick.tick().await;
+            }
+        })
+        .await
+        .is_ok()
+    })
 }
 
 /// The JSON event lines of a run's stdout.
