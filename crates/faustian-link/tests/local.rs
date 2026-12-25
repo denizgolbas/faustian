@@ -1,0 +1,168 @@
+//! Link over the real local transport of this OS (a Unix socket, or a named pipe with its owner
+//! check) to the scripted protocol 4 hub that asks for the cookie: the right cookie gets in, a
+//! wrong or missing one is refused (`unauthenticated`, exit 5), and a subscription resumes by
+//! `seq` across a dropped connection. Every test has its own data root (and so its own socket or
+//! pipe and cookie); nothing touches the user's `~/.faustian`.
+
+mod support;
+
+use faustian_link::discover::{self, Channel};
+use faustian_link::{Backoff, ConnectOpts, Link, StreamItem, Subscription, Target, auth};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::time::Duration;
+use support::testhub::TestHub;
+
+/// A data root with a short path (a Unix socket path must stay under ~100 bytes).
+fn root() -> tempfile::TempDir {
+    let base = if cfg!(unix) {
+        PathBuf::from("/tmp")
+    } else {
+        std::env::temp_dir()
+    };
+    tempfile::Builder::new()
+        .prefix("flk-")
+        .tempdir_in(base)
+        .unwrap()
+}
+
+/// Starts the test hub on this OS's local address for `root`, with a fresh cookie there.
+fn serve(root: &std::path::Path) -> (TestHub, tokio::task::JoinHandle<()>) {
+    let cookie = auth::write_cookie(&auth::cookie_path(root)).unwrap();
+    let hub = TestHub::new().with_cookie(cookie);
+    let task = match discover::address(root, Channel::Preview) {
+        #[cfg(unix)]
+        discover::Address::Socket(p) => support::testhub::listen_unix(&hub, &p),
+        #[cfg(windows)]
+        discover::Address::Pipe(name) => support::testhub::listen_pipe(&hub, &name),
+        #[allow(unreachable_patterns)]
+        other => panic!("unexpected address {other:?}"),
+    };
+    (hub, task)
+}
+
+#[tokio::test]
+async fn the_right_cookie_gets_in() {
+    let dir = root();
+    let (hub, _task) = serve(dir.path());
+    let o = ConnectOpts::local(dir.path(), Channel::Preview, "faustian-cli");
+    assert!(o.target.is_local());
+    let link = Link::connect(o).await.unwrap();
+    assert!(link.hub().nonce.is_some(), "the welcome carried a nonce");
+    assert_eq!(
+        link.call_raw("hub.status", Value::Null, None)
+            .await
+            .unwrap()["protocol"],
+        4
+    );
+    let log = hub.log();
+    assert_eq!(
+        log[1]["t"], "auth",
+        "auth goes right after the hello: {log:?}"
+    );
+    assert_eq!(log[1]["mac"].as_str().unwrap().len(), 64);
+}
+
+#[tokio::test]
+async fn a_wrong_or_missing_cookie_is_refused() {
+    let dir = root();
+    let (_hub, _task) = serve(dir.path());
+
+    let other = root();
+    let mut o = ConnectOpts::local(dir.path(), Channel::Preview, "faustian-cli");
+    o.cookie = Some(auth::cookie_path(other.path()));
+    auth::write_cookie(o.cookie.as_ref().unwrap()).unwrap(); // a cookie, but not this hub's
+    let link = Link::connect(o.clone()).await.unwrap();
+    let err = link
+        .call_raw("hub.status", Value::Null, None)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (err.word(), err.exit()),
+        ("unauthenticated".into(), 5),
+        "{err}"
+    );
+
+    std::fs::remove_file(o.cookie.as_ref().unwrap()).unwrap();
+    let err = Link::connect(o).await.err().unwrap();
+    assert_eq!(
+        (err.word(), err.exit()),
+        ("unauthenticated".into(), 5),
+        "{err}"
+    );
+}
+
+#[tokio::test]
+async fn nothing_listening_is_not_running() {
+    let dir = root();
+    let mut o = ConnectOpts::local(dir.path(), Channel::Preview, "faustian-cli");
+    o.timeout = Duration::from_secs(5);
+    let err = Link::connect(o).await.err().unwrap();
+    assert_eq!((err.word(), err.exit()), ("not-running".into(), 3), "{err}");
+}
+
+#[tokio::test]
+async fn a_subscription_resumes_over_the_real_transport() {
+    let dir = root();
+    let (hub, _task) = serve(dir.path());
+    let mut o = ConnectOpts::local(dir.path(), Channel::Preview, "faustian-cli");
+    o.reconnect = Some(Backoff {
+        first: Duration::from_millis(20),
+        max: Duration::from_millis(200),
+        give_up_after: Some(Duration::from_secs(20)),
+    });
+    let link = Link::connect(o).await.unwrap();
+    let (page, mut s) = link.subscribe(Subscription::chat("Recep")).await.unwrap();
+    assert_eq!(page["seq"], 10);
+    hub.change("Deli Recep", "a");
+    let Some(StreamItem::Event(e)) = s.next().await else {
+        panic!()
+    };
+    assert_eq!(e.seq, Some(11));
+
+    hub.drop_all();
+    assert!(matches!(s.next().await, Some(StreamItem::Disconnected(_))));
+    hub.change("Deli Recep", "b");
+    assert!(matches!(
+        s.next().await,
+        Some(StreamItem::Resumed { exact: true, .. })
+    ));
+    let Some(StreamItem::Event(e)) = s.next().await else {
+        panic!()
+    };
+    assert_eq!(
+        (e.seq, e.data["ops"][0]["add"].clone()),
+        (Some(12), json!("b"))
+    );
+    assert_eq!(
+        hub.calls("chat.subscribe")[1]["args"]["since"],
+        json!({"epoch": 1, "seq": 11})
+    );
+    // Both connections answered the cookie.
+    assert_eq!(hub.log().iter().filter(|m| m["t"] == "auth").count(), 2);
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn the_pipe_owner_check_accepts_our_own_hub() {
+    // The squatter case (another user owns the pipe) needs a second user: see the CI workflow.
+    let dir = root();
+    let (_hub, _task) = serve(dir.path());
+    let Target::Pipe(name) = Target::from(discover::address(dir.path(), Channel::Preview)) else {
+        panic!()
+    };
+    faustian_link::transport::npipe::connect(&name)
+        .await
+        .unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_socket_owner_check_accepts_our_own_hub() {
+    let dir = root();
+    let (_hub, _task) = serve(dir.path());
+    let Target::Socket(p) = Target::from(discover::address(dir.path(), Channel::Preview)) else {
+        panic!()
+    };
+    faustian_link::transport::unix::connect(&p).await.unwrap();
+}
