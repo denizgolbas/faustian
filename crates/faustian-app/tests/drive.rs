@@ -1295,11 +1295,13 @@ fn the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended() {
                 return b ? (b.offsetParent === null ? 'hidden' : 'shown') : 'none';"}),
         )?;
         assert_eq!(x, "shown", "its ✕ takes it back (chat.unqueue)");
-        // Stopped: faustiand drops what waited (`chat.stop`), and the queue goes from the page.
+        // Stopped: what waited is kept (`chat.stop`, as v2) and goes once the stopped turn is
+        // over; it leaves the queue and is answered.
         r.call(
             "island.click",
             json!({"selector": "#go[data-act=\"cancel\"]"}),
         )?;
+        drawn(&r, "echo: sonraki")?;
         r.call(
             "island.wait_for",
             json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
