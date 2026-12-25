@@ -105,6 +105,13 @@ pub fn panes(
     }
 }
 
+/// Whether a checkpoint may read the web views: the scheduler ran everything, the memory
+/// samples it waits for came, and no frozen island's web view is still waiting for its page to
+/// save (a freezing island holds a hidden web view for up to `FREEZE_GRACE`).
+pub fn settled(sched_idle: bool, samples: u64, need: u64, freezing: usize) -> bool {
+    sched_idle && samples >= need && freezing == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +170,16 @@ mod tests {
         assert!(panes(&v, &shown, &[1, 2].into(), &all).is_err());
         let v = views(&[(0, true, true), (2, true, true)]);
         assert!(panes(&v, &shown, &[1].into(), &all).is_err());
+    }
+
+    #[test]
+    fn a_checkpoint_waits_for_freezing_web_views_to_go() {
+        assert!(settled(true, 5, 5, 0));
+        assert!(
+            !settled(true, 5, 5, 1),
+            "a page still saving holds a hidden web view"
+        );
+        assert!(!settled(false, 5, 5, 0));
+        assert!(!settled(true, 4, 5, 0));
     }
 }

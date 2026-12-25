@@ -179,10 +179,27 @@ pub fn policy(kind: &str, automation: bool) -> Option<Policy> {
 }
 
 /// One island's bridge: the v0 session plus the v1 catalogue.
+///
+/// On top of the catalogue: nothing but `sys.hello` is taken before `sys.hello` (anything else
+/// is denied); `link.open` takes http and https addresses only; `sys.init` carries what
+/// [`IslandBridge::set_state`], [`IslandBridge::set_bind`] and
+/// [`IslandBridge::set_visibility`] gave, and the state the page last saved
+/// (`sys.stateSave`), so a reloaded page gets it back.
 pub struct IslandBridge {
     session: Session,
     kind: &'static str,
     automation: bool,
+    /// Fields put over the session's `sys.init` body.
+    init: Map<String, Value>,
+}
+
+/// An address `link.open` may open: `http:` or `https:`, nothing before the scheme, no
+/// whitespace or control characters anywhere (engines strip those, so `java\tscript:` would
+/// pass a plain prefix test).
+pub fn web_url(url: &str) -> bool {
+    let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    (lower.starts_with("http://") || lower.starts_with("https://"))
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 impl IslandBridge {
@@ -201,7 +218,54 @@ impl IslandBridge {
             session,
             kind,
             automation,
+            init: Map::new(),
         })
+    }
+
+    /// `sys.init.state`: what the page saved before (its last `sys.stateSave` data), or none.
+    pub fn set_state(&mut self, state: Option<Value>) {
+        match state {
+            Some(s) => self.init.insert("state".into(), s),
+            None => self.init.remove("state"),
+        };
+    }
+
+    /// The state the page last saved, or the one given with [`IslandBridge::set_state`]: what
+    /// the host keeps when the island is frozen, for the next one's `sys.init`.
+    pub fn state(&self) -> Option<&Value> {
+        self.init.get("state")
+    }
+
+    /// `sys.init.bind`: the one chat a chat island may address, the page a page island shows.
+    pub fn set_bind(&mut self, chat: Option<&str>, page: Option<&str>) {
+        let mut bind = Map::new();
+        if let Some(c) = chat {
+            bind.insert("chat".into(), c.into());
+        }
+        if let Some(p) = page {
+            bind.insert("page".into(), p.into());
+        }
+        self.init.insert("bind".into(), Value::Object(bind));
+    }
+
+    /// `sys.init.visibility`: the state the island starts in (`live`, `warm`).
+    pub fn set_visibility(&mut self, visibility: &str) {
+        self.init.insert("visibility".into(), visibility.into());
+    }
+
+    fn refuse(&mut self, env: &Envelope, why: Refusal, code: ErrorCode) -> Received {
+        let c = &mut self.session.counts;
+        match why {
+            Refusal::Denied => c.denied += 1,
+            Refusal::UnknownType => c.unknown_type += 1,
+            _ => c.bad_body += 1,
+        }
+        Received {
+            inbound: Inbound::Dropped(why),
+            reply: env
+                .is_request()
+                .then(|| Envelope::reply_err(env, code, None)),
+        }
     }
 
     pub fn kind(&self) -> &'static str {
@@ -219,30 +283,56 @@ impl IslandBridge {
     /// One page → host message: the session's checks, then the catalogue's. A refused request
     /// is answered with the matching error; a refused event or reply is only counted.
     pub fn receive(&mut self, from: &str, raw: &str, now: Instant) -> Received {
-        let got = self.session.receive(from, raw, now);
+        let mut got = self.session.receive(from, raw, now);
+        if matches!(got.inbound, Inbound::Hello(_)) {
+            if let Some(Value::Object(body)) = got.reply.as_mut().and_then(|r| r.b.as_mut()) {
+                for (k, v) in &self.init {
+                    body.insert(k.clone(), v.clone());
+                }
+            }
+            debug_assert!(
+                got.reply
+                    .as_ref()
+                    .is_none_or(|r| check_typed_reply(r).is_ok())
+            );
+            return got;
+        }
         let env = match &got.inbound {
+            // Nothing before sys.hello: the page has not said what it is yet.
+            Inbound::Ready(_) if self.session.hello.is_none() => {
+                self.session.counts.denied += 1;
+                return Received {
+                    inbound: Inbound::Dropped(Refusal::Denied),
+                    reply: None,
+                };
+            }
             Inbound::App(env) | Inbound::Reply(env) => env.clone(),
             _ => return got,
         };
+        if self.session.hello.is_none() {
+            return self.refuse(&env, Refusal::Denied, ErrorCode::Denied);
+        }
         let verdict = check_page(self.kind, self.automation, &env);
         let (why, code) = match verdict {
-            Verdict::Ok => return got,
-            Verdict::Denied => (Refusal::Denied, ErrorCode::Denied),
-            Verdict::UnknownType => (Refusal::UnknownType, ErrorCode::UnknownType),
-            Verdict::BadBody(_) => (Refusal::BadBody, ErrorCode::BadBody),
+            Verdict::Ok => (None, ErrorCode::BadBody),
+            Verdict::Denied => (Some(Refusal::Denied), ErrorCode::Denied),
+            Verdict::UnknownType => (Some(Refusal::UnknownType), ErrorCode::UnknownType),
+            Verdict::BadBody(_) => (Some(Refusal::BadBody), ErrorCode::BadBody),
         };
-        let c = &mut self.session.counts;
-        match why {
-            Refusal::Denied => c.denied += 1,
-            Refusal::UnknownType => c.unknown_type += 1,
-            _ => c.bad_body += 1,
+        if let Some(why) = why {
+            return self.refuse(&env, why, code);
         }
-        Received {
-            inbound: Inbound::Dropped(why),
-            reply: env
-                .is_request()
-                .then(|| Envelope::reply_err(&env, code, None)),
+        if env.re.is_none() {
+            let b = env.b.as_ref().unwrap_or(&Value::Null);
+            match env.t.as_str() {
+                "link.open" if !b["url"].as_str().is_some_and(web_url) => {
+                    return self.refuse(&env, Refusal::BadBody, ErrorCode::BadBody);
+                }
+                "sys.stateSave" => self.set_state(b.get("data").cloned()),
+                _ => {}
+            }
         }
+        got
     }
 }
 
