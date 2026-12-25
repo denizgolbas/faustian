@@ -708,6 +708,7 @@ fn the_adapter_is_looked_for_in_order() {
     let env = env_of(&[(HOME, &home)]);
     let s = claude_spec_in(&opts(&root), &env).unwrap();
     assert_eq!(s.args, [v2.to_string_lossy()]);
+    assert_eq!(s.adapter_fallback, Some(v2.clone()));
     assert!(
         s.notes
             .iter()
@@ -720,6 +721,7 @@ fn the_adapter_is_looked_for_in_order() {
     let s = claude_spec_in(&opts(&root), &env).unwrap();
     assert_eq!(s.args, [own.to_string_lossy()]);
     assert!(s.notes.is_empty());
+    assert_eq!(s.adapter_fallback, None);
 
     let named_dir = d.path().join("named");
     let named = adapters_in(&named_dir);
@@ -739,6 +741,7 @@ fn the_adapter_is_looked_for_in_order() {
     )
     .unwrap();
     assert_eq!(s.args, [named.to_string_lossy()]);
+    assert_eq!(s.adapter_fallback, None);
     assert!(
         s.notes
             .iter()
