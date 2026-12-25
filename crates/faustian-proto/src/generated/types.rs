@@ -937,6 +937,13 @@ pub struct ChatMeta {
     /// How much of the agent's context the session uses (ACP usage_update): used and size in tokens; absent until the agent says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<ChatMetaUsage>,
+    /// Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, limit or ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say.
+    #[serde(rename = "resetsAt")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -159,9 +159,13 @@ impl Chat {
             "account": self.account,
             "options": self.options,
             "queued": self.queued,
+            "outcome": self.outcome(),
         });
         if let Some(u) = &self.usage {
             m["usage"] = u.clone();
+        }
+        if let Some(at) = self.resets_at.filter(|_| self.outcome() == "limit") {
+            m["resetsAt"] = json!(at);
         }
         m
     }

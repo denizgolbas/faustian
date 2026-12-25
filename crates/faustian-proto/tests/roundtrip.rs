@@ -240,7 +240,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
 
     // A chat's meta: what waits, and how full the agent's context is.
     let meta = serde_json::json!({"nickname": "Notes", "state": "running",
-        "queued": ["second", "third"], "usage": {"used": 52000, "size": 200000}});
+        "queued": ["second", "third"], "usage": {"used": 52000, "size": 200000},
+        "outcome": "limit", "resetsAt": 1767225600000u64});
     same::<ChatMeta>(&meta, "a chat's meta");
     let page = serde_json::json!({"chat": "hub:1", "epoch": 1, "seq": 2, "total": 0, "first": 0,
         "items": [], "meta": meta});

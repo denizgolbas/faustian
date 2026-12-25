@@ -732,6 +732,15 @@
             "used",
             "size"
           ]
+        },
+        "outcome": {
+          "type": "string",
+          "description": "Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, limit or ready."
+        },
+        "resetsAt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say."
         }
       }
     },
