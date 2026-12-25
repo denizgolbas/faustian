@@ -382,3 +382,13 @@ Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit)
 - Veri kökü değiştirilmemişse (varsayılan) ad, v2'nin `hubSocket()` kuralıyla bayt bayt aynıdır (özet ev klasöründen); böylece v2 istemcileri hub'ı bulmaya devam eder. Bunu v2'nin kendi çıktısıyla karşılaştıran bir test gösterir.
 - Veri kökü `FAUSTIAN_HOME` ile değiştirilmişse özet veri kökünden alınır; aynı kullanıcının iki ayrı veri kökü (testler, CI) Windows'ta çakışmaz.
 - Kuralın tek sahibi `faustian_link::discover`'dır; hub tarafı (`faustian-hub-life`) aynı işlevi kullanır, kendi kopyasını tutmaz. Preview ayrımı `-preview` ekiyle sürer.
+
+## Karar: inceleme defteri v1 biçim seçimleri (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: kzejng (PR #159), yazarın raporundaki dört yorum ve bağımsız incelemenin önerileri (Uşak 81, Opus 5.5).
+
+- **Enum'lar:** `kind`, `state`, `mode`, `diffAlgo` kapalıdır; yeni değer `v` 2 ister. Yalnız gösterim için kullanılan enum'lar (`source`, `eol`, `by.kind`, `verb`, `reason`, `attribution`) açıktır; bilinmeyen değer "other" olarak okunur, defter hasarlı sayılmaz. Böylece her yeni gösterim değeri biçim sürümünü zorlamaz.
+- **Yollar:** defterde `\` içeren yol reddedilmez (Unix'te geçerli bir dosya adı karakteridir). Ret yalnız Windows'ta yol çözülürken yapılır (`:` ve aygıt adları gibi).
+- **`edit` yetkisi** ajanlarda varsayılandır. Şart: hizmet, ajanın proje argümanını kendi projesiyle sınırlar ve hassas dosya listesini uygular. `changesDecide` ajanlarda varsayılan değildir.
+- **`editor.apply` aralıkları** şimdilik UTF-8 bayt ofsetidir (geçici). MCP aracı çıkmadan önce ajanlar için metne çapalı biçim (`oldText`/`newText`) eklenir.
+- **`attribution`:** alan yoksa "bilinmiyor" demektir. Okuyucu `"unknown"` değerini yok sayılmış gibi okur, yazıcı bu değeri yazmayı reddeder.
