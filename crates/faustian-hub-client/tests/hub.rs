@@ -11,6 +11,10 @@
 //! - `chat.subscribe {chat, since?}` → `ChatPage` with `sub`, `epoch`, `seq`, then `chat.delta`
 //!   events with the subscription's `seq`; with `since` in the ring, exactly the missed deltas,
 //!   else `reset: true`; a new epoch for each start; `chat.unsubscribe {sub}`;
+//! - Ü0's ops (`AppHub`): `accounts.list`, `agent.start {account, folder}` → `{chat}`,
+//!   `chat.send {chat, text}` (the answer streams as `chat.delta`s), `chat.stop {chat}`. Against
+//!   the real hub, `FAUSTIAN_TEST_ACCOUNT` names the account (else the first one) and the test
+//!   waits up to 3 min for a real agent's answer;
 //! - test ops: `test.emit {chat, n, text}` → `{seq, live}` (deltas whose text op adds
 //!   `"<text> <seq>"`), `test.drop {client}` (closes that connection at once).
 //!
@@ -23,7 +27,7 @@
 
 use faustian_hub_client::client::MAX_RESTARTS;
 use faustian_hub_client::{
-    ConnectError, HubClient, HubOpts, HubProgram, StartError, ensure_running,
+    AppHub, ConnectError, HubClient, HubOpts, HubProgram, StartError, ensure_running,
 };
 use faustian_hub_life::Root;
 use faustian_hub_life::hub_json::{self, HubJson, HubState};
@@ -997,4 +1001,90 @@ impl Fake {
         };
         Fake { task }
     }
+}
+
+/// Text an answer adds in a delta: its text ops' `add`, and the `text` of items it upserts.
+fn answer_text(item: &StreamItem) -> String {
+    let StreamItem::Event(e) = item else {
+        panic!("expected a delta, got {item:?}")
+    };
+    assert_eq!(e.event, "chat.delta");
+    let mut out = String::new();
+    for op in e
+        .data
+        .get("ops")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        match op["op"].as_str() {
+            Some("text") => out.push_str(op["add"].as_str().unwrap_or_default()),
+            Some("upsert") => out.push_str(op["item"]["text"].as_str().unwrap_or_default()),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Ü0 through the app's API: start the hub, pick an account, start a chat, open it, send, and
+/// read the answer as it streams (more than one delta), then stop the turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_app_starts_a_chat_and_reads_the_answer_as_it_streams() {
+    let scratch = Scratch::new();
+    let real = std::env::var_os("FAUSTIAN_TEST_HUBD").is_some_and(|p| !p.is_empty());
+    let app = AppHub::open_with(scratch.opts(true)).await.unwrap();
+    assert!(app.no_hub().is_none());
+
+    let accounts = app.accounts().await.unwrap();
+    let account = match std::env::var("FAUSTIAN_TEST_ACCOUNT") {
+        Ok(a) if real => a,
+        _ => accounts.first().expect("at least one account").id.clone(),
+    };
+    let chat = app
+        .start_chat(&account, scratch.dir.path(), None)
+        .await
+        .unwrap()
+        .chat;
+    let mut open = app.open_chat(&chat).await.unwrap();
+    assert_eq!(open.page.chat, chat);
+    assert!(
+        open.page.sub.is_some(),
+        "chat.subscribe gives its subscription"
+    );
+
+    let sent = app
+        .send(&chat, "Merhaba, tek kelimeyle cevap ver.")
+        .await
+        .unwrap();
+    assert!(sent.pending != Some(true) || sent.message_id.is_some());
+
+    let limit = if real { 180 } else { 10 };
+    let want = "echo: Merhaba, tek kelimeyle cevap ver.";
+    let (mut text, mut deltas) = (String::new(), 0);
+    let done = timeout(Duration::from_secs(limit), async {
+        loop {
+            let item = open.events.next().await.expect("the stream has not ended");
+            text.push_str(&answer_text(&item));
+            deltas += 1;
+            let idle = matches!(&item, StreamItem::Event(e)
+                if e.data.get("meta").and_then(|m| m.get("state")).and_then(Value::as_str)
+                    == Some("idle"));
+            if (!real && text == want) || (real && idle && !text.is_empty()) {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(
+        done.is_ok(),
+        "no whole answer in {limit} s; so far {deltas} deltas: {text:?}"
+    );
+    assert!(deltas > 1, "the answer came in one piece, not streamed");
+    if !real {
+        assert_eq!(text, want);
+    }
+
+    let stopped = app.stop(&chat).await.unwrap();
+    assert_eq!(stopped.chat, chat);
+    stop_hub(app.hub(), &scratch).await;
 }
