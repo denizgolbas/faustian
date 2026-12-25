@@ -2,7 +2,7 @@
 //!
 //! Page side (bridge v1, chat kind): the page's `sys.ready` asks for the whole chat
 //! (`chat.update {full: true}`); `chat.send` becomes the hub's `chat.send`, `chat.cancel` its
-//! `chat.stop`, `chat.decide` its `permission.answer`, `chat.fetchEarlier` its `chat.page {before}` (the page asks when it scrolls up
+//! `chat.stop`, `chat.decide` (a click on a permission card, see [`page_item`]) its `permission.answer`, `chat.fetchEarlier` its `chat.page {before}` (the page asks when it scrolls up
 //! to a [`crate::model::placeholder`]). Hub side: `chat.subscribe`'s
 //! `ChatPage` loads the model, each `chat.delta` becomes a partial `chat.update` with the items
 //! it touched.
@@ -101,6 +101,71 @@ pub fn page_meta(meta: &Value) -> Value {
     Value::Object(out)
 }
 
+/// v2's strings for an option kind (v2's `PERMISSION_LABELS`).
+fn option_key(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "allow_once" => "allowOnce",
+        "allow_always" => "allowAlways",
+        "reject_once" => "rejectOnce",
+        "reject_always" => "rejectAlways",
+        _ => return None,
+    })
+}
+
+/// An item as v2's page reads it. Only a permission question changes: faustiand's is
+/// `{title, options: [{id, name, kind}], state: open|decided|cancelled, chosenId, decision: <kind>,
+/// decidedBy}`; v2's page draws each option's `label` (or the string `key` names) and, once
+/// `decision` is set, "Decision: <decision>" instead of the buttons. So each option gets
+/// `label` (its name) and, when its kind is the only one of that kind, v2's `key`; a decided
+/// question's `decision` becomes the chosen option's label (`decisionKey` its key), a cancelled
+/// one's "Stopped." (`stopCancelled`), an open one's none. A v2 item (no `state`) keeps what
+/// it has.
+pub fn page_item(item: &Value) -> Value {
+    if item["kind"] != "permission" {
+        return item.clone();
+    }
+    let mut out = item.as_object().cloned().unwrap_or_default();
+    let mut options: Vec<Value> = item["options"].as_array().cloned().unwrap_or_default();
+    let kinds: Vec<String> = options
+        .iter()
+        .map(|o| o["kind"].as_str().unwrap_or("").to_string())
+        .collect();
+    for o in options.iter_mut() {
+        let Some(o) = o.as_object_mut() else { continue };
+        if !o.contains_key("label") {
+            let name = o.get("name").or(o.get("id")).cloned().unwrap_or(json!(""));
+            o.insert("label".into(), name);
+        }
+        let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
+        let alone = kinds.iter().filter(|k| *k == kind).count() == 1;
+        if let (false, true, Some(key)) = (o.contains_key("key"), alone, option_key(kind)) {
+            o.insert("key".into(), json!(key));
+        }
+    }
+    let (decision, key) = match item["state"].as_str() {
+        None => (None, None),
+        Some("decided") => {
+            let chosen = options.iter().find(|o| o["id"] == item["chosenId"]);
+            let label = chosen
+                .map(|o| o["label"].clone())
+                .or_else(|| item.get("chosenId").cloned())
+                .unwrap_or(json!(""));
+            (Some(label), chosen.and_then(|o| o.get("key").cloned()))
+        }
+        Some("cancelled") => (Some(json!("Stopped.")), Some(json!("stopCancelled"))),
+        Some(_) => (Some(Value::Null), None),
+    };
+    if let Some(d) = decision {
+        out.insert("decision".into(), d);
+        match key {
+            Some(k) => out.insert("decisionKey".into(), k),
+            None => out.remove("decisionKey"),
+        };
+    }
+    out.insert("options".into(), Value::Array(options));
+    Value::Object(out)
+}
+
 fn post(env: Envelope) -> Out {
     debug_assert!(
         check_host(&env).is_ok(),
@@ -160,9 +225,9 @@ impl ChatPane {
             return vec![];
         };
         self.page_waiting = false;
-        let items: Vec<&Value> = m.items().collect();
+        let items: Vec<Value> = m.items().map(page_item).collect();
         let order = m.order();
-        let chunks: Vec<&[&Value]> = if items.is_empty() {
+        let chunks: Vec<&[Value]> = if items.is_empty() {
             vec![&[]]
         } else {
             items.chunks(CHUNK).collect()
@@ -183,7 +248,11 @@ impl ChatPane {
 
     fn partial(&self, ids: &[String]) -> Option<Out> {
         let m = self.model.as_ref()?;
-        let items: Vec<&Value> = ids.iter().filter_map(|id| m.by_id(id)).collect();
+        let items: Vec<Value> = ids
+            .iter()
+            .filter_map(|id| m.by_id(id))
+            .map(page_item)
+            .collect();
         let b = json!({ "meta": page_meta(&m.meta), "order": m.order(), "items": items, "full": false });
         Some(post(Envelope::event("chat.update", Some(b))))
     }
@@ -345,7 +414,11 @@ impl ChatPane {
             }
         };
         let m = self.model.as_ref().expect("prepend needed the model");
-        let items: Vec<&Value> = ids.iter().filter_map(|id| m.by_id(id)).collect();
+        let items: Vec<Value> = ids
+            .iter()
+            .filter_map(|id| m.by_id(id))
+            .map(page_item)
+            .collect();
         // The new order first (their placeholders become their ids), then the reply.
         let reply = json!({ "items": items, "earlier": m.above() });
         let mut out: Vec<Out> = self.partial(&ids).into_iter().collect();
