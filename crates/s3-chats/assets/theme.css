@@ -1,0 +1,31 @@
+/* What a VS Code web view gives its page and an island does not: the theme variables v2's style
+   sheets read (13 of them; the --vscode-faustian-* ones have fallbacks in shared/tokens.css) and
+   the body defaults. Dark values; v3 takes these from its own tokens (0mf43w). */
+:root {
+  --vscode-foreground: #ededf2;
+  --vscode-descriptionForeground: #a3a3ad;
+  --vscode-errorForeground: #ff6b6b;
+  --vscode-editor-background: #0e0e11;
+  --vscode-editorWidget-background: #141418;
+  --vscode-editorWarning-foreground: #ffb547;
+  --vscode-textLink-foreground: #6ea8fe;
+  --vscode-menu-background: #1b1b21;
+  --vscode-menu-foreground: #ededf2;
+  --vscode-menu-selectionBackground: #23232a;
+  --vscode-menu-selectionForeground: #ededf2;
+  --vscode-inputValidation-warningBackground: #3a2a10;
+  --vscode-inputValidation-warningBorder: #ffb547;
+  --vscode-font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+  --vscode-editor-font-family: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  color-scheme: dark;
+}
+html, body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-font-family);
+  font-size: 13px;
+}

@@ -1,0 +1,98 @@
+name: update
+
+# 6z0rqg (REL-1.4..1.6): the updater crate crates/faustian-update, `cargo xtask feed`, and the
+# update schemas. Linux and Windows (no macOS job; the crate's tests were run on macOS by hand).
+# - fmt, clippy -D warnings (with and without the `net` feature), tests: keys chain, feed,
+#   policy, the resumable download against a local server, and the test binary's JSONL.
+# - The schemas against samples the crate writes, and against broken copies (Python jsonschema).
+# - cargo-deny for the whole workspace (crates.yml does not run on xtask/ changes).
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "crates/faustian-update/**"
+      - "xtask/**"
+      - "schema/update-*.json"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "deny.toml"
+      - "rust-toolchain.toml"
+      - ".github/workflows/update.yml"
+  pull_request:
+    paths:
+      - "crates/faustian-update/**"
+      - "xtask/**"
+      - "schema/update-*.json"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "deny.toml"
+      - "rust-toolchain.toml"
+      - ".github/workflows/update.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: test ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: update
+      - name: clippy (faustian-update with and without net, xtask)
+        run: |
+          cargo clippy --locked -p faustian-update -p xtask --all-targets --all-features -- -D warnings
+          cargo clippy --locked -p faustian-update --no-default-features --all-targets -- -D warnings
+      - name: test faustian-update
+        run: cargo test --locked -p faustian-update
+      - name: test faustian-update without net
+        run: cargo test --locked -p faustian-update --no-default-features
+      - name: test xtask feed
+        run: cargo test --locked -p xtask feed
+
+  lint:
+    name: fmt, schema, cargo-deny
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: update-lint
+      - name: fmt
+        run: cargo fmt -p faustian-update -p xtask --check
+      - name: schemas against samples and broken copies
+        run: |
+          cargo run --locked -q -p faustian-update --example schema-samples -- "$RUNNER_TEMP/samples"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q 'jsonschema==4.23.0'
+          "$RUNNER_TEMP/venv/bin/python" -I crates/faustian-update/tests/schema_check.py schema "$RUNNER_TEMP/samples"
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (licences, bans, sources, advisories)
+        run: cargo deny --locked check licenses bans sources advisories
