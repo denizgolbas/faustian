@@ -655,6 +655,17 @@ impl AppWindow {
                     self.to_shell(shell_state::new_done(Some(busy)));
                 }
             }
+            // "Giriş yap": how to sign the account in, in the dialog (the hub's command, on a
+            // line to copy); nothing is started for the user.
+            Ask::SignIn(account) => {
+                self.to_shell(shell_state::new_done(Some(
+                    &self.shell_data.sign_in(&account),
+                )));
+                report(
+                    "sign_in",
+                    json!({"ms": ms(self.started), "account": account}),
+                );
+            }
             Ask::Nothing => {}
         }
     }

@@ -30,6 +30,9 @@ pub struct Account {
     pub signed_in: Option<bool>,
     /// `tool` (`claude`, …).
     pub tool: Option<String>,
+    /// `signIn {command, then}` for one signed out: the command to paste into a terminal, and
+    /// what to type in the tool once it opens (`/login`).
+    pub sign_in: Option<Value>,
 }
 
 impl Account {
@@ -43,6 +46,7 @@ impl Account {
             label,
             signed_in: row["signedIn"].as_bool(),
             tool: s("tool").filter(|t| !t.is_empty()),
+            sign_in: row.get("signIn").filter(|v| v.is_object()).cloned(),
         })
     }
 
@@ -361,6 +365,27 @@ impl Shell {
     }
 }
 
+/// What the new agent dialog says when "Giriş yap" is pressed for an account: how to sign it in
+/// (the hub's `signIn {command, then}`, the command on a line of its own to copy), or that the
+/// hub says nothing of it.
+pub fn sign_in_text(sign_in: Option<&Value>) -> String {
+    let field = |k: &str| {
+        sign_in
+            .and_then(|v| v[k].as_str())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+    };
+    match field("command") {
+        Some(command) => {
+            let then = field("then").unwrap_or("/login");
+            format!(
+                "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca {then} yaz, sonra kutuyu yeniden aç:\n{command}"
+            )
+        }
+        None => "Bu hesabın oturumu kapalı; giriş komutunu hub söylemedi.".into(),
+    }
+}
+
 /// A message for the agents area, as the host sends it (`shell.pageMsg {page: "v2", msg}`).
 pub fn area_msg(msg: Value) -> Value {
     json!({"type": "areaMsg", "area": AREA, "msg": msg})
@@ -386,7 +411,8 @@ pub enum Ask {
     NewAgent,
     /// Start an agent.
     Start(Start),
-    /// Sign this account in (the dialog's "Giriş yap" for a signed-out account).
+    /// Sign this account in (the dialog's "Giriş yap" for a signed-out account): the dialog
+    /// is told how ([`sign_in_text`]).
     SignIn(String),
     /// Close this chat (v2's row menu or X); `stop`: the owner agreed to stop its work.
     Close { chat: String, stop: bool },
