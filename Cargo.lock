@@ -1814,6 +1814,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "fa-island-host"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "gpui_platform",
+ "http",
+ "objc2 0.6.5",
+ "raw-window-handle",
+ "s1-bridge",
+ "wry",
+]
+
+[[package]]
 name = "fa-island-proto"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,34 @@
+[package]
+name = "fa-island-host"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The web island host shared by the app and the test scenes: one web view per island, served from the island's own origin (macOS: WKWebView as a GPUI NativeView)."
+
+# `smoke`: a hidden try of the host on a Mac (`fa-island-host-smoke`, tests/smoke.rs). It pulls
+# in the GPUI application, so it is off in a normal build of the library.
+[features]
+smoke = ["dep:gpui_platform"]
+
+[[bin]]
+name = "fa-island-host-smoke"
+path = "src/bin/smoke.rs"
+required-features = ["smoke"]
+
+[dependencies]
+http = "1"
+s1-bridge = { path = "../s1-bridge" }
+
+# The macOS host (from S3's, psd1cs, and S1's before it). The Linux (WebKitGTK) and Windows
+# (WebView2) hosts of S3 move here next; until then only the engine-independent part builds
+# there.
+[target.'cfg(target_os = "macos")'.dependencies]
+anyhow = "1"
+gpui.workspace = true
+objc2 = "0.6"
+raw-window-handle = "0.6"
+wry = { version = "=0.58.2", default-features = false }
+# The shaders are compiled when the try starts, so that it builds without Xcode's Metal
+# Toolchain component.
+gpui_platform = { workspace = true, optional = true, features = ["runtime_shaders"] }

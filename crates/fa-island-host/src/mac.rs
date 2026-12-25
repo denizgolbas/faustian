@@ -1,0 +1,132 @@
+//! The macOS host: a wry-built WKWebView handed to GPUI as a `NativeView`.
+//!
+//! wry gives the web view, the `faustian-island://` scheme handler, page → host messages and
+//! the navigation delegate; the view is then taken out of GPUI's own NSView and handed to
+//! GPUI as a `NativeView`, which owns its frame, visibility and stacking. So an island is
+//! placed like any other element: put [`Island::view`] in the layout, and leave it out to
+//! hide it. (As S1.2's `s1-island` did for one island and S3's `s3-chats` for seven.)
+//!
+//! Everything runs on the main thread. There is no process lever on macOS (plan/03 §4.2):
+//! every WKWebView gets its own web content process.
+//!
+//! A window that is never shown gets no display-link frames, so GPUI never places the
+//! native views; [`Pump`] makes it draw by hand. A page in such a window is
+//! `visibilityState: hidden` and gets **no animation frames at all**: a page must not wait
+//! for `requestAnimationFrame` before it says it is ready.
+
+use std::ptr::NonNull;
+
+use gpui::{App, NativeView, Window};
+use objc2::{msg_send, rc::Retained, runtime::AnyObject};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use s1_bridge::origin::SCHEME;
+use wry::{NewWindowResponse, WebView, WebViewBuilder, WebViewExtMacOS, WryWebView};
+
+use crate::{Inbox, Spec, message, navigation, new_window, respond};
+
+/// One island: its web view and the element that shows it.
+pub struct Island {
+    /// Keeps wry's delegates and scheme handler alive.
+    webview: WebView,
+    _wk: Retained<WryWebView>,
+    /// Put this in the window's layout where the island belongs. A view that is not in the
+    /// layout is not shown.
+    pub view: NativeView,
+}
+
+impl Island {
+    /// Creates the web view and loads `spec.start`. Call inside a window update on the main
+    /// thread. The web view is never focused here: wry would activate the app.
+    pub fn create(
+        spec: Spec,
+        inbox: Inbox,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> anyhow::Result<Self> {
+        let start = spec.start.clone();
+        let (files, rule) = (spec.clone(), spec);
+        let (nav, popups, messages) = (inbox.clone(), inbox.clone(), inbox);
+        let webview = WebViewBuilder::new()
+            .with_focused(false)
+            .with_visible(true)
+            .with_incognito(true)
+            .with_devtools(false)
+            .with_custom_protocol(SCHEME.into(), move |_id, request| {
+                respond(&files, &request.uri().to_string())
+            })
+            .with_navigation_handler(move |url| navigation(&rule, &nav, url))
+            .with_new_window_req_handler(move |url, _| {
+                new_window(&popups, url);
+                NewWindowResponse::Deny
+            })
+            .with_download_started_handler(|_, _| false)
+            .with_ipc_handler(move |request| {
+                let from = request.uri().to_string();
+                message(&messages, from, request.into_body());
+            })
+            .with_url(start)
+            .build_as_child(&*window)?;
+        let wk = webview.webview();
+        // wry put the view inside GPUI's NSView; NativeView wants it outside any hierarchy.
+        wk.removeFromSuperview();
+        let ptr = NonNull::new(Retained::as_ptr(&wk).cast_mut().cast())
+            .ok_or_else(|| anyhow::anyhow!("null WKWebView"))?;
+        // SAFETY: `ptr` is a live NSView (held by `wk`), just removed from its superview; this
+        // runs on the main thread inside a window update.
+        let view = unsafe { NativeView::new(ptr, window, cx)? };
+        Ok(Self {
+            webview,
+            _wk: wk,
+            view,
+        })
+    }
+
+    /// Hands the page one script (a bridge envelope's `to_page_script`). False when the
+    /// engine refused the call.
+    pub fn try_post(&self, script: &str) -> bool {
+        self.webview.evaluate_script(script).is_ok()
+    }
+
+    /// [`Island::try_post`], with a refusal written to stderr.
+    pub fn post(&self, script: &str) {
+        if !self.try_post(script) {
+            eprintln!("fa-island-host: island call failed");
+        }
+    }
+
+    /// Loads another URL of the island's origin (the navigation rule still applies).
+    pub fn load(&self, url: &str) -> bool {
+        self.webview.load_url(url).is_ok()
+    }
+}
+
+/// Draws a hidden window by hand. A window that is never shown (`show: false`, as tests and
+/// hidden tries open it) gets no display-link frames, so GPUI neither paints nor places its
+/// native views; call [`Pump::draw`] from a timer, outside any GPUI update.
+pub struct Pump(Retained<AnyObject>);
+
+impl Pump {
+    /// `None` when the window has no AppKit view.
+    pub fn new(window: &Window) -> Option<Self> {
+        let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw()
+        else {
+            return None;
+        };
+        // SAFETY: the handle's view is GPUI's live NSView; retaining it keeps it alive.
+        unsafe { Retained::retain(handle.ns_view.as_ptr().cast::<AnyObject>()) }.map(Self)
+    }
+
+    /// One frame now, native view placement included (what AppKit's display link does for a
+    /// shown window). Main thread, outside any GPUI update.
+    pub fn draw(&self) {
+        // SAFETY: main thread; the view is GPUI's live NSView (retained); the layer is
+        // nil-checked.
+        unsafe {
+            let layer: *mut AnyObject = msg_send![&*self.0, layer];
+            if !layer.is_null() {
+                let _: () = msg_send![layer, setNeedsDisplay];
+                let _: () = msg_send![layer, displayIfNeeded];
+            }
+        }
+    }
+}
