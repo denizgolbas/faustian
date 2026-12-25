@@ -479,6 +479,25 @@ impl ChatPane {
                 })],
                 _ => vec![],
             },
+            // A waiting message's ✕: taken back (with its text, so one sent meanwhile is not).
+            "chat.unqueue" => match b["index"].as_u64() {
+                Some(index) => {
+                    let mut args = json!({ "chat": self.chat, "index": index });
+                    let text = self
+                        .model
+                        .as_ref()
+                        .and_then(|m| m.meta["queued"][index as usize].as_str());
+                    if let Some(t) = text {
+                        args["text"] = json!(t);
+                    }
+                    vec![Out::Hub(Call {
+                        op: "chat.unqueue",
+                        args,
+                        tag: None,
+                    })]
+                }
+                None => vec![],
+            },
             // chat.rendered, chat.view, chat.draft: nothing for the hub in Ü0.
             _ => vec![],
         }
