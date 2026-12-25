@@ -50,6 +50,9 @@ pub struct Sub {
     pub id: String,
 }
 
+/// A title's length at most, in characters.
+pub const TITLE_MAX: usize = 120;
+
 pub struct Chat {
     pub key: String,
     pub nickname: String,
@@ -133,7 +136,7 @@ impl Chat {
     }
 
     pub fn summary(&self) -> Value {
-        json!({
+        let mut row = json!({
             "key": self.key,
             "window": "hub",
             "nickname": self.nickname,
@@ -147,7 +150,27 @@ impl Chat {
             "sleeping": self.asleep && self.state == "idle",
             "outcome": self.outcome(),
             "lastActivity": self.last_activity,
-        })
+        });
+        if let Some(t) = self.title() {
+            row["title"] = json!(t);
+        }
+        row
+    }
+
+    /// The chat's title: the first line of its first user message, at most [`TITLE_MAX`]
+    /// characters ("…" when cut); none before a message.
+    pub fn title(&self) -> Option<String> {
+        let first = self.items.iter().find(|i| i["kind"] == "user")?;
+        let line = first["text"]
+            .as_str()?
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())?;
+        if line.chars().count() <= TITLE_MAX {
+            return Some(line.to_string());
+        }
+        let cut: String = line.chars().take(TITLE_MAX - 1).collect();
+        Some(format!("{}…", cut.trim_end()))
     }
 
     /// Where its work stands, in v2's words: working and waiting while a turn runs (waiting: for
@@ -437,6 +460,22 @@ mod tests {
         let typed: faustian_proto::generated::types::ChatSummary =
             serde_json::from_value(c.summary()).unwrap();
         assert_eq!(typed.waiting_permission, Some(false));
+    }
+
+    #[test]
+    fn a_title_is_the_first_line_of_the_first_message() {
+        let mut c = chat();
+        assert_eq!(c.title(), None);
+        assert!(c.summary().get("title").is_none(), "none before a message");
+        c.add("notice", "a notice first");
+        c.add("user", "\n  Fix the login page  \nwith details below");
+        c.add("user", "a later message");
+        assert_eq!(c.summary()["title"], "Fix the login page");
+        let mut long = chat();
+        long.add("user", &"é".repeat(300));
+        let t = long.title().unwrap();
+        assert_eq!(t.chars().count(), TITLE_MAX, "cut, with the ellipsis");
+        assert!(t.ends_with('…'));
     }
 
     #[test]
