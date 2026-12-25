@@ -23,7 +23,7 @@ fn main() {
 
     let mut keys = json!({
         "v": 1, "serial": 3, "generated": "2027-01-01T00:00:00Z",
-        "keys": [{"id": rel.id, "ed25519": rel.public().to_b64(), "notAfter": "2028-06-30"}],
+        "keys": [{"id": rel.id, "ed25519": rel.public().to_b64(), "notAfter": "2028-06-30", "channels": ["stable"]}],
         "revoked": ["rel-test-2026"],
     });
     root.sign_doc(&mut keys).unwrap();
@@ -69,7 +69,9 @@ fn main() {
     let mut feed = Feed {
         v: 1,
         channel: Channel::Stable,
+        seq: 42,
         generated: "2027-02-01T12:00:00Z".into(),
+        expires: "2027-03-03T12:00:00Z".into(),
         releases: vec![
             Release {
                 version: Version::parse("3.0.1").unwrap(),

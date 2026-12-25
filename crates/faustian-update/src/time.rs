@@ -6,6 +6,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Seconds since 1970-01-01T00:00:00Z.
 pub type Unix = i64;
 
+/// The clock-skew rule (plan/13 decision 39). Clients compare signed times with their clock
+/// allowing this much error, and no more:
+///
+/// - a signed `generated` (feed or `keys.json`) later than `clock + CLOCK_SKEW` is refused
+///   (`bad-feed`, "check the system clock") and never becomes a replay floor;
+/// - a feed is expired once `now > expires + CLOCK_SKEW`, where `now` is the later of the
+///   clock and the verified `keys.json` `generated`.
+///
+/// A clock more than a day slow therefore sees no updates until it is fixed (the error says
+/// so); a release key holder can push a client's floor at most a day ahead of real time.
+pub const CLOCK_SKEW: Unix = 24 * 3600;
+
+/// How long a signed feed stays valid (plan/13 decision 39): `expires - generated` is at most
+/// this. CI re-signs every feed well inside it (`cargo xtask feed resign`).
+pub const FEED_VALIDITY: Unix = 30 * 86_400;
+
 pub fn now() -> Unix {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

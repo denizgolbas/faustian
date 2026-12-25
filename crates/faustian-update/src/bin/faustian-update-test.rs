@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use faustian_update::UpdateError;
-use faustian_update::client::Client;
+use faustian_update::client::{CheckLimits, Client};
 use faustian_update::download::{self, Cost, Metered, NetworkCost, Options};
 use faustian_update::feed::{Channel, Target, UrlPolicy};
 use faustian_update::install::{self, InstallKind, Manager, Probe};
@@ -115,7 +115,7 @@ async fn main() -> ExitCode {
         };
         let run = RunDir::new(need("run")?);
         if let Some(c) = a.get("channel") {
-            let mut st = run.load();
+            let mut st = run.load().map_err(|e| e.to_string())?;
             st.channel = ChannelSetting::parse(c).ok_or("bad --channel")?;
             run.save(&st).map_err(|e| e.to_string())?;
         }
@@ -163,6 +163,7 @@ async fn main() -> ExitCode {
                 installed,
                 target,
                 build_channel,
+                limits: CheckLimits::default(),
             },
             pinned,
             opts,

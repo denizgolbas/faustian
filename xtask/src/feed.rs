@@ -2,25 +2,38 @@
 //! plan/08-platforms-release-deep.md §3.5, §3.8).
 //!
 //! ```text
-//! cargo xtask feed new     --feed F --channel stable|preview|nightly --key K
-//! cargo xtask feed add     --feed F --key K --version V --target T --kind KIND --url U --size N --sha256 H
+//! CHAIN = --keys keys.json --root ID:PUBKEY_B64
+//! cargo xtask feed new     --feed F --channel stable|preview|nightly --key K CHAIN
+//! cargo xtask feed add     --feed F --key K CHAIN --version V --target T --kind KIND --url U --size N --sha256 H
 //!                          [--notes URL] [--rollout X] [--critical] [--major-gate] [--min-from V]
 //!                          [--files-url U --files-size N --files-sha256 H] [--mac-team ID]
 //!                          [--delta FROM,URL,SIZE,SHA256]…
-//! cargo xtask feed pull    --feed F --key K --version V
-//! cargo xtask feed rollout --feed F --key K --version V --to X
-//! cargo xtask feed keys    --out keys.json --root K --serial N [--add ID=PUBKEY_B64@YYYY-MM-DD]… [--revoke ID]…
+//! cargo xtask feed pull    --feed F --key K CHAIN --version V
+//! cargo xtask feed rollout --feed F --key K CHAIN --version V --to X
+//! cargo xtask feed resign  --feed F --key K CHAIN       (the CI timer: a fresh 30 days)
+//! cargo xtask feed keys    --out keys.json --root K --serial N [--add ID=PUBKEY_B64@YYYY-MM-DD@CHANNEL,…]… [--revoke ID]…
 //! cargo xtask feed keygen  --test --id ID --out K        (tests and test feeds)
-//! cargo xtask feed keygen  --ceremony --id ID --out K    (the owner's key ceremony only, offline)
-//! cargo xtask feed verify  --feed F --keys keys.json --root ID:PUBKEY_B64
+//! cargo xtask feed keygen  --ceremony --id ID --out K    (release keys at the owner's ceremony only)
+//! cargo xtask feed verify  --feed F CHAIN
 //! ```
 //!
-//! Every edit re-signs the whole feed and moves `generated` forward (never backwards, so a
-//! client's replay floor always accepts the new file). `K` is a secret key file
+//! **An edit never launders its input.** Before `add`, `pull`, `rollout` and `resign` change a
+//! feed, the file is read strictly (duplicate members refused) and verified as a client would:
+//! `keys.json` against the root, the feed's signature by a key `keys.json` lists for the feed's
+//! channel, unrevoked and unexpired, and the content rules. A hand edit, a feed signed by an
+//! unknown or wrong-channel key, or any other tampering stops the command and the file is left
+//! as it is. Only an expired validity is accepted on input (re-signing a feed CI did not
+//! refresh in time is the point of `resign`). The new file is verified again, with the client's
+//! rules, before it replaces the old one.
+//!
+//! Every edit re-signs the whole feed, adds one to `seq`, moves `generated` forward (never
+//! backwards, so a client's replay floor always accepts the new file) and sets `expires` to 30
+//! days after it (plan/13 decision 39). `K` is a secret key file
 //! (`faustian-update-secret-key`). **Tests and CI only ever make test keys** (`--test`, ids that
-//! contain `test`). The real root and release keys come from the key ceremony
-//! (`crates/faustian-update/ANAHTAR-TORENI.md`, `--ceremony`, ids without `test`), which the
-//! owner runs offline; they never enter the repository.
+//! contain `test`). The real keys come from the owner's key ceremony
+//! (`crates/faustian-update/ANAHTAR-TORENI.md`): the root key is made on and never leaves a
+//! hardware key, so `keys` here (which signs with a key file) is for test chains; release keys
+//! may be made with `--ceremony` (ids without `test`). No real key enters the repository.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -30,7 +43,7 @@ use faustian_update::feed::{
     Artifact, ArtifactKind, Channel, Delta, Expect, Feed, MAX_RELEASES, Pinned, Release, Target,
     UrlPolicy, verify_feed,
 };
-use faustian_update::keys::verify_keys;
+use faustian_update::keys::{TrustedKeys, verify_keys};
 use faustian_update::sign::{PublicKey, SecretKey, SecretKeyFile};
 use faustian_update::time;
 use semver::Version;
@@ -116,14 +129,17 @@ pub fn run(cmd: &str, a: &Args, now: time::Unix) -> R<String> {
             if path.exists() {
                 return Err(format!("{} exists", path.display()));
             }
+            let t = chain(a, now)?;
             let mut f = Feed {
                 v: 1,
                 channel,
+                seq: 1,
                 generated: time::format_rfc3339(now),
+                expires: time::format_rfc3339(now + time::FEED_VALIDITY),
                 releases: vec![],
                 sig: None,
             };
-            save(path, &mut f, &key(a)?)?;
+            save(path, &mut f, &key(a)?, &t, now)?;
             Ok(format!("new {channel} feed {}", path.display()))
         }
         "add" => edit(a, now, |f| add(f, a)),
@@ -147,6 +163,7 @@ pub fn run(cmd: &str, a: &Args, now: time::Unix) -> R<String> {
             r.rollout = to;
             Ok(format!("rollout of {v}: {from} -> {to}"))
         }),
+        "resign" => edit(a, now, |_| Ok("unchanged".into())),
         "keys" => keys(a, now),
         "keygen" => {
             let k = match (a.flag("test"), a.flag("ceremony")) {
@@ -161,40 +178,27 @@ pub fn run(cmd: &str, a: &Args, now: time::Unix) -> R<String> {
             let out = Path::new(a.need("out")?);
             write_new(out, &serde_json::to_vec_pretty(&k.to_file()).unwrap())?;
             Ok(format!(
-                "test key {} -> {} (public {})",
+                "{} {} -> {} (public {})",
+                if k.test { "test key" } else { "ceremony key" },
                 k.id,
                 out.display(),
                 k.public().to_b64()
             ))
         }
         "verify" => {
-            let (id, b64) = a
-                .need("root")?
-                .split_once(':')
-                .ok_or("--root is ID:BASE64")?;
-            let root = PublicKey::from_b64(id, b64).map_err(|e| e.to_string())?;
-            let kb = read(a.need("keys")?)?;
-            let t = verify_keys(&kb, &[root], 0).map_err(|e| e.to_string())?;
+            let t = chain(a, now)?;
             let fb = read(a.need("feed")?)?;
-            let channel: Feed = serde_json::from_slice(&fb).map_err(|e| e.to_string())?;
-            let f = verify_feed(
-                &fb,
-                Expect {
-                    channel: channel.channel,
-                    min_generated: None,
-                    now,
-                    urls: UrlPolicy {
-                        allow_loopback_http: a.flag("allow-loopback-http"),
-                    },
-                    keys: &t,
-                },
-            )
-            .map_err(|e| e.to_string())?;
+            let urls = UrlPolicy {
+                allow_loopback_http: a.flag("allow-loopback-http"),
+            };
+            let f = check_feed(&fb, &t, now, urls, false)?;
             Ok(format!(
-                "ok: {} feed, {} releases, signed by {}",
+                "ok: {} feed seq {}, {} releases, signed by {}, valid until {}",
                 f.channel,
+                f.seq,
                 f.releases.len(),
-                f.sig.map(|s| s.key_id).unwrap_or_default()
+                f.sig.map(|s| s.key_id).unwrap_or_default(),
+                f.expires
             ))
         }
         _ => Err(format!("unknown command {cmd}")),
@@ -238,34 +242,90 @@ fn release_mut<'a>(f: &'a mut Feed, v: &Version) -> R<&'a mut Release> {
         .ok_or(format!("{v} is not in the feed"))
 }
 
-/// Load, change, re-sign, save.
+/// `keys.json` from `--keys`, verified against the root public key `--root ID:BASE64`.
+fn chain(a: &Args, now: time::Unix) -> R<TrustedKeys> {
+    let (id, b64) = a
+        .need("root")?
+        .split_once(':')
+        .ok_or("--root is ID:BASE64 (the root public key)")?;
+    let root = PublicKey::from_b64(id, b64).map_err(|e| e.to_string())?;
+    let kb = read(a.need("keys")?)?;
+    verify_keys(&kb, &[root], 0, now).map_err(|e| format!("keys.json: {e}"))
+}
+
+/// Verify feed bytes as a client would, for the channel the feed names (the signing key must
+/// be bound to it). `allow_expired` only for an input about to be re-signed.
+fn check_feed(
+    bytes: &[u8],
+    t: &TrustedKeys,
+    now: time::Unix,
+    urls: UrlPolicy,
+    allow_expired: bool,
+) -> R<Feed> {
+    let doc: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let channel = doc
+        .get("channel")
+        .and_then(|c| c.as_str())
+        .and_then(Channel::parse)
+        .ok_or("the feed names no known channel")?;
+    verify_feed(
+        bytes,
+        Expect {
+            channel,
+            floor: None,
+            now,
+            urls,
+            keys: t,
+            allow_expired,
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// The URL rule the publisher applies (loopback http is allowed for test feeds).
+const PUBLISH_URLS: UrlPolicy = UrlPolicy {
+    allow_loopback_http: true,
+};
+
+/// Verify, change, re-sign, verify again, save.
 fn edit(a: &Args, now: time::Unix, change: impl FnOnce(&mut Feed) -> R<String>) -> R<String> {
     let path = Path::new(a.need("feed")?);
-    let mut f: Feed = serde_json::from_slice(&read(a.need("feed")?)?).map_err(|e| e.to_string())?;
+    let t = chain(a, now)?;
+    let mut f = check_feed(&read(a.need("feed")?)?, &t, now, PUBLISH_URLS, true).map_err(|e| {
+        format!(
+            "{}: {e}; not edited (a feed that does not verify is never re-signed)",
+            path.display()
+        )
+    })?;
     let k = key(a)?;
-    // `generated` only moves forward, by at least one second per edit, so a client's replay
-    // floor always accepts the new file.
-    let t = match time::parse_rfc3339(&f.generated) {
+    // `seq` grows by one; `generated` only moves forward, by at least one second per edit, so
+    // a client's replay floors always accept the new file.
+    f.seq = f.seq.checked_add(1).ok_or("seq overflow")?;
+    let g = match time::parse_rfc3339(&f.generated) {
         Some(b) if now <= b => b + 1,
         _ => now,
     };
-    f.generated = time::format_rfc3339(t);
+    f.generated = time::format_rfc3339(g);
+    f.expires = time::format_rfc3339(g + time::FEED_VALIDITY);
     let msg = change(&mut f)?;
-    save(path, &mut f, &k)?;
+    save(path, &mut f, &k, &t, now)?;
     Ok(format!(
-        "{msg}; re-signed by {}",
+        "{msg}; seq {}, valid until {}, re-signed by {}",
+        f.seq,
+        f.expires,
         f.sig.as_ref().unwrap().key_id
     ))
 }
 
-fn save(path: &Path, f: &mut Feed, k: &SecretKey) -> R<()> {
-    f.validate(UrlPolicy {
-        allow_loopback_http: true,
-    })
-    .map_err(|e| e.to_string())?;
+fn save(path: &Path, f: &mut Feed, k: &SecretKey, t: &TrustedKeys, now: time::Unix) -> R<()> {
+    f.validate(PUBLISH_URLS).map_err(|e| e.to_string())?;
     f.sign(k).map_err(|e| e.to_string())?;
     let mut text = serde_json::to_string_pretty(f).map_err(|e| e.to_string())?;
     text.push('\n');
+    // What is written must verify as a client would see it (the key bound to this channel,
+    // listed, unexpired), or nothing is written.
+    check_feed(text.as_bytes(), t, now, PUBLISH_URLS, false)
+        .map_err(|e| format!("the new feed would not verify: {e}; nothing written"))?;
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
@@ -367,15 +427,20 @@ fn keys(a: &Args, now: time::Unix) -> R<String> {
     let serial = num(a, "serial")?;
     let mut entries = Vec::new();
     for s in a.all("add") {
-        let (id, rest) = s
-            .split_once('=')
-            .ok_or(format!("--add is ID=PUB@DATE: {s:?}"))?;
-        let (b64, na) = rest
-            .split_once('@')
-            .ok_or(format!("--add is ID=PUB@DATE: {s:?}"))?;
+        let form = || format!("--add is ID=PUB@YYYY-MM-DD@CHANNEL[,CHANNEL]: {s:?}");
+        let (id, rest) = s.split_once('=').ok_or_else(form)?;
+        let mut it = rest.split('@');
+        let (Some(b64), Some(na), Some(chs), None) = (it.next(), it.next(), it.next(), it.next())
+        else {
+            return Err(form());
+        };
         PublicKey::from_b64(id, b64).map_err(|e| e.to_string())?;
         time::parse_date(na).ok_or(format!("bad date {na:?}"))?;
-        entries.push(json!({"id": id, "ed25519": b64, "notAfter": na}));
+        let channels = chs
+            .split(',')
+            .map(|c| Channel::parse(c).ok_or(format!("bad channel {c:?}")))
+            .collect::<R<Vec<_>>>()?;
+        entries.push(json!({"id": id, "ed25519": b64, "notAfter": na, "channels": channels}));
     }
     let mut doc = json!({
         "v": 1,
@@ -387,7 +452,7 @@ fn keys(a: &Args, now: time::Unix) -> R<String> {
     root.sign_doc(&mut doc).map_err(|e| e.to_string())?;
     let bytes = serde_json::to_vec_pretty(&doc).unwrap();
     // Check what was written, as a client would.
-    verify_keys(&bytes, &[root.public()], serial).map_err(|e| e.to_string())?;
+    verify_keys(&bytes, &[root.public()], serial, now).map_err(|e| e.to_string())?;
     let out = a.need("out")?;
     std::fs::write(out, [bytes, b"\n".to_vec()].concat()).map_err(|e| e.to_string())?;
     Ok(format!("keys.json serial {serial} signed by {}", root.id))
@@ -443,7 +508,7 @@ mod tests {
             let f: SecretKeyFile = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
             SecretKey::from_file(&f).unwrap().public().to_b64()
         };
-        let add = format!("rel-test-2027={}@2099-12-31", rel_pub(&rel));
+        let add = format!("rel-test-2027={}@2099-12-31@preview,nightly", rel_pub(&rel));
         run(
             "keys",
             &args(&[
@@ -482,6 +547,10 @@ mod tests {
             &f.feed,
             "--key",
             &f.rel,
+            "--keys",
+            &f.keys,
+            "--root",
+            &f.root_pub,
             "--version",
             v,
             "--target",
@@ -504,7 +573,18 @@ mod tests {
         let f = fx("flow");
         run(
             "new",
-            &args(&["--feed", &f.feed, "--channel", "preview", "--key", &f.rel]),
+            &args(&[
+                "--feed",
+                &f.feed,
+                "--channel",
+                "preview",
+                "--key",
+                &f.rel,
+                "--keys",
+                &f.keys,
+                "--root",
+                &f.root_pub,
+            ]),
             t0(),
         )
         .unwrap();
@@ -532,6 +612,10 @@ mod tests {
                 &f.feed,
                 "--key",
                 &f.rel,
+                "--keys",
+                &f.keys,
+                "--root",
+                &f.root_pub,
                 "--version",
                 "3.0.0-beta.1",
                 "--to",
@@ -550,6 +634,10 @@ mod tests {
                 &f.feed,
                 "--key",
                 &f.rel,
+                "--keys",
+                &f.keys,
+                "--root",
+                &f.root_pub,
                 "--version",
                 "3.0.0-beta.1",
             ]),
@@ -568,6 +656,10 @@ mod tests {
                     &f.feed,
                     "--key",
                     &f.rel,
+                    "--keys",
+                    &f.keys,
+                    "--root",
+                    &f.root_pub,
                     "--version",
                     "3.0.0-beta.1"
                 ]),
@@ -578,7 +670,18 @@ mod tests {
         assert!(
             run(
                 "pull",
-                &args(&["--feed", &f.feed, "--key", &f.rel, "--version", "9.9.9"]),
+                &args(&[
+                    "--feed",
+                    &f.feed,
+                    "--key",
+                    &f.rel,
+                    "--keys",
+                    &f.keys,
+                    "--root",
+                    &f.root_pub,
+                    "--version",
+                    "9.9.9"
+                ]),
                 t0()
             )
             .is_err()
@@ -592,7 +695,18 @@ mod tests {
         let f = fx("tamper");
         run(
             "new",
-            &args(&["--feed", &f.feed, "--channel", "preview", "--key", &f.rel]),
+            &args(&[
+                "--feed",
+                &f.feed,
+                "--channel",
+                "preview",
+                "--key",
+                &f.rel,
+                "--keys",
+                &f.keys,
+                "--root",
+                &f.root_pub,
+            ]),
             t0(),
         )
         .unwrap();
@@ -617,7 +731,18 @@ mod tests {
         let f = fx("grow");
         run(
             "new",
-            &args(&["--feed", &f.feed, "--channel", "nightly", "--key", &f.rel]),
+            &args(&[
+                "--feed",
+                &f.feed,
+                "--channel",
+                "nightly",
+                "--key",
+                &f.rel,
+                "--keys",
+                &f.keys,
+                "--root",
+                &f.root_pub,
+            ]),
             t0(),
         )
         .unwrap();
@@ -641,7 +766,18 @@ mod tests {
         let f = fx("delta");
         run(
             "new",
-            &args(&["--feed", &f.feed, "--channel", "preview", "--key", &f.rel]),
+            &args(&[
+                "--feed",
+                &f.feed,
+                "--channel",
+                "preview",
+                "--key",
+                &f.rel,
+                "--keys",
+                &f.keys,
+                "--root",
+                &f.root_pub,
+            ]),
             t0(),
         )
         .unwrap();
@@ -679,7 +815,18 @@ mod tests {
         let f = fx("revoke");
         run(
             "new",
-            &args(&["--feed", &f.feed, "--channel", "preview", "--key", &f.rel]),
+            &args(&[
+                "--feed",
+                &f.feed,
+                "--channel",
+                "preview",
+                "--key",
+                &f.rel,
+                "--keys",
+                &f.keys,
+                "--root",
+                &f.root_pub,
+            ]),
             t0(),
         )
         .unwrap();
@@ -750,6 +897,155 @@ mod tests {
         );
         let k: SecretKeyFile = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
         assert!(k.test);
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    fn edit_args<'a>(f: &'a Fx, extra: &[&'a str]) -> Args {
+        let mut v = vec![
+            "--feed",
+            &f.feed,
+            "--key",
+            &f.rel,
+            "--keys",
+            &f.keys,
+            "--root",
+            &f.root_pub,
+        ];
+        v.extend_from_slice(extra);
+        args(&v)
+    }
+
+    /// The review's P8: a hand-edited feed is never laundered by a re-sign. Every editing
+    /// command refuses it and leaves the file as it is.
+    #[test]
+    fn a_tampered_feed_is_never_re_signed() {
+        let f = fx("launder");
+        run("new", &edit_args(&f, &["--channel", "preview"]), t0()).unwrap();
+        add(&f, "3.0.1", "linux-x64", &["--rollout", "0.1"], t0()).unwrap();
+        let good = std::fs::read_to_string(&f.feed).unwrap();
+        let attempts: [(&str, &[&str]); 4] = [
+            ("rollout", &["--version", "3.0.1", "--to", "0.2"]),
+            ("pull", &["--version", "3.0.1"]),
+            ("resign", &[]),
+            ("add", &[]),
+        ];
+        let tampered = [
+            // Rollout raised by hand.
+            good.replace("\"rollout\": 0.1", "\"rollout\": 1.0"),
+            // A second `url` member: one reader takes the first, another the last.
+            good.replacen(
+                "\"url\": \"https://example.invalid/a.zip\"",
+                "\"url\": \"https://example.invalid/a.zip\", \"url\": \"https://evil.invalid/a.zip\"",
+                1,
+            ),
+        ];
+        for bad in &tampered {
+            assert_ne!(bad, &good);
+            std::fs::write(&f.feed, bad).unwrap();
+            for (cmd, extra) in attempts {
+                let e = if cmd == "add" {
+                    add(&f, "3.0.2", "linux-x64", &[], t0() + 10)
+                } else {
+                    run(cmd, &edit_args(&f, extra), t0() + 10)
+                }
+                .unwrap_err();
+                assert!(e.contains("not edited"), "{cmd}: {e}");
+                assert_eq!(&std::fs::read_to_string(&f.feed).unwrap(), bad, "{cmd}");
+            }
+        }
+        // Signed by a key keys.json does not list: refused the same way.
+        let stranger = SecretKey::generate_test("rel-test-stranger").unwrap();
+        let mut feed: Feed = serde_json::from_str(&good).unwrap();
+        feed.sign(&stranger).unwrap();
+        let text = serde_json::to_string_pretty(&feed).unwrap();
+        std::fs::write(&f.feed, &text).unwrap();
+        let e = run("resign", &edit_args(&f, &[]), t0() + 10).unwrap_err();
+        assert!(
+            e.contains("bad-signature") && e.contains("not edited"),
+            "{e}"
+        );
+        assert_eq!(std::fs::read_to_string(&f.feed).unwrap(), text);
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// plan/13 decision 44 at the publisher: a key not bound to the channel cannot make or
+    /// re-sign its feed.
+    #[test]
+    fn a_key_signs_only_its_channels_feeds() {
+        let f = fx("bound");
+        // The fixture's release key is bound to preview and nightly.
+        let e = run("new", &edit_args(&f, &["--channel", "stable"]), t0()).unwrap_err();
+        assert!(e.contains("may not sign the stable feed"), "{e}");
+        assert!(!Path::new(&f.feed).exists());
+        // keys.json itself refuses a key bound to stable and another channel, or to none.
+        let k = SecretKey::generate_test("rel-test-b").unwrap();
+        for chs in ["stable,preview", "", "beta"] {
+            let add = format!("rel-test-b={}@2099-12-31@{chs}", k.public().to_b64());
+            let out = f.dir.join("k2.json").to_string_lossy().into_owned();
+            assert!(
+                run(
+                    "keys",
+                    &args(&[
+                        "--out", &out, "--root", &f.root, "--serial", "2", "--add", &add
+                    ]),
+                    t0()
+                )
+                .is_err(),
+                "{chs:?}"
+            );
+        }
+        let no_channels = format!("rel-test-b={}@2099-12-31", k.public().to_b64());
+        let out = f.dir.join("k3.json").to_string_lossy().into_owned();
+        assert!(
+            run(
+                "keys",
+                &args(&[
+                    "--out",
+                    &out,
+                    "--root",
+                    &f.root,
+                    "--serial",
+                    "2",
+                    "--add",
+                    &no_channels
+                ]),
+                t0()
+            )
+            .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// plan/13 decision 39: each edit adds one to `seq` and gives 30 days; `resign` (the CI
+    /// timer) refreshes an expired but authentic feed.
+    #[test]
+    fn resign_gives_a_fresh_30_days_and_a_higher_seq() {
+        let f = fx("resign");
+        run("new", &edit_args(&f, &["--channel", "nightly"]), t0()).unwrap();
+        let first = load(&f);
+        assert_eq!(first.seq, 1);
+        assert_eq!(
+            time::parse_rfc3339(&first.expires).unwrap(),
+            t0() + time::FEED_VALIDITY
+        );
+        let later = t0() + 40 * 86_400;
+        let check = |now| {
+            run(
+                "verify",
+                &args(&["--feed", &f.feed, "--keys", &f.keys, "--root", &f.root_pub]),
+                now,
+            )
+        };
+        assert!(check(later).unwrap_err().contains("expired"));
+        run("resign", &edit_args(&f, &[]), later).unwrap();
+        let second = load(&f);
+        assert_eq!(second.seq, 2);
+        assert_eq!(time::parse_rfc3339(&second.generated), Some(later));
+        assert_eq!(
+            time::parse_rfc3339(&second.expires),
+            Some(later + time::FEED_VALIDITY)
+        );
+        assert!(check(later).unwrap().contains("seq 2"));
         let _ = std::fs::remove_dir_all(&f.dir);
     }
 }

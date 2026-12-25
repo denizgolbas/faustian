@@ -5,13 +5,22 @@
 //!
 //! - every relative path is checked as text (no `..`, `.`, empty parts, absolute paths, `\`,
 //!   `:` or NUL);
-//! - **every existing component on the way is checked with `symlink_metadata`**: a symlink
-//!   anywhere on the path, the leaf included, refuses the write;
+//! - **every existing component on the way is checked with `symlink_metadata`**: a link
+//!   anywhere on the path, the leaf included, refuses the write. On Unix a link is a symlink; on
+//!   Windows it is any reparse point (`FILE_ATTRIBUTE_REPARSE_POINT`: symlinks, junctions,
+//!   mount points and every other reparse tag), so a junction is refused like a symlink;
 //! - missing folders are made one by one with `create_dir` (which never follows a link);
 //! - files are created with `create_new` (and `O_NOFOLLOW` on Unix), so a link planted at the
 //!   leaf after the check makes the open fail instead of being followed;
-//! - a symlink entry may only point inside the tree: relative, no absolute target, and its
-//!   `..` parts may not climb above the root.
+//! - a symlink entry may only point inside the tree, whatever other links exist or come later:
+//!   its target is relative, its `..` parts all come first and climb no higher than the root,
+//!   and no `..` follows a name (`x/l1/..` is refused: if `x/l1` is itself a link, `..` would
+//!   be taken from wherever it points). The link's own folders are real folders (checked as
+//!   above), so the leading `..` parts stay inside, and every name after them is either a real
+//!   entry or a link made under the same rule: by induction the target resolves inside the
+//!   tree. After the link is made, a target that exists is also resolved
+//!   (`fs::canonicalize`) and must lie under the resolved root, or the link is removed and
+//!   refused. Payload symlinks are made on macOS and Linux only; on Windows they are refused.
 //!
 //! The delta applier (REL-1.8, item eeysgx) must write every entry through [`SafeTree`].
 
@@ -22,6 +31,20 @@ use crate::UpdateError;
 
 fn unsafe_path(m: String) -> UpdateError {
     UpdateError::UnsafePath(m)
+}
+
+/// An entry [`SafeTree`] never goes through: a symlink, or on Windows any reparse point.
+fn is_link(m: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        m.file_type().is_symlink() || m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        m.file_type().is_symlink()
+    }
 }
 
 /// Check a relative path's text and split it into its parts.
@@ -58,7 +81,7 @@ impl SafeTree {
     pub fn new(root: impl Into<PathBuf>) -> Result<Self, UpdateError> {
         let root = root.into();
         let m = fs::symlink_metadata(&root)?;
-        if !m.is_dir() || m.file_type().is_symlink() {
+        if !m.is_dir() || is_link(&m) {
             return Err(unsafe_path(format!(
                 "{}: staging root must be a real folder",
                 root.display()
@@ -78,8 +101,8 @@ impl SafeTree {
         for p in &parts[..parts.len() - 1] {
             cur.push(p);
             match fs::symlink_metadata(&cur) {
-                Ok(m) if m.file_type().is_symlink() => {
-                    return Err(unsafe_path(format!("{rel:?}: {p:?} is a symlink")));
+                Ok(m) if is_link(&m) => {
+                    return Err(unsafe_path(format!("{rel:?}: {p:?} is a link")));
                 }
                 Ok(m) if m.is_dir() => {}
                 Ok(_) => return Err(unsafe_path(format!("{rel:?}: {p:?} is not a folder"))),
@@ -111,7 +134,7 @@ impl SafeTree {
     pub fn create_dir(&self, rel: &str) -> Result<(), UpdateError> {
         let (_, leaf) = self.parent_of(rel)?;
         match fs::symlink_metadata(&leaf) {
-            Ok(m) if m.is_dir() && !m.file_type().is_symlink() => Ok(()),
+            Ok(m) if m.is_dir() && !is_link(&m) => Ok(()),
             Ok(_) => Err(unsafe_path(format!("{rel:?}: something else is there"))),
             Err(_) => Ok(fs::create_dir(&leaf)?),
         }
@@ -127,6 +150,18 @@ impl SafeTree {
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(target, &leaf)?;
+            // Resolve what exists now and check containment too (belt and braces: the text
+            // rule above already keeps every target inside).
+            if let Ok(real) = fs::canonicalize(&leaf) {
+                let root = fs::canonicalize(&self.root)?;
+                if !real.starts_with(&root) {
+                    fs::remove_file(&leaf)?;
+                    return Err(unsafe_path(format!(
+                        "{rel:?} -> {target:?}: resolves to {}, outside the tree",
+                        real.display()
+                    )));
+                }
+            }
             Ok(())
         }
         #[cfg(not(unix))]
@@ -139,18 +174,25 @@ impl SafeTree {
     }
 }
 
-/// A symlink at `rel` may point to `target` only if the target is relative and resolves (as
-/// text, from the link's folder) inside the tree.
+/// A symlink at `rel` may point to `target` only if the target is relative, its `..` parts all
+/// come first and do not climb above the root, and no `..` follows a name. See the module
+/// comment for why that keeps every target inside the tree, whatever other links exist.
 pub fn check_link_target(rel: &str, target: &str) -> Result<(), UpdateError> {
     let parts = check_rel(rel)?;
     if target.is_empty() || target.contains(['\\', ':', '\0']) {
         return Err(unsafe_path(format!("{rel:?} -> {target:?}: bad target")));
     }
     let mut depth = parts.len() as i64 - 1; // the link's folder, below the root
+    let mut named = false;
     for c in Path::new(target).components() {
         match c {
-            Component::Normal(_) => depth += 1,
+            Component::Normal(_) => named = true,
             Component::CurDir => {}
+            Component::ParentDir if named => {
+                return Err(unsafe_path(format!(
+                    "{rel:?} -> {target:?}: '..' after a name (it would climb from wherever that name points)"
+                )));
+            }
             Component::ParentDir => {
                 depth -= 1;
                 if depth < 0 {
@@ -206,6 +248,10 @@ mod tests {
         assert!(check_link_target("a/link", "../../x").is_err());
         assert!(check_link_target("a/link", "/etc/passwd").is_err());
         assert!(check_link_target("a/link", "b/../../../x").is_err());
+        // `..` after a name is refused even when it would stay inside as text.
+        assert!(check_link_target("l2", "x/l1/..").is_err());
+        assert!(check_link_target("a/b/l", "../c/../d").is_err());
+        assert!(check_link_target("a/b/l", "../../c/./d").is_ok());
     }
 
     #[test]
@@ -288,5 +334,83 @@ mod tests {
         assert!(SafeTree::new(&link).is_err());
         let _ = fs::remove_file(link);
         let _ = fs::remove_dir_all(root);
+    }
+
+    /// The review's P3 case: a chain of in-tree links that resolves outside the tree, in both
+    /// orders (the outer link made before or after the one it goes through).
+    #[cfg(unix)]
+    #[test]
+    fn a_chain_of_links_cannot_leave_the_tree() {
+        let base = tmp("chain");
+        let tree = base.join("tree");
+        fs::create_dir(&tree).unwrap();
+        fs::write(base.join("secret"), b"outside").unwrap();
+        let t = SafeTree::new(&tree).unwrap();
+        t.create_dir("x").unwrap();
+        // x/l1 -> .. is the root itself: allowed.
+        t.create_symlink("x/l1", "..").unwrap();
+        assert_eq!(
+            fs::canonicalize(tree.join("x/l1")).unwrap(),
+            fs::canonicalize(&tree).unwrap()
+        );
+        // l2 -> x/l1/.. would be the parent of the root: refused.
+        assert!(matches!(
+            t.create_symlink("l2", "x/l1/.."),
+            Err(UpdateError::UnsafePath(_))
+        ));
+        assert!(fs::symlink_metadata(tree.join("l2")).is_err());
+        // The other order: the outer link first, while x/m1 does not exist yet.
+        assert!(matches!(
+            t.create_symlink("l3", "x/m1/.."),
+            Err(UpdateError::UnsafePath(_))
+        ));
+        // Going through an in-tree link by name only stays inside.
+        t.create_dir("y").unwrap();
+        t.create_symlink("y/up", "..").unwrap();
+        t.create_symlink("z", "y/up/y/up/x").unwrap();
+        assert!(
+            fs::canonicalize(tree.join("z"))
+                .unwrap()
+                .starts_with(fs::canonicalize(&tree).unwrap())
+        );
+        assert!(fs::read(tree.join("z/../secret")).is_err());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    /// Windows: a junction (a reparse point that needs no admin right) is refused like a
+    /// symlink, on the way and at the root.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_is_refused_like_a_symlink() {
+        let base = tmp("junction");
+        let tree = base.join("tree");
+        let outside = base.join("outside");
+        fs::create_dir(&tree).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let st = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(tree.join("a"))
+            .arg(&outside)
+            .output()
+            .unwrap();
+        assert!(st.status.success(), "mklink /J: {st:?}");
+        let t = SafeTree::new(&tree).unwrap();
+        assert!(matches!(
+            t.create_file("a/x"),
+            Err(UpdateError::UnsafePath(_))
+        ));
+        assert!(matches!(
+            t.create_dir("a/y"),
+            Err(UpdateError::UnsafePath(_))
+        ));
+        assert!(matches!(t.create_dir("a"), Err(UpdateError::UnsafePath(_))));
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        assert!(SafeTree::new(tree.join("a")).is_err());
+        // Symlink entries are not made on Windows at all.
+        assert!(t.create_symlink("l", "b").is_err());
+        let _ = fs::remove_dir(tree.join("a"));
+        let _ = fs::remove_dir_all(base);
     }
 }

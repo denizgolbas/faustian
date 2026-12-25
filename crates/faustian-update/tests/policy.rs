@@ -91,11 +91,13 @@ fn rollout_bucket_is_stable_per_install_and_grows_monotonically() {
             assert!(in_rollout(&id, &ver, 0.5) && in_rollout(&id, &ver, 1.0));
         }
     }
-    // A new version draws a new bucket (the same installs are not always first).
+    // A new version draws a new bucket: of 10 000 installs, about 1 000 are in the first 10 %
+    // of 3.0.2 and 1 000 of 3.0.3. Independent draws put about 100 in both (sd ~9.5); a bucket
+    // that ignored the version would put all 1 000 there. The bound is ~10 sd from each.
     let first: usize = ids(10_000)
         .filter(|id| in_rollout(id, &ver, 0.1) && in_rollout(id, &v("3.0.3"), 0.1))
         .count();
-    assert!(first < 2_000, "{first}");
+    assert!((40..200).contains(&first), "{first}");
 }
 
 #[test]
@@ -362,4 +364,34 @@ fn a_delta_from_the_installed_version_is_preferred() {
         x => panic!("{x:?}"),
     }
     assert!(matches!(o.fetch(&v("2.9.0")), Fetch::Full { .. }));
+}
+
+/// A pinned version obeys `minFrom` and this install's bad list like any other.
+#[test]
+fn a_pinned_version_still_obeys_min_from_and_the_bad_list() {
+    let mut r = rel("3.2.0");
+    r.min_from = Some(v("3.1.0"));
+    let feed = f(Channel::Stable, vec![r, rel("3.1.0"), rel("3.0.5")]);
+    let mut c = ctx("3.0.0");
+    c.pinned = Some(v("3.2.0"));
+    let e = decide(&feed, &c).unwrap_err();
+    assert!(
+        matches!(&e, UpdateError::NotFound(m) if m.contains("minFrom")),
+        "{e}"
+    );
+    c.installed = v("3.1.0");
+    assert_eq!(
+        offered(&decide(&feed, &c).unwrap()).as_deref(),
+        Some("3.2.0")
+    );
+    // Marked bad on this install: not offered when pinned either.
+    c.bad.insert(v("3.2.0"));
+    assert!(matches!(decide(&feed, &c), Err(UpdateError::NotFound(m)) if m.contains("bad")));
+    // A pinned downgrade is not limited by minFrom (it only says who can step up).
+    let mut c = ctx("3.2.0");
+    c.pinned = Some(v("3.0.5"));
+    assert_eq!(
+        offered(&decide(&feed, &c).unwrap()).as_deref(),
+        Some("3.0.5")
+    );
 }

@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use common::*;
 use faustian_update::feed::{Channel, Target};
+use faustian_update::time;
 use serde_json::Value;
 
 const BIN: &str = env!("CARGO_BIN_EXE_faustian-update-test");
@@ -37,16 +38,18 @@ async fn host(size: usize, throttle_bps: u64, version: &str) -> Host {
         .insert("/artifact.bin".into(), data.clone());
     let (srv, base) = common::start(srv).await;
     let h = Host { srv, base, k, data };
-    h.publish(version, "2027-01-02T00:00:00Z");
+    h.publish(version, 0);
     h
 }
 
 impl Host {
-    fn publish(&self, version: &str, generated: &str) {
+    /// Publish a feed signed `age` seconds before now (the binary uses the real clock).
+    fn publish(&self, version: &str, age: i64) {
         let a = artifact(&format!("{}/artifact.bin", self.base), &self.data);
+        let generated = time::format_rfc3339(time::now() - age);
         let f = feed(
             Channel::Preview,
-            generated,
+            &generated,
             vec![release(version, &[(Target::LinuxX64, a)])],
         );
         let mut files = self.srv.files.lock().unwrap();
@@ -240,10 +243,21 @@ async fn an_older_feed_after_a_newer_one_is_refused() {
     let run = tmp("cli-replay");
     let (code, _) = output(h.cmd(&run, "3.0.0-beta.8", &[])).await;
     assert_eq!(code, 0);
-    h.publish("3.0.0-beta.8", "2027-01-01T00:00:00Z"); // signed, valid, but older
+    h.publish("3.0.0-beta.8", 3600); // signed, valid, but older
     let (code, ls) = output(h.cmd(&run, "3.0.0-beta.7", &[])).await;
     assert_eq!(code, 1);
     assert_eq!(ls.last().unwrap()["code"], "stale");
+    assert_eq!(h.artifact_requests(), 0);
+}
+
+/// plan/13 decision 39: a feed past its 30 days (and the day of clock skew) means no update.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_feed_means_no_update() {
+    let h = host(1024, 0, "3.0.0-beta.8").await;
+    h.publish("3.0.0-beta.8", 32 * 86_400);
+    let (code, ls) = output(h.cmd(&tmp("cli-expired"), "3.0.0-beta.7", &[])).await;
+    assert_eq!(code, 1, "{ls:?}");
+    assert_eq!(ls.last().unwrap()["code"], "expired");
     assert_eq!(h.artifact_requests(), 0);
 }
 

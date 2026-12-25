@@ -73,6 +73,10 @@ for what, f in [
     ("bad version", lambda d: d["releases"][0].update(version="3.0")),
     ("extra member", lambda d: d.update(extra=1)),
     ("21 releases", lambda d: d.update(releases=d["releases"] * 11)),
+    ("no seq", lambda d: d.pop("seq")),
+    ("seq 0", lambda d: d.update(seq=0)),
+    ("no expires", lambda d: d.pop("expires")),
+    ("expires as a date", lambda d: d.update(expires="2027-03-03")),
 ]:
     bad(feed_v, mutate(feed, f), f"feed {what}")
 
@@ -81,6 +85,11 @@ for what, f in [
     ("serial 0", lambda d: d.update(serial=0)),
     ("bad notAfter", lambda d: d["keys"][0].update(notAfter="2028-6-30")),
     ("short key", lambda d: d["keys"][0].update(ed25519="AAAA")),
+    ("no channels", lambda d: d["keys"][0].pop("channels")),
+    ("no channel", lambda d: d["keys"][0].update(channels=[])),
+    ("stable and preview", lambda d: d["keys"][0].update(channels=["stable", "preview"])),
+    ("preview twice", lambda d: d["keys"][0].update(channels=["preview", "preview"])),
+    ("unknown channel", lambda d: d["keys"][0].update(channels=["beta"])),
 ]:
     bad(keys_v, mutate(keys, f), f"keys {what}")
 

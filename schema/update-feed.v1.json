@@ -4,14 +4,23 @@
   "title": "Faustian update feed, version 1",
   "description": "feed/v1/<channel>.json (plan/08-platforms-release-deep.md §3.8). Signed by a release key listed in keys.json (schema/update-keys.v1.json). `sig` covers the RFC 8785 canonical JSON of the document without `sig`. Duplicate member names are refused. Readers (crates/faustian-update) ignore unknown members; this schema is strict because it is for the publisher (`cargo xtask feed`).",
   "type": "object",
-  "required": ["v", "channel", "generated", "releases", "sig"],
+  "required": ["v", "channel", "seq", "generated", "expires", "releases", "sig"],
   "additionalProperties": false,
   "properties": {
     "v": { "const": 1 },
     "channel": { "enum": ["stable", "preview", "nightly"] },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Sequence number (plan/13 decision 39). Grows by at least one with every signed feed of the channel; clients refuse a lower one than they accepted."
+    },
     "generated": {
       "$ref": "#/$defs/time",
-      "description": "When the feed was made. Grows with every edit; clients refuse a feed older than one they accepted."
+      "description": "When the feed was signed. Grows with every edit; clients refuse a feed older than one they accepted, and one dated more than a day after their clock."
+    },
+    "expires": {
+      "$ref": "#/$defs/time",
+      "description": "End of validity (plan/13 decision 39): after `generated`, at most 30 days after it (checked by the client). CI re-signs well before. Past it (plus a day of clock skew) the feed only means \"no update\"."
     },
     "releases": {
       "type": "array",

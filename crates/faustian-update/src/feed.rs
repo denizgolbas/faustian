@@ -141,8 +141,14 @@ pub struct Feed {
     /// 1.
     pub v: u32,
     pub channel: Channel,
+    /// Grows by at least one with every signed feed of the channel (plan/13 decision 39).
+    /// Clients refuse a feed below the highest `seq` they accepted.
+    pub seq: u64,
     /// RFC 3339 UTC. Clients refuse a feed older than the newest one they accepted.
     pub generated: String,
+    /// RFC 3339 UTC, after `generated` and at most [`time::FEED_VALIDITY`] (30 days) after it.
+    /// Past it (with [`time::CLOCK_SKEW`]) the feed only means "no update".
+    pub expires: String,
     /// Newest first, at most [`MAX_RELEASES`].
     pub releases: Vec<Release>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -232,7 +238,13 @@ impl UrlPolicy {
         if self.allow_loopback_http
             && let Some(rest) = url.strip_prefix("http://")
         {
-            let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+            // `http://127.0.0.1:80@example.invalid/` is a request to example.invalid.
+            let host = if authority.contains(['@', '\\']) {
+                ""
+            } else {
+                authority
+            };
             let host = if host.starts_with('[') {
                 host.split_inclusive(']').next().unwrap_or("")
             } else {
@@ -258,8 +270,20 @@ impl Feed {
         if self.v != 1 {
             return bad(format!("unknown feed version {}", self.v));
         }
-        if time::parse_rfc3339(&self.generated).is_none() {
+        let Some(generated) = time::parse_rfc3339(&self.generated) else {
             return bad(format!("bad generated {:?}", self.generated));
+        };
+        let Some(expires) = time::parse_rfc3339(&self.expires) else {
+            return bad(format!("bad expires {:?}", self.expires));
+        };
+        if expires <= generated || expires - generated > time::FEED_VALIDITY {
+            return bad(format!(
+                "expires {} must be after generated {} and at most 30 days after it",
+                self.expires, self.generated
+            ));
+        }
+        if self.seq == 0 {
+            return bad("seq starts at 1".into());
         }
         if self.releases.len() > MAX_RELEASES {
             return bad(format!(
@@ -337,19 +361,31 @@ impl Feed {
     }
 }
 
+/// The newest feed a client accepted for a channel (its replay floor).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Floor {
+    pub seq: u64,
+    pub generated: time::Unix,
+}
+
 /// What a client needs to accept a feed.
 #[derive(Debug, Clone, Copy)]
 pub struct Expect<'a> {
     pub channel: Channel,
-    /// The newest `generated` this client accepted for the channel (replay floor).
-    pub min_generated: Option<time::Unix>,
+    /// The newest feed this client accepted for the channel. `None` on a first check: the
+    /// signature, the channel binding, the clock-skew rule and the 30-day validity still hold.
+    pub floor: Option<Floor>,
     /// The system clock.
     pub now: time::Unix,
     pub urls: UrlPolicy,
     pub keys: &'a TrustedKeys,
+    /// Accept a feed whose validity ended. Only the publisher tool sets this, to re-sign an
+    /// authentic feed that CI did not refresh in time; clients never do.
+    pub allow_expired: bool,
 }
 
-/// Verify a feed's bytes: the signature by a trusted release key first, then the content.
+/// Verify a feed's bytes: the signature by a release key bound to the channel first, then the
+/// content, the clock-skew rule, the replay floor and the validity (in that order).
 pub fn verify_feed(bytes: &[u8], ex: Expect<'_>) -> Result<Feed, UpdateError> {
     let doc = canon::parse_strict(bytes).map_err(|e| UpdateError::BadFeed(format!("feed: {e}")))?;
     let sig = sign::sig_of(&doc)?;
@@ -361,7 +397,7 @@ pub fn verify_feed(bytes: &[u8], ex: Expect<'_>) -> Result<Feed, UpdateError> {
         .and_then(time::parse_rfc3339)
         .unwrap_or(i64::MIN);
     let now = ex.now.max(ex.keys.generated).max(claimed);
-    let key = ex.keys.key_for(&sig.key_id, now)?;
+    let key = ex.keys.key_for(&sig.key_id, ex.channel, now)?;
     sign::verify_doc(&doc, key)?;
     let feed: Feed =
         serde_json::from_value(doc).map_err(|e| UpdateError::BadFeed(format!("feed: {e}")))?;
@@ -373,13 +409,34 @@ pub fn verify_feed(bytes: &[u8], ex: Expect<'_>) -> Result<Feed, UpdateError> {
         )));
     }
     let generated = time::parse_rfc3339(&feed.generated).expect("validated");
-    if let Some(floor) = ex.min_generated
-        && generated < floor
-    {
-        return Err(UpdateError::Stale(format!(
-            "feed generated {} is older than {}, already seen",
+    let expires = time::parse_rfc3339(&feed.expires).expect("validated");
+    if generated > ex.now.saturating_add(time::CLOCK_SKEW) {
+        return Err(UpdateError::BadFeed(format!(
+            "feed is dated {}, more than a day after this computer's clock ({}); check the system clock",
             feed.generated,
-            time::format_rfc3339(floor)
+            time::format_rfc3339(ex.now)
+        )));
+    }
+    if let Some(floor) = ex.floor {
+        if feed.seq < floor.seq {
+            return Err(UpdateError::Stale(format!(
+                "feed seq {} is below {}, already seen",
+                feed.seq, floor.seq
+            )));
+        }
+        if generated < floor.generated {
+            return Err(UpdateError::Stale(format!(
+                "feed generated {} is older than {}, already seen",
+                feed.generated,
+                time::format_rfc3339(floor.generated)
+            )));
+        }
+    }
+    let now = ex.now.max(ex.keys.generated);
+    if !ex.allow_expired && now > expires.saturating_add(time::CLOCK_SKEW) {
+        return Err(UpdateError::Expired(format!(
+            "the {} feed expired at {} (seq {}); no update is offered until a fresh feed is published",
+            feed.channel, feed.expires, feed.seq
         )));
     }
     Ok(feed)

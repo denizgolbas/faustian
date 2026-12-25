@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/denizgolbas/faustian/blob/v3/schema/update-keys.v1.json",
   "title": "Faustian update keys, version 1",
-  "description": "keys.json (plan/08-platforms-release-deep.md §3.5, D6): the offline root key's list of release keys. The app embeds only the root public key(s). `sig` is the root key's Ed25519 signature over the RFC 8785 canonical JSON of the document without `sig`. A release key is trusted while it is listed, not revoked, and its notAfter day (UTC) has not ended. `serial` only grows; clients refuse a lower one.",
+  "description": "keys.json (plan/08-platforms-release-deep.md §3.5, D6): the offline root key's list of release keys. The app embeds only the root public key(s). `sig` is the root key's Ed25519 signature over the RFC 8785 canonical JSON of the document without `sig`. A release key is trusted for a feed while it is listed for that feed's channel, not revoked, and its notAfter day (UTC) has not ended. The stable key signs stable only (plan/13 decision 44). `serial` only grows; clients refuse a lower one.",
   "type": "object",
   "required": ["v", "serial", "generated", "keys", "sig"],
   "additionalProperties": false,
@@ -14,12 +14,19 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "ed25519", "notAfter"],
+        "required": ["id", "ed25519", "notAfter", "channels"],
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "ed25519": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "Base64 of the 32-byte public key." },
-          "notAfter": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+          "notAfter": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+          "channels": {
+            "description": "The channels whose feeds this key may sign (plan/13 decision 44): stable alone, or preview and/or nightly.",
+            "oneOf": [
+              { "const": ["stable"] },
+              { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["preview", "nightly"] } }
+            ]
+          }
         }
       }
     },

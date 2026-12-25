@@ -269,6 +269,21 @@ pub fn decide(feed: &Feed, ctx: &Context) -> Result<Decision, UpdateError> {
         if r.pulled {
             return Err(UpdateError::NotFound(format!("{want} was pulled")));
         }
+        if ctx.bad.contains(want) {
+            return Err(UpdateError::NotFound(format!(
+                "{want} was marked bad on this install"
+            )));
+        }
+        // `minFrom` holds for a pinned version too: it says which installs can take this
+        // release in one step (a migration, a format change).
+        if let Some(m) = &r.min_from
+            && *m > ctx.installed
+        {
+            return Err(UpdateError::NotFound(format!(
+                "{want} needs {m} or later installed first (minFrom); {} is installed",
+                ctx.installed
+            )));
+        }
         let a = r
             .targets
             .get(&ctx.target)

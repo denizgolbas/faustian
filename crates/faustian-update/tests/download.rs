@@ -349,6 +349,24 @@ async fn a_symlink_at_the_part_file_is_not_followed() {
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
 }
 
+/// The staging folder itself may not be a symlink (it would carry every write elsewhere).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_staging_folder_that_is_a_symlink_is_refused_before_any_byte() {
+    let (srv, base) = start_server(server()).await;
+    let outside = tmp("dirlink-outside");
+    let link = tmp("dirlink").join("staging");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    let r = run(job(&base, sha(&data(&srv)), link), opts()).await;
+    assert!(
+        matches!(r.result, Err(UpdateError::UnsafePath(_))),
+        "{:?}",
+        r.result
+    );
+    assert!(srv.requests.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+}
+
 #[tokio::test]
 async fn not_enough_disk_space_is_refused_before_any_byte() {
     let (srv, base) = start_server(server()).await;

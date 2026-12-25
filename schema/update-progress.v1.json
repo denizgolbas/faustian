@@ -98,7 +98,7 @@
         "v": { "const": 1 },
         "type": { "const": "update.error" },
         "ok": { "const": false },
-        "code": { "enum": ["bad-signature", "stale", "bad-feed", "stalled", "hash-mismatch", "size-mismatch", "no-space", "unsafe-path", "managed", "needs-confirmation", "interrupted", "not-available", "http", "io", "error"] },
+        "code": { "enum": ["bad-signature", "stale", "expired", "bad-feed", "bad-state", "stalled", "hash-mismatch", "size-mismatch", "no-space", "unsafe-path", "managed", "needs-confirmation", "interrupted", "not-available", "http", "io", "error"] },
         "exit": { "enum": [1, 5, 130] },
         "message": { "type": "string" }
       }

@@ -45,8 +45,13 @@ pub enum UpdateError {
     BadSignature(String),
     /// `keys.json` or the feed is older than one this client already accepted (replay).
     Stale(String),
-    /// The feed or keys file does not have the expected shape.
+    /// The feed's validity ended (plan/13 decision 39: an expired feed only means "no update").
+    Expired(String),
+    /// The feed or keys file does not have the expected shape, or is dated in the future.
     BadFeed(String),
+    /// `state.json` cannot be read. Nothing is checked until it is repaired: the replay floors
+    /// are never silently reset.
+    BadState(String),
     /// Retries ran out. The bytes fetched so far stay on disk for the next run.
     Stalled {
         kept: u64,
@@ -89,7 +94,9 @@ impl fmt::Display for UpdateError {
         match self {
             Self::BadSignature(d) => write!(f, "bad-signature: {d}"),
             Self::Stale(d) => write!(f, "stale: {d}"),
+            Self::Expired(d) => write!(f, "expired: {d}"),
             Self::BadFeed(d) => write!(f, "bad-feed: {d}"),
+            Self::BadState(d) => write!(f, "bad-state: {d}"),
             Self::Stalled { kept, detail } => write!(f, "stalled: {detail} ({kept} bytes kept)"),
             Self::HashMismatch { want, got } => write!(f, "hash-mismatch: want {want}, got {got}"),
             Self::SizeMismatch { want, got } => {
@@ -126,7 +133,9 @@ impl UpdateError {
         match self {
             Self::BadSignature(_) => "bad-signature",
             Self::Stale(_) => "stale",
+            Self::Expired(_) => "expired",
             Self::BadFeed(_) => "bad-feed",
+            Self::BadState(_) => "bad-state",
             Self::Stalled { .. } => "stalled",
             Self::HashMismatch { .. } => "hash-mismatch",
             Self::SizeMismatch { .. } => "size-mismatch",
@@ -144,7 +153,7 @@ impl UpdateError {
 
     /// The CLI exit code from plan/11-cli-deep.md §4.4: 5 `managed` and `needs-confirmation`,
     /// 130 `interrupted`, else 1.
-    /// `stale`, `bad-feed`, `hash-mismatch`, `size-mismatch` and `unsafe-path` are new words for
+    /// `stale`, `expired`, `bad-feed`, `bad-state`, `hash-mismatch`, `size-mismatch` and `unsafe-path` are new words for
     /// that table (exit 1, like `bad-signature`).
     pub fn exit(&self) -> u8 {
         match self {

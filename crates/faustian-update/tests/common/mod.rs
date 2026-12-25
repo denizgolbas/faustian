@@ -22,6 +22,8 @@ use tokio::net::{TcpListener, TcpStream};
 
 #[derive(Default)]
 pub struct Server {
+    /// `302 Found` to the given location, by path.
+    pub redirects: Mutex<BTreeMap<String, String>>,
     /// Static files by path (no Range).
     pub files: Mutex<BTreeMap<String, Vec<u8>>>,
     /// Ranged files by path.
@@ -89,6 +91,12 @@ async fn handle(mut sock: TcpStream, srv: Arc<Server>) -> std::io::Result<()> {
             .unwrap()
             .push(format!("{path} {range:?} {if_range:?}"));
 
+        let to = srv.redirects.lock().unwrap().get(&path).cloned();
+        if let Some(to) = to {
+            let out = format!("HTTP/1.1 302 Found\r\nlocation: {to}\r\ncontent-length: 0\r\n\r\n");
+            sock.write_all(out.as_bytes()).await?;
+            continue;
+        }
         let file = srv.files.lock().unwrap().get(&path).cloned();
         if let Some(body) = file {
             let out = format!(
@@ -212,21 +220,36 @@ pub struct Keys {
     pub keys_json: Vec<u8>,
 }
 
+/// `keys.json` with each key bound to the channels given.
+pub fn keys_json_ch(
+    root: &SecretKey,
+    serial: u64,
+    entries: &[(&SecretKey, &str, &[&str])],
+    revoked: &[&str],
+) -> Vec<u8> {
+    let mut d = json!({
+        "v": 1,
+        "serial": serial,
+        "generated": "2026-01-01T00:00:00Z", // in the past for tests that use the real clock
+        "keys": entries.iter().map(|(k, na, ch)| json!({"id": k.id, "ed25519": k.public().to_b64(), "notAfter": na, "channels": ch})).collect::<Vec<_>>(),
+        "revoked": revoked,
+    });
+    root.sign_doc(&mut d).unwrap();
+    serde_json::to_vec_pretty(&d).unwrap()
+}
+
+/// `keys.json` with each key bound to `preview` and `nightly` (the channels these tests use).
 pub fn keys_json(
     root: &SecretKey,
     serial: u64,
     entries: &[(&SecretKey, &str)],
     revoked: &[&str],
 ) -> Vec<u8> {
-    let mut d = json!({
-        "v": 1,
-        "serial": serial,
-        "generated": "2027-01-01T00:00:00Z",
-        "keys": entries.iter().map(|(k, na)| json!({"id": k.id, "ed25519": k.public().to_b64(), "notAfter": na})).collect::<Vec<_>>(),
-        "revoked": revoked,
-    });
-    root.sign_doc(&mut d).unwrap();
-    serde_json::to_vec_pretty(&d).unwrap()
+    let e: Vec<(&SecretKey, &str, &[&str])> = entries
+        .iter()
+        .map(|(k, na)| (*k, *na, &["preview", "nightly"][..]))
+        .collect();
+    keys_json_ch(root, serial, &e, revoked)
 }
 
 pub fn keys() -> Keys {
@@ -267,11 +290,15 @@ pub fn release(v: &str, targets: &[(Target, Artifact)]) -> Release {
     }
 }
 
+/// A feed with `seq` 1, valid for 30 days from `generated`.
 pub fn feed(channel: Channel, generated: &str, releases: Vec<Release>) -> Feed {
+    let g = faustian_update::time::parse_rfc3339(generated).expect("generated");
     Feed {
         v: 1,
         channel,
+        seq: 1,
         generated: generated.into(),
+        expires: faustian_update::time::format_rfc3339(g + faustian_update::time::FEED_VALIDITY),
         releases,
         sig: None,
     }
