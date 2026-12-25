@@ -8,9 +8,10 @@
 //! the page being typed in (the composer, a dialog's field). The table has no chords for them
 //! or for the window's; those are the system's.
 
+use faustian_app::lang;
 use gpui::{
-    App, Context, KeyBinding, Menu, MenuItem, OsAction, OwnedMenuItem,
-    PromptLevel, SharedString, Window, actions,
+    App, Context, KeyBinding, Menu, MenuItem, OsAction, OwnedMenuItem, PromptLevel, SharedString,
+    Window, actions,
 };
 use s1_bridge::origin::Platform;
 use s1_focus::keymap::{DEFAULT, KeyTable};
@@ -91,33 +92,37 @@ fn menus() -> Vec<Menu> {
         menu(
             "Faustian",
             vec![
-                MenuItem::action("Faustian Hakkında", About),
+                MenuItem::action(lang::say("Faustian Hakkında", "About Faustian"), About),
                 MenuItem::separator(),
-                MenuItem::action("Faustian'dan Çık", Quit),
+                MenuItem::action(lang::say("Faustian'dan Çık", "Quit Faustian"), Quit),
             ],
         ),
         menu(
-            "Dosya",
+            lang::say("Dosya", "File"),
             vec![
-                MenuItem::action("Yeni ajan", NewAgent),
+                MenuItem::action(lang::say("Yeni ajan", "New Agent"), NewAgent),
                 MenuItem::separator(),
-                MenuItem::action("Pencereyi kapat", CloseWindow),
+                MenuItem::action(lang::say("Pencereyi kapat", "Close Window"), CloseWindow),
             ],
         ),
         menu(
-            "Düzen",
+            lang::say("Düzen", "Edit"),
             vec![
-                MenuItem::os_action("Kes", Cut, OsAction::Cut),
-                MenuItem::os_action("Kopyala", Copy, OsAction::Copy),
-                MenuItem::os_action("Yapıştır", Paste, OsAction::Paste),
-                MenuItem::os_action("Tümünü seç", SelectAll, OsAction::SelectAll),
+                MenuItem::os_action(lang::say("Kes", "Cut"), Cut, OsAction::Cut),
+                MenuItem::os_action(lang::say("Kopyala", "Copy"), Copy, OsAction::Copy),
+                MenuItem::os_action(lang::say("Yapıştır", "Paste"), Paste, OsAction::Paste),
+                MenuItem::os_action(
+                    lang::say("Tümünü seç", "Select All"),
+                    SelectAll,
+                    OsAction::SelectAll,
+                ),
             ],
         ),
         menu(
-            "Pencere",
+            lang::say("Pencere", "Window"),
             vec![
-                MenuItem::action("Küçült", Minimize),
-                MenuItem::action("Yakınlaştır", Zoom),
+                MenuItem::action(lang::say("Küçült", "Minimize"), Minimize),
+                MenuItem::action(lang::say("Yakınlaştır", "Zoom"), Zoom),
             ],
         ),
     ]
@@ -125,7 +130,11 @@ fn menus() -> Vec<Menu> {
 
 /// Runs `f` on the app's window (there is one).
 fn on_window(cx: &mut App, f: impl FnOnce(&mut AppWindow, &mut Window, &mut Context<AppWindow>)) {
-    let Some(w) = cx.windows().into_iter().find_map(|w| w.downcast::<AppWindow>()) else {
+    let Some(w) = cx
+        .windows()
+        .into_iter()
+        .find_map(|w| w.downcast::<AppWindow>())
+    else {
         return;
     };
     let _ = w.update(cx, |this, window, cx| f(this, window, cx));
@@ -152,10 +161,8 @@ pub(crate) fn items(cx: &App) -> Value {
                             os_action,
                             ..
                         } => {
-                            let chord = keymap
-                                .bindings_for_action(action.as_ref())
-                                .next()
-                                .map(|b| {
+                            let chord =
+                                keymap.bindings_for_action(action.as_ref()).next().map(|b| {
                                     b.keystrokes()
                                         .iter()
                                         .map(|k| k.unparse(gpui::OperatingSystem::Mac))
@@ -225,8 +232,14 @@ impl AppWindow {
         if crate::drive::active() {
             return;
         }
-        let detail = format!("Sürüm {version}");
-        let answer = window.prompt(PromptLevel::Info, "Faustian", Some(&detail), &["Tamam"], cx);
+        let detail = format!("{} {version}", lang::say("Sürüm", "Version"));
+        let answer = window.prompt(
+            PromptLevel::Info,
+            "Faustian",
+            Some(&detail),
+            &[lang::say("Tamam", "OK")],
+            cx,
+        );
         cx.background_executor()
             .spawn(async move {
                 let _ = answer.await;
