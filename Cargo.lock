@@ -1819,6 +1819,7 @@ name = "fa-island-host"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "block2 0.6.2",
  "gpui",
  "gpui_platform",
  "gtk",
@@ -1921,7 +1922,6 @@ name = "faustian-app"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "block2 0.6.2",
  "fa-chat-live",
  "fa-chat-pane",
  "fa-island-host",
@@ -1937,8 +1937,6 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
- "objc2 0.6.5",
- "raw-window-handle",
  "s1-bridge",
  "s1-focus",
  "serde",
@@ -1947,7 +1945,6 @@ dependencies = [
  "t01-driver",
  "tempfile",
  "tokio",
- "wry",
 ]
 
 [[package]]

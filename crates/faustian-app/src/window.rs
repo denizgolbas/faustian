@@ -32,11 +32,8 @@ use s1_bridge::{envelope::Envelope, origin::Platform, session::Inbound};
 use serde_json::json;
 use tokio::sync::mpsc as tmpsc;
 
-#[cfg(any(target_os = "linux", windows))]
-use crate::child::host::{Inbox, Incoming, Island, Spec};
 use crate::drive;
-#[cfg(target_os = "macos")]
-use crate::mac::host::{Inbox, Incoming, Island, Spec};
+use fa_island_host::{Inbox, Incoming, Island, Spec};
 
 mod focus_glue;
 
@@ -224,11 +221,11 @@ fn report(event: &str, fields: serde_json::Value) {
 
 impl AppWindow {
     pub fn new(args: &Args, started: Instant, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let spec = Spec {
-            start: shell::start(Platform::current()),
-            serve: |url| shell::serve(url, Platform::current()),
-            allow: |url| shell::allow(url, Platform::current()),
-        };
+        let spec = Spec::new(
+            shell::start(Platform::current()),
+            |url| shell::serve(url, Platform::current()),
+            |url| shell::allow(url, Platform::current()),
+        );
         let shell = match Page::open(shell::KIND, spec, window, cx) {
             Ok(p) => {
                 report("island_created", json!({"ms": ms(started)}));
@@ -663,11 +660,11 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut gpui::App,
     ) -> Option<Page> {
-        let spec = Spec {
-            start: chat::start(Platform::current()),
-            serve: |url| chat::serve(url, Platform::current()),
-            allow: |url| chat::allow(url, Platform::current()),
-        };
+        let spec = Spec::new(
+            chat::start(Platform::current()),
+            |url| chat::serve(url, Platform::current()),
+            |url| chat::allow(url, Platform::current()),
+        );
         match Page::open(chat::KIND, spec, window, cx) {
             Ok(mut page) => {
                 page.bridge.set_bind(Some(chat_key), None);
