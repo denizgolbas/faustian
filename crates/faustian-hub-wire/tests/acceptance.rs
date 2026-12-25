@@ -122,21 +122,24 @@ async fn ask_delays(framing: Framing) -> (Vec<Duration>, Duration) {
         bytes_per_s: 40.0 * MB as f64,
     });
     c.call(1, "body", json!({"bytes": 5 * MB})).await;
-    while conn.queued() < MB {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
+    wait_for("the body to be queued", Duration::from_secs(10), || {
+        conn.queued() >= MB
+    })
+    .await;
     let body_queued = Instant::now();
     let sent: Arc<Mutex<Vec<Instant>>> = Arc::default();
     let done = Arc::new(AtomicBool::new(false));
     let asker = {
         let (sent, done, conn) = (sent.clone(), done.clone(), conn.clone());
         tokio::spawn(async move {
+            // One ask every 5 ms (the load, not a wait for something).
+            let mut every = tokio::time::interval(Duration::from_millis(5));
             let mut n = 0u64;
             while !done.load(Ordering::Relaxed) && n < 1000 {
+                every.tick().await;
                 sent.lock().unwrap().push(Instant::now());
                 conn.send(&event("ask", json!({"n": n}))).unwrap();
                 n += 1;
-                tokio::time::sleep(Duration::from_millis(5)).await;
             }
         })
     };

@@ -6,6 +6,7 @@
 use faustian_hub_life::Root;
 use faustian_hub_life::paths::ensure_private_dir;
 use faustian_hub_wire::encode::Rejoin;
+use faustian_hub_wire::metrics::ClosedConn;
 use faustian_hub_wire::{Conn, Handler, HubError, Listener, ServeOpts, Server};
 use faustian_link::discover::Address;
 use faustian_link::transport::{BoxIo, Target};
@@ -157,13 +158,20 @@ impl TestHub {
 
     /// The one connection whose `hello.client.name` is `name`.
     pub async fn conn(&self, name: &str) -> Conn {
-        for _ in 0..500 {
-            if let Some(c) = self.server.conns().into_iter().find(|c| c.name() == name) {
-                return c;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("no connection named {name}");
+        wait_some(
+            &format!("a connection named {name}"),
+            Duration::from_secs(5),
+            || self.server.conns().into_iter().find(|c| c.name() == name),
+        )
+        .await
+    }
+
+    /// The record of the closed connection named `name`, once it is closed.
+    pub async fn closed(&self, name: &str, limit: Duration) -> ClosedConn {
+        wait_some(&format!("{name} to be closed"), limit, || {
+            self.server.closed().into_iter().find(|c| c.name == name)
+        })
+        .await
     }
 
     pub fn stop(self) {
@@ -189,7 +197,9 @@ pub struct Raw {
     /// Bytes read from the OS so far.
     pub bytes: u64,
     pub pace: Option<Pace>,
-    paced_from: Option<(Instant, u64)>,
+    /// The pace's clock: each tick allows a millisecond's worth of bytes.
+    pace_tick: Option<tokio::time::Interval>,
+    pace_budget: usize,
     /// Chunks seen.
     pub chunks: u64,
     pub pongs: Vec<u64>,
@@ -212,7 +222,8 @@ impl Raw {
             buf: vec![0; 64 * 1024],
             bytes: 0,
             pace: None,
-            paced_from: None,
+            pace_tick: None,
+            pace_budget: 0,
             chunks: 0,
             pongs: Vec::new(),
         }
@@ -289,25 +300,28 @@ impl Raw {
             if let Some(m) = self.decoded() {
                 return Some(m);
             }
-            let want = match (self.pace, self.paced_from) {
-                (Some(p), Some((t0, b0))) => {
-                    // Wait until the budget allows another read.
-                    let due =
-                        t0 + Duration::from_secs_f64((self.bytes - b0) as f64 / p.bytes_per_s);
-                    tokio::time::sleep_until(due.into()).await;
-                    self.buf.len()
+            let want = match self.pace {
+                // A token bucket: every millisecond tick adds that millisecond's bytes (late
+                // ticks fire at once); a read takes at most what is saved, up to 256 KiB.
+                Some(p) => {
+                    let per_tick = ((p.bytes_per_s / 1000.0) as usize).max(1);
+                    let tick = self
+                        .pace_tick
+                        .get_or_insert_with(|| tokio::time::interval(Duration::from_millis(1)));
+                    while self.pace_budget == 0 {
+                        tick.tick().await;
+                        self.pace_budget = (self.pace_budget + per_tick).min(256 * 1024);
+                    }
+                    self.pace_budget.min(self.buf.len())
                 }
-                (Some(_), None) => {
-                    self.paced_from = Some((Instant::now(), self.bytes));
-                    self.buf.len()
-                }
-                _ => self.buf.len(),
+                None => self.buf.len(),
             };
             let n = match self.r.read(&mut self.buf[..want]).await {
                 Ok(0) | Err(_) => return None,
                 Ok(n) => n,
             };
             self.bytes += n as u64;
+            self.pace_budget = self.pace_budget.saturating_sub(n);
             match self.framing {
                 Framing::Ndjson => self.nd.push(&self.buf[..n]),
                 Framing::Framed => self.fr.push(&self.buf[..n]),
@@ -406,4 +420,23 @@ impl tokio::io::AsyncRead for Chunked {
         self.at += n;
         std::task::Poll::Ready(Ok(()))
     }
+}
+
+/// Waits until `cond` gives a value, looking every 2 ms; fails the test after `limit`. A wait
+/// on a condition, not a fixed sleep.
+pub async fn wait_some<T>(what: &str, limit: Duration, mut cond: impl FnMut() -> Option<T>) -> T {
+    let end = Instant::now() + limit;
+    let mut look = tokio::time::interval(Duration::from_millis(2));
+    loop {
+        if let Some(v) = cond() {
+            return v;
+        }
+        assert!(Instant::now() < end, "waited {limit:?} for {what}");
+        look.tick().await;
+    }
+}
+
+/// Waits until `cond` holds (see [`wait_some`]).
+pub async fn wait_for(what: &str, limit: Duration, mut cond: impl FnMut() -> bool) {
+    wait_some(what, limit, || cond().then_some(())).await
 }

@@ -168,12 +168,7 @@ async fn too_much_before_hello_or_a_line_over_16_mib_gets_bye_too_large() {
         matches!(got.as_slice(), [Msg::Bye(b)] if b.code == ErrorCode::TooLarge),
         "{got:?}"
     );
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let closed = hub.server.closed();
-    let c = closed
-        .iter()
-        .find(|c| c.name == "big-line")
-        .expect("closed");
+    let c = hub.closed("big-line", Duration::from_secs(5)).await;
     assert_eq!(c.code.as_deref(), Some("TOO_LARGE"));
     assert!(
         c.bytes_in <= (16 * MIB + 2 * 64 * 1024) as u64,
@@ -257,13 +252,10 @@ async fn an_ask_overtakes_a_queued_5_mb_body() {
         c.call(1, "body", json!({"bytes": 5 * MIB})).await;
         let conn = hub.conn(&name).await;
         // Wait until the body is queued behind what the OS takes.
-        for _ in 0..500 {
-            if conn.queued() > 4 * MIB {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        assert!(conn.queued() > 4 * MIB, "queued {}", conn.queued());
+        wait_for("4 MiB of the body queued", Duration::from_secs(5), || {
+            conn.queued() > 4 * MIB
+        })
+        .await;
         conn.send(&event("ask", json!({"card": 1}))).unwrap();
         let mut body_before = None;
         let mut ask_at = None;
@@ -302,20 +294,7 @@ async fn per_client_byte_caps_are_enforced() {
         .call(1, "flood", json!({"n": 40, "size": MIB}))
         .await;
     let conn = hub.conn("stalled").await;
-    let mut closed = None;
-    for _ in 0..300 {
-        if let Some(c) = hub
-            .server
-            .closed()
-            .into_iter()
-            .find(|c| c.name == "stalled")
-        {
-            closed = Some(c);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let closed = closed.expect("the stalled client was closed");
+    let closed = hub.closed("stalled", Duration::from_secs(5)).await;
     assert_eq!(closed.code.as_deref(), Some("TOO_SLOW"));
     assert!(
         closed.peak_queue_bytes <= 16 * MIB,
@@ -329,15 +308,7 @@ async fn per_client_byte_caps_are_enforced() {
     let mut slow = Raw::open(&hub.target(), Framing::Framed).await;
     slow.hello(Role::Cli, Some(4), "slow", None).await;
     slow.call(1, "flood", json!({"n": 10, "size": MIB})).await; // ~10 MiB: over 8, under 16
-    let mut closed = None;
-    for _ in 0..300 {
-        if let Some(c) = hub.server.closed().into_iter().find(|c| c.name == "slow") {
-            closed = Some(c);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let closed = closed.expect("the slow client was closed after the grace");
+    let closed = hub.closed("slow", Duration::from_secs(5)).await;
     assert_eq!(closed.code.as_deref(), Some("TOO_SLOW"));
     assert!(
         closed.connected_ms >= 400,
@@ -368,8 +339,17 @@ async fn per_client_byte_caps_are_enforced() {
     }
     assert_eq!(result, Some(json!(10)));
     assert_eq!(events, 10);
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    assert!(!hub.conn("fast").await.is_closed());
+    let conn = hub.conn("fast").await;
+    wait_for(
+        "the fast client's queue to empty",
+        Duration::from_secs(5),
+        || conn.queued() == 0,
+    )
+    .await;
+    assert!(!conn.is_closed());
+    fast.call(2, "echo", json!({})).await;
+    let m = fast.next().await.expect("still served");
+    assert_eq!(result_of(&m).unwrap().0, 2, "{m:?}");
     hub.stop();
 }
 
@@ -384,7 +364,9 @@ async fn hub_metrics_lists_per_client_queue_bytes() {
     stalled.hello(Role::Ui, Some(4), "stalled-ui", None).await;
     stalled.call(1, "flood", json!({"n": 6, "size": MIB})).await;
     let conn = hub.conn("stalled-ui").await;
-    // Wait until its queue stands still (the OS has taken what it will take).
+    // Wait until its queue stands still (the OS has taken what it will take): the same size
+    // in 5 looks 20 ms apart.
+    let mut look = tokio::time::interval(Duration::from_millis(20));
     let (mut last, mut steady) = (0, 0);
     for _ in 0..1000 {
         let q = conn.queued();
@@ -397,7 +379,7 @@ async fn hub_metrics_lists_per_client_queue_bytes() {
         if steady == 5 {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        look.tick().await;
     }
     assert_eq!(steady, 5, "the stalled client's queue never stood still");
     let idle = link(&hub, "idle-cli", Framing::Ndjson).await;
