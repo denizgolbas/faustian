@@ -19,4 +19,5 @@ pub mod hub;
 pub mod limit;
 pub mod options;
 pub mod store;
+pub mod subagents;
 pub mod tools;

@@ -61,6 +61,7 @@
 use crate::chats::{Chat, Sub, TAIL, delta};
 use crate::limit;
 use crate::options;
+use crate::subagents;
 use crate::tools;
 use faustian_agent::{
     self as agent, Agent, AgentEvent, ClaudeOpts, PermAnswer, PermissionId, PermissionPolicy,
@@ -96,6 +97,13 @@ struct Session {
     tools: HashMap<String, usize>,
     /// The running turn's plan item (`n`); a turn's plan is one item, changed in place.
     plan: Option<usize>,
+    /// The agent's subagents: their session id → the subagent item's `n`.
+    subs: HashMap<String, usize>,
+    /// The tool call that handed a subagent its task (the task message's id) → the subagent's
+    /// session id: a tool call naming it as its parent is the subagent's.
+    task_ids: HashMap<String, String>,
+    /// A subagent's tool calls: their `toolCallId` → the subagent's session id.
+    nested: HashMap<String, String>,
 }
 
 impl Session {
@@ -110,6 +118,9 @@ impl Session {
             closes: 0,
             tools: HashMap::new(),
             plan: None,
+            subs: HashMap::new(),
+            task_ids: HashMap::new(),
+            nested: HashMap::new(),
         }
     }
 }
@@ -239,6 +250,56 @@ fn commands(update: &Value) -> Vec<Value> {
             )
         })
         .collect()
+}
+
+/// The subagent whose tool call this is, if it is one's (v2's rule): the one its parent tool
+/// call handed a task to, the one it already belongs to, or the one whose session sent it.
+fn tool_owner(s: &Session, tool_id: &str, u: &Value, from_sub: Option<&str>) -> Option<String> {
+    let parent = u["_meta"]["claudeCode"]["parentToolUseId"].as_str();
+    if let Some(sub) = parent.and_then(|p| s.task_ids.get(p)) {
+        return Some(sub.clone());
+    }
+    s.nested
+        .get(tool_id)
+        .cloned()
+        .or_else(|| from_sub.map(str::to_string))
+}
+
+/// The subagent item of session `sub`, made on first sight; its `n`.
+fn subagent_item(e: &mut Entry, sub: &str) -> usize {
+    if let Some(&n) = e.session.subs.get(sub) {
+        return n;
+    }
+    e.chat.close_open();
+    let (n, _) = e.chat.add_item(subagents::fresh(sub));
+    e.session.subs.insert(sub.to_string(), n);
+    n
+}
+
+/// Counts the chat's running subagents again (its row says how many).
+fn count_subagents(e: &mut Entry) {
+    let items = &e.chat.items;
+    e.chat.subagents = e
+        .session
+        .subs
+        .values()
+        .filter(|&&n| items.get(n).is_some_and(subagents::running))
+        .count();
+}
+
+/// The agent's process ended: its subagents that still ran ended with it.
+fn end_subagents(e: &mut Entry) {
+    let running: Vec<usize> = e
+        .session
+        .subs
+        .values()
+        .copied()
+        .filter(|&n| e.chat.items.get(n).is_some_and(subagents::running))
+        .collect();
+    for n in running {
+        e.chat.update_item(n, subagents::end);
+    }
+    count_subagents(e);
 }
 
 /// A turn ended on `error` (or its agent's last words): on the usage limit, or cut off.
@@ -1015,6 +1076,7 @@ impl Hub {
             s.saved_session = Some(sid.0);
         }
         e.chat.close_open();
+        end_subagents(e);
         e.chat.options.clear();
         e.chat.commands.clear();
         e.chat.set_state("idle");
@@ -1065,164 +1127,237 @@ impl Hub {
 
     fn on_agent(self: &Arc<Self>, key: &str, ev: AgentEvent) {
         let turn_over = self
-            .with_chat(key, |e| match ev {
-                AgentEvent::Text { text, .. } => {
-                    e.chat.stream("agent", &text);
-                    false
-                }
-                AgentEvent::Thought { text, .. } => {
-                    e.chat.stream("thought", &text);
-                    false
-                }
-                // A tool call is one item, changed in place by its updates.
-                AgentEvent::ToolCall { id, update, .. }
-                | AgentEvent::ToolCallUpdate { id, update, .. } => {
-                    match e.session.tools.get(&id) {
-                        Some(&n) => e.chat.update_item(n, |item| tools::merge(item, &update)),
-                        None => {
-                            e.chat.close_open();
-                            let mut item = tools::fresh(&id);
-                            tools::merge(&mut item, &update);
-                            let (n, _) = e.chat.add_item(item);
-                            e.session.tools.insert(id, n);
+            .with_chat(key, |e| {
+                // The agent also sends its subagents' own sessions' updates: their tool calls go in
+                // the subagent's item, their text, plan, usage, settings and commands are not the
+                // chat's (v2's rule).
+                let main = e.session.session_id.clone();
+                let from_sub =
+                    |s: &SessionId| !s.0.is_empty() && main.as_ref().is_some_and(|m| m != s);
+                match ev {
+                    AgentEvent::Other { update, .. }
+                        if update["sessionUpdate"] == "subagent_update" =>
+                    {
+                        if let Some(sub) = update["sessionId"].as_str() {
+                            let n = subagent_item(e, sub);
+                            e.chat
+                                .update_item(n, |item| subagents::merge(item, &update));
+                            count_subagents(e);
                         }
+                        false
                     }
-                    false
-                }
-                AgentEvent::Permission {
-                    id,
-                    title,
-                    options,
-                    answered: None,
-                    tool_call,
-                    ..
-                } => {
-                    e.chat.close_open();
-                    let title = if title.is_empty() {
-                        "an action".into()
-                    } else {
-                        title
-                    };
-                    let options: Vec<Value> = options
-                        .iter()
-                        .map(|o| json!({"id": o.id, "name": o.name, "kind": o.kind}))
-                        .collect();
-                    let mut item = Map::new();
-                    item.insert("kind".into(), json!("permission"));
-                    item.insert("title".into(), json!(title));
-                    item.insert("detail".into(), json!(tool_detail(&tool_call)));
-                    if let Some(k) = tool_call["kind"].as_str().filter(|k| !k.is_empty()) {
-                        item.insert(
-                            "toolKind".into(),
-                            json!(k.chars().take(20).collect::<String>()),
-                        );
-                    }
-                    item.insert("options".into(), Value::Array(options));
-                    item.insert("state".into(), json!("open"));
-                    let (n, item_id) = e.chat.add_item(item);
-                    e.session.perms.insert(item_id, (id, n));
-                    e.chat.set_state("permission");
-                    false
-                }
-                AgentEvent::TurnEnded { stop, .. } => {
-                    cancel_perms(e);
-                    e.chat.close_open();
-                    // Claude says the usage limit as an ordinary answer.
-                    match stop {
-                        StopReason::EndTurn | StopReason::Refusal => {
-                            let reply = e.chat.last_reply();
-                            if limit::is_limit_reply(&reply) {
-                                e.chat
-                                    .set_stop("limit", limit::resets_at(&reply, Timestamp::now()));
-                            } else {
-                                e.chat.set_stop("done", None);
+                    // The task the agent handed a subagent, or the report it sent back.
+                    AgentEvent::Other { update, .. }
+                        if update["sessionUpdate"] == "session_message" =>
+                    {
+                        let text = subagents::message_text(&update);
+                        let to = update["recipientSessionId"].as_str();
+                        if to.is_some() && to == main.as_ref().map(|m| m.0.as_str()) {
+                            if let Some(from) = update["senderSessionId"].as_str() {
+                                let n = subagent_item(e, from);
+                                e.chat.update_item(n, |item| {
+                                    item.insert("report".into(), json!(text));
+                                });
+                            }
+                        } else if let Some(to) = to {
+                            let n = subagent_item(e, to);
+                            e.chat.update_item(n, |item| {
+                                item.insert("prompt".into(), json!(text));
+                            });
+                            if let Some(m) = update["messageId"].as_str() {
+                                e.session.task_ids.insert(m.to_string(), to.to_string());
                             }
                         }
-                        _ => e.chat.set_stop("interrupted", None),
+                        false
                     }
-                    if !matches!(stop, StopReason::EndTurn | StopReason::Cancelled) {
-                        let why = match stop.as_str() {
-                            "" => "the turn ended with no reason given".to_string(),
-                            r => format!("the turn ended: {r}"),
-                        };
-                        e.chat.add("notice", &why);
-                    }
-                    end_turn(e)
-                }
-                AgentEvent::TurnFailed { error, .. } => {
-                    cancel_perms(e);
-                    e.chat.close_open();
-                    stopped_by(e, &error);
-                    e.chat.add("notice", &format!("the turn failed: {error}"));
-                    end_turn(e)
-                }
-                // Ended by the hub (it is stopping, or the session never opened): nothing to say.
-                AgentEvent::Exited { .. } if e.session.agent.is_none() => false,
-                AgentEvent::Exited { code, stderr_tail } => {
-                    if e.session.busy || limit::is_limit_error(&stderr_tail) {
-                        stopped_by(e, &stderr_tail);
-                    }
-                    cancel_perms(e);
-                    e.session.agent = None;
-                    e.session.busy = false;
-                    e.chat.close_open();
-                    let tail = stderr_tail.trim();
-                    let why = match code {
-                        Some(c) => format!("the agent process exited (code {c})"),
-                        None => "the agent process exited".to_string(),
-                    };
-                    let text = if tail.is_empty() {
-                        format!("{why}. Send your message again to start it anew.")
-                    } else {
-                        format!("{why}: {tail}. Send your message again to start it anew.")
-                    };
-                    e.chat.add("notice", &text);
-                    e.chat.set_options(Vec::new());
-                    e.chat.set_commands(Vec::new());
-                    e.chat.set_state("failed");
-                    false
-                }
-                AgentEvent::Other { update, .. } if update["sessionUpdate"] == "usage_update" => {
-                    if let (Some(used), Some(size)) =
-                        (update["used"].as_u64(), update["size"].as_u64())
+                    AgentEvent::Text { ref session, .. }
+                    | AgentEvent::Thought { ref session, .. }
+                    | AgentEvent::Other { ref session, .. }
+                        if from_sub(session) =>
                     {
-                        e.chat.set_usage(used, size);
+                        false
                     }
-                    false
-                }
-                AgentEvent::Other { update, .. }
-                    if update["sessionUpdate"] == "available_commands_update" =>
-                {
-                    e.chat.set_commands(commands(&update));
-                    false
-                }
-                AgentEvent::Other { update, .. } if update["sessionUpdate"] == "plan" => {
-                    let entries = plan_entries(&update);
-                    match e.session.plan {
-                        Some(n) => e.chat.update_item(n, |item| {
-                            item.insert("entries".into(), entries);
-                        }),
-                        None => {
-                            e.chat.close_open();
-                            let mut item = Map::new();
-                            item.insert("kind".into(), json!("plan"));
-                            item.insert("entries".into(), entries);
-                            let (n, _) = e.chat.add_item(item);
-                            e.session.plan = Some(n);
+                    AgentEvent::Text { text, .. } => {
+                        e.chat.stream("agent", &text);
+                        false
+                    }
+                    AgentEvent::Thought { text, .. } => {
+                        e.chat.stream("thought", &text);
+                        false
+                    }
+                    // A tool call is one item, changed in place by its updates.
+                    AgentEvent::ToolCall {
+                        session,
+                        id,
+                        update,
+                        ..
+                    }
+                    | AgentEvent::ToolCallUpdate {
+                        session,
+                        id,
+                        update,
+                        ..
+                    } => {
+                        let sub = from_sub(&session).then_some(session.0.as_str());
+                        if let Some(owner) = tool_owner(&e.session, &id, &update, sub) {
+                            let n = subagent_item(e, &owner);
+                            e.session.nested.insert(id.clone(), owner);
+                            e.chat
+                                .update_item(n, |item| subagents::merge_tool(item, &id, &update));
+                            return false;
                         }
+                        match e.session.tools.get(&id) {
+                            Some(&n) => e.chat.update_item(n, |item| tools::merge(item, &update)),
+                            None => {
+                                e.chat.close_open();
+                                let mut item = tools::fresh(&id);
+                                tools::merge(&mut item, &update);
+                                let (n, _) = e.chat.add_item(item);
+                                e.session.tools.insert(id, n);
+                            }
+                        }
+                        false
                     }
-                    false
-                }
-                AgentEvent::Other { update, .. }
-                    if update["sessionUpdate"] == "config_option_update" =>
-                {
-                    // The agent keeps what it sent (unless a subagent's tool call sent it).
-                    if let (Some(a), Some(sid)) = (&e.session.agent, &e.session.session_id) {
-                        e.chat.set_options(options::parse(&a.config_options(sid)));
+                    AgentEvent::Permission {
+                        id,
+                        title,
+                        options,
+                        answered: None,
+                        tool_call,
+                        ..
+                    } => {
+                        e.chat.close_open();
+                        let title = if title.is_empty() {
+                            "an action".into()
+                        } else {
+                            title
+                        };
+                        let options: Vec<Value> = options
+                            .iter()
+                            .map(|o| json!({"id": o.id, "name": o.name, "kind": o.kind}))
+                            .collect();
+                        let mut item = Map::new();
+                        item.insert("kind".into(), json!("permission"));
+                        item.insert("title".into(), json!(title));
+                        item.insert("detail".into(), json!(tool_detail(&tool_call)));
+                        if let Some(k) = tool_call["kind"].as_str().filter(|k| !k.is_empty()) {
+                            item.insert(
+                                "toolKind".into(),
+                                json!(k.chars().take(20).collect::<String>()),
+                            );
+                        }
+                        item.insert("options".into(), Value::Array(options));
+                        item.insert("state".into(), json!("open"));
+                        let (n, item_id) = e.chat.add_item(item);
+                        e.session.perms.insert(item_id, (id, n));
+                        e.chat.set_state("permission");
+                        false
                     }
-                    false
+                    AgentEvent::TurnEnded { stop, .. } => {
+                        cancel_perms(e);
+                        e.chat.close_open();
+                        // Claude says the usage limit as an ordinary answer.
+                        match stop {
+                            StopReason::EndTurn | StopReason::Refusal => {
+                                let reply = e.chat.last_reply();
+                                if limit::is_limit_reply(&reply) {
+                                    e.chat.set_stop(
+                                        "limit",
+                                        limit::resets_at(&reply, Timestamp::now()),
+                                    );
+                                } else {
+                                    e.chat.set_stop("done", None);
+                                }
+                            }
+                            _ => e.chat.set_stop("interrupted", None),
+                        }
+                        if !matches!(stop, StopReason::EndTurn | StopReason::Cancelled) {
+                            let why = match stop.as_str() {
+                                "" => "the turn ended with no reason given".to_string(),
+                                r => format!("the turn ended: {r}"),
+                            };
+                            e.chat.add("notice", &why);
+                        }
+                        end_turn(e)
+                    }
+                    AgentEvent::TurnFailed { error, .. } => {
+                        cancel_perms(e);
+                        e.chat.close_open();
+                        stopped_by(e, &error);
+                        e.chat.add("notice", &format!("the turn failed: {error}"));
+                        end_turn(e)
+                    }
+                    // Ended by the hub (it is stopping, or the session never opened): nothing to say.
+                    AgentEvent::Exited { .. } if e.session.agent.is_none() => false,
+                    AgentEvent::Exited { code, stderr_tail } => {
+                        if e.session.busy || limit::is_limit_error(&stderr_tail) {
+                            stopped_by(e, &stderr_tail);
+                        }
+                        cancel_perms(e);
+                        e.session.agent = None;
+                        e.session.busy = false;
+                        e.chat.close_open();
+                        end_subagents(e);
+                        let tail = stderr_tail.trim();
+                        let why = match code {
+                            Some(c) => format!("the agent process exited (code {c})"),
+                            None => "the agent process exited".to_string(),
+                        };
+                        let text = if tail.is_empty() {
+                            format!("{why}. Send your message again to start it anew.")
+                        } else {
+                            format!("{why}: {tail}. Send your message again to start it anew.")
+                        };
+                        e.chat.add("notice", &text);
+                        e.chat.set_options(Vec::new());
+                        e.chat.set_commands(Vec::new());
+                        e.chat.set_state("failed");
+                        false
+                    }
+                    AgentEvent::Other { update, .. }
+                        if update["sessionUpdate"] == "usage_update" =>
+                    {
+                        if let (Some(used), Some(size)) =
+                            (update["used"].as_u64(), update["size"].as_u64())
+                        {
+                            e.chat.set_usage(used, size);
+                        }
+                        false
+                    }
+                    AgentEvent::Other { update, .. }
+                        if update["sessionUpdate"] == "available_commands_update" =>
+                    {
+                        e.chat.set_commands(commands(&update));
+                        false
+                    }
+                    AgentEvent::Other { update, .. } if update["sessionUpdate"] == "plan" => {
+                        let entries = plan_entries(&update);
+                        match e.session.plan {
+                            Some(n) => e.chat.update_item(n, |item| {
+                                item.insert("entries".into(), entries);
+                            }),
+                            None => {
+                                e.chat.close_open();
+                                let mut item = Map::new();
+                                item.insert("kind".into(), json!("plan"));
+                                item.insert("entries".into(), entries);
+                                let (n, _) = e.chat.add_item(item);
+                                e.session.plan = Some(n);
+                            }
+                        }
+                        false
+                    }
+                    AgentEvent::Other { update, .. }
+                        if update["sessionUpdate"] == "config_option_update" =>
+                    {
+                        // The agent keeps what it sent (unless a subagent's tool call sent it).
+                        if let (Some(a), Some(sid)) = (&e.session.agent, &e.session.session_id) {
+                            e.chat.set_options(options::parse(&a.config_options(sid)));
+                        }
+                        false
+                    }
+                    _ => false,
                 }
-                _ => false,
             })
             .unwrap_or(false);
         if turn_over {
