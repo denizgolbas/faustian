@@ -2,7 +2,10 @@
 // Focus handover, page side (plan/03-ui-stack-deep.md §4.6). Loaded after /bridge.js by every
 // island that takes part in the window's Tab order; one file for all three engines.
 //
-//   faustianFocus.start(init)   init is what bridge.hello() resolved with (sys.init)
+//   faustianFocus.start(init, options?)   init is what bridge.hello() resolved with (sys.init),
+//                               or {reserved: []} when the list comes later with key.reserved;
+//                               options {escape: false} for a page that uses Escape itself
+//                               without preventDefault (then Escape never leaves the island)
 //   faustianFocus.chordOf(e)    the chord of a keydown event, or null (a bare modifier, a dead key)
 //
 // What it does once started:
@@ -192,9 +195,10 @@
     reserved = new Set(Array.isArray(chords) ? chords.filter((c) => typeof c === "string") : []);
   }
 
-  function start(init) {
+  function start(init, options) {
     if (started) return;
     started = true;
+    const escapeLeaves = !(options && options.escape === false);
     setReserved(init && init.reserved);
     before = sentinel();
     after = sentinel();
@@ -203,7 +207,7 @@
     // Capture on window: before any handler of the page.
     g.addEventListener("keydown", onKeyDown, true);
     // Bubble on window: after every handler of the page.
-    g.addEventListener("keydown", onKeyDownUnused, false);
+    if (escapeLeaves) g.addEventListener("keydown", onKeyDownUnused, false);
     doc.addEventListener("focusin", onFocusIn);
     doc.addEventListener("focusout", queueReport);
     g.addEventListener("focus", queueReport);
