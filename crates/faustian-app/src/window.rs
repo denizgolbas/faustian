@@ -23,7 +23,7 @@ use fa_shell_pane::{App as PaneApp, Slot, Start};
 use faustian_app::hub::{self, FromHub, HubThread, ToHub};
 use faustian_app::place;
 use faustian_app::seen::Seen;
-use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, shell};
+use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, lang, shell};
 use faustian_hub_client::Account;
 use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Window,
@@ -301,9 +301,9 @@ impl AppWindow {
             started,
             smoke: args.smoke,
             status: if shell.is_some() {
-                "yükleniyor"
+                lang::say("yükleniyor", "loading")
             } else {
-                "ada açılamadı"
+                lang::say("ada açılamadı", "the page could not be opened")
             }
             .into(),
             shell,
@@ -361,7 +361,7 @@ impl AppWindow {
                         "ready",
                         json!({"ms": ms(self.started), "painted_ms": r.painted_ms}),
                     );
-                    self.status = "hazır".into();
+                    self.status = lang::say("hazır", "ready").into();
                     let _ = self.to_shell.send(ShellIn::Ready);
                     cx.notify();
                     // The shell page learns the app's chords; it takes no focus by itself.
@@ -581,7 +581,12 @@ impl AppWindow {
                 let _ = self.to_shell.send(ShellIn::Show(chat));
             }
             // Only `ToHub::StartChat` says it, which the window leaves to the pane.
-            FromHub::StartFailed { why } => self.status = format!("sohbet başlamadı: {why}"),
+            FromHub::StartFailed { why } => {
+                self.status = format!(
+                    "{}: {why}",
+                    lang::say("sohbet başlamadı", "the chat did not start")
+                )
+            }
             FromHub::NothingToReopen => {
                 if self
                     .smoke_chat
@@ -623,7 +628,11 @@ impl AppWindow {
 
     /// A top bar account button: the pane starts an agent in the app's folder.
     fn start_chat(&mut self, account: String, cx: &mut Context<Self>) {
-        self.status = format!("{account} ile sohbet başlıyor");
+        self.status = if lang::turkish() {
+            format!("{account} ile sohbet başlıyor")
+        } else {
+            format!("starting a chat with {account}")
+        };
         let _ = self.to_shell.send(ShellIn::Start(Start {
             account,
             folder: None,
@@ -661,7 +670,7 @@ impl AppWindow {
                     "chat_started",
                     json!({"chat": chat, "folder": start.folder}),
                 );
-                self.status = "hazır".into();
+                self.status = lang::say("hazır", "ready").into();
                 self.hub.ask(ToHub::KeepLast(faustian_app::last::Last {
                     chat,
                     account: start.account,
@@ -672,7 +681,10 @@ impl AppWindow {
             }
             PaneApp::StartFailed(why) => {
                 report("chat_start_failed", json!({"why": why}));
-                self.status = format!("sohbet başlamadı: {why}");
+                self.status = format!(
+                    "{}: {why}",
+                    lang::say("sohbet başlamadı", "the chat did not start")
+                );
             }
             // The shown chat was closed or deleted: its island goes.
             PaneApp::Hide(chat) => {
@@ -713,7 +725,7 @@ impl AppWindow {
                         files: false,
                         directories: true,
                         multiple: false,
-                        prompt: Some("Seç".into()),
+                        prompt: Some(lang::say("Seç", "Choose").into()),
                     });
                     cx.spawn(async move |this, cx| {
                         let path = match paths.await {
@@ -789,7 +801,7 @@ impl AppWindow {
                 posts,
                 seen: Seen::default(),
             });
-            self.status = "sohbet".into();
+            self.status = lang::say("sohbet", "chat").into();
             // The island shows another page: what the old one said about focus is gone.
             self.focus_state.page_changed();
         }

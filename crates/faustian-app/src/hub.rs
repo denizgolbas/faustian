@@ -263,13 +263,16 @@ trait ErrorWord: std::fmt::Display {
 }
 
 const SERVICE: &str = "Faustian'ın arka plan hizmeti";
+const SERVICE_EN: &str = "Faustian's background service";
 
 impl ErrorWord for ConnectError {
     fn word(&self) -> String {
         ConnectError::word(self)
     }
 
+    /// In the user's language ([`crate::lang`]).
     fn what_to_do(&self) -> String {
+        let tr = crate::lang::turkish();
         match self {
             ConnectError::NotAnswering { pid: Some(p), .. } => {
                 let kill = if cfg!(windows) {
@@ -277,33 +280,80 @@ impl ErrorWord for ConnectError {
                 } else {
                     format!("kill {p}")
                 };
-                format!(
-                    "{SERVICE} yanıt vermiyor: eski bir süreç takılı kalmış (pid {p}). Onu \
-                     kapatın ({kill}), sonra uygulamayı yeniden açın."
-                )
+                if tr {
+                    format!(
+                        "{SERVICE} yanıt vermiyor: eski bir süreç takılı kalmış (pid {p}). Onu \
+                         kapatın ({kill}), sonra uygulamayı yeniden açın."
+                    )
+                } else {
+                    format!(
+                        "{SERVICE_EN} does not answer: an old process is stuck (pid {p}). End \
+                         it ({kill}), then open the app again."
+                    )
+                }
             }
-            ConnectError::NotAnswering { pid: None, .. } => format!(
-                "{SERVICE}nin adresini yanıt vermeyen bir süreç tutuyor. Uygulamayı kapatıp \
-                 yeniden açın; sürerse bilgisayarı yeniden başlatın."
-            ),
-            ConnectError::V2HubRunning { .. } => {
+            ConnectError::NotAnswering { pid: None, .. } => {
+                if tr {
+                    format!(
+                        "{SERVICE}nin adresini yanıt vermeyen bir süreç tutuyor. Uygulamayı \
+                         kapatıp yeniden açın; sürerse bilgisayarı yeniden başlatın."
+                    )
+                } else {
+                    format!(
+                        "A process that does not answer holds the address of {SERVICE_EN}. \
+                         Close the app and open it again; if it goes on, restart the computer."
+                    )
+                }
+            }
+            ConnectError::V2HubRunning { .. } => crate::lang::pick(
+                tr,
                 "Eski bir Faustian (sürüm 2) çalışıyor. Önce onu kapatın, sonra uygulamayı \
-                 yeniden açın."
-                    .into()
-            }
+                 yeniden açın.",
+                "An old Faustian (version 2) is running. Close it first, then open the app \
+                 again.",
+            )
+            .into(),
             ConnectError::Start(StartError::NoProgram | StartError::Spawn { .. }) => {
-                format!("{SERVICE} çalıştırılamadı. Uygulamayı yeniden kurun.")
+                if tr {
+                    format!("{SERVICE} çalıştırılamadı. Uygulamayı yeniden kurun.")
+                } else {
+                    format!("{SERVICE_EN} could not be run. Install the app again.")
+                }
             }
             ConnectError::Folder { path, .. }
-            | ConnectError::Start(StartError::Folder { path, .. }) => format!(
-                "Faustian'ın veri klasörü kullanılamıyor ({}). Ayrıntı aşağıda.",
-                path.display()
-            ),
-            ConnectError::Start(_) | ConnectError::NotRunning(_) => format!(
-                "{SERVICE} başlamadı. Uygulamayı yeniden açmayı deneyin; neden aşağıda, \
-                 günlüğün son satırlarıyla."
-            ),
-            ConnectError::Link(_) => format!("{SERVICE}ne bağlanılamadı. Ayrıntı aşağıda."),
+            | ConnectError::Start(StartError::Folder { path, .. }) => {
+                if tr {
+                    format!(
+                        "Faustian'ın veri klasörü kullanılamıyor ({}). Ayrıntı aşağıda.",
+                        path.display()
+                    )
+                } else {
+                    format!(
+                        "Faustian's data folder cannot be used ({}). The detail is below.",
+                        path.display()
+                    )
+                }
+            }
+            ConnectError::Start(_) | ConnectError::NotRunning(_) => {
+                if tr {
+                    format!(
+                        "{SERVICE} başlamadı. Uygulamayı yeniden açmayı deneyin; neden aşağıda, \
+                         günlüğün son satırlarıyla."
+                    )
+                } else {
+                    format!(
+                        "{SERVICE_EN} did not start. Try opening the app again; why is below, \
+                         with the last lines of its log."
+                    )
+                }
+            }
+            ConnectError::Link(_) => {
+                if tr {
+                    format!("{SERVICE}ne bağlanılamadı. Ayrıntı aşağıda.")
+                } else {
+                    format!("Could not connect to {SERVICE_EN}. The detail is below.")
+                }
+            }
         }
     }
 }
@@ -314,24 +364,35 @@ impl ErrorWord for faustian_link::LinkError {
     }
 
     fn what_to_do(&self) -> String {
-        format!("{SERVICE} hesapları vermedi. Uygulamayı yeniden açmayı deneyin.")
+        if crate::lang::turkish() {
+            format!("{SERVICE} hesapları vermedi. Uygulamayı yeniden açmayı deneyin.")
+        } else {
+            format!("{SERVICE_EN} did not give the accounts. Try opening the app again.")
+        }
     }
 }
 
 /// The top bar's hub text.
 pub fn status_text(msg: Option<&FromHub>) -> String {
+    status_text_in(crate::lang::turkish(), msg)
+}
+
+/// [`status_text`] in Turkish or in English.
+pub fn status_text_in(turkish: bool, msg: Option<&FromHub>) -> String {
+    let say = |tr: &'static str, en: &'static str| crate::lang::pick(turkish, tr, en);
+    let ready = say("hub: hazır", "hub: ready");
     match msg {
-        None => "hub: bağlanıyor".into(),
+        None => say("hub: bağlanıyor", "hub: connecting").into(),
         Some(FromHub::Ready { accounts }) => match accounts.as_slice() {
-            [] => "hub: hazır · hesap yok".into(),
-            [one] => format!("hub: hazır · {}", one.label.as_deref().unwrap_or(&one.id)),
-            many => format!("hub: hazır · {} hesap", many.len()),
+            [] => format!("{ready} · {}", say("hesap yok", "no account")),
+            [one] => format!("{ready} · {}", one.label.as_deref().unwrap_or(&one.id)),
+            many => format!("{ready} · {} {}", many.len(), say("hesap", "accounts")),
         },
         // What happened and what to do; the detail is under the top bar.
         Some(FromHub::Failed { why, .. }) => {
             format!("hub: {}", why.lines().next().unwrap_or(""))
         }
-        Some(_) => "hub: hazır".into(),
+        Some(_) => ready.into(),
     }
 }
 
@@ -352,6 +413,12 @@ mod tests {
     #[test]
     fn the_top_bar_says_where_the_hub_is() {
         assert_eq!(status_text(None), "hub: bağlanıyor");
+        // In English for a user whose language is not Turkish.
+        assert_eq!(status_text_in(false, None), "hub: connecting");
+        assert_eq!(
+            status_text_in(false, Some(&FromHub::Ready { accounts: vec![] })),
+            "hub: ready · no account"
+        );
         assert_eq!(
             status_text(Some(&FromHub::Ready { accounts: vec![] })),
             "hub: hazır · hesap yok"

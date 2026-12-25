@@ -54,14 +54,17 @@ impl Driven<'_> {
             "island.wait_for",
             json!({"island": island, "selector": selector, "timeout_ms": WAIT_MS}),
         )
+        .map_err(|e| format!("waiting for {selector} in the {island} page: {e}"))
     }
 
     /// Waits for an event after `after`; its sequence number.
     pub fn event(&self, name: &str, after: u64) -> Result<u64, String> {
-        let e = self.call(
-            "wait_for",
-            json!({"cond": {"event": name, "after": after}, "timeout_ms": WAIT_MS}),
-        )?;
+        let e = self
+            .call(
+                "wait_for",
+                json!({"cond": {"event": name, "after": after}, "timeout_ms": WAIT_MS}),
+            )
+            .map_err(|e| format!("waiting for the event {name}: {e}"))?;
         e["event"]["seq"]
             .as_u64()
             .ok_or(format!("{name} with no seq"))
@@ -143,14 +146,27 @@ impl Driven<'_> {
 /// Opens the app hidden against the real hub and the stand-in agent, runs `run` with the
 /// driver, then quits it.
 pub fn driven(run: impl FnOnce(&Driven) -> Result<(), String>) {
+    driven_in(None, true, run);
+}
+
+/// [`driven`] with the user's language given (`LC_ALL`, as `tr_TR.UTF-8`; `None`: whatever
+/// the machine has), and with the stand-in's account signed in or not.
+pub fn driven_in(
+    language: Option<&str>,
+    signed_in: bool,
+    run: impl FnOnce(&Driven) -> Result<(), String>,
+) {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     drv.write_auth_file().unwrap();
     // The new agent dialog asks `accounts.list`: the stand-in's account reads as signed in.
-    s.sign_in("claude");
+    if signed_in {
+        s.sign_in("claude");
+    }
     let listener = Listener::bind().unwrap();
     std::fs::create_dir_all(s.work()).unwrap();
-    let mut app = Command::new(env!("CARGO_BIN_EXE_faustian-app"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_faustian-app"));
+    command
         .current_dir(s.work())
         .args([
             "--automation",
@@ -163,9 +179,11 @@ pub fn driven(run: impl FnOnce(&Driven) -> Result<(), String>) {
         .env("FAUSTIAN_HOME", s.home())
         .env("FAUSTIAN_TEST_ACP", ACP)
         .env_remove("FAUSTIAN_HUBD")
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stdout(Stdio::piped());
+    if let Some(language) = language {
+        command.env("LC_ALL", language);
+    }
+    let mut app = command.spawn().unwrap();
     let stdout = app.stdout.take().unwrap();
     let lines = std::thread::spawn(move || {
         BufReader::new(stdout)
