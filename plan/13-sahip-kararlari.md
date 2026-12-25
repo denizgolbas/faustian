@@ -425,3 +425,13 @@ Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit)
 - **Anahtar listesinin de ömrü vardır.** `keys.json` kök imzalı `generated` ve `expires` taşır; aradaki süre en çok 400 gündür (yıllık yenileme artı pay). Süresi geçmiş liste reddedilir. Sonuç: kök anahtarla yılda en az bir imza gerekir; bu, törenin yıllık tekrarıdır ve sahibin işidir.
 - **İstemcide gömülü en küçük liste seri numarası vardır.** Yayın hattı her sürümde bu sabiti koyar; daha eski bir anahtar listesi, durum dosyası olmayan yeni kurulumda da reddedilir.
 - **Açık iş:** `keys.json`'ı donanım anahtarıyla imzalama yolu (PKCS#11) törenden önce yazılmalıdır; ayrı madde olarak açılacak, REL-1.4 ona bağlı kalır.
+
+## Karar: ada kaynak adresi `.localhost` altına taşınır (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: psd1cs (PR #169), yazarın deneyi (Uşak 95, Fable 5.2) ve bağımsız incelemenin paket yakalamalarını yeniden çözümlemesi (Uşak 101, Opus 5.5).
+
+- **Bulgu:** WebView2, ada sayfasını kendi katı CSP'siyle yüklerken `faustian-island.chat` için A ve HTTPS (tür 65) DNS sorgusu yapıyor; iki Windows koşucusunda da. `.chat`, `.shell` ve `.web` gerçek alan adı uzantılarıdır. `.invalid`, `.test` ve `.example` de sorgulanıyor; yalnız `.localhost` hiç sorgulanmıyor.
+- **Karar:** ada kaynağı `https://faustian-island.<tür>.localhost` olur. WebKitGTK ve WKWebView, CSP ve gezinme engeli etkilenmez.
+- **Şartlar:** her ada türünde `connect-src 'none'` (barındırıcının yakalayamadığı bir WebSocket 127.0.0.1:443'e gider). Adalar çerez yazmaz; `Domain=localhost` çerezinin türler arasında okunamadığı testle gösterilir ya da barındırıcı onu reddeder. DNS yakalama deneyi CI'da kalır ve bir ada adı sorgulanırsa kırmızı olur.
+- **Denenmeyen:** `CoreWebView2CustomSchemeRegistration` (planın asıl tasarımı) karardan önce denenmedi; sonraki bir deneme olarak durur.
+- **Uygulama:** ayrı PR (`fix/origin-localhost`): `s1-bridge` ile birlikte `s3-chats/src/safe_origin.rs` de değişir; denemedeki yama tek başına eki iki kez ekliyor.
