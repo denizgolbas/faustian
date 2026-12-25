@@ -1,20 +1,21 @@
 //! The native menu bar: Faustian (Hakkında, Çık), Dosya (Yeni ajan, Pencereyi kapat), Düzen
 //! (Kes, Kopyala, Yapıştır, Tümünü seç) and Pencere (Küçült, Yakınlaştır).
 //!
-//! The app's own items carry the chords of the key table (`s1_focus::keymap`, `agent.new`,
-//! `pane.close`, `app.quit`) and run what the table's action runs ([`AppWindow::focus_run`]),
+//! The app's own items carry the chords of the key table (`Focus::shortcuts`: `agent.new`,
+//! `pane.close`, `app.quit`) and run the table's action as a menu item
+//! ([`AppWindow::focus_menu_action`]: its `action` line, source "menu", then what a chord does),
 //! so a chord pressed in a page and the menu item do the same thing. Düzen's items are
 //! AppKit's `cut:` / `copy:` / `paste:` / `selectAll:` to the first responder: the web view of
 //! the page being typed in (the composer, a dialog's field). The table has no chords for them
 //! or for the window's; those are the system's.
 
+use faustian_app::focus::Focus;
 use faustian_app::lang;
 use gpui::{
     App, Context, KeyBinding, Menu, MenuItem, OsAction, OwnedMenuItem, PromptLevel, SharedString,
     Window, actions,
 };
 use s1_bridge::origin::Platform;
-use s1_focus::keymap::{DEFAULT, KeyTable};
 use serde_json::{Value, json};
 
 use super::{AppWindow, report};
@@ -42,13 +43,15 @@ const CLOSE: &str = "pane.close";
 
 /// Sets the menu bar, its chords and what its items do (once, before the window opens).
 pub fn install(cx: &mut App) {
-    let table = KeyTable::builtin(DEFAULT).expect("the default key table is built in");
-    let platform = Platform::current();
+    // The window's handover reads the same table; this one only names the chords.
+    let shortcuts = Focus::new(Platform::current()).shortcuts();
     // `KeyBinding::new` wants a 'static str; the table is read once per process.
     let chord = |action: &str| -> Option<&'static str> {
-        table
-            .chord_for(platform, action)
-            .map(|c| &*Box::leak(c.to_string().into_boxed_str()))
+        shortcuts
+            .iter()
+            .find(|s| s.action == action && s.args.is_none())
+            .and_then(|s| s.chords.first())
+            .map(|c| &*Box::leak(c.clone().into_boxed_str()))
     };
     let mut bindings = Vec::new();
     if let Some(c) = chord(QUIT) {
@@ -220,8 +223,7 @@ pub(crate) fn run(name: &str, cx: &mut App) -> bool {
 impl AppWindow {
     /// A menu item of the app's: what the key table's `action` does when its chord is pressed.
     fn menu_run(&mut self, action: &str, window: &mut Window) {
-        report("menu", json!({"action": action}));
-        self.focus_run(action, None, window);
+        self.focus_menu_action(action, None, window);
     }
 
     /// "Faustian Hakkında": the app's name and version in the system's alert (only reported
