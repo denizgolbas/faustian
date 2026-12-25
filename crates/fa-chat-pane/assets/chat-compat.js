@@ -118,10 +118,24 @@
       const kept = init && init.state && init.state.draft;
       if (typeof kept === "string" && kept) deliver({ type: "draft", text: kept });
       for (const m of waiting.splice(0)) post(m);
-      // After the first frame; a hidden page (a warm island, a window not shown) gets no
-      // frames, so it says ready on the next task instead of never.
-      if (document.visibilityState === "hidden") setTimeout(() => B.ready(), 0);
-      else requestAnimationFrame(() => B.ready());
+      // After the first frame. A hidden page (a warm island, a window not shown) gets no
+      // frames, so it says ready on the next task instead of never; so does a page hidden
+      // after the frame was asked for and before it came. Ready is said once.
+      let said = false;
+      const ready = () => {
+        if (said) return;
+        said = true;
+        document.removeEventListener("visibilitychange", onHide);
+        B.ready();
+      };
+      const onHide = () => {
+        if (document.visibilityState === "hidden") setTimeout(ready, 0);
+      };
+      if (document.visibilityState === "hidden") setTimeout(ready, 0);
+      else {
+        document.addEventListener("visibilitychange", onHide);
+        requestAnimationFrame(ready);
+      }
     },
     (e) => console.error(`sys.hello failed: ${e && e.message}`),
   );
