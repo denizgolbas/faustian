@@ -23,7 +23,11 @@
 //!
 //! Flags: `--idle-ms N` (exit when no connection for N ms; default 60000), `--ring N` (deltas kept
 //! per chat; default 1000), `--fail-start` (print a line on stderr and exit 1 before anything),
-//! `--never-ready` (listen, but never write `ready`).
+//! `--fail-start-file PATH` (the same while PATH exists), `--never-ready` (listen, but never
+//! write `ready`), `--mute` (accept connections but never send a welcome: a hung hub),
+//! `--exit-0-once PATH` (when PATH does not exist: make it, say "already running" and exit 0,
+//! as a process that lost the lock does), `--linger-ms N` (after closing the listener, wait N ms before `hub.json` says `stopping`: the
+//! window a real hub spends flushing; `hub.log` says `closed` when it opens).
 
 use faustian_hub_life::{Begin, Hub, HubInfo, Root, SystemClock};
 use faustian_link::auth;
@@ -47,7 +51,11 @@ struct Flags {
     idle: Duration,
     ring: usize,
     fail_start: bool,
+    fail_start_file: Option<std::path::PathBuf>,
+    exit_0_once: Option<std::path::PathBuf>,
     never_ready: bool,
+    mute: bool,
+    linger: Duration,
 }
 
 fn flags() -> Result<Flags, String> {
@@ -55,7 +63,11 @@ fn flags() -> Result<Flags, String> {
         idle: Duration::from_secs(60),
         ring: 1000,
         fail_start: false,
+        fail_start_file: None,
+        exit_0_once: None,
         never_ready: false,
+        mute: false,
+        linger: Duration::ZERO,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -69,6 +81,14 @@ fn flags() -> Result<Flags, String> {
             "--ring" => f.ring = num("--ring")?.max(1) as usize,
             "--fail-start" => f.fail_start = true,
             "--never-ready" => f.never_ready = true,
+            "--mute" => f.mute = true,
+            "--linger-ms" => f.linger = Duration::from_millis(num("--linger-ms")?),
+            "--exit-0-once" => {
+                f.exit_0_once = Some(it.next().ok_or("--exit-0-once needs a path")?.into())
+            }
+            "--fail-start-file" => {
+                f.fail_start_file = Some(it.next().ok_or("--fail-start-file needs a path")?.into())
+            }
             "--detach" => {} // plan/05 §2.3's flag: the starter already detached us
             other => return Err(format!("unknown flag {other}")),
         }
@@ -91,9 +111,19 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if f.fail_start {
+    if f.fail_start || f.fail_start_file.as_ref().is_some_and(|p| p.exists()) {
         eprintln!("faustian-hubd-stub: planted start failure (--fail-start)");
         return ExitCode::from(1);
+    }
+    if let Some(p) = &f.exit_0_once
+        && std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(p)
+            .is_ok()
+    {
+        eprintln!("faustian-hubd-stub: already running (planted: --exit-0-once)");
+        return ExitCode::SUCCESS;
     }
     let Some(root) = Root::from_env() else {
         eprintln!("faustian-hubd-stub: no data root (FAUSTIAN_HOME or a home folder)");
@@ -146,6 +176,11 @@ fn main() -> ExitCode {
         Ok::<_, io::Error>(serve(listener, cookie, &f).await)
     });
     rt.shutdown_timeout(Duration::from_millis(500));
+    if why.is_ok() {
+        // The listener is closed; `hub.json` still says `ready` and the lock is held.
+        say("closed", None);
+        std::thread::sleep(f.linger);
+    }
     match why {
         Ok(why) => {
             say("stop", Some(json!({"why": why})));
@@ -249,6 +284,8 @@ struct State {
     resumes: u64,
     resets: u64,
     last_seen: tokio::time::Instant,
+    /// `--mute`: no welcome, ever.
+    mute: bool,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -264,6 +301,7 @@ async fn serve(mut listener: Listener, cookie: Vec<u8>, f: &Flags) -> &'static s
         resumes: 0,
         resets: 0,
         last_seen: tokio::time::Instant::now(),
+        mute: f.mute,
     }));
     let cookie = Arc::new(cookie);
     let (stop_tx, mut stop_rx) = watch::channel(false);
@@ -405,6 +443,10 @@ fn step(
             let Msg::Hello(h) = m else {
                 return Err(());
             };
+            if st.lock().unwrap().mute {
+                *phase = Phase::Hello;
+                return Ok(());
+            }
             let nonce = auth::new_nonce().map_err(|_| ())?;
             send(Msg::Welcome(Welcome {
                 protocol: faustian_proto::PROTOCOL as u64,

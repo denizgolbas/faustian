@@ -14,16 +14,25 @@
 //! The link's own dialler is wrapped ([`LocalDial`]): after the first connection, a reconnect that
 //! finds no hub starts one again when `may_start` is set **and the hub crashed** (plan/05 §2.5:
 //! "the first client that needs the hub runs `ensure_running`"): `hub.json` says `starting`,
-//! `ready` or `draining` for a process that is gone. A hub that stopped on purpose (`stopping`:
-//! `faustian hub stop`, idle exit, an upgrade's old hub) is not started again by a client that
-//! merely stayed connected; the link keeps dialling with its back-off and finds the next hub
-//! whoever starts it. The link then re-opens every subscription with `since` (faustian-link's
-//! reconnect rule): the same hub replays what was missed; a new hub (new epoch) answers `reset`.
+//! `ready` or `draining` for a process that is gone. Before it starts, it waits a random 0–300 ms
+//! and dials once more (another client may have started it meanwhile); `start.lock` lets one
+//! starter spawn at a time (crate::start); after [`MAX_RESTARTS`] failed starts in a row it stops
+//! starting until a connection works again. So N clients after a crash do not spawn N processes
+//! a round, for ever.
+//!
+//! A hub that stopped on purpose (`stopping`: `faustian hub stop`, idle exit, an upgrade's old
+//! hub, or `failed`) is not started again by a client that merely stayed connected; the link keeps
+//! dialling with its back-off and finds the next hub whoever starts it (an upgrade's new hub). In
+//! the meantime a call does not wait for its timeout: it fails at once with `not-running`, as
+//! plan/05 §2.3 step 2 has it for a caller that may not start the hub, and the caller runs
+//! `ensure_running` when it wants one. The link re-opens every subscription with `since`
+//! (faustian-link's reconnect rule): the same hub replays what was missed; a new hub (new epoch)
+//! answers `reset`.
 //!
 //! Calls, subscriptions, back-pressure and reconnect are faustian-link's; this crate adds the
 //! start and the policy around it, and nothing to the wire.
 
-use crate::start::{StartError, Starter};
+use crate::start::{StartError, Starter, folder_problem};
 use faustian_hub_life::Root;
 use faustian_hub_life::hub_json::{self, HubState};
 use faustian_hub_life::liveness::same_process;
@@ -34,9 +43,18 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::fmt;
+use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
+use tokio::sync::watch;
+
+/// Failed starts in a row after which a client's reconnects stop starting the hub.
+pub const MAX_RESTARTS: u32 = 3;
+
+/// The longest random wait before a reconnect starts the hub.
+const RESTART_JITTER: Duration = Duration::from_millis(300);
 
 /// How to reach (and, if allowed, start) the hub of one data root.
 #[derive(Debug, Clone)]
@@ -94,6 +112,8 @@ pub enum ConnectError {
     NotAnswering { pid: Option<u32>, why: String },
     /// Starting the hub failed. CLI `not-running`, exit 3.
     Start(StartError),
+    /// The data folder cannot be used: `path` and the reason. CLI `failed`, exit 1.
+    Folder { path: PathBuf, why: String },
     /// Anything else from the link (refused cookie, wrong owner, …): its own word and exit.
     Link(LinkError),
 }
@@ -105,6 +125,7 @@ impl ConnectError {
             ConnectError::NotRunning(_) | ConnectError::Start(_) => ClientCode::NotRunning.exit(),
             ConnectError::V2HubRunning { .. } => ErrorCode::Protocol.exit(),
             ConnectError::NotAnswering { .. } => ErrorCode::Timeout.exit(),
+            ConnectError::Folder { .. } => ErrorCode::Failed.exit(),
             ConnectError::Link(e) => e.exit(),
         }
     }
@@ -117,6 +138,7 @@ impl ConnectError {
             }
             ConnectError::V2HubRunning { .. } => ErrorCode::Protocol.word(None),
             ConnectError::NotAnswering { .. } => ErrorCode::Timeout.word(None),
+            ConnectError::Folder { .. } => ErrorCode::Failed.word(None),
             ConnectError::Link(e) => e.word(),
         }
     }
@@ -141,6 +163,13 @@ impl fmt::Display for ConnectError {
                 }
             }
             ConnectError::Start(e) => write!(f, "{e}"),
+            ConnectError::Folder { path, why } => {
+                write!(
+                    f,
+                    "cannot use Faustian's data folder {}: {why}",
+                    path.display()
+                )
+            }
             ConnectError::Link(e) => write!(f, "{e}"),
         }
     }
@@ -158,6 +187,54 @@ struct LocalDial {
     armed: AtomicBool,
     /// Dials made (the first connection's, and every reconnect's).
     dials: AtomicU64,
+    /// Failed starts since the last connection that worked.
+    failed_starts: AtomicU32,
+    /// Why there is no hub, while a reconnect found none and will not start one (it stopped on
+    /// purpose, starting is not allowed, or [`MAX_RESTARTS`] starts failed); `None` while
+    /// connected or starting. Calls fail at once while it is set.
+    no_hub: watch::Sender<Option<String>>,
+}
+
+impl LocalDial {
+    fn connected(&self) {
+        self.failed_starts.store(0, Ordering::Relaxed);
+        self.no_hub.send_replace(None);
+    }
+
+    fn gone(&self, why: String) -> LinkError {
+        self.no_hub.send_replace(Some(why.clone()));
+        LinkError::NotRunning(why)
+    }
+
+    async fn redial(&self, why: String) -> Result<faustian_link::transport::Dialed, LinkError> {
+        let Some(starter) = self.starter.as_ref().filter(|s| crashed(&s.root)) else {
+            return Err(self.gone(why));
+        };
+        if self.failed_starts.load(Ordering::Relaxed) >= MAX_RESTARTS {
+            return Err(self.gone(format!(
+                "{why}; {MAX_RESTARTS} starts failed, so this client starts no more (run \
+                 ensure_running)"
+            )));
+        }
+        // Many clients see the crash at once: spread them, and look again first.
+        tokio::time::sleep(jitter(RESTART_JITTER)).await;
+        if let Ok(d) = self.target.dial().await {
+            self.connected();
+            return Ok(d);
+        }
+        match starter.start(|| self.target.dial()).await {
+            Ok(Ok(d)) => {
+                self.connected();
+                Ok(d)
+            }
+            Ok(Err(e)) => Err(e),
+            Err(e) => {
+                self.failed_starts.fetch_add(1, Ordering::Relaxed);
+                // Retryable: the link backs off and dials (and so starts) again.
+                Err(self.gone(format!("{why}; {e}")))
+            }
+        }
+    }
 }
 
 impl Dial for LocalDial {
@@ -165,15 +242,12 @@ impl Dial for LocalDial {
         Box::pin(async move {
             self.dials.fetch_add(1, Ordering::Relaxed);
             match self.target.dial().await {
+                Ok(d) => {
+                    self.connected();
+                    Ok(d)
+                }
                 Err(LinkError::NotRunning(why)) if self.armed.load(Ordering::Acquire) => {
-                    let Some(starter) = self.starter.as_ref().filter(|s| crashed(&s.root)) else {
-                        return Err(LinkError::NotRunning(why));
-                    };
-                    match starter.start(|| self.target.dial()).await {
-                        Ok(r) => r,
-                        // Retryable: the link backs off and dials (and so starts) again.
-                        Err(e) => Err(LinkError::NotRunning(format!("{why}; {e}"))),
-                    }
+                    self.redial(why).await
                 }
                 r => r,
             }
@@ -183,6 +257,20 @@ impl Dial for LocalDial {
     fn is_local(&self) -> bool {
         true
     }
+}
+
+/// A random wait up to `max` (std's hasher keys are random per process and call).
+fn jitter(max: Duration) -> Duration {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    );
+    let max_ms = max.as_millis().max(1) as u64;
+    Duration::from_millis(h.finish() % (max_ms + 1))
 }
 
 /// The root's last hub ended without saying `stopping`: `hub.json` names a process that is gone
@@ -209,6 +297,8 @@ async fn ensure(opts: &HubOpts) -> Result<(Link, Arc<LocalDial>), ConnectError> 
         starter: opts.may_start.then(|| opts.starter.clone()),
         armed: AtomicBool::new(false),
         dials: AtomicU64::new(0),
+        failed_starts: AtomicU32::new(0),
+        no_hub: watch::channel(None).0,
     });
     let mut lo = opts.link.clone();
     lo.target = Target::Custom(dial.clone());
@@ -216,7 +306,14 @@ async fn ensure(opts: &HubOpts) -> Result<(Link, Arc<LocalDial>), ConnectError> 
 
     let link = match connect_once(&lo, opts.welcome_timeout).await {
         Ok(link) => link,
-        Err(LinkError::NotRunning(why)) => {
+        Err(e) => {
+            // A data folder that cannot be used says so, with its path, whatever the dial said.
+            if let Some((path, why)) = folder_problem(&opts.root) {
+                return Err(ConnectError::Folder { path, why });
+            }
+            let LinkError::NotRunning(why) = e else {
+                return Err(classify(e, &opts.root));
+            };
             let Some(starter) = &dial.starter else {
                 return Err(ConnectError::NotRunning(why));
             };
@@ -226,10 +323,12 @@ async fn ensure(opts: &HubOpts) -> Result<(Link, Arc<LocalDial>), ConnectError> 
             {
                 Ok(Ok(link)) => link,
                 Ok(Err(e)) => return Err(classify(e, &opts.root)),
+                Err(StartError::Folder { path, error }) => {
+                    return Err(ConnectError::Folder { path, why: error });
+                }
                 Err(e) => return Err(ConnectError::Start(e)),
             }
         }
-        Err(e) => return Err(classify(e, &opts.root)),
     };
     let protocol = link.hub().protocol;
     if protocol < opts.min_protocol {
@@ -298,9 +397,33 @@ impl HubClient {
         self.link.hub()
     }
 
+    /// Why there is no hub right now, while the link found none and will not start one (see the
+    /// module docs); `None` while connected, reconnecting to a live hub, or starting one.
+    pub fn no_hub(&self) -> Option<String> {
+        self.dial.no_hub.borrow().clone()
+    }
+
+    /// Runs a request, unless there is no hub: then it fails at once (or as soon as the link
+    /// finds none) with `not-running`, instead of waiting for its timeout.
+    async fn unless_gone<T>(
+        &self,
+        request: impl Future<Output = Result<T, LinkError>>,
+    ) -> Result<T, LinkError> {
+        let mut gone = self.dial.no_hub.subscribe();
+        if let Some(why) = gone.borrow_and_update().clone() {
+            return Err(LinkError::NotRunning(why));
+        }
+        tokio::select! {
+            r = request => r,
+            Ok(why) = async {
+                gone.wait_for(Option::is_some).await.map(|w| w.clone().unwrap_or_default())
+            } => Err(LinkError::NotRunning(why)),
+        }
+    }
+
     /// `faustian call <op> <json>`.
     pub async fn call_raw(&self, op: &str, args: Value) -> Result<Value, LinkError> {
-        self.link.call_raw(op, args, None).await
+        self.unless_gone(self.link.call_raw(op, args, None)).await
     }
 
     /// A call with typed arguments and result.
@@ -309,13 +432,14 @@ impl HubClient {
         op: &str,
         args: A,
     ) -> Result<T, LinkError> {
-        self.link.call(op, args).await
+        self.unless_gone(self.link.call(op, args)).await
     }
 
     /// `chat.subscribe {chat}`: the first page, and the chat's deltas, resumed by `seq` after a
     /// drop ([`faustian_link::StreamItem`]).
     pub async fn subscribe_chat(&self, chat: &str) -> Result<(Value, EventStream), LinkError> {
-        self.link.subscribe(Subscription::chat(chat)).await
+        self.unless_gone(self.link.subscribe(Subscription::chat(chat)))
+            .await
     }
 
     /// Closes the connection.
@@ -327,6 +451,59 @@ impl HubClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use faustian_hub_life::hub_json::HubJson;
+    use faustian_hub_life::liveness::process_start;
+
+    fn with_hub_json(root: &Root, pid: u32, pid_start: Option<u64>, state: HubState) {
+        faustian_hub_life::paths::ensure_private_dir(&root.run_dir()).unwrap();
+        let j = HubJson {
+            v: 1,
+            pid,
+            version: "0.0.0".into(),
+            build: "test".into(),
+            protocol: 4,
+            socket: "test".into(),
+            pid_start,
+            http_port: None,
+            mcp_port: None,
+            started: 0,
+            state,
+            crashes: Vec::new(),
+        };
+        hub_json::write(&root.hub_json(), &j).unwrap();
+    }
+
+    /// A reconnect restarts only a hub that crashed: one `hub.json` names as starting, ready or
+    /// draining, whose process is gone. Not a live one, not one that stopped or failed, not when
+    /// there is no file.
+    #[test]
+    fn only_a_crashed_hub_is_restarted() {
+        let d = tempfile::tempdir().unwrap();
+        let root = Root::new(d.path());
+        assert!(!crashed(&root), "no hub.json");
+        // A process that has ended (reaped, so its pid names nothing of ours).
+        let mut gone = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let dead = gone.id();
+        gone.wait().unwrap();
+        let me = std::process::id();
+        let alive = process_start(me);
+        for (state, want) in [
+            (HubState::Starting, true),
+            (HubState::Ready, true),
+            (HubState::Draining, true),
+            (HubState::Stopping, false),
+            (HubState::Failed, false),
+        ] {
+            with_hub_json(&root, dead, Some(1), state);
+            assert_eq!(crashed(&root), want, "{state:?}, process gone");
+            with_hub_json(&root, me, alive, state);
+            assert!(!crashed(&root), "{state:?}, process alive");
+        }
+    }
 
     #[test]
     fn words_and_exits() {

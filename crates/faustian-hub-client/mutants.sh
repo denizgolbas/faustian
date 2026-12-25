@@ -12,21 +12,42 @@ cd "$(dirname "$0")/../.."
 C=crates/faustian-hub-client
 L=crates/faustian-link
 
-# name @@ file @@ exact text @@ replacement @@ suite (each text must occur exactly once in its file;
-# the suite is the test that must go red: hub = this crate's integration test, chunks = the
-# faustian-link chunk test, lib-unix = this crate's unit tests, for code built on unix only)
+# name @@ file @@ exact text @@ replacement @@ suite (each text must occur exactly once in its file).
+# The suite is the test that must go red: hub = this crate's integration test, lib = its unit
+# tests, chunks = the faustian-link chunk test; "-unix" / "-windows" = the planted code is built
+# on that OS only, so the mutant is skipped on the other. "(R)" marks the reviewer's planted faults
+# from the review of #177 (12 of their 14; "is_local defaults to true" is caught by faustian-link's
+# own test, "ready trusted for a dead pid" is close to equivalent: the probe decides).
 MUTANTS=(
   "failed start not noticed@@$C/src/start.rs@@&& !status.success()@@&& false@@hub"
+  "(R) exit 0 fails the start@@$C/src/start.rs@@&& !status.success()@@&& true@@hub"
+  "never spawns again after an exit 0@@$C/src/start.rs@@Some(_) => true,@@Some(_) => false,@@hub"
   "ready never required before the probe@@$C/src/start.rs@@j.state == HubState::Ready &&@@j.state != HubState::Ready &&@@hub"
+  "(R) any probe error ends the start@@$C/src/start.rs@@Err(e) if e.may_retry() => {}@@Err(e) if false && e.may_retry() => {}@@hub"
+  "start.lock ignored@@$C/src/start.rs@@if lock.is_some() && !hub_alive(&self.root) {@@if !hub_alive(&self.root) {@@hub"
+  "(R) the hub's stderr thrown away@@$C/src/start.rs@@.stderr(Stdio::from(err));@@.stderr(Stdio::null()); drop(err);@@hub-unix"
+  "(R) the hub inherits the caller's stdout@@$C/src/start.rs@@.stdout(Stdio::null())@@.stdout(Stdio::inherit())@@hub-unix"
+  "(R) no setsid@@$C/src/start.rs@@if libc::setsid() == -1 {@@if false && libc::setsid() == -1 {@@hub-unix"
+  "the hub inherits stray descriptors@@$C/src/start.rs@@if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {@@if false && flags >= 0 {@@lib-unix"
+  "the hub inherits stray handles@@$C/src/start.rs@@si.lpAttributeList = list;@@si.lpAttributeList = std::ptr::null_mut();@@lib-windows"
   "may_start ignored@@$C/src/client.rs@@starter: opts.may_start.then(|| opts.starter.clone()),@@starter: Some(opts.starter.clone()),@@hub"
   "v2 hub accepted@@$C/src/client.rs@@if protocol < opts.min_protocol {@@if false {@@hub"
+  "(R) an older hub refused by the link not reported@@$C/src/client.rs@@if hub > 0 => ConnectError::V2HubRunning@@if hub > 1000 => ConnectError::V2HubRunning@@hub"
   "silent hub taken for no hub@@$C/src/client.rs@@Err(_) => Err(LinkError::Timeout(format!(@@Err(_) => Err(LinkError::NotRunning(format!(@@hub"
+  "(R) a hung hub's pid never reported@@$C/src/client.rs@@.map(|j| j.pid),@@.and(None),@@hub"
+  "(R) a hung hub is killed@@$C/src/client.rs@@.map(|j| j.pid),@@.inspect(|j| { let _ = if cfg!(windows) { std::process::Command::new(\"taskkill\").args([\"/F\", \"/PID\", &j.pid.to_string()]).status() } else { std::process::Command::new(\"kill\").args([\"-9\", &j.pid.to_string()]).status() }; }).map(|j| j.pid),@@hub"
+  "a folder error not named@@$C/src/client.rs@@if let Some((path, why)) = folder_problem(&opts.root) {@@if let Some((path, why)) = None::<(PathBuf, String)> {@@hub"
   "reconnect never starts the hub@@$C/src/client.rs@@dial.armed.store(true, Ordering::Release);@@dial.armed.store(false, Ordering::Release);@@hub"
   "a clean stop counts as a crash@@$C/src/client.rs@@HubState::Starting | HubState::Ready | HubState::Draining)@@HubState::Starting | HubState::Ready | HubState::Draining | HubState::Stopping)@@hub"
   "a failed hub counts as a crash@@$C/src/client.rs@@HubState::Starting | HubState::Ready | HubState::Draining)@@HubState::Starting | HubState::Ready | HubState::Draining | HubState::Failed)@@hub"
-  "the hub inherits stray descriptors@@$C/src/start.rs@@if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {@@if false && flags >= 0 {@@lib-unix"
+  "(R) a crash while starting or draining not restarted@@$C/src/client.rs@@HubState::Starting | HubState::Ready | HubState::Draining)@@HubState::Ready)@@lib"
+  "(R) a live hub counted as crashed@@$C/src/client.rs@@&& !same_process(j.pid, j.pid_start)@@&& true@@lib"
+  "(R) a failed restart ends the link@@$C/src/client.rs@@Err(self.gone(format!(\"{why}; {e}\")))@@Err(LinkError::Unauthenticated(format!(\"{why}; {e}\")))@@hub"
+  "restarts never capped@@$C/src/client.rs@@if self.failed_starts.load(Ordering::Relaxed) >= MAX_RESTARTS {@@if false {@@hub"
+  "calls wait for their timeout when there is no hub@@$C/src/client.rs@@self.no_hub.send_replace(Some(why.clone()));@@drop(why.clone());@@hub"
   "hub replay skips one delta@@$C/src/bin/hubd_stub.rs@@.filter(|(k, _)| *k > n)@@.filter(|(k, _)| *k > n + 1)@@hub"
   "hub never replays (always reset)@@$C/src/bin/hubd_stub.rs@@Some((e, n)) if e == epoch &&@@Some((e, n)) if e != epoch &&@@hub"
+  "(R) the stand-in accepts any cookie@@$C/src/bin/hubd_stub.rs@@let ok = matches!(&m, Msg::Auth(a)@@let ok = true || matches!(&m, Msg::Auth(a)@@hub"
   "link re-opens without since@@$L/src/client.rs@@(Resume::EpochSeq, Some(epoch), Some(seq)) => {@@(Resume::EpochSeq, Some(epoch), Some(seq)) if false => {@@hub"
   "custom dialler never local (no cookie)@@$L/src/transport/mod.rs@@Target::Custom(d) => d.is_local(),@@Target::Custom(d) => false && d.is_local(),@@hub"
   "chunks taken out of order@@$L/src/client.rs@@if n != c.next || of != c.of || n >= of {@@if of != c.of || n >= of {@@chunks"
@@ -49,14 +70,20 @@ for m in "${MUTANTS[@]}"; do
   file=${rest%%@@*}; rest=${rest#*@@}
   from=${rest%%@@*}; rest=${rest#*@@}
   to=${rest%%@@*}; suite=${rest#*@@}
-  case $suite in
+  case "${OSTYPE:-}" in
+    msys* | cygwin* | win32*) os=windows ;;
+    *) os=unix ;;
+  esac
+  only=${suite#*-}
+  if [ "$only" != "$suite" ] && [ "$only" != "$os" ]; then
+    echo "skipped:  $name ($only only)"
+    skipped=$((skipped + 1))
+    continue
+  fi
+  case ${suite%%-*} in
     hub) tests=(-p faustian-hub-client --features test-hub-stub --test hub) ;;
+    lib) tests=(-p faustian-hub-client --features test-hub-stub --lib) ;;
     chunks) tests=(-p faustian-link --test chunks) ;;
-    lib-unix)
-      case "${OSTYPE:-}" in
-        msys* | cygwin* | win32*) echo "skipped:  $name (unix only)"; skipped=$((skipped + 1)); continue ;;
-      esac
-      tests=(-p faustian-hub-client --features test-hub-stub --lib) ;;
     *) echo "::error::mutant '$name': unknown suite '$suite'"; exit 2 ;;
   esac
   target=$file

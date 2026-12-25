@@ -3,8 +3,8 @@ name: faustian-hub-client
 # HUB-11 (item c98tv5): faustian-hub-client's integration test against a hub process it starts on
 # demand (start, call, subscribe, drop the socket, resume with no lost delta; a killed hub started
 # again; failed, hung and never-ready starts), then the mutation self-test: every planted fault
-# in mutants.sh must turn the test red. fmt, clippy and the plain test also run in crates.yml.
-# macOS only on push to v3 or by hand (the free macOS queue is shared).
+# in mutants.sh must turn its test red. fmt, clippy and the workspace tests are the ci-pr-fast /
+# ci-pr-full lanes'. macOS only on push to v3 or by hand (the free macOS queue is shared).
 on:
   push:
     branches: [v3]
