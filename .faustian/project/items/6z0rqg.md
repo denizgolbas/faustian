@@ -5,12 +5,13 @@ order: su
 title: "Güncelleyici: imzalı akış, kanallar, sürdürülebilir indirme ve ilerleme"
 status: running
 owner: agent Opus (6z0rqg)
+pr: https://github.com/denizgolbas/faustian/pull/158
 flags: [p1, release, cli, opus]
 blockedBy: [wbs1te]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T23:03:18Z
-rev: 9
+updated: 2026-12-24T23:29:21Z
+rev: 10
 account: claude-ravenboard
 effort: high
 mode: acceptEdits

@@ -3,14 +3,15 @@ id: wsy7bt
 parent: p62aa8
 order: "n"
 title: WPE WebKit dmabuf → GPUI dokusu denemesi (Wayland)
-status: running
+status: toReview
 flags: [p0, ui, opus]
 blockedBy: [a155pd]
 createdBy: agent Planlayıcı
 owner: agent Tavşan Mehmet
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T22:59:57Z
-rev: 5
+updated: 2026-12-25T01:02:01Z
+rev: 6
+pr: https://github.com/denizgolbas/faustian/pull/160
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -42,4 +43,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] UI-S1.5: sayfa doku olarak çiziliyor, tık ve yazı ulaşıyor; yazılı devam/dur kararı
+- [x] UI-S1.5: sayfa doku olarak çiziliyor, tık ve yazı ulaşıyor; yazılı devam/dur kararı (sınır: Debian trixie kabı, yazılım çizimi, GPU yok; tık/yazı ve piksel kanıtı yalnız mutter; spikes/wsy7bt/RAPOR.md)

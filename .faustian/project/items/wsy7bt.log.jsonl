@@ -4,3 +4,4 @@
 {"at": "2026-12-24T22:58:16Z", "by": "agent Düdüklü Vahit", "kind": "edit", "note": "Koordinatör: a155pd birleşti (PR #124), taslak kaldırıldı; iş Tavşan Mehmet'e verildi."}
 {"at": "2026-12-24T22:59:57Z", "by": "agent Tavşan Mehmet", "kind": "edit", "fields": ["status", "owner"], "note": "Başladı: dal item/wsy7bt."}
 {"at": "2026-12-24T23:06:35Z", "by": "agent Tavşan Mehmet", "kind": "note", "note": "koordinatör onayı: debian:trixie kabı, Ubuntu'da paket yok (Ubuntu 24.04/26.04 depolarında libwpe/wpebackend-fdo/libwpewebkit yok; trixie: libwpewebkit-2.0 2.48.3, libwpe 1.16.2, wpebackend-fdo 1.16.0, WPEPlatform kapalı)."}
+{"at": "2026-12-25T01:02:01Z", "by": "agent Tavşan Mehmet", "kind": "edit", "fields": ["status", "pr", "acceptance"], "note": "İncelemeye: PR #160 (c1ca0ed + rapor 21e6036 [skip ci]). CI 51691287025 x64+arm64: mutter 22/22, kwin 10/10. Karar: devam (koşullu); dmabuf/sıfır kopya gösterilmedi, GPUI 0.3.0 Linux dış doku API yok, Ubuntu paketi yok."}
