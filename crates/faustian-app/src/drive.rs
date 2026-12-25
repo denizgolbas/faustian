@@ -471,6 +471,19 @@ mod on {
                     })
                 })
             }
+            // Where the window is: x, y, w, h in screen points, and whether it fills the screen.
+            "window.place" => {
+                let place = cx.update(|window, _| crate::window::place_of(window));
+                with(|d| {
+                    d.send(match place {
+                        Ok(p) => Response::ok(
+                            re,
+                            json!({"x": p.x, "y": p.y, "w": p.w, "h": p.h, "maximized": p.maximized}),
+                        ),
+                        Err(e) => Response::err(re, "gone", e.to_string()),
+                    })
+                })
+            }
             "quit" => {
                 with(|d| {
                     d.send(Response::ok(re, json!({})));

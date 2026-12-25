@@ -21,6 +21,7 @@ use fa_islands::limits::FREEZE_GRACE;
 use fa_shell_live::{ShellIn, ToWindow};
 use fa_shell_pane::{App as PaneApp, Slot, Start};
 use faustian_app::hub::{self, FromHub, HubThread, ToHub};
+use faustian_app::place;
 use faustian_app::seen::Seen;
 use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, shell};
 use faustian_hub_client::Account;
@@ -149,6 +150,10 @@ pub struct AppWindow {
     smoke_chat: Option<SmokeChat>,
     /// [`AppWindow::closing`] ran.
     closed: bool,
+    /// Where the window is (as of the last tick), kept when it closes or the app quits; none for
+    /// a hidden window (a smoke run's place is no one's) unless the test driver runs it.
+    place: Option<place::Place>,
+    keeps_place: bool,
     /// Keyboard focus between the top bar and the island (`focus_glue`).
     focus_state: focus_glue::FocusState,
     /// `--smoke-shell`.
@@ -250,6 +255,12 @@ impl AppWindow {
                 None
             }
         };
+        // Quitting without closing the window first (the Dock's "Çık"): its place is kept too.
+        cx.on_app_quit(|this, _| {
+            this.keep_place();
+            async {}
+        })
+        .detach();
         // The close button: the hub stops now if it is idle (no agent at work, no other client).
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |_, cx| {
@@ -300,6 +311,8 @@ impl AppWindow {
             hub_state: None,
             accounts: Vec::new(),
             closed: false,
+            place: None,
+            keeps_place: !args.hidden || drive::active(),
             to_shell,
             from_shell,
             slot: None,
@@ -333,6 +346,9 @@ impl AppWindow {
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.keeps_place {
+            self.place = Some(place_of(window));
+        }
         while let Some(msg) = self.hub.try_recv() {
             self.on_hub(msg, window, cx);
         }
@@ -823,6 +839,7 @@ impl AppWindow {
         if std::mem::replace(&mut self.closed, true) {
             return;
         }
+        self.keep_place();
         self.hub.ask(ToHub::Close);
         let until = Instant::now() + CLOSE_WAIT;
         while let Some(left) = until.checked_duration_since(Instant::now()) {
@@ -832,6 +849,20 @@ impl AppWindow {
             }
         }
         report("closed", json!({"ms": ms(self.started)}));
+    }
+
+    /// Keeps where the window is, so that it opens there next time.
+    fn keep_place(&self) {
+        let (Some(p), Some(root)) = (self.place, data_root()) else {
+            return;
+        };
+        match place::save(&root, &p) {
+            Ok(()) => report(
+                "place_kept",
+                json!({"x": p.x, "y": p.y, "w": p.w, "h": p.h, "maximized": p.maximized}),
+            ),
+            Err(e) => report("error", json!({"stage": "place", "msg": e.to_string()})),
+        }
     }
 
     /// Closes the window as its close button would (a smoke run that is done, the driver's
@@ -861,6 +892,67 @@ fn app_folder() -> std::path::PathBuf {
         std::env::current_dir().ok(),
         faustian_link::discover::home_from_env(),
     )
+}
+
+/// The data root, as the hub thread has it (`FAUSTIAN_HOME`, else the home folder's).
+fn data_root() -> Option<std::path::PathBuf> {
+    faustian_hub_life::Root::from_env().map(|r| r.path().to_path_buf())
+}
+
+/// Where the window opens: where it was when it last closed, if that still fits a display
+/// ([`faustian_app::place`]); else 1280 × 800 in the middle of the screen (v2's pages keep
+/// their third column, the history's card or a chat's panel, beside the others from 1120 px).
+pub fn opening_bounds(cx: &gpui::App) -> gpui::WindowBounds {
+    let displays: Vec<place::Display> = cx
+        .displays()
+        .iter()
+        .map(|d| {
+            let b = d.bounds();
+            (
+                f32::from(b.origin.x),
+                f32::from(b.origin.y),
+                f32::from(b.size.width),
+                f32::from(b.size.height),
+            )
+        })
+        .collect();
+    match data_root().and_then(|root| place::load(&root, &displays)) {
+        Some(p) => {
+            let bounds = gpui::Bounds::new(
+                gpui::point(px(p.x), px(p.y)),
+                gpui::size(px(p.w), px(p.h)),
+            );
+            if p.maximized {
+                gpui::WindowBounds::Maximized(bounds)
+            } else {
+                gpui::WindowBounds::Windowed(bounds)
+            }
+        }
+        None => gpui::WindowBounds::Windowed(gpui::Bounds::centered(
+            None,
+            gpui::size(px(1280.0), px(800.0)),
+            cx,
+        )),
+    }
+}
+
+/// The window's place now, to keep (and the test driver's `window.place`).
+///
+/// The size is the content's, as a window is opened with: GPUI reads the window's size with
+/// its title bar (macOS's 32 points), which kept as is would grow the window by that each run.
+pub(crate) fn place_of(window: &Window) -> place::Place {
+    let bounds = window.window_bounds();
+    let b = bounds.get_bounds();
+    let (frame, content) = (window.bounds().size, window.viewport_size());
+    let bar_w = f32::from(frame.width) - f32::from(content.width);
+    let bar_h = f32::from(frame.height) - f32::from(content.height);
+    place::Place {
+        x: f32::from(b.origin.x),
+        y: f32::from(b.origin.y),
+        w: f32::from(b.size.width) - bar_w.max(0.0),
+        h: f32::from(b.size.height) - bar_h.max(0.0),
+        maximized: !matches!(bounds, gpui::WindowBounds::Windowed(_)),
+    }
 }
 
 pub fn ms(since: Instant) -> f64 {
