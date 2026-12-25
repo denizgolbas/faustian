@@ -1182,6 +1182,65 @@
       }
     },
     {
+      "name": "chat.flag",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "path": [
+          "flag"
+        ]
+      },
+      "description": "Sets or clears one of a chat's marks: starred (followed) or important. Saved with the chat; its row (ChatSummary starred, important) says so.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "flag": {
+            "type": "string",
+            "description": "The mark.",
+            "enum": [
+              "starred",
+              "important"
+            ]
+          },
+          "on": {
+            "type": "boolean",
+            "description": "Set (true) or clear (false)."
+          }
+        },
+        "required": [
+          "chat",
+          "flag",
+          "on"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "flag": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat",
+          "flag",
+          "on"
+        ]
+      }
+    },
+    {
       "name": "chat.forget",
       "grant": "control",
       "agents": false,

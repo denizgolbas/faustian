@@ -22,6 +22,8 @@
 //!   its session (`session/load`)
 //! - `chat.forget {chat}` → `{chat}`: deletes the chat (its agent ends, its file goes, `chat.gone`
 //!   to events subscribers); its key is not given again, by this hub or a later one
+//! - `chat.flag {chat, flag, on}` → `{chat, flag, on}`: sets or clears a mark, `starred` or
+//!   `important` (saved with the chat; its row says so)
 //! - `chat.rename {chat, nickname}` → `{chat, nickname}`: trimmed, at most 200 characters; one
 //!   another chat has (as a nickname or a key) is refused, so a nickname names one chat
 //! - `permission.answer {chat, item, option}` → `{chat, decision, decidedBy}`: answers the
@@ -630,6 +632,41 @@ impl Hub {
         Ok(json!({"chat": key}))
     }
 
+    /// `chat.flag`: a mark set or cleared; the list says so at once.
+    fn flag_chat(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.flag needs chat"))?;
+        let flag = args
+            .get("flag")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.flag needs flag"))?;
+        let on = args
+            .get("on")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| bad("chat.flag needs on"))?;
+        let mut chats = self.chats.lock().unwrap();
+        let Some(e) = Self::find(&mut chats, name) else {
+            return Err(HubError::new(
+                ErrorCode::NotFound,
+                format!("no chat {name:?}"),
+            ));
+        };
+        let mark = match flag {
+            "starred" => &mut e.chat.starred,
+            "important" => &mut e.chat.important,
+            other => return Err(bad(format!("no flag {other:?}: starred or important"))),
+        };
+        if *mark != on {
+            *mark = on;
+            e.chat.dirty = true;
+        }
+        let key = e.chat.key.clone();
+        self.events.lock().unwrap().list(Self::summaries(&chats));
+        Ok(json!({"chat": key, "flag": flag, "on": on}))
+    }
+
     /// `chat.rename`.
     fn rename_chat(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
@@ -1071,6 +1108,7 @@ impl Handler for Hub {
             "chat.resume" => self.resume_chat(&args),
             "chats.history" => Ok(self.history(&args)),
             "chat.rename" => self.rename_chat(&args),
+            "chat.flag" => self.flag_chat(&args),
             "chat.forget" => self.forget_chat(&args),
             "permission.answer" => self.answer_permission(&args),
             "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),
