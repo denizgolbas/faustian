@@ -72,3 +72,63 @@ pub fn thread_switches() -> Option<Switches> {
 pub fn thread_switches() -> Option<Switches> {
     None
 }
+
+/// Time the calling thread has spent waiting in the run queue (runnable, but another thread had the
+/// CPU), from `/proc/thread-self/schedstat` (field 2, nanoseconds). Linux only, and only where the
+/// kernel keeps scheduler statistics; `None` elsewhere. Together with CPU time it gives the time the
+/// thread spent *not runnable*: wall − cpu − run delay is the time it slept, waited or blocked.
+#[cfg(target_os = "linux")]
+pub fn thread_run_delay() -> Option<Duration> {
+    use std::os::unix::fs::FileExt;
+    thread_local! {
+        // `/proc/thread-self` is resolved when the file is opened, so one descriptor per thread
+        // keeps reading that thread's numbers. Re-reading it is one `pread`, not an open.
+        static SCHEDSTAT: Option<std::fs::File> = std::fs::File::open("/proc/thread-self/schedstat").ok();
+    }
+    SCHEDSTAT.with(|f| {
+        let mut buf = [0u8; 128];
+        let n = f.as_ref()?.read_at(&mut buf, 0).ok()?;
+        parse_run_delay(std::str::from_utf8(&buf[..n]).ok()?)
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn thread_run_delay() -> Option<Duration> {
+    None
+}
+
+/// Field 2 of a schedstat line (`run_ns run_delay_ns timeslices`).
+pub fn parse_run_delay(line: &str) -> Option<Duration> {
+    let ns: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(Duration::from_nanos(ns))
+}
+
+/// How coarse [`thread_cpu_time`] is: a CPU reading can be this much lower than the work done.
+/// Windows adds thread CPU time in scheduler ticks of 15.625 ms; Linux and macOS are exact.
+pub fn cpu_resolution() -> Duration {
+    if cfg!(windows) {
+        Duration::from_micros(15_625)
+    } else {
+        Duration::ZERO
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schedstat_line_is_parsed() {
+        assert_eq!(
+            parse_run_delay("123 4567 8\n"),
+            Some(Duration::from_nanos(4567))
+        );
+        assert_eq!(parse_run_delay("123"), None);
+        assert_eq!(parse_run_delay("1 x 2"), None);
+    }
+
+    #[test]
+    fn the_resolution_is_a_tick_on_windows_only() {
+        assert_eq!(cpu_resolution() > Duration::ZERO, cfg!(windows));
+    }
+}
