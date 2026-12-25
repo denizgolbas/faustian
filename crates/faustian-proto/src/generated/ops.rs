@@ -696,6 +696,26 @@ pub struct ChatFlagData {
     pub on: bool,
 }
 
+/// `chat.unqueue` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatUnqueueArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// Its place in queued.
+    pub index: u64,
+    /// The message, as queued says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// `chat.unqueue` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatUnqueueData {
+    pub chat: String,
+    /// The messages waiting now.
+    pub queued: Vec<String>,
+}
+
 /// `chat.forget` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatForgetArgs {
@@ -2701,7 +2721,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["stop"]),
-        description: "Stops the turn a chat is running.",
+        description: "Stops the turn a chat is running. The messages waiting for it stay: the next one goes once the stopped turn has ended.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its nickname or its key." },
         ],
@@ -3075,6 +3095,29 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "flag", kind: "string", required: true, cli: false, description: "The mark." },
             ArgInfo { name: "on", kind: "boolean", required: true, cli: false, description: "Set (true) or clear (false)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.unqueue",
+        area: "chats",
+        grant: "message",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's queue box only"),
+        description: "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent. With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },
+            ArgInfo { name: "text", kind: "string", required: false, cli: false, description: "The message, as queued says it." },
         ],
         has_data: true,
     },

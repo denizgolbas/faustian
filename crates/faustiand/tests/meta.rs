@@ -1,5 +1,6 @@
 //! The chat's meta says what waits and how full the context is: `queued`, the user's messages
-//! waiting for the running turn (oldest first; emptied by chat.stop), and `usage {used, size}`
+//! waiting for the running turn (oldest first; they go after a chat.stop, and chat.unqueue takes
+//! one back), and `usage {used, size}`
 //! from the agent's `usage_update`; and `commands`, the agent's slash commands from its
 //! `available_commands_update`, without the sign-in ones.
 
@@ -67,6 +68,36 @@ async fn meta_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) ->
     .expect("in time")
 }
 
+/// Reads the chat's page until `want` holds for it; that page.
+async fn page_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+                .await
+                .unwrap();
+            if want(&p) {
+                return p;
+            }
+        }
+    })
+    .await
+    .expect("in time")
+}
+
+/// The agent's answers on a page.
+fn texts(p: &Value) -> Vec<String> {
+    p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "agent")
+        .filter_map(|i| i["text"].as_str().map(str::to_string))
+        .collect()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_meta_says_what_waits_and_how_full_the_context_is() {
     let dir = scratch();
@@ -107,12 +138,22 @@ async fn the_meta_says_what_waits_and_how_full_the_context_is() {
         "kept"
     );
 
-    // chat.stop drops them.
+    // chat.stop ends the turn; what waits goes after it, in order (as v2 sends it).
     c.call_raw("chat.stop", json!({"chat": chat}))
         .await
         .unwrap();
-    let meta = meta_until(&c, &chat, |m| m["state"] == "idle").await;
-    assert_eq!(meta["queued"], json!([]));
+    let page = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle" && texts(p).contains(&"echo: third".to_string())
+    })
+    .await;
+    assert_eq!(page["meta"]["queued"], json!([]));
+    let said = texts(&page);
+    let at = |t: &str| {
+        said.iter()
+            .position(|x| x == t)
+            .unwrap_or_else(|| panic!("{t} in {said:?}"))
+    };
+    assert!(at("echo: second") < at("echo: third"), "in order: {said:?}");
 
     // One waits for a turn held by a permission question, then goes: the list empties.
     send("permission").await.unwrap();
@@ -201,5 +242,92 @@ async fn the_meta_lists_the_agents_commands_without_the_sign_in_ones() {
         .unwrap();
     let meta = meta_until(&c, &chat, |m| m["state"] == "failed").await;
     assert_eq!(meta["commands"], json!([]));
+    stop(c, &root).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_message_can_be_taken_back() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "slow"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    meta_until(&c, &chat, |m| m["state"] == "running").await;
+    for t in ["second", "third", "fourth"] {
+        c.call_raw("chat.send", json!({"chat": chat, "text": t}))
+            .await
+            .unwrap();
+    }
+    meta_until(&c, &chat, |m| {
+        m["queued"] == json!(["second", "third", "fourth"])
+    })
+    .await;
+
+    let r = c
+        .call_raw(
+            "chat.unqueue",
+            json!({"chat": chat, "index": 0, "text": "second"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r, json!({"chat": chat, "queued": ["third", "fourth"]}));
+    serde_json::from_value::<faustian_proto::generated::ops::ChatUnqueueData>(r).unwrap();
+    let meta = meta_until(&c, &chat, |m| m["queued"] == json!(["third", "fourth"])).await;
+    assert_eq!(meta["state"], "running", "the turn goes on");
+
+    // Not there any more, or another message at that place: refused, nothing taken.
+    let not_found = |r: Result<Value, faustian_link::LinkError>| {
+        matches!(
+            r,
+            Err(faustian_link::LinkError::Hub {
+                code: Some(faustian_proto::ErrorCode::NotFound),
+                ..
+            })
+        )
+    };
+    let r = c
+        .call_raw(
+            "chat.unqueue",
+            json!({"chat": chat, "index": 0, "text": "second"}),
+        )
+        .await;
+    assert!(not_found(r), "second is no longer there");
+    let r = c
+        .call_raw("chat.unqueue", json!({"chat": chat, "index": 5}))
+        .await;
+    assert!(not_found(r), "no message 5");
+    let r = c
+        .call_raw("chat.unqueue", json!({"chat": chat, "index": 1}))
+        .await
+        .unwrap();
+    assert_eq!(
+        r["queued"],
+        json!(["third"]),
+        "without text: the one at that place"
+    );
+
+    // The turn stopped, what is left goes; what was taken back never does.
+    c.call_raw("chat.stop", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let page = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle" && texts(p).contains(&"echo: third".to_string())
+    })
+    .await;
+    let said = texts(&page);
+    assert!(
+        !said
+            .iter()
+            .any(|t| t == "echo: second" || t == "echo: fourth"),
+        "{said:?}"
+    );
     stop(c, &root).await;
 }
