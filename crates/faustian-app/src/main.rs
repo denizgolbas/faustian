@@ -78,6 +78,8 @@ fn chat_check(text: &str) -> i32 {
     t.ask(ToHub::StartChat {
         account: account.clone(),
         folder,
+        prompt: None,
+        nickname: None,
     });
     let chat = match t.recv_timeout(limit) {
         Some(FromHub::Chat { chat }) => chat,

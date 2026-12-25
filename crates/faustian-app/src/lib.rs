@@ -13,6 +13,7 @@ pub mod hub;
 pub mod last;
 pub mod seen;
 pub mod shell;
+pub mod shell_state;
 
 /// Height of the native top bar, logical px. The island fills the rest.
 pub const TOP_BAR_HEIGHT: f32 = 40.0;
@@ -44,6 +45,10 @@ pub struct Args {
     /// its last agent answer is drawn on the chat page, or with `nothing_to_reopen` (exit 0)
     /// when the hub no longer has it; exit 1 at the exit timer.
     pub smoke_reopen: bool,
+    /// Hidden: in the shell, press "+ Yeni ajan", write this task in the dialog and start; quit
+    /// (exit 0) when the agent's answer is drawn on the chat page and the chat is in the shell's
+    /// list; exit 1 at the exit timer.
+    pub smoke_shell: Option<String>,
     /// TEST ONLY (cargo feature `automation`): the test runner's loopback address; the app
     /// connects to it and answers its calls (`mac::drive`). Always hidden.
     pub automation: Option<String>,
@@ -59,7 +64,7 @@ impl Args {
     }
 }
 
-pub const USAGE: &str = "usage: faustian-app [--hidden] [--smoke | --smoke-chat TEXT | --smoke-reopen] [--exit-after-ms N] [--automation ADDR --automation-home DIR] | --hub-check | --chat-check TEXT | --hubd";
+pub const USAGE: &str = "usage: faustian-app [--hidden] [--smoke | --smoke-chat TEXT | --smoke-reopen | --smoke-shell TASK] [--exit-after-ms N] [--automation ADDR --automation-home DIR] | --hub-check | --chat-check TEXT | --hubd";
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut out = Args::default();
@@ -70,6 +75,10 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
             "--hub-check" => out.hub_check = true,
             "--smoke-chat" => {
                 out.smoke_chat = Some(it.next().ok_or("--smoke-chat needs a text")?);
+                out.hidden = true;
+            }
+            "--smoke-shell" => {
+                out.smoke_shell = Some(it.next().ok_or("--smoke-shell needs a task")?);
                 out.hidden = true;
             }
             "--smoke-reopen" => {
@@ -172,6 +181,9 @@ mod tests {
         );
         let re = parse_args(s(&["--smoke-reopen"])).unwrap();
         assert!(re.smoke_reopen && re.hidden, "a smoke reopen is hidden");
+        let sh = parse_args(s(&["--smoke-shell", "do it"])).unwrap();
+        assert!(sh.hidden && sh.smoke_shell.as_deref() == Some("do it"));
+        assert!(parse_args(s(&["--smoke-shell"])).is_err());
     }
 
     #[test]
