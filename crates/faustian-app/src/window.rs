@@ -347,6 +347,8 @@ impl AppWindow {
                     }
                     self.smoke_done(cx);
                 }
+                // The driver's `island.wait_for` answers from either page.
+                Inbound::App(env) if drive::on_page(&env) => {}
                 Inbound::App(env) if self.focus_state.on_page(&env) => {}
                 Inbound::App(env) => self.on_shell(&env, window, cx),
                 Inbound::Dropped(why) => report("dropped", json!({"why": format!("{why:?}")})),
@@ -575,6 +577,29 @@ impl AppWindow {
             (None, Some(page)) => Some(&page.island),
             (None, None) => None,
         }
+    }
+
+    /// One island by name, for the driver's pictures: `shell`, or `chat` (none while frozen).
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn island_named(&self, name: &str) -> Option<&Island> {
+        match name {
+            "shell" => self.shell.as_ref().map(|p| &p.island),
+            "chat" => self.chat.as_ref()?.page.as_ref().map(|p| &p.island),
+            _ => None,
+        }
+    }
+
+    /// Where the chat island is drawn in the island area: `None` when no chat is drawn,
+    /// `Some(None)` over the whole area (before the shell said where), else the shell's slot
+    /// (logical px: x, y, w, h).
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn chat_place(&self) -> Option<Option<[f32; 4]>> {
+        self.chat.as_ref()?;
+        Some(match self.slot {
+            None => None,
+            Some(None) => return None,
+            Some(Some(r)) => Some([r.x, r.y, r.w, r.h]),
+        })
     }
 
     fn start_chat(&mut self, account: String, cx: &mut Context<Self>) {

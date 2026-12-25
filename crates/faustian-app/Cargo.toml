@@ -39,6 +39,11 @@ path = "tests/focus.rs"
 required-features = ["test-acp-stub", "automation"]
 
 [[test]]
+name = "look"
+path = "tests/look.rs"
+required-features = ["test-acp-stub", "automation"]
+
+[[test]]
 name = "chat"
 path = "tests/chat.rs"
 required-features = ["test-acp-stub"]
@@ -70,6 +75,8 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "m
 [target.'cfg(target_os = "macos")'.dependencies]
 wry = { version = "=0.58.2", default-features = false }
 objc2 = "0.6"
+# The completion block of WKWebView's snapshot (the test driver's `island.snapshot`).
+block2 = "0.6"
 raw-window-handle = "0.6"
 
 # Linux (WebKitGTK) and Windows (WebView2): the web views of the shared host crate, behind
@@ -78,5 +85,7 @@ raw-window-handle = "0.6"
 fa-island-host = { path = "../fa-island-host" }
 
 [dev-dependencies]
+# `tests/look.rs` puts the islands' pictures together into one of the window.
+image = { version = "0.25", default-features = false, features = ["png"] }
 t01-driver = { path = "../t01-driver", features = ["runner"] }
 tempfile = "3"

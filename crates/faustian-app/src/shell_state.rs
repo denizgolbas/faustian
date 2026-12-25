@@ -59,7 +59,8 @@ pub fn chat_row(c: &Value) -> Value {
         "starred": c["starred"] == true,
         "important": c["important"] == true,
         "trail": [],
-        "subagents": [],
+        // A count on a row (v2 writes "N alt ajan" when it is truthy; `[]` would be).
+        "subagents": 0,
         "live": null,
         "ask": null,
         "under": "",
@@ -270,6 +271,7 @@ mod tests {
         );
         assert!(r["ask"].is_null() && r["live"].is_null());
         assert_eq!(r["resumable"], false);
+        assert_eq!(r["subagents"], 0, "a count, falsy when there are none");
     }
 
     #[test]

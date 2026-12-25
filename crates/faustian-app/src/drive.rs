@@ -11,7 +11,9 @@
 //! element's text or presence), `click` (a tagged native element), `island.query`,
 //! `island.click`, `island.type`, `island.eval` (a synchronous function body), `island.wait_for`
 //! (a selector whose text contains `text`; a MutationObserver in the page answers through the
-//! bridge's `test.event`, nothing polls), `close` (the window, as its close button), `quit`.
+//! bridge's `test.event`, nothing polls), `island.snapshot` (WKWebView's picture of an island,
+//! as PNG), `close` (the window, as its close button), `quit`. The island calls take
+//! `island: "shell" | "chat"`; without it they go to the chat once one is open.
 
 #[cfg(all(feature = "automation", target_os = "macos"))]
 pub use on::*;
@@ -362,15 +364,58 @@ mod on {
                     return;
                 };
                 let js = script(&m, &p, re);
-                let sent = this.update(cx, |w, _| match w.island() {
-                    Some(island) => {
-                        island.read(&js, move |v| answers.lock().unwrap().push((re, v)));
-                        true
+                // `island` names one (`shell`, `chat`); else the one shown in front.
+                let name = p["island"].as_str().map(str::to_string);
+                let sent = this.update(cx, |w, _| {
+                    match name.as_deref().map_or(w.island(), |n| w.island_named(n)) {
+                        Some(island) => {
+                            island.read(&js, move |v| answers.lock().unwrap().push((re, v)));
+                            true
+                        }
+                        None => false,
                     }
-                    None => false,
                 });
                 if !matches!(sent, Ok(true)) {
                     with(|d| d.answer_island(re, json!({"err": "no island"}).to_string()));
+                }
+                Some(())
+            }
+            // A picture of one island (`shell` or `chat`) as WKWebView draws it, written as PNG
+            // to `path`; the answer has its pixel size and, for the chat, where it is drawn.
+            "island.snapshot" => {
+                let Some(answers) = with(|d| {
+                    d.island.insert(re);
+                    d.deadlines.insert(re, Instant::now() + timeout);
+                    d.answers.clone()
+                }) else {
+                    return;
+                };
+                let name = p["island"].as_str().unwrap_or("shell").to_string();
+                let path = PathBuf::from(p["path"].as_str().unwrap_or_default());
+                let sent = this.update(cx, |w, _| {
+                    let place = w.chat_place();
+                    let Some(island) = w.island_named(&name) else {
+                        return false;
+                    };
+                    island.snapshot(move |png| {
+                        let answer = png
+                            .and_then(|png| {
+                                std::fs::write(&path, &png).map_err(|e| e.to_string())?;
+                                let size = |at: usize| {
+                                    png.get(at..at + 4)
+                                        .map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+                                };
+                                Ok(json!({"ok": {
+                                    "path": path, "w": size(16), "h": size(20), "place": place,
+                                }}))
+                            })
+                            .unwrap_or_else(|e| json!({ "err": e }));
+                        answers.lock().unwrap().push((re, answer.to_string()));
+                    });
+                    true
+                });
+                if !matches!(sent, Ok(true)) {
+                    with(|d| d.answer_island(re, json!({"err": "no such island"}).to_string()));
                 }
                 Some(())
             }
