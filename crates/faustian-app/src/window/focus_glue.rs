@@ -1,5 +1,6 @@
 //! The window's side of the focus handover (h5mf9j): GPUI focus handles for the top bar's
-//! stops, the key handler, and carrying out what `faustian_app::focus` decides. A child module
+//! stops, the key handler, and carrying out what `faustian_app::focus` decides for the top
+//! bar and the two islands (the shell page and the chat over its middle column). A child module
 //! of `window`, so the window's own code only calls in at a few places:
 //! - `render`: the root tracks focus and hears keys; the title and the account buttons are
 //!   focusable stops;
@@ -29,7 +30,7 @@ use s1_focus::{
     chord::Chord,
     handover::{Effect, Owner},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{AppWindow, Island, report};
 
@@ -111,13 +112,13 @@ impl FocusState {
             .clone()
     }
 
-    /// An island's message: `focus.*` and `key.*` are the handover's (true: taken, not for
-    /// the pane).
-    pub(super) fn on_page(&mut self, env: &Envelope) -> bool {
+    /// A message of `island`'s page (`focus::SHELL` or `focus::CHAT`): `focus.*` and `key.*`
+    /// are the handover's (true: taken, not for the pane).
+    pub(super) fn on_page(&mut self, island: &str, env: &Envelope) -> bool {
         if !(env.t.starts_with("focus.") || env.t.starts_with("key.")) {
             return false;
         }
-        let effects = self.focus.page(env);
+        let effects = self.focus.page(island, env);
         self.pending.extend(effects);
         true
     }
@@ -130,9 +131,9 @@ impl FocusState {
         reserved
     }
 
-    /// The island shows another page now.
+    /// The chat island shows another page now.
     pub(super) fn page_changed(&mut self) {
-        let effects = self.focus.page_changed();
+        let effects = self.focus.page_changed(focus::CHAT);
         self.pending.extend(effects);
     }
 }
@@ -149,14 +150,31 @@ fn chord_of(keystroke: &Keystroke) -> Option<Chord> {
     )
 }
 
-fn owner_name(owner: &Owner) -> String {
-    match owner {
-        Owner::Native(stop) => stop.clone(),
-        Owner::Island => "island".into(),
-    }
-}
-
 impl AppWindow {
+    /// The island the handover calls `name`: the shell's, or the chat's while it has a page
+    /// (a frozen chat has none).
+    fn focus_island(&self, name: &str) -> Option<&Island> {
+        match name {
+            focus::SHELL => self.shell.as_ref().map(|p| &p.island),
+            focus::CHAT => self
+                .chat
+                .as_ref()
+                .and_then(|c| c.page.as_ref())
+                .map(|p| &p.island),
+            _ => None,
+        }
+    }
+
+    /// The island a driver call names with `"island": "shell" | "chat"`; without a name the
+    /// one [`AppWindow::island`] gives.
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn island_named(&self, name: Option<&str>) -> Option<&Island> {
+        match name {
+            Some(name) => self.focus_island(name),
+            None => self.island(),
+        }
+    }
+
     /// The account buttons the top bar draws now, as `render` decides them.
     fn focus_accounts(&self) -> Vec<String> {
         if self.chat.is_some() {
@@ -180,6 +198,9 @@ impl AppWindow {
         }
         let accounts = self.focus_accounts();
         effects.extend(self.focus_state.focus.set_accounts(&accounts));
+        // The chat is a stop while its island is drawn: not frozen, and the shell has room.
+        let chat = self.slot != Some(None) && self.focus_island(focus::CHAT).is_some();
+        effects.extend(self.focus_state.focus.set_chat(chat));
         // A click focused a stop: GPUI moved its focus, the handover hears of it here.
         let focused = self
             .focus_state
@@ -205,11 +226,15 @@ impl AppWindow {
                     window.focus(&handle, cx);
                     self.focus_state.native = Some(stop);
                 }
-                Effect::FocusIsland { entry } => {
-                    if let Some(island) = self.island() {
+                Effect::FocusIsland {
+                    island,
+                    part,
+                    entry,
+                } => {
+                    if let Some(island) = self.focus_island(&island) {
                         // The web view becomes first responder; then the page is told where.
                         focus_view(island, window, cx);
-                        island.post(&Focus::enter(entry).to_page_script());
+                        island.post(&Focus::enter(entry, part.as_deref()).to_page_script());
                     }
                     self.focus_state.native = None;
                 }
@@ -225,24 +250,27 @@ impl AppWindow {
                         "action",
                         json!({"id": action, "args": args, "chord": chord, "source": source}),
                     );
-                    actions.push(action);
+                    actions.push((action, args));
                 }
             }
         }
-        for action in actions {
-            self.focus_run(&action, window);
+        for (action, args) in actions {
+            self.focus_run(&action, args.as_ref(), window);
         }
         let owner = self.focus_state.focus.owner().clone();
         if self.focus_state.reported.as_ref() != Some(&owner) {
-            report("focus", json!({"owner": owner_name(&owner)}));
+            report(
+                "focus",
+                json!({"owner": self.focus_state.focus.owner_name()}),
+            );
             self.focus_state.reported = Some(owner);
             cx.notify();
         }
     }
 
     /// Runs an action of the key table, if the app has something for it today.
-    fn focus_run(&mut self, action: &str, window: &mut Window) {
-        match focus::app_action(action) {
+    fn focus_run(&mut self, action: &str, args: Option<&Value>, window: &mut Window) {
+        match focus::app_action(action, args) {
             Some(AppAction::StopTurn) => {
                 self.focus_stop_turn();
             }
@@ -251,6 +279,13 @@ impl AppWindow {
             Some(AppAction::FocusComposer) => {
                 let effects = self.focus_state.focus.focus_composer();
                 self.focus_state.pending.extend(effects);
+            }
+            // The list's order is the page's: it picks the row, and asks for the chat as a
+            // click on it would.
+            Some(AppAction::GotoChat(n)) => {
+                if let Some(shell) = self.shell.as_ref().filter(|p| p.ready) {
+                    shell.island.post(&focus::goto_msg(n).to_page_script());
+                }
             }
             None => {}
         }

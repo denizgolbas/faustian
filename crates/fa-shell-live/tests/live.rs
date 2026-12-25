@@ -253,7 +253,7 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         let hidden = loop {
             match next(&mut out_rx).await {
                 ToWindow::App(App::Hide(c)) => break c,
-                ToWindow::App(App::Failed { why, .. }) => panic!("close failed: {why}"),
+                ToWindow::App(App::Called { error: Some(e), .. }) => panic!("close failed: {e}"),
                 other => seen.push(other),
             }
         };
@@ -285,7 +285,7 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
                     assert_eq!(c, chat);
                     shown = true;
                 }
-                ToWindow::App(App::Failed { why, .. }) => panic!("resume failed: {why}"),
+                ToWindow::App(App::Called { error: Some(e), .. }) => panic!("resume failed: {e}"),
                 ToWindow::Post(env) if env.t == "shell.state" => {
                     let s = &env.b.as_ref().unwrap()["data"];
                     listed = rows(s, "chats").iter().any(|c| c["id"] == chat.as_str())
@@ -300,7 +300,7 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         let hidden = loop {
             match next(&mut out_rx).await {
                 ToWindow::App(App::Hide(c)) => break c,
-                ToWindow::App(App::Failed { why, .. }) => panic!("forget failed: {why}"),
+                ToWindow::App(App::Called { error: Some(e), .. }) => panic!("forget failed: {e}"),
                 other => seen.push(other),
             }
         };

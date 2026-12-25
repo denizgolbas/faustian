@@ -347,7 +347,10 @@ impl AppWindow {
                     }
                     self.smoke_done(cx);
                 }
-                Inbound::App(env) if self.focus_state.on_page(&env) => {}
+                // The test driver's `island.wait_for` on the shell page.
+                Inbound::App(env) if drive::on_page(&env) => {}
+                Inbound::App(env) if self.focus_state.on_page(faustian_app::focus::SHELL, &env) => {
+                }
                 Inbound::App(env) => self.on_shell(&env, window, cx),
                 Inbound::Dropped(why) => report("dropped", json!({"why": format!("{why:?}")})),
                 _ => {}
@@ -372,7 +375,8 @@ impl AppWindow {
                     }
                     Inbound::App(env) if drive::on_page(&env) => {}
                     // `focus.*` and `key.*` are the window's, not the pane's.
-                    Inbound::App(env) if self.focus_state.on_page(&env) => {}
+                    Inbound::App(env)
+                        if self.focus_state.on_page(faustian_app::focus::CHAT, &env) => {}
                     Inbound::App(env) => {
                         let _ = c.to_pane.send(PageIn::App(env));
                     }
