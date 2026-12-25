@@ -140,6 +140,7 @@ async fn handle(mut sock: TcpStream, srv: Arc<Server>) -> std::io::Result<()> {
         }
         sock.write_all((out + "\r\n").as_bytes()).await?;
         if srv.dead {
+            // sleep-ok: a dead fake server never answers; the client must time out
             tokio::time::sleep(Duration::from_secs(3600)).await;
         }
         srv.started
@@ -158,6 +159,7 @@ async fn handle(mut sock: TcpStream, srv: Arc<Server>) -> std::io::Result<()> {
                 && served >= at
                 && !srv.stall_done.swap(true, Relaxed)
             {
+                // sleep-ok: the fake server stalls mid-body for a set time on purpose
                 tokio::time::sleep(d).await;
             }
             if let Some((at, new)) = &srv.swap_at
@@ -175,6 +177,7 @@ async fn handle(mut sock: TcpStream, srv: Arc<Server>) -> std::io::Result<()> {
                 );
                 let el = t0.elapsed();
                 if due > el {
+                    // sleep-ok: the fake server throttles its rate to throttle_bps on purpose; it paces real bytes on the wire
                     tokio::time::sleep(due - el).await;
                 }
             }

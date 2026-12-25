@@ -5,6 +5,11 @@ Scans product test code: Rust under crates/ and xtask/ (files in tests/ or bench
 and everything after the first #[cfg(test)] in a source file) and JS tests under hub/.
 Files listed in ci/sleep-allowlist.txt are exempt; that list may only shrink (--base REF fails
 when a line was added compared with REF).
+
+A sleep that really needs time (a fake server that throttles on purpose, a "nothing happens while
+paused" check) carries a reason in a comment on the same line or the line above:
+    // sleep-ok: the fake server throttles on purpose
+The reason must have at least 8 characters; a bare `sleep-ok:` does not count.
 """
 import argparse
 import os
@@ -30,6 +35,7 @@ JS = [
     re.compile(r"\bsetTimeout\s*\(.*,\s*[\w.]+\s*\)"),
     re.compile(r"\bsleep\s*\(\s*\d"),
 ]
+SLEEP_OK = re.compile(r"(?://|/\*)\s*sleep-ok:\s*\S.{6,}")
 JS_TEST = re.compile(r"(?:\.test\.(?:js|mjs|cjs|ts)$|/(?:helpers?|test-?utils?)\.(?:js|mjs|cjs|ts)$)")
 
 
@@ -62,13 +68,16 @@ def scan_text(path, text):
             for name in ("sleep", m.group(1), m.group(2)):
                 if name:
                     pats.append(re.compile(r"(?<![\w:.])" + re.escape(name) + r"\s*\("))
-    for no, line in enumerate(text.splitlines(), 1):
+    lines = text.splitlines()
+    for no, line in enumerate(lines, 1):
         if not in_test and CFG_TEST.match(re.sub(r'"[^"]*"', '""', line.strip())):
             in_test = True
         if not in_test:
             continue
         code = line if is_js_scope(path) else line.split("//", 1)[0]
         if any(p.search(code) for p in pats):
+            if SLEEP_OK.search(line) or (no > 1 and SLEEP_OK.search(lines[no - 2].strip())):
+                continue
             hits.append((no, line.strip()))
     return hits
 

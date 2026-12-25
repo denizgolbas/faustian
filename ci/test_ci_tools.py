@@ -75,6 +75,15 @@ class SleepLintScan(unittest.TestCase):
         self.assertEqual(self.hits("crates/a/tests/t.rs", "use std::thread::sleep as nap;\nfn t() { nap(d); }"), [2])
         self.assertEqual(self.hits("crates/a/tests/t.rs", "use tokio::time::{sleep, Duration};\nasync fn t() { sleep(d).await; }"), [2])
 
+    def test_sleep_ok_marker_needs_a_reason(self):
+        f = "crates/a/tests/t.rs"
+        self.assertEqual(self.hits(f, "// sleep-ok: fake server throttles on purpose\ntokio::time::sleep(d).await;"), [])
+        self.assertEqual(self.hits(f, "tokio::time::sleep(d).await; // sleep-ok: nothing may happen while paused"), [])
+        self.assertEqual(self.hits(f, "// sleep-ok:\ntokio::time::sleep(d).await;"), [2])
+        self.assertEqual(self.hits(f, "// sleep-ok: short\ntokio::time::sleep(d).await;"), [2])
+        self.assertEqual(self.hits(f, "// sleep-ok: fake server throttles on purpose\n\ntokio::time::sleep(d).await;"), [3])
+        self.assertEqual(self.hits(f, "let s = \"sleep-ok: fake server throttles\"; tokio::time::sleep(d).await;"), [1])
+
     def test_scope(self):
         src = "fn run() { std::thread::sleep(d); }\n#[cfg(test)]\nmod t { fn x() { thread::sleep(d); } }\n"
         self.assertEqual(self.hits("crates/a/src/lib.rs", src), [3])
