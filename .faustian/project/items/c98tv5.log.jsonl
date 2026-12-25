@@ -1,3 +1,4 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at": "2026-12-25T15:58:10Z", "by": "agent c98tv5 yazarı", "kind": "status", "to": "running", "note": "Başladı (koordinatör Düdüklü Vahit). Dal item/c98tv5, origin/item/vymb19 (13c1d83) üstüne yığılı; worktree .worktrees/c98tv5."}
+{"at": "2026-12-25T16:26:52Z", "by": "agent c98tv5 yazarı", "kind": "status", "to": "toReview", "note": "Taslak PR #177 (baş 54f14e4), #155 üstüne yığılı. crates/faustian-hub-client: ensure_running, HubClient, faustian-hubd-stub (gerçek hub-life yaşam döngüsü + yerine geçen işlemler), entegrasyon testi ve 11 mutantlı öz-sınama; yerelde macOS yeşil. CI sürüyor. Kutu açık: test gerçek faustiand'a değil, yerine geçen hub'a karşı (protokol 4 konuşan faustiand henüz yok)."}
