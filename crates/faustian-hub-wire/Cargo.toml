@@ -1,0 +1,41 @@
+[package]
+name = "faustian-hub-wire"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "HUB-13 + HUB-39 (zzweap): faustiand's wire layer (listener, framing detection, cursor readers, priority lanes, chunking, per-client byte caps), hub.metrics and `hub doctor`."
+
+# Stand-in until faustian-cli exists: `faustian-hub-doctor [--json] [--home DIR]`. The CLI crate
+# takes the command over as `faustian hub doctor` (calling faustian_hub_wire::doctor) and this
+# target goes. (The `faustian` stand-in binary belongs to faustian-hub-life.)
+[[bin]]
+name = "faustian-hub-doctor"
+path = "src/bin/faustian-hub-doctor.rs"
+
+[dependencies]
+faustian-proto = { path = "../faustian-proto" }
+# The address rule (faustian_link::discover), the cookie (faustian_link::auth) and the client the
+# doctor dials with.
+faustian-link = { path = "../faustian-link" }
+# Root, hub.json, the lock and liveness: the life cycle's, read by the doctor.
+faustian-hub-life = { path = "../faustian-hub-life" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tokio = { version = "1", features = ["rt", "net", "io-util", "time", "sync", "macros"] }
+base64 = "0.23"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "time", "sync", "process", "macros"] }
+tempfile = "3"

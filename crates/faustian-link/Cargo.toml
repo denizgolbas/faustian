@@ -20,6 +20,8 @@ tokio = { version = "1", features = ["rt", "net", "io-util", "io-std", "time", "
 hmac = "0.13"
 sha2 = "0.11"
 getrandom = "0.3"
+# NDJSON chunks carry their bytes in base64 (x-wire chunkBytes).
+base64 = "0.23"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

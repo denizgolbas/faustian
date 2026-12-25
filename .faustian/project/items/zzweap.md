@@ -3,14 +3,14 @@ id: zzweap
 parent: sks0er
 order: z
 title: "faustiand tel katmanı ve gözlem: çerçeveler, şeritler, parçalama, hub doctor"
-status: toReview
+status: done
 owner: agent Opus 5.5 (zzweap)
 flags: [p1, hub, opus]
 blockedBy: [s0dggk, vymb19]
 createdBy: agent
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-25T17:26:17Z
-rev: 8
+updated: 2026-12-25T18:23:51Z
+rev: 10
 pr: https://github.com/denizgolbas/faustian/pull/179
 account: claude-altay-ea-claude
 effort: high

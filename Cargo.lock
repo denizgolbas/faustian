@@ -1771,6 +1771,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fa-chat-pane"
+version = "0.0.0"
+dependencies = [
+ "fa-island-proto",
+ "s1-bridge",
+ "serde_json",
+]
+
+[[package]]
 name = "fa-island-proto"
 version = "0.0.0"
 dependencies = [
@@ -1804,6 +1813,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fa-ui"
+version = "0.0.0"
+dependencies = [
+ "faustian-tokens",
+ "gpui",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1821,6 +1840,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "faustian-hub-client"
+version = "0.0.0"
+dependencies = [
+ "faustian-hub-life",
+ "faustian-link",
+ "faustian-proto",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "faustian-hub-life"
 version = "0.0.0"
 dependencies = [
@@ -1835,9 +1869,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "faustian-hub-wire"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "faustian-hub-life",
+ "faustian-link",
+ "faustian-proto",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "faustian-link"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "faustian-proto",
  "getrandom 0.3.4",
  "hmac",
@@ -1930,6 +1981,20 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "faustiand"
+version = "0.0.0"
+dependencies = [
+ "faustian-hub-client",
+ "faustian-hub-life",
+ "faustian-hub-wire",
+ "faustian-link",
+ "faustian-proto",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -5831,6 +5896,28 @@ dependencies = [
  "http",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "s1-freeze"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "gpui",
+ "gpui_platform",
+ "gtk",
+ "image",
+ "raw-window-handle",
+ "s1-bridge",
+ "s1-island-linux",
+ "serde",
+ "serde_json",
+ "webkit2gtk",
+ "webview2-com",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "wry",
+ "x11rb",
 ]
 
 [[package]]
