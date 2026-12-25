@@ -1328,6 +1328,46 @@
       }
     },
     {
+      "name": "chat.restart",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the chat page's Start again"
+      },
+      "description": "Starts a failed chat's agent again now and continues the same chat (the agent takes up its session), as v2's Start again: no message is needed. Only a failed chat that is not closed; else BAD_ARGS.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "starting"
+          }
+        },
+        "required": [
+          "chat",
+          "state"
+        ]
+      }
+    },
+    {
       "name": "chat.forget",
       "grant": "control",
       "agents": false,

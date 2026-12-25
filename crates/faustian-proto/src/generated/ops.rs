@@ -716,6 +716,21 @@ pub struct ChatUnqueueData {
     pub queued: Vec<String>,
 }
 
+/// `chat.restart` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatRestartArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+}
+
+/// `chat.restart` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatRestartData {
+    pub chat: String,
+    /// starting
+    pub state: String,
+}
+
 /// `chat.forget` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatForgetArgs {
@@ -3118,6 +3133,27 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },
             ArgInfo { name: "text", kind: "string", required: false, cli: false, description: "The message, as queued says it." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.restart",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's Start again"),
+        description: "Starts a failed chat's agent again now and continues the same chat (the agent takes up its session), as v2's Start again: no message is needed. Only a failed chat that is not closed; else BAD_ARGS.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
         ],
         has_data: true,
     },

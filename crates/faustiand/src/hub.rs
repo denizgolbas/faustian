@@ -15,6 +15,8 @@
 //! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn; the next waiting message
 //!   goes once it has ended (as v2)
 //! - `chat.unqueue {chat, index, text?}` → `{chat, queued}`: takes a waiting message back
+//! - `chat.restart {chat}` → `{chat, state}`: a failed chat's agent starts again, its session
+//!   taken up
 //! - `chat.close {chat, stop?}` → `{chat, closed}`: as a tab's close button: the agent ends and
 //!   the chat leaves the open list (`chat.gone`) for the history; a chat at work needs
 //!   `stop: true` (its turn ends, waiting messages are dropped), else `NEEDS_CONFIRM`
@@ -719,6 +721,49 @@ impl Hub {
         let (account, folder, k) = (account.to_string(), folder.to_string(), key.clone());
         tokio::spawn(async move { me.open_session(k, account, folder).await });
         Ok(json!({"chat": key, "nickname": nickname, "state": "starting"}))
+    }
+
+    /// Starts the chat's agent now (it has none), taking up its saved session when it can.
+    fn start_again(self: &Arc<Self>, e: &mut Entry) {
+        if let Some(sid) = e.session.session_id.take() {
+            e.session.saved_session = Some(sid.0);
+        }
+        e.chat.set_state("starting");
+        let me = self.clone();
+        let (k, account, folder) = (
+            e.chat.key.clone(),
+            e.chat.account.clone(),
+            e.chat.folder.clone(),
+        );
+        tokio::spawn(async move { me.open_session(k, account, folder).await });
+    }
+
+    /// `chat.restart`: a failed chat's agent starts again now and takes up its session, as v2's
+    /// "Start again" (no message needed); what was left of the old agent ends first.
+    fn restart_chat(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.restart needs chat"))?;
+        let mut chats = self.chats.lock().unwrap();
+        let e = Self::find(&mut chats, name)
+            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        if e.chat.state != "failed" || e.chat.closed {
+            let why = if e.chat.closed {
+                "closed (chat.resume opens it)".to_string()
+            } else {
+                e.chat.state.clone()
+            };
+            return Err(bad(format!(
+                "only a failed chat is started again; this one is {why}"
+            )));
+        }
+        if let Some(old) = e.session.agent.take() {
+            tokio::spawn(async move { old.shutdown_with(Duration::from_secs(1)).await });
+        }
+        e.session.busy = false;
+        self.start_again(e);
+        Ok(json!({"chat": e.chat.key, "state": e.chat.state}))
     }
 
     async fn open_session(self: Arc<Self>, key: String, account: String, folder: String) {
@@ -1544,17 +1589,7 @@ impl Hub {
             // A chat loaded from disk, closed or failed has no agent: one starts now, and takes
             // up the saved session when it can (a failed chat tries again so).
             if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {
-                if let Some(sid) = e.session.session_id.take() {
-                    e.session.saved_session = Some(sid.0);
-                }
-                e.chat.set_state("starting");
-                let me = self.clone();
-                let (k, account, folder) = (
-                    e.chat.key.clone(),
-                    e.chat.account.clone(),
-                    e.chat.folder.clone(),
-                );
-                tokio::spawn(async move { me.open_session(k, account, folder).await });
+                self.start_again(e);
             }
             e.chat.key.clone()
         };
@@ -1760,6 +1795,7 @@ impl Handler for Hub {
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
             "chat.unqueue" => self.unqueue(&args),
+            "chat.restart" => me.restart_chat(&args),
             "chat.option" => return me.set_option(conn, call.id, &args),
             "chat.forget" => self.forget_chat(&args),
             "permission.answer" => self.answer_permission(&args),

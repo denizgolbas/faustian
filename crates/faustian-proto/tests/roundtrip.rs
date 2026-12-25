@@ -237,6 +237,15 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "starred or important only"
     );
     assert_eq!(check_data("chat.resume", Some(&resumed)), "");
+    // A failed chat started again.
+    let restarted = serde_json::json!({"chat": "hub:1", "state": "starting"});
+    same::<faustian_proto::generated::ops::ChatRestartData>(&restarted, "chat.restart");
+    assert_eq!(check_data("chat.restart", Some(&restarted)), "");
+    assert_ne!(
+        check_args("chat.restart", Some(&serde_json::json!({}))),
+        "",
+        "chat.restart needs chat"
+    );
     // A waiting message taken back.
     let unqueued = serde_json::json!({"chat": "hub:1", "queued": ["third"]});
     same::<faustian_proto::generated::ops::ChatUnqueueData>(&unqueued, "chat.unqueue");
