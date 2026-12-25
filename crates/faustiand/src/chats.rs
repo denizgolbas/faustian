@@ -132,8 +132,25 @@ impl Chat {
             "account": self.account,
             "folder": self.folder,
             "state": self.state,
+            "waitingPermission": self.state == "permission",
+            "autoApprove": false,
+            "sleeping": false,
+            "outcome": self.outcome(),
             "lastActivity": self.last_activity,
         })
+    }
+
+    /// Where its work stands, in v2's words: working and waiting while a turn runs (waiting: for
+    /// a permission answer), interrupted when the chat failed, done after an answer, ready before
+    /// one.
+    pub fn outcome(&self) -> &'static str {
+        match self.state.as_str() {
+            "running" | "starting" => "working",
+            "permission" => "waiting",
+            "failed" => "interrupted",
+            _ if self.items.iter().any(|i| i["kind"] == "agent") => "done",
+            _ => "ready",
+        }
     }
 
     /// The last `tail` items as a page (`ChatPage`).
@@ -376,6 +393,28 @@ mod tests {
             "/tmp".into(),
             7,
         )
+    }
+
+    #[test]
+    fn a_summary_says_where_the_work_stands() {
+        let mut c = chat();
+        let row = |c: &Chat| {
+            let s = c.summary();
+            (s["outcome"].clone(), s["waitingPermission"].clone())
+        };
+        assert_eq!(row(&c), (json!("working"), json!(false)), "starting");
+        c.state = "idle".into();
+        assert_eq!(row(&c), (json!("ready"), json!(false)));
+        c.state = "permission".into();
+        assert_eq!(row(&c), (json!("waiting"), json!(true)));
+        c.state = "idle".into();
+        c.add("agent", "hi");
+        assert_eq!(row(&c), (json!("done"), json!(false)));
+        c.state = "failed".into();
+        assert_eq!(row(&c), (json!("interrupted"), json!(false)));
+        let typed: faustian_proto::generated::types::ChatSummary =
+            serde_json::from_value(c.summary()).unwrap();
+        assert_eq!(typed.waiting_permission, Some(false));
     }
 
     #[test]
