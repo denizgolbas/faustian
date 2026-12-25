@@ -12,8 +12,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { open, catalogue } from './shoot.mjs';
-import { OSES, COMBOS, readList } from './frame.mjs';
-import { inputHash, inputFiles, STAMP, REGEN } from './screenshot-inputs.mjs';
+import { OSES, COMBOS, readList, preparePage, checkFonts, ALLOWED_FAMILIES } from './frame.mjs';
+import { inputHash, inputFiles, pageAssets, STAMP, REGEN } from './screenshot-inputs.mjs';
 import { RULES, checkKlavyeExamples } from './keymap-os.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -101,7 +101,7 @@ export function synth(kind, w, h) {
   return b;
 }
 
-function selftest(root, cat, base) {
+async function selftest(root, cat, base) {
   if (base.length) { console.error('selftest: bozulmamış küme zaten kırmızı:\n' + base.join('\n')); process.exit(1); }
   let bad = 0;
   const report = (ok, name) => { console.log(`${ok ? 'kırmızı (beklenen)' : 'YEŞİL KALDI'}: ${name}`); if (!ok) bad++; };
@@ -118,6 +118,18 @@ function selftest(root, cat, base) {
   if (checkKlavyeExamples().length) { console.log('KLAVYE.md örnekleri kurallarla uyuşmuyor:\n' + checkKlavyeExamples().join('\n')); bad++; }
   report(checkKlavyeExamples(RULES.map(r => r.row.startsWith('⌥⌘ +') ? { ...r, win: ['Ctrl', 'Alt'] } : r)).length > 0, 'tuş kuralı bozuldu (⌥⌘ → Ctrl+Alt)');
   report(checkKlavyeExamples(RULES.filter(r => !r.row.startsWith('⌃⌘ + rakam'))).length > 0, 'tuş kuralı eksik (⌃⌘ + rakam)');
+  report(checkKlavyeExamples(RULES.filter(r => !r.row.startsWith('⌥⌘J'))).length > 0, 'tuş kuralı eksik (⌥⌘J → Ctrl+Alt+J istisnası)');
+  report(checkKlavyeExamples(RULES.map(r => r.row.startsWith('⌥⌘J') ? { ...r, win: ['Alt', 'Shift'] } : r)).length > 0, 'tuş kuralı bozuldu (⌥⌘J istisnası Alt+Shift)');
+  report(checkKlavyeExamples(RULES.map(r => r.row.startsWith('⌃⌘ + ok') ? { ...r, win: ['Ctrl', 'Shift'] } : r)).length > 0, 'tuş kuralı bozuldu (⌃⌘ + ok → Ctrl+Shift)');
+  report(checkKlavyeExamples(RULES.filter(r => !r.row.startsWith('⌃⌘ + ok'))).length > 0, 'tuş kuralı eksik (⌃⌘ + ok)');
+
+  // girdi listesi: view.html'in yüklediği her dosya ile tuş tablosu ve çerçeve aracı listede olmalı (listeden düşen kırmızı)
+  const need = [...pageAssets(root), 'view.html', 'KLAVYE.md', 'screenshots.txt', 'tools/frame.mjs', 'tools/keymap-os.mjs', 'tokens/tokens.json'];
+  const listed = new Set(inputFiles(root, include));
+  const missing = need.filter(f => !listed.has(f));
+  console.log(`${missing.length ? 'GİRDİ LİSTESİNDE EKSİK: ' + missing.join(', ') : 'yeşil (beklenen): girdi listesi view.html\'in yüklediği her dosyayı, KLAVYE.md\'yi ve çerçeve aracını içeriyor'}`);
+  if (missing.length) bad++;
+  if (!pageAssets(root).some(f => /screens\/kod\.js$/.test(f)) || pageAssets(root).length < 20) { console.log('view.html ayrıştırması az dosya buldu'); bad++; }
 
   // 3) görüntü kümesi bozuklukları: her biri kendi geçici kopyasında
   const tmpRoot = mkdtempSync(join(tmpdir(), 'cbs19b-'));
@@ -140,11 +152,17 @@ function selftest(root, cat, base) {
     ['ad: tema/dil sırası', t => renameSync(join(t, 'screenshots', first), join(t, 'screenshots', first.replace('dark.tr', 'tr.dark'))), /eşleşmiyor/],
     ['ad: büyük harfli uzantı', t => renameSync(join(t, 'screenshots', first), join(t, 'screenshots', first.replace('.webp', '.WEBP'))), /eşleşmiyor/],
     ['fazladan dosya', t => copyFileSync(join(t, 'screenshots', first), join(t, 'screenshots', 'fazla.webp')), /eşleşmiyor/],
+    ['ad: klasör, beklenen dosya adıyla', t => { rmSync(join(t, 'screenshots', first)); mkdirSync(join(t, 'screenshots', first)); }, /dosya değil/],
+    ['ad: klasör (beklenmeyen)', t => mkdirSync(join(t, 'screenshots', 'altklasor')), /eşleşmiyor/],
+    ['aynı kimlik hem listede hem dışarıda', t => writeFileSync(join(t, 'screenshots.txt'), readFileSync(join(t, 'screenshots.txt'), 'utf8') + '-pano\n'), /hem listede hem dışarıda/],
     ['bozuk dosya', t => writeFileSync(join(t, 'screenshots', first), 'RIFF'), /okunamadı/],
     ['ekran listesi boş, klasör boş', t => { writeFileSync(join(t, 'screenshots.txt'), '# boş\n'); rmSync(join(t, 'screenshots'), { recursive: true }); }, /liste boş|ekran listesi boş/],
     ['yeni ekran: listede de dışarıda da değil', t => writeFileSync(join(t, 'screenshots.txt'), readFileSync(join(t, 'screenshots.txt'), 'utf8').replace(/^-bildirimler\n/m, '')), /karar yok: bildirimler/],
     ['listede kataloğda olmayan ekran', t => writeFileSync(join(t, 'screenshots.txt'), readFileSync(join(t, 'screenshots.txt'), 'utf8') + 'hayalet\n'), /kataloğunda yok: hayalet/],
     ['eski görüntü: ekran kaynağı değişti', t => writeFileSync(join(t, 'app', 'screens', 'pano.js'), readFileSync(join(t, 'app', 'screens', 'pano.js'), 'utf8') + '\n// değişti\n'), /güncel girdileriyle üretilmemiş/],
+    ['eski görüntü: DIŞARIDAKİ ekran kaynağı değişti (kod.js)', t => writeFileSync(join(t, 'app', 'screens', 'kod.js'), readFileSync(join(t, 'app', 'screens', 'kod.js'), 'utf8') + '\nF.win = () => "<p>bozuk</p>";\n'), /güncel girdileriyle üretilmemiş/],
+    ['eski görüntü: KLAVYE.md değişti', t => writeFileSync(join(t, 'KLAVYE.md'), readFileSync(join(t, 'KLAVYE.md'), 'utf8') + '\nsatır\n'), /güncel girdileriyle üretilmemiş/],
+    ['eski görüntü: çerçeve aracı değişti', t => writeFileSync(join(t, 'tools', 'frame.mjs'), readFileSync(join(t, 'tools', 'frame.mjs'), 'utf8') + '\n// değişti\n'), /güncel girdileriyle üretilmemiş/],
     ['eski görüntü: ortak stil değişti', t => writeFileSync(join(t, 'ui.css'), readFileSync(join(t, 'ui.css'), 'utf8') + '\n/* değişti */\n'), /güncel girdileriyle üretilmemiş/],
     ['eski görüntü: damga silindi', t => rmSync(join(t, 'screenshots', STAMP)), /INPUT\.sha256 yok/],
   ];
@@ -159,6 +177,22 @@ function selftest(root, cat, base) {
       const e = checkAll(t, cat); const ok = e.length === 0;
       console.log(`${ok ? 'yeşil (beklenen)' : 'KIRMIZI OLMAMALIYDI'}: tam 2560 px (${kind})${ok ? '' : ' → ' + e.join('; ')}`); if (!ok) bad++;
     }
+    // 4b) Windows/Linux sayfasında izinli olmayan yazı tipi glif çizerse hata: gerçek sayfada ekili iki hata
+    const b = await chromium.launch({ headless: true });
+    try {
+      const pg = await open(b);
+      await preparePage(pg, 'win', 'screen=komut-paleti&state=normal&theme=dark&lang=tr&notes=off');
+      let usage = null; try { usage = await checkFonts(pg); } catch (e) { console.log('SAĞLAM SAYFA KIRMIZI OLMAMALIYDI: ' + e.message); bad++; }
+      if (usage) {
+        console.log(`yeşil (beklenen): sağlam Windows sayfasında yalnız izinli aileler (${Object.entries(usage).map(([n, c]) => `${n} ${c}`).join(', ')})`);
+        if (!usage['Noto Sans Math']) { console.log('oklar Noto Sans Math ile çizilmedi (alt küme boş?)'); bad++; }
+        let r1 = false; try { await checkFonts(pg, ALLOWED_FAMILIES.filter(n => n !== 'Noto Sans')); } catch (e) { r1 = /Noto Sans \(/.test(e.message); }
+        report(r1, 'izinli listede olmayan aile glif çizdi (Noto Sans listeden çıkarıldı)');
+        await pg.evaluate(() => { const d = document.createElement('div'); d.textContent = 'serif deneme'; d.style.cssText = 'font-family:serif;position:fixed;left:0;top:0'; document.body.appendChild(d); });
+        let r2 = false; try { await checkFonts(pg); } catch (e) { r2 = /izinli olmayan yazı tipi/.test(e.message); }
+        report(r2, 'sayfaya sistem serif yazısı eklendi (yedek ailenin glifi)');
+      }
+    } finally { await b.close(); }
     // 5) komut satırının çıkış kodu: bozuk kümede 1, sağlamda 0
     const script = join(here, 'check-screenshots.mjs');
     const t = mk(); rmSync(join(t, 'screenshots', first));

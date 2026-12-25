@@ -7,15 +7,20 @@ import { join } from 'node:path';
 export const STAMP = 'INPUT.sha256';
 export const REGEN = 'node design/tools/regen-screenshots.mjs';
 
-/** designRoot'a göre göreli yollar: listedeki ekranların kaynağı, ortak çizim katmanı, belirteçler, tuş tablosu, çerçeve aracı, yazı tipleri. */
-export function inputFiles(root, includeScreens) {
-  const fonts = existsSync(join(root, 'tools', 'fonts')) ? readdirSync(join(root, 'tools', 'fonts')).sort().map(f => `tools/fonts/${f}`) : [];
-  return [
-    ...includeScreens.map(id => `app/screens/${id}.js`),
-    'app/core.js', 'app/shell.js', 'app/data.js', 'app/render.js', 'view.html',
-    'ui.css', 'icons.css', 'tokens.css', 'tokens/tokens.json', 'KLAVYE.md', 'screenshots.txt',
+/** view.html'in her çizimde yüklediği dosyalar (stil sayfaları ve betikler; listeden değil sayfadan okunur). */
+export function pageAssets(root) {
+  const html = readFileSync(join(root, 'view.html'), 'utf8');
+  return [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]*\shref)="([^"#?:]+)"/g)].map(m => m[1]);
+}
+
+/** designRoot'a göre göreli yollar: view.html'in yüklediği her dosya (20 ekran kaynağı dahil), belirteç kaynağı, tuş tablosu,
+ *  ekran listesi, çerçeve aracı ve yardımcıları, yazı tipleri. includeScreens eski imza için durur; liste sayfadan çıkar. */
+export function inputFiles(root, includeScreens) { // eslint-disable-line no-unused-vars
+  const fonts = existsSync(join(root, 'tools', 'fonts')) ? readdirSync(join(root, 'tools', 'fonts')).sort().filter(f => /\.woff$/.test(f)).map(f => `tools/fonts/${f}`) : [];
+  return [...new Set([
+    'view.html', ...pageAssets(root), 'tokens/tokens.json', 'KLAVYE.md', 'screenshots.txt',
     'tools/frame.mjs', 'tools/keymap-os.mjs', 'tools/shoot.mjs', 'tools/probes.mjs', 'tools/pack-screenshots.py', ...fonts,
-  ].sort();
+  ])].sort();
 }
 
 /** Satır sonu (CRLF) farkı özeti değiştirmesin diye metin dosyaları normalleştirilir; yazı tipleri ikilidir, olduğu gibi. */

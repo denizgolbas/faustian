@@ -50,6 +50,9 @@ export function textToWin(s, rules = RULES) {
   return s.replace(new RegExp(`[${MODS}]+(?:F\\d{1,2}|Esc|Tab|[A-Z0-9]|[↵←→↑↓⎋⌫\\[\\]\\\\.,/\`;'=-])`, 'g'), k => toWin(k, rules));
 }
 
+/** Tabloda "Örnek" çifti olmayan satırların (⌥⌘J istisnası, ⌃⌘ + ok) belgedeki kuralı; selftest'te bunlar da kurallarla üretilir. */
+export const PROSE_EXAMPLES = [['⌥⌘J', 'Ctrl+Alt+J'], ['⌃⌘←', 'Ctrl+Alt+Shift+←'], ['⌃⌘→', 'Ctrl+Alt+Shift+→'], ['⌃⌘↑', 'Ctrl+Alt+Shift+↑'], ['⌃⌘↓', 'Ctrl+Alt+Shift+↓']];
+
 /** KLAVYE.md'nin karşılık tablosundaki "X → Y" örnek çiftleri (Örnek sütunu). */
 export function klavyeExamples(path = join(here, '..', 'KLAVYE.md')) {
   const md = readFileSync(path, 'utf8').replace(/\\\\/g, '\\').replace(/\\`/g, '`');
@@ -65,12 +68,12 @@ export function klavyeExamples(path = join(here, '..', 'KLAVYE.md')) {
 
 /** Her örnek çift için kuralların ürettiği ile belgedeki aynı mı; farklıların listesi döner. */
 export function checkKlavyeExamples(rules = RULES, path) {
-  const ex = klavyeExamples(path);
+  const ex = [...klavyeExamples(path), ...PROSE_EXAMPLES];
   const bad = [];
   for (const [mac, win] of ex) {
     let got; try { got = mac.split(' ').map(p => toWin(p, rules)).join(' '); } catch (e) { got = String(e.message); }
     if (got !== win) bad.push(`${mac}: belge ${win}, kural ${got}`);
   }
-  if (ex.length < 10) bad.push(`KLAVYE.md örnek çifti az bulundu (${ex.length}); ayrıştırma bozuk olabilir`);
+  if (ex.length < 15) bad.push(`KLAVYE.md örnek çifti az bulundu (${ex.length}); ayrıştırma bozuk olabilir`);
   return bad;
 }

@@ -1,10 +1,13 @@
 """cbs19b: shots-raw/screenshots/*.png (frame.mjs) → design/screenshots/*.webp (kayıplı).
-Pillow (HPND lisansı) gerekir. Kullanım: python3 design/tools/pack-screenshots.py [kalite]"""
+Pillow (HPND lisansı) gerekir. Kullanım: python3 design/tools/pack-screenshots.py [kalite] [--raw dizin] [--out dizin]"""
 import os, sys
 from PIL import Image
 here = os.path.dirname(os.path.abspath(__file__))
-raw, out = os.path.join(here, '..', 'shots-raw', 'screenshots'), os.path.join(here, '..', 'screenshots')
-q = int(sys.argv[1]) if len(sys.argv) > 1 else 50
+args = sys.argv[1:]
+def opt(name, default):
+    return args[args.index(name) + 1] if name in args else default
+raw, out = opt('--raw', os.path.join(here, '..', 'shots-raw', 'screenshots')), opt('--out', os.path.join(here, '..', 'screenshots'))
+q = int(args[0]) if args and args[0].isdigit() else 50
 os.makedirs(out, exist_ok=True)
 n = 0
 for f in sorted(os.listdir(raw)):

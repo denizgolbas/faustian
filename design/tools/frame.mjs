@@ -49,7 +49,8 @@ const fontCss = () => {
   const f = n => pathToFileURL(join(here, 'fonts', n)).href;
   return `@font-face{font-family:"Noto Sans";src:url("${f('NotoSans-VF.woff')}") format("woff");font-weight:100 900}
 @font-face{font-family:"Noto Sans Mono";src:url("${f('NotoSansMono-VF.woff')}") format("woff");font-weight:100 900}
-:root{--font-ui:"Noto Sans",sans-serif;--font-mono:"Noto Sans Mono",monospace}`;
+@font-face{font-family:"Noto Sans Math";src:url("${f('NotoSansMath-arrows.woff')}") format("woff");font-weight:100 900}
+:root{--font-ui:"Noto Sans","Noto Sans Math",sans-serif;--font-mono:"Noto Sans Mono","Noto Sans Math",monospace}`;
 };
 
 // Görünen yazıdaki ve title/placeholder'daki mac tuşları (⌘ ⌥ ⌃ ⇧) → KLAVYE.md'nin Windows/Linux karşılıkları (keymap-os.mjs).
@@ -73,14 +74,51 @@ async function platformKeys(page) {
   return strings.length;
 }
 
-async function shootWindow(page, os, q) {
+/** Windows/Linux sayfasında görünen yazıyı çizen bütün yazı tipi aileleri izinli olanlarda mı. Başka bir aile (macOS'un Lucida Grande'si,
+ *  SF, Segoe UI, sistem yedeği) bir glif çizdiyse hata verir. allowed: izinli ailelerin adları (yazı tipi dosyasındaki ad). */
+export const ALLOWED_FAMILIES = ['Noto Sans', 'Noto Sans Mono', 'Noto Sans Math'];
+export async function checkFonts(page, allowed = ALLOWED_FAMILIES) {
+  await page.evaluate(() => { // doğrudan metni olan her öğeyi işaretle (CDP ile toplu sorgulanır)
+    for (const el of document.body.querySelectorAll('*')) {
+      if (el.closest('script,style')) continue;
+      if ([...el.childNodes].some(c => c.nodeType === 3 && c.data.trim())) el.setAttribute('data-ft', '1');
+    }
+  });
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+    const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[data-ft]' });
+    // Yazı tipi yüklenir yüklenmez ilk ölçüm eski yerleşimi görebilir; gerçek bir yedek yazı tipi tekrarda da sürer, o yüzden üç denemeden sonra hata.
+    let total, foreign;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await page.evaluate(() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))));
+      await page.waitForTimeout(150);
+      total = new Map();
+      for (const nodeId of nodeIds) {
+        const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+        for (const f of fonts) total.set(f.familyName, (total.get(f.familyName) || 0) + f.glyphCount);
+      }
+      foreign = [...total].filter(([n]) => !allowed.includes(n));
+      if (!foreign.length) break;
+    }
+    if (foreign.length) throw new Error('izinli olmayan yazı tipi ailesi glif çizdi: ' + foreign.map(([n, c]) => `${n} (${c} glif)`).join(', '));
+    return Object.fromEntries(total);
+  } finally { await cdp.detach(); }
+}
+
+export async function preparePage(page, os, q) {
   await page.goto(url(q));
   await page.waitForSelector('body[data-ready="1"]');
   if (os !== 'mac') {
     await page.addStyleTag({ content: fontCss() });
-    await page.evaluate(() => Promise.all(['400', '500', '600', '700'].flatMap(w => [`${w} 13px "Noto Sans"`, `${w} 13px "Noto Sans Mono"`].map(f => document.fonts.load(f, 'AİıĞğ₺0'))).concat([document.fonts.ready])));
+    await page.evaluate(() => Promise.all(['400', '500', '600', '700'].flatMap(w => [`${w} 13px "Noto Sans"`, `${w} 13px "Noto Sans Mono"`, `${w} 13px "Noto Sans Math"`].map(f => document.fonts.load(f, 'AİıĞğ₺0↑'))).concat([document.fonts.ready])));
     await platformKeys(page);
   }
+}
+
+async function shootWindow(page, os, q) {
+  await preparePage(page, os, q);
   if (os !== 'mac') await page.evaluate(([cap, css]) => {
     const tb = document.querySelector('.titlebar'); if (!tb) return;
     const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
@@ -88,6 +126,7 @@ async function shootWindow(page, os, q) {
     tb.insertAdjacentHTML('beforeend', cap);
     const first = tb.firstElementChild; if (first) first.style.marginLeft = '0';
   }, [CAPTION[os], CAP_CSS]);
+  if (os !== 'mac') await checkFonts(page); // yedek yazı tipine düşen glif varsa hata
   const clips = await page.evaluate(clipCheck); // üç noktayla kesilen eylem adı, taşan yazı (Ctrl+Shift+… daha geniş olduğu için)
   if (clips.length) throw new Error(`kırpma (${os}, ${q}): ` + clips.map(c => `${c.why}: "${c.text}"`).join(' | '));
   return page.screenshot();
