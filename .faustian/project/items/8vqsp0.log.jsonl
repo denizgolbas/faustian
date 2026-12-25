@@ -3,3 +3,5 @@
 {"at":"2026-12-24T10:39:44Z","by":"agent Planlayıcı","kind":"edit","fields":["criteria"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
 {"at": "2026-12-25T11:09:08Z", "by": "agent Uşak 94", "kind": "status", "from": "todo", "to": "running", "note": "Başladı (Opus 5.5). Taban: köprü v0 (957c416). Dal item/8vqsp0, crate crates/s1-freeze."}
+{"at": "2026-12-25T18:00:00Z", "by": "agent Uşak 94", "kind": "status", "from": "running", "to": "toReview", "note": "PR #172 hazır, baş f2023ad (v3 içeri alındı). Kutular açık: macOS ölçülmedi; limit kaydı yerine geçici kayıt (0zx3k0 yok)."}
+{"at": "2026-12-25T18:22:53Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "done", "note": "Sahip karari (25 Aralik aksam): inceleme ve CI beklenmeden birlestirildi. Iki kutu acik: macOS olculmedi; kart siniri gecici kayittan (0zx3k0 yok). Windows arm64 kosucusunda gizlilik ekrani testi engelliyor. PR #172 birleşti (6061de5)."}

@@ -5,8 +5,9 @@
 //! is out of date. Nothing here depends on GPUI: the future UI crate (`fa-ui`, plan/03) depends on
 //! this one and turns [`Rgba`] into GPUI colors in its own theme layer.
 //!
-//! Three themes are carried: `dark`, `light` and `dark-warm` (dark variant B). Which dark surface
-//! ships is the owner's choice at gate D-G (item yz9pm4), so both stay.
+//! Five themes are carried: `dark`, `light`, `dark-warm` (dark variant B) and the two high
+//! contrast themes `dark-hc` and `light-hc` (v57vpn). The owner chose the neutral dark surface at
+//! gate D-G (item yz9pm4); warm dark stays in the set.
 
 #[rustfmt::skip]
 mod generated;
@@ -66,6 +67,19 @@ mod tests {
     }
 
     #[test]
+    fn high_contrast_themes_reach_seven_to_one_for_body_text() {
+        for id in [ThemeId::DarkHc, ThemeId::LightHc] {
+            let p = id.palette();
+            for base in BASES {
+                for (name, fg) in [("tx_1", p.tx_1), ("tx_2", p.tx_2), ("tx_3", p.tx_3)] {
+                    let r = contrast(fg, base(p));
+                    assert!(r >= 7.0, "{} {name} on a surface: {r:.2}", id.name());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn focus_ring_keeps_three_to_one_on_every_surface() {
         for id in ThemeId::ALL {
             let p = id.palette();
@@ -96,7 +110,7 @@ mod tests {
     #[test]
     fn every_theme_is_listed_and_named() {
         let names: Vec<_> = ThemeId::ALL.iter().map(|t| t.name()).collect();
-        assert_eq!(names, ["dark", "light", "dark-warm"]);
+        assert_eq!(names, ["dark", "light", "dark-warm", "dark-hc", "light-hc"]);
     }
 
     #[test]

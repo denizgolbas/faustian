@@ -11,7 +11,7 @@
 //        KLAVYE.md'nin tuş tablolarında var; aria-keyshortcuts görünen tuşun karşılığı
 //     f. odak halkası: türü başına bir denetimde :focus-visible çizilir ve zemine göre ≥ 3:1 (koyu·TR, açık·EN, sıcak)
 // Çıktı: design/denetim/sonuc.json, OZET.md, ADLAR.md. Hata varsa çıkış 1. Denetimin kendisi selftest.mjs ile sınanır.
-// Kullanım: node check.mjs [--screen a,b] [--quick]   (--quick: yalnız koyu+TR ve açık+EN)
+// Kullanım: node check.mjs [--screen a,b] [--lang tr,en,pseudo] [--quick]   (--quick: yalnız koyu+TR ve açık+EN)
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -29,6 +29,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const design = join(here, '..');
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+const bundledFontCss = () => {
+  const f = n => pathToFileURL(join(here, 'fonts', n)).href;
+  return `@font-face{font-family:"Noto Sans";src:url("${f('NotoSans-VF.woff')}") format("woff");font-weight:100 900}
+@font-face{font-family:"Noto Sans Mono";src:url("${f('NotoSansMono-VF.woff')}") format("woff");font-weight:100 900}
+@font-face{font-family:"Noto Sans Math";src:url("${f('NotoSansMath-arrows.woff')}") format("woff");font-weight:100 900}
+:root{--font-ui:"Noto Sans","Noto Sans Math",sans-serif;--font-mono:"Noto Sans Mono","Noto Sans Math",monospace}`;
+};
 const arg = n => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : undefined; };
 const quick = process.argv.includes('--quick');
 // KLAVYE.md'nin uygulama tuşları: yalnız tuş tablolarından ve tuş listelerinden okunur ("Her yerde", "Ajanlar ve düzen",
@@ -74,6 +81,9 @@ export function inKlavye(label, text = KEYS) {
   return alts.length > 0 && alts.every(a => has(a, text) || (/\+/.test(a) && macCandidates(a).some(c => has(c, text))));
 }
 const INTERACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'combobox', 'slider', 'spinbutton', 'treeitem', 'listbox', 'gridcell']);
+
+/** Sözde dil sayfası gerçekten çevrilmiş mi: köşeli parantezli, aksanlı metin var. */
+export const pseudoTranslated = page => page.evaluate(() => /\[[^\]]*[À-ž][^\]]*~[^\]]*\]/.test(document.body.innerText));
 
 export async function newAuditPage(browser) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: DSF, reducedMotion: 'reduce' });
@@ -149,16 +159,21 @@ async function main() {
   for (const s of cat) {
     if (only && !only.includes(s.id)) continue;
     const warmStates = s.id === 'katalog' ? s.states : ['normal'];
-    for (const state of s.states) for (const theme of ['dark', 'light']) for (const lang of ['tr', 'en']) {
+    // sözde dil (v57vpn, UI-1.29): İngilizce metin aksanlı ve %40 uzun; yalnız koyu temada, kırpma ve taşma denetimi dahil
+    for (const state of s.states) for (const theme of ['dark', 'light']) for (const lang of ['tr', 'en', 'pseudo']) {
+      if (lang === 'pseudo' && theme !== 'dark') continue;
+      if (arg('lang') && !arg('lang').split(',').includes(lang)) continue;
       if (quick && !((theme === 'dark' && lang === 'tr') || (theme === 'light' && lang === 'en'))) continue;
-      jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme, lang });
+      jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme, lang, ...(lang === 'pseudo' ? { info: true, pseudo: true } : {}) });
     }
     // renk varyantı B (sıcak grafit): her ekranın normal durumu da denetlenir
-    if (!quick) for (const state of warmStates) jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme: 'dark-warm', lang: 'tr' });
+    if (!quick && !arg("lang")) for (const state of warmStates) jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme: 'dark-warm', lang: 'tr' });
+    // yüksek karşıtlık (v57vpn, UI-1.3): her ekran, her durum, koyu YK·TR ve açık YK·EN; piksellerden kontrast dahil
+    if (!quick && !arg('lang')) for (const state of s.states) for (const [theme, lang] of [['dark-hc', 'tr'], ['light-hc', 'en']]) jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme, lang });
     // ray sağda: DOM sırası (Tab ve F6) ekrandaki sırayla aynı olmalı
-    if (!quick && s.id === 'ajanlar') jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark', lang: 'tr', extra: 'rail=right' });
+    if (!quick && !arg("lang") && s.id === 'ajanlar') jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark', lang: 'tr', extra: 'rail=right' });
     // bilgi amaçlı (kırmızı yapmaz, OZET.md'de sayılır): büyük yazı (%125) ve sıkı yoğunluk, normal durum, koyu, TR
-    if (!quick) for (const extra of ['scale=125', 'density=compact']) jobs.push({ screen: s.id, no: s.no, title: s.title, state: warmStates[0], theme: 'dark', lang: 'tr', extra, info: true });
+    if (!quick && !arg("lang")) for (const extra of ['scale=125', 'density=compact']) jobs.push({ screen: s.id, no: s.no, title: s.title, state: warmStates[0], theme: 'dark', lang: 'tr', extra, info: true });
   }
   const results = [];
   const W = 4;
@@ -169,8 +184,11 @@ async function main() {
       const j = jobs[i++];
       await page.goto(url(`screen=${j.screen}&state=${j.state}&theme=${j.theme}&lang=${j.lang}${j.extra ? '&' + j.extra : ''}`));
       await page.waitForSelector('body[data-ready="1"]');
+      // sözde dil sayfaları: sistem yazı tipi yerine pakete konan Noto Sans (tools/fonts), böylece kırpma listesi işletim sistemine bağlı olmaz
+      if (j.pseudo) { await page.addStyleTag({ content: bundledFontCss() }); await page.evaluate(() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))); }
       const focus = !j.info && ((j.theme === 'dark' && j.lang === 'tr') || (j.theme === 'light' && j.lang === 'en') || j.theme === 'dark-warm');
       const r = await auditPage(page, cdp, { pixels: !j.info, focus, catalogue: j.screen === 'katalog' && !j.info ? { group: j.state } : null });
+      if (j.pseudo) r.pseudoOk = await pseudoTranslated(page);
       results.push({ ...j, ...r });
     }
     await page.close();
@@ -178,7 +196,26 @@ async function main() {
   await browser.close();
   results.sort((a, b) => (a.no + a.screen + a.state + a.theme + a.lang).localeCompare(b.no + b.screen + b.state + b.theme + b.lang));
 
-  const info = results.filter(r => r.info);
+  // Sözde dil (UI-1.29): bilinen kırpmalar design/i18n/pseudo-known.json'da tek tek yazılıdır; listede olmayan YENİ kırpma kırmızıdır
+  // (sayı değil liste: biri düzelirken başkası çıkarsa yeşil kalmaz). Çevrilmeyen sayfa her zaman kırmızı.
+  const pseudo = results.filter(r => r.pseudo);
+  const keyOf = (r, c) => `${r.screen}/${r.state}|${c.why}|${c.text}`;
+  const pseudoRows = pseudo.flatMap(r => r.clip.map(c => ({ key: keyOf(r, c), screen: r.screen, state: r.state, why: c.why, text: c.text, cls: c.cls, px: c.px })));
+  const known = new Set(process.env.FAUSTIAN_PSEUDO_KNOWN !== undefined ? JSON.parse(process.env.FAUSTIAN_PSEUDO_KNOWN) : JSON.parse(readFileSync(join(design, 'i18n', 'pseudo-known.json'), 'utf8')).entries);
+  const fresh = pseudoRows.filter(x => !known.has(x.key));
+  // tam koşuda artık görülmeyen kayıt da kırmızı: bayat kayıt silinir (yoksa aynı kırpma geri geldiğinde gizlenir)
+  const complete = !only && !quick && (!arg('lang') || arg('lang').split(',').includes('pseudo'));
+  const seen = new Set(pseudoRows.map(x => x.key));
+  const stale = complete ? [...known].filter(k => !seen.has(k)) : [];
+  for (const k of stale) failures.push({ where: 'sözde dil', what: `bilinenler listesinde artık görülmeyen kayıt (silin): ${k}` });
+  for (const r of pseudo) if (!r.pseudoOk) failures.push({ where: `${r.screen}/${r.state}/pseudo`, what: 'sözde dil çevrilmedi (metin köşeli parantezli ve aksanlı değil)' });
+  for (const x of fresh) failures.push({ where: `${x.screen}/${x.state}/pseudo`, what: `sözde dilde YENİ kırpma (${x.px} px): ${x.why}: "${x.text}" (${x.cls}); düzeltin ya da bilinenlere yazın (design/i18n/pseudo-known.json)` });
+  if (process.env.FAUSTIAN_PSEUDO_LIST) writeFileSync(process.env.FAUSTIAN_PSEUDO_LIST, JSON.stringify(pseudoRows, null, 1));
+  if (!arg('lang') || arg('lang').includes('pseudo')) {
+    for (const x of pseudoRows) console.log(`SÖZDE ${x.key} (${x.cls}) ${x.px}px`);
+    console.log(`sözde dil: ${pseudo.length} sayfa, ${pseudoRows.length} kırpılan metin, ${fresh.length} yeni, ${stale.length} bayat, ${known.size} bilinen`);
+  }
+  const info = results.filter(r => r.info && !r.pseudo);
   const warnings = info.flatMap(r => pageFailures(r, `${r.screen}/${r.extra}`).map(f => `${f.where}: ${f.what}`));
   results.splice(0, results.length, ...results.filter(r => !r.info));
   for (const r of results) failures.push(...pageFailures(r, `${r.screen}/${r.state}/${r.theme}/${r.lang}${r.extra ? '/' + r.extra : ''}`));
@@ -202,6 +239,7 @@ async function main() {
     tokenPairs: tc.length, tokenPairsFailed: tc.filter(r => !r.ok).length,
     failures: failures.length,
     infoPages: info.length, infoWarnings: warnings.length,
+    pseudoPages: pseudo.length, pseudoClipped: pseudoRows.length, pseudoNew: fresh.length, pseudoKnown: known.size,
   };
   if (!only && !quick) {
     writeFileSync(join(outDir, 'sonuc.json'), JSON.stringify({ summary, failures, pages: results.map(r => ({ screen: r.screen, state: r.state, theme: r.theme, lang: r.lang, controls: r.controls.length, unnamed: r.unnamed.length, axe: r.axe.violations.map(v => v.id), texts: r.px.measured.length, below: r.px.measured.filter(m => !(m.ratio >= m.min)).length, minText: r.px.measured.length ? Math.min(...r.px.measured.map(m => m.ratio)) : null, clip: r.clip.length, keys: r.keys.length, focus: r.focus.length })) }, null, 1));

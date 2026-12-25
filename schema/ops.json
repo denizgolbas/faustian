@@ -215,6 +215,226 @@
       }
     },
     {
+      "area": "hub",
+      "name": "hub.metrics",
+      "grant": "read",
+      "agents": true,
+      "since": "v3",
+      "cli": {
+        "none": "read by faustian hub doctor and the app's diagnostics; no command of its own"
+      },
+      "description": "What each connected client has queued (bytes per lane, against its byte cap), its traffic counters, and the last connections that closed with their code.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "v": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "clients": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "protocol": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "framing": {
+                  "type": "string",
+                  "enum": [
+                    "ndjson",
+                    "framed"
+                  ]
+                },
+                "connectedMs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "queueBytes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "inFlightBytes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "lanes": {
+                  "type": "object",
+                  "properties": {
+                    "control": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "chat": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "bodies": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "bulk": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "control",
+                    "chat",
+                    "bodies",
+                    "bulk"
+                  ]
+                },
+                "capBytes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "hardLimitBytes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "overCapMs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "peakQueueBytes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "bytesIn": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "msgsIn": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "droppedIn": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "bytesOut": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "piecesOut": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "msgsOut": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "chunkedOut": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "role",
+                "name",
+                "protocol",
+                "framing",
+                "connectedMs",
+                "queueBytes",
+                "inFlightBytes",
+                "lanes",
+                "capBytes",
+                "hardLimitBytes",
+                "peakQueueBytes"
+              ]
+            }
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "clients": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "queueBytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "clients",
+              "queueBytes"
+            ]
+          },
+          "closed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "connectedMs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "bytesIn": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "bytesOut": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "peakQueueBytes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "role",
+                "name",
+                "connectedMs"
+              ]
+            },
+            "maxItems": 64
+          }
+        },
+        "required": [
+          "v",
+          "clients",
+          "totals",
+          "closed"
+        ]
+      }
+    },
+    {
       "area": "chats",
       "name": "chats.list",
       "grant": "read",
