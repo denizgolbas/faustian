@@ -243,7 +243,11 @@ fn fake_agent() {
                         &mut out,
                         json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "nope"}}),
                     ),
-                    "wait" => waiting = Some(id.clone()),
+                    // Says it has the prompt, then waits for session/cancel.
+                    "wait" => {
+                        send(&mut out, chunk(&sid, "agent_message_chunk", "waiting"));
+                        waiting = Some(id.clone());
+                    }
                     "crash" => {
                         eprintln!("fake: going down");
                         std::process::exit(3);
@@ -622,11 +626,18 @@ async fn cancel_from_another_task_ends_the_turn() {
         let s = s.clone();
         async move { agent.prompt(&s, "wait").await }
     });
-    // A cancel that reaches the agent before the prompt is ignored by it; send until it lands.
-    while !turn.is_finished() {
-        agent.cancel(&s);
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    // A cancel that reaches the agent before the prompt is ignored by it: wait until the agent
+    // says it has the prompt.
+    loop {
+        let e = tokio::time::timeout(Duration::from_secs(10), events.recv())
+            .await
+            .expect("the agent says it is waiting")
+            .expect("events go on");
+        if matches!(&e, AgentEvent::Text { text, .. } if text == "waiting") {
+            break;
+        }
     }
+    agent.cancel(&s);
     assert_eq!(turn.await.unwrap().unwrap(), StopReason::Cancelled);
     assert!(drain(&mut events).iter().any(|e| matches!(
         e,
@@ -702,7 +713,7 @@ async fn shutdown_ends_what_the_agent_started() {
         if !alive(pid) {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        tokio::time::sleep(Duration::from_millis(10)).await; // sleep-ok: polls a killed process with a deadline (500 tries)
     }
     panic!("the agent's child {pid} is still running");
 }
