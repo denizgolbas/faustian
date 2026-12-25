@@ -9,25 +9,40 @@ pub const HOME_ENV: &str = "FAUSTIAN_HOME";
 /// From P4 it becomes `.faustian`.
 pub const DEFAULT_DIR: &str = ".faustian-preview";
 
+/// A data root, and whether it is the default one under a home folder or was given
+/// (`FAUSTIAN_HOME`, `--home`). The Windows pipe name depends on which (plan/13, "Windows boru
+/// adının özeti").
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Root(PathBuf);
+pub struct Root(PathBuf, Option<PathBuf>);
 
 impl Root {
+    /// A data root given explicitly (`FAUSTIAN_HOME`, `--home`, tests).
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
+        Self(path.into(), None)
+    }
+
+    /// The default data root of a home folder: `<home>/.faustian-preview`.
+    pub fn default_in(home: impl Into<PathBuf>) -> Self {
+        let home = home.into();
+        Self(home.join(DEFAULT_DIR), Some(home))
     }
 
     /// `FAUSTIAN_HOME` if set and not empty, else `~/.faustian-preview`. `None` when neither the
     /// variable nor a home folder is known.
     pub fn from_env() -> Option<Self> {
         if let Some(v) = std::env::var_os(HOME_ENV).filter(|v| !v.is_empty()) {
-            return Some(Self(PathBuf::from(v)));
+            return Some(Self::new(PathBuf::from(v)));
         }
-        home_dir().map(|h| Self(h.join(DEFAULT_DIR)))
+        home_dir().map(Self::default_in)
     }
 
     pub fn path(&self) -> &Path {
         &self.0
+    }
+
+    /// The home folder when this is the default data root; `None` when the root was given.
+    pub fn default_home(&self) -> Option<&Path> {
+        self.1.as_deref()
     }
 
     /// `R/run`

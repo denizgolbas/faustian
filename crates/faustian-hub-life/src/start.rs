@@ -50,6 +50,8 @@ pub struct StartOpts<'a> {
     pub pause: &'a mut dyn FnMut(),
 }
 
+// Made once per process; boxing the owner would only add an allocation.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum Begin {
     /// We hold the lock and are the hub.
