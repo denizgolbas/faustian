@@ -24,6 +24,33 @@
 // IslandManager::saved). The next page's sys.init.state brings it back as {type: "draft"}.
 //
 // Messages posted before sys.init arrived wait and go out in order.
+//
+// Style attributes: the island CSP has no 'unsafe-inline', so the `style="…"` v2's markup
+// strings carry (the account dot's colour, a menu mark's) would not apply. Each one is set
+// again through the CSSOM (`el.style.cssText`), which the CSP does not govern; the page's
+// stylesheets and scripts stay 'self' only.
+(() => {
+  const restyled = new WeakMap();
+  const restyle = (el) => {
+    const text = el.getAttribute("style");
+    if (text === null || restyled.get(el) === text) return;
+    el.style.cssText = text;
+    // Setting cssText rewrites the attribute; that change is ours, not a new style.
+    restyled.set(el, el.getAttribute("style"));
+  };
+  const walk = (node) => {
+    if (node.nodeType !== 1) return;
+    if (node.hasAttribute("style")) restyle(node);
+    for (const el of node.querySelectorAll("[style]")) restyle(el);
+  };
+  new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.type === "attributes") restyle(r.target);
+      else for (const n of r.addedNodes) walk(n);
+    }
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] });
+  walk(document.documentElement);
+})();
 (() => {
   const B = window.faustianBridge;
   let state;

@@ -17,12 +17,10 @@ pub const URLS: Urls<'static> = Urls {
     css: &["/chat/theme.css"],
 };
 
-/// The island CSP with style attributes allowed: v2's page sets `style="…"` (as S3 found).
-pub fn csp() -> String {
-    s1_bridge::origin::CSP.replace(
-        "style-src 'self';",
-        "style-src 'self'; style-src-attr 'unsafe-inline';",
-    )
+/// The island CSP as the app sends it (s1-bridge's): no inline script, no style attributes.
+/// v2's page writes a few `style="…"`; fa-chat-pane's shim applies them through the CSSOM.
+pub fn csp() -> &'static str {
+    s1_bridge::origin::CSP
 }
 
 pub fn content_type(path: &str) -> Option<&'static str> {
