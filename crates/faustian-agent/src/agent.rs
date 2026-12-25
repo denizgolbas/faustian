@@ -99,6 +99,9 @@ pub enum AgentEvent {
         title: String,
         options: Vec<PermOption>,
         answered: Option<PermAnswer>,
+        /// The request's `toolCall` as the agent sent it (`kind`, `rawInput` …), for a card
+        /// that shows what the tool would do.
+        tool_call: Value,
     },
     /// Any other `session/update` (plan, usage, mode, commands …), as the agent sent it.
     Other { session: SessionId, update: Value },
@@ -414,6 +417,7 @@ impl Shared {
             title: str_of(&call, "title"),
             options,
             answered: answered.clone(),
+            tool_call: call.clone(),
         });
         match answered {
             Some(a) => self.send(permission_answer(&id, &a)),

@@ -145,7 +145,8 @@ fn fake_agent() {
                             "session/request_permission",
                             json!({
                                 "sessionId": sid,
-                                "toolCall": {"toolCallId": "t2", "title": "Run ls"},
+                                "toolCall": {"toolCallId": "t2", "title": "Run ls", "kind": "execute",
+                                    "rawInput": {"command": "ls"}},
                                 "options": [
                                     {"optionId": "a", "name": "Always", "kind": "allow_always"},
                                     {"optionId": "o", "name": "Once", "kind": "allow_once"},
@@ -441,12 +442,15 @@ async fn an_asked_permission_waits_for_the_answer() {
                 options,
                 session,
                 answered,
+                tool_call,
             } = events.recv().await.unwrap()
             {
                 assert_eq!(
                     (title.as_str(), session, answered),
                     ("Run ls", s.clone(), None)
                 );
+                assert_eq!(tool_call["rawInput"]["command"], "ls", "{tool_call}");
+                assert_eq!(tool_call["kind"], "execute");
                 break (id, options);
             }
         };

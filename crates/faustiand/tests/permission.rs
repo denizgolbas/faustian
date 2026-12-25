@@ -114,6 +114,8 @@ async fn a_permission_question_is_an_item_answered_by_permission_answer() {
     .await;
     let q = v.last("permission").unwrap().clone();
     assert_eq!(q["title"], "touch a file");
+    assert_eq!(q["detail"], "/tmp/stub-file", "the tool input's path");
+    assert_eq!(q["toolKind"], "edit");
     assert_eq!(
         q["options"],
         json!([
