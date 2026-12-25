@@ -1,6 +1,7 @@
 //! macOS: the app's run loop and the WKWebView island host (`host`). The window itself is
 //! `crate::window`, shared with the Linux and Windows hosts as they come.
 
+pub mod drive;
 pub mod host;
 
 use std::time::Instant;
@@ -15,6 +16,14 @@ use serde_json::json;
 /// exit timer, exits 1.
 pub fn run(args: Args) -> i32 {
     let started = Instant::now();
+    // The test driver connects before any window exists: a refused run draws nothing.
+    if let Err(e) = drive::start(&args) {
+        println!(
+            "{}",
+            faustian_app::event_line("error", json!({"stage": "automation", "msg": e}))
+        );
+        return 3;
+    }
     let app = gpui_platform::application();
     // Hidden: the Accessory policy before launch finishes and a window never shown or
     // focused (S1.1's hidden mode), so nothing comes to the front.
@@ -34,12 +43,13 @@ pub fn run(args: Args) -> i32 {
         })
         .detach();
         let bounds = Bounds::centered(None, size(px(1100.0), px(720.0 + TOP_BAR_HEIGHT)), cx);
-        let options = WindowOptions {
+        let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             show: !args.hidden,
             focus: !args.hidden,
             ..Default::default()
         };
+        drive::window_options(&mut options);
         let opened = cx.open_window(options, move |window: &mut Window, cx: &mut App| {
             println!(
                 "{}",
