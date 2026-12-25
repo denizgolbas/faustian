@@ -7,6 +7,7 @@ use std::{
 };
 
 use fa_island_proto::IslandBridge;
+use faustian_app::hub::{self, FromHub, HubThread};
 use faustian_app::{Args, TOP_BAR_HEIGHT, event_line, shell};
 use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, px, rgb};
 use s1_bridge::{origin::Platform, session::Inbound};
@@ -24,6 +25,9 @@ pub struct AppWindow {
     inbox: Inbox,
     bridge: IslandBridge,
     status: String,
+    hub: HubThread,
+    hub_state: Option<FromHub>,
+    island_ready: bool,
 }
 
 fn report(event: &str, fields: serde_json::Value) {
@@ -72,10 +76,30 @@ impl AppWindow {
             island,
             inbox,
             bridge,
+            hub: hub::spawn(hub::opts()),
+            hub_state: None,
+            island_ready: false,
         }
     }
 
     fn drain(&mut self, cx: &mut Context<Self>) {
+        while let Some(msg) = self.hub.try_recv() {
+            match &msg {
+                FromHub::Ready { accounts } => {
+                    let ids: Vec<&str> = accounts.iter().map(|a| a.id.as_str()).collect();
+                    report(
+                        "hub_ready",
+                        json!({"ms": ms(self.started), "accounts": ids}),
+                    );
+                }
+                FromHub::Failed { word, why } => {
+                    report("hub_failed", json!({"word": word, "why": why}));
+                }
+            }
+            self.hub_state = Some(msg);
+            cx.notify();
+            self.smoke_done(cx);
+        }
         let incoming = std::mem::take(&mut *self.inbox.borrow_mut());
         for item in incoming {
             let (at, from, raw) = match item {
@@ -100,14 +124,28 @@ impl AppWindow {
                         json!({"ms": ms(self.started), "painted_ms": r.painted_ms}),
                     );
                     self.status = "hazır".into();
+                    self.island_ready = true;
                     cx.notify();
-                    if self.smoke {
-                        cx.quit();
-                    }
+                    self.smoke_done(cx);
                 }
                 Inbound::Dropped(why) => report("dropped", json!({"why": format!("{why:?}")})),
                 _ => {}
             }
+        }
+    }
+}
+
+impl AppWindow {
+    /// `--smoke`: done when the shell is ready and the hub answered; exit 1 without a hub.
+    fn smoke_done(&self, cx: &mut Context<Self>) {
+        if !self.smoke || !self.island_ready {
+            return;
+        }
+        match &self.hub_state {
+            Some(FromHub::Ready { .. }) => cx.quit(),
+            // GPUI's quit would end the process with 0.
+            Some(FromHub::Failed { .. }) => std::process::exit(1),
+            None => {}
         }
     }
 }

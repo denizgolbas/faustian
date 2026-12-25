@@ -16,6 +16,7 @@ name = "faustian-acp-stub"
 path = "src/bin/acp_stub.rs"
 
 [dependencies]
+faustian-agent = { path = "../faustian-agent" }
 faustian-hub-life = { path = "../faustian-hub-life" }
 faustian-hub-wire = { path = "../faustian-hub-wire" }
 faustian-hub-client = { path = "../faustian-hub-client" }

@@ -1,12 +1,15 @@
 //! `faustian-app` (Ü0, plan/13 "İlk ürün"): the Faustian window. A native GPUI top bar and,
 //! under it, the shell as a web island on bridge v1 (`fa-island-proto`, kind `shell`).
 //!
-//! What is here builds and is tested on every OS without a display: the arguments and the
-//! shell page's files. The window and the island host are `src/mac` (macOS first, Ü0); the
+//! What is here builds and is tested on every OS without a display: the arguments, the shell
+//! page's files and the hub connection ([`hub`]: `AppHub` on its own thread; the app starts
+//! faustiand from its own executable, `--hubd`). The window and the island host are `src/mac` (macOS first, Ü0); the
 //! Linux and Windows hosts come from S3's.
 
 use std::time::Duration;
 
+pub mod chat;
+pub mod hub;
 pub mod shell;
 
 /// Height of the native top bar, logical px. The island fills the rest.
@@ -22,9 +25,12 @@ pub struct Args {
     pub hidden: bool,
     /// Quit after this long.
     pub exit_after: Option<Duration>,
-    /// Hidden, and quit as soon as the shell page is ready (exit 0), or with exit 1 when it is
-    /// not ready before the exit timer.
+    /// Hidden, and quit as soon as the shell page is ready and the hub connected (exit 0), or
+    /// with exit 1 when there is no hub or the exit timer comes first.
     pub smoke: bool,
+    /// No window: connect to the hub (starting it), print its accounts, exit (0, or 1 when
+    /// there is no hub).
+    pub hub_check: bool,
 }
 
 impl Args {
@@ -35,7 +41,8 @@ impl Args {
     }
 }
 
-pub const USAGE: &str = "usage: faustian-app [--hidden] [--smoke] [--exit-after-ms N]";
+pub const USAGE: &str =
+    "usage: faustian-app [--hidden] [--smoke] [--exit-after-ms N] | --hub-check | --hubd";
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut out = Args::default();
@@ -43,6 +50,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--hidden" => out.hidden = true,
+            "--hub-check" => out.hub_check = true,
             "--smoke" => {
                 out.smoke = true;
                 out.hidden = true;
@@ -89,6 +97,7 @@ mod tests {
         assert!(parse_args(s(&["--exit-after-ms", "soon"])).is_err());
         assert!(parse_args(s(&["--exit-after-ms"])).is_err());
         assert!(parse_args(s(&["--show"])).is_err());
+        assert!(parse_args(s(&["--hub-check"])).unwrap().hub_check);
     }
 
     #[test]

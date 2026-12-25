@@ -21,9 +21,11 @@
 //! - `test.drop {client}` → `{dropped}`: ends that connection (`welcome.client`) with no `bye`
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
-use crate::acp::{Acp, FromAgent};
-use crate::agent;
 use crate::chats::{Chat, Sub, TAIL, delta};
+use faustian_agent::{
+    self as agent, Agent, AgentEvent, ClaudeOpts, PermissionPolicy, SessionId, SessionOpts,
+    StopReason,
+};
 use faustian_hub_wire::{Conn, Handler, HubError, Lane};
 use faustian_proto::{Call, ErrorCode};
 use serde_json::{Map, Value, json};
@@ -31,14 +33,15 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 use tokio::sync::watch;
 
 /// Writes a line in the hub's log: what happened, and its data.
 pub type Say = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
 struct Session {
-    acp: Option<Arc<Acp>>,
-    session_id: Option<String>,
+    agent: Option<Arc<Agent>>,
+    session_id: Option<SessionId>,
     busy: bool,
     queue: VecDeque<String>,
 }
@@ -64,21 +67,17 @@ pub struct Hub {
     conns: Mutex<HashMap<String, Conn>>,
 }
 
-fn bad(msg: impl Into<String>) -> HubError {
-    HubError::new(ErrorCode::BadArgs, msg)
+/// A turn is over: the chat is idle again (unless it failed); `true`: send the next message.
+fn end_turn(e: &mut Entry) -> bool {
+    e.session.busy = false;
+    if e.chat.state != "failed" {
+        e.chat.set_state("idle");
+    }
+    true
 }
 
-fn text_of(content: &Value) -> String {
-    match content {
-        Value::String(s) => s.clone(),
-        Value::Object(o) => o
-            .get("text")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        Value::Array(a) => a.iter().map(text_of).collect(),
-        _ => String::new(),
-    }
+fn bad(msg: impl Into<String>) -> HubError {
+    HubError::new(ErrorCode::BadArgs, msg)
 }
 
 impl Hub {
@@ -121,7 +120,7 @@ impl Hub {
             Entry {
                 chat,
                 session: Session {
-                    acp: None,
+                    agent: None,
                     session_id: None,
                     busy: false,
                     queue: VecDeque::new(),
@@ -173,13 +172,21 @@ impl Hub {
         self.chats.lock().unwrap().len()
     }
 
-    /// Ends every agent process (the hub is stopping).
-    pub fn stop_agents(&self) {
-        for e in self.chats.lock().unwrap().values() {
-            if let Some(a) = &e.session.acp {
-                a.kill();
-            }
+    /// Ends every agent process (the hub is stopping): stdin is closed, and what has not ended
+    /// a second later is killed with what it started.
+    pub async fn stop_agents(&self) {
+        let agents: Vec<Arc<Agent>> = self
+            .chats
+            .lock()
+            .unwrap()
+            .values_mut()
+            .filter_map(|e| e.session.agent.take())
+            .collect();
+        let mut ending = tokio::task::JoinSet::new();
+        for a in agents {
+            ending.spawn(async move { a.shutdown_with(Duration::from_secs(1)).await });
         }
+        while ending.join_next().await.is_some() {}
     }
 
     fn find<'a>(chats: &'a mut BTreeMap<String, Entry>, name: &str) -> Option<&'a mut Entry> {
@@ -232,7 +239,7 @@ impl Hub {
             Entry {
                 chat,
                 session: Session {
-                    acp: None,
+                    agent: None,
                     session_id: None,
                     busy: false,
                     queue,
@@ -253,54 +260,48 @@ impl Hub {
                 e.chat.set_state("failed");
             });
         };
-        let cmd = match agent::claude_command(&self.root, &account) {
-            Ok(launch) => {
-                if let Some(p) = &launch.fallback {
-                    (self.say)(
-                        "adapter.fallback",
-                        json!({"chat": key, "entry": p.display().to_string()}),
-                    );
-                }
-                if let Some(n) = launch.note {
-                    self.with_chat(&key, |e| e.chat.add("notice", &n));
-                }
-                launch.cmd
-            }
-            Err(e) => return fail(&self, e),
+        let opts = ClaudeOpts {
+            data_root: self.root.clone(),
+            account_dir: Some(agent::account_dir(&self.root, &account)),
+            cwd: PathBuf::from(&folder),
+            ..ClaudeOpts::default()
         };
-        let weak = self.me.clone();
-        let k = key.clone();
-        let tell: crate::acp::Tell = Arc::new(move |m| {
-            if let Some(me) = weak.upgrade() {
-                me.on_agent(&k, m);
+        let spec = match agent::claude_spec(&opts) {
+            Ok(spec) => spec,
+            Err(e) => return fail(&self, e.to_string()),
+        };
+        if let Some(p) = &spec.adapter_fallback {
+            (self.say)(
+                "adapter.fallback",
+                json!({"chat": key, "entry": p.display().to_string()}),
+            );
+        }
+        self.with_chat(&key, |e| {
+            for n in &spec.notes {
+                e.chat.add("notice", n);
             }
         });
-        let acp = match Acp::spawn(cmd, tell) {
-            Ok(a) => a,
+        // Permissions are not in this preview yet: every request is refused, and shown.
+        let (agent, mut events) = match Agent::start(spec, PermissionPolicy::Reject).await {
+            Ok(started) => started,
             Err(e) => return fail(&self, format!("the agent did not start: {e}")),
         };
-        self.with_chat(&key, |e| e.session.acp = Some(acp.clone()));
-        let init = acp
-            .request(
-                "initialize",
-                json!({
-                    "protocolVersion": 1,
-                    "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}},
-                    "clientInfo": {"name": "faustian", "title": "Faustian", "version": env!("CARGO_PKG_VERSION")},
-                }),
-            )
-            .await;
-        if let Err(e) = init {
-            return fail(&self, format!("the agent did not answer initialize: {e}"));
-        }
-        let new = acp
-            .request("session/new", json!({"cwd": folder, "mcpServers": []}))
-            .await;
-        let sid = match new {
-            Ok(v) => match v.get("sessionId").and_then(Value::as_str) {
-                Some(s) => s.to_string(),
-                None => return fail(&self, "the agent opened no session".into()),
-            },
+        let agent = Arc::new(agent);
+        self.with_chat(&key, |e| e.session.agent = Some(agent.clone()));
+        // The agent's events, one at a time in its order: a turn's text before its end.
+        let weak = self.me.clone();
+        let k = key.clone();
+        tokio::spawn(async move {
+            while let Some(ev) = events.recv().await {
+                let Some(me) = weak.upgrade() else { break };
+                me.on_agent(&k, ev);
+            }
+        });
+        let sid = match agent
+            .new_session(Path::new(&folder), &SessionOpts::default())
+            .await
+        {
+            Ok(sid) => sid,
             Err(e) => return fail(&self, format!("the agent could not open a session: {e}")),
         };
         self.with_chat(&key, |e| {
@@ -310,82 +311,93 @@ impl Hub {
         self.next_turn(&key);
     }
 
-    /// Sends the next waiting message when the agent is ready and not busy.
+    /// Sends the next waiting message when the agent is ready and not busy. The turn's end
+    /// comes as an event ([`AgentEvent::TurnEnded`] or `TurnFailed`), which sends the next one.
     fn next_turn(self: &Arc<Self>, key: &str) {
         let go = self.with_chat(key, |e| {
             let s = &mut e.session;
-            if s.busy || s.session_id.is_none() || s.acp.is_none() {
+            if s.busy || s.session_id.is_none() || s.agent.is_none() {
                 return None;
             }
             let text = s.queue.pop_front()?;
             s.busy = true;
             e.chat.close_open();
             e.chat.set_state("running");
-            Some((s.acp.clone()?, s.session_id.clone()?, text))
+            Some((s.agent.clone()?, s.session_id.clone()?, text))
         });
-        let Some(Some((acp, sid, text))) = go else {
+        let Some(Some((agent, sid, text))) = go else {
             return;
         };
-        let me = self.clone();
-        let key = key.to_string();
+        // An answer or an error both come as the turn's last event; an agent that exits
+        // meanwhile ends with `Exited`.
         tokio::spawn(async move {
-            let r = acp
-                .request(
-                    "session/prompt",
-                    json!({"sessionId": sid, "prompt": [{"type": "text", "text": text}]}),
-                )
-                .await;
-            me.with_chat(&key, |e| {
-                e.session.busy = false;
-                e.chat.close_open();
-                if let Err(err) = &r {
-                    e.chat.add("notice", &format!("the turn failed: {err}"));
-                }
-                if e.chat.state != "failed" {
-                    e.chat.set_state("idle");
-                }
-            });
-            me.next_turn(&key);
+            let _ = agent.prompt(&sid, &text).await;
         });
     }
 
-    fn on_agent(&self, key: &str, m: FromAgent) {
-        self.with_chat(key, |e| match m {
-            FromAgent::Update(p) => {
-                let u = &p["update"];
-                match u["sessionUpdate"].as_str().unwrap_or("") {
-                    "agent_message_chunk" => e.chat.stream("agent", &text_of(&u["content"])),
-                    "agent_thought_chunk" => e.chat.stream("thought", &text_of(&u["content"])),
-                    "tool_call" => {
-                        e.chat.close_open();
-                        let title = u["title"].as_str().unwrap_or("a tool");
-                        e.chat.add("notice", &format!("Tool: {title}"));
-                    }
-                    _ => {}
+    fn on_agent(self: &Arc<Self>, key: &str, ev: AgentEvent) {
+        let turn_over = self
+            .with_chat(key, |e| match ev {
+                AgentEvent::Text { text, .. } => {
+                    e.chat.stream("agent", &text);
+                    false
                 }
-            }
-            FromAgent::PermissionRefused(p) => {
-                e.chat.close_open();
-                let title = p["toolCall"]["title"].as_str().unwrap_or("an action");
-                e.chat.add(
-                    "notice",
-                    &format!("The agent asked to run {title}; refused (permissions are not in this preview yet)."),
-                );
-            }
-            FromAgent::Exited(code, tail) => {
-                e.session.acp = None;
-                e.session.busy = false;
-                e.chat.close_open();
-                let tail = tail.trim();
-                let why = match code {
-                    Some(c) => format!("the agent process exited (code {c})"),
-                    None => "the agent process exited".to_string(),
-                };
-                let text = if tail.is_empty() { why } else { format!("{why}: {tail}") };
-                e.chat.add("notice", &text);
-                e.chat.set_state("failed");
-            }
-        });
+                AgentEvent::Thought { text, .. } => {
+                    e.chat.stream("thought", &text);
+                    false
+                }
+                AgentEvent::ToolCall { title, .. } => {
+                    e.chat.close_open();
+                    let title = if title.is_empty() { "a tool".into() } else { title };
+                    e.chat.add("notice", &format!("Tool: {title}"));
+                    false
+                }
+                AgentEvent::Permission {
+                    title,
+                    answered: Some(_),
+                    ..
+                } => {
+                    e.chat.close_open();
+                    let title = if title.is_empty() { "an action".into() } else { title };
+                    e.chat.add(
+                        "notice",
+                        &format!("The agent asked to run {title}; refused (permissions are not in this preview yet)."),
+                    );
+                    false
+                }
+                AgentEvent::TurnEnded { stop, .. } => {
+                    e.chat.close_open();
+                    if !matches!(stop, StopReason::EndTurn | StopReason::Cancelled) {
+                        e.chat
+                            .add("notice", &format!("the turn ended: {}", stop.as_str()));
+                    }
+                    end_turn(e)
+                }
+                AgentEvent::TurnFailed { error, .. } => {
+                    e.chat.close_open();
+                    e.chat.add("notice", &format!("the turn failed: {error}"));
+                    end_turn(e)
+                }
+                AgentEvent::Exited { code, stderr_tail } => {
+                    e.session.agent = None;
+                    e.session.busy = false;
+                    e.chat.close_open();
+                    let tail = stderr_tail.trim();
+                    let why = match code {
+                        Some(c) => format!("the agent process exited (code {c})"),
+                        None => "the agent process exited".to_string(),
+                    };
+                    let text = if tail.is_empty() { why } else { format!("{why}: {tail}") };
+                    e.chat.add("notice", &text);
+                    e.chat.set_state("failed");
+                    false
+                }
+                _ => false,
+            })
+            .unwrap_or(false);
+        if turn_over {
+            self.next_turn(key);
+        }
     }
 
     fn chat_send(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
@@ -488,9 +500,9 @@ impl Hub {
             .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
         e.session.queue.clear();
         if e.session.busy
-            && let (Some(acp), Some(sid)) = (&e.session.acp, &e.session.session_id)
+            && let (Some(agent), Some(sid)) = (&e.session.agent, &e.session.session_id)
         {
-            acp.notify("session/cancel", json!({"sessionId": sid}));
+            agent.cancel(sid);
         }
         Ok(json!({"chat": e.chat.key, "state": e.chat.state}))
     }

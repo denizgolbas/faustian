@@ -1,0 +1,404 @@
+//! What to run: the program, its arguments and environment ([`AgentSpec`]), and the recipe for
+//! Claude Code through its ACP adapter ([`claude_spec`]). The Rust form of v2's
+//! `core/agents.js` (Claude only for now); moved here from `faustiand/src/agent.rs` (#185).
+//!
+//! The account is a Claude Code config folder **in the data root**: `<root>/accounts/<id>`
+//! (`CLAUDE_CONFIG_DIR`), signed in once with `CLAUDE_CONFIG_DIR=<that folder> claude` and
+//! `/login`. The agent's environment is built from a short allow-list ([`KEEP_ENV`]), never
+//! inherited whole: started from inside an agent session, `CLAUDECODE`, `CLAUDE_CODE_*` or an API
+//! key would otherwise reach it.
+
+use crate::agent::AgentError;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+/// The npm package of Claude Code's ACP adapter (Apache-2.0). Installed by the user with npm,
+/// never copied into the repository.
+pub const ADAPTER_PACKAGE: &str = "@agentclientprotocol/claude-agent-acp";
+/// The adapter version this crate is built and tried against (plan/13: pinned).
+pub const ADAPTER_VERSION: &str = "0.116.0";
+/// A stand-in agent program that replaces the whole command (tests).
+pub const TEST_ACP_ENV: &str = "FAUSTIAN_TEST_ACP";
+/// A folder holding `node_modules/@agentclientprotocol/claude-agent-acp`, looked at first.
+pub const ADAPTERS_ENV: &str = "FAUSTIAN_ACP_ADAPTERS";
+
+/// Environment variables the agent keeps from its parent's; everything else is dropped.
+pub const KEEP_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TMPDIR",
+    "SHELL",
+    "TERM",
+    // Windows
+    "SystemRoot",
+    "SYSTEMROOT",
+    "windir",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
+    "PATHEXT",
+    "COMSPEC",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "ProgramFiles",
+    "ProgramData",
+];
+
+/// How to start an agent process.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSpec {
+    pub executable: PathBuf,
+    pub args: Vec<String>,
+    /// The parent's variables passed on (by name); the rest is cleared.
+    pub keep_env: Vec<String>,
+    /// Set on top.
+    pub env: Vec<(String, String)>,
+    pub cwd: PathBuf,
+    /// Things worth showing once (the adapter is not the pinned version, or comes from v2's
+    /// install); the agent runs anyway.
+    pub notes: Vec<String>,
+    /// The adapter's entry point when it was taken from v2's install (`~/.faustian/adapters`,
+    /// read only), for a log line; `None` otherwise. The note says it in words too.
+    pub adapter_fallback: Option<PathBuf>,
+}
+
+impl AgentSpec {
+    /// A program with the default allow-list.
+    pub fn new(executable: impl Into<PathBuf>, cwd: impl Into<PathBuf>) -> Self {
+        Self {
+            executable: executable.into(),
+            args: Vec::new(),
+            keep_env: KEEP_ENV.iter().map(|s| s.to_string()).collect(),
+            env: Vec::new(),
+            cwd: cwd.into(),
+            notes: Vec::new(),
+            adapter_fallback: None,
+        }
+    }
+}
+
+/// Inputs of [`claude_spec`].
+#[derive(Debug, Clone, Default)]
+pub struct ClaudeOpts {
+    /// Faustian's data root (`~/.faustian-preview` for v3 previews).
+    pub data_root: PathBuf,
+    /// The account's Claude Code folder (`CLAUDE_CONFIG_DIR`), normally
+    /// [`account_dir`]`(root, id)`; the caller makes it (0700). `None`: Claude Code's own sign-in,
+    /// which writes to `~/.claude`, outside the data root; the hub always passes one.
+    pub account_dir: Option<PathBuf>,
+    /// The folder the agent works in.
+    pub cwd: PathBuf,
+    /// `node` to run the adapter with; `None`: looked for on the search path.
+    pub node: Option<PathBuf>,
+    /// The installed `claude` the adapter drives; `None`: looked for. Without one the adapter
+    /// uses its bundled copy.
+    pub claude: Option<PathBuf>,
+}
+
+/// The entry point of the adapter installed in an adapters folder (an npm `--prefix`).
+pub fn adapter_entry(adapters_dir: &Path) -> PathBuf {
+    adapters_dir
+        .join("node_modules")
+        .join("@agentclientprotocol")
+        .join("claude-agent-acp")
+        .join("dist")
+        .join("index.js")
+}
+
+/// The command that installs the adapter into a data root.
+pub fn install_hint(data_root: &Path) -> String {
+    format!(
+        "npm install --prefix '{}' {ADAPTER_PACKAGE}@{ADAPTER_VERSION}",
+        data_root.join("adapters").display()
+    )
+}
+
+/// An account id: a plain folder name under `<root>/accounts`.
+pub fn check_account(id: &str) -> Result<(), String> {
+    let ok = !id.is_empty()
+        && id.len() <= 100
+        && id != "."
+        && id != ".."
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    if ok {
+        Ok(())
+    } else {
+        Err(format!(
+            "account {id:?}: use letters, digits, '.', '_' or '-'"
+        ))
+    }
+}
+
+/// The Claude Code config folder of account `id` in `root`.
+pub fn account_dir(root: &Path, id: &str) -> PathBuf {
+    root.join("accounts").join(id)
+}
+
+/// The Claude Code config folders under `<root>/accounts`, sorted, as `accounts.list` items
+/// (`{id, label, tool, toolName, signedIn}`). Signed in: its own `.claude.json` has an
+/// `oauthAccount` (what `/login` writes); only that key's presence is read, nothing of it is
+/// returned.
+pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
+    let mut ids: Vec<String> = std::fs::read_dir(root.join("accounts"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|id| check_account(id).is_ok())
+        .collect();
+    ids.sort();
+    ids.into_iter()
+        .map(|id| {
+            let signed_in = std::fs::read(account_dir(root, &id).join(".claude.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .is_some_and(|v| v.get("oauthAccount").is_some_and(|a| !a.is_null()));
+            serde_json::json!({"id": id, "label": id, "tool": "claude", "toolName": "Claude Code", "signedIn": signed_in})
+        })
+        .collect()
+}
+
+/// A note when the installed adapter is not the pinned version.
+pub fn version_note(found: Option<&str>) -> Option<String> {
+    match found {
+        Some(v) if v == ADAPTER_VERSION => None,
+        Some(v) => Some(format!(
+            "claude-agent-acp {v} is installed; this is tried with {ADAPTER_VERSION}"
+        )),
+        None => Some(format!(
+            "claude-agent-acp: version unknown; this is tried with {ADAPTER_VERSION}"
+        )),
+    }
+}
+
+/// The installed adapter's version (its `package.json`).
+fn adapter_version(entry: &Path) -> Option<String> {
+    let pkg = entry.parent()?.parent()?.join("package.json");
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(pkg).ok()?).ok()?;
+    v["version"].as_str().map(str::to_string)
+}
+
+/// Claude Code in ACP mode: `node <adapter>`, pointed at the installed `claude`
+/// (`CLAUDE_CODE_EXECUTABLE`) and at the account's folder (`CLAUDE_CONFIG_DIR`).
+///
+/// The adapter is looked for in `FAUSTIAN_ACP_ADAPTERS`, then `<root>/adapters`, then v2's
+/// install `~/.faustian/adapters` (read only; a note says so). `FAUSTIAN_TEST_ACP` replaces the
+/// whole command with a stand-in agent program.
+pub fn claude_spec(o: &ClaudeOpts) -> Result<AgentSpec, AgentError> {
+    claude_spec_in(o, &|k| std::env::var_os(k))
+}
+
+/// [`claude_spec`] with the environment it reads given (tests).
+#[doc(hidden)]
+pub fn claude_spec_in(
+    o: &ClaudeOpts,
+    var: &dyn Fn(&str) -> Option<OsString>,
+) -> Result<AgentSpec, AgentError> {
+    let account_env = |spec: &mut AgentSpec| {
+        if let Some(dir) = &o.account_dir {
+            spec.env.push((
+                "CLAUDE_CONFIG_DIR".into(),
+                dir.to_string_lossy().into_owned(),
+            ));
+        }
+    };
+    if let Some(stub) = var(TEST_ACP_ENV).filter(|v| !v.is_empty()) {
+        let mut spec = AgentSpec::new(PathBuf::from(stub), &o.cwd);
+        account_env(&mut spec);
+        return Ok(spec);
+    }
+    let home = var(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from);
+    let v2_adapters = home.as_ref().map(|h| h.join(".faustian").join("adapters"));
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(d) = var(ADAPTERS_ENV).filter(|v| !v.is_empty()) {
+        dirs.push(d.into());
+    }
+    dirs.push(o.data_root.join("adapters"));
+    dirs.extend(v2_adapters.clone());
+    let Some((dir, entry)) = dirs
+        .into_iter()
+        .map(|d| {
+            let e = adapter_entry(&d);
+            (d, e)
+        })
+        .find(|(_, e)| e.is_file())
+    else {
+        return Err(AgentError::Missing(format!(
+            "Claude Code's ACP adapter is not installed. Install it with: {}",
+            install_hint(&o.data_root)
+        )));
+    };
+    let search = search_dirs(var("PATH"), home.as_deref());
+    let node = o
+        .node
+        .clone()
+        .or_else(|| which_in("node", &search))
+        .ok_or_else(|| {
+            AgentError::Missing(
+                "Node.js (`node`) was not found; Claude Code's adapter runs on it.".into(),
+            )
+        })?;
+    let claude = o.claude.clone().or_else(|| which_in("claude", &search));
+
+    let mut spec = AgentSpec::new(&node, &o.cwd);
+    spec.args.push(entry.to_string_lossy().into_owned());
+    spec.notes
+        .extend(version_note(adapter_version(&entry).as_deref()));
+    if Some(&dir) == v2_adapters.as_ref() {
+        spec.adapter_fallback = Some(entry.clone());
+        spec.notes.push(format!(
+            "using v2's adapter install at {} (read only); install one for v3 with: {}",
+            dir.display(),
+            install_hint(&o.data_root)
+        ));
+    }
+    // PATH: the folders of node and claude first (an app started from the desktop has a short
+    // PATH), then the search path.
+    let mut path: Vec<PathBuf> = [Some(&node), claude.as_ref()]
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.parent().map(Path::to_path_buf))
+        .collect();
+    for d in search {
+        if !path.contains(&d) {
+            path.push(d);
+        }
+    }
+    if let Ok(p) = std::env::join_paths(&path) {
+        spec.env
+            .push(("PATH".into(), p.to_string_lossy().into_owned()));
+    }
+    // The adapter uses the Claude Code installed here instead of its bundled copy (v2 does too).
+    match &claude {
+        Some(c) => spec.env.push((
+            "CLAUDE_CODE_EXECUTABLE".into(),
+            c.to_string_lossy().into_owned(),
+        )),
+        None => spec
+            .notes
+            .push("`claude` was not found; the adapter uses its bundled Claude Code".into()),
+    }
+    account_env(&mut spec);
+    Ok(spec)
+}
+
+/// `PATH`, then the folders programs are usually installed in.
+fn search_dirs(path: Option<OsString>, home: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = path
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    let mut more: Vec<PathBuf> = Vec::new();
+    if let Some(h) = home {
+        more.push(h.join(".local").join("bin"));
+        if !cfg!(windows) {
+            more.push(h.join(".claude").join("local"));
+            more.push(h.join(".npm-global").join("bin"));
+        }
+    }
+    if !cfg!(windows) {
+        more.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from));
+    }
+    for d in more {
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    dirs
+}
+
+/// A program on `PATH` or in the usual install folders. On Windows `name.exe` and `name.cmd`
+/// are tried (a `.cmd` cannot yet be the adapter's `claude`: v2 reads the script it wraps;
+/// Ü0 is macOS first).
+pub fn which(name: &str) -> Option<PathBuf> {
+    let home = faustian_link::discover::home_from_env();
+    which_in(
+        name,
+        &search_dirs(std::env::var_os("PATH"), home.as_deref()),
+    )
+}
+
+fn which_in(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    let names: Vec<String> = if cfg!(windows) {
+        vec![format!("{name}.exe"), format!("{name}.cmd")]
+    } else {
+        vec![name.to_string()]
+    };
+    dirs.iter()
+        .flat_map(|d| names.iter().map(move |n| d.join(n)))
+        .find(|p| is_program(p))
+}
+
+fn is_program(p: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        p.is_file()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accounts_are_the_folders_and_say_whether_they_are_signed_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert!(list_accounts(root).is_empty());
+        std::fs::create_dir_all(root.join("accounts/work")).unwrap();
+        std::fs::create_dir_all(root.join("accounts/claude")).unwrap();
+        std::fs::create_dir_all(root.join("accounts/bad name")).unwrap();
+        std::fs::write(root.join("accounts/stray.txt"), "x").unwrap();
+        std::fs::write(
+            root.join("accounts/claude/.claude.json"),
+            r#"{"oauthAccount": {"accountUuid": "0"}}"#,
+        )
+        .unwrap();
+        let a = list_accounts(root);
+        let ids: Vec<&str> = a.iter().map(|v| v["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["claude", "work"]);
+        assert_eq!(a[0]["signedIn"], true);
+        assert_eq!(a[1]["signedIn"], false);
+        assert!(
+            a[0].get("oauthAccount").is_none(),
+            "nothing of the login is sent"
+        );
+    }
+
+    #[test]
+    fn only_another_adapter_version_gets_a_note() {
+        assert_eq!(version_note(Some(ADAPTER_VERSION)), None);
+        assert!(
+            version_note(Some("0.1.0"))
+                .unwrap()
+                .contains(ADAPTER_VERSION)
+        );
+        assert!(version_note(None).is_some());
+    }
+
+    #[test]
+    fn account_ids_are_plain_folder_names() {
+        for ok in ["claude", "claude-work", "a.b_c"] {
+            assert!(check_account(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", ".", "..", "a/b", "../x", "a b", "x\\y"] {
+            assert!(check_account(bad).is_err(), "{bad}");
+        }
+    }
+}

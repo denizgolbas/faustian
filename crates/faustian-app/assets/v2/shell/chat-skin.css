@@ -1,0 +1,179 @@
+/* The chat inside the shell, as drawn in docs/plans/redesign/2-ajan.html. Laid over chat.css and
+   steps.css in the sandboxed frame (shell/areas/ajanlar.js); chat.js and its markup stay as they are.
+   Colours only through media/shared/tokens.css, which the frame gets first. */
+:root {
+  --fg: var(--tx) !important; --muted: var(--tx2) !important; --faint: var(--tx3) !important;
+  --bad: var(--err) !important;
+  --surface: var(--bg1) !important; --raised: var(--bg2) !important; --soft: var(--bg3) !important;
+  --mono: "SF Mono", "JetBrains Mono", Menlo, monospace !important;
+  --vscode-editor-background: var(--bg1) !important;
+  --vscode-foreground: var(--tx) !important;
+  --vscode-textLink-foreground: var(--syn-function) !important;
+  --you: color-mix(in srgb, var(--tx2) 80%, var(--tx3));
+}
+body { background: var(--bg1); color: var(--tx); font: 13px/1.45 var(--sans); letter-spacing: -.005em; -webkit-font-smoothing: antialiased; }
+/* Everything sits right of the avatars (38px); a row of step chips wraps under itself. */
+#log { padding: 18px 28px 0 66px; display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 6px; }
+#log > * { max-width: none; margin: 16px 0 0; flex: 0 0 100%; min-width: 0; }
+#log > .more { margin-left: -38px; flex-basis: calc(100% + 38px); }
+
+/* You: an avatar, "Sen" and the time, then the message in a box */
+#log > .user { display: block; position: relative; margin: 16px 0 0 -38px; padding-left: 38px; flex-basis: calc(100% + 38px); }
+#log > .user:first-child { margin-top: 0; }
+.user::before { content: "SN"; position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font: 600 10.5px var(--sans); color: var(--you); background: color-mix(in srgb, var(--you) 16%, var(--bg2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--you) 35%, transparent); }
+.user time { text-align: left; margin: 0; font-size: 11.5px; color: var(--tx3); letter-spacing: 0; }
+.user time::before { content: "Sen  "; white-space: pre; font-size: 12.5px; font-weight: 600; color: var(--tx); }
+.user time b { color: var(--tx2); }
+.user .box { max-width: none; margin-top: 3px; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; color: var(--bubble-text); }
+/* The agent's name and mark open its answer (shell/chat-skin.js sets them) */
+.user::after { content: var(--agent-name, ""); display: block; margin: 16px 0 -10px -38px; padding-left: 38px; min-height: 30px; line-height: 26px; background: var(--agent-av) no-repeat 0 0 / 30px 30px; font-size: 12.5px; font-weight: 600; color: var(--tx); }
+button.copy { background: var(--bg3); }
+.user > button.copy { top: 0; right: 0; }
+
+/* The agent's words */
+#log > .step { padding: 0; }
+#log > .step::before, #log > .step::after { content: none; }
+.md { font-size: 13.5px; line-height: 1.55; color: var(--bubble-text); }
+.md code { font: 12px var(--mono); background: var(--bg3); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; color: var(--inline-code); }
+.md pre { background: var(--bg0); border-radius: 12px; }
+.md pre code { color: var(--bubble-text); }
+.md strong { color: var(--tx); }
+.md a { color: var(--syn-function); }
+
+/* A tool call that changed nothing: a small step chip, several on a line */
+#log > .step:has(> .head:not(.sub-head)):not(:has(> .diff)) { flex: 0 1 auto; margin: 8px 0 0; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 7px; font-size: 12px; color: var(--tx2); background: var(--bg1); border: 1px solid var(--line); }
+#log > .step:has(> .head:not(.sub-head)):not(:has(> .diff))::before { content: "•"; position: static; width: auto; height: auto; background: none; color: var(--wait); font-size: 12px; }
+#log > .step.ok:has(> .head:not(.sub-head)):not(:has(> .diff))::before { content: "✓"; color: var(--ok); }
+#log > .step.bad:has(> .head:not(.sub-head)):not(:has(> .diff))::before { content: "✕"; color: var(--err); }
+#log > .step:has(> .head:not(.sub-head)):not(:has(> .diff)) > :not(.head):not(button.copy) { display: none; }
+#log > .step > .head { align-items: center; gap: 6px; min-width: 0; }
+#log > .step > .head b { font-weight: 400; color: var(--tx2); }
+#log > .step > .head:not(.sub-head) .sum, #log > .step > .head .path { color: var(--tx); font: 500 11.5px var(--mono); max-width: 320px; text-decoration: none; }
+#log > .step > .head .fail { font-size: 11px; }
+#log > .step > button.copy { display: none; }
+/* Consecutive chips of one kind are one chip (shell/chat-skin.js): the others hide, its names follow */
+#log > .step.merged { display: none !important; }
+#log > .step > .head .skin-more { color: var(--tx); font: 500 11.5px var(--mono); white-space: nowrap; }
+#log > .step > .head .skin-more { word-spacing: 4px; }
+
+/* A change: the diff box with its own head */
+#log > .step:has(> .diff) { margin-top: 10px; }
+#log > .step:has(> .diff) > .head { display: none; }
+.diff { margin-top: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--bg0); font-size: 12px; overflow: hidden; }
+.diff .dh { padding: 8px 10px 8px 13px; background: var(--bg2); border-bottom: 1px solid var(--line); font: 12.5px var(--sans); gap: 8px; }
+.diff .dh > span:first-child { font: 12px var(--mono); color: var(--tx); }
+.diff .dh .add { color: var(--ok); font: 11.5px var(--mono); } .diff .dh .del { color: var(--err); font: 11.5px var(--mono); }
+/* The shell's head of a change (shell/chat-skin.js): the file, its counts, Geri al and Kodda aç */
+.diff .dh.skin { display: flex; align-items: center; }
+.diff .dh.skin .f { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font: 12px var(--mono); color: var(--tx); }
+.diff .dh.skin .f .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff .dh.skin .ficon { width: 11px; height: 13px; flex: none; border: 1.5px solid var(--tx3); border-radius: 2px 5px 2px 2px; box-sizing: border-box; }
+.diff .dh.skin .grow { flex: 1; }
+.diff .sb { all: unset; height: 24px; display: inline-flex; align-items: center; padding: 0 9px; font: 500 12px var(--sans); border-radius: 7px; border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); cursor: default; }
+.diff .sb:hover { background: var(--bg4); }
+.diff .sb.ghost { background: transparent; border-color: transparent; color: var(--tx2); }
+.diff .sb.ghost:hover { color: var(--tx); background: var(--bg3); }
+.diff .lines.skin { padding: 6px 0; font: 12px/1.75 var(--mono); max-height: none; overflow: visible; }
+.diff .lines.skin .l { display: flex; padding: 0 12px 0 0; white-space: pre; }
+.diff .lines.skin .ln { width: 34px; flex: none; text-align: right; margin-right: 14px; color: var(--line-number); user-select: none; }
+.diff .lines.skin .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.diff .lines.skin .gap { padding-left: 48px; color: var(--line-number); }
+.diff .lines.skin .gap.more { font: 11.5px var(--sans); color: var(--tx3); padding: 4px 0 2px 48px; }
+.tk { color: var(--syn-keyword); } .tf { color: var(--syn-function); } .ts { color: var(--syn-string); } .tc { color: var(--syn-comment); } .tn { color: var(--syn-number); }
+.diff .dh a { height: 24px; display: inline-flex; align-items: center; padding: 0 9px; font: 500 12px var(--sans); border-radius: 7px; border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); text-decoration: none; }
+.diff .lines { padding: 6px 0; font: 12px/1.75 var(--mono); max-height: 320px; }
+.diff .l { padding: 0 12px 0 16px; }
+.diff .l.a { background: color-mix(in srgb, var(--ok) 8%, transparent); box-shadow: inset 2px 0 0 var(--ok); }
+.diff .l.d { background: color-mix(in srgb, var(--err) 9%, transparent); box-shadow: inset 2px 0 0 var(--err); }
+.diff .gap { color: var(--line-number); padding-left: 16px; }
+
+/* Input and output of a command, when opened */
+.io { background: var(--bg0); border-radius: 9px; }
+
+/* A subagent: one line, its steps and its state */
+#log > .step:has(> .sub-head) { margin-top: 10px; }
+#log > .step > .sub { display: none; }
+.sub-head { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--bg1); border: 1px solid var(--line); font-size: 12.5px; }
+.sub-head::before { content: "A"; width: 20px; height: 20px; border-radius: 6px; flex: none; display: grid; place-items: center; font: 600 9px var(--sans); color: var(--agent-color, var(--a-violet)); background: color-mix(in srgb, var(--agent-color, var(--a-violet)) 16%, var(--bg2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--agent-color, var(--a-violet)) 35%, transparent); }
+.sub-head b { font-weight: 500; }
+.sub-head .sum { color: var(--tx2); flex: 1; }
+.sub-head .sum::before { content: "· "; }
+.sub-head .tag { background: none; border: 0; color: var(--tx3); font-size: 12px; padding: 0; }
+.sub-head .chev { display: none; }
+.sub-head::after { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 5px; letter-spacing: .02em; }
+.step.ok > .sub-head::after { content: "BİTTİ"; color: var(--ok); background: var(--tag-run); }
+.step.run > .sub-head::after { content: "ÇALIŞIYOR"; color: var(--wait); background: var(--tag-wait); }
+.step.bad > .sub-head::after { content: "DURDU"; color: var(--err); background: color-mix(in srgb, var(--err) 10%, transparent); }
+
+/* A question: the amber card */
+#log > .step:has(> .perm) { margin-top: 10px; }
+.perm { border-radius: 14px; padding: 14px; border: 1px solid var(--line); background: var(--bg1); }
+.step.run > .perm { border-color: color-mix(in srgb, var(--wait) 35%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--wait) 8%, transparent), color-mix(in srgb, var(--wait) 2%, transparent)); box-shadow: 0 10px 40px -20px color-mix(in srgb, var(--wait) 50%, transparent); }
+.perm .head { align-items: center; gap: 8px; }
+.perm .head::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--dot-idle); }
+.step.run > .perm .head::before { background: var(--wait); box-shadow: 0 0 0 3px color-mix(in srgb, var(--wait) 16%, transparent), 0 0 10px color-mix(in srgb, var(--wait) 60%, transparent); }
+.perm .head b { display: none; }
+.perm .head .sum { color: var(--tx); font-weight: 600; font-size: 13.5px; white-space: normal; }
+.perm .io { margin: 10px 0 12px; background: var(--bg0); border: 1px solid var(--line); border-radius: 9px; cursor: default; }
+.perm .io .row { padding: 9px 12px; gap: 8px; }
+.perm .io .lab { width: auto; font-size: 0; padding: 0; }
+.perm .io .lab::before { content: "$"; font: 12.5px var(--mono); color: var(--tx3); }
+.perm .io pre { font: 12.5px var(--mono); color: var(--tx); }
+.perm .btns { margin-top: 0; gap: 8px; }
+.perm .dec { color: var(--tx3); }
+.btn { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); font: 500 12.5px var(--sans); display: inline-flex; align-items: center; }
+.btn:hover { background: var(--bg4); }
+.btn.pri { background: linear-gradient(180deg, var(--ember2), var(--ember)); border-color: transparent; color: var(--ember-on); font-weight: 600; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ember) 40%, transparent), 0 6px 18px -6px color-mix(in srgb, var(--ember) 60%, transparent); }
+.btn.pri:hover { background: linear-gradient(180deg, var(--ember2), var(--ember)); }
+.perm .btns { display: flex; align-items: center; flex-wrap: wrap; }
+.perm .btns .btn:not(.pri):last-of-type { background: transparent; border-color: transparent; color: var(--tx2); }
+.perm .keys { margin-left: auto; display: flex; align-items: center; gap: 5px; color: var(--tx3); font-size: 11.5px; }
+.perm .keys .kt { margin-right: 6px; }
+.perm .keys .kbd { font: 11px var(--sans); color: var(--tx3); border: 1px solid var(--line2); border-radius: 5px; padding: 1px 6px; background: var(--bg1); }
+
+/* Thoughts, notices, the plan, the working row */
+.thought, .notice { font-size: 12px; color: var(--tx3); }
+#log > .notice { padding: 0; }
+.plan { background: var(--bg1); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font-size: 12.5px; }
+.working { padding: 0; }
+.working i { color: var(--ember); }
+
+/* The composer: what waits on top, the box, the bar */
+#dock { padding: 12px 20px 16px; background: transparent; }
+#dock::before { background: linear-gradient(to bottom, transparent, var(--bg1)); }
+#queue, #composer { max-width: none; }
+#queue { gap: 0; margin: 0; }
+#queue .q { margin: 0; padding: 8px 12px; gap: 8px; border-radius: 0; background: var(--bg2); border: 1px solid var(--line2); border-bottom: 0; font-size: 12.5px; color: var(--tx2); }
+#queue .q:first-child { border-radius: 16px 16px 0 0; }
+#queue .q + .q { border-top: 1px solid var(--line); }
+#queue .q { font-size: 0; }
+#queue .q > * { font-size: 12.5px; }
+#queue .q button { width: auto; min-width: 20px; padding: 0 4px; color: var(--tx3); font-size: 13px; }
+#queue .q button[data-act="steerQueued"]::after { content: " tura ekle"; font-size: 12.5px; }
+#queue .q::before { content: "SIRADA"; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 5px; letter-spacing: .02em; color: var(--ember); background: var(--ember-soft); flex: none; }
+#queue .q span { color: var(--tx); font-weight: 500; }
+#dock:has(#queue .q) #composer { border-radius: 0 0 16px 16px; border-top-color: var(--line); }
+#composer { border-radius: 16px; background: var(--bg2); border: 1px solid var(--line2); box-shadow: 0 -20px 40px -10px var(--bg1); }
+#composer:focus-within { border-color: color-mix(in srgb, var(--tx) 16%, transparent); box-shadow: 0 -20px 40px -10px var(--bg1); }
+#input { padding: 12px 14px 6px; font-size: 13.5px; min-height: 48px; color: var(--tx); background: transparent; }
+#input::placeholder { color: var(--tx3); }
+#bar { padding: 8px 10px; gap: 6px; }
+#bar .ic { width: 30px; height: 30px; border-radius: 8px; color: var(--tx2); font-size: 15px; }
+#bar .ic:hover { background: var(--bg3); }
+.pill { height: 24px; padding: 0 9px; border-radius: 7px; background: var(--bg3); border: 1px solid var(--line); color: var(--tx2); font-size: 12px; }
+.pill:hover { background: var(--bg4); border-color: var(--line2); }
+.pill b, .pill strong { color: var(--tx); font-weight: 500; }
+/* The bar as drawn: + / subagents, the work mode, the model; on the right a phone's note and the button */
+#bar .skin-hide { display: none !important; }
+#bar .pill[data-act="settings"] { color: var(--tx); font-weight: 500; }
+#bar .pill[data-act="settings"] .dim { color: var(--tx2); font-weight: 400; }
+#bar .ctx { display: none; }
+#bar .left .mode { height: 24px; padding: 0 9px; gap: 5px; border-radius: 7px; background: var(--bg3); border: 1px solid var(--line); color: var(--tx); font-size: 12px; font-weight: 500; flex: none; }
+#bar .left .mode:hover { background: var(--bg4); border-color: var(--line2); }
+#bar .left .mode .bolt { color: var(--wait); font-weight: 400; }
+#bar .skin-phone { color: var(--tx3); font-size: 11.5px; margin-right: 6px; white-space: nowrap; }
+#go { width: 32px; height: 32px; border-radius: 10px; background: var(--ember); color: var(--ember-on); box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--ember) 70%, transparent); }
+#go .sq { background: var(--ember-on); }
+#go[disabled] { background: var(--bg3); color: var(--tx3); box-shadow: none; }
+#menu { background: color-mix(in srgb, var(--bg2) 94%, transparent); border-color: var(--line2); }
+::-webkit-scrollbar-thumb { background: var(--line2); }

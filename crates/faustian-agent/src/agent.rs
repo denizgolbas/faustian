@@ -1,0 +1,757 @@
+//! The agent process and its ACP connection: the Rust form of v2's `acp.js`; moved here from
+//! `faustiand/src/acp.rs` (#185).
+
+use crate::spec::AgentSpec;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::fmt;
+use std::io;
+use std::path::Path;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{ChildStdin, Command};
+use tokio::sync::{mpsc, oneshot, watch};
+
+/// The ACP version spoken.
+pub const PROTOCOL_VERSION: u64 = 1;
+/// How long [`Agent::shutdown`] waits after closing stdin before it kills the process tree.
+pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
+/// How much of the agent's stderr is kept (its end), for the exit report.
+const STDERR_TAIL: usize = 2000;
+/// After the process ends, how long its stdout may still be drained (a grandchild that kept a
+/// copy of it must not hold the exit report back).
+const DRAIN: Duration = Duration::from_millis(500);
+
+/// An ACP session id.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SessionId(pub String);
+
+impl fmt::Display for SessionId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A permission request, for [`Agent::answer_permission`] ([`PermissionPolicy::Ask`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PermissionId(pub u64);
+
+/// One choice of a permission request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermOption {
+    pub id: String,
+    pub name: String,
+    /// `allow_once`, `allow_always`, `reject_once` or `reject_always`.
+    pub kind: String,
+}
+
+/// How a permission request was answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PermAnswer {
+    /// This option was chosen.
+    Selected(String),
+    /// Cancelled: refused without choosing (no fitting option, or nobody to ask).
+    Cancelled,
+}
+
+/// How permission requests (the agent wants to run a tool) are answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionPolicy {
+    /// The caller answers each one ([`Agent::answer_permission`]).
+    Ask,
+    /// "Allow once" (never "always", which the agent would keep in its own settings beyond this
+    /// session); cancelled if there is no such choice.
+    AllowOnce,
+    /// "Reject once"; cancelled if there is no such choice.
+    Reject,
+}
+
+/// What the agent reports, in the order it said it. Every event but `Exited` names its session.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AgentEvent {
+    /// A piece of the answer (`agent_message_chunk` with text).
+    Text { session: SessionId, text: String },
+    /// A piece of its reasoning (`agent_thought_chunk` with text).
+    Thought { session: SessionId, text: String },
+    /// A tool call starts (`tool_call`).
+    ToolCall {
+        session: SessionId,
+        id: String,
+        title: String,
+        kind: String,
+        status: String,
+    },
+    /// A tool call changes (`tool_call_update`); unchanged fields are `None`.
+    ToolCallUpdate {
+        session: SessionId,
+        id: String,
+        status: Option<String>,
+        title: Option<String>,
+    },
+    /// The agent asked to run a tool. `answered` says how the policy answered it already;
+    /// `None` ([`PermissionPolicy::Ask`]): waiting for [`Agent::answer_permission`].
+    Permission {
+        session: SessionId,
+        id: PermissionId,
+        title: String,
+        options: Vec<PermOption>,
+        answered: Option<PermAnswer>,
+    },
+    /// Any other `session/update` (plan, usage, mode, commands …), as the agent sent it.
+    Other { session: SessionId, update: Value },
+    /// A turn ended (the answer to `session/prompt`), after all of its updates.
+    TurnEnded {
+        session: SessionId,
+        stop: StopReason,
+    },
+    /// A turn failed: the agent answered `session/prompt` with an error.
+    TurnFailed { session: SessionId, error: String },
+    /// The process ended. The last event: the receiver ends after it.
+    Exited {
+        code: Option<i32>,
+        stderr_tail: String,
+    },
+}
+
+/// Why a turn ended (`session/prompt`'s `stopReason`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StopReason {
+    EndTurn,
+    MaxTokens,
+    MaxTurnRequests,
+    Refusal,
+    Cancelled,
+    Other(String),
+}
+
+impl StopReason {
+    fn parse(s: &str) -> Self {
+        match s {
+            "end_turn" => Self::EndTurn,
+            "max_tokens" => Self::MaxTokens,
+            "max_turn_requests" => Self::MaxTurnRequests,
+            "refusal" => Self::Refusal,
+            "cancelled" => Self::Cancelled,
+            other => Self::Other(other.to_string()),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::EndTurn => "end_turn",
+            Self::MaxTokens => "max_tokens",
+            Self::MaxTurnRequests => "max_turn_requests",
+            Self::Refusal => "refusal",
+            Self::Cancelled => "cancelled",
+            Self::Other(s) => s,
+        }
+    }
+}
+
+/// Options of a new session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionOpts {
+    /// Whether the agent keeps the session's transcript on disk (in the account's folder).
+    /// `false` is passed to Claude Code's adapter as `_meta.claudeCode.options.persistSession`;
+    /// other agents ignore it.
+    pub persist: bool,
+}
+
+impl Default for SessionOpts {
+    fn default() -> Self {
+        Self { persist: true }
+    }
+}
+
+/// How the process ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExitInfo {
+    /// The exit code; `None` when it was ended by a signal.
+    pub code: Option<i32>,
+    /// It did not end within the grace time after stdin closed and was killed.
+    pub killed: bool,
+    pub stderr_tail: String,
+}
+
+#[derive(Debug)]
+pub enum AgentError {
+    /// Something needed to start the agent is not installed; the text says how to fix it.
+    Missing(String),
+    /// The process could not be started.
+    Spawn(io::Error),
+    /// The process ended (before or while answering).
+    Exited {
+        code: Option<i32>,
+        stderr_tail: String,
+    },
+    /// The agent answered with a JSON-RPC error.
+    Rpc { code: i64, message: String },
+    /// The agent's answer is not what ACP says.
+    Protocol(String),
+}
+
+impl fmt::Display for AgentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing(s) => f.write_str(s),
+            Self::Spawn(e) => write!(f, "the agent could not be started: {e}"),
+            Self::Exited { code, stderr_tail } => {
+                match code {
+                    Some(c) => write!(f, "the agent process exited (code {c})")?,
+                    None => write!(f, "the agent process was ended by a signal")?,
+                }
+                let last = stderr_tail.trim();
+                if !last.is_empty() {
+                    write!(f, ": {last}")?;
+                }
+                Ok(())
+            }
+            Self::Rpc { code, message } => {
+                write!(f, "the agent answered with error {code}: {message}")
+            }
+            Self::Protocol(s) => write!(f, "unexpected answer from the agent: {s}"),
+        }
+    }
+}
+
+impl std::error::Error for AgentError {}
+
+type Reply = Result<Value, AgentError>;
+
+enum Out {
+    Line(String),
+    Close,
+}
+
+struct Pending {
+    tx: oneshot::Sender<Reply>,
+    /// A `session/prompt` of this session: its answer is also an event.
+    turn: Option<SessionId>,
+}
+
+#[derive(Default)]
+struct State {
+    pending: HashMap<u64, Pending>,
+    /// Set once the process has ended: (code, stderr tail).
+    dead: Option<(Option<i32>, String)>,
+}
+
+struct Shared {
+    out: mpsc::UnboundedSender<Out>,
+    state: Mutex<State>,
+    next_id: AtomicU64,
+    /// Permission requests waiting for an answer: our id → the agent's JSON-RPC id.
+    perms: Mutex<HashMap<u64, Value>>,
+    next_perm: AtomicU64,
+    stderr: Mutex<String>,
+    /// Taken when the process has ended, so the receiver ends after [`AgentEvent::Exited`].
+    events: Mutex<Option<mpsc::UnboundedSender<AgentEvent>>>,
+    policy: PermissionPolicy,
+}
+
+impl Shared {
+    /// `false` if nobody receives events (any more).
+    fn emit(&self, event: AgentEvent) -> bool {
+        self.events
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|tx| tx.send(event).is_ok())
+    }
+
+    fn send(&self, msg: Value) {
+        let _ = self.out.send(Out::Line(msg.to_string()));
+    }
+
+    fn exited_error(&self) -> AgentError {
+        let st = self.state.lock().unwrap();
+        let (code, stderr_tail) = st.dead.clone().unwrap_or((None, String::new()));
+        AgentError::Exited { code, stderr_tail }
+    }
+
+    async fn request(&self, method: &str, params: Value, turn: Option<SessionId>) -> Reply {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut st = self.state.lock().unwrap();
+            if let Some((code, stderr_tail)) = st.dead.clone() {
+                return Err(AgentError::Exited { code, stderr_tail });
+            }
+            st.pending.insert(id, Pending { tx, turn });
+        }
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        match rx.await {
+            Ok(r) => r,
+            Err(_) => Err(self.exited_error()),
+        }
+    }
+
+    fn notify(&self, method: &str, params: Value) {
+        self.send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+    }
+
+    /// One message from the agent, on the reader task: events go out in the agent's order.
+    fn dispatch(&self, msg: Value) {
+        let method = msg.get("method").and_then(Value::as_str);
+        let id = msg.get("id").filter(|v| !v.is_null()).cloned();
+        let params = msg.get("params").cloned().unwrap_or(Value::Null);
+        match (method, id) {
+            (Some(m), Some(id)) => self.agent_request(m, id, params),
+            (Some("session/update"), None) => self.session_update(params),
+            (Some(_), None) => {}
+            (None, Some(id)) => {
+                let Some(n) = id.as_u64() else { return };
+                let Some(p) = self.state.lock().unwrap().pending.remove(&n) else {
+                    return;
+                };
+                let reply = match msg.get("error") {
+                    Some(e) => Err(AgentError::Rpc {
+                        code: e.get("code").and_then(Value::as_i64).unwrap_or(0),
+                        message: e
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unknown error")
+                            .to_string(),
+                    }),
+                    None => Ok(msg.get("result").cloned().unwrap_or_else(|| json!({}))),
+                };
+                if let Some(session) = p.turn {
+                    self.emit(match &reply {
+                        Ok(r) => AgentEvent::TurnEnded {
+                            session,
+                            stop: stop_reason(r)
+                                .unwrap_or_else(|| StopReason::Other(String::new())),
+                        },
+                        Err(e) => AgentEvent::TurnFailed {
+                            session,
+                            error: e.to_string(),
+                        },
+                    });
+                }
+                let _ = p.tx.send(reply);
+            }
+            (None, None) => {}
+        }
+    }
+
+    fn session_update(&self, params: Value) {
+        let session = SessionId(str_of(&params, "sessionId"));
+        let update = params.get("update").cloned().unwrap_or(Value::Null);
+        let kind = update
+            .get("sessionUpdate")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let text = update.get("content").and_then(|c| {
+            (c.get("type")?.as_str()? == "text")
+                .then(|| c.get("text")?.as_str().map(String::from))?
+        });
+        let event = match (kind, text) {
+            ("agent_message_chunk", Some(text)) => AgentEvent::Text { session, text },
+            ("agent_thought_chunk", Some(text)) => AgentEvent::Thought { session, text },
+            ("tool_call", _) => AgentEvent::ToolCall {
+                session,
+                id: str_of(&update, "toolCallId"),
+                title: str_of(&update, "title"),
+                kind: opt_str(&update, "kind").unwrap_or_else(|| "other".into()),
+                status: opt_str(&update, "status").unwrap_or_else(|| "pending".into()),
+            },
+            ("tool_call_update", _) => AgentEvent::ToolCallUpdate {
+                session,
+                id: str_of(&update, "toolCallId"),
+                status: opt_str(&update, "status"),
+                title: opt_str(&update, "title"),
+            },
+            _ => AgentEvent::Other { session, update },
+        };
+        self.emit(event);
+    }
+
+    /// A request from the agent. Only permission requests are understood; anything else is
+    /// answered "method not found" (we announced no file system or terminal capability).
+    fn agent_request(&self, method: &str, id: Value, params: Value) {
+        if method != "session/request_permission" {
+            self.send(json!({"jsonrpc": "2.0", "id": id,
+                "error": {"code": -32601, "message": format!("Method not found: {method}")}}));
+            return;
+        }
+        let options: Vec<PermOption> = params
+            .get("options")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .map(|o| PermOption {
+                        id: str_of(o, "optionId"),
+                        name: str_of(o, "name"),
+                        kind: str_of(o, "kind"),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let pick = |kind: &str| {
+            options
+                .iter()
+                .find(|o| o.kind == kind)
+                .map_or(PermAnswer::Cancelled, |o| {
+                    PermAnswer::Selected(o.id.clone())
+                })
+        };
+        let answered = match self.policy {
+            PermissionPolicy::AllowOnce => Some(pick("allow_once")),
+            PermissionPolicy::Reject => Some(pick("reject_once")),
+            PermissionPolicy::Ask => None,
+        };
+        let perm = self.next_perm.fetch_add(1, Ordering::Relaxed);
+        if answered.is_none() {
+            self.perms.lock().unwrap().insert(perm, id.clone());
+        }
+        let call = params.get("toolCall").cloned().unwrap_or(Value::Null);
+        let heard = self.emit(AgentEvent::Permission {
+            session: SessionId(str_of(&params, "sessionId")),
+            id: PermissionId(perm),
+            title: str_of(&call, "title"),
+            options,
+            answered: answered.clone(),
+        });
+        match answered {
+            Some(a) => self.send(permission_answer(&id, &a)),
+            None if !heard => {
+                // Nobody listens, so nobody could answer.
+                self.perms.lock().unwrap().remove(&perm);
+                self.send(permission_answer(&id, &PermAnswer::Cancelled));
+            }
+            None => {}
+        }
+    }
+
+    /// The process has ended: every waiting request fails, and later ones fail at once.
+    fn finish(&self, code: Option<i32>) {
+        let tail = self.stderr.lock().unwrap().clone();
+        let pending: Vec<Pending> = {
+            let mut st = self.state.lock().unwrap();
+            st.dead = Some((code, tail.clone()));
+            st.pending.drain().map(|(_, p)| p).collect()
+        };
+        for p in pending {
+            let _ = p.tx.send(Err(AgentError::Exited {
+                code,
+                stderr_tail: tail.clone(),
+            }));
+        }
+        self.perms.lock().unwrap().clear();
+        self.emit(AgentEvent::Exited {
+            code,
+            stderr_tail: tail,
+        });
+        self.events.lock().unwrap().take();
+    }
+}
+
+fn stop_reason(result: &Value) -> Option<StopReason> {
+    result
+        .get("stopReason")
+        .and_then(Value::as_str)
+        .map(StopReason::parse)
+}
+
+fn permission_answer(id: &Value, answer: &PermAnswer) -> Value {
+    let outcome = match answer {
+        PermAnswer::Selected(o) => json!({"outcome": "selected", "optionId": o}),
+        PermAnswer::Cancelled => json!({"outcome": "cancelled"}),
+    };
+    json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": outcome}})
+}
+
+fn opt_str(v: &Value, key: &str) -> Option<String> {
+    v.get(key).and_then(Value::as_str).map(String::from)
+}
+
+fn str_of(v: &Value, key: &str) -> String {
+    opt_str(v, key).unwrap_or_default()
+}
+
+/// A running agent process with its ACP connection. `Send + Sync`; every method takes `&self`,
+/// so one task can wait in [`Agent::prompt`] while another calls [`Agent::cancel`].
+pub struct Agent {
+    shared: Arc<Shared>,
+    pid: Option<u32>,
+    /// `Some(code)` once the process has ended.
+    exit: watch::Receiver<Option<Option<i32>>>,
+    init: Value,
+    stopping: AtomicBool,
+    killed: AtomicBool,
+}
+
+impl Agent {
+    /// Starts the process and performs the ACP handshake (`initialize`). Events come on the
+    /// returned receiver until [`AgentEvent::Exited`].
+    pub async fn start(
+        spec: AgentSpec,
+        policy: PermissionPolicy,
+    ) -> Result<(Agent, mpsc::UnboundedReceiver<AgentEvent>), AgentError> {
+        let mut cmd = Command::new(&spec.executable);
+        cmd.args(&spec.args)
+            .current_dir(&spec.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .env_clear();
+        for k in &spec.keep_env {
+            if let Some(v) = std::env::var_os(k) {
+                cmd.env(k, v);
+            }
+        }
+        for (k, v) in &spec.env {
+            cmd.env(k, v);
+        }
+        // Its own process group, so stopping it ends everything it started.
+        #[cfg(unix)]
+        cmd.process_group(0);
+        #[cfg(windows)]
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: never a console window
+        let mut child = cmd.spawn().map_err(AgentError::Spawn)?;
+        let pid = child.id();
+        let stdin = child.stdin.take().expect("piped stdin");
+        let stdout = child.stdout.take().expect("piped stdout");
+        let mut stderr = child.stderr.take().expect("piped stderr");
+
+        let (out_tx, out_rx) = mpsc::unbounded_channel();
+        let (ev_tx, ev_rx) = mpsc::unbounded_channel();
+        let shared = Arc::new(Shared {
+            out: out_tx,
+            state: Mutex::new(State::default()),
+            next_id: AtomicU64::new(1),
+            perms: Mutex::new(HashMap::new()),
+            next_perm: AtomicU64::new(1),
+            stderr: Mutex::new(String::new()),
+            events: Mutex::new(Some(ev_tx)),
+            policy,
+        });
+
+        tokio::spawn(write_lines(stdin, out_rx));
+        {
+            let shared = shared.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                while let Ok(n) = stderr.read(&mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                    let mut tail = shared.stderr.lock().unwrap();
+                    tail.push_str(&String::from_utf8_lossy(&buf[..n]));
+                    if tail.len() > STDERR_TAIL {
+                        let mut cut = tail.len() - STDERR_TAIL;
+                        while !tail.is_char_boundary(cut) {
+                            cut += 1;
+                        }
+                        tail.drain(..cut);
+                    }
+                }
+            });
+        }
+        let reader = {
+            let shared = shared.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stdout).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    // Anything that is not one JSON message per line is skipped.
+                    if let Ok(msg) = serde_json::from_str::<Value>(line.trim()) {
+                        shared.dispatch(msg);
+                    }
+                }
+            })
+        };
+        let (exit_tx, exit_rx) = watch::channel(None);
+        {
+            let shared = shared.clone();
+            tokio::spawn(async move {
+                let code = child.wait().await.ok().and_then(|s| s.code());
+                let mut reader = reader;
+                if tokio::time::timeout(DRAIN, &mut reader).await.is_err() {
+                    reader.abort();
+                }
+                shared.finish(code);
+                let _ = exit_tx.send(Some(code));
+            });
+        }
+
+        let mut agent = Agent {
+            shared,
+            pid,
+            exit: exit_rx,
+            init: Value::Null,
+            stopping: AtomicBool::new(false),
+            killed: AtomicBool::new(false),
+        };
+        agent.init = agent
+            .shared
+            .request(
+                "initialize",
+                json!({
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "clientCapabilities": {
+                        "fs": {"readTextFile": false, "writeTextFile": false},
+                        "terminal": false
+                    },
+                    "clientInfo": {"name": "faustian", "title": "Faustian", "version": env!("CARGO_PKG_VERSION")}
+                }),
+                None,
+            )
+            .await?;
+        Ok((agent, ev_rx))
+    }
+
+    /// The agent's answer to `initialize` (its capabilities, auth methods, name).
+    pub fn init_result(&self) -> &Value {
+        &self.init
+    }
+
+    /// The process id it was started with.
+    pub fn pid(&self) -> Option<u32> {
+        self.pid
+    }
+
+    /// Opens a session working in `cwd` (`session/new`, no MCP servers).
+    pub async fn new_session(
+        &self,
+        cwd: &Path,
+        opts: &SessionOpts,
+    ) -> Result<SessionId, AgentError> {
+        let mut params = json!({"cwd": cwd.to_string_lossy(), "mcpServers": []});
+        if !opts.persist {
+            params["_meta"] = json!({"claudeCode": {"options": {"persistSession": false}}});
+        }
+        let r = self.shared.request("session/new", params, None).await?;
+        r.get("sessionId")
+            .and_then(Value::as_str)
+            .map(|s| SessionId(s.to_string()))
+            .ok_or_else(|| AgentError::Protocol(format!("session/new gave no sessionId: {r}")))
+    }
+
+    /// Sends a message and waits for the turn to end. The answer streams as events meanwhile,
+    /// and the end comes as [`AgentEvent::TurnEnded`] (or `TurnFailed`) after the turn's last
+    /// update, before this returns: drive a chat's state from the events.
+    pub async fn prompt(&self, session: &SessionId, text: &str) -> Result<StopReason, AgentError> {
+        let r = self
+            .shared
+            .request(
+                "session/prompt",
+                json!({"sessionId": session.0, "prompt": [{"type": "text", "text": text}]}),
+                Some(session.clone()),
+            )
+            .await?;
+        stop_reason(&r)
+            .ok_or_else(|| AgentError::Protocol(format!("session/prompt gave no stopReason: {r}")))
+    }
+
+    /// Asks the agent to stop the running turn (`session/cancel`); the turn then ends with
+    /// [`StopReason::Cancelled`].
+    pub fn cancel(&self, session: &SessionId) {
+        self.shared
+            .notify("session/cancel", json!({"sessionId": session.0}));
+    }
+
+    /// Answers a permission request that is waiting ([`PermissionPolicy::Ask`]). Unknown or
+    /// already answered ids are ignored.
+    pub fn answer_permission(&self, id: PermissionId, answer: PermAnswer) {
+        if let Some(rpc_id) = self.shared.perms.lock().unwrap().remove(&id.0) {
+            self.shared.send(permission_answer(&rpc_id, &answer));
+        }
+    }
+
+    /// Whether the process has ended.
+    pub fn has_exited(&self) -> bool {
+        self.exit.borrow().is_some()
+    }
+
+    /// Ends the agent cleanly: stdin is closed (an ACP agent exits on end of input), and after
+    /// [`SHUTDOWN_GRACE`] the process and everything it started are killed. Calling it again
+    /// (or after the process ended) just reports how it ended.
+    pub async fn shutdown(&self) -> ExitInfo {
+        self.shutdown_with(SHUTDOWN_GRACE).await
+    }
+
+    /// [`Agent::shutdown`] with another grace time.
+    pub async fn shutdown_with(&self, grace: Duration) -> ExitInfo {
+        let first = !self.stopping.swap(true, Ordering::SeqCst);
+        let mut exit = self.exit.clone();
+        if first {
+            let _ = self.shared.out.send(Out::Close);
+            let ended = tokio::time::timeout(grace, exit.wait_for(Option::is_some))
+                .await
+                .is_ok();
+            // What it started goes too, whether or not it ended by itself.
+            kill_tree(self.pid);
+            if !ended {
+                self.killed.store(true, Ordering::SeqCst);
+            }
+        }
+        let _ = exit.wait_for(Option::is_some).await;
+        let code = exit.borrow().unwrap_or(None);
+        ExitInfo {
+            code,
+            killed: self.killed.load(Ordering::SeqCst),
+            stderr_tail: self.shared.stderr.lock().unwrap().clone(),
+        }
+    }
+}
+
+impl Drop for Agent {
+    /// An agent dropped without [`Agent::shutdown`] is killed with everything it started.
+    fn drop(&mut self) {
+        if !self.stopping.load(Ordering::SeqCst) && !self.has_exited() {
+            kill_tree(self.pid);
+        }
+    }
+}
+
+async fn write_lines(mut stdin: ChildStdin, mut rx: mpsc::UnboundedReceiver<Out>) {
+    while let Some(Out::Line(line)) = rx.recv().await {
+        if stdin.write_all(line.as_bytes()).await.is_err()
+            || stdin.write_all(b"\n").await.is_err()
+            || stdin.flush().await.is_err()
+        {
+            break;
+        }
+    }
+    // Close (or every sender gone): dropping stdin is the agent's end of input.
+}
+
+/// Kills the process group the agent leads (Unix) or its process tree (Windows).
+fn kill_tree(pid: Option<u32>) {
+    let Some(pid) = pid else { return };
+    #[cfg(unix)]
+    {
+        // SAFETY: killpg has no memory preconditions. The group is the one the agent was
+        // started as the leader of; ESRCH (already gone) is fine.
+        unsafe {
+            libc::killpg(pid as libc::pid_t, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000)
+            .status();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_can_be_shared_between_tasks() {
+        fn shareable<T: Send + Sync + 'static>() {}
+        shareable::<Agent>();
+        shareable::<AgentEvent>();
+    }
+}

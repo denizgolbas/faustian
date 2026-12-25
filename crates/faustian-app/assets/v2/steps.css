@@ -1,0 +1,44 @@
+/* Timeline steps shared by the chat screen and the preview panel (see media/steps.js). */
+:root {
+  --ok: #4cc38a; --bad: #ff5f57; --warn: #f0b041;
+  --faint: color-mix(in srgb, var(--vscode-foreground) 42%, transparent);
+  --line2: color-mix(in srgb, var(--vscode-foreground) 15%, transparent);
+  --surface: color-mix(in srgb, var(--vscode-foreground) 3.5%, var(--vscode-editor-background));
+  --mono: var(--vscode-editor-font-family, ui-monospace, monospace);
+}
+/* Timeline step: status dot and a hairline on the left */
+.step { position: relative; padding: 7px 0 7px 24px; }
+.step::before { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); }
+.step::after { content: ""; position: absolute; left: 0; top: 14px; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, var(--faint)); box-shadow: 0 0 0 3px var(--vscode-editor-background); }
+.step.ok { --dot: color-mix(in srgb, var(--ok) 85%, transparent); } .step.bad { --dot: var(--bad); } .step.run { --dot: var(--warn); }
+.step.run::after { animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 3px var(--vscode-editor-background), 0 0 0 3px color-mix(in srgb, var(--warn) 0%, transparent); } 50% { box-shadow: 0 0 0 3px var(--vscode-editor-background), 0 0 0 6px color-mix(in srgb, var(--warn) 22%, transparent); } }
+.head { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.head b { font-weight: 600; flex: none; letter-spacing: -.05px; }
+.head .sum { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.head .path { font-family: var(--mono); font-size: 12px; color: var(--vscode-textLink-foreground); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.head .path:hover { text-decoration: underline; }
+.head .fail { color: var(--bad); font-size: 11px; flex: none; }
+
+/* Command / output box */
+.io { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-family: var(--mono); font-size: 12px; cursor: pointer; background: var(--surface); transition: border-color .15s; }
+.io:hover { border-color: var(--line2); }
+.io .row { display: flex; gap: 12px; padding: 8px 12px; }
+.io .row + .row { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--vscode-editor-background) 55%, transparent); }
+.io .lab { flex: none; width: 28px; font-size: 9.5px; font-weight: 600; letter-spacing: .6px; color: var(--faint); padding-top: 2px; font-family: var(--vscode-font-family); }
+.io pre { margin: 0; white-space: pre-wrap; word-break: break-word; flex: 1; min-width: 0; max-height: 4.8em; overflow: hidden; font: inherit; line-height: 1.55; }
+.io .row + .row pre { color: var(--muted); }
+.io.open pre { max-height: none; }
+
+/* File diff box */
+.diff { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-family: var(--mono); font-size: 12px; background: var(--surface); }
+.diff .dh { display: flex; gap: 8px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+.diff .dh .add { color: var(--ok); font-weight: 600; } .diff .dh .del { color: var(--bad); font-weight: 600; }
+.diff .dh .grow { flex: 1; }
+.diff .dh a { font-family: var(--vscode-font-family); color: var(--muted); cursor: pointer; font-size: 11.5px; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--line); }
+.diff .dh a:hover { color: var(--vscode-foreground); border-color: var(--line2); }
+.diff .lines { max-height: 280px; overflow: auto; padding: 6px 0; line-height: 1.6; }
+.diff .l { white-space: pre; padding: 0 12px; }
+.diff .l.a { background: color-mix(in srgb, var(--ok) 13%, transparent); box-shadow: inset 2px 0 0 var(--ok); }
+.diff .l.d { background: color-mix(in srgb, var(--bad) 13%, transparent); box-shadow: inset 2px 0 0 var(--bad); }
+.diff .gap { color: var(--faint); padding: 0 12px; }

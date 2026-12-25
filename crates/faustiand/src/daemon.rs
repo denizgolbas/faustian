@@ -85,7 +85,7 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         let srv = server.clone();
         let serving = tokio::spawn(async move { srv.serve(listener).await });
         let why = wait_for_stop(&server, &ops, &mut stop_rx, opts.idle).await;
-        ops.stop_agents();
+        ops.stop_agents().await;
         serving.abort();
         Ok::<_, io::Error>(why)
     });

@@ -1,7 +1,8 @@
 //! `faustian-acp-stub`: a test stand-in for an ACP agent (faustiand's tests use it through
 //! `FAUSTIAN_TEST_ACP`; never used otherwise). It answers `initialize` and `session/new`, and a
 //! `session/prompt` with "echo: <text>" sent in three `agent_message_chunk` updates. A prompt
-//! containing "permission" first asks for a permission; one containing "exit" ends the process.
+//! containing "permission" first asks for a permission; one containing "exit" ends the process;
+//! one containing "refuse" ends its turn with `stopReason` "refusal".
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -58,7 +59,12 @@ fn main() {
                         "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": s}}}}),
                     );
                 }
-                send(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}}));
+                let stop = if text.contains("refuse") {
+                    "refusal"
+                } else {
+                    "end_turn"
+                };
+                send(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": stop}}));
             }
             _ => send(
                 &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "not here"}}),
