@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+# One group per branch: a newer push replaces the run that is still going. Manual runs are alone
+# in their group and are never cancelled.
+concurrency:
+  group: s6-faustian-term-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest
