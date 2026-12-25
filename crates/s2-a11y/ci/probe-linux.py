@@ -22,9 +22,13 @@ out = sys.argv[2]
 os.makedirs(out, exist_ok=True)
 log = open(os.path.join(out, "probe.jsonl"), "w", encoding="utf-8")
 failed = 0
+checks_written = 0  # a run that writes fewer checks than CHECKS fails
 
 
 def emit(**kw):
+    global checks_written
+    if kw.get("event") == "check":
+        checks_written += 1
     log.write(json.dumps(kw, ensure_ascii=False) + "\n")
     log.flush()
 
@@ -35,6 +39,30 @@ def check(name, ok, detail):
         failed += 1
     emit(event="check", os="linux", name=name, ok=bool(ok), detail=str(detail))
     print(f"{name:<28} {'ok' if ok else 'FAIL'}  {detail}", flush=True)
+
+
+EXPECTED = [
+    ("heading", "heading", "Ekran okuyucu denemesi"),
+    ("agent-list", "list", "Ajanlar"),
+    ("agent-0", "list item", "Test onarımı"),
+    ("agent-1", "list item", "Belge yazımı"),
+    ("agent-2", "list item", "Kod incelemesi"),
+    ("message", "entry", "Mesaj"),
+    ("send", "push button", "Gönder"),
+    ("status", "label", "Durum: hazır"),
+    ("editor", "entry", "Editör: main.rs"),  # plus the multi-line state
+    ("caret", "label", "Satır 1, sütun 1: fn main() {"),
+]
+CHECKS = len(EXPECTED) + 4  # + field echo, button press, two editor-line checks
+
+
+def element_check(ident, ok, as_intended, detail):
+    global failed
+    if not ok:
+        failed += 1
+    emit(event="check", os="linux", name=f"element:{ident}", ok=bool(ok), element=True,
+         as_intended=as_intended, detail=str(detail))
+    print(f"{'element:' + ident:<28} {'ok' if ok else 'FAIL'}  {detail}", flush=True)
 
 
 def find_app():
@@ -90,6 +118,14 @@ def xdo(*args):
     return subprocess.run(["xdotool", *args], capture_output=True, text=True)
 
 
+def guarded(name, f):
+    """Run one interaction check; an exception inside it is that check failing, not a crash."""
+    try:
+        f()
+    except Exception as e:  # report, don't hide
+        check(name, False, f"error: {e!r}")
+
+
 def main():
     global failed
     t0 = time.time()
@@ -118,22 +154,23 @@ def main():
         emit(event="atspi_node", depth=depth, role=n.get_role_name(), name=n.get_name(),
              id=acc_id(n), text=t)
 
-    for ident, want in [("agent-list", "list"), ("send", "push button"), ("message", "entry"),
-                        ("editor", "entry")]:
+    # The ten elements under the window: exact AT-SPI role and exact name.
+    for ident, role, name in EXPECTED:
         n = by_id(app, ident)
         got = (n.get_role_name(), n.get_name()) if n else None
-        # AccessKit maps a multi-line text input to "entry" with the multi-line state.
-        ok = got is not None and got[1] and got[0] in (want, "text", "password text")
-        check(f"role_and_name:{ident}", ok, got)
-    items = [by_id(app, f"agent-{i}") for i in range(3)]
-    items = [n for n in items if n is not None and n.get_role_name() == "list item"]
-    check("list_items", len(items) == 3, [n.get_name() for n in items])
-    ed = by_id(app, "editor")
-    if ed is not None:
-        states = ed.get_state_set()
-        check("editor_multiline_state", states.contains(Atspi.StateType.MULTI_LINE),
-              "multi-line" if states.contains(Atspi.StateType.MULTI_LINE) else "single-line")
+        ok = got == (role, name)
+        if ok and ident == "editor":
+            ok = n.get_state_set().contains(Atspi.StateType.MULTI_LINE)
+            got = (*got, "multi-line" if ok else "single-line")
+        element_check(ident, ok, True, got)
 
+    guarded("field_echo", lambda: field_echo(app))
+    guarded("button_press", lambda: button_press(app))
+    guarded("editor_line_keys", lambda: editor_line_keys(app))
+    guarded("editor_line_set_caret", lambda: editor_line_set_caret(app))
+
+
+def field_echo(app):
     # Text field: AT-SPI has no SetValue for text, and AccessKit exposes no EditableText, so a
     # reader types with real keys. Focus it through AT-SPI, then type with xdotool.
     field = by_id(app, "message")
@@ -147,6 +184,8 @@ def main():
     v = text_of(by_id(app, "message"))
     check("field_echo", v == "merhaba", f"grab_focus={focused} text={v!r}")
 
+
+def button_press(app):
     # Button: AT-SPI Action interface (Orca's "activate").
     send = by_id(app, "send")
     has = send is not None and send.get_action_iface() is not None
@@ -156,6 +195,8 @@ def main():
     status = by_id(app, "status").get_name()
     check("button_press", status == "Gönderildi: merhaba", f"actions={names} done={done} status={status!r}")
 
+
+def editor_line_keys(app):
     # Editor: caret line through the Text interface, after real arrow keys and after a
     # set_caret_offset (what Orca does when it moves the caret itself).
     ed = by_id(app, "editor")
@@ -170,6 +211,10 @@ def main():
     caret = by_id(app, "caret").get_name()
     check("editor_line_keys", "println!" in line and caret.startswith("Satır 3, sütun 5"),
           f"offset={off} line={line!r} caret_label={caret!r}")
+
+
+def editor_line_set_caret(app):
+    ed = by_id(app, "editor")
     Atspi.Text.set_caret_offset(ed, 14)  # line 2, column 3
     time.sleep(0.6)
     ed = by_id(app, "editor")
@@ -185,5 +230,8 @@ except Exception as e:  # report, don't hide
     failed += 1
     emit(event="error", msg=repr(e))
     print("error:", repr(e), flush=True)
+if checks_written != CHECKS:
+    failed += 1
+    print(f"expected {CHECKS} checks, wrote {checks_written}", flush=True)
 print("failed checks:", failed, flush=True)
 sys.exit(1 if failed else 0)

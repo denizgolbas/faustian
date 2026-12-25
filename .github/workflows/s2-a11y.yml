@@ -4,6 +4,9 @@ name: s2-a11y
 # screen reader uses: UI Automation on Windows, AT-SPI on Linux (Xvfb). macOS: the in-process
 # NSAccessibility self-probe, plus a cross-process AX read when the runner's process happens to
 # hold the Accessibility permission (the script never requests or changes it).
+# Each probe also runs once per deliberate tree defect (ci/mutations.sh) and must go red each
+# time. macOS runners are scarce in this repo's queue, so the macOS job runs on push to v3 and
+# on manual runs only, not on pull requests.
 on:
   push:
     branches: [v3]
@@ -14,6 +17,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: s2-a11y-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -27,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04, macos-15]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025", "ubuntu-24.04"]' || '["windows-2025", "ubuntu-24.04", "macos-15"]') }}
     defaults:
       run:
         shell: bash
@@ -82,6 +89,30 @@ jobs:
         if: runner.os == 'macOS'
         run: swift crates/s2-a11y/ci/probe-macos.swift target/debug/faustian-a11y-probe out
 
+      # Probe self-test: one run per S2_A11Y_BREAK defect; every one must fail the probe.
+      - name: mutations (Windows UIA probe)
+        if: runner.os == 'Windows'
+        run: |
+          crates/s2-a11y/ci/mutations.sh out/mutations powershell -NoProfile -ExecutionPolicy Bypass \
+            -File crates/s2-a11y/ci/probe-windows.ps1 target/debug/faustian-a11y-probe.exe '{out}'
+
+      - name: mutations (Linux AT-SPI probe)
+        if: runner.os == 'Linux'
+        run: crates/s2-a11y/ci/mutations.sh out/mutations crates/s2-a11y/ci/probe-linux.sh target/debug/faustian-a11y-probe '{out}'
+
+      - name: mutations (macOS self-probe)
+        if: runner.os == 'macOS'
+        run: crates/s2-a11y/ci/mutations.sh out/mutations crates/s2-a11y/ci/self-probe-macos.sh target/debug/faustian-a11y-probe '{out}'
+
+      - name: mutations (macOS cross-process probe, only if the runner is trusted)
+        if: runner.os == 'macOS'
+        run: |
+          if grep -q '"trusted":true' out/ax-external.jsonl; then
+            crates/s2-a11y/ci/mutations.sh out/mutations-ax swift crates/s2-a11y/ci/probe-macos.swift target/debug/faustian-a11y-probe '{out}'
+          else
+            echo "not trusted: no cross-process probe, nothing to self-test"
+          fi
+
       - name: summary
         if: always()
         run: |
@@ -90,6 +121,7 @@ jobs:
             echo '```'
             cat out/probe.jsonl out/self-probe.jsonl out/ax-external.jsonl 2>/dev/null \
               | grep -E '"event": ?"(check|ax_trusted)"' || echo "no probe log"
+            cat out/mutations/mutations.jsonl out/mutations-ax/mutations.jsonl 2>/dev/null || echo "no mutation log"
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
 

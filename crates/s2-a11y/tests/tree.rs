@@ -8,7 +8,7 @@ use gpui::{
 };
 use s2_a11y::{
     text::TextModel,
-    view::{AGENTS, EDITOR_NAME, EDITOR_TEXT, FIELD_NAME, ProbeView, SEND_NAME, bind_keys},
+    view::{AGENTS, Break, EDITOR_NAME, EDITOR_TEXT, FIELD_NAME, ProbeView, SEND_NAME, bind_keys},
 };
 use serde_json::Value;
 
@@ -151,6 +151,30 @@ fn caret_moves_update_the_editor(cx: &mut TestAppContext) {
         "Satır 3, sütun 3: println!(\"merhaba {ad}\");"
     );
     assert_eq!(view.read_with(cx, |v, _| v.editor.caret()), (2, 2));
+    // The caret a reader sees is the one on the node, not the label.
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor_caret_on_node()),
+        Some((2, 2))
+    );
+}
+
+#[gpui::test]
+fn caret_node_mutation_is_caught(cx: &mut TestAppContext) {
+    let (view, cx) = window(cx);
+    view.update(cx, |v, cx| {
+        v.brk = Some(Break::CaretNode);
+        cx.notify();
+    });
+    tree(cx);
+    assert_eq!(view.read_with(cx, |v, _| v.editor_caret_on_node()), None);
+}
+
+#[test]
+fn every_break_has_a_name() {
+    for (name, b) in Break::ALL {
+        assert_eq!(Break::parse(name), Some(b));
+    }
+    assert_eq!(Break::parse("nope"), None);
 }
 
 #[gpui::test]

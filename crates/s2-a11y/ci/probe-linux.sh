@@ -44,4 +44,5 @@ wait "$app" 2>/dev/null || true
 exit $rc
 INNER
 kill "$xvfb" 2>/dev/null || true
+wait "$xvfb" 2>/dev/null || true   # the next run (mutations.sh) reuses :99
 exit $rc

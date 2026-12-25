@@ -17,15 +17,37 @@ $log = Join-Path $Out 'probe.jsonl'
 Set-Content -Path $log -Value '' -NoNewline
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $failed = 0
+$checks = 0
 function Emit($obj) { [IO.File]::AppendAllText($log, ($obj | ConvertTo-Json -Compress) + "`n", $utf8) }
-function Check($name, [bool]$ok, $detail) {
+function Check($name, [bool]$ok, $detail, $element = $null) {
   if (-not $ok) { $script:failed++ }
-  Emit ([ordered]@{ event = 'check'; os = 'windows'; name = $name; ok = $ok; detail = "$detail" })
+  $script:checks++
+  $rec = [ordered]@{ event = 'check'; os = 'windows'; name = $name; ok = $ok; detail = "$detail" }
+  if ($null -ne $element) { $rec.element = $true; $rec.as_intended = $element }
+  Emit $rec
   Write-Host ("{0,-28} {1}  {2}" -f $name, $(if ($ok) { 'ok' } else { 'FAIL' }), $detail)
 }
+# One interaction check; an exception inside it is that check failing, not a crash.
+function Guarded($name, [scriptblock]$sb) { try { & $sb } catch { Check $name $false "error: $_" } }
 function S([int[]]$cps) { -join ($cps | ForEach-Object { [char]$_ }) }
 $typed = 'merhaba ' + (S 0x11F, 0xFC, 0x15F)          # "merhaba ğüş"
 $sent = 'G' + (S 0xF6) + 'nderildi: ' + $typed          # "Gönderildi: merhaba ğüş"
+$ci = S 0x131; $co = S 0xF6; $cu = S 0xFC
+# The ten elements under the window: AutomationId, exact control type, exact name, and whether
+# the type is what the app asked for (a Heading comes out as plain Text in UIA).
+$expected = @(
+  @('heading', 'ControlType.Text', 'Ekran okuyucu denemesi', $false),
+  @('agent-list', 'ControlType.List', 'Ajanlar', $true),
+  @('agent-0', 'ControlType.ListItem', "Test onar${ci}m${ci}", $true),
+  @('agent-1', 'ControlType.ListItem', "Belge yaz${ci}m${ci}", $true),
+  @('agent-2', 'ControlType.ListItem', 'Kod incelemesi', $true),
+  @('message', 'ControlType.Edit', 'Mesaj', $true),
+  @('send', 'ControlType.Button', "G${co}nder", $true),
+  @('status', 'ControlType.Text', "Durum: haz${ci}r", $true),
+  @('editor', 'ControlType.Edit', "Edit${co}r: main.rs", $true),
+  @('caret', 'ControlType.Text', "Sat${ci}r 1, s${cu}tun 1: fn main() {", $true)
+)
+$wantChecks = $expected.Count + 4   # + field echo, button press, editor line, focus action
 
 $p = Start-Process -FilePath $Exe -PassThru `
   -ArgumentList @('--exit-after-ms', '90000', '--dump-tree', (Join-Path $Out 'gpui-tree.json')) `
@@ -61,57 +83,62 @@ try {
   }
   Walk $win 0
 
-  foreach ($want in @(@('agent-list', 'ControlType.List'), @('send', 'ControlType.Button'),
-      @('message', 'ControlType.Edit'), @('editor', 'ControlType.Edit'))) {
-    $el = ById $want[0]
-    $ok = $el -and $el.Current.ControlType.ProgrammaticName -eq $want[1] -and $el.Current.Name
-    Check "role_and_name:$($want[0])" $ok $(if ($el) { "$($el.Current.ControlType.ProgrammaticName) '$($el.Current.Name)'" } else { 'missing' })
+  foreach ($e in $expected) {
+    $el = ById $e[0]
+    $ok = [bool]$el -and $el.Current.ControlType.ProgrammaticName -ceq $e[1] -and $el.Current.Name -ceq $e[2]
+    Check "element:$($e[0])" $ok $(if ($el) { "$($el.Current.ControlType.ProgrammaticName) '$($el.Current.Name)'" } else { 'missing' }) $e[3]
   }
-  $items = 0..2 | ForEach-Object { ById "agent-$_" } | Where-Object { $_ -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.ListItem' }
-  Check 'list_items' (@($items).Count -eq 3) ("{0} items: {1}" -f @($items).Count, ((@($items) | ForEach-Object { $_.Current.Name }) -join ', '))
 
   # Text field: set the value through ValuePattern (what a reader's "type into field" does).
-  $field = ById 'message'
-  $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($typed)
-  Start-Sleep -Milliseconds 500
-  $v = (ById 'message').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
-  Check 'field_echo' ($v -eq $typed) "value='$v'"
+  Guarded 'field_echo' {
+    $field = ById 'message'
+    $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($typed)
+    Start-Sleep -Milliseconds 500
+    $v = (ById 'message').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+    Check 'field_echo' ($v -ceq $typed) "value='$v'"
+  }
 
   # Button: Invoke, then read the status label.
-  (ById 'send').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-  Start-Sleep -Milliseconds 500
-  $status = (ById 'status').Current.Name
-  Check 'button_press' ($status -eq $sent) "status='$status'"
+  Guarded 'button_press' {
+    (ById 'send').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Milliseconds 500
+    $status = (ById 'status').Current.Name
+    Check 'button_press' ($status -ceq $sent) "status='$status'"
+  }
 
   # Editor: TextPattern. Read the caret's line, move the caret to line 3 col 5, read it again.
-  $TP = [System.Windows.Automation.TextPattern]
-  $TU = [System.Windows.Automation.Text.TextUnit]
-  $ed = ById 'editor'
-  $tp = $ed.GetCurrentPattern($TP::Pattern)
-  $line0 = $tp.GetSelection()[0].Clone(); $line0.ExpandToEnclosingUnit($TU::Line)
-  Emit ([ordered]@{ event = 'caret_line_before'; text = $line0.GetText(-1) })
-  $r = $tp.DocumentRange.Clone()
-  $r.MoveEndpointByRange([System.Windows.Automation.Text.TextPatternRangeEndpoint]::End, $r,
-    [System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start)
-  [void]$r.Move($TU::Line, 2); [void]$r.Move($TU::Character, 4)
-  $r.Select()
-  Start-Sleep -Milliseconds 500
-  $tp = (ById 'editor').GetCurrentPattern($TP::Pattern)
-  $line = $tp.GetSelection()[0].Clone(); $line.ExpandToEnclosingUnit($TU::Line)
-  $text = $line.GetText(-1)
-  $caret = (ById 'caret').Current.Name
-  Check 'editor_line' ($text -like '*println!*' -and $caret -like 'Sat*r 3, s*tun 5*') "line='$($text.TrimEnd())' caret_label='$caret'"
+  Guarded 'editor_line' {
+    $TP = [System.Windows.Automation.TextPattern]
+    $TU = [System.Windows.Automation.Text.TextUnit]
+    $ed = ById 'editor'
+    $tp = $ed.GetCurrentPattern($TP::Pattern)
+    $line0 = $tp.GetSelection()[0].Clone(); $line0.ExpandToEnclosingUnit($TU::Line)
+    Emit ([ordered]@{ event = 'caret_line_before'; text = $line0.GetText(-1) })
+    $r = $tp.DocumentRange.Clone()
+    $r.MoveEndpointByRange([System.Windows.Automation.Text.TextPatternRangeEndpoint]::End, $r,
+      [System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start)
+    [void]$r.Move($TU::Line, 2); [void]$r.Move($TU::Character, 4)
+    $r.Select()
+    Start-Sleep -Milliseconds 500
+    $tp = (ById 'editor').GetCurrentPattern($TP::Pattern)
+    $line = $tp.GetSelection()[0].Clone(); $line.ExpandToEnclosingUnit($TU::Line)
+    $text = $line.GetText(-1)
+    $caret = (ById 'caret').Current.Name
+    Check 'editor_line' ($text -like '*println!*' -and $caret -clike "Sat${ci}r 3, s${cu}tun 5*") "line='$($text.TrimEnd())' caret_label='$caret'"
+  }
 
   # Focus through UIA (SetFocus -> AccessKit Focus action) and read it back.
   # On a runner the window may not hold system focus, so the OS-side focused element is only
   # logged; the check is that the request reached GPUI (its own tree dump names the focus).
-  (ById 'agent-1').SetFocus()
-  Start-Sleep -Milliseconds 600
-  $f = $AE::FocusedElement
-  Emit ([ordered]@{ event = 'os_focus'; id = $f.Current.AutomationId; name = $f.Current.Name })
-  $j = Get-Content -Raw -Encoding UTF8 (Join-Path $Out 'gpui-tree.json') | ConvertFrom-Json
-  $gf = $j.nodes.($j.gpui_focus).aria.label
-  Check 'focus_action' ($gf -eq ('Belge yaz' + (S 0x131) + 'm' + (S 0x131))) "gpui_focus='$gf' os_focus='$($f.Current.AutomationId)'"
+  Guarded 'focus_action' {
+    (ById 'agent-1').SetFocus()
+    Start-Sleep -Milliseconds 600
+    $f = $AE::FocusedElement
+    Emit ([ordered]@{ event = 'os_focus'; id = $f.Current.AutomationId; name = $f.Current.Name })
+    $j = Get-Content -Raw -Encoding UTF8 (Join-Path $Out 'gpui-tree.json') | ConvertFrom-Json
+    $gf = $j.nodes.($j.gpui_focus).aria.label
+    Check 'focus_action' ($gf -eq ('Belge yaz' + (S 0x131) + 'm' + (S 0x131))) "gpui_focus='$gf' os_focus='$($f.Current.AutomationId)'"
+  }
 }
 catch {
   $failed++
@@ -121,5 +148,6 @@ catch {
 finally {
   if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
 }
+if ($checks -ne $wantChecks) { $failed++; Write-Host "expected $wantChecks checks, wrote $checks" }
 Write-Host "failed checks: $failed"
 exit [int]($failed -gt 0)

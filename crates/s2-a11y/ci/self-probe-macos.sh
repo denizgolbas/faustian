@@ -20,5 +20,10 @@ echo "app types seen: $(sort "$types" | uniq -c | tr '\n' ' ')"
 if grep -q 'type="Foreground"' "$types"; then echo "probe app was a Foreground (Dock) app"; exit 1; fi
 grep '"event":"check"' "$out/self-probe.jsonl" || true
 grep -q '"self_probe_done"' "$out/self-probe.jsonl" || { echo "self-probe did not finish"; tail -40 "$out/stderr.txt"; exit 1; }
-if grep '"event":"check"' "$out/self-probe.jsonl" | grep -q '"ok":false'; then echo "some checks failed"; exit 1; fi
+# A run that writes fewer checks than expected (e.g. no content view found) must not pass.
+want=13  # macos_probe::CHECKS: 10 elements + field echo + button press + editor line
+total=$(grep -c '"event":"check"' "$out/self-probe.jsonl" || true)
+passed=$(grep '"event":"check"' "$out/self-probe.jsonl" | grep -c '"ok":true' || true)
+echo "checks: $passed/$total passed, $want expected"
+[ "$total" -eq "$want" ] && [ "$passed" -eq "$want" ] || { echo "macOS self-probe failed"; exit 1; }
 echo "all macOS self-probe checks passed"

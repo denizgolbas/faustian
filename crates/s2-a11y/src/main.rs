@@ -6,7 +6,7 @@ use gpui::{
 };
 use s2_a11y::{
     js, parse_args, report,
-    view::{ProbeView, WINDOW_TITLE, bind_keys},
+    view::{Break, ProbeView, WINDOW_TITLE, bind_keys},
 };
 
 fn main() {
@@ -20,6 +20,21 @@ fn main() {
             );
             std::process::exit(2);
         }
+    };
+
+    // CI mutation runs: one deliberate defect in the tree (see `view::Break`).
+    let brk = match std::env::var("S2_A11Y_BREAK") {
+        Ok(name) if !name.is_empty() => match Break::parse(&name) {
+            Some(b) => {
+                report("break", &format!(",\"name\":{}", js(&name)));
+                Some(b)
+            }
+            None => {
+                eprintln!("faustian-a11y-probe: unknown S2_A11Y_BREAK={name}");
+                std::process::exit(2);
+            }
+        },
+        _ => None,
     };
 
     let app = gpui_platform::application();
@@ -46,7 +61,11 @@ fn main() {
             ..Default::default()
         };
         let window = cx.open_window(options, move |window: &mut Window, cx: &mut App| {
-            let view = cx.new(ProbeView::new);
+            let view = cx.new(|cx| {
+                let mut v = ProbeView::new(cx);
+                v.brk = brk;
+                v
+            });
             let focus = view.read(cx).focus_handle(cx);
             window.focus(&focus, cx);
             window.on_next_frame(move |_, _| {

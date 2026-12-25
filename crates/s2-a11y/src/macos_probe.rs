@@ -4,9 +4,10 @@
 //! VoiceOver and every other AX client end up calling these same NSAccessibility methods on
 //! the objects `accesskit_macos` hangs under GPUI's content view. A cross-process AX client
 //! (what VoiceOver is) needs the Accessibility permission, which this machine's tools do not
-//! have and which we must not grant; GitHub's macOS runners are not available to this project.
-//! So this is the strongest automatic macOS check we can make: the adapter's real objects,
-//! the real activation path, the real actions — but not the AX IPC hop and not VoiceOver.
+//! have and which we must not grant. `ci/probe-macos.swift` makes that cross-process read in
+//! CI when the runner happens to be trusted. This self-probe works everywhere: the adapter's
+//! real objects, the real activation path, the real actions — but not the AX IPC hop and not
+//! VoiceOver.
 
 use std::{ffi::CStr, time::Duration};
 
@@ -85,6 +86,7 @@ unsafe fn children(o: Obj) -> Vec<Obj> {
 pub struct AxNode {
     pub depth: usize,
     pub role: Option<String>,
+    pub subrole: Option<String>,
     pub title: Option<String>,
     pub label: Option<String>,
     pub id: Option<String>,
@@ -95,6 +97,7 @@ unsafe fn describe(o: Obj, depth: usize) -> AxNode {
     AxNode {
         depth,
         role: ax_string!(o, accessibilityRole),
+        subrole: ax_string!(o, accessibilitySubrole),
         title: ax_string!(o, accessibilityTitle),
         label: ax_string!(o, accessibilityLabel),
         id: ax_string!(o, accessibilityIdentifier),
@@ -153,13 +156,115 @@ fn find(nodes: &[(Obj, AxNode)], id: &str) -> Option<Obj> {
         .map(|(o, _)| *o)
 }
 
-/// What VoiceOver speaks as the element's text: AXTitle, AXLabel, or (static text) AXValue.
-fn name_of(n: &AxNode) -> Option<&str> {
-    n.title
-        .as_deref()
-        .or(n.label.as_deref())
-        .or(n.value.as_deref())
-        .filter(|s| !s.is_empty())
+/// The ten elements under the window, as an AX client must see them: id, AX role, where the
+/// spoken text is (AXTitle, or AXValue for static text) and the exact text. `as_intended` is
+/// false where AccessKit's macOS mapping is not what the app asked for (still checked exactly).
+struct Expected {
+    id: &'static str,
+    role: &'static str,
+    /// Checked when set: a list item and a plain group are both AXGroup on macOS and differ
+    /// only here (Group has AXApplicationGroup, ListItem none).
+    subrole: Option<&'static str>,
+    from_value: bool,
+    name: &'static str,
+    as_intended: bool,
+}
+
+const EXPECTED: [Expected; 10] = [
+    Expected {
+        id: ids::HEADING,
+        role: "Heading",
+        subrole: None,
+        from_value: false,
+        name: "Ekran okuyucu denemesi",
+        as_intended: false,
+    },
+    Expected {
+        id: ids::LIST,
+        role: "AXList",
+        subrole: None,
+        from_value: false,
+        name: "Ajanlar",
+        as_intended: true,
+    },
+    Expected {
+        id: "agent-0",
+        role: "AXGroup",
+        subrole: Some("AXUnknown"),
+        from_value: false,
+        name: "Test onarımı",
+        as_intended: false,
+    },
+    Expected {
+        id: "agent-1",
+        role: "AXGroup",
+        subrole: Some("AXUnknown"),
+        from_value: false,
+        name: "Belge yazımı",
+        as_intended: false,
+    },
+    Expected {
+        id: "agent-2",
+        role: "AXGroup",
+        subrole: Some("AXUnknown"),
+        from_value: false,
+        name: "Kod incelemesi",
+        as_intended: false,
+    },
+    Expected {
+        id: ids::FIELD,
+        role: "AXTextField",
+        subrole: None,
+        from_value: false,
+        name: "Mesaj",
+        as_intended: true,
+    },
+    Expected {
+        id: ids::SEND,
+        role: "AXButton",
+        subrole: None,
+        from_value: false,
+        name: "Gönder",
+        as_intended: true,
+    },
+    Expected {
+        id: ids::STATUS,
+        role: "AXStaticText",
+        subrole: None,
+        from_value: true,
+        name: "Durum: hazır",
+        as_intended: true,
+    },
+    Expected {
+        id: ids::EDITOR,
+        role: "AXTextArea",
+        subrole: None,
+        from_value: false,
+        name: "Editör: main.rs",
+        as_intended: true,
+    },
+    Expected {
+        id: ids::CARET,
+        role: "AXStaticText",
+        subrole: None,
+        from_value: true,
+        name: "Satır 1, sütun 1: fn main() {",
+        as_intended: true,
+    },
+];
+
+/// Number of `check` lines a complete self-probe writes (10 elements + 3 interactions).
+pub const CHECKS: usize = 13;
+
+fn element_check(id: &str, ok: bool, as_intended: bool, detail: &str) {
+    report(
+        "check",
+        &format!(
+            ",\"name\":{},\"ok\":{ok},\"element\":true,\"as_intended\":{as_intended},\"detail\":{}",
+            js(&format!("element:{id}")),
+            js(detail)
+        ),
+    );
 }
 
 fn check(name: &str, ok: bool, detail: &str) {
@@ -203,32 +308,24 @@ pub fn spawn(window: AnyWindowHandle, cx: &mut App) {
                     ),
                 );
             }
-            let by_id = |id: &str| nodes.iter().find(|(_, n)| n.id.as_deref() == Some(id));
-            for (id, want_role) in [
-                (ids::LIST, "AXList"),
-                (ids::SEND, "AXButton"),
-                (ids::FIELD, "AXTextField"),
-                (ids::EDITOR, "AXTextArea"),
-            ] {
-                let got = by_id(id).map(|(_, n)| n.clone());
-                let ok = got.as_ref().is_some_and(|n| {
-                    n.role.as_deref() == Some(want_role) && name_of(n).is_some_and(|s| !s.is_empty())
+            for e in EXPECTED {
+                let got = nodes
+                    .iter()
+                    .find(|(_, n)| n.id.as_deref() == Some(e.id))
+                    .map(|(_, n)| n.clone());
+                let name = got.as_ref().and_then(|n| match e.from_value {
+                    true => n.value.clone(),
+                    false => n.title.clone(),
                 });
-                check(
-                    &format!("role_and_name:{id}"),
-                    ok,
-                    &format!("{got:?}"),
-                );
+                let ok = got
+                    .as_ref()
+                    .is_some_and(|n| {
+                        n.role.as_deref() == Some(e.role)
+                            && e.subrole.is_none_or(|sr| n.subrole.as_deref() == Some(sr))
+                    })
+                    && name.as_deref() == Some(e.name);
+                element_check(e.id, ok, e.as_intended, &format!("{got:?}"));
             }
-            let items = nodes
-                .iter()
-                .filter(|(_, n)| {
-                    n.id
-                        .as_deref()
-                        .is_some_and(|i| i.starts_with(ids::ITEM_PREFIX) && i != ids::LIST)
-                })
-                .count();
-            check("list_items", items == 3, &format!("{items} items"));
             nodes.len()
         });
         report("ax_tree", &format!(",\"nodes\":{}", dumped.unwrap_or(0)));
@@ -260,7 +357,7 @@ pub fn spawn(window: AnyWindowHandle, cx: &mut App) {
                 .iter()
                 .find(|(_, n)| n.id.as_deref() == Some(ids::STATUS))
                 .map(|(_, n)| n.clone());
-            let text = status.as_ref().and_then(|n| name_of(n).map(str::to_string));
+            let text = status.as_ref().and_then(|n| n.value.clone());
             check(
                 "button_press",
                 text.as_deref() == Some("Gönderildi: merhaba ğüş"),
@@ -291,10 +388,14 @@ pub fn spawn(window: AnyWindowHandle, cx: &mut App) {
             let caret = nodes
                 .iter()
                 .find(|(_, n)| n.id.as_deref() == Some(ids::CARET))
-                .and_then(|(_, n)| name_of(n).map(str::to_string));
+                .and_then(|(_, n)| n.value.clone());
             check(
                 "editor_line",
-                line == 2 && text.as_deref().is_some_and(|t| t.contains("println!")),
+                line == 2
+                    && text.as_deref().is_some_and(|t| t.contains("println!"))
+                    && caret
+                        .as_deref()
+                        .is_some_and(|c| c.starts_with("Satır 3, sütun 5")),
                 &format!("line={line} range={range:?} text={text:?} caret_label={caret:?}"),
             );
         });
@@ -315,4 +416,14 @@ pub fn spawn_measure(window: AnyWindowHandle, cx: &mut App) {
         cx.update(|cx| cx.quit());
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn check_count_matches_the_script() {
+        // ci/self-probe-macos.sh hard-codes this number.
+        assert_eq!(super::CHECKS, super::EXPECTED.len() + 3);
+        assert_eq!(super::CHECKS, 13);
+    }
 }
