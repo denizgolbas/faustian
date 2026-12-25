@@ -28,16 +28,14 @@ on:
       - ".gitattributes"
       - ".github/workflows/review-ledger.yml"
   pull_request:
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
     paths:
       - "hub/review-ledger/**"
       - "crates/faustian-review-ledger/**"
       - "crates/faustian-proto/**"
       - "schema/**"
       - "xtask/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".gitattributes"
       - ".github/workflows/review-ledger.yml"
   workflow_dispatch:
 
