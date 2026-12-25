@@ -1,0 +1,1 @@
+session=wayland-kwin WAYLAND_DISPLAY=wl-wayland-kwin DISPLAY=

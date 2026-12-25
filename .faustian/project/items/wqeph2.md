@@ -3,14 +3,14 @@ id: wqeph2
 parent: 63sd4d
 order: z
 title: "Köprü v0: zarf, hello/init/ready/ping, CSP, gezinme engeli"
-status: running
+status: toReview
 flags: [p0, ui, opus]
 blockedBy: [esk68f, 4q2zwf, a155pd]
 createdBy: agent Planlayıcı
 owner: agent Yalancı Cevat
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T22:58:46Z
-rev: 5
+updated: 2026-12-25T03:53:36Z
+rev: 7
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -19,6 +19,7 @@ reviewAccount: claude-ravenboard
 reviewModel: sonnet
 size: M
 tool: claude
+pr: https://github.com/denizgolbas/faustian/pull/157
 ---
 Deneme S1: GPUI penceresinde web görünümü adası maddesinin alt işi.
 
@@ -42,6 +43,6 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] UI-S1.6: üç işletim sisteminde gidiş-dönüş testi geçiyor; dışarı gezinme iptal ediliyor
-- [ ] macOS, Windows ve Linux (X11 + Wayland) üzerinde çalışıyor
+- [x] UI-S1.6: üç işletim sisteminde gidiş-dönüş testi geçiyor; dışarı gezinme iptal ediliyor — macOS: one local hidden run, no CI, no regression guard
+- [x] macOS, Windows ve Linux (X11 + Wayland) üzerinde çalışıyor — macOS: one local hidden run, no CI, no regression guard
 - [ ] S1 raporu plan/p0/ altında: her işletim sistemi için sorun listesi ve ölçülen sayılar

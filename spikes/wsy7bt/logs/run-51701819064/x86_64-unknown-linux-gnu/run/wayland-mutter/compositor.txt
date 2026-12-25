@@ -1,0 +1,42 @@
+libmutter-Message: 01:45:33.398: Running Mutter (using mutter 48.7) as a Wayland display server
+libmutter-Message: 01:45:33.488: Created surfaceless renderer without GPU
+libmutter-Message: 01:45:33.516: Added virtual monitor Meta-0
+libmutter-Message: 01:45:33.521: Using Wayland display name 'wl-wayland-mutter'
+
+(mutter:27038): mutter-WARNING **: 01:45:33.523: Failed to acquire org.freedesktop.locale1 proxy: Could not connect: No such file or directory
+
+(mutter:27038): libmutter-WARNING **: 01:45:33.528: Failed to connect to colord daemon: Could not connect: No such file or directory
+PASS native Wayland client, no X display
+PASS GPUI window opened
+PASS WPE view created
+PASS page reported ready
+PASS WPE exported a frame (shm)
+PASS GPUI drew 10 frames
+PASS frame size is the window size
+
+(mutter:27038): GLib-GIO-CRITICAL **: 01:45:39.998: g_settings_get_value: assertion 'G_IS_SETTINGS (settings)' failed
+
+(mutter:27038): GLib-CRITICAL **: 01:45:39.998: g_variant_get_type: assertion 'value != NULL' failed
+
+(mutter:27038): GLib-CRITICAL **: 01:45:39.998: g_variant_type_is_subtype_of: assertion 'g_variant_type_check (type)' failed
+
+(mutter:27038): GLib-CRITICAL **: 01:45:39.998: g_variant_get_boolean: assertion 'g_variant_is_of_type (value, G_VARIANT_TYPE_BOOLEAN)' failed
+
+(mutter:27038): GLib-CRITICAL **: 01:45:39.999: g_variant_unref: assertion 'value != NULL' failed
+PASS drive.py finished without error
+PASS screenshot taken
+PASS shot: red band at the top
+PASS shot: green page background
+PASS shot: blue input field
+PASS GPUI got the click
+PASS GPUI click is at 640,500
+PASS page got the click
+PASS page click is where GPUI saw it
+PASS click landed on the input field
+PASS input field took focus
+PASS GPUI got 7 key presses
+PASS typing reached the page
+PASS clean quit (exit 0)
+PASS no crash of the web process
+PASS no panic
+libmutter-Message: 01:46:03.936: Removed virtual monitor Meta-0

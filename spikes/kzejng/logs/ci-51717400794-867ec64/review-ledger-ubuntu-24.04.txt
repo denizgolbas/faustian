@@ -1,0 +1,84 @@
+schema: 12 generated files match schema/
+review-ledger fixtures: 122 files (90 torn cases), 0 differ
+✔ the fixtures are what the writer makes today (58.458004ms)
+✔ a new ledger: format.json, project.json, the first segment, the lock (6.935663ms)
+✔ records are written in schema order, absent fields left out, t given or the clock's (3.595023ms)
+✔ seq goes on after the ledger is opened again (4.872968ms)
+✔ what the schema does not know is refused, and then nothing of the batch is written (7.529624ms)
+✔ the string shapes agree with the format cases (1.135265ms)
+✔ a segment is closed when the next batch would take it past the limit (9.455169ms)
+✔ the torn-line corpus: the torn end is cut off when the ledger is opened, damage is not touched (129.913203ms)
+✔ every prefix of a golden segment opens as its whole lines (2951.824518ms)
+✔ a higher v opens read-only: nothing is made, locked, cut off or appended (6.339556ms)
+✔ a format.json or project.json that is not this ledger's is refused (2.788158ms)
+✔ one writer: the lock is held, given up, and taken over only when its process is gone (9.19961ms)
+✔ one writer, with real processes: a live one holds the lock, a dead one and a reused pid do not (11.669501ms)
+✔ the cut of a torn end is on disk before anything is appended (17.647586ms)
+✔ a sync that fails stops the ledger: the outcome of what was written is not known (306.658343ms)
+✔ a decision is on disk before append returns; observations within 100 ms (324.762189ms)
+✔ a write that fails half way leaves no half line behind (92.613495ms)
+✔ said is cut between characters (0.23211ms)
+✔ the project key is the start of the sha256 of the canonical root (107.044806ms)
+ℹ tests 19
+ℹ pass 19
+ℹ fail 0
+ℹ duration_ms 4114.901908
+     Running unittests src/lib.rs (target/debug/build/faustian-review-ledger/377d13e70c63ae93/out/faustian_review_ledger-377d13e70c63ae93)
+running 5 tests
+test ids::tests::a_hunk_id_is_written_as_it_is_read ... ok
+test ids::tests::windows_device_names_and_streams_are_not_plain_names ... ok
+test ids::tests::a_path_never_leaves_its_root ... ok
+test key::tests::the_key_is_the_start_of_the_sha256 ... ok
+test key::tests::the_verbatim_prefix_is_dropped ... ok
+     Running tests/fixtures.rs (target/debug/build/faustian-review-ledger/2d1c79680bec9838/out/fixtures-2d1c79680bec9838)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 10 tests
+test a_project_without_a_ledger_reads_as_empty ... ok
+test every_id_in_the_golden_ledger_reads_as_its_type ... ok
+test a_higher_v_opens_read_only ... ok
+test golden_records_written_by_the_node_writer_read_back_the_same ... ok
+test shapes_are_checked_in_lists_and_named_like_the_writer_names_them ... ok
+test open_enums_read_as_other_and_closed_ones_are_damage ... ok
+test paths_with_a_backslash_or_not_nfc_are_read ... ok
+test the_string_shapes_agree_with_the_format_cases ... ok
+test the_torn_line_corpus ... ok
+test every_prefix_of_the_golden_ledger_reads_as_its_whole_lines ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.82s
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+✔ the Rust reader is there (4.428224ms)
+✔ 400 records of every type, in batches and segments, read back the same (134.29997ms)
+✔ the torn-line corpus, end to end: the writer repairs and appends, the reader reads the whole (1330.14375ms)
+✔ a higher v: both sides call the ledger read-only (56.681173ms)
+✔ both sides give a project the same key (73.385429ms)
+✔ a reader beside a writing hub always sees a whole prefix (768.992529ms)
+ℹ 26 reads while the hub wrote, 25 of them midway
+✔ broken bytes: the writer and the reader agree on what is torn and what is damage (2219.877632ms)
+ℹ 400 mutants: 33 whole, 140 torn, 227 damaged
+ℹ tests 7
+ℹ pass 7
+ℹ fail 0
+ℹ duration_ms 4648.085173
+✔ JavaScript: agents lack changesDecide by default (2.186457ms)
+✔ JavaScript: a chat the user gave changesDecide may decide, and still not speak for the app (0.529266ms)
+✔ JavaScript: the rows of plan/04-deep §4.4, under plan/12's names (1.078552ms)
+✔ JavaScript: arguments and data of the change-set ops (1.471187ms)
+✔ TypeScript: agents lack changesDecide by default (2.200597ms)
+✔ TypeScript: a chat the user gave changesDecide may decide, and still not speak for the app (0.319578ms)
+✔ TypeScript: the rows of plan/04-deep §4.4, under plan/12's names (0.720637ms)
+✔ TypeScript: arguments and data of the change-set ops (1.526764ms)
+✔ schema/ops.json (hub.ops): the same rows, each with how the CLI reaches it (0.646658ms)
+✔ the TypeScript and JavaScript files carry the same grants (0.304186ms)
+ℹ tests 10
+ℹ pass 10
+ℹ fail 0
+ℹ duration_ms 167.841564
+     Running tests/changes.rs (target/debug/build/faustian-proto/345d42dd6ce5ba55/out/changes-345d42dd6ce5ba55)
+running 6 tests
+test a_chat_given_changes_decide_may_decide_but_never_speaks_for_the_app ... ok
+test a_ledger_record_of_a_later_type_or_with_later_fields_is_read_not_refused ... ok
+test agents_lack_changes_decide_by_default ... ok
+test the_rows_of_plan_04_are_in_the_table_the_cli_and_mcp_are_built_from ... ok
+test arguments_of_the_change_set_ops_are_checked_like_every_op ... ok
+test ledger_and_change_set_samples_round_trip_through_the_types ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

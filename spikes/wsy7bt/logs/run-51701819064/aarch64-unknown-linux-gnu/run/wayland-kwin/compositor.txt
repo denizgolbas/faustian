@@ -1,0 +1,20 @@
+Detected locale "C" with character encoding "ANSI_X3.4-1968", which is not UTF-8.
+Qt depends on a UTF-8 locale, and has switched to "C.UTF-8" instead.
+If this causes problems, reconfigure your locale. See the locale(1) manual
+for more information.
+Accepting client connections on sockets: QList("wl-wayland-kwin")
+"applications.menu"  not found in  QList()
+kwin_core: Configured compositor not supported by Platform. Falling back to defaults
+kwin_decorations: Could not locate decoration plugin "org.kde.breeze"
+kwin_decorations: Could not locate decoration plugin "org.kde.kwin.aurorae"
+PASS native Wayland client, no X display
+PASS GPUI window opened
+PASS WPE view created
+PASS page reported ready
+PASS WPE exported a frame (shm)
+PASS GPUI drew 10 frames
+PASS frame size is the window size
+PASS clean quit (exit 0)
+PASS no crash of the web process
+PASS no panic
+QThreadStorage: Thread 0xaaf196cfc4c0 exited after QThreadStorage 7 destroyed

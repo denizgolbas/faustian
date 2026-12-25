@@ -1,0 +1,7 @@
+{"files":34496,"bytes":2147496735}
+{"tool":"kod_bench-memmem","cache":"warm","run":1,"ms":580.1,"files":34496,"matching_files":356,"matching_lines":428}
+{"tool":"rg","cache":"warm","run":1,"ms":424.0,"matching_files":356,"matching_lines":428}
+{"tool":"kod_bench-memmem","cache":"warm","run":2,"ms":698.6,"files":34496,"matching_files":356,"matching_lines":428}
+{"tool":"rg","cache":"warm","run":2,"ms":420.7,"matching_files":356,"matching_lines":428}
+{"tool":"kod_bench-memmem","cache":"warm","run":3,"ms":651.3,"files":34496,"matching_files":356,"matching_lines":428}
+{"tool":"rg","cache":"warm","run":3,"ms":461.8,"matching_files":356,"matching_lines":428}

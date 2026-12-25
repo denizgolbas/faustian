@@ -90,11 +90,22 @@ fn shape(n: &Node) -> String {
     match n {
         Node::Any => "any".into(),
         Node::Bool => "boolean".into(),
-        Node::Str { enumv: Some(e), .. } => e
-            .iter()
-            .map(|x| format!("`{x}`"))
-            .collect::<Vec<_>>()
-            .join(" | "),
+        Node::Str {
+            enumv: Some(e),
+            open,
+            ..
+        } => {
+            let known = e
+                .iter()
+                .map(|x| format!("`{x}`"))
+                .collect::<Vec<_>>()
+                .join(" | ");
+            if *open {
+                format!("{known} | … (open)")
+            } else {
+                known
+            }
+        }
         Node::Str { .. } => "string".into(),
         Node::Int { min, max } => match (min, max) {
             (Some(a), Some(b)) => format!("integer {a}–{b}"),
@@ -132,6 +143,32 @@ pub fn markdown(s: &Schema, hash: &str) -> String {
             c.exit,
             md(&c.meaning)
         );
+    }
+    let _ = writeln!(
+        o,
+        "\n## Client codes\n\nStates of the client with a CLI word and exit but no hub error behind them.\n\n| CLI word | Exit | Meaning |\n|---|---|---|"
+    );
+    for c in &s.client_codes {
+        let _ = writeln!(o, "| `{}` | {} | {} |", c.word, c.exit, md(&c.meaning));
+    }
+    let _ = writeln!(
+        o,
+        "\n## Bye codes\n\nThe codes a hub may close a connection with (`bye.code`).\n\n| Code | When |\n|---|---|"
+    );
+    for (code, why) in &s.bye_codes {
+        let _ = writeln!(o, "| `{code}` | {} |", md(why));
+    }
+    let _ = writeln!(
+        o,
+        "\n## Wire format\n\n{}\n\n| Name | Value |\n|---|---|",
+        md(&s.wire_notes)
+    );
+    for (name, v) in &s.wire {
+        let v = match v {
+            crate::ir::WireValue::Int(n) => n.to_string(),
+            crate::ir::WireValue::Bytes(b) => format!("{:?}", String::from_utf8_lossy(b)),
+        };
+        let _ = writeln!(o, "| `{name}` | `{v}` |");
     }
     let mut area = String::new();
     for op in &s.ops {
