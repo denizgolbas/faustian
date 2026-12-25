@@ -6,7 +6,7 @@ use crate::{mutate::Fault, safe_origin};
 
 pub const USAGE: &str = "usage: faustian-s3-chats --scenario <origin|render|stream|switch|scroll|memory> \
 --pages <v2 extension/media dir> --out <dir> [--strings <json>] [--sharing separate|shared] [--suffix .localhost] \
-[--origin-mode strict|open] [--exit-after-ms N] [--settle-ms N] [--steady-ms N] [--verbose] \
+[--origin-mode strict|open] [--csp plan|style-attr] [--exit-after-ms N] [--settle-ms N] [--steady-ms N] [--verbose] \
 [--mutate <fault>]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +63,9 @@ pub struct Args {
     pub suffix: String,
     /// The origin probe page with the island CSP (`strict`) or with `connect-src` open.
     pub origin_open: bool,
+    /// Serve the pages with `style-src-attr 'unsafe-inline'` added to the plan's CSP: the
+    /// debt plan/03 §4.5 allows for reused code that sets `style="…"`.
+    pub style_attr: bool,
     pub exit_after: Duration,
     /// How long memory may settle after an island is ready, before it is sampled.
     pub settle: Duration,
@@ -84,6 +87,7 @@ pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         shared: true,
         suffix: safe_origin::CHOSEN.into(),
         origin_open: false,
+        style_attr: false,
         exit_after: Duration::from_secs(300),
         settle: Duration::from_secs(3),
         steady: Duration::from_secs(30),
@@ -128,6 +132,13 @@ pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                     v => return Err(format!("bad --origin-mode: {v} (strict or open)")),
                 }
             }
+            "--csp" => {
+                args.style_attr = match value("--csp")?.as_str() {
+                    "style-attr" => true,
+                    "plan" => false,
+                    v => return Err(format!("bad --csp: {v} (plan or style-attr)")),
+                }
+            }
             "--exit-after-ms" => args.exit_after = ms("--exit-after-ms", it.next())?,
             "--settle-ms" => args.settle = ms("--settle-ms", it.next())?,
             "--steady-ms" => args.steady = ms("--steady-ms", it.next())?,
@@ -164,7 +175,13 @@ mod tests {
         assert_eq!(a.settle, Duration::from_millis(500));
         assert_eq!(a.suffix, ".localhost");
         let a = p("--scenario origin --pages m --out o --origin-mode open --suffix none").unwrap();
-        assert!(a.origin_open);
+        assert!(a.origin_open && !a.style_attr);
+        assert!(
+            p("--scenario render --pages m --out o --csp style-attr")
+                .unwrap()
+                .style_attr
+        );
+        assert!(p("--scenario render --pages m --out o --csp none").is_err());
         assert_eq!(a.suffix, "");
         for bad in [
             "--pages m --out o",

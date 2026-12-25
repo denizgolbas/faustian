@@ -11,7 +11,8 @@ mkdir -p "$out"
 
 # fault | run | words of the check that must fail
 cases=(
-  "page-error|render|nothing a console would show as an error"
+  "page-error|render|no script error, failed resource or unhandled rejection"
+  "page-error|render-style-attr|nothing a console would show as an error"
   "no-full-update|render|every chat page drew its chat"
   "drop-updates|stream|every streamed update reached the page"
   "short-chat|scroll|every item was drawn"
@@ -20,18 +21,18 @@ cases=(
 missed=0
 for c in "${cases[@]}"; do
   IFS='|' read -r fault run words <<<"$c"
-  dir="$out/$fault"
+  dir="$out/$fault-$run"
   # The memory run is shortened: the fault shows in the first sample.
   extra=""; [ "$run" = memory-shared ] && extra="--settle-ms 500 --steady-ms 500"
-  MUTATE="$fault" EXTRA="$extra" "$here/run-linux.sh" "$bin" "$media" "$strings" "$dir" "$run" >"$out/$fault.txt" 2>&1
+  MUTATE="$fault" EXTRA="$extra" "$here/run-linux.sh" "$bin" "$media" "$strings" "$dir" "$run" >"$out/$fault-$run.txt" 2>&1
   code=$(cat "$dir/$run/exit" 2>/dev/null || echo none)
   red=$(grep '"event":"check"' "$dir/$run/run.jsonl" 2>/dev/null | grep '"pass":false' | grep -c -F "$words")
   wrote=$([ -s "$dir/$run/report.json" ] && echo yes || echo no)
   if [ "$code" = 1 ] && [ "$red" -ge 1 ] && [ "$wrote" = yes ]; then
-    echo "CAUGHT $fault: \"$words\" is red in $run ($red check(s)), exit 1"
+    echo "CAUGHT $fault in $run: \"$words\" is red ($red check(s)), exit 1"
   else
-    echo "MISSED $fault: exit $code, red checks with \"$words\": $red, report written: $wrote"
-    tail -n 20 "$out/$fault.txt"
+    echo "MISSED $fault in $run: exit $code, red checks with \"$words\": $red, report written: $wrote"
+    tail -n 20 "$out/$fault-$run.txt"
     missed=$((missed + 1))
   fi
 done

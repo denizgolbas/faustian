@@ -61,6 +61,15 @@ const SHELL_INBOUND: &str = "state panelMsg areaMsg";
 /// Looking it up shows that the DNS capture sees this engine's lookups.
 pub const CONTROL_HOST: &str = "s3-origin-control.example.com";
 
+/// The plan's CSP with style attributes allowed (`style="…"` in markup and through
+/// `setAttribute`), and nothing else: `<style>` elements and inline scripts stay blocked.
+pub fn style_attr_csp() -> String {
+    s1_bridge::origin::CSP.replace(
+        "style-src 'self';",
+        "style-src 'self'; style-src-attr 'unsafe-inline';",
+    )
+}
+
 const OPEN_CSP: &str = "default-src 'none'; script-src 'self'; connect-src 'self' https: wss:";
 
 const HTML: &str = "text/html; charset=utf-8";
@@ -372,12 +381,14 @@ impl Pages {
     }
 
     /// The scheme handler's answer for `url`. `suffixes` are the origin suffixes accepted
-    /// (one in every scenario but the origin experiment).
+    /// (one in every scenario but the origin experiment). `style_attr` serves the files with
+    /// [`style_attr_csp`] instead of the plan's CSP.
     pub fn respond(
         &self,
         url: &str,
         platform: Platform,
         suffixes: &[&str],
+        style_attr: bool,
     ) -> Response<Cow<'static, [u8]>> {
         let found = suffixes
             .iter()
@@ -385,20 +396,23 @@ impl Pages {
         let Some((kind, path)) = found else {
             return assets::response(None);
         };
-        let asset = self.asset(kind, path);
-        if path == "/origin-probe-open.html"
-            && let Some(asset) = asset
-        {
+        let csp = if path == "/origin-probe-open.html" {
             // On purpose without the island CSP: this page must be allowed to try the network.
-            return Response::builder()
+            Some(OPEN_CSP.to_string())
+        } else {
+            style_attr.then(style_attr_csp)
+        };
+        match (self.asset(kind, path), csp) {
+            (Some(asset), Some(csp)) => Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CACHE_CONTROL, "no-store")
                 .header(header::CONTENT_TYPE, asset.content_type)
-                .header(header::CONTENT_SECURITY_POLICY, OPEN_CSP)
+                .header(header::CONTENT_SECURITY_POLICY, csp)
                 .body(Cow::Borrowed(asset.body))
-                .expect("static headers are valid");
+                .expect("static headers are valid"),
+            // Every other response is the one s1-bridge sends, island CSP included.
+            (asset, _) => assets::response(asset),
         }
-        assets::response(asset)
     }
 
     /// The `meta` of synthetic chat `i`: the fixture with its own name, colour and ids.
@@ -474,6 +488,16 @@ mod tests {
             .collect()
     }
 
+    /// The answer with the plan's CSP.
+    fn get(
+        p: &Pages,
+        url: &str,
+        platform: Platform,
+        suffixes: &[&str],
+    ) -> Response<Cow<'static, [u8]>> {
+        p.respond(url, platform, suffixes, false)
+    }
+
     fn pages() -> Pages {
         Pages::build(
             tree(),
@@ -537,7 +561,8 @@ mod tests {
     fn files_are_served_per_kind_with_the_island_csp() {
         let p = pages();
         let w = Platform::Win;
-        let ok = p.respond(
+        let ok = get(
+            &p,
             "faustian-island://chat.localhost/v2/chat.js?x",
             w,
             &[".localhost"],
@@ -549,10 +574,11 @@ mod tests {
             s1_bridge::origin::CSP
         );
         assert_eq!(ok.body().as_ref(), b"/* chat.js */");
-        let index = p.respond("faustian-island://shell.localhost/", w, &[".localhost"]);
+        let index = get(&p, "faustian-island://shell.localhost/", w, &[".localhost"]);
         assert_eq!(index.headers()[header::CONTENT_TYPE], HTML);
         assert_eq!(
-            p.respond(
+            get(
+                &p,
                 "faustian-island://chat.localhost/bridge.js",
                 w,
                 &[".localhost"]
@@ -561,7 +587,8 @@ mod tests {
             StatusCode::OK
         );
         assert_eq!(
-            p.respond(
+            get(
+                &p,
                 "faustian-island://shell.localhost/v2/tools/claude.svg",
                 w,
                 &[".localhost"]
@@ -578,14 +605,15 @@ mod tests {
             "faustian-island://shell.localhost/origin-probe.html",
         ] {
             assert_eq!(
-                p.respond(missing, w, &[".localhost"]).status(),
+                get(&p, missing, w, &[".localhost"]).status(),
                 StatusCode::NOT_FOUND,
                 "{missing}"
             );
         }
         // The origin experiment accepts every candidate; Linux has no suffix at all.
         assert_eq!(
-            p.respond(
+            get(
+                &p,
                 "faustian-island://chat.invalid/origin-probe.html",
                 w,
                 &safe_origin::CANDIDATES
@@ -594,7 +622,8 @@ mod tests {
             StatusCode::OK
         );
         assert_eq!(
-            p.respond(
+            get(
+                &p,
                 "faustian-island://chat/index.html",
                 Platform::Linux,
                 &[".localhost"]
@@ -607,7 +636,8 @@ mod tests {
     #[test]
     fn only_the_open_probe_page_has_another_csp() {
         let p = pages();
-        let strict = p.respond(
+        let strict = get(
+            &p,
             "faustian-island://chat/origin-probe.html",
             Platform::Linux,
             &[""],
@@ -616,7 +646,8 @@ mod tests {
             strict.headers()[header::CONTENT_SECURITY_POLICY],
             s1_bridge::origin::CSP
         );
-        let open = p.respond(
+        let open = get(
+            &p,
             "faustian-island://chat/origin-probe-open.html",
             Platform::Linux,
             &[""],
@@ -627,6 +658,32 @@ mod tests {
                 .unwrap()
                 .contains(CONTROL_HOST)
         );
+    }
+
+    #[test]
+    fn the_style_attribute_mode_changes_one_directive() {
+        let csp = style_attr_csp();
+        assert!(csp.contains("style-src 'self'; style-src-attr 'unsafe-inline'; img-src"));
+        assert_eq!(
+            csp.replace(" style-src-attr 'unsafe-inline';", ""),
+            s1_bridge::origin::CSP
+        );
+        let p = pages();
+        let url = "faustian-island://chat/v2/chat.js";
+        let relaxed = p.respond(url, Platform::Linux, &[""], true);
+        assert_eq!(
+            relaxed.headers()[header::CONTENT_SECURITY_POLICY],
+            csp.as_str()
+        );
+        assert_eq!(relaxed.body(), get(&p, url, Platform::Linux, &[""]).body());
+        // A missing file is s1-bridge's 404 in both modes.
+        let missing = p.respond(
+            "faustian-island://chat/nope.js",
+            Platform::Linux,
+            &[""],
+            true,
+        );
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 
     #[test]

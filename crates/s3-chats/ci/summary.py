@@ -77,6 +77,8 @@ def stream(d):
         f = c.get("frames") or {}
         row(c["chat"], f"{c['updates_sent']} / {c['updates_planned']}", c["chars_per_second"], spread(c["apply_lag_ms"]),
             spread(c["page_handler_ms"]), f.get("frames"), f.get("period_ms"), f.get("p95_ms"), f.get("max_ms"), f.get("dropped"))
+    print(f"\nchats that kept up (p95 lag at most {d.get('kept_up_means_p95_lag_ms_at_most')} ms): "
+          f"{d.get('chats_that_kept_up')} of {len(d['chats'])}; last answers {d.get('answers_after_ms')} ms after the last update")
 
 
 def switch(d):

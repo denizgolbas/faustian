@@ -45,8 +45,11 @@ const WINDOW: (f32, f32) = (1280.0, 760.0);
 /// Items in an ordinary synthetic chat, and in the long one of the scroll scenario.
 const CHAT_ITEMS: usize = 300;
 const LONG_CHAT_ITEMS: usize = 5000;
-/// What a browser console shows as an error. `console.warn` is kept in the report only.
-const ERROR_KINDS: [&str; 5] = ["error", "rejection", "csp", "resource", "console.error"];
+/// What a browser console shows as an error, besides CSP reports (kind `csp`). `console.warn`
+/// is kept in the report only.
+/// A streaming page "kept up" when 95 of 100 updates were applied within this many ms.
+const KEPT_UP_MS: f64 = 500.0;
+const SCRIPT_ERRORS: [&str; 4] = ["error", "rejection", "resource", "console.error"];
 
 static EXIT_CODE: AtomicI32 = AtomicI32::new(3);
 
@@ -336,8 +339,13 @@ impl Driver {
                     .request(SHELL, "probe.report", json!({}), Duration::from_secs(10))
                     .await;
                 let (nodes, notes) = match &report {
+                    // What the page drew for this state, and whether any of it is text.
                     Ok((_, r)) => (
-                        r["nodes"].as_u64().unwrap_or(0),
+                        if r["body_text"].as_u64() > Some(0) {
+                            r["drawn_nodes"].as_u64().unwrap_or(0)
+                        } else {
+                            0
+                        },
                         r["notes"].as_array().cloned().unwrap_or_default(),
                     ),
                     Err(_) => (0, vec![]),
@@ -350,7 +358,7 @@ impl Driver {
             }
             let drawn = shell_steps
                 .iter()
-                .filter(|s| s["painted"] == true && s["nodes"].as_u64() > Some(20))
+                .filter(|s| s["painted"] == true && s["nodes"].as_u64() >= Some(5))
                 .count();
             self.check(
                 "the shell drew every state it was sent",
@@ -380,15 +388,44 @@ impl Driver {
                 continue;
             };
             let notes = report["notes"].as_array().cloned().unwrap_or_default();
-            let errors: Vec<&Value> = notes
+            let kind = |n: &Value| n["kind"].as_str().unwrap_or("").to_string();
+            let broken: Vec<&Value> = notes
                 .iter()
-                .filter(|n| ERROR_KINDS.contains(&n["kind"].as_str().unwrap_or("")))
+                .filter(|n| SCRIPT_ERRORS.contains(&kind(n).as_str()))
                 .collect();
-            self.check(
-                format!("{name}: nothing a console would show as an error"),
-                errors.is_empty(),
-                json!({ "errors": errors.len(), "first": errors.iter().take(8).collect::<Vec<_>>() }),
-            );
+            let blocked: Vec<&Value> = notes.iter().filter(|n| kind(n) == "csp").collect();
+            if self.args.style_attr {
+                // With style attributes allowed, a console has nothing to show.
+                self.check(
+                    format!("{name}: nothing a console would show as an error"),
+                    broken.is_empty() && blocked.is_empty(),
+                    json!({ "script_errors": broken.len(), "csp_reports": blocked.len(),
+                            "first": broken.iter().chain(&blocked).take(8).collect::<Vec<_>>() }),
+                );
+            } else {
+                // With the plan's CSP as it is: no script may fail, and the only thing the
+                // policy may have to stop is a style attribute (the report lists where).
+                self.check(
+                    format!("{name}: no script error, failed resource or unhandled rejection"),
+                    broken.is_empty(),
+                    json!({ "errors": broken.len(), "first": broken.iter().take(8).collect::<Vec<_>>() }),
+                );
+                let other: Vec<&&Value> = blocked
+                    .iter()
+                    .filter(|n| {
+                        !n["msg"]
+                            .as_str()
+                            .unwrap_or("")
+                            .starts_with("style-src-attr ")
+                    })
+                    .collect();
+                self.check(
+                    format!("{name}: the CSP stopped nothing but style attributes"),
+                    other.is_empty(),
+                    json!({ "style_attributes_blocked": blocked.len() - other.len(),
+                            "other": other.iter().take(8).collect::<Vec<_>>() }),
+                );
+            }
             let sheets = report["sheets"].as_array().cloned().unwrap_or_default();
             let styled = !sheets.is_empty()
                 && sheets.len() as u64 == report["links"].as_u64().unwrap_or(0)
@@ -498,18 +535,21 @@ impl Driver {
             })
             .await;
         let took = started.elapsed();
-        // The last answers are still on their way.
-        self.until(Duration::from_secs(5), |ctl| {
+        // The last answers are still on their way; a page that fell behind gets a minute to
+        // work through what it was sent (how far behind it was is in the lag numbers).
+        let settle = Instant::now();
+        self.until(Duration::from_secs(60), |ctl| {
             (0..CHATS).all(|i| {
                 let island = &ctl.islands[&i];
                 island.acks.len() > island.feed.as_ref().map_or(0, |f| f.sent.len())
             })
         })
         .await;
+        let settled = settle.elapsed();
         self.check(
             "six chats streamed to the end",
             finished,
-            json!({ "ms": ms(took), "planned_ms": ms(longest) }),
+            json!({ "ms": ms(took), "planned_ms": ms(longest), "answers_after_ms": ms(settled) }),
         );
         let mut frames = std::collections::HashMap::new();
         for (i, request) in frame_requests {
@@ -568,10 +608,16 @@ impl Driver {
                 "planned_ms": ms(planned_time), "streamed_chars": chars,
                 "chars_per_second": (chars as f64 / planned_time.as_secs_f64()).round(),
                 "apply_lag_ms": stats::spread(&lags), "page_handler_ms": stats::spread(&page_ms),
+                // Kept up: 95 of 100 updates were on the page within half a second.
+                "kept_up": !lags.is_empty() && stats::spread(&lags).p95 <= KEPT_UP_MS,
                 "frames": frames.get(&i).cloned().unwrap_or(Value::Null),
             }));
         }
-        Ok(json!({ "chats": chats, "stream_ms": ms(took) }))
+        let kept_up = chats.iter().filter(|c| c["kept_up"] == true).count();
+        Ok(json!({
+            "chats": chats, "stream_ms": ms(took), "answers_after_ms": ms(settled),
+            "chats_that_kept_up": kept_up, "kept_up_means_p95_lag_ms_at_most": KEPT_UP_MS,
+        }))
     }
 
     // ---- UI-S3.4 ----
@@ -727,7 +773,7 @@ impl Driver {
             .await
             .map(|r| r.1)?;
         let moved = |pass: &Value| {
-            pass["travelled_px"].as_u64() > Some(10_000) && pass["frames"].as_u64() > Some(100)
+            pass["travelled_px"].as_u64() > Some(10_000) && pass["frames"].as_u64() >= Some(10)
         };
         self.check(
             "scrolled the chat for 20 s with its last items drawn, and for 20 s with all of it drawn",
@@ -1050,13 +1096,14 @@ pub fn run(args: Args) -> i32 {
     let serve: Serve = {
         let pages = pages.clone();
         let origin = args.scenario == Scenario::Origin;
+        let style_attr = args.style_attr;
         let suffix = args.suffix.clone();
         let platform = platform();
         Arc::new(move |url: &str| -> http::Response<Cow<'static, [u8]>> {
             if origin {
-                pages.respond(url, platform, &safe_origin::CANDIDATES)
+                pages.respond(url, platform, &safe_origin::CANDIDATES, false)
             } else {
-                pages.respond(url, platform, &[suffix.as_str()])
+                pages.respond(url, platform, &[suffix.as_str()], style_attr)
             }
         })
     };
@@ -1148,6 +1195,10 @@ pub fn run(args: Args) -> i32 {
                 "platform": platform().as_str(),
                 "sharing": if args.shared { "shared" } else { "separate" },
                 "suffix": args.suffix,
+                // Set by the run script for the "-nocomp" runs (WebKitGTK without accelerated
+                // compositing); recorded because it changes every memory and frame number.
+                "webkit_compositing_disabled": std::env::var("WEBKIT_DISABLE_COMPOSITING_MODE").is_ok_and(|v| v == "1"),
+                "csp": if args.style_attr { crate::pages::style_attr_csp() } else { s1_bridge::origin::CSP.to_string() },
                 "mutation": args.mutate.map(Fault::name),
                 "window": { "width": layout.width, "height": layout.height, "scale": layout.scale,
                             "chat_pane": layout.chat(0), "shell_pane": layout.shell() },

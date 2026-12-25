@@ -126,8 +126,9 @@
   function report() {
     const el = log();
     const input = document.getElementById("input");
-    const paint = performance.getEntriesByType("paint").map((p) => ({ name: p.name, ms: Math.round(p.startTime * 10) / 10 }));
-    const nav = performance.getEntriesByType("navigation")[0];
+    const entries = (type) => (performance.getEntriesByType ? performance.getEntriesByType(type) : []);
+    const paint = entries("paint").map((p) => ({ name: p.name, ms: Math.round(p.startTime * 10) / 10 }));
+    const nav = entries("navigation")[0];
     return {
       notes,
       href: location.href,
@@ -139,7 +140,9 @@
       height: window.innerHeight,
       dpr: window.devicePixelRatio,
       nodes: document.getElementsByTagName("*").length,
-      body_text: document.body ? document.body.innerText.length : 0,
+      // What the page itself drew: elements in the body that are not scripts.
+      drawn_nodes: document.body ? document.body.querySelectorAll("*:not(script)").length : 0,
+      body_text: document.body ? (document.body.innerText || document.body.textContent || "").length : 0,
       log_items: drawn(),
       log_scroll_height: el ? el.scrollHeight : 0,
       composer: input ? { disabled: input.disabled, focused: document.activeElement === input } : null,

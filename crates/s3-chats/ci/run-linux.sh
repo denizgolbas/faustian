@@ -4,7 +4,9 @@
 #
 #   run-linux.sh <binary> <v2 extension/media> <strings.json> <out-dir> [run ...]
 #
-# Runs (default: all): origin render stream switch scroll memory-shared memory-separate
+# Runs (default: all): origin render render-style-attr stream switch scroll memory-shared memory-separate,
+# and stream, switch, scroll and the two memory runs again as <run>-nocomp.
+# render-style-attr is render with `style-src-attr 'unsafe-inline'` added to the plan's CSP.
 # MUTATE=<fault> adds `--mutate <fault>` (a test-hooks build only). EXTRA adds more arguments.
 # Each run writes <out-dir>/<run>/{report.json,run.jsonl,stderr.txt,exit}. Exit 1 if a run failed.
 # Needs: xvfb x11-utils dbus dbus-x11 (and the packages the binary links: gtk3, webkit2gtk-4.1).
@@ -16,16 +18,22 @@ if [ "${1:-}" = "--inner" ]; then
   failed=0
   for run in "$@"; do
     dir="$out/$run"; mkdir -p "$dir"
-    case "$run" in
+    # "<run>-nocomp" is <run> with WebKitGTK's accelerated compositing off. A CI runner has
+    # no GPU, so compositing runs on Mesa's software driver inside the web process, which
+    # costs far more memory per web view than the page itself; this shows the other side.
+    base="${run%-nocomp}"
+    comp=""; [ "$base" != "$run" ] && comp=1
+    case "$base" in
       memory-shared)   args=(--scenario memory --sharing shared) ;;
       memory-separate) args=(--scenario memory --sharing separate) ;;
-      origin)          args=(--scenario origin) ;;
-      *)               args=(--scenario "$run") ;;
+      render-style-attr) args=(--scenario render --csp style-attr) ;;
+      *)               args=(--scenario "$base") ;;
     esac
     [ -n "${MUTATE:-}" ] && args+=(--mutate "$MUTATE")
     echo "== $run"
     # shellcheck disable=SC2086
-    timeout --signal=KILL 480 "$bin" "${args[@]}" --pages "$media" --strings "$strings" --out "$dir" \
+    env=(env -u WEBKIT_DISABLE_COMPOSITING_MODE); [ -n "$comp" ] && env=(env WEBKIT_DISABLE_COMPOSITING_MODE=1)
+    "${env[@]}" timeout --signal=KILL 480 "$bin" "${args[@]}" --pages "$media" --strings "$strings" --out "$dir" \
       --exit-after-ms 420000 ${EXTRA:-} >"$dir/run.jsonl" 2>"$dir/stderr.txt"
     code=$?
     echo "$code" >"$dir/exit"
@@ -39,7 +47,8 @@ if [ "${1:-}" = "--inner" ]; then
 fi
 
 bin=$(realpath "$1"); media=$(realpath "$2"); strings=$(realpath "$3"); out="$4"; shift 4
-[ $# -gt 0 ] || set -- origin render stream switch scroll memory-shared memory-separate
+[ $# -gt 0 ] || set -- origin render render-style-attr stream switch scroll memory-shared memory-separate \
+  stream-nocomp switch-nocomp scroll-nocomp memory-shared-nocomp memory-separate-nocomp
 mkdir -p "$out"; out=$(realpath "$out")
 self=$(realpath "$0")
 
