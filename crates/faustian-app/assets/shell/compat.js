@@ -102,6 +102,8 @@
     drawn = env.b.data;
     deliver({ ...env.b.data, type: "state" });
     tell();
+    // For the app's own page scripts: v2 does not draw again what a state left unchanged.
+    window.dispatchEvent(new CustomEvent("faustian-state"));
   });
   B.on("shell.pageMsg", (env) => {
     if (!env.b || typeof env.b.page !== "string") return;

@@ -3,7 +3,8 @@
 // its own to copy) instead of v2's "+ Yeni ajan", which would only lead to the new agent
 // dialog's "Giriş yap". The window reads the accounts again when it is activated, so once the
 // owner signed in in a terminal and comes back, the state says so and v2's own screen returns.
-// v2 draws the column again with every state; the text is put back whenever it is drawn.
+// v2 does not draw the column again when only the accounts changed: its own text is kept and
+// put back once an account is signed in.
 (() => {
   const F = window.faustianShell;
   const field = (v, k) => (v && typeof v[k] === "string" && v[k].trim()) || null;
@@ -15,12 +16,23 @@
     return e;
   }
 
+  const kept = new WeakMap();
+
   function draw() {
     const none = document.querySelector("#root section.panel.chat > .none");
-    if (!none || none.dataset.faSignIn) return;
+    if (!none) return;
     const accounts = F ? F.accounts() : [];
-    if (!accounts.length || accounts.some((a) => a.signedIn !== false)) return;
-    none.dataset.faSignIn = "1";
+    const out = accounts.length > 0 && accounts.every((a) => a.signedIn === false);
+    const key = out ? JSON.stringify(accounts.map((a) => [a.id, a.label, a.signIn])) : "";
+    if ((none.dataset.faSignIn || "") === key) return;
+    if (!out) {
+      none.replaceChildren(...(kept.get(none) || []));
+      none.classList.remove("fa-signin");
+      delete none.dataset.faSignIn;
+      return;
+    }
+    if (!kept.has(none)) kept.set(none, [...none.childNodes]);
+    none.dataset.faSignIn = key;
     none.classList.add("fa-signin");
     const parts = [el("h1", null, "Önce giriş yap")];
     for (const a of accounts) {
@@ -40,4 +52,5 @@
   }
 
   new MutationObserver(draw).observe(document.body, { subtree: true, childList: true });
+  window.addEventListener("faustian-state", draw);
 })();
