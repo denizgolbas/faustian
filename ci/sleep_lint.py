@@ -62,24 +62,51 @@ def whole_file_is_test(p):
             or TEST_HELPER.search(p) is not None)
 
 
-def code_and_comment(line, js):
-    """Split a line at the first `//` or `/*` that is outside a string literal."""
+def split_line(line, js, in_block):
+    """Split one line into (code, lead, tail, in_block).
+
+    `code` is the line without comments (a block comment becomes one space, so `/**/sleep(..)` still
+    shows the sleep); `lead` is comment text before the first code character, `tail` comment text after
+    it. Only `//` ends the code part; a `/*` is skipped up to its `*/`, which may be on a later line
+    (`in_block` carries that over). String literals are respected.
+    """
     quotes = "\"'`" if js else "\""
+    code, lead, tail = [], [], []
     q = None
     i = 0
     while i < len(line):
+        if in_block:
+            end = line.find("*/", i)
+            text = line[i:] if end < 0 else line[i:end]
+            (tail if "".join(code).strip() else lead).append(text)
+            if end < 0:
+                return "".join(code), " ".join(lead), " ".join(tail), True
+            in_block = False
+            code.append(" ")
+            i = end + 2
+            continue
         c = line[i]
         if q:
-            if c == "\\":
+            code.append(c)
+            if c == "\\" and i + 1 < len(line):
+                code.append(line[i + 1])
                 i += 1
             elif c == q:
                 q = None
         elif c in quotes:
             q = c
-        elif line.startswith("//", i) or line.startswith("/*", i):
-            return line[:i], line[i:]
+            code.append(c)
+        elif line.startswith("//", i):
+            (tail if "".join(code).strip() else lead).append(line[i + 2:])
+            return "".join(code), " ".join(lead), " ".join(tail), False
+        elif line.startswith("/*", i):
+            in_block = True
+            i += 2
+            continue
+        else:
+            code.append(c)
         i += 1
-    return line, ""
+    return "".join(code), " ".join(lead), " ".join(tail), False
 
 
 def marker_reason(comment):
@@ -87,7 +114,7 @@ def marker_reason(comment):
     m = SLEEP_OK.search(comment)
     if not m:
         return None
-    reason = m.group(1).strip().rstrip("*/").strip()
+    reason = m.group(1).strip()
     words = [w for w in reason.split() if any(ch.isalpha() for ch in w)]
     if len(reason) >= 8 and len(words) >= 2:
         return reason
@@ -107,20 +134,24 @@ def scan(path, text):
                 if name:
                     pats.append(re.compile(r"(?<![\w:.])" + re.escape(name) + r"\s*\("))
     lines = text.splitlines()
+    parsed, in_block = [], False
+    for line in lines:
+        code, lead, tail, in_block = split_line(line, js, in_block)
+        parsed.append((code, lead, tail))
     for no, line in enumerate(lines, 1):
         if not in_test and CFG_TEST.match(re.sub(r'"[^"]*"', '""', line.strip())):
             in_test = True
         if not in_test:
             continue
-        code, comment = code_and_comment(line, js)
+        code, lead, tail = parsed[no - 1]
         if not any(p.search(code) for p in pats):
             continue
-        reason = marker_reason(comment) if comment else None
+        # (a) a comment after the sleep's code on its own line, or (b) a comment-only line directly above
+        reason = marker_reason(tail) if tail else None
         if reason is None and no > 1:
-            above = lines[no - 2].strip()
-            above_code, above_comment = code_and_comment(above, js)
-            if not above_code.strip() and above_comment:
-                reason = marker_reason(above_comment)
+            above_code, above_lead, above_tail = parsed[no - 2]
+            if not above_code.strip():
+                reason = marker_reason(above_lead + " " + above_tail)
         if reason:
             markers.append((no, reason))
         else:

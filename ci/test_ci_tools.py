@@ -100,6 +100,23 @@ class SleepLintScan(unittest.TestCase):
         self.assertEqual(self.hits(f, f'let s = "// {ok}";\n{S}'), [2])
         self.assertEqual(self.hits(f, f'{S} let s = "x"; // {ok}'), [])
 
+    def test_block_comment_does_not_hide_a_sleep(self):
+        f = "crates/a/tests/t.rs"
+        T = "std::thread::sleep(d);"
+        ok = "sleep-ok: throttle on purpose"
+        self.assertEqual(self.hits(f, T), [1])
+        self.assertEqual(self.hits(f, f"/* x */ {T}"), [1])
+        self.assertEqual(self.hits(f, f"/**/{T}"), [1])
+        self.assertEqual(self.hits(f, f"/* {ok} */ {T}"), [1])  # a marker before the code is not at its end
+        self.assertEqual(self.hits(f, f"/* {ok} */ std::thread::sleep(a);\n{T}"), [1, 2])
+        self.assertEqual(self.hits(f, f"{T} /* {ok} */"), [])
+        self.assertEqual(self.hits(f, f"/* {ok} */\n{T}"), [])
+        # a block comment over several lines hides nothing after its end
+        self.assertEqual(self.hits(f, f"/* a\n b */ {T}"), [2])
+        self.assertEqual(self.hits(f, f"/* {ok}\n*/ {T}"), [])  # the comment-only line above carries it
+        self.assertEqual(self.hits(f, f"/* {T}\n still comment */"), [])
+        self.assertEqual(self.hits("hub/x/a.test.js", "/* x */ await new Promise(r => setTimeout(r, 50));"), [1])
+
     def test_scope(self):
         src = "fn run() { std::thread::sleep(d); }\n#[cfg(test)]\nmod t { fn x() { thread::sleep(d); } }\n"
         self.assertEqual(self.hits("crates/a/src/lib.rs", src), [3])
