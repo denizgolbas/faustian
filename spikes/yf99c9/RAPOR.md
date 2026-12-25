@@ -22,14 +22,28 @@ Madde: yf99c9 (üst: 37fmyg; plan/10-testing.md §2.4 "yol A", §8 T-0.1; UI-S1.
 
 ## Kısa yanıt
 
-**Evet: Linux ve Windows'ta CI'da, macOS'ta yalnız yerel gizli koşuda.** Ayrıntılar ve sayılar CI koşusu bittikten sonra aşağıya yazılıyor.
+**Evet: Linux ve Windows'ta CI'da, macOS'ta yalnız yerel gizli koşuda.**
 
 - **macOS: yalnız yerel, gizli koşu (bu Mac, Apple M5); CI yok.** Koşu `ci/drive-macos.sh` ile, RULES.md UPDATE 2 yöntemiyle, 8d95ee0'ın koduyla: 3 × 22/22, ret denetimleri 5/5, öz sınama 16/16 (`auth-off` macOS'ta koşulmuyor, aşağıda). LaunchServices örneklerinin hepsi `UIElement` (senaryoda 301 örnek); uygulama hiç öne gelmedi. Kanıt: `spikes/yf99c9/macos-yerel/8d95ee0/`.
-- **Linux ve Windows (x64, arm64):** CI koşusu bekleniyor; sonuç ve sayılar koşu bitince.
+- **Linux ve Windows (x64, arm64), CI koşusu 51816771947, baş a3d7245:** dört işte senaryo 3 × 22/22, ret denetimleri 5/5, öz sınama 16/16 (`paced` yalnız macOS'ta), birim testleri yeşil. İşler yine de kırmızı bitti, iki nedenle; ikisi de denetimin kendi hatası, sürücünün değil, ve bir sonraki başta düzeltildi:
+  - **clippy (yalnız Windows):** `client.rs`'te iki değişken yalnız unix kodunda değiştiriliyordu (`unused_mut`).
+  - **işaret denetimi (dört işte):** özelliksiz derleme temizdi; aranan iki dize yanlış seçilmişti. `TcpStream` bir Rust tür adı: Windows'ta tür adları yalnız `.pdb`'de, `.exe`'de değil, bu yüzden otomasyon derlemesinde "yok" çıktı. Linux'ta ikili gömülü hata ayıklama bilgisi taşır; `TcpStream` ve s1-bridge'in `rate_limited` sayaç alanı özelliksiz derlemede de bu bilgide var. İkisi yerine bu sandığın kendi metin sabitleri aranıyor (`driver-write`, "did not prove itself", ada son tarihinin ve hız sınırı hatasının iletileri); macOS'ta yerel olarak doğrulandı.
+  - Düzeltmenin başında (bu raporla aynı itme) yeni bir CI koşusu sonucu gösterecek.
 
 ## Sayılar
 
-**Bu başın (8d95ee0 ve üstündeki birleştirme) CI sayıları koşu bitince eklenecek.**
+CI koşusu 51816771947 (baş a3d7245; senaryo, uygulama ve koşucu kodu bir sonraki başla aynı, o baş yalnız iki lint özniteliğini ve `marker.sh`'ı değiştiriyor). Her satır üç tur; aralık en az–en çok. Bağlanma artık pencereden önce (uygulama açılışı + bağlantı + iki yönlü doğrulama); ada hazır ilk turda soğuk açılış (1. tur / 2.–3. tur).
+
+| İşletim sistemi | Denetim | bağlanma (ms) | ada hazır (ms) | `query` ortanca / p95 (ms) | `island.query` ortanca / p95 (ms) | yerel olay bekleyişi: denetim / ilgili olay / tüm olay / kare, ms | öğe bekleyişi: denetim / kare, ms | `island.wait_for`: denetim / değişiklik, ms | art arda, en yavaş tur (ms) | 700'lük patlama: yanıt / `rate_limited` / başka |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Linux x64 (Xvfb, WebKitGTK) | 3 × 22/22 | 22–58 | 3448 / 477–479 | 0,10–0,18 / 0,16–0,97 | 0,56–0,61 / 2,4–2,6 | 2 / 1 / 1 / 0, 282,8–291,9 | 3 / 2, 315,7–316,0 | 2 / 1, 299,0–300,0 | 16,5–17,6 | 356 / 344 / 0 |
+| Linux arm64 (Xvfb, WebKitGTK) | 3 × 22/22 | 25–75 | 3669 / 718–724 | 0,26–0,30 / 0,50–0,52 | 0,91–1,42 / 4,5–6,4 | 2 / 1 / 1 / 0, 273,4–279,1 | 3 / 2, 314,4–315,1 | 2 / 1, 300,0 | 16,4 | 356 / 344 / 0 |
+| Windows x64 (WebView2) | 3 × 22/22 | 23–35 | 6800 / 583–676 | 0,32–0,34 / 0,68–0,86 | 0,87–0,90 / 1,5–2,2 | 2 / 1 / 1 / 0, 287,3–294,6 | 3 / 2, 313,3–330,4 | 2 / 1, 299,8–302,1 | 16,5–17,2 | 356 / 344 / 0 |
+| Windows arm64 (WebView2) | 3 × 22/22 | 37–41 | 1459 / 587–662 | 0,33–0,43 / 0,44–0,68 | 0,91–0,97 / 1,7–1,9 | 2 / 1 / 1 / 0, 262,9–299,3 | 3 / 2, 298,9–313,6 | 2 / 1, 308,3–311,4 | 30,4–31,2 | 363–371 / 329–337 / 0 |
+
+- Yerel olay bekleyişi her işte her turda 2 denetim, 1 ilgili olay, 1 olay, 0 kare; öğe bekleyişi 3 denetim / 2 kare (`evals == 1 + frames`). 300 ms'lik işin kısa yanı tıklamanın işten önce gelmesi.
+- Görünen pencerede (Linux, Windows) `island.query` 1 ms civarı; macOS gizli kipteki ~25 ms Bulgu 4'teki GPUI davranışı.
+- Her değer barındırılan koşuculardan; koşudan koşuya oynama beklenir (gnqk3g). Bütçe ölçümü değil.
 
 macOS, yerel gizli koşu, 8d95ee0 (CI değil); üç tur, aralık en az–en çok:
 
@@ -85,7 +99,7 @@ Koşucu tarafında iki hata birim testleriyle yakalanıyor (uygulama hatası de�
 4. **macOS'ta `island.query` ~25 ms: GPUI'nin yazılan girdiden sonra 1 s boyunca her kareyi sunması** (InputRateTracker'ın sürdürmesi), WebKit değil. İnceleyicinin ölçümü: hiç girdi yokken 0,48 ms (ikinci turda 0,84), yazmadan sonraki 0,9 s içinde 24,9 ms (24,7), sonra 0,2 ms (0,4). Senaryo `island.query`'yi yerel yazmanın hemen ardından ölçtüğü için o pencereyi ölçüyor. Önceki rapordaki "ilk çağrı hızlı, sonrakiler yavaş" yorumu ters ve yanlıştı.
 5. **Gizli adanın sayfası, barındırıcıdan bir süre ileti gelmeyince duruyor (macOS).** İnceleyicinin denemesinde sayfadaki 8 s'lik bir zamanlayıcı ancak barındırıcı yeniden konuşunca çalıştı. Dondurma ve zamanlayıcılarla ilgili maddeler (8vqsp0) için önemli: gizli bir adada sayfa saatine güvenilemez. Senaryodaki 300 ms'lik sayfa zamanlayıcısı bundan etkilenmiyor (ada o sırada trafik alıyor).
 6. **Özelliksiz derlemede ne var, ne yok.**
-   - **Yok:** soket ve bağlantı, sürücü komutları, sayfa betiği (`driver.js`), belirteç ve geçici ev denetimleri, öğe kaydı (`tagged` canvas'ları ve kare sonu canvas'ı), olay kaydı, bekleme motoru, ada son tarihleri. `ci/marker.sh` 19 dizeyle bunu dört CI işinde gösteriyor. İnceleyicinin `nm`'si: `core`, `conn`, `proto`, `mutate` modüllerinden simge yok.
+   - **Yok:** soket ve bağlantı, sürücü komutları, sayfa betiği (`driver.js`), belirteç ve geçici ev denetimleri, öğe kaydı (`tagged` canvas'ları ve kare sonu canvas'ı), olay kaydı, bekleme motoru, ada son tarihleri. `ci/marker.sh` bunu 19 dizeyle gösteriyor (yalnız bu sandığın metin sabitleri; ilk sürümdeki iki tür adı dizesinin neden yanlış olduğu yukarıda, Kısa yanıt). İnceleyicinin `nm`'si: `core`, `conn`, `proto`, `mutate` modüllerinden simge yok.
    - **Kalan, etkisiz:** `page::policy`'deki `drv` dizesi (otomasyonsuz dalda kullanılmıyor), test kimlikleri ve olay adları (`top.start`, `job.done`; `tagged` ve `emit` otomasyonsuz derlemede hiçbir şey yapmayan işlevler, dizeleri yine de ikilide). `--automation` tanınmıyor (çıkış 2).
 7. **`island.eval` ve CSP:** sayfanın CSP'si `eval`'i yasakladığı için kod köprünün barındırıcı → sayfa yolunun kendisiyle (`evaluate_script`) girer; sonuç köprüden döner. Bu yol yalnız otomasyon derlemesinde var.
 8. **Sayfa sürücünün yanıtlarını değiştirebilir (sınır; koordinatörün kararıyla yeniden kapsamlandı).** Sürücü betiği sayfanın kendi JavaScript dünyasında çalışıyor. Nonce, sayfanın körlemesine (istenmemiş) yolladığı eval yanıtlarını reddediyor; "island eval ignores blind answers" denetimi yalnız bunu gösteriyor. Ama `JSON.stringify`'ı ya da `window.webkit.messageHandlers.ipc.postMessage`'ı saran bir sayfa nonce'u görür ve **her** `island.*` yanıtını değiştirebilir; inceleyici iki yolla da eval yanıtını "FORGED" yaptı. Bu denemede kapatılmadı.

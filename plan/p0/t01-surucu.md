@@ -6,7 +6,7 @@ Bu dosya T-0.1'in özeti; ayrıntı ve yöntem: [`spikes/yf99c9/RAPOR.md`](../..
 
 Bir GPUI penceresi ve web adası, cargo özelliği `automation` ile açılan bir sürücüyle testlerden sürülebiliyor: `query`, `click`, `type`, `key`, `wait_for`, `island.query/click/type/wait_for/eval`. Gerçek fare ya da klavye yok, hiçbir pencere öne gelmiyor: yerel girdi GPUI'nin `Window::dispatch_event` / `dispatch_keystroke` yolundan, ada çağrıları köprü v0 üzerinden gidiyor. Bir bekleyiş yalnız koşulunu değiştirebilecek şeyle uyanıyor (adındaki olay ya da çizilen kare); senaryo denetim sayısını ve adımdaki olay ve kare sayısını sınırlıyor.
 
-- **Linux ve Windows: CI'da**; bu başın sonucu ve sayıları CI koşusu bitince.
+- **Linux ve Windows: CI'da**, x64 ve arm64 (koşu 51816771947, baş a3d7245): 3 × 22/22, ret 5/5, öz sınama 16/16; yerel olay bekleyişi 2 denetim / 1 olay / 0 kare, `island.query` ortanca 0,56–0,97 ms. O koşunun kırmızısı denetimin kendi hatasıydı (Windows'ta `unused_mut`, işaret denetiminde tür adı arayan iki dize), sonraki başta düzeltildi.
 - **macOS: yalnız yerel gizli koşu, CI yok.** 8d95ee0: 3 × 22/22, ret denetimleri 5/5, öz sınama 16/16, uygulama hiç öne gelmedi.
 - Özelliksiz derlemede soket, komutlar, sayfa betiği, öğe kaydı, olay kaydı ve bekleme motoru yok (`ci/marker.sh`, 19 dize).
 - Sürücü yalnız loopback'e bağlanır, koşucuyu tek kullanımlık bir belirteçle (yalnız sahibine okunur dosya, ortam değişkeni değil) doğrular, her ada çağrısına son tarih koyar, köprünün hız sınırına takılan yanıtları `rate_limited` hatası olarak bildirir.
