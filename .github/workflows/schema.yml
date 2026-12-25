@@ -30,6 +30,7 @@ on:
       - "crates/faustian-proto/**"
       - "crates/faustian-review-ledger/**"
       - "spikes/vs799w/**"
+      - ".cargo/config.toml"
       - ".github/workflows/schema.yml"
   workflow_dispatch:
 
