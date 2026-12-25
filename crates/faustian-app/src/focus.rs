@@ -69,6 +69,18 @@ pub const SHELL_START_JS: &[u8] = concat!(
 )
 .as_bytes();
 
+/// [`SHELL_START_JS`] as the shell page gets it: the page's language first (`<html lang>`,
+/// from [`crate::lang::shell`]), which every script of the app on that page reads its words
+/// by.
+pub fn shell_start_js() -> String {
+    let rest = std::str::from_utf8(SHELL_START_JS).expect("the scripts are UTF-8");
+    let rest = rest.strip_prefix("\"use strict\";").unwrap_or(rest);
+    format!(
+        "\"use strict\";\ndocument.documentElement.lang = {};{rest}",
+        json!(crate::lang::shell())
+    )
+}
+
 /// The chat page's start script, served as a file after [`PAGE_JS`]: [`start_js`] with the
 /// composer (Escape stays the chat's key: it stops a running agent), then the page's screen
 /// reader script (`assets/chat/a11y.js`).
@@ -576,8 +588,10 @@ mod tests {
         assert!(chat.contains(r##"document.querySelector("#input")"##));
         assert!(chat.contains("fa-live") && chat.matches("\"use strict\";").count() == 1);
         // The shell's own script: Escape stays v2's, and the parts are the ring's.
-        let shell = std::str::from_utf8(SHELL_START_JS).unwrap();
+        let shell = shell_start_js();
         assert!(shell.contains("fa-live") && shell.matches("\"use strict\";").count() == 1);
+        // The page's language first: the app's scripts on it read their words by it.
+        assert!(shell.starts_with("\"use strict\";\ndocument.documentElement.lang = \"tr\";"));
         assert!(shell.contains("escape: false"));
         for (part, _) in SHELL_PARTS {
             assert!(shell.contains(&format!("{part}: \"")), "{part}");

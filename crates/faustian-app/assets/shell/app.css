@@ -62,3 +62,8 @@
 .ajanlar .na-modal .nacc .m > span:first-child:not(.err) {
   display: none !important;
 }
+
+/* The history card's "İlk mesaj": the hub gives the whole first message (up to 2000 characters,
+   its line breaks kept); v2's box cut it at 180 px without a way to read on and ran its lines
+   together. */
+.ajanlar.hs .first { white-space: pre-wrap; overflow: auto; }

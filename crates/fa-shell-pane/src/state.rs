@@ -12,8 +12,34 @@
 //! {chat | name, nickname}` and `forget {chat | name}` are read too, as the host's row menu
 //! (`assets/shell/rowmenu.js`) sends them.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub use fa_chat_pane::outcome::Lang;
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::{Value, json};
+
+static ENGLISH: AtomicBool = AtomicBool::new(false);
+
+/// The language of the words this pane writes into the shell page (a row with no message, a
+/// permission that waits, an account that is signed out, the dialog's "busy"): the app gives
+/// the shell page's once, when it starts. Turkish until then, as v2's shell page is.
+pub fn set_language(lang: Lang) {
+    ENGLISH.store(lang == Lang::En, Ordering::Relaxed);
+}
+
+/// The language of this pane's words.
+pub fn language() -> Lang {
+    if ENGLISH.load(Ordering::Relaxed) {
+        Lang::En
+    } else {
+        Lang::Tr
+    }
+}
+
+/// `tr` or `en`, by [`language`].
+pub(crate) fn say(tr: &'static str, en: &'static str) -> &'static str {
+    if language() == Lang::Tr { tr } else { en }
+}
 
 /// The agents area: the only area drawn so far.
 pub const AREA: &str = "ajanlar";
@@ -165,7 +191,7 @@ pub fn history_row(c: &Value) -> Value {
     json!({
         "id": s("key"),
         // The first message's first line; none before a message (v2's empty-chat words).
-        "title": c["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Henüz mesaj yok"),
+        "title": c["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(say("Henüz mesaj yok", "No message yet")),
         "name": s("nickname"),
         "account": s("account"),
         "accountName": s("account"),
@@ -206,7 +232,7 @@ fn history_pick(c: &Value) -> Value {
         .or_else(|| c["title"].as_str())
         .map(str::trim)
         .filter(|t| !t.is_empty())
-        .unwrap_or("Henüz mesaj yok.");
+        .unwrap_or(say("Henüz mesaj yok.", "No message yet."));
     let more = json!({
         "tool": if c["tool"].is_string() { s("tool") } else { "claude".into() },
         "models": models,
@@ -224,15 +250,15 @@ fn history_pick(c: &Value) -> Value {
 }
 
 /// The list line under an outcome v2's row tags (`OUTCOME_TAG`: "YARIM KALDI", "LİMİT DOLDU"):
-/// the chat page's words for it ([`fa_chat_pane::outcome::words_in`]), in Turkish: v2's shell
-/// page has no other language.
+/// the chat page's words for it ([`fa_chat_pane::outcome::words_in`]), in the shell page's
+/// language ([`set_language`]).
 pub fn outcome_text(
     outcome: &str,
     resets_at: Option<i64>,
     now: Timestamp,
     tz: &TimeZone,
 ) -> String {
-    fa_chat_pane::outcome::words_in(fa_chat_pane::outcome::Lang::Tr, outcome, resets_at, now, tz)
+    fa_chat_pane::outcome::words_in(language(), outcome, resets_at, now, tz)
 }
 
 /// One chat row as v2's shell reads it (its `state.chats` entries).
@@ -250,7 +276,7 @@ pub fn permission_ask(c: &Value) -> Value {
         .as_str()
         .map(str::trim)
         .filter(|t| !t.is_empty())
-        .unwrap_or(PERMISSION_WAITS);
+        .unwrap_or(say(PERMISSION_WAITS, "waits for your approval"));
     json!({ "title": title, "detail": "", "item": c["permission"]["item"].clone() })
 }
 
@@ -516,11 +542,21 @@ pub fn sign_in_text(sign_in: Option<&Value>) -> String {
     match field("command") {
         Some(command) => {
             let then = field("then").unwrap_or("/login");
-            format!(
-                "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca {then} yaz, sonra kutuyu yeniden aç:\n{command}"
-            )
+            if language() == Lang::Tr {
+                format!(
+                    "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca {then} yaz, sonra kutuyu yeniden aç:\n{command}"
+                )
+            } else {
+                format!(
+                    "This account is signed out. Run this in a terminal, type {then} when Claude opens, then open the dialog again:\n{command}"
+                )
+            }
         }
-        None => "Bu hesabın oturumu kapalı; giriş komutunu hub söylemedi.".into(),
+        None => say(
+            "Bu hesabın oturumu kapalı; giriş komutunu hub söylemedi.",
+            "This account is signed out; the hub did not say how to sign in.",
+        )
+        .into(),
     }
 }
 
@@ -762,5 +798,36 @@ pub fn new_done(error: Option<&str>) -> Value {
     match error {
         None => area_msg(json!({"op": "newDone", "ok": true})),
         Some(e) => area_msg(json!({"op": "newDone", "ok": false, "error": e})),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pane's own words in both languages. (This binary's only test: the language is one
+    /// for the process.)
+    #[test]
+    fn the_panes_words_are_in_both_languages() {
+        let sign_in = json!({"command": "claude", "then": "/login"});
+        assert_eq!(language(), Lang::Tr);
+        assert_eq!(say("Henüz mesaj yok", "No message yet"), "Henüz mesaj yok");
+        assert!(sign_in_text(Some(&sign_in)).starts_with("Bu hesabın oturumu kapalı. "));
+        set_language(Lang::En);
+        assert_eq!(say("Henüz mesaj yok", "No message yet"), "No message yet");
+        let how = sign_in_text(Some(&sign_in));
+        assert!(
+            how.starts_with("This account is signed out. ") && how.ends_with("\nclaude"),
+            "{how}"
+        );
+        assert_eq!(
+            sign_in_text(None),
+            "This account is signed out; the hub did not say how to sign in."
+        );
+        let tz = TimeZone::UTC;
+        let now: Timestamp = "2027-01-01T12:00:00Z".parse().unwrap();
+        assert_eq!(outcome_text("interrupted", None, now, &tz), "Interrupted");
+        set_language(Lang::Tr);
+        assert_eq!(outcome_text("interrupted", None, now, &tz), "Yarım kaldı");
     }
 }
