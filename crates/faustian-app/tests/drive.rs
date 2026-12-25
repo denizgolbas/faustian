@@ -864,6 +864,76 @@ fn the_agents_commands_are_offered_behind_the_slash_button() {
     r.end(steps, "quit");
 }
 
+/// v2's copy buttons put their text on the clipboard (the page asks its host, `copy`; the shim
+/// copies itself): an answer's "Kopyala" its text, a code block's its code. The web view's copy
+/// is recorded here rather than run, so the Mac's clipboard is left alone.
+#[test]
+fn the_copy_buttons_copy_the_answer_and_the_code() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "kod\n```\nlet x = 1;\n```")?;
+        drawn(&r, "echo: kod")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .md pre button.copy", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the code's copy button: {e}"))?;
+        // What the web view would copy: the selected text when "copy" runs.
+        r.call(
+            "island.eval",
+            json!({"js": "window.faCopied = []; document.execCommand = (c) => { \
+                if (c === 'copy') { const e = document.activeElement; \
+                  window.faCopied.push(e && 'value' in e ? e.value.slice(e.selectionStart, e.selectionEnd) : String(getSelection())); } \
+                return true; }; return 'ok';"}),
+        )?;
+        let copied = |r: &Run| -> Result<Vec<String>, String> {
+            let v = r.call(
+                "island.eval",
+                json!({"js": "return JSON.stringify(window.faCopied);"}),
+            )?;
+            serde_json::from_str(v.as_str().unwrap_or("[]")).map_err(|e| format!("{e}: {v}"))
+        };
+        r.call(
+            "island.eval",
+            json!({"js": "const ns = document.querySelectorAll('#log > .step button.copy[data-act=\"copy\"]'); \
+                ns[ns.length - 1].click(); return 'ok';"}),
+        )?;
+        let got = copied(&r)?;
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(
+            got[0].starts_with("echo: kod") && got[0].contains("let x = 1;"),
+            "{got:?}"
+        );
+        r.call(
+            "island.eval",
+            json!({"js": "const ns = document.querySelectorAll('#log .md pre button.copy'); \
+                ns[ns.length - 1].click(); return 'ok';"}),
+        )?;
+        let got = copied(&r)?;
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[1].trim(), "let x = 1;", "{got:?}");
+        // The focus goes back where it was (the composer: a script's click moves none), not to
+        // the body the shim's hidden box left.
+        let focus = r.call(
+            "island.eval",
+            json!({"js": "document.getElementById('input').focus(); \
+                const ns = document.querySelectorAll('#log .md pre button.copy'); ns[ns.length - 1].click(); \
+                const a = document.activeElement; return a && a.isConnected ? a.id : '';"}),
+        )?;
+        assert_eq!(focus, "input");
+        let left = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('body > textarea').length;"}),
+        )?;
+        assert_eq!(left, 0, "the hidden box goes");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A frozen chat island keeps the half-written message: the page saves it when told it
 /// freezes, its web view goes, and the island made again has the draft back in the composer
 /// and the chat drawn again (from the same pane, which kept following the chat).
