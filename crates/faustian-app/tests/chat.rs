@@ -5,7 +5,7 @@
 //! - macOS, the hidden window (`--smoke-chat`): the chat island opens on v2's chat page, the
 //!   message goes, and the streamed answer is drawn on the page; a permission card is drawn
 //!   and its answer reaches the agent; closing the window ends the idle hub and its agent;
-//!   the next start opens the last chat again while the hub still has it.
+//!   the next start opens the last chat again (faustiand keeps it across restarts).
 
 mod common;
 
@@ -70,13 +70,32 @@ fn the_window_draws_the_streamed_answer_on_the_chat_page() {
             "hub {hub} still runs"
         );
     }
-    // A new hub has no such chat: nothing to open again.
+    // The next start (a new hub; faustiand keeps chats across restarts, #226) opens it again.
     let again = s.app_with(
         &["--smoke-reopen", "--exit-after-ms", "60000"],
         &[("FAUSTIAN_TEST_ACP", ACP)],
     );
     let ev = events(&again);
     assert!(again.status.success(), "{ev:?}");
+    let reopened = ev.iter().find(|e| e["event"] == "chat_reopened");
+    assert_eq!(
+        reopened.map(|e| e["answer"].clone()),
+        Some("echo: merhaba".into()),
+        "{ev:?}"
+    );
+}
+
+/// A new data root has no last chat: nothing to open again.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_first_start_has_nothing_to_open_again() {
+    let s = Scratch::new();
+    let out = s.app_with(
+        &["--smoke-reopen", "--exit-after-ms", "60000"],
+        &[("FAUSTIAN_TEST_ACP", ACP)],
+    );
+    let ev = events(&out);
+    assert!(out.status.success(), "{ev:?}");
     assert!(
         ev.iter().any(|e| e["event"] == "nothing_to_reopen"),
         "{ev:?}"
