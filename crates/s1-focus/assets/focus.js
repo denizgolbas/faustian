@@ -37,11 +37,24 @@
     BracketLeft: "[", BracketRight: "]", Minus: "-", Equal: "=",
   };
 
+  // The same keys by position, for an engine that does not name the key: WebKitGTK reports
+  // Shift+Tab as key "Unidentified", code "Tab" (X sends ISO_Left_Tab for it; measured).
+  const NAMED_BY_CODE = {
+    Tab: "tab", Enter: "enter", NumpadEnter: "enter", Escape: "escape", Space: "space", Backspace: "backspace",
+    Delete: "delete", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+    Home: "home", End: "end", PageUp: "pageup", PageDown: "pagedown",
+  };
+  const FUNCTION_KEY = /^F([1-9]|1[0-9]|2[0-4])$/;
+
   function keyName(e) {
     const key = e.key;
-    if (Object.prototype.hasOwnProperty.call(NAMED, key)) return NAMED[key];
-    if (/^F([1-9]|1[0-9]|2[0-4])$/.test(key)) return key.toLowerCase();
     const code = e.code || "";
+    if (Object.prototype.hasOwnProperty.call(NAMED, key)) return NAMED[key];
+    if (FUNCTION_KEY.test(key)) return key.toLowerCase();
+    if (key === "Unidentified") {
+      if (Object.prototype.hasOwnProperty.call(NAMED_BY_CODE, code)) return NAMED_BY_CODE[code];
+      if (FUNCTION_KEY.test(code)) return code.toLowerCase();
+    }
     const digit = /^Digit([0-9])$/.exec(code);
     if (digit) return digit[1];
     if (Object.prototype.hasOwnProperty.call(BY_CODE, code)) return BY_CODE[code];

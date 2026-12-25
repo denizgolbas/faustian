@@ -107,8 +107,12 @@ pub enum Input {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Over {
+    /// An empty part of the island.
     Island,
+    /// An empty part of the native top bar.
     NativeBar,
+    /// The first native stop, n1.
+    NativeStop,
 }
 
 /// What the test asks the host to do.
@@ -118,6 +122,8 @@ pub enum Drive {
     Key(String),
     /// Put the pointer there, without a click.
     Pointer(Over),
+    /// Click there with the left button.
+    Click(Over),
     /// Post this envelope to the page.
     Post(Envelope),
 }
@@ -126,8 +132,8 @@ pub enum Drive {
 /// repeats it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Caps {
-    /// The host can move the pointer without a person (an X server of its own). Adds the two
-    /// pointer checks.
+    /// The host can move the pointer and click without a person (an X server of its own).
+    /// Adds the two pointer checks and the four click checks.
     pub pointer: bool,
     /// The page's `focus.changed.has` can be observed. False only for the hidden macOS
     /// window: WebKit reports focus only in the key window, and that window is never key.
@@ -142,6 +148,8 @@ enum Place {
     Native(&'static str),
     /// The island, with the focused element's label.
     Island(&'static str),
+    /// The island, with no element focused (a click on an empty part of the page).
+    IslandBody,
 }
 
 /// What must hold when a step ends. Lists are complete: nothing more may have happened.
@@ -397,10 +405,13 @@ impl FocusTest {
                 .into_iter()
                 .find(|n| n == stop)
                 .map(Place::Native),
-            None if has(true) => [FIRST, FIELD, LAST]
-                .into_iter()
-                .find(|l| Some(*l) == self.page.label.as_deref())
-                .map(Place::Island),
+            None if has(true) => match self.page.label.as_deref() {
+                None => Some(Place::IslandBody),
+                Some(label) => [FIRST, FIELD, LAST]
+                    .into_iter()
+                    .find(|l| *l == label)
+                    .map(Place::Island),
+            },
             _ => None,
         }
     }
@@ -780,6 +791,43 @@ fn script(platform: Platform, table: &KeyTable, caps: Caps) -> Vec<Step> {
             ..Want::default()
         },
     });
+    // Clicks: only where the host can click without a person.
+    if pointer {
+        let mut click = |name: &str, over: Over, place: Place| {
+            steps.push(Step {
+                name: name.into(),
+                drive: Drive::Click(over),
+                want: Want {
+                    place: Some(place),
+                    ..Want::default()
+                },
+            })
+        };
+        click(
+            "a click in the island gives it the keyboard",
+            Over::Island,
+            Place::IslandBody,
+        );
+        click(
+            "a click on a native stop takes the keyboard back",
+            Over::NativeStop,
+            Native("n1"),
+        );
+        let i = steps.len() - 1;
+        steps.insert(
+            i,
+            Step {
+                name: "a key reaches the island after the click".into(),
+                drive: Drive::Key("x".into()),
+                want: page_key("x", Place::IslandBody),
+            },
+        );
+        steps.push(Step {
+            name: "a key reaches the native stop after the click".into(),
+            drive: Drive::Key("x".into()),
+            want: native_key("x", Native("n1")),
+        });
+    }
     // The pointer moves go right before the two checks that need them.
     if pointer {
         let at = |steps: &[Step], name: &str| {
@@ -835,7 +883,7 @@ mod tests {
             assert_eq!(linux, names(Platform::Mac, table, false));
             assert_eq!(linux, names(Platform::Win, table, false));
             let with_pointer = names(Platform::Linux, table, true);
-            assert_eq!(with_pointer.len(), linux.len() + 4);
+            assert_eq!(with_pointer.len(), linux.len() + 8);
             for list in [&linux, &with_pointer] {
                 let mut sorted = list.clone();
                 sorted.sort();

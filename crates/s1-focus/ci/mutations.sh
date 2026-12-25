@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Self-test of the focus test: run it once per deliberate fault and require that the check
-# guarding against that fault goes red, and that the report still lists every check.
+# guarding against that fault runs and goes red, and that the report still lists every check.
 #
 #   mutations.sh <binary built with --features test-hooks> <out-dir> <key table>
 #
@@ -38,10 +38,13 @@ while IFS='|' read -r fault guard; do
   checks="$dir/x11-bare/checks.txt"
   n=$(listed "$checks"); n=${n:-0}
   grep -E '^FAIL focus: ' "$checks" 2>/dev/null | sed 's/^FAIL focus: /  red: /' | cut -c1-160
-  if [ "$code" != 0 ] && grep -qF "FAIL focus: $guard" "$checks" 2>/dev/null && [ "$n" = "$want" ]; then
-    echo "-- caught: \"$guard\" is red, $n checks listed"
+  # Red because it ran and failed, not because the test gave up before reaching it.
+  not_run=no
+  grep -qF "\"name\":\"$guard\",\"pass\":false,\"detail\":\"not run" "$dir/x11-bare/focus.json" 2>/dev/null && not_run=yes
+  if [ "$code" != 0 ] && grep -qF "FAIL focus: $guard" "$checks" 2>/dev/null && [ "$n" = "$want" ] && [ "$not_run" = no ]; then
+    echo "-- caught: \"$guard\" ran and is red, $n checks listed"
   else
-    echo "-- MISSED: sessions.sh exit $code, \"$guard\" not red or $n of $want checks listed"
+    echo "-- MISSED: sessions.sh exit $code, \"$guard\" not red (or never run: $not_run), or $n of $want checks listed"
     missed=$((missed + 1))
   fi
 done <<<"$faults"

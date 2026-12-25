@@ -14,7 +14,7 @@ use s1_focus::{
     keymap::KeyTable,
     msg::{self, Entry},
     mutate::{self, Mutation},
-    test_run::{self, Caps, Drive, FocusTest, Input, Report},
+    test_run::{self, Caps, Drive, FocusTest, Input, Over, Report},
 };
 use serde_json::{Value, json};
 
@@ -226,6 +226,20 @@ impl Sim {
     fn drive(&mut self, drive: Drive) {
         match drive {
             Drive::Pointer(_) => {}
+            // A click on an empty part of the page: the web view takes the keyboard, no
+            // element has focus.
+            Drive::Click(Over::Island) => {
+                self.keyboard = Keyboard::WebView;
+                self.page.active = None;
+                let said = self.page.set_keyboard(true);
+                self.page_said(said);
+            }
+            // A click on the first native stop: GPUI focuses it, the handover hears of it.
+            Drive::Click(_) => {
+                let effects = self.handover.native_focused("n1");
+                self.test.input(Input::NativeFocus(Some("n1".into())));
+                self.apply(effects);
+            }
             Drive::Key(chord) => match self.keyboard {
                 Keyboard::Native => {
                     self.test.input(Input::NativeKey(chord.clone()));

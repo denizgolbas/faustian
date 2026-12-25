@@ -67,6 +67,7 @@ pub fn emit(event: &str, mut fields: Value) {
 }
 
 const WINDOW_SIZE: (f32, f32) = (900.0, 600.0);
+const KEYBOARD_RETRY: Duration = Duration::from_millis(250);
 
 pub struct FocusView {
     session: Session,
@@ -81,9 +82,14 @@ pub struct FocusView {
     out: Option<std::path::PathBuf>,
     /// The handover's first effect went out.
     begun: bool,
+    /// The host said the window can take keys; until then it is asked again.
+    keyboard_ok: bool,
+    keyboard_asked: Instant,
     native_focus: Option<String>,
     last_action: SharedString,
     island_failed: bool,
+    /// The island was closed for quitting; a frame drawn after that must not make another.
+    closing: bool,
     _focus_subscriptions: Vec<Subscription>,
 }
 
@@ -130,9 +136,12 @@ impl FocusView {
             island: None,
             events,
             begun: false,
+            keyboard_ok: false,
+            keyboard_asked: Instant::now(),
             native_focus: None,
             last_action: "—".into(),
             island_failed: false,
+            closing: false,
             _focus_subscriptions: subscriptions,
         }
     }
@@ -200,6 +209,7 @@ impl FocusView {
             }
             HostEvent::Keyboard { ok, detail } => {
                 emit("keyboard", json!({ "ok": ok, "detail": detail }));
+                self.keyboard_ok = ok;
                 return self.observe(Input::Keyboard { ok, detail });
             }
         };
@@ -209,7 +219,9 @@ impl FocusView {
         }
         match got.inbound {
             Inbound::Hello(hello) => {
-                emit("hello", json!({ "page": hello.page, "kind": hello.kind }))
+                emit("hello", json!({ "page": hello.page, "kind": hello.kind }));
+                let effects = self.handover.page_loaded();
+                self.apply(effects, window, cx);
             }
             Inbound::Ready(ready) => {
                 emit("ready", json!({ "painted_ms": ready.painted_ms }));
@@ -288,9 +300,23 @@ impl FocusView {
             && let Some(island) = &self.island
         {
             self.begun = true;
+            self.keyboard_asked = Instant::now();
             island.check_keyboard(window, cx);
             let start = self.handover.start();
             self.apply(start, window, cx);
+        }
+        // A click on a native stop moves GPUI's focus at once, but its focus listeners only run
+        // with the next frame, and a window whose island has the keyboard may not draw one
+        // for a while (measured on X11: seconds). So the focused stop is also read here.
+        self.native_focus_moved(window, cx);
+        // A window that is not mapped yet, or not yet the foreground window, cannot take the
+        // keyboard; ask again until it can.
+        if !self.keyboard_ok
+            && self.keyboard_asked.elapsed() >= KEYBOARD_RETRY
+            && let Some(island) = &self.island
+        {
+            self.keyboard_asked = Instant::now();
+            island.check_keyboard(window, cx);
         }
         let Some(test) = &mut self.test else {
             return tick;
@@ -431,7 +457,7 @@ impl FocusView {
     /// Linux: the X child can be made as soon as the slot is known, inside the frame.
     #[cfg(target_os = "linux")]
     fn create_in_frame(&mut self, rect: host::Slot, window: &mut Window) {
-        if self.island_failed {
+        if self.island_failed || self.closing {
             return;
         }
         match host::Island::create_in(window, rect, self.events.clone()) {
@@ -536,6 +562,7 @@ async fn drive(
             match drive {
                 Drive::Key(chord) => driver.press(&chord),
                 Drive::Pointer(over) => driver.pointer(over),
+                Drive::Click(over) => driver.click(over),
                 Drive::Post(_) => {}
             }
         }
@@ -557,6 +584,7 @@ fn finish(window: Option<WindowHandle<FocusView>>, code: i32, exit: &Cell<i32>, 
     exit.set(code);
     if let Some(window) = window {
         let _ = window.update(cx, |view, _, _| {
+            view.closing = true;
             if let Some(island) = view.island.take() {
                 let closed = island.close();
                 emit("quit", json!({ "island_closed": closed, "code": code }));

@@ -1,8 +1,9 @@
 //! `faustian-focus`: UI-S1.7 spike binary. A GPUI window with three native stops and one web
 //! island, and the focus handover between them (s1-focus). One JSON object per line on stdout.
 //!
-//! `--focus-test` runs the scripted test (`s1_focus::test_run`) with real key presses and
-//! exits with its verdict. `--keys <table>` is required.
+//! `--focus-test` runs the scripted test (`s1_focus::test_run`) and exits with its verdict.
+//! On Linux and Windows its keys are real key presses through the OS, so it must run in a
+//! session of its own and needs `--real-keys`. `--keys <table>` is required.
 
 mod app;
 #[cfg(target_os = "linux")]
@@ -16,7 +17,7 @@ mod host;
 mod host;
 
 use s1_focus::{
-    args::{Command, parse_args, usage},
+    args::{Command, parse_args, refuses, usage},
     keymap::BUILTIN,
 };
 
@@ -40,6 +41,10 @@ fn main() {
             }
         }
         Command::Run(args) => {
+            if let Some(why) = refuses(&args, !cfg!(target_os = "macos")) {
+                eprintln!("faustian-focus: {why}");
+                std::process::exit(2);
+            }
             #[cfg(feature = "test-hooks")]
             if let Some(fault) = args.mutate {
                 s1_focus::mutate::set(fault);

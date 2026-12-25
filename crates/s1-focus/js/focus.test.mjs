@@ -187,10 +187,17 @@ test("chordOf writes the one spelling", () => {
     [{ key: "ArrowLeft", code: "ArrowLeft", ctrlKey: true, metaKey: true }, "ctrl-cmd-left"],
     [{ key: "ğ", code: "BracketLeft" }, "["], // Turkish Q: the key by position
     [{ key: "F24", code: "F24" }, "f24"],
+    // WebKitGTK names no key for Shift+Tab; the position says which key it is.
+    [{ key: "Unidentified", code: "Tab", shiftKey: true }, "shift-tab"],
+    [{ key: "Unidentified", code: "F6", shiftKey: true }, "shift-f6"],
+    [{ key: "Unidentified", code: "ArrowUp" }, "up"],
   ]) {
     assert.equal(chord(e), want);
   }
-  for (const e of [{ key: "Shift", code: "ShiftLeft" }, { key: "Meta", code: "MetaLeft" }, { key: "Dead", code: "" }, { key: "F25", code: "" }, { key: "ş", code: "" }]) {
+  for (const e of [
+    { key: "Shift", code: "ShiftLeft" }, { key: "Meta", code: "MetaLeft" }, { key: "Dead", code: "" }, { key: "F25", code: "" },
+    { key: "ş", code: "" }, { key: "Unidentified", code: "" }, { key: "Unidentified", code: "ShiftLeft" }, { key: "Dead", code: "Tab" },
+  ]) {
     assert.equal(chord(e), null);
   }
 });

@@ -292,11 +292,13 @@ pub async fn start(
             cx.notify();
         })
         .map_err(|e| e.to_string())?;
-    Ok(Driver)
+    Ok(Driver { window: parent })
 }
 
 /// The test's hands: real key presses through `SendInput`.
-pub struct Driver;
+pub struct Driver {
+    window: NonZeroIsize,
+}
 
 impl Driver {
     /// Presses the chord's modifiers, the key, and releases them in reverse.
@@ -307,6 +309,19 @@ impl Driver {
                 json!({ "msg": format!("no virtual key for {chord}") }),
             );
         };
+        // Never type into another application: the keys go to the foreground window.
+        // SAFETY: a plain query.
+        let foreground = unsafe { GetForegroundWindow() };
+        if foreground != self.window.get() as HWND {
+            return emit(
+                "driver_error",
+                json!({ "msg": format!(
+                    "{chord} not pressed: foreground window {:#x} is not this window {:#x}",
+                    foreground as usize,
+                    self.window.get()
+                ) }),
+            );
+        }
         let down = keys.iter().map(|vk| key_input(*vk, false));
         let up = keys.iter().rev().map(|vk| key_input(*vk, true));
         let inputs: Vec<INPUT> = down.chain(up).collect();
@@ -321,12 +336,14 @@ impl Driver {
         if sent as usize != inputs.len() {
             emit(
                 "driver_error",
-                json!({ "msg": format!("SendInput took {sent} of {} events for {chord}", inputs.len()) }),
+                json!({ "msg": format!("{chord}: SendInput took {sent} of {} events", inputs.len()) }),
             );
         }
     }
 
     pub fn pointer(&self, _over: Over) {}
+
+    pub fn click(&self, _over: Over) {}
 
     /// Nothing to do: a visible window gets its frames.
     pub fn pump(&self) {}

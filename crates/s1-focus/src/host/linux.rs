@@ -3,37 +3,43 @@
 //!
 //! Keyboard focus is X input focus here. GPUI's window and the island's window are two X
 //! windows of two clients, and the X server sends a key to the focus window, or, when the
-//! pointer is inside a descendant of the focus window, to that descendant. So "the island has
-//! the keyboard" is `XSetInputFocus` on the island's own window plus GTK focus on the web view,
-//! and "the native content has the keyboard" is `XSetInputFocus` on GPUI's window plus the
-//! island's windows no longer asking for key events: with the pointer over the island they
-//! would get the native content's keys otherwise (the island is a descendant of GPUI's window).
+//! pointer is inside a descendant of the focus window, to that descendant. Three things
+//! follow, and each was needed to pass the focus test:
+//! - "The island has the keyboard" is `XSetInputFocus` on the web view's own X window, and
+//!   "the native content has it" is `XSetInputFocus` on GPUI's window. Nothing does either on
+//!   its own: a click in the island does not move X focus (wry and GTK leave that to a window
+//!   manager, and the island is not a window manager's client).
+//! - GTK must be told. wry wraps the island's X window as a foreign GDK window, and GDK does
+//!   not track focus for those, so GTK never thinks its window is active and WebKit never
+//!   tells the page it has focus (`document.hasFocus()` stays false). The host hands GTK a
+//!   focus-change event itself, as an XEmbed plug would.
+//! - While the native content has the keyboard, the island's windows must not ask for key
+//!   events: with the pointer over the island they would get the native content's keys (the
+//!   island is a descendant of GPUI's window).
 //!
 //! Test keys are XTEST events from `xdotool`, so they take the X server's own route.
 
 use std::{cell::Cell, process::Command};
 
-use gtk::{gdk, glib::object::Cast as _, glib::translate::ToGlibPtr as _, prelude::*};
+use gpui::{App, AsyncApp, Bounds, Pixels, Window, WindowHandle};
+use gtk::{
+    gdk, glib,
+    glib::translate::{ToGlibPtr as _, ToGlibPtrMut as _},
+    prelude::*,
+};
 use s1_focus::{
+    args::Args,
     assets,
+    mutate::{self, Mutation},
     test_run::{Caps, Over},
 };
 use s1_island_linux::{
-    geometry::PhysRect,
+    backend::{BackendSetting, Session, decide},
+    geometry::{PhysRect, to_physical},
     host::{HostAction, HostEvent as Engine, IslandHost, IslandSpec},
 };
-use x11_dl::xlib;
-
-use gpui::{App, AsyncApp, Bounds, Pixels, Window, WindowHandle};
-use s1_focus::{
-    args::Args,
-    mutate::{self, Mutation},
-};
-use s1_island_linux::{
-    backend::{BackendSetting, Session, decide},
-    geometry::to_physical,
-};
 use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use x11_dl::xlib;
 
 use crate::app::{Events, FocusView, HostEvent, emit};
 
@@ -137,8 +143,17 @@ impl Island {
             last: Cell::new(Some(rect)),
             events,
         };
-        // Until the island is given the keyboard it must not take keys.
-        island.host.with_view(|view| want_keys(view, false));
+        island.host.with_view(|view| {
+            let web = wry::WebViewExtUnix::webview(view);
+            // Until the island is given the keyboard it must not take keys.
+            want_keys(&web, false);
+            // A click in the island gives it the keyboard; the page then says so
+            // (`focus.changed`), and the handover follows.
+            web.connect_button_press_event(|web, _| {
+                take_keyboard(web);
+                glib::Propagation::Proceed
+            });
+        });
         Ok(island)
     }
 
@@ -152,31 +167,26 @@ impl Island {
         self.host.post(script);
     }
 
-    /// X input focus to the island's window, GTK focus to the web view; GPUI's own focus is
-    /// cleared so no native stop shows a focus ring.
+    /// The keyboard to the island; GPUI's own focus is cleared so no native stop shows a
+    /// focus ring.
     pub fn keyboard_in(&self, window: &mut Window, cx: &mut App) {
         window.blur(cx);
-        self.host.with_view(|view| {
-            want_keys(view, true);
-            let web = wry::WebViewExtUnix::webview(view);
-            if let Some(xid) = island_xid(&web) {
-                set_input_focus(xid);
-            }
-            web.grab_focus();
-        });
+        self.host
+            .with_view(|view| take_keyboard(&wry::WebViewExtUnix::webview(view)));
     }
 
-    /// The island took the keyboard itself (a click in it).
+    /// The island took the keyboard itself (a click in it; the press handler did the X side).
     pub fn took_keyboard(&self, window: &mut Window, cx: &mut App) {
         window.blur(cx);
-        self.host.with_view(|view| want_keys(view, true));
     }
 
-    /// X input focus back to GPUI's window.
+    /// The keyboard back to GPUI's window.
     pub fn keyboard_out(&self, _window: &mut Window, _cx: &mut App) {
         let parent = self.parent_xid;
         self.host.with_view(move |view| {
-            want_keys(view, false);
+            let web = wry::WebViewExtUnix::webview(view);
+            gtk_focus(&web, false);
+            want_keys(&web, false);
             set_input_focus(parent.into());
         });
     }
@@ -186,7 +196,7 @@ impl Island {
         let parent = self.parent_xid;
         let events = self.events.clone();
         self.host.with_view(move |view| {
-            want_keys(view, false);
+            want_keys(&wry::WebViewExtUnix::webview(view), false);
             set_input_focus(parent.into());
             let focus = input_focus();
             let _ = events.unbounded_send(HostEvent::Keyboard {
@@ -204,17 +214,48 @@ impl Island {
     }
 }
 
-/// The X window wry made for the island: the GTK window the web view sits in.
+/// The X window that gets input focus for the island: the web view's own. Not the outer
+/// window wry made for the island: that one is a foreign GDK window with no widget behind
+/// it, and GTK drops a key event that arrives on it, which is where the X server sends keys
+/// whenever the pointer is outside the island (measured: the key reached neither side).
 fn island_xid(web: &impl IsA<gtk::Widget>) -> Option<xlib::Window> {
-    let window = web.toplevel()?.window()?;
+    let window = web.window()?;
     Some(window.downcast::<gdkx11::X11Window>().ok()?.xid())
+}
+
+/// The keyboard to the island: its windows take key events again, X input focus goes to its
+/// window, GTK focus to the web view, and GTK is told its window is active.
+fn take_keyboard(web: &impl IsA<gtk::Widget>) {
+    want_keys(web, true);
+    if let Some(xid) = island_xid(web) {
+        set_input_focus(xid);
+    }
+    web.grab_focus();
+    gtk_focus(web, true);
+}
+
+/// Tells GTK that the island's window gained or lost the keyboard, with the focus-change
+/// event X would have sent a window GDK tracks. GTK passes it on to the web view, and WebKit
+/// to the page (`focus` and `blur` on `window`, `document.hasFocus()`).
+fn gtk_focus(web: &impl IsA<gtk::Widget>, has: bool) {
+    let Some(top) = web.toplevel() else { return };
+    let Some(window) = top.window() else { return };
+    let mut event = gdk::Event::new(gdk::EventType::FocusChange);
+    // SAFETY: a fresh GdkEvent of the focus-change type, so `focus_change` is its live
+    // variant. The window reference is handed to the event, which releases it when freed.
+    unsafe {
+        let raw: *mut gdk::ffi::GdkEvent = event.to_glib_none_mut().0;
+        (*raw).focus_change.window = window.to_glib_full();
+        (*raw).focus_change.send_event = 1;
+        (*raw).focus_change.in_ = i16::from(has);
+    }
+    top.event(&event);
 }
 
 /// Whether the island's X windows ask for key events. Off while the native content has the
 /// keyboard, so a key pressed with the pointer over the island still reaches GPUI's window.
-fn want_keys(view: &wry::WebView, on: bool) {
+fn want_keys(web: &impl IsA<gtk::Widget>, on: bool) {
     let on = on || mutate::on(Mutation::IslandKeepsKeys);
-    let web = wry::WebViewExtUnix::webview(view);
     let keys = gdk::EventMask::KEY_PRESS_MASK | gdk::EventMask::KEY_RELEASE_MASK;
     let mut windows: Vec<gdk::Window> = Vec::new();
     if let Some(top) = web.toplevel().and_then(|t| t.window()) {
@@ -286,19 +327,33 @@ impl Driver {
         run_xdotool(vec!["key".into(), keys]);
     }
 
-    /// Moves the pointer over the island's middle or over the native top bar. No click.
+    /// Moves the pointer there. No click.
     pub fn pointer(&self, over: Over) {
+        run_xdotool(self.move_to(over));
+    }
+
+    /// Moves the pointer there and clicks the left button.
+    pub fn click(&self, over: Over) {
+        let mut args = self.move_to(over);
+        args.extend(["click".into(), "1".into()]);
+        run_xdotool(args);
+    }
+
+    /// Window coordinates at scale 1: an empty part of the island, an empty part of the
+    /// native top bar, the middle of the first native stop.
+    fn move_to(&self, over: Over) -> Vec<String> {
         let (x, y) = match over {
             Over::Island => (450, 300),
             Over::NativeBar => (700, 20),
+            Over::NativeStop => (68, 20),
         };
-        run_xdotool(vec![
+        vec![
             "mousemove".into(),
             "--window".into(),
             self.xid.to_string(),
             x.to_string(),
             y.to_string(),
-        ]);
+        ]
     }
 
     /// Nothing to do: X delivers frames to a mapped window.

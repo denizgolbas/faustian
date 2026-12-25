@@ -71,18 +71,21 @@ jobs:
       # The library's own tests, the script against a model host and page, and (test-hooks)
       # every deliberate fault against that model.
       - name: test (Rust)
+        if: ${{ !cancelled() }}
         run: |
           cargo test --locked -p s1-focus
           cargo test --locked -p s1-focus --features test-hooks
 
       # The runner's preinstalled Node; node:test and node:vm need nothing from npm.
       - name: test (focus.js under Node)
+        if: ${{ !cancelled() }}
         run: |
           node --version
           node --test crates/s1-focus/js/focus.test.mjs
 
       - name: build release
         id: build
+        if: ${{ !cancelled() }}
         run: cargo build --locked --release -p s1-focus
 
       - name: focus test, key table plan03 (X11 and XWayland, mutter and kwin)
@@ -154,10 +157,12 @@ jobs:
         run: cargo clippy --locked -p s1-focus --all-targets -- -D warnings
 
       - name: test
+        if: ${{ !cancelled() }}
         run: cargo test --locked -p s1-focus
 
       - name: build release
         id: build
+        if: ${{ !cancelled() }}
         run: cargo build --locked --release -p s1-focus
 
       # Keys are SendInput events: they go to whichever window has the keyboard, so the test
@@ -169,7 +174,7 @@ jobs:
           for keys in plan03 klavye; do
             mkdir -p "out/$keys"
             code=0
-            target/release/faustian-focus.exe --keys "$keys" --focus-test --exit-after-ms 120000 \
+            target/release/faustian-focus.exe --keys "$keys" --focus-test --real-keys --exit-after-ms 120000 \
               --out "out/$keys/report.json" >"out/$keys/run.jsonl" 2>"out/$keys/stderr.txt" || code=$?
             echo "== $keys: exit code $code"
             grep '"event":"keyboard"' "out/$keys/run.jsonl" || true

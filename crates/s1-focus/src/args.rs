@@ -10,6 +10,10 @@ pub struct Args {
     pub keys: String,
     /// Run the scripted focus test, then quit with its verdict as the exit code.
     pub focus_test: bool,
+    /// The caller knows that on Linux and Windows the focus test presses real keys and moves
+    /// the pointer through the OS, so it belongs in a session of its own (a CI runner, Xvfb).
+    /// Required with `--focus-test` there; macOS hands its keys to its own window only.
+    pub real_keys: bool,
     /// macOS: never show or focus the window (the hidden mode of UI-S1.1).
     pub hidden: bool,
     /// Quit after this long whatever happened.
@@ -32,7 +36,10 @@ pub enum Command {
 pub fn usage() -> String {
     let names: Vec<&str> = BUILTIN.iter().map(|(name, _)| *name).collect();
     format!(
-        "usage: faustian-focus --keys <{}> [--focus-test] [--hidden] [--exit-after-ms N] [--out FILE]\n       faustian-focus --list-keys",
+        "usage: faustian-focus --keys <{}> [--focus-test [--real-keys]] [--hidden] [--exit-after-ms N] [--out FILE]\n       faustian-focus --list-keys\n\
+         --focus-test presses keys. On Linux and Windows they are real key presses and pointer moves through the OS\n\
+         (XTEST, SendInput) and go to whatever has the keyboard: run it only in a session of its own (a CI runner,\n\
+         Xvfb) and say so with --real-keys. On macOS the keys are events for the app's own window (use --hidden).",
         names.join("|")
     )
 }
@@ -42,6 +49,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Command, Str
     let mut out = Args {
         keys: String::new(),
         focus_test: false,
+        real_keys: false,
         hidden: false,
         exit_after: None,
         out: None,
@@ -61,6 +69,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Command, Str
                 keys = Some(name);
             }
             "--focus-test" => out.focus_test = true,
+            "--real-keys" => out.real_keys = true,
             "--hidden" => out.hidden = true,
             "--exit-after-ms" => {
                 let value = it.next().ok_or("--exit-after-ms needs a number")?;
@@ -83,6 +92,15 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Command, Str
         "--keys is required: the key table is not decided, so there is no default (see --list-keys)",
     )?;
     Ok(Command::Run(out))
+}
+
+/// Why this run must not start, if so: the focus test on an OS where its keys are real ones,
+/// without `--real-keys`.
+pub fn refuses(args: &Args, real_key_os: bool) -> Option<&'static str> {
+    (args.focus_test && real_key_os && !args.real_keys).then_some(
+        "--focus-test presses real keys and moves the pointer through the OS here; run it only \
+         in a session of its own (a CI runner, Xvfb) and pass --real-keys",
+    )
 }
 
 #[cfg(test)]

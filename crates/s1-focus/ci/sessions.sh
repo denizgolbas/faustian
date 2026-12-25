@@ -36,7 +36,7 @@ if [ "${1:-}" = "--inner" ]; then
   } >"$out/session.txt"
 
   # shellcheck disable=SC2086
-  "$bin" --keys "$keys" --focus-test --exit-after-ms 120000 ${FOCUS_ARGS:-} >"$log" 2>"$out/stderr.txt" &
+  "$bin" --keys "$keys" --focus-test --real-keys --exit-after-ms 120000 ${FOCUS_ARGS:-} >"$log" 2>"$out/stderr.txt" &
   pid=$!
   code=timeout
   for _ in $(seq 1 1300); do

@@ -304,6 +304,8 @@ impl Driver {
 
     pub fn pointer(&self, _over: Over) {}
 
+    pub fn click(&self, _over: Over) {}
+
     /// A hidden window gets no display-link frames, so GPUI would never draw, place the web
     /// view or move first responder. Ask the layer to display, as AppKit does (UI-S1.2).
     pub fn pump(&self) {

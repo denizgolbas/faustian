@@ -3,7 +3,9 @@
 // "Alan" (a text field) and "İki" (a button), and nothing that uses Escape.
 //
 // Besides what /focus.js sends, it tells the host what the page itself got:
-//   probe.key {chord}     a keydown that reached the page's own handler (so: not a reserved chord)
+//   probe.key {chord, key, code}  a keydown that reached the page's own handler (so: not a
+//                         reserved chord), with the engine's own key and code for the log
+//   probe.unnamed {key, code}     the same for a key the chord grammar has no name for
 //   probe.input {value}   the field's value after every input event
 // and it answers probe.forge {send:[{t,b}]} by sending those messages as they are: the test
 // uses it for focus.leave and key.chord messages no key press stands behind.
@@ -15,7 +17,8 @@
 
   document.addEventListener("keydown", (e) => {
     const chord = focus.chordOf(e);
-    if (chord !== null) bridge.send("probe.key", { chord });
+    if (chord !== null) bridge.send("probe.key", { chord, key: e.key, code: e.code });
+    else bridge.send("probe.unnamed", { key: e.key, code: e.code });
   });
   field.addEventListener("input", () => bridge.send("probe.input", { value: field.value }));
   bridge.on("probe.forge", (msg) => {

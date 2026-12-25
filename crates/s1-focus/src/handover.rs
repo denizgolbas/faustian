@@ -332,6 +332,19 @@ impl Handover {
         }
     }
 
+    /// The island loaded a new document (it said `sys.hello`): what the old one reported about
+    /// its focus is gone. The owner stays; if it is the island, the new page is told where to
+    /// put focus once it can listen, as after a reload in a browser.
+    pub fn page_loaded(&mut self) -> Vec<Effect> {
+        self.page = Changed::default();
+        match self.owner {
+            Owner::Island => vec![Effect::FocusIsland {
+                entry: Entry::Restore,
+            }],
+            Owner::Native(_) => vec![],
+        }
+    }
+
     /// The native focus moved to `stop` without the handover asking (a click on it).
     pub fn native_focused(&mut self, stop: &str) -> Vec<Effect> {
         let target = Stop::Native(stop.into());
@@ -703,6 +716,22 @@ mod tests {
             matches!(&out[0], Effect::Run { action, source: Source::Hook, .. } if action == REGION_NEXT)
         );
         assert_eq!(out[1], Effect::FocusNative { stop: "n3".into() });
+    }
+
+    #[test]
+    fn a_new_document_forgets_the_old_ones_focus_report() {
+        let mut h = handover("plan03");
+        assert_eq!(h.page_loaded(), vec![]);
+        page(
+            &mut h,
+            msg::CHANGED,
+            json!({"has": true, "editable": true, "label": "Alan"}),
+        );
+        assert!(h.page_focus().has && *h.owner() == Owner::Island);
+        // The island reloads while it has the keyboard: the new page is told to take focus.
+        assert_eq!(h.page_loaded(), to_island(Entry::Restore));
+        assert_eq!(*h.page_focus(), Changed::default());
+        assert_eq!(*h.owner(), Owner::Island);
     }
 
     #[test]
