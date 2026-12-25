@@ -947,7 +947,7 @@ fn a_dead_socket_held_open_by_a_child_for_a_moment_is_cleared() {
         held.end(); // the child execs (or ends): its copy closes
         // Real time too, as in a real start: other tests in this binary spawn children, and
         // each holds a copy of every descriptor for a moment (the very case being handled).
-        std::thread::sleep(faustian_hub_life::start::DIAL_STEP);
+        std::thread::sleep(faustian_hub_life::start::DIAL_STEP); // sleep-ok: other children's inherited copies close in real time; one dial step, as a real start waits
         clock.advance(faustian_hub_life::start::DIAL_STEP);
     };
     let b = Hub::begin_with(
