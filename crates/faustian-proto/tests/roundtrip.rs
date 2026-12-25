@@ -245,7 +245,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     same::<ChatOptionArgs>(&set, "chat.option args");
     assert_eq!(check_args("chat.option", Some(&set)), "");
     let now = serde_json::json!({"chat": "hub:1", "options": [{"id": "mode", "name": "Mode", "category": "mode",
-        "current": "plan", "currentName": "Plan Mode", "choices": [{"value": "plan", "name": "Plan Mode"}]}]});
+        "current": "plan", "currentName": "Plan Mode", "choices": [{"value": "plan", "name": "Plan Mode"},
+        {"value": "bypassPermissions", "name": "Bypass Permissions", "automatic": true}]}]});
     same::<ChatOptionData>(&now, "chat.option");
     assert_eq!(check_data("chat.option", Some(&now)), "");
     assert_ne!(

@@ -255,7 +255,7 @@ impl AppWindow {
             }
         }
         for (action, args) in actions {
-            self.focus_run(&action, args.as_ref(), window);
+            self.focus_run(&action, args.as_ref(), window, cx);
         }
         let owner = self.focus_state.focus.owner().clone();
         if self.focus_state.reported.as_ref() != Some(&owner) {
@@ -269,7 +269,13 @@ impl AppWindow {
     }
 
     /// Runs an action of the key table, if the app has something for it today.
-    fn focus_run(&mut self, action: &str, args: Option<&Value>, window: &mut Window) {
+    fn focus_run(
+        &mut self,
+        action: &str,
+        args: Option<&Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match focus::app_action(action, args) {
             Some(AppAction::StopTurn) => {
                 self.focus_stop_turn();
@@ -278,6 +284,14 @@ impl AppWindow {
             // Carried out with the next tick, like what a page asks for.
             Some(AppAction::FocusComposer) => {
                 let effects = self.focus_state.focus.focus_composer();
+                self.focus_state.pending.extend(effects);
+            }
+            // As the shell page's "+ Yeni ajan" does; the dialog opens in that page, so the
+            // keyboard goes there (carried out with the next tick, after the dialog's data).
+            Some(AppAction::NewAgent) => {
+                let ask = Envelope::event("shell.newChat", Some(json!({})));
+                self.on_shell(&ask, window, cx);
+                let effects = self.focus_state.focus.focus_shell();
                 self.focus_state.pending.extend(effects);
             }
             // The list's order is the page's: it picks the row, and asks for the chat as a

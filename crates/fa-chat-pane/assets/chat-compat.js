@@ -186,9 +186,24 @@
       attributeFilter: ["class"],
     });
   }
+  // The work mode button only when the chat's agent offers a mode (none before it runs); the
+  // mode menu's "Faustian" section (auto approval: no hub op for it yet) left out.
+  document.documentElement.classList.add("fa-no-mode");
+  const menuEl = document.getElementById("menu");
+  if (menuEl) {
+    new MutationObserver(() => {
+      let out = false;
+      for (const n of menuEl.children) {
+        if (n.tagName === "H6") out = n.textContent.trim() === "Faustian";
+        if (out && !n.classList.contains("fa-left-out")) n.classList.add("fa-left-out");
+      }
+    }).observe(menuEl, { childList: true });
+  }
   B.on("chat.update", (env) => {
     if (env.b && env.b.meta) {
       autoApprove = !!env.b.meta.autoApprove;
+      const options = Array.isArray(env.b.meta.options) ? env.b.meta.options : [];
+      document.documentElement.classList.toggle("fa-no-mode", !options.some((o) => o && o.category === "mode"));
       failed = env.b.meta.state === "failed";
       drawAgent(env.b.meta);
     }

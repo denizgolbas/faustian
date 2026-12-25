@@ -435,6 +435,9 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
         "logoSvg",
         // A failed chat's reason (its last notice) marked, drawn as an error by chat-pane.css.
         "fa-failed",
+        // The work mode only with a mode offered; the menu's auto approval left out.
+        "fa-no-mode",
+        "fa-left-out",
     ] {
         assert!(COMPAT_JS.contains(t), "{t}");
     }
@@ -671,4 +674,75 @@ fn faustiands_header_is_filled_in_to_what_v2s_page_reads() {
     let b = posts(&out)[0].b.clone().unwrap();
     assert_eq!(b["meta"]["account"]["tool"], "claude");
     assert_eq!(b["meta"]["commands"], json!([]));
+}
+
+#[test]
+fn a_setting_picked_on_the_page_goes_to_the_hub_and_modes_that_act_alone_are_held_back() {
+    use fa_chat_pane::pane::{is_automatic, page_meta};
+    // faustiand's rows (its `options`), as Claude's adapter gives them.
+    let mode = json!({"id": "mode", "name": "Mode", "category": "mode", "current": "default",
+        "currentName": "Default", "choices": [
+            {"value": "default", "name": "Default"}, {"value": "acceptEdits", "name": "Accept Edits"},
+            {"value": "plan", "name": "Plan Mode"}, {"value": "bypassPermissions", "name": "Bypass Permissions"},
+            {"value": "dontAsk", "name": "Don't ask"}]});
+    let mode_raw = mode.clone();
+    let effort = json!({"id": "effort", "name": "Effort", "category": "thought_level",
+        "current": "auto", "currentName": "Auto", "choices": [
+            {"value": "low", "name": "Low"}, {"value": "high", "name": "High"},
+            {"value": "auto", "name": "Auto"}]});
+    let m =
+        page_meta(&json!({"nickname": "Chat 1", "account": "claude", "options": [mode, effort]}));
+    let values = |row: &Value| -> Vec<String> {
+        row["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["value"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        values(&m["options"][0]),
+        ["default", "plan"],
+        "only the modes that ask"
+    );
+    // Not a mode: every choice stays, "auto" too.
+    assert_eq!(values(&m["options"][1]), ["low", "high", "auto"]);
+    assert!(is_automatic(&m["options"][0], "bypassPermissions", ""));
+    assert!(is_automatic(&m["options"][0], "dontAsk", ""));
+    assert!(is_automatic(&m["options"][0], "x", "dont-ask"));
+    assert!(!is_automatic(&m["options"][0], "plan", "Plan Mode"));
+    assert!(!is_automatic(&m["options"][1], "auto", "Auto"));
+    assert!(!is_automatic(&m["options"][1], "low", "Low"));
+    // One already chosen (elsewhere) stays, so the bar names it.
+    let mut stuck = mode_raw;
+    stuck["current"] = json!("bypassPermissions");
+    let m = page_meta(&json!({"options": [stuck]}));
+    assert_eq!(
+        values(&m["options"][0]),
+        ["default", "plan", "bypassPermissions"]
+    );
+
+    // A pick: chat.option on this chat.
+    let mut pane = ChatPane::new(CHAT);
+    let out = pane.on_page(&Envelope::event(
+        "chat.option",
+        Some(json!({"key": "mode", "value": "plan"})),
+    ));
+    match &out[..] {
+        [Out::Hub(c)] => {
+            assert_eq!(c.op, "chat.option");
+            assert_eq!(
+                c.args,
+                json!({"chat": CHAT, "option": "mode", "value": "plan"})
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        pane.on_page(&Envelope::event(
+            "chat.option",
+            Some(json!({"key": "mode"}))
+        ))
+        .is_empty()
+    );
 }
