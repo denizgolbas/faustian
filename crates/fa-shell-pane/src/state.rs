@@ -290,6 +290,16 @@ fn accounts_or_claude(accounts: &[Account]) -> Vec<(String, String, Option<bool>
     out
 }
 
+/// How to sign `account` in, as the hub says it (`accounts.list`'s `signIn {command, then}`):
+/// none for an account it gives none for, or one it does not list.
+fn sign_in_of(accounts: &[Account], account: &str) -> Value {
+    accounts
+        .iter()
+        .find(|a| a.id == account)
+        .and_then(|a| a.sign_in.clone())
+        .unwrap_or(Value::Null)
+}
+
 impl Shell {
     /// The `state` message the page draws (v2's every top-level key; the agents area drawn).
     pub fn state(&self) -> Value {
@@ -297,6 +307,7 @@ impl Shell {
             .into_iter()
             .map(|(id, label, signed, tool)| {
                 json!({
+                    "signIn": sign_in_of(&self.accounts, &id),
                     "id": id, "tool": tool, "label": label, "plan": "", "used": 0,
                     "color": CLAUDE_COLOR, "h5": null, "week": null, "opens": [],
                     "signedIn": signed.unwrap_or(true), "expired": false, "noCredit": false,

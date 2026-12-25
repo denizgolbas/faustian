@@ -1314,3 +1314,44 @@ fn a_chat_waiting_on_a_permission_says_so_and_its_running_subagents_are_counted(
         (&json!("touch a file"), &json!("i7"))
     );
 }
+
+#[test]
+fn the_states_account_rows_say_how_to_sign_in_with_home_as_home() {
+    // The app's own first screen (no chat, no account signed in) shows the command; it reads it
+    // from the state's account rows.
+    let list = json!({"accounts": [
+        {"id": "claude", "label": "claude", "tool": "claude", "signedIn": false,
+         "signIn": {"command": "CLAUDE_CONFIG_DIR='/home/u/.fp/accounts/claude' claude", "then": "/login"}},
+        {"id": "work", "label": "work", "tool": "claude", "signedIn": true}]});
+    let mut p = ShellPane::new("/w", "/v2/tools/").with_home(Some("/home/u".into()));
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list.clone()),
+    });
+    let accounts = state_of(&out)["accounts"].clone();
+    assert_eq!(
+        accounts[0]["signIn"],
+        json!({"command": "CLAUDE_CONFIG_DIR=\"$HOME/.fp/accounts/claude\" claude", "then": "/login"})
+    );
+    assert_eq!(accounts[0]["signedIn"], false);
+    assert_eq!(accounts[1]["signIn"], Value::Null);
+    assert!(!accounts.to_string().contains("/home/u"), "{accounts}");
+
+    // No home known: the hub's command as it is; no accounts at all: `claude`, with none.
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list),
+    });
+    assert_eq!(
+        state_of(&out)["accounts"][0]["signIn"]["command"],
+        "CLAUDE_CONFIG_DIR='/home/u/.fp/accounts/claude' claude"
+    );
+    let s = Shell::default().state();
+    assert_eq!(s["accounts"][0]["id"], "claude");
+    assert_eq!(s["accounts"][0]["signIn"], Value::Null);
+}

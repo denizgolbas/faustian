@@ -273,10 +273,17 @@ impl ShellPane {
     /// The state message, to a ready page.
     fn state(&self) -> Option<Out> {
         self.page_ready.then(|| {
-            post(
-                "shell.state",
-                json!({ "page": "v2", "data": self.shell.state() }),
-            )
+            let mut data = self.shell.state();
+            // Each account's sign-in command (`accounts[].signIn`, the app's own first screen
+            // shows it) says the home folder as `$HOME`, as the dialog's does.
+            if let (Some(home), Some(accounts)) = (&self.home, data["accounts"].as_array_mut()) {
+                for a in accounts {
+                    if let Some(c) = a["signIn"]["command"].as_str() {
+                        a["signIn"]["command"] = json!(state::from_home(c, home));
+                    }
+                }
+            }
+            post("shell.state", json!({ "page": "v2", "data": data }))
         })
     }
 
