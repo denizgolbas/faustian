@@ -642,6 +642,63 @@ fn a_thought_box_opens_from_the_keyboard() {
     r.end(steps, "quit");
 }
 
+/// A turn's plan (faustiand's one `plan` item, changed in place) is drawn as v2 draws it: its
+/// title and its steps, the one done struck through, once in the log however often it changed.
+#[test]
+fn a_turns_plan_is_drawn_once_with_its_done_step_struck_through() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "make-plan")?;
+        drawn(&r, "echo: make-plan")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .plan div.done", "text": "Read the code", "timeout_ms": 20000}),
+        )?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const plans = document.querySelectorAll('#log .plan'); const p = plans[plans.length - 1]; \
+                return JSON.stringify({ plans: plans.length, title: (p.querySelector('b') || {}).textContent || '', \
+                  steps: [...p.querySelectorAll('div')].map((d) => ({ text: d.textContent.trim(), done: d.classList.contains('done'), \
+                    struck: getComputedStyle(d).textDecorationLine })) });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(seen["plans"], 1, "one item, changed in place: {seen}");
+        assert!(!seen["title"].as_str().unwrap_or("").is_empty(), "{seen}");
+        let steps = seen["steps"].as_array().cloned().unwrap_or_default();
+        let said: Vec<(String, bool)> = steps
+            .iter()
+            .map(|d| {
+                (
+                    d["text"].as_str().unwrap_or("").to_string(),
+                    d["done"] == true,
+                )
+            })
+            .collect();
+        assert_eq!(
+            said,
+            vec![
+                ("✓ Read the code".to_string(), true),
+                ("○ Change it".to_string(), false),
+                ("○ Test it".to_string(), false)
+            ],
+            "{seen}"
+        );
+        assert!(
+            steps[0]["struck"]
+                .as_str()
+                .unwrap_or("")
+                .contains("line-through"),
+            "{seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A frozen chat island keeps the half-written message: the page saves it when told it
 /// freezes, its web view goes, and the island made again has the draft back in the composer
 /// and the chat drawn again (from the same pane, which kept following the chat).
