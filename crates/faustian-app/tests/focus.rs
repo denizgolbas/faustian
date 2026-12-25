@@ -327,6 +327,8 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     drv.write_auth_file().unwrap();
+    // The second chat comes from the new agent dialog, which asks `accounts.list`.
+    s.sign_in("claude");
     let listener = Listener::bind().unwrap();
     std::fs::create_dir_all(s.work()).unwrap();
     let mut app = Command::new(env!("CARGO_BIN_EXE_faustian-app"))

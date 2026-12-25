@@ -111,6 +111,8 @@ pub fn driven(run: impl FnOnce(&Driven) -> Result<(), String>) {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     drv.write_auth_file().unwrap();
+    // The new agent dialog asks `accounts.list`: the stand-in's account reads as signed in.
+    s.sign_in("claude");
     let listener = Listener::bind().unwrap();
     std::fs::create_dir_all(s.work()).unwrap();
     let mut app = Command::new(env!("CARGO_BIN_EXE_faustian-app"))

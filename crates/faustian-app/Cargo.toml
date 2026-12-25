@@ -39,6 +39,16 @@ path = "tests/focus.rs"
 required-features = ["test-acp-stub", "automation"]
 
 [[test]]
+name = "look"
+path = "tests/look.rs"
+required-features = ["test-acp-stub", "automation"]
+
+[[test]]
+name = "list"
+path = "tests/list.rs"
+required-features = ["test-acp-stub", "automation"]
+
+[[test]]
 name = "chat"
 path = "tests/chat.rs"
 required-features = ["test-acp-stub"]
@@ -47,7 +57,6 @@ required-features = ["test-acp-stub"]
 anyhow = "1"
 fa-chat-live = { path = "../fa-chat-live" }
 fa-chat-pane = { path = "../fa-chat-pane" }
-fa-shell-pane = { path = "../fa-shell-pane" }
 fa-island-proto = { path = "../fa-island-proto" }
 fa-islands = { path = "../fa-islands" }
 faustian-hub-client = { path = "../faustian-hub-client" }
@@ -61,6 +70,9 @@ s1-bridge = { path = "../s1-bridge" }
 # The focus handover between the native top bar and the island (UI-S1.7): logic, key table
 # and the page script.
 s1-focus = { path = "../s1-focus" }
+# The shell page's hub side (g3y7t7): what the page draws and what it asks, against the hub.
+fa-shell-pane = { path = "../fa-shell-pane" }
+fa-shell-live = { path = "../fa-shell-live" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The system's preferred language for v2's strings (chat.rs `language`).
@@ -73,6 +85,8 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "m
 [target.'cfg(target_os = "macos")'.dependencies]
 wry = { version = "=0.58.2", default-features = false }
 objc2 = "0.6"
+# The completion block of WKWebView's snapshot (the test driver's `island.snapshot`).
+block2 = "0.6"
 raw-window-handle = "0.6"
 
 # Linux (WebKitGTK) and Windows (WebView2): the web views of the shared host crate, behind
@@ -81,5 +95,7 @@ raw-window-handle = "0.6"
 fa-island-host = { path = "../fa-island-host" }
 
 [dev-dependencies]
+# `tests/look.rs` puts the islands' pictures together into one of the window.
+image = { version = "0.25", default-features = false, features = ["png"] }
 t01-driver = { path = "../t01-driver", features = ["runner"] }
 tempfile = "3"
