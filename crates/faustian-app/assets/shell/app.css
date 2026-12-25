@@ -12,3 +12,17 @@
 #root .ajan .chead > .row:first-child > button.sm {
   display: none !important;
 }
+
+/* The rename dialog (rowmenu.js), in v2's dialog look. */
+.fa-rename input {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line2);
+  background: var(--bg1);
+  color: var(--tx);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.fa-rename input:focus { border-color: var(--ember); }

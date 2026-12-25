@@ -4,7 +4,10 @@
 //! - a click on the first one's row shows it again (its island opens anew);
 //! - the buttons the app has nothing behind yet are there but not shown;
 //! - the row's X closes the chat: `chat.close`, the middle column empties and the row says
-//!   "Uyuyor".
+//!   "Uyuyor";
+//! - the row menu's "Yeniden adlandır" (the app's, `assets/shell/rowmenu.js`) renames Chat 2
+//!   (`chat.rename`), and its "Sil", after v2's question, deletes it (`chat.forget`); the
+//!   sleeping Chat 1 too, and the list is empty.
 
 #![cfg(target_os = "macos")]
 
@@ -174,6 +177,89 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         listed("Uyuyor")?;
         let gone = call("island.eval", json!({"island": "chat", "js": "return 1;"}));
         assert!(gone.is_err(), "the closed chat's island is still there");
+
+        // The row menu, opened as a right click would; the app's options are in it.
+        let menu = |name: &str| -> Result<(), String> {
+            let opened = in_shell(format!(
+                "const r = {}; if (!r) return 'none'; const b = r.getBoundingClientRect(); \
+                 r.dispatchEvent(new MouseEvent('contextmenu', {{ bubbles: true, cancelable: true, \
+                   clientX: b.left + 20, clientY: b.top + 10 }})); return 'opened';",
+                row(name)
+            ))?;
+            assert_eq!(opened, "opened", "no row {name}");
+            call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .rowmenu", "text": "Sil",
+                    "timeout_ms": 10000}),
+            )?;
+            Ok(())
+        };
+        let choose = |text: &str| -> Result<(), String> {
+            let chosen = in_shell(format!(
+                "const o = [...document.querySelectorAll('#root .ajan .rowmenu .o')]\
+                   .find(o => o.textContent === {}); if (!o) return 'none'; o.click(); return 'chosen';",
+                json!(text)
+            ))?;
+            assert_eq!(chosen, "chosen", "no menu option {text}");
+            Ok(())
+        };
+        let call_done = |method: &str, after: u64| -> Result<(), String> {
+            let called = event("chat_call", after)?;
+            let data = &called["event"]["data"];
+            assert_eq!(
+                (&data["method"], &data["error"]),
+                (&json!(method), &Value::Null),
+                "{called}"
+            );
+            Ok(())
+        };
+
+        // With `FAUSTIAN_LOOK_DIR` set (as in `tests/look.rs`): a picture of the shell page.
+        let look_dir = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+        let look = |file: &str| -> Result<(), String> {
+            if let Some(dir) = &look_dir {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                call(
+                    "island.snapshot",
+                    json!({"island": "shell", "path": dir.join(file), "timeout_ms": 20000}),
+                )?;
+            }
+            Ok(())
+        };
+
+        // Rename Chat 2.
+        menu("Chat 2")?;
+        let before = last_seq()?;
+        choose("Yeniden adlandır")?;
+        look("3-rename.png")?;
+        let saved = in_shell(
+            "const i = document.querySelector('.fa-rename input'); \
+             const go = [...document.querySelectorAll('.fa-rename button')]\
+               .find(b => b.textContent === 'Kaydet'); \
+             if (!i || !go) return 'none'; i.value = 'ikinci iş'; go.click(); return 'saved';"
+                .into(),
+        )?;
+        assert_eq!(saved, "saved");
+        call_done("chat.rename", before)?;
+        listed("ikinci iş")?;
+
+        // Delete it, then the sleeping Chat 1: v2's question, then the hub forgets each.
+        for name in ["ikinci iş", "Chat 1"] {
+            menu(name)?;
+            let before = last_seq()?;
+            choose("Sil")?;
+            if name == "Chat 1" {
+                look("4-forget.png")?;
+            }
+            let yes = in_shell(
+                "const y = document.querySelector('.st-dialog .btn.danger'); \
+                 if (!y) return 'none'; y.click(); return 'yes';"
+                    .into(),
+            )?;
+            assert_eq!(yes, "yes", "no question before deleting {name}");
+            call_done("chat.forget", before)?;
+        }
+        listed("Açık sohbet yok")?;
 
         call("quit", json!({}))?;
         assert!(

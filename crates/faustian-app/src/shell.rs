@@ -69,6 +69,7 @@ pub fn asset(path: &str) -> Option<Asset> {
             include_bytes!("../assets/shell/index.html"),
         ),
         "/shell/compat.js" => (JS, include_bytes!("../assets/shell/compat.js")),
+        "/shell/rowmenu.js" => (JS, include_bytes!("../assets/shell/rowmenu.js")),
         // The app's rules over v2's (what is hidden until the app can do it).
         "/shell/app.css" => (CSS, include_bytes!("../assets/shell/app.css")),
         // The theme variables a VS Code web view gave v2's pages: the chat page's.

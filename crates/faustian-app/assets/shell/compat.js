@@ -46,6 +46,8 @@
       return s;
     },
   });
+  // The app's own page scripts (rowmenu.js) post as v2 does, without taking the API.
+  Object.defineProperty(window, "faustianShellPost", { value: (m) => api.postMessage(m) });
   let taken = false;
   window.acquireVsCodeApi = () => {
     if (taken) throw new Error("acquireVsCodeApi may only be called once");

@@ -96,6 +96,15 @@ fn accounts_or_claude(accounts: &[Account]) -> Vec<(String, String, Option<bool>
 }
 
 impl Shell {
+    /// The key of the chat named `name` in the list (names are unique in a hub).
+    pub fn key_of(&self, name: &str) -> Option<String> {
+        self.chats
+            .iter()
+            .find(|c| c["nickname"] == name)
+            .and_then(|c| c["key"].as_str())
+            .map(str::to_string)
+    }
+
     /// The `state` message the page draws (v2's every top-level key; the agents area drawn).
     pub fn state(&self) -> Value {
         let accounts: Vec<Value> = accounts_or_claude(&self.accounts)
@@ -197,6 +206,11 @@ pub enum Ask {
     Close(String),
     /// Go on with this chat's interrupted turn (a row's "Devam et").
     Continue(String),
+    /// Give the chat named `name` (the hub keeps names unique) the name `nickname`: the row
+    /// menu's "Yeniden adlandır" (`assets/shell/rowmenu.js`), `chat.rename`.
+    Rename { name: String, nickname: String },
+    /// Delete the chat named this, after the page asked: the row menu's "Sil", `chat.forget`.
+    Forget(String),
     /// Anything else: nothing to do yet.
     Nothing,
 }
@@ -216,6 +230,11 @@ pub fn ask(m: &Value) -> Ask {
                 Some("show") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Show),
                 Some("newAgent") => Ask::NewAgent,
                 Some("close") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Close),
+                Some("rename") => match (text(&a["name"]), text(&a["nickname"])) {
+                    (Some(name), Some(nickname)) => Ask::Rename { name, nickname },
+                    _ => Ask::Nothing,
+                },
+                Some("forget") => text(&a["name"]).map_or(Ask::Nothing, Ask::Forget),
                 Some("act") if a["act"] == "continue" => {
                     text(&a["chat"]).map_or(Ask::Nothing, Ask::Continue)
                 }
@@ -291,6 +310,16 @@ mod tests {
         let r = chat_row(&c);
         assert_eq!(r["state"], "sleeping");
         assert_eq!(r["resumable"], true);
+    }
+
+    #[test]
+    fn a_chat_is_found_by_its_name() {
+        let shell = Shell {
+            chats: vec![summary()],
+            ..Shell::default()
+        };
+        assert_eq!(shell.key_of("Chat 3").as_deref(), Some("hub:3"));
+        assert_eq!(shell.key_of("Chat 4"), None);
     }
 
     #[test]
@@ -374,6 +403,25 @@ mod tests {
                 json!({"op": "act", "act": "continue", "chat": "hub:2"})
             )),
             Ask::Continue("hub:2".into())
+        );
+        assert_eq!(
+            ask(&area(
+                json!({"op": "rename", "name": "Chat 2", "nickname": " yeni ad "})
+            )),
+            Ask::Rename {
+                name: "Chat 2".into(),
+                nickname: "yeni ad".into()
+            }
+        );
+        assert_eq!(
+            ask(&area(
+                json!({"op": "rename", "name": "Chat 2", "nickname": "  "})
+            )),
+            Ask::Nothing
+        );
+        assert_eq!(
+            ask(&area(json!({"op": "forget", "name": "Chat 2"}))),
+            Ask::Forget("Chat 2".into())
         );
         // Not bound yet (and hidden on the page, `assets/shell/app.css`).
         assert_eq!(

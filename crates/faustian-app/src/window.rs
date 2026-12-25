@@ -696,24 +696,55 @@ impl AppWindow {
             Ask::Close(chat) => {
                 // The middle column empties at once; the list shows the chat asleep when the
                 // hub says so.
-                if self.chat.as_ref().is_some_and(|c| c.chat == chat) {
-                    self.chat = None;
-                    self.shell_data.shown = None;
-                    self.push_shell();
-                    cx.notify();
-                }
+                self.drop_shown(&chat, cx);
                 self.hub.ask(ToHub::ChatCall {
                     method: "chat.close",
                     chat,
                     args: json!({}),
                 });
             }
+            Ask::Rename { name, nickname } => match self.shell_data.key_of(&name) {
+                Some(chat) => self.hub.ask(ToHub::ChatCall {
+                    method: "chat.rename",
+                    chat,
+                    args: json!({ "nickname": nickname }),
+                }),
+                None => report(
+                    "chat_call",
+                    json!({"method": "chat.rename", "error": "no such chat"}),
+                ),
+            },
+            Ask::Forget(name) => match self.shell_data.key_of(&name) {
+                Some(chat) => {
+                    self.drop_shown(&chat, cx);
+                    self.hub.ask(ToHub::ChatCall {
+                        method: "chat.forget",
+                        chat,
+                        args: json!({}),
+                    });
+                }
+                None => report(
+                    "chat_call",
+                    json!({"method": "chat.forget", "error": "no such chat"}),
+                ),
+            },
             Ask::Continue(chat) => self.hub.ask(ToHub::ChatCall {
                 method: "chat.send",
                 chat,
                 args: json!({"text": CONTINUE}),
             }),
             Ask::Nothing => {}
+        }
+    }
+
+    /// When `chat` is the one shown: its island goes (its pane ends) and the middle column is
+    /// empty.
+    fn drop_shown(&mut self, chat: &str, cx: &mut Context<Self>) {
+        if self.chat.as_ref().is_some_and(|c| c.chat == chat) {
+            self.chat = None;
+            self.shell_data.shown = None;
+            self.push_shell();
+            cx.notify();
         }
     }
 
