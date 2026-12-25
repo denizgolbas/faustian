@@ -243,6 +243,57 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
     r.end(steps, "quit");
 }
 
+/// A chat whose agent cannot start ends failed with the hub's reason and what to do in its last
+/// notice; the page draws that one as an error (not v2's small faint notice), selectable.
+#[test]
+fn a_chat_whose_agent_cannot_start_shows_why_as_an_error() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let missing = s.dir.path().join("no-such-agent");
+    let missing = missing.to_str().unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ACP", missing)]);
+    let steps = (|| {
+        open_chat(&r)?;
+        let failed = r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .notice.fa-failed", "text": "send your message again",
+                "timeout_ms": 20000}),
+        )?;
+        let text = failed["text"].as_str().unwrap_or_default().to_string();
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const ns = document.querySelectorAll('#log > .notice'); \
+                const n = ns[ns.length - 1]; const c = getComputedStyle(n); \
+                return JSON.stringify({ marked: n.classList.contains('fa-failed'), \
+                  others: document.querySelectorAll('#log > .notice.fa-failed').length, \
+                  color: c.color, border: c.borderTopStyle, select: c.userSelect || c.webkitUserSelect, \
+                  size: c.fontSize });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(seen["marked"], true, "the last notice: {seen}; {text}");
+        assert_eq!(seen["others"], 1, "only the reason: {seen}");
+        assert_eq!(seen["border"], "solid", "{seen}");
+        assert_eq!(seen["size"], "13px", "{seen}");
+        assert_ne!(seen["select"], "none", "{seen}");
+        // Not v2's faint notice colour: red more than anything else.
+        let rgb: Vec<u32> = seen["color"]
+            .as_str()
+            .unwrap_or("")
+            .trim_start_matches("rgb(")
+            .trim_end_matches(')')
+            .split(',')
+            .filter_map(|x| x.trim().parse().ok())
+            .collect();
+        assert!(
+            rgb.len() >= 3 && rgb[0] > rgb[1] + 40 && rgb[0] > rgb[2] + 40,
+            "{seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A frozen chat island keeps the half-written message: the page saves it when told it
 /// freezes, its web view goes, and the island made again has the draft back in the composer
 /// and the chat drawn again (from the same pane, which kept following the chat).
