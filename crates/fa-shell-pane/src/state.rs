@@ -9,7 +9,8 @@
 //! What the page asks comes as v2 messages (`shell.pageMsg {page: "v2", msg}`): the agents area's
 //! `areaMsg {area: "ajanlar", msg: {op, …}}` and the pano's `openChat` / `newChat` (bridge rows
 //! of their own). [`ask`] reads the ones carried out. v2's page has no rename or delete; `rename
-//! {chat, nickname}` and `forget {chat}` are read too, for a host that adds them.
+//! {chat | name, nickname}` and `forget {chat | name}` are read too, as the host's row menu
+//! (`assets/shell/rowmenu.js`) sends them.
 
 use serde_json::{Value, json};
 
@@ -191,7 +192,8 @@ pub fn chat_row(c: &Value) -> Value {
         "starred": c["starred"] == true,
         "important": c["important"] == true,
         "trail": [],
-        "subagents": [],
+        // A count (v2 writes "· N alt ajan" for a truthy one): none.
+        "subagents": 0,
         "live": null,
         "ask": null,
         "under": "",
@@ -374,10 +376,13 @@ pub enum Ask {
     Start(Start),
     /// Close this chat (v2's row menu or X); `stop`: the owner agreed to stop its work.
     Close { chat: String, stop: bool },
-    /// Delete this chat (the hub's `chat.forget`).
+    /// Delete this chat (the hub's `chat.forget`): a key or a nickname (the host's row menu
+    /// sends `{name}`).
     Forget(String),
-    /// Give this chat another nickname.
+    /// Give this chat (a key or a nickname) another nickname.
     Rename { chat: String, nickname: String },
+    /// Go on with this chat's interrupted turn (a row's "Devam et", v2's `act: "continue"`).
+    Continue(String),
     /// Set or clear a mark (`starred` or `important`) on this chat.
     Flag { chat: String, flag: Flag, on: bool },
     /// Change the view (v2's `route`).
@@ -410,11 +415,19 @@ pub fn ask(m: &Value) -> Ask {
                     chat,
                     stop: a["stop"] == true,
                 }),
-                Some("forget") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Forget),
-                Some("rename") => match (text(&a["chat"]), text(&a["nickname"])) {
+                Some("forget") => text(&a["chat"])
+                    .or_else(|| text(&a["name"]))
+                    .map_or(Ask::Nothing, Ask::Forget),
+                Some("rename") => match (
+                    text(&a["chat"]).or_else(|| text(&a["name"])),
+                    text(&a["nickname"]),
+                ) {
                     (Some(chat), Some(nickname)) => Ask::Rename { chat, nickname },
                     _ => Ask::Nothing,
                 },
+                Some("act") if a["act"] == "continue" => {
+                    text(&a["chat"]).map_or(Ask::Nothing, Ask::Continue)
+                }
                 Some("flag") => {
                     let flag = match a["flag"].as_str() {
                         Some("starred") => Some(Flag::Starred),
