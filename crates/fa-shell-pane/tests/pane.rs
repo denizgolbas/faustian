@@ -1280,3 +1280,37 @@ fn the_dialogs_earlier_chats_are_this_accounts_in_this_folder_and_one_picked_is_
     assert!(calls(&out).is_empty());
     assert!(apps(&out).contains(&&App::Show("hub:3".into())));
 }
+
+#[test]
+fn a_chat_waiting_on_a_permission_says_so_and_its_running_subagents_are_counted() {
+    use fa_shell_pane::state::PERMISSION_WAITS;
+    let mut c = summary();
+    assert_eq!(chat_row(&c)["ask"], Value::Null);
+    assert_eq!(chat_row(&c)["subagents"], 0);
+    c["subagents"] = json!(2);
+    assert_eq!(chat_row(&c)["subagents"], 2);
+    // Waiting on a question: v2's row draws "İzin: …" with the waiting mark.
+    c["state"] = json!("permission");
+    c["waitingPermission"] = json!(true);
+    c["outcome"] = json!("waiting");
+    let ask = &chat_row(&c)["ask"];
+    assert_eq!(ask["title"], PERMISSION_WAITS);
+    assert_eq!(ask["detail"], "");
+    // Any one of the hub's three ways of saying it is enough.
+    for (k, v) in [
+        ("waitingPermission", json!(true)),
+        ("state", json!("permission")),
+        ("outcome", json!("waiting")),
+    ] {
+        let mut one = summary();
+        one[k] = v;
+        assert!(chat_row(&one)["ask"].is_object(), "{k}");
+    }
+    // The question's title, once the hub gives it.
+    c["permission"] = json!({"title": "touch a file", "item": "i7"});
+    let ask = &chat_row(&c)["ask"];
+    assert_eq!(
+        (&ask["title"], &ask["item"]),
+        (&json!("touch a file"), &json!("i7"))
+    );
+}
