@@ -79,7 +79,8 @@ pub const CLAUDE_COLOR: &str = "#d97757";
 /// Claude's logo (`assets/tools/claude.svg`, as v2's `media/tools/claude.svg`).
 pub const CLAUDE_SVG: &str = include_str!("../assets/tools/claude.svg");
 
-/// The chat's header as v2's page reads it. v2's page reads `options`, `peers`, `queued` and
+/// The chat's header as v2's page reads it (and `restartable` for a failed one). v2's page
+/// reads `options`, `peers`, `queued` and
 /// `commands` as arrays and `account` as an object (`{id, tool, label}`) without checking;
 /// faustiand's header is `{nickname, state, cwd, account: "<id>"}`. What is missing is filled
 /// in, an account id becomes that object (a Claude one with its `color` and `logoSvg`); a
@@ -133,6 +134,12 @@ pub fn page_meta(meta: &Value) -> Value {
     // No other account to hand the chat to yet: v2 offers "Başka hesapla" on a limit only when
     // `accounts` has one.
     out.insert("accounts".into(), Value::Array(vec![]));
+    // A failed chat's agent can be started again (faustiand's `chat.restart`): v2's bar offers
+    // "Yeniden başlat" when `restartable`.
+    if !out.contains_key("restartable") {
+        let failed = out.get("state").and_then(Value::as_str) == Some("failed");
+        out.insert("restartable".into(), json!(failed));
+    }
     Value::Object(out)
 }
 
@@ -479,6 +486,12 @@ impl ChatPane {
                 })],
                 _ => vec![],
             },
+            // "Yeniden başlat" on a failed chat: its agent starts again, the chat goes on.
+            "chat.restart" => vec![Out::Hub(Call {
+                op: "chat.restart",
+                args: json!({ "chat": self.chat }),
+                tag: None,
+            })],
             // A waiting message's ✕: taken back (with its text, so one sent meanwhile is not).
             "chat.unqueue" => match b["index"].as_u64() {
                 Some(index) => {
