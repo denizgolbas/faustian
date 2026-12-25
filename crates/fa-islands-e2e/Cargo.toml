@@ -1,0 +1,37 @@
+[package]
+name = "fa-islands-e2e"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "3d71k6: the island manager on real web views: the chats-5 scene, registry limits lowered at run time, the UI-thread watchdog"
+
+[[bin]]
+name = "faustian-islands-e2e"
+path = "src/main.rs"
+
+[features]
+# Deliberate faults for the scene checks' self-test (`--mutate`). Off in a normal build.
+test-hooks = []
+
+[dependencies]
+fa-islands = { path = "../fa-islands" }
+
+# Hosts for Linux (WebKitGTK, X11 child) and Windows (WebView2), like S3's. The pure parts
+# (arguments, faults, the host-truth checks) build and are tested on every OS.
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+# The S3 spike's v2 page packaging, fake hub, bridge controller, pane grid and memory sampler.
+s3-chats = { path = "../s3-chats" }
+s1-bridge = { path = "../s1-bridge" }
+http = "1"
+serde_json = "1"
+gpui.workspace = true
+gpui_platform.workspace = true
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wry = { version = "=0.58.2", default-features = false, features = ["os-webview", "x11"] }
+gtk = "0.19"
+
+[target.'cfg(windows)'.dependencies]
+wry = { version = "=0.58.2", default-features = false }

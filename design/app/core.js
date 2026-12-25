@@ -1,5 +1,5 @@
 /* Faustian v3 tasarım maketi · çekirdek.
-   Her ekran tek bir view.html'den çizilir: ?screen=<id>&state=<durum>&theme=dark|light&lang=tr|en
+   Her ekran tek bir view.html'den çizilir: ?screen=<id>&state=<durum>&theme=dark|light&lang=tr|en|pseudo
    Ek: &density=compact · &scale=125 (büyük yazı) · &rail=left|right|hidden|mini · &notes=off · &variant=a|b
    Kural: ekran dosyaları ham renk yazmaz; her etkileşimli öğenin erişilebilir adı vardır (tools/check.mjs denetler). */
 (function () {
@@ -16,10 +16,11 @@
     variant: q.get('variant') || 'a',
   };
   const html = document.documentElement;
-  html.dataset.theme = P.theme; html.lang = P.lang; html.dataset.density = P.density;
+  html.dataset.theme = P.theme; html.lang = P.lang === 'pseudo' ? 'en-XA' : P.lang; html.dataset.density = P.density;
   html.dataset.scale = P.scale; html.dataset.notes = P.notes;
 
-  const EN = P.lang === 'en';
+  // lang=pseudo: İngilizce metin, çizimden sonra sözde dile çevrilir (render.js); crates/fa-ui/src/i18n.rs ile aynı algoritma.
+  const EN = P.lang === 'en' || P.lang === 'pseudo';
   /** İki dilli metin: t('Türkçe', 'English'). */
   const t = (tr, en) => (EN ? en : tr);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

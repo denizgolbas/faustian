@@ -9,7 +9,6 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Duration;
 
 use common::*;
 use faustian_update::feed::{Channel, Target};
@@ -285,5 +284,4 @@ async fn up_to_date_and_channel_wait_say_so() {
     assert_eq!(code, 0);
     assert_eq!(ls[0]["state"], "waiting");
     assert_eq!(ls[0]["until"], "3.1.0-beta.1");
-    tokio::time::sleep(Duration::from_millis(1)).await;
 }

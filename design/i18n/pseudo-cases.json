@@ -1,0 +1,14 @@
+{
+  "$comment": "Sözde dil sınama durumları [İngilizce, beklenen]. Rust (crates/fa-ui/src/i18n.rs) ve JavaScript (design/i18n/pseudo.js) aynı sonucu vermeli.",
+  "cases": [
+    ["Cancel", "[Çáñçéł~~~]"],
+    ["OK", "[ÖĶ~]"],
+    ["{count} items selected", "[{count} íťéɱš šéłéçťéđ~~~\u200b~~~]"],
+    ["Save file 12", "[Šávé ƒíłé 12~~~\u200b~]"],
+    ["#212", "#212"],
+    ["62%", "62%"],
+    ["⌘K", "[⌘Ķ~]"],
+    ["Imports and settings from an editor, with a long label", "[Íɱþóřťš áñđ šéťťíñğš ƒřóɱ áñ éđíťóř, ŵíťħ á łóñğ łáƀéł~~~\u200b~~~\u200b~~~\u200b~~~\u200b~~~\u200b~~~]"],
+    ["", ""]
+  ]
+}

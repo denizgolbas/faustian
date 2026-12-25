@@ -1,0 +1,43 @@
+[package]
+name = "faustian-hub-client"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "HUB-11 (c98tv5): connect to faustiand, start it on demand (ensure_running), call, subscribe, and resume after a drop; on faustian-link and faustian-hub-life."
+
+# TEST-ONLY STAND-IN for faustiand, never part of a normal build: built only with the feature
+# `test-hub-stub` (ci-pr-full's --all-features, the faustian-hub-client workflow). It exists until
+# the hub's wire layer and ops do (zzweap, 2mwct1); the life cycle is the real one
+# (faustian-hub-life: lock, hub.json, address, cookie), the ops are a handful. It must not grow
+# into a second hub. The integration test runs against a real hub with FAUSTIAN_TEST_HUBD.
+[features]
+test-hub-stub = []
+
+[[bin]]
+name = "faustian-hubd-stub"
+path = "src/bin/hubd_stub.rs"
+required-features = ["test-hub-stub"]
+
+[[test]]
+name = "hub"
+path = "tests/hub.rs"
+required-features = ["test-hub-stub"]
+
+[dependencies]
+faustian-link = { path = "../faustian-link" }
+faustian-hub-life = { path = "../faustian-hub-life" }
+faustian-proto = { path = "../faustian-proto" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "time", "sync", "macros", "signal"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# The hub is spawned with CreateProcessW and an explicit handle list (see start.rs).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"

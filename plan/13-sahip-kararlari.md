@@ -447,3 +447,46 @@ Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit)
 5. **Koordinatör açık PR'ları kendisi izler;** yazarın raporunun ulaşmasını beklemez.
 
 Değişmeyenler: yazar ile inceleyici farklı hesap ve modeldedir; ajan kendi PR'ını birleştirmez; macOS dahil bütün iş akışları `v3`'te koşar.
+
+## 25 Aralık 2026: "test rules" kırmızısı v3'ün kendi hatasıyken birleştirme kuralı (koordinatör kararı)
+
+#154 (bekleme denetimi) ile #158 (güncelleyici testleri) çapraz birleşti; `ci/sleep_lint.py` bütün ağacı taradığı için
+`crates/faustian-update/tests/` altındaki 8 sabit bekleme her PR'da `ci-pr-fast` içindeki "test rules" işini kırmızı yapıyor.
+Düzeltme PR #178'de.
+
+- #178 birleşene kadar: bir PR'da "test rules" kırmızısının TEK sebebi bu 8 satırsa (log'da başka dosya yoksa, PR'ın kendi
+  dosyalarında sıfır bulgu varsa) bu kırmızı birleştirmeyi durdurmaz. Koordinatör log'u kendisi okur ve madde notuna yazar.
+- Diğer bütün Linux ve Windows işleri yeşil olmak zorundadır; bu istisna başka hiçbir işe uygulanmaz.
+- #178 birleşince istisna biter.
+
+## 25 Aralık 2026 (akşam): inceleme turları kaldırıldı; hedef çalışan ürün (sahip kararı)
+
+Sahibin sözü: "proje planını değiştir hiç bir şeyi incelemeden programı tamamla … ortada ürün yok saatlerdir … bu saçmalığa bir son ver."
+
+Koordinatörün uygulaması (yorum bana ait):
+
+- Bağımsız inceleme adımı kalktı. Hiçbir PR inceleyici beklemez; süren incelemeler durduruldu.
+- Yazar işi yerelde yeşil görünce iter ve bildirir; koordinatör hemen birleştirir. CI'ın bitmesi beklenmez; v3'e itmede
+  koşan CI kırmızı verirse yazar ileriye doğru düzeltir.
+- Açık kalan inceleme bulguları silinmez: madde notu olarak durur, ürün çalıştıktan sonra ele alınır.
+- Sıra değişti: önce açılıp kullanılabilen v3 uygulaması (kabuk + hub + bir sohbet uçtan uca). Deneme (spike), sertleştirme,
+  ölçüm ve rapor işleri bu yola hizmet etmiyorsa sonraya kalır.
+- Değişmeyenler: depo herkese açık, gizli veri itilmez; `main`/v2'ye dokunulmaz; anahtar töreni, sürüm ve etiket sahibindir;
+  ücretli hiçbir şey yok; sahibin kurulu uygulamasına ve gerçek verisine dokunulmaz; test penceresi öne gelmez.
+- Önceki "birleştirme = bağımsız kabul + Linux ve Windows yeşili" kuralı ve "hızlandırma kuralları"nın inceleme maddeleri
+  bu kararla yürürlükten kalktı.
+
+### İlk ürün (Ü0): açılan ve bir ajanla konuşulan uygulama (koordinatör tanımı, 25 Aralık akşam)
+
+Bugün depoda çalıştırılabilir tek bir uygulama yok; her parça ayrı deneme ikilisinde. Ü0 şudur:
+
+- `cargo run -p faustian-app` sahibin Mac'inde bir pencere açar (yerel başlık, v2 kabuğu web adasında, en az bir sohbet bölmesi).
+- Sahip bir hesap seçer, mesaj yazar, gerçek bir ajan (Claude Code) cevap verir; cevap akarak çizilir.
+- Veri kökü `~/.faustian-preview`; sahibin gerçek `~/.faustian` klasörüne ve kurulu uygulamasına dokunulmaz.
+- Önce macOS; Windows ve Linux derlenir ama Ü0'ın şartı değildir.
+
+Ü0'a hizmet etmeyen her iş (ses, CLI eşliği, LSP, editör çekirdeği, sürüm hattı, ölçüm raporları, kalan denemeler) Ü0 açılana
+kadar başlatılmaz. Ü0'dan sonra sıra: çoklu sohbet ve ray, hesaplar, kalıcılık, sonra planın geri kalanı.
+
+Parçalar ve sahipleri: uygulama + pencere + kabuk adası (ydm9g7, 6ywhky): Uşak 95. Sohbet bölmesi ve chat.* bağdaştırıcısı
+(g3y7t7): 3d71k6 yazarı. Oturumları çalıştıran hub (srgfc4): zzweap yazarı, c98tv5 yazarı istemci tarafında.

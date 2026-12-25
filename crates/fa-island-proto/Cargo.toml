@@ -1,0 +1,13 @@
+[package]
+name = "fa-island-proto"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "UI-1.16 (3d71k6): the island bridge v1 generated from schema/island-bridge.json (cargo xtask bridge): message table, per-kind allow-list, body types and checks, on bridge v0 (s1-bridge)"
+
+[dependencies]
+faustian-proto = { path = "../faustian-proto" }
+s1-bridge = { path = "../s1-bridge" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

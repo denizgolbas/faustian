@@ -1,0 +1,346 @@
+//! The golden cases (`schema/tests/island-bridge.golden.json`, shared with the Node test), bridge
+//! v0's own wire texts (`s1-bridge/testdata/golden.json`) read as v1, and the allow-list end to
+//! end through [`IslandBridge`].
+
+use std::time::Instant;
+
+use s1_bridge::{
+    envelope::{self, Envelope, ErrorCode},
+    origin::Platform,
+    session::{Inbound, Refusal},
+};
+use serde_json::{Value, json};
+
+use super::*;
+use crate::generated::{HostToPage, PageToHost};
+
+const GOLDEN: &str = include_str!("../../../schema/tests/island-bridge.golden.json");
+const V0_GOLDEN: &str = include_str!("../../s1-bridge/testdata/golden.json");
+
+fn golden() -> Value {
+    serde_json::from_str(GOLDEN).unwrap()
+}
+
+fn env_of(v: &Value) -> Envelope {
+    serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{v}: {e}"))
+}
+
+/// A kind that may send `area` (chat first).
+fn kind_for(area: &str) -> &'static str {
+    ["chat", "shell", "viewer"]
+        .into_iter()
+        .find(|k| area_allowed(k, area, true))
+        .unwrap_or("chat")
+}
+
+/// JSON equality with numbers compared by value (`1` and `1.0` are the same number).
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(a, b)| same(a, b))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
+#[test]
+fn every_type_has_one_sample_and_no_more() {
+    let g = golden();
+    let samples = g["samples"].as_object().unwrap();
+    for m in MESSAGES {
+        assert!(samples.contains_key(m.t), "no golden sample for {}", m.t);
+        assert_eq!(
+            samples[m.t].get("reply").is_some(),
+            m.req && m.reply.is_none(),
+            "{}: a request (with no typed reply) has a reply sample, nothing else does",
+            m.t
+        );
+    }
+    for t in samples.keys() {
+        assert!(message(t).is_some(), "sample for unknown type {t}");
+    }
+}
+
+#[test]
+fn samples_pass_and_round_trip_through_the_types() {
+    let g = golden();
+    let mut id = 0;
+    for m in MESSAGES {
+        let s = &g["samples"][m.t];
+        let b = s["b"].clone();
+        let mut next = || {
+            id += 1;
+            Some(id)
+        };
+        let env = Envelope {
+            id: if m.req { next() } else { None },
+            ..Envelope::event(m.t, Some(b.clone()))
+        };
+        if m.dir.page_sends() {
+            assert_eq!(
+                check_page(kind_for(m.area), true, &env),
+                Verdict::Ok,
+                "page {}",
+                m.t
+            );
+            let typed = PageToHost::decode(m.t, Some(b.clone()))
+                .unwrap()
+                .unwrap_or_else(|e| panic!("{}: {e}", m.t));
+            assert_eq!(typed.t(), m.t);
+            assert!(same(&typed.body(), &b), "{}: {} ≠ {b}", m.t, typed.body());
+        }
+        if m.dir.host_sends() {
+            if m.t == t::SYS_INIT {
+                let reply = Envelope::reply_ok(
+                    &Envelope::request(t::SYS_HELLO, 1, None),
+                    m.t,
+                    Some(b.clone()),
+                );
+                assert_eq!(check_typed_reply(&reply), Verdict::Ok);
+            } else {
+                assert_eq!(check_host(&env), Verdict::Ok, "host {}", m.t);
+            }
+            let typed = HostToPage::decode(m.t, Some(b.clone()))
+                .unwrap()
+                .unwrap_or_else(|e| panic!("{}: {e}", m.t));
+            assert!(same(&typed.body(), &b), "{}: {} ≠ {b}", m.t, typed.body());
+        }
+        if let Some(reply) = s.get("reply") {
+            let req = Envelope::request(m.t, 9, Some(b.clone()));
+            let ok = Envelope::reply_ok(&req, m.t, Some(reply.clone()));
+            let v = if m.dir.page_sends() {
+                check_host(&ok)
+            } else {
+                check_page(kind_for(m.area), true, &ok)
+            };
+            assert_eq!(v, Verdict::Ok, "reply to {}", m.t);
+        }
+        // Every sample is also a valid wire text for bridge v0's parser.
+        let wire = env.to_json();
+        assert!(envelope::parse(&wire).is_ok(), "{wire}");
+    }
+}
+
+#[test]
+fn golden_cases_give_their_verdicts() {
+    let g = golden();
+    for c in g["cases"].as_array().unwrap() {
+        let env = env_of(&c["env"]);
+        let got = match c["side"].as_str().unwrap() {
+            "page" => check_page(
+                c["kind"].as_str().unwrap(),
+                c["automation"].as_bool().unwrap(),
+                &env,
+            ),
+            _ => check_host(&env),
+        };
+        assert_eq!(got.word(), c["verdict"].as_str().unwrap(), "{}", c["name"]);
+    }
+}
+
+/// A v0 page stays readable: every `sys` message bridge v0's page and host put on the wire is a
+/// v1 message with a fitting body.
+#[test]
+fn bridge_v0_wire_texts_are_v1_messages() {
+    let g: Value = serde_json::from_str(V0_GOLDEN).unwrap();
+    let mut seen = 0;
+    for case in g["page_to_host"].as_array().unwrap() {
+        let env = envelope::parse(case["wire"].as_str().unwrap()).unwrap();
+        if env.t.starts_with("sys.") {
+            assert_eq!(check_page("chat", false, &env), Verdict::Ok, "{}", env.t);
+            seen += 1;
+        }
+    }
+    for case in g["host_to_page"].as_array().unwrap() {
+        let script = case["script"].as_str().unwrap();
+        let json = script
+            .strip_prefix("window.__faustian&&window.__faustian.receive(")
+            .and_then(|s| s.strip_suffix(");"))
+            .unwrap();
+        if let Ok(env) = envelope::parse(json)
+            && env.t.starts_with("sys.")
+        {
+            assert_eq!(check_host(&env), Verdict::Ok, "{}", env.t);
+            seen += 1;
+        }
+        for reply in case["replies"].as_array().unwrap() {
+            let env = envelope::parse(reply.as_str().unwrap()).unwrap();
+            if env.t.starts_with("sys.") {
+                assert_eq!(check_page("chat", false, &env), Verdict::Ok, "{}", env.t);
+                seen += 1;
+            }
+        }
+    }
+    let init = g["init_reply"].as_str().unwrap();
+    let json = &init["window.__faustian&&window.__faustian.receive(".len()..init.len() - 2];
+    assert_eq!(
+        check_typed_reply(&envelope::parse(json).unwrap()),
+        Verdict::Ok
+    );
+    // v0's sys.init is what s1-bridge's session sends today: it must stay a valid v1 Init.
+    let init: Value = serde_json::to_value(
+        s1_bridge::session::Session::new(policy("chat", false).unwrap(), Platform::Linux)
+            .init_body(),
+    )
+    .unwrap();
+    assert!(HostToPage::decode(t::SYS_INIT, Some(init)).unwrap().is_ok());
+    assert!(seen >= 3, "v0's golden file lost its sys messages ({seen})");
+}
+
+/// The schema's envelope and limits are bridge v0's.
+#[test]
+fn the_envelope_is_bridge_v0s() {
+    assert_eq!(generated::VERSION, envelope::VERSION);
+    assert_eq!(generated::PROTO, s1_bridge::sys::PROTO);
+    assert_eq!(generated::MAX_MESSAGE, envelope::MAX_MESSAGE);
+    assert_eq!(generated::MAX_TYPE, envelope::MAX_TYPE_LEN);
+    assert_eq!(generated::MAX_ERR_MSG, envelope::MAX_ERR_MSG);
+    assert_eq!(
+        generated::RATE_PER_SECOND,
+        s1_bridge::session::RATE_PER_SECOND
+    );
+    let codes: Vec<String> = [
+        ErrorCode::UnknownType,
+        ErrorCode::BadBody,
+        ErrorCode::Denied,
+        ErrorCode::NotFound,
+        ErrorCode::TooLarge,
+        ErrorCode::Rate,
+        ErrorCode::Failed,
+    ]
+    .iter()
+    .map(|c| {
+        serde_json::to_value(c)
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string()
+    })
+    .collect();
+    assert_eq!(codes, generated::ERROR_CODES);
+    for m in MESSAGES {
+        assert!(envelope::valid_type(m.t), "{}", m.t);
+    }
+}
+
+fn bridge(kind: &str, automation: bool) -> IslandBridge {
+    IslandBridge::new(kind, Platform::Linux, automation).unwrap()
+}
+
+const FROM_CHAT: &str = "faustian-island://chat/index.html";
+
+#[test]
+fn a_denied_type_is_rejected_end_to_end() {
+    let mut b = bridge("chat", false);
+    let now = Instant::now();
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"shell.openPage","id":4,"b":{"page":"ayarlar"}}"#,
+        now,
+    );
+    assert_eq!(r.inbound, Inbound::Dropped(Refusal::Denied));
+    let reply = r.reply.unwrap();
+    assert_eq!(
+        (reply.re, reply.err.unwrap().code),
+        (Some(4), ErrorCode::Denied)
+    );
+    // An automation area outside an automation build: denied too.
+    let r = b.receive(FROM_CHAT, r#"{"v":1,"t":"test.event","b":{}}"#, now);
+    assert_eq!(r.inbound, Inbound::Dropped(Refusal::Denied));
+    assert_eq!(b.session().counts.denied, 2);
+    // web has no handler at all; an unknown kind neither.
+    assert!(IslandBridge::new("web", Platform::Linux, true).is_none());
+    assert!(IslandBridge::new("probe", Platform::Linux, true).is_none());
+}
+
+#[test]
+fn the_catalogue_checks_what_the_session_lets_through() {
+    let mut b = bridge("chat", true);
+    let now = Instant::now();
+    let hello = r#"{"v":1,"t":"sys.hello","id":1,"b":{"proto":1,"kind":"chat","page":"1"}}"#;
+    let r = b.receive(FROM_CHAT, hello, now);
+    assert!(matches!(r.inbound, Inbound::Hello(_)));
+    let init = r.reply.unwrap();
+    assert_eq!(check_typed_reply(&init), Verdict::Ok);
+    // v1's new sys types pass through the v0 session.
+    let r = b.receive(FROM_CHAT, r#"{"v":1,"t":"sys.painted","b":{"seq":1}}"#, now);
+    assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == "sys.painted"));
+    // Unknown type in an allowed area, bad body, wrong way: refused, requests answered.
+    for (raw, why, code) in [
+        (
+            r#"{"v":1,"t":"chat.nope","id":2}"#,
+            Refusal::UnknownType,
+            Some(ErrorCode::UnknownType),
+        ),
+        (
+            r#"{"v":1,"t":"chat.send","b":{"text":1}}"#,
+            Refusal::BadBody,
+            None,
+        ),
+        (
+            r#"{"v":1,"t":"ui.menu","b":{"x":1,"y":1,"items":[]}}"#,
+            Refusal::BadBody,
+            None,
+        ),
+        (
+            r#"{"v":1,"t":"chat.cancel","id":3}"#,
+            Refusal::BadBody,
+            Some(ErrorCode::BadBody),
+        ),
+        (
+            r#"{"v":1,"t":"theme.set","b":{}}"#,
+            Refusal::UnknownType,
+            None,
+        ),
+        (
+            r#"{"v":1,"t":"sys.nope","id":5}"#,
+            Refusal::UnknownType,
+            Some(ErrorCode::UnknownType),
+        ),
+    ] {
+        let r = b.receive(FROM_CHAT, raw, now);
+        assert_eq!(r.inbound, Inbound::Dropped(why), "{raw}");
+        assert_eq!(r.reply.and_then(|e| e.err).map(|e| e.code), code, "{raw}");
+    }
+    // A good one.
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"chat.send","b":{"text":"x","attachments":[],"mode":"steer"}}"#,
+        now,
+    );
+    assert!(matches!(r.inbound, Inbound::App(_)));
+    // A reply to the host's own request is checked against its reply body.
+    let req = b
+        .session_mut()
+        .request(t::TEST_QUERY, Some(json!({"selector": "a"})));
+    let raw = format!(
+        r#"{{"v":1,"t":"test.query","re":{},"ok":true,"b":1}}"#,
+        req.id.unwrap()
+    );
+    assert!(matches!(
+        b.receive(FROM_CHAT, &raw, now).inbound,
+        Inbound::Reply(_)
+    ));
+    // The sender's origin is still the session's (s1_bridge::origin).
+    let r = b.receive("faustian-island://shell/index.html", hello, now);
+    assert_eq!(r.inbound, Inbound::Dropped(Refusal::ForeignOrigin));
+}
+
+#[test]
+fn policies_follow_the_allow_list() {
+    let p = policy("shell", false).unwrap();
+    assert!(p.areas.contains(&"shell".to_string()));
+    assert!(!p.areas.contains(&"chat".to_string()));
+    assert!(!p.areas.contains(&"test".to_string()));
+    assert!(
+        policy("shell", true)
+            .unwrap()
+            .areas
+            .contains(&"test".to_string())
+    );
+    assert!(policy("web", true).is_none());
+}
