@@ -12,6 +12,10 @@
 //! `session/new` is never answered (an agent that hangs).
 //! A prompt containing "slow" streams a long answer, one numbered line every 50 ms for at most
 //! 30 s, until a `session/cancel` comes; it then ends its turn with `stopReason` "cancelled".
+//! Started in a folder whose name contains "can-steer", it says it takes messages into a running
+//! turn (`_meta.steering.supported`): during a slow answer a `_session/steering` is taken in
+//! (outcome "injected", then a line "steered: <text>"), unless its text contains "decline"
+//! (outcome "idle", as when no turn runs).
 //!
 //! Settings as Claude's adapter gives them (ACP `configOptions`, in the `session/new` and
 //! `session/load` answers): `mode` (default, acceptEdits, plan, bypassPermissions) and `model`
@@ -127,9 +131,18 @@ fn main() {
             continue;
         };
         match method {
-            "initialize" => send(
-                &json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": true}}}),
-            ),
+            "initialize" => {
+                let mut r =
+                    json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true}});
+                if here.to_string_lossy().contains("can-steer") {
+                    r["_meta"] = json!({"steering": {"supported": true}});
+                }
+                send(&json!({"jsonrpc": "2.0", "id": id, "result": r}));
+            }
+            // No turn running: nothing to take the message into.
+            "_session/steering" if here.to_string_lossy().contains("can-steer") => {
+                send(&json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": "idle"}}))
+            }
             "session/new" => {
                 let cwd = m["params"]["cwd"].as_str().unwrap_or("");
                 let _ = std::fs::write(
@@ -504,6 +517,19 @@ fn slow(
                 let m: Value = serde_json::from_str(&l).unwrap_or(Value::Null);
                 if m["method"] == "session/cancel" && m["params"]["sessionId"] == *sid {
                     return "cancelled";
+                }
+                if m["method"] == "_session/steering" && m["params"]["sessionId"] == *sid {
+                    let text = m["params"]["prompt"][0]["text"].as_str().unwrap_or("");
+                    let taken = !text.contains("decline");
+                    let outcome = if taken { "injected" } else { "idle" };
+                    send(&json!({"jsonrpc": "2.0", "id": m["id"], "result": {"outcome": outcome}}));
+                    if taken {
+                        send(
+                            &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                            "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": format!("steered: {text}\n")}}}}),
+                        );
+                    }
+                    continue;
                 }
                 held.push_back(l);
             }

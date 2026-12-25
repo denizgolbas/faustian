@@ -15,6 +15,8 @@
 //! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn; the next waiting message
 //!   goes once it has ended (as v2)
 //! - `chat.unqueue {chat, index, text?}` → `{chat, queued}`: takes a waiting message back
+//! - `chat.steer {chat, index, text?}` → `{chat, outcome, queued}`: a waiting message goes into
+//!   the running turn (ACP `_session/steering`) when the agent can; else it waits again
 //! - `chat.restart {chat}` → `{chat, state}`: a failed chat's agent starts again, its session
 //!   taken up
 //! - `chat.close {chat, stop?}` → `{chat, closed}`: as a tab's close button: the agent ends and
@@ -418,6 +420,39 @@ fn end_turn(e: &mut Entry) -> bool {
         e.chat.set_state("idle");
     }
     true
+}
+
+/// Takes the waiting message at `args`' `index` out of `e`'s queue (with `text`, only if it is
+/// still the one there; it may have been sent meanwhile): its place and its text.
+fn take_waiting(
+    e: &mut Entry,
+    op: &str,
+    args: &Map<String, Value>,
+) -> Result<(usize, String), HubError> {
+    let index = args
+        .get("index")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| bad(format!("{op} needs index")))? as usize;
+    let Some(there) = e.session.queue.get(index).cloned() else {
+        return Err(HubError::new(
+            ErrorCode::NotFound,
+            format!("no waiting message {index}: {} wait", e.session.queue.len()),
+        ));
+    };
+    if args
+        .get("text")
+        .and_then(Value::as_str)
+        .is_some_and(|w| w != there)
+    {
+        return Err(HubError::new(
+            ErrorCode::NotFound,
+            "that message is no longer waiting (it may have been sent)",
+        ));
+    }
+    e.session.queue.remove(index);
+    let waiting = e.session.queue.iter().cloned().collect();
+    e.chat.set_queued(waiting);
+    Ok((index, there))
 }
 
 /// How long an agent may take to start (spawn, `initialize`, the session): 120 s, or
@@ -1116,42 +1151,80 @@ impl Hub {
     /// back, not sent. With `text`, only if that message is still the one there (it may have been
     /// sent meanwhile); the messages waiting after it.
     fn unqueue(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let mut chats = self.chats.lock().unwrap();
+        let e = Self::find_named(&mut chats, "chat.unqueue", args)?;
+        take_waiting(e, "chat.unqueue", args)?;
+        Ok(json!({"chat": e.chat.key, "queued": e.chat.queued}))
+    }
+
+    /// The chat `args` names (its `chat`), or why not.
+    fn find_named<'a>(
+        chats: &'a mut BTreeMap<String, Entry>,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Result<&'a mut Entry, HubError> {
         let name = args
             .get("chat")
             .and_then(Value::as_str)
-            .ok_or_else(|| bad("chat.unqueue needs chat"))?;
-        let index = args
-            .get("index")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| bad("chat.unqueue needs index"))? as usize;
-        let mut chats = self.chats.lock().unwrap();
-        let Some(e) = Self::find(&mut chats, name) else {
-            return Err(HubError::new(
-                ErrorCode::NotFound,
-                format!("no chat {name:?}"),
-            ));
+            .ok_or_else(|| bad(format!("{op} needs chat")))?;
+        Self::find(chats, name)
+            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))
+    }
+
+    /// `chat.steer`: the waiting message at `index` goes into the running turn instead of
+    /// waiting for its end (ACP `_session/steering`, when the agent can). Its user item is there
+    /// since it was sent. When the agent does not take it in (the turn ended meanwhile), it
+    /// waits again in its place: `outcome` says which.
+    fn steer_queued(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let go = (|| {
+            let mut chats = self.chats.lock().unwrap();
+            let e = Self::find_named(&mut chats, "chat.steer", args)?;
+            let agent = e.session.agent.clone();
+            let sid = e.session.session_id.clone();
+            let (Some(agent), Some(sid), true) = (
+                agent,
+                sid,
+                e.session.busy && matches!(e.chat.state.as_str(), "running" | "permission"),
+            ) else {
+                return Err(bad("no turn is running to take the message in"));
+            };
+            if !agent.can_steer() {
+                return Err(HubError::new(
+                    ErrorCode::Refused,
+                    "the chat's agent cannot take a message into a running turn",
+                ));
+            }
+            let (index, text) = take_waiting(e, "chat.steer", args)?;
+            Ok((e.chat.key.clone(), agent, sid, index, text))
+        })();
+        let (key, agent, sid, index, text) = match go {
+            Ok(go) => go,
+            Err(e) => return conn.reply(id, Err(e)),
         };
-        let there = e.session.queue.get(index).cloned();
-        let wanted = args.get("text").and_then(Value::as_str);
-        match (there, wanted) {
-            (Some(t), Some(w)) if t != w => {
-                return Err(HubError::new(
-                    ErrorCode::NotFound,
-                    "that message is no longer waiting (it may have been sent)",
-                ));
+        let me = self.arc();
+        let conn = conn.clone();
+        tokio::spawn(async move {
+            let steered = tokio::time::timeout(start_limit(), agent.steer(&sid, &text)).await;
+            let taken = matches!(steered, Ok(Ok(true)));
+            if !taken && me.is_current(&key, &agent) {
+                me.with_chat(&key, |e| {
+                    let at = index.min(e.session.queue.len());
+                    e.session.queue.insert(at, text);
+                    let waiting = e.session.queue.iter().cloned().collect();
+                    e.chat.set_queued(waiting);
+                });
+                // The turn may have ended while the agent was asked.
+                me.next_turn(&key);
             }
-            (None, _) => {
-                return Err(HubError::new(
-                    ErrorCode::NotFound,
-                    format!("no waiting message {index}: {} wait", e.session.queue.len()),
-                ));
-            }
-            _ => {}
-        }
-        e.session.queue.remove(index);
-        let waiting: Vec<String> = e.session.queue.iter().cloned().collect();
-        e.chat.set_queued(waiting.clone());
-        Ok(json!({"chat": e.chat.key, "queued": waiting}))
+            let queued = me
+                .with_chat(&key, |e| e.chat.queued.clone())
+                .unwrap_or_default();
+            let outcome = if taken { "injected" } else { "queued" };
+            conn.reply(
+                id,
+                Ok(json!({"chat": key, "outcome": outcome, "queued": queued})),
+            );
+        });
     }
 
     /// `chat.flag`: a mark set or cleared; the list says so at once.
@@ -1797,6 +1870,7 @@ impl Handler for Hub {
             "chat.unqueue" => self.unqueue(&args),
             "chat.restart" => me.restart_chat(&args),
             "chat.option" => return me.set_option(conn, call.id, &args),
+            "chat.steer" => return me.steer_queued(conn, call.id, &args),
             "chat.forget" => self.forget_chat(&args),
             "permission.answer" => self.answer_permission(&args),
             "accounts.list" => Ok(json!({"accounts": self.accounts()})),

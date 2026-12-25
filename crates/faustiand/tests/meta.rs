@@ -331,3 +331,135 @@ async fn a_waiting_message_can_be_taken_back() {
     );
     stop(c, &root).await;
 }
+
+#[tokio::test]
+async fn a_waiting_message_can_go_into_the_running_turn() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work-can-steer");
+    let plain = dir.path().join("plain");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(&plain).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let start = |folder: &std::path::Path| {
+        c.call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "slow"}),
+        )
+    };
+    let chat = start(&folder).await.unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    meta_until(&c, &chat, |m| m["state"] == "running").await;
+    for t in ["steer me", "decline this", "later"] {
+        c.call_raw("chat.send", json!({"chat": chat, "text": t}))
+            .await
+            .unwrap();
+    }
+    meta_until(&c, &chat, |m| {
+        m["queued"] == json!(["steer me", "decline this", "later"])
+    })
+    .await;
+
+    // Taken in: it leaves the queue and the agent works with it in the same turn.
+    let r = c
+        .call_raw(
+            "chat.steer",
+            json!({"chat": chat, "index": 0, "text": "steer me"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        r,
+        json!({"chat": chat, "outcome": "injected", "queued": ["decline this", "later"]})
+    );
+    serde_json::from_value::<faustian_proto::generated::ops::ChatSteerData>(r).unwrap();
+    let page = page_until(&c, &chat, |p| {
+        texts(p).iter().any(|t| t.contains("steered: steer me"))
+    })
+    .await;
+    assert_eq!(page["meta"]["state"], "running", "the same turn goes on");
+    assert_eq!(page["meta"]["queued"], json!(["decline this", "later"]));
+
+    // Not taken in: it waits again, in its place.
+    let r = c
+        .call_raw("chat.steer", json!({"chat": chat, "index": 0}))
+        .await
+        .unwrap();
+    assert_eq!(r["outcome"], "queued");
+    assert_eq!(r["queued"], json!(["decline this", "later"]));
+
+    // A message that is not waiting there: refused.
+    let r = c
+        .call_raw(
+            "chat.steer",
+            json!({"chat": chat, "index": 1, "text": "steer me"}),
+        )
+        .await;
+    assert!(
+        matches!(
+            r,
+            Err(faustian_link::LinkError::Hub {
+                code: Some(faustian_proto::ErrorCode::NotFound),
+                ..
+            })
+        ),
+        "{r:?}"
+    );
+
+    // An agent that cannot take a message into its turn: refused, the message still waits.
+    let other = start(&plain).await.unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    meta_until(&c, &other, |m| m["state"] == "running").await;
+    c.call_raw("chat.send", json!({"chat": other, "text": "waits"}))
+        .await
+        .unwrap();
+    meta_until(&c, &other, |m| m["queued"] == json!(["waits"])).await;
+    let r = c
+        .call_raw("chat.steer", json!({"chat": other, "index": 0}))
+        .await;
+    assert!(
+        matches!(
+            r,
+            Err(faustian_link::LinkError::Hub {
+                code: Some(faustian_proto::ErrorCode::Refused),
+                ..
+            })
+        ),
+        "{r:?}"
+    );
+    meta_until(&c, &other, |m| m["queued"] == json!(["waits"])).await;
+
+    // The turn stopped, what still waits goes; what was taken in is not sent again. With no
+    // turn running there is nothing to steer into.
+    c.call_raw("chat.stop", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let page = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle" && texts(p).contains(&"echo: later".to_string())
+    })
+    .await;
+    let said = texts(&page);
+    assert!(said.contains(&"echo: decline this".to_string()), "{said:?}");
+    assert!(!said.iter().any(|t| t == "echo: steer me"), "{said:?}");
+    let r = c
+        .call_raw("chat.steer", json!({"chat": chat, "index": 0}))
+        .await;
+    assert!(
+        matches!(
+            r,
+            Err(faustian_link::LinkError::Hub {
+                code: Some(faustian_proto::ErrorCode::BadArgs),
+                ..
+            })
+        ),
+        "{r:?}"
+    );
+    c.call_raw("chat.stop", json!({"chat": other}))
+        .await
+        .unwrap();
+    stop(c, &root).await;
+}
