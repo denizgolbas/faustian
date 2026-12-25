@@ -15,7 +15,8 @@
 //! | `chat.subscribe` | `open_chat(chat)` | `page` as [`HubIn::Page`]; each `StreamItem::Event` `chat.delta` as [`HubIn::Delta`]; `Reset(data)` and `Resumed {exact: false, data}` as [`HubIn::Page`] |
 //! | `chat.send` | `send(chat, text)` | nothing: the answer streams as deltas |
 //! | `chat.stop` | `stop(chat)` | nothing |
-//! | `chat.page` | `hub().call_raw("chat.page", args)` | [`HubIn::Earlier`] with the call's `tag` |
+//! | `chat.page` | `hub().call_raw("chat.page", args)` | [`HubIn::Paged`] with the call's `tag` |
+//! | `permission.answer` | `hub().call_raw("permission.answer", args)` | nothing: the card changes by a delta |
 //!
 //! Any failed call: [`HubIn::Failed`]. Page side: hand [`ChatPane::on_page_ready`] the
 //! island's `Inbound::Ready` and [`ChatPane::on_page`] its `Inbound::App` envelopes; post

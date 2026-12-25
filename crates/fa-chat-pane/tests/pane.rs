@@ -27,7 +27,7 @@ fn delta(ops: Value) -> Value {
 }
 
 #[test]
-fn text_deltas_append_and_a_wrong_offset_resubscribes() {
+fn text_deltas_append_and_a_wrong_offset_asks_for_the_item_again() {
     let mut m = ChatModel::from_page(&page_of(
         2,
         vec![item(0, "user", "hi"), item(1, "agent", "Hé")],
@@ -38,12 +38,25 @@ fn text_deltas_append_and_a_wrong_offset_resubscribes() {
     let ok = m.apply(&delta(
         json!([{ "op": "text", "n": 1, "field": "text", "at": 2, "add": "llo 👋" }]),
     ));
-    assert_eq!(ok, Applied::Changed(vec!["id-1".into()]));
+    assert_eq!(
+        ok,
+        Applied::Changed {
+            ids: vec!["id-1".into()],
+            refetch: vec![]
+        }
+    );
     assert_eq!(m.by_id("id-1").unwrap()["text"], "Héllo 👋");
     let late = m.apply(&delta(
         json!([{ "op": "text", "n": 1, "field": "text", "at": 3, "add": "x" }]),
     ));
-    assert!(matches!(late, Applied::Resubscribe(_)));
+    assert_eq!(
+        late,
+        Applied::Changed {
+            ids: vec![],
+            refetch: vec![1]
+        }
+    );
+    assert_eq!(m.by_id("id-1").unwrap()["text"], "Héllo 👋", "unchanged");
 }
 
 #[test]
@@ -55,7 +68,10 @@ fn an_older_revision_is_ignored_and_another_epoch_resubscribes() {
     let old = item(1, "agent", "old");
     assert_eq!(
         m.apply(&delta(json!([{ "op": "upsert", "item": old }]))),
-        Applied::Changed(vec![])
+        Applied::Changed {
+            ids: vec![],
+            refetch: vec![]
+        }
     );
     assert_eq!(m.by_id("id-1").unwrap()["text"], "new");
     let mut other = delta(json!([]));
@@ -397,4 +413,54 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
     ] {
         assert!(COMPAT_JS.contains(t), "{t}");
     }
+}
+
+#[test]
+fn an_item_out_of_step_is_fetched_again_around_its_n() {
+    let mut pane = ChatPane::new(CHAT);
+    let mut replay = Replay::new(CHAT);
+    let mut now = 0;
+    let mut first = pane.start();
+    first.extend(pane.on_page_ready());
+    run(&mut pane, &mut replay, first, &mut now);
+    let m = pane.model().unwrap();
+    let (n, want) = m
+        .items()
+        .find(|i| i["kind"] == "agent")
+        .map(|i| (i["n"].as_u64().unwrap(), i["text"].clone()))
+        .unwrap();
+    let epoch = m.epoch;
+    // A piece of text the pane cannot place (as after a lost delta): it asks for the item, once.
+    let bad = json!({ "chat": CHAT, "epoch": epoch, "ops": [{ "op": "text", "n": n, "field": "text", "at": 1, "add": "?" }] });
+    let out = pane.on_hub(HubIn::Delta(bad.clone()));
+    let asked = calls(&out);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].op, "chat.page");
+    assert_eq!(asked[0].args["around"], n);
+    assert!(
+        calls(&pane.on_hub(HubIn::Delta(bad))).is_empty(),
+        "already asked"
+    );
+    let posted = run(&mut pane, &mut replay, out, &mut now);
+    let update = posted.iter().find(|e| e.t == "chat.update").unwrap();
+    let items = update.b.as_ref().unwrap()["items"].as_array().unwrap();
+    assert!(items.iter().any(|i| i["n"] == n && i["text"] == want));
+    assert_eq!(pane.model().unwrap().epoch, epoch, "no new subscription");
+}
+
+#[test]
+fn a_permission_decision_becomes_permission_answer() {
+    let mut pane = ChatPane::new(CHAT);
+    let decide = Envelope::event(
+        "chat.decide",
+        Some(json!({ "item": "perm-1", "option": "allow_once" })),
+    );
+    assert_eq!(
+        calls(&pane.on_page(&decide)),
+        vec![&Call {
+            op: "permission.answer",
+            args: json!({ "chat": CHAT, "item": "perm-1", "option": "allow_once" }),
+            tag: None
+        }]
+    );
 }
