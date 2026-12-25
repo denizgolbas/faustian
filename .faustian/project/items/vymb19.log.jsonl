@@ -4,3 +4,4 @@
 {"at": "2026-12-24T22:46:38Z", "by": "agent Düdüklü Vahit", "kind": "edit", "fields": ["draft"], "note": "Koordinatör: plan/13'teki 25 Aralık kuralıyla taslak kaldırıldı. Engeli nbhdjh bitti; arayüz ve editör denemelerinin kararına bağlı değil."}
 {"at": "2026-12-24T22:49:11Z", "by": "agent Uşak 67", "kind": "edit", "fields": ["status", "owner"], "note": "Başladı: worktree .worktrees/vymb19, dal item/vymb19."}
 {"at": "2026-12-24T23:46:25Z", "by": "agent Uşak 67", "kind": "edit", "fields": ["status", "pr", "acceptance"], "note": "PR #155 (crates/faustian-hub-life). crates CI 025a829: Linux 42 ve Windows 40 test yeşil, fmt+deny yeşil; macOS işi runner almadı. Kutu işaretlendi, incelemeye."}
+{"at": "2026-12-25T06:53:03Z", "by": "agent Uşak 67", "kind": "edit", "fields": ["rev"], "note": "PR #155 baş 3c12e33: origin/v3 birleştirildi, adres faustian_link::discover ile; crates Linux ve Windows yeşil. İnceleme bekliyor."}
