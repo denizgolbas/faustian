@@ -114,7 +114,7 @@
       ${appearance()}
       <section class="card" aria-labelledby="fr-nf"><div class="card-h">${ic('search', 'sm tx-2')}<h2 id="fr-nf" class="t-h3">${t('Bu bilgisayarda Faustian 2 yok', 'No Faustian 2 on this computer')}</h2></div>
         <div class="card-b col gap-3"><p class="tx-2">${t('Taşınacak bir şey bulunmadı; temiz başlıyorsun. Faustian 2 başka bir klasördeyse yerini göster.', 'Nothing to move; you start clean. If Faustian 2 lives in another folder, point to it.')}</p>
-          <div class="row">${btn(t('Klasör seç', 'Choose folder'), { icon: 'folder', sm: true })}<span class="t-meta tx-2">${t('ya da', 'or')} <span class="mono">faustian migrate --from &lt;klasör&gt;</span></span></div></div></section>
+          <div class="row">${btn(t('Klasör seç', 'Choose folder'), { icon: 'folder', sm: true })}<span class="t-meta tx-2">${t('ya da', 'or')} <span class="mono">faustian migrate --from &lt;${t('klasör', 'folder')}&gt;</span></span></div></div></section>
       <div class="fr-foot">${btn(t('Devam', 'Continue'), { kind: 'primary', lg: true, kbd: '⌘↵' })}<span class="grow"></span>${btn(t('Kurulumu atla', 'Skip setup'), { kind: 'ghost' })}</div>`);
   }
 
