@@ -2054,6 +2054,7 @@ dependencies = [
 name = "faustiand"
 version = "0.0.0"
 dependencies = [
+ "faustian-agent",
  "faustian-hub-client",
  "faustian-hub-life",
  "faustian-hub-wire",
