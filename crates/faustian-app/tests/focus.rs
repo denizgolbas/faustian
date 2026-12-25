@@ -831,3 +831,109 @@ fn the_history_is_walked_with_the_keyboard() {
         Ok(())
     });
 }
+
+/// The chat page's menus without a mouse: opened from its button a menu takes focus (on the
+/// choice that is set, else the first row); the arrows, Home, End and Tab stay inside it;
+/// Enter picks; Escape (v2's key) closes it; and focus is back on the button, or in the
+/// composer when a command was picked. A sub-agent's box opens with Enter on its head line,
+/// which keeps focus.
+#[test]
+fn the_chat_pages_menus_are_walked_with_the_keyboard() {
+    /// The menu, its rows that are shown, and where focus is.
+    const MENU_JS: &str = "const m = document.getElementById('menu'); \
+         const rows = [...m.querySelectorAll('.it[data-pick]')].filter((r) => r.getClientRects().length); \
+         const a = document.activeElement; \
+         return { open: !m.hidden, n: rows.length, at: rows.indexOf(a), \
+           role: a.getAttribute('role'), checked: a.getAttribute('aria-checked'), \
+           text: a.textContent.trim(), act: a.dataset ? a.dataset.act || null : null, id: a.id };";
+    let open = |act: &str| {
+        format!(
+            "const b = document.querySelector('button[data-act=\"{act}\"]'); \
+             b.focus(); b.click(); return true;"
+        )
+    };
+    driven(|d| {
+        d.start_chat()?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "commands? run-subagent"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "echo: commands?", "timeout_ms": WAIT_MS}),
+        )?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+
+        // The commands (a click is the browser's Enter on the focused "/" button).
+        d.chat(&open("commands"))?;
+        let m = d.chat(MENU_JS)?;
+        assert!(
+            m["open"] == true && m["at"] == 0 && m["role"] == "menuitem",
+            "the menu did not take focus: {m}"
+        );
+        let n = m["n"].as_i64().unwrap();
+        assert!(n >= 2, "{m}");
+        assert_eq!(d.chat(&press("ArrowDown", "ArrowDown", ""))?, true);
+        assert_eq!(d.chat(MENU_JS)?["at"], 1);
+        assert_eq!(d.chat(&press("End", "End", ""))?, true);
+        assert_eq!(d.chat(MENU_JS)?["at"], n - 1);
+        assert_eq!(d.chat(&press("Tab", "Tab", ""))?, true);
+        let m = d.chat(MENU_JS)?;
+        assert!(m["at"] == 0 && m["open"] == true, "Tab left the menu: {m}");
+        // Enter picks "/review": it is written in the composer, which has focus.
+        assert_eq!(d.chat(&press("Enter", "Enter", ""))?, true);
+        let m = d.chat(MENU_JS)?;
+        assert!(m["open"] == false && m["id"] == "input", "{m}");
+        assert_eq!(
+            d.chat("return document.getElementById('input').value;")?,
+            "/review "
+        );
+        d.call("island.type", json!({"selector": "#input", "text": ""}))?;
+
+        // The model: focus starts on the one that is set; Down and Enter pick the next; the
+        // menu closes and focus is on its button again, which names the new model.
+        d.chat(&open("settings"))?;
+        let m = d.chat(MENU_JS)?;
+        assert!(
+            m["open"] == true && m["role"] == "menuitemradio" && m["checked"] == "true",
+            "focus is not on the model that is set: {m}"
+        );
+        assert_eq!(d.chat(&press("ArrowDown", "ArrowDown", ""))?, true);
+        let next = d.chat(MENU_JS)?["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        assert_eq!(d.chat(&press(" ", "Space", ""))?, true);
+        let m = d.chat(MENU_JS)?;
+        assert!(
+            m["open"] == false && m["act"] == "settings",
+            "focus is not back on the menu's button: {m}"
+        );
+        d.call(
+            "island.wait_for",
+            json!({"selector": "button[data-act=\"settings\"]", "text": next, "timeout_ms": WAIT_MS}),
+        )?;
+
+        // The work mode, closed with Escape: focus is on its button.
+        d.chat(&open("mode"))?;
+        assert_eq!(d.chat(MENU_JS)?["open"], true);
+        assert_eq!(d.chat(&press("Escape", "Escape", ""))?, true);
+        let m = d.chat(MENU_JS)?;
+        assert!(m["open"] == false && m["act"] == "mode", "{m}");
+
+        // A sub-agent's box: Enter on its head line opens it; v2 draws the item anew and focus
+        // is still on the head, which says the box is open.
+        d.chat("document.querySelector('#log > .step > .sub-head').focus(); return true;")?;
+        assert_eq!(d.chat(&press("Enter", "Enter", ""))?, true);
+        d.there("chat", "#log > .step.shown > .sub")?;
+        let sub = d.chat(
+            "const a = document.activeElement; \
+             const body = document.querySelector('#log > .step.shown > .sub'); \
+             return [a.matches('#log > .step.shown > .sub-head'), a.getAttribute('role'), \
+               a.getAttribute('aria-expanded'), getComputedStyle(body).display !== 'none'];",
+        )?;
+        assert_eq!(sub, json!([true, "button", "true", true]), "{sub}");
+        Ok(())
+    });
+}
