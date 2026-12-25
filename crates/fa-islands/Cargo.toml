@@ -1,0 +1,10 @@
+[package]
+name = "fa-islands"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "UI-1.14 and UI-1.31 (3d71k6): the island manager (live / warm / frozen, caps, memory budget from the limit registry, OS pressure), the per-frame island work scheduler and the UI-thread watchdog. No GUI dependency."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
