@@ -1788,6 +1788,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "faustian-hub-life"
+version = "0.0.0"
+dependencies = [
+ "faustian-link",
+ "faustian-proto",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "faustian-link"
 version = "0.0.0"
 dependencies = [
