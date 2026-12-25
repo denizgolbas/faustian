@@ -1939,3 +1939,66 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
     })();
     r.end(steps, "quit");
 }
+
+/// The native menu bar: Faustian, Dosya, Düzen, Pencere. The app's items have the key table's
+/// chords (`app.quit`, `agent.new`, `pane.close`) and do what those do ("Yeni ajan" opens the
+/// new agent dialog); Düzen's send the system's cut/copy/paste/select-all to the page being
+/// typed in. "Hakkında" is only reported under the driver (no alert comes up).
+#[test]
+fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
+    use s1_bridge::origin::Platform;
+    use s1_focus::keymap::{DEFAULT, KeyTable};
+    let table = KeyTable::builtin(DEFAULT).unwrap();
+    let chord = |action: &str| table.chord_for(Platform::Mac, action).map(str::to_string);
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        let menus = r.call("menu.items", json!({}))?;
+        let item = |menu: &str, name: &str| -> Result<Value, String> {
+            menus
+                .as_array()
+                .and_then(|m| m.iter().find(|m| m["name"] == menu))
+                .and_then(|m| m["items"].as_array())
+                .and_then(|i| i.iter().find(|i| i["name"] == name))
+                .cloned()
+                .ok_or_else(|| format!("no {menu} > {name}: {menus}"))
+        };
+        let names: Vec<&str> = menus
+            .as_array()
+            .map(|m| m.iter().filter_map(|m| m["name"].as_str()).collect())
+            .unwrap_or_default();
+        assert_eq!(names, ["Faustian", "Dosya", "Düzen", "Pencere"], "{menus}");
+        assert_eq!(item("Faustian", "Faustian'dan Çık")?["chord"], json!(chord("app.quit")));
+        assert_eq!(item("Dosya", "Yeni ajan")?["chord"], json!(chord("agent.new")));
+        assert_eq!(item("Dosya", "Pencereyi kapat")?["chord"], json!(chord("pane.close")));
+        assert!(chord("agent.new").is_some(), "the table binds agent.new");
+        for (name, system, key) in [
+            ("Kes", "cut", "cmd-x"),
+            ("Kopyala", "copy", "cmd-c"),
+            ("Yapıştır", "paste", "cmd-v"),
+            ("Tümünü seç", "selectAll", "cmd-a"),
+        ] {
+            let it = item("Düzen", name)?;
+            assert_eq!(it["system"], system, "{it}");
+            assert_eq!(it["chord"], key, "{it}");
+        }
+        item("Pencere", "Küçült")?;
+        item("Faustian", "Faustian Hakkında")?;
+
+        let after = r.seq()?;
+        r.call("menu.run", json!({"name": "Yeni ajan"}))?;
+        let ran = r.event("menu", after)?;
+        assert_eq!(ran["action"], "agent.new", "{ran}");
+        r.event("new_agent_dialog", after)?;
+
+        let after = r.seq()?;
+        r.call("menu.run", json!({"name": "Faustian Hakkında"}))?;
+        let about = r.event("menu", after)?;
+        assert_eq!(about["action"], "about", "{about}");
+        assert!(about["version"].as_str().is_some_and(|v| !v.is_empty()), "{about}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
