@@ -1765,6 +1765,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "faustian-hub-client"
+version = "0.0.0"
+dependencies = [
+ "faustian-hub-life",
+ "faustian-link",
+ "faustian-proto",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "faustian-hub-life"
 version = "0.0.0"
 dependencies = [

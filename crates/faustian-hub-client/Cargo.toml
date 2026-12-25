@@ -1,0 +1,28 @@
+[package]
+name = "faustian-hub-client"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "HUB-11 (c98tv5): connect to faustiand, start it on demand (ensure_running), call, subscribe, and resume after a drop; on faustian-link and faustian-hub-life."
+
+# Stand-in for faustiand until the hub's wire layer and ops exist (zzweap, 2mwct1; the alpha hub
+# is the Node SEA one, plan/13 'hub dili'). The life cycle is the real one (faustian-hub-life:
+# lock, hub.json, address, cookie); the ops are a handful, enough for the integration test.
+[[bin]]
+name = "faustian-hubd-stub"
+path = "src/bin/hubd_stub.rs"
+
+[dependencies]
+faustian-link = { path = "../faustian-link" }
+faustian-hub-life = { path = "../faustian-hub-life" }
+faustian-proto = { path = "../faustian-proto" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "time", "sync", "macros", "signal"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
