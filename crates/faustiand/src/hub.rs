@@ -61,6 +61,7 @@
 use crate::chats::{Chat, Sub, TAIL, delta};
 use crate::limit;
 use crate::options;
+use crate::tools;
 use faustian_agent::{
     self as agent, Agent, AgentEvent, ClaudeOpts, PermAnswer, PermissionId, PermissionPolicy,
     SessionId, SessionOpts, StopReason,
@@ -91,6 +92,8 @@ struct Session {
     saved_session: Option<String>,
     /// Counts `chat.close`s: an agent start begun before one does not go on after it.
     closes: u64,
+    /// The agent's tool calls: its `toolCallId` → the tool item's `n`.
+    tools: HashMap<String, usize>,
 }
 
 impl Session {
@@ -103,6 +106,7 @@ impl Session {
             perms: HashMap::new(),
             saved_session: None,
             closes: 0,
+            tools: HashMap::new(),
         }
     }
 }
@@ -1025,14 +1029,19 @@ impl Hub {
                     e.chat.stream("thought", &text);
                     false
                 }
-                AgentEvent::ToolCall { title, .. } => {
-                    e.chat.close_open();
-                    let title = if title.is_empty() {
-                        "a tool".into()
-                    } else {
-                        title
-                    };
-                    e.chat.add("notice", &format!("Tool: {title}"));
+                // A tool call is one item, changed in place by its updates.
+                AgentEvent::ToolCall { id, update, .. }
+                | AgentEvent::ToolCallUpdate { id, update, .. } => {
+                    match e.session.tools.get(&id) {
+                        Some(&n) => e.chat.update_item(n, |item| tools::merge(item, &update)),
+                        None => {
+                            e.chat.close_open();
+                            let mut item = tools::fresh(&id);
+                            tools::merge(&mut item, &update);
+                            let (n, _) = e.chat.add_item(item);
+                            e.session.tools.insert(id, n);
+                        }
+                    }
                     false
                 }
                 AgentEvent::Permission {
