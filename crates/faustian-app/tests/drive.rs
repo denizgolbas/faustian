@@ -1319,6 +1319,8 @@ fn the_stop_button_ends_a_long_answer_and_the_next_message_is_answered() {
 #[test]
 fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
     let s = Scratch::new();
+    // An account the hub lists, not signed in (its folder made, no sign-in in it).
+    std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
