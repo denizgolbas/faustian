@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+pub mod chat;
 pub mod hub;
 pub mod shell;
 
