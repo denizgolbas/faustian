@@ -13,6 +13,8 @@ pub enum Msg {
     Hello(Hello),
     #[serde(rename = "welcome")]
     Welcome(Welcome),
+    #[serde(rename = "auth")]
+    Auth(Auth),
     #[serde(rename = "call")]
     Call(Call),
     #[serde(rename = "result")]
@@ -27,8 +29,9 @@ pub enum Msg {
     Bye(Bye),
     #[serde(rename = "chunk")]
     Chunk(Chunk),
-    /// A t this build does not know (a newer peer's): readers drop it.
-    #[serde(other)]
+    /// A t this build does not know (a newer peer's): readers drop it. Writing it is an
+    /// error, so it is never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 
@@ -67,8 +70,9 @@ pub enum Role {
     Mcp,
     #[serde(rename = "window")]
     Window,
-    /// A value this build does not know (a newer peer's).
-    #[serde(other)]
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 
@@ -119,6 +123,16 @@ pub struct Welcome {
     pub schema: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<String>,
+    /// CLI-0.5 (plan/11 §6.1): 32 random bytes as 64 hex characters, fresh on every connection. A local client answers with auth before anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nonce: Option<String>,
+}
+
+/// The answer to welcome.nonce (CLI-0.5, plan/11 §6.1): mac = hex(HMAC-SHA256(local.cookie, nonce ‖ client.name)). A wrong or missing mac, or any other message first, gets bye UNAUTHENTICATED (CLI word unauthenticated, exit 5). The validators check only the length; the hub checks that mac is 64 lower-case hex characters and compares it in constant time.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Auth {
+    /// 64 lower-case hex characters.
+    pub mac: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -205,6 +219,7 @@ pub struct Ack {
     pub window: Option<u64>,
 }
 
+/// Either side closes, with a reason. The hub's codes are listed in x-byeCodes (envelope root).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bye {
     pub code: ErrorCode,
@@ -236,6 +251,8 @@ pub enum ErrorCode {
     Refused,
     #[serde(rename = "NOT_CONNECTED")]
     NotConnected,
+    #[serde(rename = "UNAUTHENTICATED")]
+    Unauthenticated,
     #[serde(rename = "NEEDS_CONFIRM")]
     NeedsConfirm,
     #[serde(rename = "MANAGED")]
@@ -264,12 +281,15 @@ pub enum ErrorCode {
     Draining,
     #[serde(rename = "TOO_LARGE")]
     TooLarge,
+    #[serde(rename = "TOO_SLOW")]
+    TooSlow,
     #[serde(rename = "INTERNAL")]
     Internal,
     #[serde(rename = "FAILED")]
     Failed,
-    /// A value this build does not know (a newer peer's).
-    #[serde(other)]
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 
@@ -283,6 +303,7 @@ impl ErrorCode {
             ErrorCode::Ambiguous => "AMBIGUOUS",
             ErrorCode::Refused => "REFUSED",
             ErrorCode::NotConnected => "NOT_CONNECTED",
+            ErrorCode::Unauthenticated => "UNAUTHENTICATED",
             ErrorCode::NeedsConfirm => "NEEDS_CONFIRM",
             ErrorCode::Managed => "MANAGED",
             ErrorCode::PermissionWaiting => "PERMISSION_WAITING",
@@ -297,6 +318,7 @@ impl ErrorCode {
             ErrorCode::RateLimited => "RATE_LIMITED",
             ErrorCode::Draining => "DRAINING",
             ErrorCode::TooLarge => "TOO_LARGE",
+            ErrorCode::TooSlow => "TOO_SLOW",
             ErrorCode::Internal => "INTERNAL",
             ErrorCode::Failed => "FAILED",
             ErrorCode::Unknown => "",
@@ -336,8 +358,9 @@ pub enum Item {
     Balance(BalanceItem),
     #[serde(rename = "limit")]
     Limit(LimitItem),
-    /// A kind this build does not know (a newer peer's): readers drop it.
-    #[serde(other)]
+    /// A kind this build does not know (a newer peer's): readers drop it. Writing it is an
+    /// error, so it is never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 
@@ -581,8 +604,9 @@ pub enum PermissionItemState {
     Cancelled,
     #[serde(rename = "expired")]
     Expired,
-    /// A value this build does not know (a newer peer's).
-    #[serde(other)]
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 
@@ -835,8 +859,9 @@ pub enum LimitItemLimitKind {
     Rate,
     #[serde(rename = "auth")]
     Auth,
-    /// A value this build does not know (a newer peer's).
-    #[serde(other)]
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 
@@ -864,8 +889,9 @@ pub enum LimitItemActions {
     TopUp,
     #[serde(rename = "signIn")]
     SignIn,
-    /// A value this build does not know (a newer peer's).
-    #[serde(other)]
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 
@@ -946,8 +972,9 @@ pub enum ChatPageForm {
     Light,
     #[serde(rename = "full")]
     Full,
-    /// A value this build does not know (a newer peer's).
-    #[serde(other)]
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 
@@ -973,8 +1000,9 @@ pub enum DeltaOp {
     Nested(DeltaNested),
     #[serde(rename = "reset")]
     Reset(DeltaReset),
-    /// A op this build does not know (a newer peer's): readers drop it.
-    #[serde(other)]
+    /// A op this build does not know (a newer peer's): readers drop it. Writing it is an
+    /// error, so it is never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 

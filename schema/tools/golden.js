@@ -139,14 +139,25 @@ const SAMPLES = {
   Msg: [
     { t: 'hello', role: 'cli', protocol: 4, client: { name: 'faustian', version: '3.0.0', build: 'abc' }, features: ['page', 'text-delta'], token: 'tok', resume: 'r1' },
     { t: 'hello', role: 'client' },
+    // v2's Link hello, as link/client.js writes it (with and without an agent's token and chat).
+    { t: 'hello', role: 'client', client: { name: 'faustian-cli', version: '' } },
+    { t: 'hello', role: 'client', token: 'chat-token', chat: 'w:c', client: { name: 'faustian-mcp', version: '2.2.0' } },
+    // v2's hub welcome to a Link client (remote/hub.js join()).
+    { t: 'welcome', protocol: 3, features: ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'], client: 'a1b2c3d4' },
+    { t: 'welcome', protocol: 4, features: ['page'], client: 'c2', nonce: '7f'.repeat(32) },
+    { t: 'auth', mac: '0e'.repeat(32) },
     { t: 'welcome', protocol: 4, features: ['page'], client: 'c1', built: 1766600000000, hub: { version: '3.0.0', build: 'b', pid: 42, started: 1, safeMode: false, root: '/r' }, grants: ['read'], limits: { maxFrame: 16777216, maxInflight: 64, defaultWindow: 32, maxSubs: 64 }, schema: gen.SCHEMA_HASH, resume: 'r2' },
     { t: 'call', id: 1, op: 'chat.subscribe', args: { chat: 'w:c', tail: 50 } },
     { t: 'result', id: 1, ok: true, data: { anything: [1, 2] } },
     { t: 'result', id: 2, ok: false, error: 'no such chat', code: 'NOT_FOUND', detail: { what: 'chat' } },
     { t: 'event', event: 'chat.delta', sub: 's1', seq: 7, chat: 'w:c', epoch: 1, total: 10, ops: [] },
+    // Numbers that a reader without correct rounding misreads by one ULP (PR #152 review).
+    { t: 'event', event: 'x', v: 0.21360247783178374, w: 1234.5678000000001, epoch: 5.555555555555556e110, tiny: 5e-324, big: 1.7976931348623157e308 },
     { t: 'cancel', id: 3 },
     { t: 'ack', sub: 's1', seq: 7, window: 32 },
     { t: 'bye', code: 'DRAINING', error: 'upgrading' },
+    { t: 'bye', code: 'UNAUTHENTICATED', error: 'unauthenticated: the local cookie did not match' },
+    { t: 'bye', code: 'TOO_SLOW' },
     { t: 'chunk', id: 4, n: 0, of: 2, data: 'AAAA' },
   ],
   Item: [

@@ -1,0 +1,138 @@
+name: faustian-proto
+
+# HUB-10 (item s0dggk): faustian-proto's codecs.
+#   - both fuzz targets (NDJSON, framed) for 60 s each, seeded from schema/tests/samples.json and
+#     the inputs that once crashed them (fuzz/regressions), on a dated nightly confined to this
+#     job; cargo-deny on the fuzz workspace's own deny.toml (plan/13: NCSA only for libfuzzer-sys)
+#     and its lock file enforced (Linux)
+#   - v2's own Link client (link/client.js at the commit schema/ was exported from) against a hub
+#     on these codecs: the v2 hello is accepted, v2 reads the welcome, results and bye, and a hub
+#     that asks for the cookie refuses it with bye UNAUTHENTICATED (Linux, Windows)
+# fmt, clippy and the Rust tests run in crates.yml; drift and golden cases in schema.yml. macOS is
+# left out: the free macOS queue does not get a runner in time.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "crates/faustian-proto/**"
+      - "schema/**"
+      - "xtask/**"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/faustian-proto.yml"
+  pull_request:
+    paths:
+      - "crates/faustian-proto/**"
+      - "schema/**"
+      - "xtask/**"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/faustian-proto.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: faustian-proto-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  # v2 (main of this repository) at the commit schema/hub/ops/*.json was exported from; the same
+  # as in schema.yml.
+  V2_COMMIT: 824d0c72e2be5b9f705423630369596fed6bf4ba
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fuzz:
+    name: fuzz 60 s x 2 + cargo-deny (fuzz workspace)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: stable (from rust-toolchain.toml), for the seeds
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: seeds from schema/tests/samples.json
+        run: cargo run --locked -p faustian-proto --example fuzz_seeds -- crates/faustian-proto/fuzz/corpus
+      - name: dated nightly (from fuzz/rust-toolchain.toml) and cargo-fuzz
+        working-directory: crates/faustian-proto/fuzz
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo install cargo-fuzz --locked --version 0.13.2
+      - name: Cargo.lock is up to date
+        # cargo-fuzz 0.13.2 has no --locked; this fails if the lock file would change.
+        working-directory: crates/faustian-proto/fuzz
+        run: cargo metadata --locked --format-version 1 > /dev/null
+      - name: fmt (fuzz targets)
+        working-directory: crates/faustian-proto/fuzz
+        run: cargo fmt --check
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (fuzz workspace's own deny.toml; plan/13 NCSA decision)
+        working-directory: crates/faustian-proto/fuzz
+        run: cargo deny --locked check licenses bans sources advisories
+      - name: fuzz ndjson
+        working-directory: crates/faustian-proto/fuzz
+        run: |
+          echo "### ndjson" >> "$GITHUB_STEP_SUMMARY"
+          # The seed lines show the corpus was loaded; the tail shows the result (or the crash).
+          set +e
+          cargo fuzz run ndjson -- -max_total_time=60 > "$RUNNER_TEMP/fuzz-ndjson.log" 2>&1
+          rc=$?
+          set -e
+          { grep -E "seed corpus|INITED" "$RUNNER_TEMP/fuzz-ndjson.log"; tail -5 "$RUNNER_TEMP/fuzz-ndjson.log"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - name: fuzz frame
+        working-directory: crates/faustian-proto/fuzz
+        run: |
+          echo "### frame" >> "$GITHUB_STEP_SUMMARY"
+          # The seed lines show the corpus was loaded; the tail shows the result (or the crash).
+          set +e
+          cargo fuzz run frame -- -max_total_time=60 > "$RUNNER_TEMP/fuzz-frame.log" 2>&1
+          rc=$?
+          set -e
+          { grep -E "seed corpus|INITED" "$RUNNER_TEMP/fuzz-frame.log"; tail -5 "$RUNNER_TEMP/fuzz-frame.log"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - name: Cargo.lock still unchanged
+        run: git diff --exit-code crates/faustian-proto/fuzz/Cargo.lock
+
+  v2-link:
+    name: v2 Link client ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: v2 at the exported commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.V2_COMMIT }}
+          path: v2
+          sparse-checkout: extension
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-proto
+      - name: the hub example on the crate's codecs
+        run: cargo build --locked -p faustian-proto --example v2_link_hub
+      - name: v2's link/client.js against it
+        run: FAUSTIAN_V2="$PWD/v2/extension" node --test crates/faustian-proto/tests/v2-link.test.js

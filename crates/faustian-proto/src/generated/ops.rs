@@ -299,8 +299,9 @@ pub enum ChatSubscribeArgsForm {
     Light,
     #[serde(rename = "full")]
     Full,
-    /// A value this build does not know (a newer peer's).
-    #[serde(other)]
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 
@@ -361,8 +362,9 @@ pub enum ChatPageArgsForm {
     Light,
     #[serde(rename = "full")]
     Full,
-    /// A value this build does not know (a newer peer's).
-    #[serde(other)]
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
     Unknown,
 }
 

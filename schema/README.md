@@ -6,7 +6,7 @@ plan/12 §6: one source, in the repository, with code generated from it. Hand-wr
 
 | Path | What | Written by |
 |---|---|---|
-| `hub/envelope.json` | `Msg` (hello, welcome, call, result, event, cancel, ack, bye, chunk), `ErrorCode` with each code's CLI word and exit (`x-codes`, plan/11 §4.4) | hand |
+| `hub/envelope.json` | `Msg` (hello, welcome, auth, call, result, event, cancel, ack, bye, chunk), `ErrorCode` with each code's CLI word and exit (`x-codes`, plan/11 §4.4); at the root: the codes a `bye` carries (`x-byeCodes`), client states with a word and exit but no hub error (`x-clientCodes`: not-running, disconnected, wrong-owner, interrupted) and the wire format's constants (`x-wire`, plan/05-deep §3.1) | hand |
 | `hub/events.json` | event fields: `chat.delta`, `chat.list`, `chat.update`, `chat.gone` | hand |
 | `hub/ops/<area>.json` | every op: `name, grant, tool, agents, agentsIf, agentGrant, readOnly, destructive, confirm, routable, since, feature, cli, description, args, data, events` | v2 rows: `tools/export-v2-ops.js` once, then hand |
 | `chat-items.json` | chat items, items-ui 2, light and full forms; `ChatPage`, `DeltaOp` | hand |
@@ -15,7 +15,7 @@ plan/12 §6: one source, in the repository, with code generated from it. Hand-wr
 | `gen/proto.js` | the hub's validators and a table in v2's `link/ops.js` shape | `cargo xtask schema` |
 | `gen/protocol.ts` | the phone's types and the same validators | `cargo xtask schema` |
 | `gen/protocol.md` | the tables, for people and agents | `cargo xtask schema` |
-| `../crates/faustian-proto/src/generated/` | Rust types, op table, exit table, validator tables | `cargo xtask schema` |
+| `../crates/faustian-proto/src/generated/` | Rust types, op table, exit table (`ErrorCode`, `ClientCode`, `BYE_CODES`), wire constants (`wire.rs`), validator tables | `cargo xtask schema` |
 | `tests/golden.json`, `tests/samples.json` | cases every validator must answer the same way | `tools/golden.js` |
 
 ## Commands
@@ -26,7 +26,9 @@ cargo xtask schema --check    # CI: fails when a generated file differs (drift)
 node schema/tools/golden.js [--check] <v2 extension dir>        # golden cases; args answered by v2's own check()
 FAUSTIAN_V2=<v2 extension dir> node --test schema/tools/ops-parity.test.js   # the table is still v2's
 node --test schema/tools/golden-ts.test.mjs                     # golden cases against gen/proto.js and gen/protocol.ts
-cargo test -p faustian-proto                                    # golden cases and round trips in Rust
+cargo test -p faustian-proto                                    # golden cases, round trips, both codecs in Rust
+cargo build -p faustian-proto --example v2_link_hub && FAUSTIAN_V2=<v2 extension dir> node --test crates/faustian-proto/tests/v2-link.test.js   # v2's Link client against the codecs
+cd crates/faustian-proto/fuzz && cargo fuzz run ndjson -- -max_total_time=60   # and `frame`; seeds: cargo run -p faustian-proto --example fuzz_seeds -- crates/faustian-proto/fuzz/corpus
 ```
 
 ## The JSON Schema subset

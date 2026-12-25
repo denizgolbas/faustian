@@ -23,6 +23,51 @@
         "role": "client"
       },
       {
+        "t": "hello",
+        "role": "client",
+        "client": {
+          "name": "faustian-cli",
+          "version": ""
+        }
+      },
+      {
+        "t": "hello",
+        "role": "client",
+        "token": "chat-token",
+        "chat": "w:c",
+        "client": {
+          "name": "faustian-mcp",
+          "version": "2.2.0"
+        }
+      },
+      {
+        "t": "welcome",
+        "protocol": 3,
+        "features": [
+          "mcp",
+          "projects",
+          "devices",
+          "docker",
+          "previews",
+          "jobs",
+          "machines"
+        ],
+        "client": "a1b2c3d4"
+      },
+      {
+        "t": "welcome",
+        "protocol": 4,
+        "features": [
+          "page"
+        ],
+        "client": "c2",
+        "nonce": "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f"
+      },
+      {
+        "t": "auth",
+        "mac": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
+      },
+      {
         "t": "welcome",
         "protocol": 4,
         "features": [
@@ -47,7 +92,7 @@
           "defaultWindow": 32,
           "maxSubs": 64
         },
-        "schema": "2dbefa23c96437c835d8a907e2f9b694c059da002b62c56c113949d55f8bcab4",
+        "schema": "9c689dd112c6a5f4bff32b75e0de9fda3423186e5418808950019a5f7236bc2c",
         "resume": "r2"
       },
       {
@@ -91,6 +136,15 @@
         "ops": []
       },
       {
+        "t": "event",
+        "event": "x",
+        "v": 0.21360247783178374,
+        "w": 1234.5678,
+        "epoch": 5.555555555555556e+110,
+        "tiny": 5e-324,
+        "big": 1.7976931348623157e+308
+      },
+      {
         "t": "cancel",
         "id": 3
       },
@@ -104,6 +158,15 @@
         "t": "bye",
         "code": "DRAINING",
         "error": "upgrading"
+      },
+      {
+        "t": "bye",
+        "code": "UNAUTHENTICATED",
+        "error": "unauthenticated: the local cookie did not match"
+      },
+      {
+        "t": "bye",
+        "code": "TOO_SLOW"
       },
       {
         "t": "chunk",

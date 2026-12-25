@@ -26,11 +26,16 @@
     },
     {
       "code": "REFUSED",
-      "word": "refused",
+      "word": "not-allowed",
       "exit": 5
     },
     {
       "code": "NOT_CONNECTED",
+      "word": "unauthenticated",
+      "exit": 5
+    },
+    {
+      "code": "UNAUTHENTICATED",
       "word": "unauthenticated",
       "exit": 5
     },
@@ -103,6 +108,11 @@
       "code": "TOO_LARGE",
       "word": "too-large",
       "exit": 1
+    },
+    {
+      "code": "TOO_SLOW",
+      "word": "disconnected",
+      "exit": 3
     },
     {
       "code": "INTERNAL",
