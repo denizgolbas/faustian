@@ -189,7 +189,8 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 
 /// The chat page as the user sees it: the agent's mark before its answer (its initials and
 /// Claude's logo, drawn from the chat's header), the composer's buttons no hub op answers
-/// hidden ("+", "/", the work mode) and v2's strings in Turkish for a Turkish user.
+/// hidden ("+", "/"; the work mode is shown, wired) and v2's strings in Turkish for a Turkish
+/// user.
 #[test]
 fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turkish() {
     let s = Scratch::new();
@@ -229,9 +230,11 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
             "no initials in {mark}"
         );
         assert!(mark.contains("<image"), "no logo in the mark: {mark}");
-        for b in ["attach", "commands", "mode"] {
+        for b in ["attach", "commands"] {
             assert_eq!(seen[b], "none", "{b} is shown: {seen}");
         }
+        // The work mode is wired (chat.option): shown, the agent offering its modes.
+        assert_ne!(seen["mode"], "none", "the work mode is hidden: {seen}");
         assert_ne!(seen["go"], "none", "the send button stays: {seen}");
         assert_eq!(
             seen["placeholder"],
@@ -289,6 +292,66 @@ fn a_chat_whose_agent_cannot_start_shows_why_as_an_error() {
             rgb.len() >= 3 && rgb[0] > rgb[1] + 40 && rgb[0] > rgb[2] + 40,
             "{seen}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The work mode ("Çalışma şekli") on the chat page: shown once the agent offers its modes,
+/// its menu holds the ones that ask (not those that act without asking, nor Faustian's auto
+/// approval, which no hub op answers yet), and a pick reaches the agent (`chat.option`).
+#[test]
+fn the_work_mode_is_picked_on_the_chat_page_and_reaches_the_agent() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "html:not(.fa-no-mode) #bar [data-act=\"mode\"]", "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"selector": "#bar [data-act=\"mode\"]"}),
+        )?;
+        let menu = r.call(
+            "island.eval",
+            json!({"js": "const shown = (e) => getComputedStyle(e).display !== 'none'; \
+                const m = document.getElementById('menu'); \
+                return JSON.stringify({ open: !m.hidden, \
+                  heads: [...m.querySelectorAll('h6')].filter(shown).map((e) => e.textContent.trim()), \
+                  items: [...m.querySelectorAll('.it')].filter(shown).map((e) => e.textContent.trim()) });"}),
+        )?;
+        let menu: Value = serde_json::from_str(menu.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {menu}"))?;
+        assert_eq!(menu["open"], true, "{menu}");
+        assert_eq!(
+            menu["heads"],
+            json!(["Çalışma şekli"]),
+            "no Faustian section: {menu}"
+        );
+        let items: Vec<String> = menu["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|i| i.as_str().map(str::to_string))
+            .collect();
+        assert!(items.iter().any(|i| i.contains("Her şeyi sor")), "{menu}");
+        assert!(items.iter().any(|i| i.contains("Önce plan")), "{menu}");
+        assert_eq!(items.len(), 2, "only the modes that ask: {menu}");
+
+        r.call(
+            "island.eval",
+            json!({"js": "const it = [...document.querySelectorAll('#menu .it')] \
+                .find((e) => e.textContent.includes('Önce plan')); it.click(); return 'ok';"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#bar [data-act=\"mode\"]", "text": "Önce plan", "timeout_ms": 20000}),
+        )?;
+        send(&r, "options?")?;
+        drawn(&r, "mode=plan")?;
         Ok(())
     })();
     r.end(steps, "quit");
