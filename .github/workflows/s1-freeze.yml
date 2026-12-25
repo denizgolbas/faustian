@@ -155,19 +155,57 @@ jobs:
         id: build
         run: cargo build --locked --release -p s1-freeze
 
-      # The windows-11-arm image shows the first-run privacy screen (OOBE) in front of every
-      # window on the desktop; the screen test would capture it and type into it. List the
-      # desktop's windows, close that screen, list them again.
+      # The windows-11-arm image shows the first-run privacy screen (OOBE, a UWP CoreWindow)
+      # in front of every window on the desktop; the screen test would capture it and type
+      # into it. List the visible top-level windows with class and process, close the process
+      # of any large visible CoreWindow (none on windows-2025), list them again.
       - name: clear the desktop (first-run screen)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
-          Get-Process | Where-Object MainWindowTitle | Format-Table Name, Id, MainWindowTitle -AutoSize
-          foreach ($n in 'WWAHost', 'UserOOBEBroker', 'CloudExperienceHostBroker') {
-            Stop-Process -Name $n -Force -ErrorAction SilentlyContinue
+          Add-Type -TypeDefinition @"
+          using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+          public static class Desk {
+            delegate bool EnumProc(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+            public static List<string> List() {
+              var o = new List<string>();
+              EnumWindows((h, l) => {
+                if (!IsWindowVisible(h)) return true;
+                var c = new StringBuilder(256); GetClassName(h, c, 256);
+                uint pid; GetWindowThreadProcessId(h, out pid); R r; GetWindowRect(h, out r);
+                o.Add(pid + "|" + c + "|" + (r.Rt - r.L) + "x" + (r.B - r.T));
+                return true;
+              }, IntPtr.Zero);
+              return o;
+            }
+          }
+          "@
+          function Show-Desk {
+            foreach ($w in [Desk]::List()) {
+              $pid_, $class, $size = $w.Split('|')
+              $name = (Get-Process -Id $pid_ -ErrorAction SilentlyContinue).Name
+              "{0,-22} {1,6} {2,-36} {3}" -f $name, $pid_, $class, $size
+            }
+          }
+          Show-Desk
+          foreach ($w in [Desk]::List()) {
+            $pid_, $class, $size = $w.Split('|')
+            $wd = [int]($size.Split('x')[0])
+            if ($class -eq 'Windows.UI.Core.CoreWindow' -and $wd -ge 800) {
+              $p = Get-Process -Id $pid_ -ErrorAction SilentlyContinue
+              "closing $($p.Name) ($pid_): visible $class $size"
+              Stop-Process -Id $pid_ -Force -ErrorAction SilentlyContinue
+            }
           }
           Start-Sleep -Seconds 3
-          Get-Process | Where-Object MainWindowTitle | Format-Table Name, Id, MainWindowTitle -AutoSize
+          "-- after:"
+          Show-Desk
 
       - name: freeze test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
