@@ -419,7 +419,8 @@ mod tests {
         assert_eq!(stalls.len(), 1, "{stalls:?}");
         let s = &stalls[0];
         assert_eq!(s.label, "slow-event");
-        assert!(s.finished && s.wall >= Duration::from_millis(120));
+        // Windows charges CPU time in ticks, so the wall time can read a little under the CPU time.
+        assert!(s.finished && s.wall > LIMIT, "{s:?}");
         assert_eq!(s.kind, Some(Kind::Busy), "{s:?}");
     }
 
