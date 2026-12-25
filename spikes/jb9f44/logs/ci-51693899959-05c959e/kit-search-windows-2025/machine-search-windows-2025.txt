@@ -1,0 +1,5 @@
+runner: windows-2025 (Windows X64)
+commit: 9d34803df7e02dc3c3896134cd024a92685a7ed4
+ripgrep 16.0.0 (rev 669cb4c755)
+AMD EPYC 9V74 80-Core Processor                
+4
