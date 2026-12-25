@@ -357,6 +357,83 @@ fn the_work_mode_is_picked_on_the_chat_page_and_reaches_the_agent() {
     r.end(steps, "quit");
 }
 
+/// What a real agent's turn holds, drawn as v2 draws it: a command's card with its purpose, its
+/// input and output, an edit's card with its diff (file name, counts, the changed lines), and a code block
+/// in the answer with its own copy button.
+#[test]
+fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "run-tools\n```rust\nfn main() {}\n```")?;
+        drawn(&r, "echo: run-tools")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .step.ok .diff", "timeout_ms": 20000}),
+        )?;
+        let page = r.call(
+            "island.eval",
+            json!({"js": "const steps = [...document.querySelectorAll('#log > .step')] \
+                  .filter((n) => n.querySelector(':scope > .head')); \
+                const card = (n) => ({ cls: n.className, \
+                  verb: (n.querySelector('.head b') || {}).textContent || '', \
+                  what: (n.querySelector('.head .sum, .head .path') || {}).textContent || '', \
+                  io: [...n.querySelectorAll('.io .row')].map((r) => r.textContent), \
+                  diff: n.querySelector('.diff') ? { name: n.querySelector('.diff .dh span').textContent, \
+                    add: n.querySelector('.diff .add').textContent, del: n.querySelector('.diff .del').textContent, \
+                    lines: [...n.querySelectorAll('.diff .l')].map((l) => l.className + '|' + l.textContent) } : null }); \
+                const pre = document.querySelector('#log .md pre'); \
+                return JSON.stringify({ cards: steps.map(card), \
+                  code: pre ? { text: pre.querySelector('code') ? pre.querySelector('code').textContent : pre.textContent, \
+                    copy: !!pre.querySelector('button.copy') } : null });"}),
+        )?;
+        let page: Value = serde_json::from_str(page.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {page}"))?;
+        let cards = page["cards"].as_array().cloned().unwrap_or_default();
+        // A command's card says what it is for (the agent's description) on its line; the
+        // command itself is its input.
+        let ls = cards
+            .iter()
+            .find(|c| c["io"].to_string().contains("ls -la"))
+            .ok_or(format!("the command's card: {page}"))?;
+        assert!(
+            ls["what"].as_str().unwrap_or("").contains("List the files"),
+            "{ls}"
+        );
+        let io = ls["io"].to_string();
+        assert!(io.contains("IN") && io.contains("ls -la"), "{ls}");
+        assert!(io.contains("OUT") && io.contains("file-a"), "{ls}");
+        let edit = cards
+            .iter()
+            .find(|c| !c["diff"].is_null())
+            .ok_or(format!("the edit's card: {page}"))?;
+        assert!(
+            edit["what"].as_str().unwrap_or("").contains("notes.md"),
+            "{edit}"
+        );
+        let d = &edit["diff"];
+        assert_eq!(
+            (d["name"].as_str(), d["add"].as_str(), d["del"].as_str()),
+            (Some("notes.md"), Some("+1"), Some("−1")),
+            "{edit}"
+        );
+        // v2's skin (chat-skin.js) draws the lines with their numbers, marked by class.
+        let lines = d["lines"].to_string();
+        assert!(lines.contains("l d|old"), "{edit}");
+        assert!(lines.contains("l a|new"), "{edit}");
+        let code = &page["code"];
+        assert!(
+            code["text"].as_str().unwrap_or("").contains("fn main() {}"),
+            "{page}"
+        );
+        assert_eq!(code["copy"], true, "{page}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A frozen chat island keeps the half-written message: the page saves it when told it
 /// freezes, its web view goes, and the island made again has the draft back in the composer
 /// and the chat drawn again (from the same pane, which kept following the chat).
