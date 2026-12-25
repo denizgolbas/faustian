@@ -49,6 +49,10 @@ class Element extends Target {
   hasAttribute(name) {
     return Object.prototype.hasOwnProperty.call(this.attrs, name);
   }
+  // The fake page's parts: an element is in the part whose selector its data-part names.
+  closest(selector) {
+    return this.attrs["data-part"] === selector ? this : null;
+  }
   getClientRects() {
     return this.visible ? [{}] : [];
   }
@@ -360,6 +364,42 @@ test("focus.changed: sent when it changes, with role, label and editable", () =>
   assert.equal(p.before.getAttribute("aria-hidden"), "true");
   assert.equal(p.before.tabIndex, 0);
   assert.equal(p.of("focus.changed").some((s) => s.label === ""), false);
+});
+
+test("parts: Tab leaves at a part's edge, focus.enter works inside one, focus.changed names them", () => {
+  const p = page(["f6"], { parts: { a: ".a", b: ".b", c: ".c" } });
+  p.one.attrs["data-part"] = ".a";
+  p.field.attrs["data-part"] = ".a";
+  p.two.attrs["data-part"] = ".b";
+  p.host("focus.enter", { entry: "first", part: "b" });
+  assert.equal(p.doc.activeElement, p.two);
+  p.flush();
+  assert.deepEqual(p.of("focus.changed").at(-1), {
+    has: true, editable: false, parts: ["a", "b"], part: "b", role: "button", label: "İki",
+  });
+  // Tab on the part's last element: the host decides what comes next.
+  assert.equal(p.press({ key: "Tab", code: "Tab" }).defaultPrevented, true);
+  assert.deepEqual(p.of("focus.leave"), [{ dir: "next", part: "b" }]);
+  p.host("focus.enter", { entry: "last", part: "a" });
+  assert.equal(p.doc.activeElement, p.field);
+  // Inside a part Tab is the browser's; Shift+Tab on its first element leaves.
+  p.one.focus();
+  assert.equal(p.press({ key: "Tab", code: "Tab" }).defaultPrevented, false);
+  assert.equal(p.press({ key: "Tab", code: "Tab", shiftKey: true }).defaultPrevented, true);
+  assert.deepEqual(p.of("focus.leave").at(-1), { dir: "prev", part: "a" });
+  // "restore" goes to the part's own last element.
+  p.host("focus.enter", { entry: "restore", part: "b" });
+  assert.equal(p.doc.activeElement, p.two);
+  p.host("focus.enter", { entry: "restore", part: "a" });
+  assert.equal(p.doc.activeElement, p.one);
+  // A part with nothing to focus: the whole page.
+  p.host("focus.enter", { entry: "last", part: "c" });
+  assert.equal(p.doc.activeElement, p.two);
+  // The page drew again and a part lost its elements.
+  p.two.visible = false;
+  p.ctx.faustianFocus.refresh();
+  p.flush();
+  assert.deepEqual(p.of("focus.changed").at(-1).parts, ["a"]);
 });
 
 test("start is idempotent and the page API is frozen", () => {

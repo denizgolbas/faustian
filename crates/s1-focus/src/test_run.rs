@@ -52,6 +52,9 @@ pub const FIRST: &str = "Bir";
 pub const FIELD: &str = "Alan";
 pub const LAST: &str = "İki";
 
+/// The test window's one island, as the handover names it.
+pub const ISLAND: &str = "island";
+
 /// The ring every host builds for the test.
 pub fn ring() -> Ring {
     let native = |name: &str| Stop::Native(name.into());
@@ -63,7 +66,7 @@ pub fn ring() -> Ring {
             },
             Region {
                 name: "pane".into(),
-                stops: vec![Stop::Island],
+                stops: vec![Stop::island(ISLAND)],
             },
             Region {
                 name: "foot".into(),
