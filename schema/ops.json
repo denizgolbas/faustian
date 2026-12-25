@@ -445,7 +445,7 @@
           "events"
         ]
       },
-      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone when a chat goes. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
       "args": {
         "type": "object",
         "properties": {
@@ -1482,6 +1482,44 @@
         "required": [
           "chat",
           "nickname"
+        ]
+      }
+    },
+    {
+      "area": "chats",
+      "name": "chat.forget",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "path": [
+          "forget"
+        ]
+      },
+      "description": "Deletes a chat: its agent ends, it leaves the Chats list (chat.gone) and its saved items are removed from disk. Its key is not given to another chat. It cannot be undone.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat"
         ]
       }
     },

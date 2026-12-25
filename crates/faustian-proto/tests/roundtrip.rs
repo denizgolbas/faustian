@@ -142,7 +142,7 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
 }
 
 #[test]
-fn events_subscribe_and_chat_rename_are_typed_and_checked() {
+fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let sub = op("events.subscribe").unwrap();
     assert_eq!((sub.grant, sub.since), ("read", "v3"));
     assert!(sub.has_data);
@@ -175,6 +175,12 @@ fn events_subscribe_and_chat_rename_are_typed_and_checked() {
         "the nickname is required"
     );
     same::<ChatRenameData>(&args, "chat.rename");
+    let forget = op("chat.forget").unwrap();
+    assert_eq!((forget.grant, forget.agents), ("control", false));
+    let args = serde_json::json!({"chat": "hub:2"});
+    same::<ChatForgetArgs>(&args, "chat.forget args");
+    same::<ChatForgetData>(&args, "chat.forget");
+    assert_eq!(check_data("chat.forget", Some(&args)), "");
     assert_eq!(
         check_args(
             "agent.start",
