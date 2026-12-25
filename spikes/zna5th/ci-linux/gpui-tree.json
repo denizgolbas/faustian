@@ -1,0 +1,240 @@
+{
+  "root": "p",
+  "gpui_focus": "n",
+  "active_descendant_focus": null,
+  "frame": {
+    "rendered_at": "(removed)",
+    "frame_number": 20,
+    "window_title": "Faustian S2 erişilebilirlik",
+    "node_count": 16,
+    "tab_stop_count": 6,
+    "viewport_size": {
+      "width": 560.0,
+      "height": 480.0
+    },
+    "scale_factor": 1.0
+  },
+  "nodes": {
+    "a": {
+      "accesskit_id": "9253477884964790305",
+      "element_id": "Name(\"heading\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:372:17",
+      "aria": {
+        "role": "Heading",
+        "label": "Ekran okuyucu denemesi",
+        "level": 1
+      }
+    },
+    "b": {
+      "accesskit_id": "17195617297895066212",
+      "element_id": "NamedInteger(\"agent\", 0)",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:231:17",
+      "aria": {
+        "role": "ListItem",
+        "on_action": [
+          "Click",
+          "Focus"
+        ],
+        "label": "Test onarımı",
+        "selected": true,
+        "position_in_set": 1,
+        "size_of_set": 3
+      }
+    },
+    "c": {
+      "accesskit_id": "10906774343444717648",
+      "element_id": "NamedInteger(\"agent\", 1)",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:231:17",
+      "aria": {
+        "role": "ListItem",
+        "on_action": [
+          "Click",
+          "Focus"
+        ],
+        "label": "Belge yazımı",
+        "selected": false,
+        "position_in_set": 2,
+        "size_of_set": 3
+      }
+    },
+    "d": {
+      "accesskit_id": "4617931388994369084",
+      "element_id": "NamedInteger(\"agent\", 2)",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:231:17",
+      "aria": {
+        "role": "ListItem",
+        "on_action": [
+          "Click",
+          "Focus"
+        ],
+        "label": "Kod incelemesi",
+        "selected": false,
+        "position_in_set": 3,
+        "size_of_set": 3
+      }
+    },
+    "e": {
+      "accesskit_id": "5652857425843637240",
+      "children": [
+        "b",
+        "c",
+        "d"
+      ],
+      "element_id": "Name(\"agent-list\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:220:20",
+      "aria": {
+        "role": "List",
+        "label": "Ajanlar"
+      }
+    },
+    "f": {
+      "accesskit_id": "12211162591837404000",
+      "element_id": "Name(\"message\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:252:21",
+      "synthetic": true,
+      "aria": {
+        "role": "TextRun",
+        "value": ""
+      }
+    },
+    "g": {
+      "accesskit_id": "11142690523500780271",
+      "children": [
+        "f"
+      ],
+      "element_id": "Name(\"message\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:252:21",
+      "aria": {
+        "role": "TextInput",
+        "on_action": [
+          "Focus",
+          "SetTextSelection",
+          "SetValue"
+        ],
+        "label": "Mesaj",
+        "placeholder": "Mesaj yazın"
+      }
+    },
+    "h": {
+      "accesskit_id": "13692923442237471739",
+      "element_id": "Name(\"send\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:295:20",
+      "aria": {
+        "role": "Button",
+        "on_action": [
+          "Click",
+          "Focus"
+        ],
+        "label": "Gönder"
+      }
+    },
+    "i": {
+      "accesskit_id": "5255957072762835387",
+      "element_id": "Name(\"status\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:310:22",
+      "aria": {
+        "role": "Label",
+        "value": "Gönderildi: merhaba"
+      }
+    },
+    "j": {
+      "accesskit_id": "7257373407599916279",
+      "element_id": "Name(\"editor\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:319:22",
+      "synthetic": true,
+      "aria": {
+        "role": "TextRun",
+        "value": "fn main() {\n"
+      }
+    },
+    "k": {
+      "accesskit_id": "6465792724040114585",
+      "element_id": "Name(\"editor\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:319:22",
+      "synthetic": true,
+      "aria": {
+        "role": "TextRun",
+        "value": "    let ad = \"Faustian\";\n"
+      }
+    },
+    "l": {
+      "accesskit_id": "3490265112456451815",
+      "element_id": "Name(\"editor\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:319:22",
+      "synthetic": true,
+      "aria": {
+        "role": "TextRun",
+        "value": "    println!(\"merhaba {ad}\");\n"
+      }
+    },
+    "m": {
+      "accesskit_id": "10020633487135518351",
+      "element_id": "Name(\"editor\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:319:22",
+      "synthetic": true,
+      "aria": {
+        "role": "TextRun",
+        "value": "}"
+      }
+    },
+    "n": {
+      "accesskit_id": "274867390997515342",
+      "children": [
+        "j",
+        "k",
+        "l",
+        "m"
+      ],
+      "element_id": "Name(\"editor\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:319:22",
+      "aria": {
+        "role": "MultilineTextInput",
+        "on_action": [
+          "Focus",
+          "SetTextSelection"
+        ],
+        "label": "Editör: main.rs"
+      }
+    },
+    "o": {
+      "accesskit_id": "2635172017983302563",
+      "element_id": "Name(\"caret\")",
+      "view": "s2_a11y::view::ProbeView",
+      "source_location": "crates/s2-a11y/src/view.rs:351:21",
+      "aria": {
+        "role": "Label",
+        "value": "Satır 2, sütun 3: let ad = \"Faustian\";"
+      }
+    },
+    "p": {
+      "accesskit_id": "0",
+      "children": [
+        "a",
+        "e",
+        "g",
+        "h",
+        "i",
+        "n",
+        "o"
+      ],
+      "aria": {
+        "role": "Window",
+        "label": "Faustian S2 erişilebilirlik"
+      }
+    }
+  }
+}
