@@ -16,7 +16,8 @@
 //! - `chat.close {chat, stop?}` → `{chat, closed}`: as a tab's close button: the agent ends and
 //!   the chat leaves the open list (`chat.gone`) for the history; a chat at work needs
 //!   `stop: true` (its turn ends, waiting messages are dropped), else `NEEDS_CONFIRM`
-//! - `chats.history {limit?}` → `ChatSummary` rows of the closed chats, newest first
+//! - `chats.history {limit?}` → `ChatSummary` rows of the closed chats, newest first, each with
+//!   `first` (its first message, cut at 2000 characters)
 //! - `chat.resume {chat}` → `{chat, state, sleeping}`: a closed chat is open again, asleep (a
 //!   message to a closed chat does this too); its next message starts an agent that takes up
 //!   its session (`session/load`)
@@ -1679,7 +1680,13 @@ impl Hub {
             closed
                 .into_iter()
                 .take(limit)
-                .map(|e| e.chat.summary())
+                .map(|e| {
+                    let mut row = e.chat.summary();
+                    if let Some(first) = e.chat.first_message() {
+                        row["first"] = json!(first);
+                    }
+                    row
+                })
                 .collect(),
         )
     }

@@ -203,7 +203,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     assert_eq!(check_data("chats.history", Some(&rows)), "");
     // A chat stopped by the usage limit says when it opens again.
     let row = serde_json::json!({"key": "hub:1", "nickname": "Notes", "state": "idle",
-        "outcome": "limit", "resetsAt": 1767225600000u64, "subagents": 2});
+        "outcome": "limit", "resetsAt": 1767225600000u64, "subagents": 2,
+        "first": "Plan the move:\nthen ship it"});
     same::<ChatSummary>(&row, "a limit row");
     let mut bad = row.clone();
     bad["subagents"] = serde_json::json!(-1);

@@ -52,6 +52,8 @@ pub struct Sub {
 
 /// A title's length at most, in characters.
 pub const TITLE_MAX: usize = 120;
+/// The longest first message a history row carries (characters, "…" included when cut).
+pub const FIRST_MAX: usize = 2000;
 
 pub struct Chat {
     pub key: String,
@@ -252,6 +254,21 @@ impl Chat {
             return Some(line.to_string());
         }
         let cut: String = line.chars().take(TITLE_MAX - 1).collect();
+        Some(format!("{}…", cut.trim_end()))
+    }
+
+    /// Its first user message, whole (trimmed), at most [`FIRST_MAX`] characters ("…" when
+    /// cut); none before a message. The history card shows it.
+    pub fn first_message(&self) -> Option<String> {
+        let first = self.items.iter().find(|i| i["kind"] == "user")?;
+        let text = first["text"].as_str()?.trim();
+        if text.is_empty() {
+            return None;
+        }
+        if text.chars().count() <= FIRST_MAX {
+            return Some(text.to_string());
+        }
+        let cut: String = text.chars().take(FIRST_MAX - 1).collect();
         Some(format!("{}…", cut.trim_end()))
     }
 
