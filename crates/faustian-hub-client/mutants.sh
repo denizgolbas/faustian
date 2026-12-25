@@ -32,6 +32,7 @@ MUTANTS=(
   "chunks taken out of order@@$L/src/client.rs@@if n != c.next || of != c.of || n >= of {@@if of != c.of || n >= of {@@chunks"
   "result size never capped@@$L/src/client.rs@@if c.bytes.len() + bytes.len() > max {@@if false {@@chunks"
   "chunks for unknown calls kept@@$L/src/client.rs@@if !self.pending.contains_key(&id) {@@if false {@@chunks"
+  "events ahead of their page lost@@$L/src/client.rs@@if waiting && self.orphans.len() < ORPHANS_MAX {@@if false && waiting {@@chunks"
   "binary chunk frames ignored@@$L/src/client.rs@@(Some(\"chunk\"), Some(id), Some(n), Some(of)) =>@@(Some(\"chunk\"), Some(id), Some(n), Some(of)) if false =>@@chunks"
 )
 

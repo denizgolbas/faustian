@@ -484,3 +484,52 @@ async fn chunks_that_join_into_another_calls_result_fail_the_call() {
     assert!(e.to_string().contains("base64"), "{e}");
     link.close().await;
 }
+
+/// The hub's writer may serve events before a large result (zzweap's lanes: a result over 64 KiB
+/// is a body, events are chat). Deltas that overtake their subscription's chunked page are kept
+/// until the page is in, then delivered in seq order.
+async fn deltas_that_overtake_a_chunked_page_are_kept(framing: Framing) {
+    let hub = Hub::new(framing, move |id, op, _| {
+        let event = |seq: u64| {
+            Out::Msg(Msg::Event(Event {
+                event: "chat.delta".into(),
+                sub: Some("s1".into()),
+                seq: Some(seq),
+                data: json!({"n": seq}).as_object().unwrap().clone(),
+            }))
+        };
+        match op {
+            "events.subscribe" => {
+                let page = ok(id, json!({"sub": "s1", "seq": 0, "items": big_data()}));
+                let mut out = vec![event(1), event(2)];
+                out.extend(pieces(&page, 3).iter().map(|p| chunk(framing, id, p)));
+                out.push(event(3));
+                out
+            }
+            _ => Vec::new(),
+        }
+    });
+    let link = hub.link(None).await;
+    let (page, mut events) = link
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+    assert_eq!(page["items"], big_data());
+    for want in 1..=3u64 {
+        match tokio::time::timeout(Duration::from_secs(10), events.next()).await {
+            Ok(Some(StreamItem::Event(e))) => assert_eq!(e.seq, Some(want)),
+            other => panic!("event {want}: {other:?}"),
+        }
+    }
+    link.close().await;
+}
+
+#[tokio::test]
+async fn ndjson_deltas_that_overtake_a_chunked_page_are_kept() {
+    deltas_that_overtake_a_chunked_page_are_kept(Framing::Ndjson).await;
+}
+
+#[tokio::test]
+async fn framed_deltas_that_overtake_a_chunked_page_are_kept() {
+    deltas_that_overtake_a_chunked_page_are_kept(Framing::Framed).await;
+}
