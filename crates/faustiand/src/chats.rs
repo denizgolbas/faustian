@@ -188,7 +188,8 @@ impl Chat {
         )
     }
 
-    fn emit(&mut self, ops: Vec<Value>, with_meta: bool) {
+    /// Raises `seq`, keeps the delta in the ring and sends it to the subscribers; how many got it.
+    fn emit(&mut self, ops: Vec<Value>, with_meta: bool) -> usize {
         self.seq += 1;
         self.last_activity = now_ms();
         let mut d = Map::new();
@@ -207,6 +208,18 @@ impl Chat {
         self.subs.retain(|s| {
             !s.conn.is_closed() && s.conn.send_in(Lane::Chat, &delta(&s.id, seq, &d)).is_ok()
         });
+        self.subs.len()
+    }
+
+    /// `test.emit`'s delta: a text op on item 0 adding `"<text> <seq>"` (the items are left as
+    /// they are); the new `seq` and how many subscribers got it.
+    pub fn test_text(&mut self, text: &str) -> (u64, usize) {
+        let add = format!("{text} {}", self.seq + 1);
+        let live = self.emit(
+            vec![json!({"op": "text", "n": 0, "field": "text", "at": 0, "add": add})],
+            false,
+        );
+        (self.seq, live)
     }
 
     /// Adds an item (`kind`, `text`); its `n`.

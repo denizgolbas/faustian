@@ -62,7 +62,8 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         let cookie = faustian_link::auth::write_cookie(&root.data_root().cookie())?;
         let listener = Listener::bind(&root.address())?;
         let (stop_tx, mut stop_rx) = watch::channel(false);
-        let ops = Hub::new(root.path(), crate::chats::now_ms(), stop_tx);
+        let test_ops = std::env::var("FAUSTIAN_TEST_OPS").is_ok_and(|v| v == "1");
+        let ops = Hub::new(root.path(), crate::chats::now_ms(), stop_tx, test_ops);
         let mut serve = ServeOpts::new(faustian_proto::HubInfo {
             version: info.version.clone(),
             build: Some(info.build.clone()),

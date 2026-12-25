@@ -533,3 +533,21 @@ async fn a_large_page_answered_in_the_chat_lane_precedes_its_deltas() {
     }
     hub.stop();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_aborted_connection_ends_with_no_bye() {
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let hub = TestHub::start(&root, opts()).await;
+    let mut raw = Raw::open(&hub.target(), Framing::Ndjson).await;
+    raw.hello(Role::Cli, Some(4), "faustian-cli", None).await;
+    let conn = hub.conn("faustian-cli").await;
+    conn.abort();
+    let rest = raw.drain().await;
+    assert!(
+        !rest.iter().any(|m| matches!(m, Msg::Bye(_))),
+        "no bye: {rest:?}"
+    );
+    assert!(conn.is_closed());
+    hub.stop();
+}
