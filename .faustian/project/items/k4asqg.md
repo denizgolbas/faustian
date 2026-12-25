@@ -3,12 +3,12 @@ id: k4asqg
 parent: zr32r3
 order: "n"
 title: "Tasarım: bütün ana ekran ve durumlar, sıfırdan"
-status: toReview
+status: accepted
 flags: [opus]
 createdBy: agent
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-25T03:55:00Z
-rev: 10
+updated: 2026-12-25T05:09:05Z
+rev: 13
 account: claude-ravenbord
 effort: high
 mode: acceptEdits
