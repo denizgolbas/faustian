@@ -73,7 +73,7 @@ fn fake_agent() {
                 init = params;
                 send(
                     &mut out,
-                    json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": true}, "agentInfo": {"name": "fake"}}}),
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": true}, "agentInfo": {"name": "fake"}, "_meta": {"steering": {"supported": true}}}}),
                 );
             }
             Some("session/new") => {
@@ -109,6 +109,20 @@ fn fake_agent() {
                 send(
                     &mut out,
                     json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": modes(value)}}),
+                );
+            }
+            // Takes "in" into the turn; anything else finds no turn to go into.
+            Some("_session/steering") => {
+                let text = params["prompt"][0]["text"].as_str().unwrap_or("");
+                let idle = params["_meta"]["steering"]["idleBehavior"] == "promptRequired";
+                let outcome = if text == "in" && idle {
+                    "injected"
+                } else {
+                    "idle"
+                };
+                send(
+                    &mut out,
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": outcome}}),
                 );
             }
             Some("session/cancel") => {
@@ -355,6 +369,15 @@ async fn the_sessions_settings_are_kept_and_set() {
         .await
         .unwrap();
     assert_eq!(mode(&agent, &loaded), "plan", "from session/load");
+    agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_message_steered_in_says_whether_the_agent_took_it() {
+    let (agent, _events, s) = start(PermissionPolicy::Reject).await;
+    assert!(agent.can_steer());
+    assert!(agent.steer(&s, "in").await.unwrap());
+    assert!(!agent.steer(&s, "out").await.unwrap());
     agent.shutdown().await;
 }
 

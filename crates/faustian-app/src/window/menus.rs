@@ -9,8 +9,8 @@
 //! or for the window's; those are the system's.
 
 use gpui::{
-    App, Context, KeyBinding, Menu, MenuItem, OsAction, OwnedMenuItem,
-    PromptLevel, SharedString, Window, actions,
+    App, Context, KeyBinding, Menu, MenuItem, OsAction, OwnedMenuItem, PromptLevel, SharedString,
+    Window, actions,
 };
 use s1_bridge::origin::Platform;
 use s1_focus::keymap::{DEFAULT, KeyTable};
@@ -125,7 +125,11 @@ fn menus() -> Vec<Menu> {
 
 /// Runs `f` on the app's window (there is one).
 fn on_window(cx: &mut App, f: impl FnOnce(&mut AppWindow, &mut Window, &mut Context<AppWindow>)) {
-    let Some(w) = cx.windows().into_iter().find_map(|w| w.downcast::<AppWindow>()) else {
+    let Some(w) = cx
+        .windows()
+        .into_iter()
+        .find_map(|w| w.downcast::<AppWindow>())
+    else {
         return;
     };
     let _ = w.update(cx, |this, window, cx| f(this, window, cx));
@@ -152,10 +156,8 @@ pub(crate) fn items(cx: &App) -> Value {
                             os_action,
                             ..
                         } => {
-                            let chord = keymap
-                                .bindings_for_action(action.as_ref())
-                                .next()
-                                .map(|b| {
+                            let chord =
+                                keymap.bindings_for_action(action.as_ref()).next().map(|b| {
                                     b.keystrokes()
                                         .iter()
                                         .map(|k| k.unparse(gpui::OperatingSystem::Mac))
