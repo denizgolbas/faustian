@@ -52,6 +52,8 @@ pub struct Sub {
 
 /// A title's length at most, in characters.
 pub const TITLE_MAX: usize = 120;
+/// A handover's transcript at most, in characters (the files changed come after).
+pub const HANDOVER_MAX: usize = 14000;
 /// The longest first message a history row carries (characters, "…" included when cut).
 pub const FIRST_MAX: usize = 2000;
 
@@ -99,6 +101,11 @@ pub struct Chat {
     /// The settings its agent offered last (kept when the agent ends): the new agent dialog
     /// offers its account's model and effort choices from them.
     pub seen_options: Vec<Value>,
+    /// The chat it was handed over from (`chat.handover`): `{chat, name, title, account}`; saved
+    /// with it.
+    pub handed_from: Option<Value>,
+    /// The chat it was handed over to: `{chat, name, account}`; saved with it.
+    pub handed_to: Option<Value>,
 }
 
 impl Chat {
@@ -130,6 +137,8 @@ impl Chat {
             commands: Vec::new(),
             subagents: 0,
             seen_options: Vec::new(),
+            handed_from: None,
+            handed_to: None,
         }
     }
 
@@ -145,6 +154,8 @@ impl Chat {
         c.closed = s.closed;
         c.starred = s.starred;
         c.important = s.important;
+        c.handed_from = s.handed_from;
+        c.handed_to = s.handed_to;
         c
     }
 
@@ -161,6 +172,8 @@ impl Chat {
             closed: self.closed,
             starred: self.starred,
             important: self.important,
+            handed_from: self.handed_from.clone(),
+            handed_to: self.handed_to.clone(),
         }
     }
 
@@ -181,6 +194,12 @@ impl Chat {
         if let Some(at) = self.resets_at.filter(|_| self.outcome() == "limit") {
             m["resetsAt"] = json!(at);
         }
+        if let Some(from) = &self.handed_from {
+            m["handedFrom"] = from.clone();
+        }
+        if let Some(to) = &self.handed_to {
+            m["handedTo"] = to.clone();
+        }
         m
     }
 
@@ -189,6 +208,12 @@ impl Chat {
         let last = self.last_activity;
         self.emit(Vec::new(), true);
         self.last_activity = last;
+    }
+
+    /// The chat it was handed over to (a delta with the meta).
+    pub fn set_handed_to(&mut self, to: Value) {
+        self.handed_to = Some(to);
+        self.meta_changed();
     }
 
     /// The messages waiting now (a delta with the meta when they changed).
@@ -246,8 +271,12 @@ impl Chat {
     }
 
     /// The chat's title: the first line of its first user message, at most [`TITLE_MAX`]
-    /// characters ("…" when cut); none before a message.
+    /// characters ("…" when cut); none before a message. A chat handed over from another has
+    /// that one's title (its first message is the handover).
     pub fn title(&self) -> Option<String> {
+        if let Some(t) = self.handed_from.as_ref().and_then(|f| f["title"].as_str()) {
+            return Some(t.to_string());
+        }
         let first = self.items.iter().find(|i| i["kind"] == "user")?;
         let line = first["text"]
             .as_str()?
@@ -259,6 +288,48 @@ impl Chat {
         }
         let cut: String = line.chars().take(TITLE_MAX - 1).collect();
         Some(format!("{}…", cut.trim_end()))
+    }
+
+    /// The chat so far as text for another agent (v2's `transcriptOf`): what the user asked and
+    /// what the agent answered (each at most 2000 characters), then the files it changed. A
+    /// long one keeps its first 3000 characters and its last part, [`HANDOVER_MAX`] in all.
+    pub fn transcript(&self) -> String {
+        let cut = |s: &str| s.chars().take(2000).collect::<String>();
+        let mut lines = Vec::new();
+        let mut files: Vec<String> = Vec::new();
+        for i in &self.items {
+            let text = i["text"].as_str().unwrap_or("");
+            match i["kind"].as_str() {
+                Some("user") if i.get("label").is_none() => {
+                    lines.push(format!("USER: {}", cut(text)))
+                }
+                Some("agent") => lines.push(format!("AGENT: {}", cut(text))),
+                Some("tool") if i["toolKind"] == "edit" && i["status"] != "failed" => {
+                    for d in i["diffs"].as_array().into_iter().flatten() {
+                        if let Some(p) = d["path"].as_str()
+                            && !files.iter().any(|f| f == p)
+                        {
+                            files.push(p.to_string());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut text = lines.join("\n\n");
+        let n = text.chars().count();
+        if n > HANDOVER_MAX {
+            let head: String = text.chars().take(3000).collect();
+            let tail: String = text.chars().skip(n - (HANDOVER_MAX - 3000)).collect();
+            text = format!("{head}\n\n[…]\n\n{tail}");
+        }
+        if !files.is_empty() {
+            text.push_str("\n\nFILES CHANGED:");
+            for f in files {
+                text.push_str(&format!("\n- {f}"));
+            }
+        }
+        text
     }
 
     /// Its first user message, whole (trimmed), at most [`FIRST_MAX`] characters ("…" when
@@ -615,6 +686,61 @@ mod tests {
         let t = long.title().unwrap();
         assert_eq!(t.chars().count(), TITLE_MAX, "cut, with the ellipsis");
         assert!(t.ends_with('…'));
+    }
+
+    #[test]
+    fn a_transcript_says_what_was_asked_answered_and_changed() {
+        let mut c = chat();
+        c.add("user", "Fix the login page");
+        c.add("thought", "not in it");
+        c.add("agent", "Done.");
+        let obj = |v: Value| v.as_object().unwrap().clone();
+        c.add_item(obj(
+            json!({"kind": "user", "text": "from an agent", "label": "Chat 2"}),
+        ));
+        for (status, path) in [
+            ("completed", "/w/a.rs"),
+            ("failed", "/w/b.rs"),
+            ("completed", "/w/a.rs"),
+        ] {
+            c.add_item(obj(
+                json!({"kind": "tool", "toolKind": "edit", "status": status,
+                "diffs": [{"path": path, "newText": "x"}]}),
+            ));
+        }
+        assert_eq!(
+            c.transcript(),
+            "USER: Fix the login page\n\nAGENT: Done.\n\nFILES CHANGED:\n- /w/a.rs"
+        );
+
+        // Long: its beginning and its latest part, each message at most 2000 characters.
+        let mut long = chat();
+        for n in 0..20 {
+            long.add("user", &format!("{n}{}", "x".repeat(3000)));
+        }
+        let t = long.transcript();
+        assert_eq!(
+            t.chars().count(),
+            HANDOVER_MAX + "\n\n[…]\n\n".chars().count()
+        );
+        assert!(t.starts_with("USER: 0x"));
+        assert!(t.contains("\n\n[…]\n\n"));
+        assert!(t.contains("USER: 19x"), "the latest part");
+        assert!(!t.contains(&"x".repeat(2001)), "each message cut");
+    }
+
+    #[test]
+    fn a_chat_handed_over_keeps_the_title_of_the_work_and_its_links() {
+        let mut c = chat();
+        c.add("user", "You are taking over work from another agent");
+        c.handed_from = Some(
+            json!({"chat": "hub:1", "name": "Chat 1", "title": "Fix the login page", "account": "a"}),
+        );
+        assert_eq!(c.summary()["title"], "Fix the login page");
+        assert_eq!(c.meta()["handedFrom"]["chat"], "hub:1");
+        assert!(c.meta().get("handedTo").is_none());
+        let back = Chat::from_saved(c.to_saved(None), 8);
+        assert_eq!(back.handed_from, c.handed_from, "saved with it");
     }
 
     #[test]

@@ -17,6 +17,9 @@
 //! - `chat.unqueue {chat, index, text?}` → `{chat, queued}`: takes a waiting message back
 //! - `chat.steer {chat, index, text?}` → `{chat, outcome, queued}`: a waiting message goes into
 //!   the running turn (ACP `_session/steering`) when the agent can; else it waits again
+//! - `chat.handover {chat, account, nickname?}` → `{chat, nickname, state, from}`: the work goes
+//!   on in a new chat with another account, started from the old one's transcript; the two
+//!   link to each other (meta `handedFrom`, `handedTo`)
 //! - `chat.restart {chat}` → `{chat, state}`: a failed chat's agent starts again, its session
 //!   taken up
 //! - `chat.close {chat, stop?}` → `{chat, closed}`: as a tab's close button: the agent ends and
@@ -709,9 +712,23 @@ impl Hub {
     fn agent_start(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
         let account = s("account").ok_or_else(|| bad("agent.start needs account"))?;
+        let folder = s("folder").unwrap_or("");
+        let (key, nickname) = self.new_chat(account, folder, s("nickname"), s("prompt"), |_| {})?;
+        Ok(json!({"chat": key, "nickname": nickname, "state": "starting"}))
+    }
+
+    /// A new chat with its agent starting in the background (ACP `initialize`, `session/new`),
+    /// then `prompt` sent: its key and nickname. `prepare` sees the chat before anyone else.
+    fn new_chat(
+        self: &Arc<Self>,
+        account: &str,
+        folder: &str,
+        nickname: Option<&str>,
+        prompt: Option<&str>,
+        prepare: impl FnOnce(&mut Chat),
+    ) -> Result<(String, String), HubError> {
         agent::check_account(account).map_err(bad)?;
         // Before anything is made: a folder picked wrong leaves nothing behind.
-        let folder = s("folder").unwrap_or("");
         check_folder(Path::new(folder)).map_err(bad)?;
         // Made before the answer, so an accounts.list right after it lists the account
         // (claude_command makes it too, for a session opened later).
@@ -722,7 +739,7 @@ impl Hub {
                 format!("account folder {}: {e}", dir.display()),
             )
         })?;
-        let nickname = nickname_arg(s("nickname"))?;
+        let nickname = nickname_arg(nickname)?;
         if let Some(n) = nickname
             && Self::name_taken(&self.chats.lock().unwrap(), n, None)
         {
@@ -741,9 +758,10 @@ impl Hub {
             folder.into(),
             self.epoch,
         );
+        prepare(&mut chat);
         let mut queue = VecDeque::new();
         // The first message is the chat's first user item (its title), as one sent later is.
-        if let Some(p) = s("prompt").filter(|p| !p.is_empty()) {
+        if let Some(p) = prompt.filter(|p| !p.is_empty()) {
             chat.add("user", p);
             queue.push_back(p.to_string());
         }
@@ -758,7 +776,67 @@ impl Hub {
         let me = self.clone();
         let (account, folder, k) = (account.to_string(), folder.to_string(), key.clone());
         tokio::spawn(async move { me.open_session(k, account, folder).await });
-        Ok(json!({"chat": key, "nickname": nickname, "state": "starting"}))
+        Ok((key, nickname))
+    }
+
+    /// `chat.handover`: the chat's work goes on with another account (v2's handover "with the
+    /// transcript": no use of the chat's own account, so it works when that one is at its
+    /// limit). A new chat in the same folder starts from the transcript; the two link to each
+    /// other (meta `handedFrom` and `handedTo`, saved) and each says so in a notice.
+    fn handover_chat(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let s = |k: &str| args.get(k).and_then(Value::as_str);
+        let account = s("account").ok_or_else(|| bad("chat.handover needs account"))?;
+        let (old_key, old_account, folder, from) = {
+            let mut chats = self.chats.lock().unwrap();
+            let e = Self::find_named(&mut chats, "chat.handover", args)?;
+            if e.chat.account == account {
+                return Err(bad(format!(
+                    "the chat already works with account {account:?}"
+                )));
+            }
+            let transcript = e.chat.transcript();
+            if transcript.is_empty() {
+                return Err(bad("the chat has nothing to hand over yet"));
+            }
+            let from = json!({
+                "chat": e.chat.key,
+                "name": e.chat.nickname.chars().take(40).collect::<String>(),
+                "title": e.chat.title().unwrap_or_default(),
+                "account": e.chat.account,
+            });
+            let prompt = format!(
+                "You are taking over work from another agent (Claude Code). Continue from this \
+                 handover; ask me if something essential is missing.\n\n{transcript}"
+            );
+            (
+                e.chat.key.clone(),
+                e.chat.account.clone(),
+                e.chat.folder.clone(),
+                (from, prompt),
+            )
+        };
+        let (from, prompt) = from;
+        let notice = format!(
+            "Taken over from {} ({old_account}): {}",
+            from["name"].as_str().unwrap_or(""),
+            from["title"]
+                .as_str()
+                .filter(|t| !t.is_empty())
+                .unwrap_or("—"),
+        );
+        let (key, nickname) =
+            self.new_chat(account, &folder, s("nickname"), Some(&prompt), |c| {
+                c.handed_from = Some(from);
+                c.add("notice", &notice);
+            })?;
+        self.with_chat(&old_key, |e| {
+            e.chat.close_open();
+            e.chat
+                .add("notice", &format!("Handed over to {account} ({nickname})."));
+            e.chat
+                .set_handed_to(json!({"chat": key, "name": nickname, "account": account}));
+        });
+        Ok(json!({"chat": key, "nickname": nickname, "state": "starting", "from": old_key}))
     }
 
     /// Starts the chat's agent now (it has none), taking up its saved session when it can.
@@ -1873,6 +1951,7 @@ impl Handler for Hub {
             "chat.flag" => self.flag_chat(&args),
             "chat.unqueue" => self.unqueue(&args),
             "chat.restart" => me.restart_chat(&args),
+            "chat.handover" => me.handover_chat(&args),
             "chat.option" => return me.set_option(conn, call.id, &args),
             "chat.steer" => return me.steer_queued(conn, call.id, &args),
             "chat.forget" => self.forget_chat(&args),

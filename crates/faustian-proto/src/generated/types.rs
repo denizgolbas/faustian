@@ -947,6 +947,14 @@ pub struct ChatMeta {
     #[serde(rename = "resetsAt")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<u64>,
+    /// The chat this one was handed over from (chat.handover): its key, nickname (at most 40 characters), title and account; absent when it was not.
+    #[serde(rename = "handedFrom")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handed_from: Option<ChatMetaHandedFrom>,
+    /// The chat this one was handed over to (chat.handover): its key, nickname and account; absent when it was not.
+    #[serde(rename = "handedTo")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handed_to: Option<ChatMetaHandedTo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -959,6 +967,21 @@ pub struct ChatMetaCommands {
 pub struct ChatMetaUsage {
     pub used: u64,
     pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMetaHandedFrom {
+    pub chat: String,
+    pub name: String,
+    pub title: String,
+    pub account: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMetaHandedTo {
+    pub chat: String,
+    pub name: String,
+    pub account: String,
 }
 
 /// A part of a chat (chat.subscribe, chat.page). items are oldest first.
