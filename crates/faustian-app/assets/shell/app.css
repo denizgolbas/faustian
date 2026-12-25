@@ -1,0 +1,24 @@
+/* The app's own rules over v2's shell (loaded after its stylesheets; v2's files stay as they
+   are). Buttons of the agents area with nothing behind them in the app yet are hidden rather
+   than left dead; each comes back when the shell pane (fa-shell-pane) can do what it asks:
+   - the chat header's "Devret" and "Kodda aç": no hand-over, no editor yet;
+   - a row's way on after its turn ("Devam et", "Başka hesapla"): v2's `act` is not carried
+     out yet. */
+#root .ajan .chead > .row:first-child > button.sm,
+#root .ajan .it .onward {
+  display: none !important;
+}
+
+/* The rename dialog (rowmenu.js), in v2's dialog look. */
+.fa-rename input {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line2);
+  background: var(--bg1);
+  color: var(--tx);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.fa-rename input:focus { border-color: var(--ember); }

@@ -1924,6 +1924,8 @@ dependencies = [
  "fa-island-host",
  "fa-island-proto",
  "fa-islands",
+ "fa-shell-live",
+ "fa-shell-pane",
  "faustian-hub-client",
  "faustian-hub-life",
  "faustian-link",

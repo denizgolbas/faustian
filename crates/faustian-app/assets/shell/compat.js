@@ -46,6 +46,17 @@
       return s;
     },
   });
+  // For the app's own page scripts (rowmenu.js): post as v2 does without taking the API, and
+  // the id of the chat drawn under a name.
+  Object.defineProperty(window, "faustianShell", {
+    value: Object.freeze({
+      post: (m) => api.postMessage(m),
+      chatId(name) {
+        const c = drawn && Array.isArray(drawn.chats) ? drawn.chats.find((x) => x.name === name) : null;
+        return c ? c.id : null;
+      },
+    }),
+  });
   let taken = false;
   window.acquireVsCodeApi = () => {
     if (taken) throw new Error("acquireVsCodeApi may only be called once");

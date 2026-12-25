@@ -1,7 +1,7 @@
 //! The shell island's page: v2's shell (its agents area) unchanged, on bridge v1 through
 //! `assets/shell/compat.js`, compiled in and served on `faustian-island://shell/` (macOS
 //! spelling; `origin` gives each OS its own). The CSP and `/bridge.js` are s1-bridge's. What
-//! the page draws comes from [`crate::shell_state`].
+//! the page draws comes from `fa_shell_pane` (g3y7t7), run by `fa_shell_live` on the hub thread.
 
 use s1_bridge::{
     assets::{self, Asset},
@@ -72,6 +72,9 @@ pub fn asset(path: &str) -> Option<Asset> {
             include_bytes!("../assets/shell/index.html"),
         ),
         "/shell/compat.js" => (JS, include_bytes!("../assets/shell/compat.js")),
+        "/shell/rowmenu.js" => (JS, include_bytes!("../assets/shell/rowmenu.js")),
+        // The app's rules over v2's (what is hidden until the app can do it).
+        "/shell/app.css" => (CSS, include_bytes!("../assets/shell/app.css")),
         // The focus handover (crate::focus): the page has no composer, and Escape stays v2's
         // own key (it closes its menus, dialogs and panels).
         "/focus.js" => (JS, crate::focus::PAGE_JS),

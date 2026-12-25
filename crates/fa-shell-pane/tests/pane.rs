@@ -97,6 +97,8 @@ fn a_chat_row_has_what_v2s_list_reads() {
     );
     assert!(r["ask"].is_null() && r["live"].is_null());
     assert_eq!(r["resumable"], false);
+    // v2's list writes "· N alt ajan" for a truthy count (an empty array would be).
+    assert_eq!(r["subagents"], 0);
 }
 
 #[test]

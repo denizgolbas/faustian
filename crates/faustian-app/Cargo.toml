@@ -44,6 +44,11 @@ path = "tests/look.rs"
 required-features = ["test-acp-stub", "automation"]
 
 [[test]]
+name = "list"
+path = "tests/list.rs"
+required-features = ["test-acp-stub", "automation"]
+
+[[test]]
 name = "chat"
 path = "tests/chat.rs"
 required-features = ["test-acp-stub"]
@@ -65,6 +70,9 @@ s1-bridge = { path = "../s1-bridge" }
 # The focus handover between the native top bar and the island (UI-S1.7): logic, key table
 # and the page script.
 s1-focus = { path = "../s1-focus" }
+# The shell page's hub side (g3y7t7): what the page draws and what it asks, against the hub.
+fa-shell-pane = { path = "../fa-shell-pane" }
+fa-shell-live = { path = "../fa-shell-live" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 t01-driver = { path = "../t01-driver", optional = true }

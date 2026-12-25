@@ -10,10 +10,10 @@
 
 use crate::last;
 use fa_chat_live::PageIn;
+use fa_shell_live::{ShellIn, ToWindow};
 use faustian_hub_client::{Account, AppHub, ConnectError, HubClient, HubOpts, HubProgram};
-use faustian_link::{StreamItem, Subscription};
 use s1_bridge::envelope::Envelope;
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use tokio::sync::mpsc as tmpsc;
@@ -32,8 +32,6 @@ pub enum FromHub {
     Chat { chat: String },
     /// `agent.start` failed.
     StartFailed { why: String },
-    /// The hub's chats ([`ToHub::WatchChats`]): the whole list, each time it changed.
-    Chats(Vec<Value>),
     /// [`ToHub::Reopen`]: the hub no longer has the last chat (or none was kept).
     NothingToReopen,
     /// [`ToHub::Close`] is done: the hub was asked to stop if idle, the connection closed.
@@ -50,8 +48,17 @@ pub enum ToHub {
         prompt: Option<String>,
         nickname: Option<String>,
     },
-    /// `events.subscribe`: the chat list now and whenever it changes, as [`FromHub::Chats`].
-    WatchChats,
+    /// Runs the shell page's pane against the hub (`fa_shell_live::run`, g3y7t7's
+    /// `fa-shell-pane`) until `input` closes: what the shell island says and what the window
+    /// asks go in on `input`, what to post to the island and what only the window can do come
+    /// out on `out`. `folder` is where a new agent works when the page names none.
+    Shell {
+        folder: String,
+        input: tmpsc::UnboundedReceiver<ShellIn>,
+        out: tmpsc::UnboundedSender<ToWindow>,
+    },
+    /// Keeps this chat as the last one ([`crate::last`]): one the shell pane started.
+    KeepLast(last::Last),
     /// Runs `chat`'s pane against the hub (`fa_chat_live::run`) until `page` closes: what its
     /// island says goes in on `page`, the envelopes to post to it come out on `post`.
     Live {
@@ -216,28 +223,13 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
             };
             let _ = tx.send(msg);
         }
-        ToHub::WatchChats => {
-            let opened = app.hub().subscribe(Subscription::events(Map::new())).await;
-            let Ok((first, mut events)) = opened else {
-                return;
-            };
-            let list = |v: &Value| v["list"].as_array().cloned().unwrap_or_default();
-            if tx.send(FromHub::Chats(list(&first))).is_err() {
-                return;
-            }
-            while let Some(item) = events.next().await {
-                let now = match item {
-                    StreamItem::Event(e) if e.event == "chat.list" => list(&Value::Object(e.data)),
-                    // A new hub, or missed changes: its answer is the list from the start.
-                    StreamItem::Reset(data) | StreamItem::Resumed { exact: false, data } => {
-                        list(&data)
-                    }
-                    StreamItem::End(_) => break,
-                    _ => continue,
-                };
-                if tx.send(FromHub::Chats(now)).is_err() {
-                    break;
-                }
+        ToHub::Shell { folder, input, out } => {
+            let logo_base = crate::shell::LOGO_BASE.to_string();
+            fa_shell_live::run(app.clone(), folder, logo_base, input, out).await;
+        }
+        ToHub::KeepLast(kept) => {
+            if let Err(e) = last::save(root, &kept) {
+                eprintln!("faustian-app: the last chat was not kept: {e}");
             }
         }
         ToHub::Live { chat, page, post } => {

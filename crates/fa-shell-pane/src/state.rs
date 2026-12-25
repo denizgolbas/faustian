@@ -191,7 +191,8 @@ pub fn chat_row(c: &Value) -> Value {
         "starred": c["starred"] == true,
         "important": c["important"] == true,
         "trail": [],
-        "subagents": [],
+        // A count on a row: v2 writes "N alt ajan" when it is truthy, and `[]` is.
+        "subagents": 0,
         "live": null,
         "ask": null,
         "under": "",
