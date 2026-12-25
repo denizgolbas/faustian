@@ -13,9 +13,15 @@
 //!   `chat.delta` events; `chat.unsubscribe {sub}`
 //! - `chat.page {chat, before?|after?|around?, limit?}` → `ChatPage`
 //! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn, drops waiting messages
-//! - `chat.close {chat}` → `{chat, state, sleeping}`: as a tab's close button: the agent ends
-//!   (a running turn with it; waiting messages are dropped) and the chat stays, asleep; its next
-//!   message starts an agent that takes up its session again (`session/load`)
+//! - `chat.close {chat, stop?}` → `{chat, closed}`: as a tab's close button: the agent ends and
+//!   the chat leaves the open list (`chat.gone`) for the history; a chat at work needs
+//!   `stop: true` (its turn ends, waiting messages are dropped), else `NEEDS_CONFIRM`
+//! - `chats.history {limit?}` → `ChatSummary` rows of the closed chats, newest first
+//! - `chat.resume {chat}` → `{chat, state, sleeping}`: a closed chat is open again, asleep (a
+//!   message to a closed chat does this too); its next message starts an agent that takes up
+//!   its session (`session/load`)
+//! - `chat.forget {chat}` → `{chat}`: deletes the chat (its agent ends, its file goes, `chat.gone`
+//!   to events subscribers); its key is not given again, by this hub or a later one
 //! - `chat.rename {chat, nickname}` → `{chat, nickname}`: trimmed, at most 200 characters; one
 //!   another chat has (as a nickname or a key) is refused, so a nickname names one chat
 //! - `permission.answer {chat, item, option}` → `{chat, decision, decidedBy}`: answers the
@@ -24,7 +30,7 @@
 //!   the turn stops or ends are answered "cancelled".
 //! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn}]}` (folders under
 //!   `<root>/accounts`)
-//! - `chats.list` → `ChatSummary` rows
+//! - `chats.list` → `ChatSummary` rows of the open chats
 //! - `events.subscribe {kinds?, since?}` → `{sub, seq, list, reset?}`, then `chat.list` events
 //!   when the list changes ([`crate::events`]); `events.unsubscribe {sub}`
 //!
@@ -111,6 +117,9 @@ pub struct Hub {
     conns: Mutex<HashMap<String, Conn>>,
     /// Hub-wide events and their subscribers (locked after `chats`, never before).
     events: Mutex<crate::events::Events>,
+    /// Held while chats are written or deleted (before `chats`), so a save does not bring back
+    /// the file of a chat deleted meanwhile.
+    saving: Mutex<()>,
 }
 
 /// Why a chat with `account` cannot start: Claude Code was never signed in with its folder (the
@@ -221,6 +230,7 @@ impl Hub {
             server: std::sync::OnceLock::new(),
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
+            saving: Mutex::new(()),
         })
     }
 
@@ -299,12 +309,15 @@ impl Hub {
             let chat = Chat::from_saved(s, self.epoch);
             chats.insert(chat.key.clone(), Entry { chat, session });
         }
-        self.next_chat.fetch_max(top, Ordering::Relaxed);
+        // A deleted chat's number is not given again either.
+        self.next_chat
+            .fetch_max(top.max(self.store.last()), Ordering::Relaxed);
         chats.len()
     }
 
     /// Writes the chats that changed since they were last saved.
     pub fn save_dirty(&self) {
+        let _saving = self.saving.lock().unwrap();
         let todo: Vec<crate::store::Saved> = self
             .chats
             .lock()
@@ -585,6 +598,38 @@ impl Hub {
         }) == Some(true)
     }
 
+    /// `chat.forget`: the file goes first (a chat that cannot be deleted stays as it was).
+    fn forget_chat(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.forget needs chat"))?;
+        let _saving = self.saving.lock().unwrap();
+        let mut chats = self.chats.lock().unwrap();
+        let key = Self::find(&mut chats, name)
+            .map(|e| e.chat.key.clone())
+            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        if let Some(n) = crate::store::number_of(&key) {
+            self.store
+                .remove(n)
+                .map_err(|e| HubError::new(ErrorCode::Failed, format!("the chat's file: {e}")))?;
+        }
+        let mut e = chats.remove(&key).expect("found above");
+        cancel_perms(&mut e);
+        let agent = e.session.agent.take();
+        if !e.chat.closed {
+            // A closed chat left the open list already.
+            let mut events = self.events.lock().unwrap();
+            events.gone(&key);
+            events.list(Self::summaries(&chats));
+        }
+        drop(chats);
+        if let Some(a) = agent {
+            tokio::spawn(async move { a.shutdown_with(Duration::from_secs(1)).await });
+        }
+        Ok(json!({"chat": key}))
+    }
+
     /// `chat.rename`.
     fn rename_chat(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
@@ -619,6 +664,7 @@ impl Hub {
             .get("chat")
             .and_then(Value::as_str)
             .ok_or_else(|| bad("chat.close needs chat"))?;
+        let stop = args.get("stop").and_then(Value::as_bool) == Some(true);
         let mut chats = self.chats.lock().unwrap();
         let Some(e) = Self::find(&mut chats, name) else {
             return Err(HubError::new(
@@ -626,6 +672,19 @@ impl Hub {
                 format!("no chat {name:?}"),
             ));
         };
+        if e.chat.closed {
+            return Ok(json!({"chat": e.chat.key, "closed": true}));
+        }
+        let s = &e.session;
+        let at_work = s.busy
+            || !s.queue.is_empty()
+            || matches!(e.chat.state.as_str(), "starting" | "running" | "permission");
+        if at_work && !stop {
+            return Err(HubError::new(
+                ErrorCode::NeedsConfirm,
+                "the chat is at work; close it with stop: true to end its turn",
+            ));
+        }
         cancel_perms(e);
         let agent = e.session.agent.take();
         let s = &mut e.session;
@@ -638,12 +697,19 @@ impl Hub {
         e.chat.close_open();
         e.chat.set_state("idle");
         e.chat.asleep = true;
+        e.chat.closed = true;
+        e.chat.dirty = true;
         let key = e.chat.key.clone();
+        {
+            let mut events = self.events.lock().unwrap();
+            events.gone(&key);
+            events.list(Self::summaries(&chats));
+        }
         drop(chats);
         if let Some(a) = agent {
             tokio::spawn(async move { a.shutdown_with(Duration::from_secs(1)).await });
         }
-        Ok(json!({"chat": key, "state": "idle", "sleeping": true}))
+        Ok(json!({"chat": key, "closed": true}))
     }
 
     /// Sends the next waiting message when the agent is ready and not busy. The turn's end
@@ -792,10 +858,13 @@ impl Hub {
                     format!("chat {name:?} has failed; start a new one"),
                 ));
             }
+            // A message to a closed chat opens it again.
+            self.reopen(e);
             e.chat.close_open();
             e.chat.add("user", text);
             e.session.queue.push_back(text.to_string());
-            // A chat loaded from disk has no agent yet: it starts now, with a new session.
+            // A chat loaded from disk (or closed) has no agent: one starts now, and takes up the
+            // saved session when it can.
             if e.session.agent.is_none() && e.chat.state == "idle" {
                 e.chat.set_state("starting");
                 let me = self.clone();
@@ -999,7 +1068,10 @@ impl Handler for Hub {
             "chat.page" => self.page(&args),
             "chat.stop" => self.stop_turn(&args),
             "chat.close" => self.close_chat(&args),
+            "chat.resume" => self.resume_chat(&args),
+            "chats.history" => Ok(self.history(&args)),
             "chat.rename" => self.rename_chat(&args),
+            "chat.forget" => self.forget_chat(&args),
             "permission.answer" => self.answer_permission(&args),
             "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),
             "test.emit" if self.test_ops => self.test_emit(&args),
@@ -1027,8 +1099,63 @@ impl Handler for Hub {
 }
 
 impl Hub {
+    /// The open chats' rows (closed ones are in the history).
     fn summaries(chats: &BTreeMap<String, Entry>) -> Vec<Value> {
-        chats.values().map(|e| e.chat.summary()).collect()
+        chats
+            .values()
+            .filter(|e| !e.chat.closed)
+            .map(|e| e.chat.summary())
+            .collect()
+    }
+
+    /// The closed chats' rows, newest first.
+    fn history(&self, args: &Map<String, Value>) -> Value {
+        let limit = args
+            .get("limit")
+            .and_then(Value::as_u64)
+            .map_or(usize::MAX, |l| l as usize);
+        let chats = self.chats.lock().unwrap();
+        let mut closed: Vec<&Entry> = chats.values().filter(|e| e.chat.closed).collect();
+        closed.sort_by_key(|e| std::cmp::Reverse(e.chat.last_activity));
+        Value::Array(
+            closed
+                .into_iter()
+                .take(limit)
+                .map(|e| e.chat.summary())
+                .collect(),
+        )
+    }
+
+    /// `chat.resume`: a closed chat is open again (asleep). `false` when it was not closed.
+    fn reopen(&self, e: &mut Entry) -> bool {
+        if !e.chat.closed {
+            return false;
+        }
+        e.chat.closed = false;
+        e.chat.dirty = true;
+        true
+    }
+
+    fn resume_chat(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.resume needs chat"))?;
+        let mut chats = self.chats.lock().unwrap();
+        let Some(e) = Self::find(&mut chats, name) else {
+            return Err(HubError::new(
+                ErrorCode::NotFound,
+                format!("no chat {name:?}"),
+            ));
+        };
+        self.reopen(e);
+        let answer = json!({
+            "chat": e.chat.key,
+            "state": e.chat.state,
+            "sleeping": e.chat.summary()["sleeping"],
+        });
+        self.events.lock().unwrap().list(Self::summaries(&chats));
+        Ok(answer)
     }
 
     /// Sends `chat.list` to the events subscribers when the list changed (the daemon calls it

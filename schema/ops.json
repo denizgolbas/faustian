@@ -445,7 +445,7 @@
           "events"
         ]
       },
-      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone when a chat goes. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
       "args": {
         "type": "object",
         "properties": {
@@ -559,6 +559,38 @@
             "type": "string",
             "description": "Only chats in this state: starting, idle, running, permission, failed or ended.",
             "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "array",
+        "items": {
+          "$ref": "hub/ops/chats.json#/$defs/ChatSummary"
+        }
+      }
+    },
+    {
+      "area": "chats",
+      "name": "chats.history",
+      "grant": "read",
+      "agents": true,
+      "since": "v3",
+      "cli": {
+        "path": [
+          "history"
+        ]
+      },
+      "description": "The closed chats, newest first (by lastActivity): the rows chats.list has for open ones. chat.resume opens one again.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "At most this many (all by default).",
+            "minimum": 1,
+            "maximum": 10000
           }
         },
         "required": [],
@@ -1421,7 +1453,53 @@
           "close"
         ]
       },
-      "description": "Closes a chat as its tab's close button does: its agent ends. It stays in the Chats list, and agent.start with its sessionId continues it.",
+      "description": "Closes a chat as its tab's close button does: its agent ends and the chat leaves the open list (chat.gone to events subscribers). It stays saved: chats.history lists it and chat.resume (or a message to it) opens it again, its session taken up. A chat at work (starting, in a turn, waiting for permission or with messages waiting) needs stop: true, else NEEDS_CONFIRM.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "Close it also when it is at work (its turn is stopped, waiting messages dropped)."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat",
+          "closed"
+        ]
+      }
+    },
+    {
+      "area": "chats",
+      "name": "chat.resume",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "path": [
+          "resume"
+        ]
+      },
+      "description": "Opens a closed chat again: it is back in the open list, asleep, and its next message starts an agent that takes up its session.",
       "args": {
         "type": "object",
         "properties": {
@@ -1435,6 +1513,24 @@
           "chat"
         ],
         "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "sleeping": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat",
+          "state"
+        ]
       }
     },
     {
@@ -1482,6 +1578,44 @@
         "required": [
           "chat",
           "nickname"
+        ]
+      }
+    },
+    {
+      "area": "chats",
+      "name": "chat.forget",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "path": [
+          "forget"
+        ]
+      },
+      "description": "Deletes a chat: its agent ends, it leaves the Chats list (chat.gone) and its saved items are removed from disk. Its key is not given to another chat. It cannot be undone.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat"
         ]
       }
     },

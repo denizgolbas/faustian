@@ -11,3 +11,6 @@
 {"at":"2026-12-25T19:49:49Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #205: fa-chat-scene, pane in a real WebKitGTK view headless; 6/6 in local Linux container (send, streamed answer drawn, draft back after freeze)"}
 {"at":"2026-12-25T19:59:30Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #214: faustiand permission item (#210) drawn as v2 card; #205 merged at 4c0a433"}
 {"at":"2026-12-25T20:02:03Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #218: chat page says ready when hidden before its first frame; #214 merged at 1844524"}
+{"at":"2026-12-25T20:16:42Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #230: v2 style attributes applied via CSSOM under the island CSP (no unsafe-inline); scene 7/7 in WebKitGTK; #218 merged at b741a53"}
+{"at":"2026-12-25T20:21:41Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #235: ChatPane::on_page_gone / PageIn::Gone, the pane half of freezing; #230 merged at 629130c"}
+{"at":"2026-12-25T20:31:44Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #243: app chat island freeze/thaw keeps the draft (driver chat.freeze/chat.thaw, drive.rs test); #235 merged at 53b5b3e"}

@@ -70,6 +70,8 @@ pub struct Chat {
     /// No agent process behind it (a saved chat back in a new hub): `sleeping` in its summary
     /// while idle, as in v2. Its next message wakes it (a state change ends this).
     pub asleep: bool,
+    /// Closed: in the history (`chats.history`), not the open list.
+    pub closed: bool,
 }
 
 impl Chat {
@@ -90,6 +92,7 @@ impl Chat {
             last_activity: now_ms(),
             dirty: true,
             asleep: false,
+            closed: false,
         }
     }
 
@@ -102,6 +105,7 @@ impl Chat {
         c.last_activity = s.last_activity;
         c.dirty = false;
         c.asleep = true;
+        c.closed = s.closed;
         c
     }
 
@@ -115,6 +119,7 @@ impl Chat {
             session_id,
             last_activity: self.last_activity,
             items: self.items.clone(),
+            closed: self.closed,
         }
     }
 

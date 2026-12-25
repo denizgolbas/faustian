@@ -213,6 +213,17 @@ pub struct ChatsListArgs {
 /// `chats.list` data.
 pub type ChatsListData = Vec<ChatSummary>;
 
+/// `chats.history` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatsHistoryArgs {
+    /// At most this many (all by default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u64>,
+}
+
+/// `chats.history` data.
+pub type ChatsHistoryData = Vec<ChatSummary>;
+
 /// `chat.read` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatReadArgs {
@@ -591,6 +602,32 @@ pub struct ChatRevealArgs {
 pub struct ChatCloseArgs {
     /// The chat: its key or its nickname.
     pub chat: String,
+    /// Close it also when it is at work (its turn is stopped, waiting messages dropped).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<bool>,
+}
+
+/// `chat.close` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatCloseData {
+    pub chat: String,
+    pub closed: bool,
+}
+
+/// `chat.resume` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatResumeArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+}
+
+/// `chat.resume` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatResumeData {
+    pub chat: String,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleeping: Option<bool>,
 }
 
 /// `chat.rename` arguments.
@@ -607,6 +644,19 @@ pub struct ChatRenameArgs {
 pub struct ChatRenameData {
     pub chat: String,
     pub nickname: String,
+}
+
+/// `chat.forget` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatForgetArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+}
+
+/// `chat.forget` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatForgetData {
+    pub chat: String,
 }
 
 /// `accounts.list` arguments.
@@ -2444,7 +2494,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::Path(&["events"]),
-        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone when a chat goes. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
         args: &[
             ArgInfo { name: "kinds", kind: "array", required: false, cli: false, description: "Only these events (all by default)." },
             ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume after this seq." },
@@ -2491,6 +2541,27 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "window", kind: "string", required: false, cli: false, description: "Only the chats of this window." },
             ArgInfo { name: "state", kind: "string", required: false, cli: false, description: "Only chats in this state: starting, idle, running, permission, failed or ended." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chats.history",
+        area: "chats",
+        grant: "read",
+        tool: None,
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::Path(&["history"]),
+        description: "The closed chats, newest first (by lastActivity): the rows chats.list has for open ones. chat.resume opens one again.",
+        args: &[
+            ArgInfo { name: "limit", kind: "integer", required: false, cli: false, description: "At most this many (all by default)." },
         ],
         has_data: true,
     },
@@ -2884,11 +2955,33 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["close"]),
-        description: "Closes a chat as its tab's close button does: its agent ends. It stays in the Chats list, and agent.start with its sessionId continues it.",
+        description: "Closes a chat as its tab's close button does: its agent ends and the chat leaves the open list (chat.gone to events subscribers). It stays saved: chats.history lists it and chat.resume (or a message to it) opens it again, its session taken up. A chat at work (starting, in a turn, waiting for permission or with messages waiting) needs stop: true, else NEEDS_CONFIRM.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "stop", kind: "boolean", required: false, cli: false, description: "Close it also when it is at work (its turn is stopped, waiting messages dropped)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.resume",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::Path(&["resume"]),
+        description: "Opens a closed chat again: it is back in the open list, asleep, and its next message starts an agent that takes up its session.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
         ],
-        has_data: false,
+        has_data: true,
     },
     OpInfo {
         name: "chat.rename",
@@ -2909,6 +3002,27 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "nickname", kind: "string", required: true, cli: false, description: "The new nickname (trimmed; not empty)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.forget",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::Path(&["forget"]),
+        description: "Deletes a chat: its agent ends, it leaves the Chats list (chat.gone) and its saved items are removed from disk. Its key is not given to another chat. It cannot be undone.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
         ],
         has_data: true,
     },
