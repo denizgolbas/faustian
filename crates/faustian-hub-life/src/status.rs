@@ -25,11 +25,13 @@ pub struct HubStatus {
     pub kind: &'static str,
     pub ok: bool,
     pub running: bool,
-    /// `starting | ready | draining` while running; `stopping` while a hub that has stopped
-    /// taking work is still exiting (`running: false`); `stopped` when its process is gone.
+    /// `starting | ready | draining` while running; `stopping` (or `failed`, a start that
+    /// failed) while that hub is still exiting (`running: false`); `stopped` when its process is
+    /// gone.
     pub state: String,
-    /// A `hub.json` is there but its process is gone without having written `stopping`: the
-    /// last hub crashed (or was killed).
+    /// A `hub.json` is there but its process is gone without having written `stopping` or
+    /// `failed`: the last hub crashed (or was killed), also while still starting. Counted in
+    /// `crashes` already.
     pub stale: bool,
     pub pid: Option<u32>,
     pub version: Option<String>,
@@ -41,6 +43,9 @@ pub struct HubStatus {
     pub started: Option<u64>,
     pub uptime_ms: Option<u64>,
     pub crashes: Vec<u64>,
+    /// [`crate::start::CRASH_LOOP`] or more unclean ends within the crash window: what HUB-28's
+    /// safe mode acts on.
+    pub crash_loop: bool,
     pub root: String,
     pub lock_file: String,
     pub hub_json: String,
@@ -54,8 +59,16 @@ impl HubStatus {
             .as_ref()
             .is_some_and(|j| same_process(j.pid, j.pid_start));
         let j = json.as_ref();
-        // A hub that wrote `stopping` takes nothing new; for a client it is gone.
-        let running = alive && j.is_some_and(|j| j.state != HubState::Stopping);
+        // A hub that wrote `stopping` (or `failed`) takes nothing new; for a client it is gone.
+        let ended = |j: &crate::HubJson| matches!(j.state, HubState::Stopping | HubState::Failed);
+        let running = alive && j.is_some_and(|j| !ended(j));
+        let stale = j.is_some_and(|j| !alive && !ended(j));
+        // A hub that died without saying so is a crash the next start will count: show it now.
+        let crashes = match j {
+            Some(j) if stale => crate::start::crash_journal(Some(j), clock.wall_ms()),
+            Some(j) => j.crashes.clone(),
+            None => Vec::new(),
+        };
         Ok(Self {
             v: CLI_SCHEMA,
             kind: "hub.status",
@@ -65,7 +78,8 @@ impl HubStatus {
                 Some(j) if alive => j.state.as_str().to_string(),
                 _ => "stopped".into(),
             },
-            stale: j.is_some_and(|j| !alive && j.state != HubState::Stopping),
+            stale,
+            crash_loop: crate::start::crash_loop(&crashes),
             pid: j.filter(|_| alive).map(|j| j.pid),
             version: j.map(|j| j.version.clone()),
             build: j.map(|j| j.build.clone()),
@@ -77,7 +91,7 @@ impl HubStatus {
             uptime_ms: j
                 .filter(|_| running)
                 .map(|j| clock.wall_ms().saturating_sub(j.started)),
-            crashes: j.map(|j| j.crashes.clone()).unwrap_or_default(),
+            crashes,
             root: root.path().display().to_string(),
             lock_file: root.lock_file().display().to_string(),
             hub_json: root.hub_json().display().to_string(),
@@ -111,6 +125,11 @@ impl HubStatus {
                 "Faustian's hub is stopping (pid {}).\n",
                 self.pid.unwrap_or_default()
             ));
+        } else if self.state == "failed" {
+            s.push_str(&format!(
+                "Faustian's hub failed to start and is ending (pid {}).\n",
+                self.pid.unwrap_or_default()
+            ));
         } else if self.stale {
             s.push_str(
                 "Faustian's hub is not running. The last one ended without stopping cleanly.\n",
@@ -123,6 +142,9 @@ impl HubStatus {
                 "  crashes   {} in the last 5 minutes\n",
                 self.crashes.len()
             ));
+        }
+        if self.crash_loop {
+            s.push_str("  crash loop yes\n");
         }
         s.push_str(&format!("  data      {}\n", self.root));
         s.push_str(&format!("  log       {}\n", self.log_file));

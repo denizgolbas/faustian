@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: wbs1te-${{ github.ref }}
+  group: wbs1te-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:

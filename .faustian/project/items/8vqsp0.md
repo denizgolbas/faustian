@@ -3,14 +3,14 @@ id: 8vqsp0
 parent: p62aa8
 order: "y"
 title: "Dondurma: anlık görüntü önbelleği, ada üstünde yerel açılır pencere"
-status: todo
+status: running
 flags: [p0, ui, sonnet]
 blockedBy: [wqeph2]
 createdBy: agent Planlayıcı
-draft: true
+owner: agent Uşak 94
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:59:21Z
-rev: 4
+updated: 2026-12-25T11:09:08Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto

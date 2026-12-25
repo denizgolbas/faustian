@@ -3,15 +3,15 @@ id: 6z0rqg
 parent: sks0er
 order: su
 title: "Güncelleyici: imzalı akış, kanallar, sürdürülebilir indirme ve ilerleme"
-status: toReview
+status: done
 owner: agent Opus (6z0rqg)
 pr: https://github.com/denizgolbas/faustian/pull/158
 flags: [p1, release, cli, opus]
 blockedBy: [wbs1te]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-25T01:07:58Z
-rev: 11
+updated: 2026-12-25T15:35:42Z
+rev: 14
 account: claude-ravenboard
 effort: high
 mode: acceptEdits

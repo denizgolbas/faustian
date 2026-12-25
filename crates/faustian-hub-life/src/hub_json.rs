@@ -19,6 +19,10 @@ pub enum HubState {
     Ready,
     Draining,
     Stopping,
+    /// The start failed with a handled error after this file was written (the caller dropped
+    /// the hub, or stopped it, before it was ever `ready`). Not a crash; the crash journal is
+    /// carried. Not in plan/05 §2.2's list; added in review of #155.
+    Failed,
 }
 
 impl HubState {
@@ -28,6 +32,7 @@ impl HubState {
             HubState::Ready => "ready",
             HubState::Draining => "draining",
             HubState::Stopping => "stopping",
+            HubState::Failed => "failed",
         }
     }
 }
@@ -252,6 +257,26 @@ mod tests {
         std::os::unix::fs::symlink(&real, &p).unwrap();
         let e = read(&p).unwrap_err();
         assert!(e.to_string().contains("symbolic link"), "{e}");
+    }
+
+    /// A link left at the temp file's name (a dead writer of this pid, or someone else) is
+    /// replaced, never written through.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_temp_name_is_not_written_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, b"keep").unwrap();
+        let p = dir.path().join("hub.json");
+        let tmp = dir
+            .path()
+            .join(format!("hub.json.{}.tmp", std::process::id()));
+        std::os::unix::fs::symlink(&victim, &tmp).unwrap();
+        write(&p, &sample()).unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        assert!(std::fs::symlink_metadata(&p).unwrap().file_type().is_file());
+        assert_eq!(read(&p).unwrap(), Some(sample()));
+        assert!(!tmp.exists() && std::fs::symlink_metadata(&tmp).is_err());
     }
 
     #[test]
