@@ -3,14 +3,14 @@ id: kzejng
 parent: sks0er
 order: zz
 title: İnceleme defteri v1 (hub yazar) ve changes.* işlemleri şemada
-status: toReview
+status: accepted
 flags: [p1, editor, hub, cli, fable]
 blockedBy: [mnn733]
 createdBy: agent
 owner: agent kzejng yazarı (Fable 5.2)
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-25T02:59:02Z
-rev: 6
+updated: 2026-12-25T03:56:39Z
+rev: 8
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -44,13 +44,13 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Notlar
 
-- PR: https://github.com/denizgolbas/faustian/pull/159 — baş `c8e82a5`; kod başı `f7eda64` (#152'nin üstüne yeniden tabanlı), üstünde yalnız rapor commit'i (`[skip ci]`). Rapor: `spikes/kzejng/RAPOR.md`.
-- CI, kod başı `f7eda64`: `review-ledger` (51702959845), `crates` (51702959810) Ubuntu 24.04 ve Windows 2025'te yeşil; `schema` (51702959815) Ubuntu'da yeşil. macOS CI'da koşmadı.
-- ED-M1-29 kutusu: şema üretimi (sapma denetimi), altın defter (JS yazdı, Rust okur) ve canlı çapraz test, 75 durumluk yırtık satır derlemi, "daha yüksek `v` salt okunur" iki tarafta; hepsi CI'da iki sistemde yeşil.
-- ED-M1-39 kutusu bir kayıtla işaretli: satırlar ve yetkiler hub'ın tablosuna (`proto.js`) ve CLI ile `faustian-mcp`'nin kurulacağı Rust tablosuna (`faustian_proto::OPS`) üretiliyor; depoda henüz CLI ya da `faustian-mcp` ikilisi yok, "CLI'a ve MCP'ye üretildi" bugün o tablo demek. "Ajanlar varsayılan olarak `changesDecide` taşımaz" testi Rust, JS ve TS'te CI'da koşuyor.
-- İlk CI koşusu gerçek bir hata buldu (Windows'ta ekleme kipinde açılan dosya kısaltılamıyor; yarım küme geri alınamıyordu); düzeltildi.
-- `oracle` iş akışı bu PR'da da koşar: `--hub=node` işleri `f7eda64`'te Linux ve Windows'ta yeşil (Windows yeniden koşuda; v2'nin `cli-audit.test.js` testi orada iki kez erken çıktı, başka dalda da görülüyor). O koşudaki iptal edilmiş işler ve düşen `oracle report`, o işi yeniden koşturmak için koşuyu iptal etmemden; test sonucu değil.
-- Koordinatör kararı isteyen yorumlarım raporun §2'sinde **K** ile işaretli (yeni enum değeri `v` 2 ister; `\` içeren yol reddedilir; `edit` ajanlarda varsayılan; `editor.apply` aralığı bayt ofseti).
+- PR: https://github.com/denizgolbas/faustian/pull/159 — baş `53b03fb`; kod başı `867ec64` (inceleme turunun düzeltmeleri; `v3`'ün `da24b60` başına yeniden tabanlı), üstünde yalnız rapor commit'i (`[skip ci]`). Rapor: `spikes/kzejng/RAPOR.md`.
+- İnceleme turu (Uşak 81, Opus 5.5, "needs fixes"): B1 (NFC yalnız eklemede denetlenir) ve B2 (salt okunur açılış hiçbir şey kurmaz) düzeltildi; N1–N9 notları işlendi ya da PR yorumuyla cevaplandı (https://github.com/denizgolbas/faustian/pull/159#issuecomment-8054716391). Aynı inceleyici fark turunu yapacak.
+- Koordinatör kararları (plan/13, "inceleme defteri v1 biçim seçimleri") uygulandı: gösterim enum'ları açık, `kind`/`state`/`mode`/`diffAlgo` kapalı; defterde `\` içeren yol geçerli, ret yalnız Windows'ta yol çözülürken; `attribution: "unknown"` yok sayılır, yazılmaz; `edit` şartı ve `editor.apply` bayt ofsetinin geçici olduğu şema belgelerinde.
+- CI, kod başı `867ec64`: `review-ledger` (51717400794), `crates` (51717400622), `oracle --hub=node` (51717400750) Ubuntu 24.04 ve Windows 2025'te yeşil; `schema` (51717400758) Ubuntu'da yeşil. macOS CI'da koşmadı.
+- ED-M1-29 kutusu: şema üretimi (sapma denetimi), altın defter (JS yazdı, Rust okur) ve canlı çapraz test, 90 durumluk yırtık satır derlemi, "daha yüksek `v` salt okunur" iki tarafta; hepsi CI'da iki sistemde yeşil.
+- ED-M1-39 kutusu bir kayıtla işaretli (koordinatör ve inceleme onayladı): satırlar ve yetkiler hub'ın tablosuna (`proto.js`) ve CLI ile `faustian-mcp`'nin kurulacağı Rust tablosuna (`faustian_proto::OPS`) üretiliyor. plan/12 §6'nın iki üreteci bu maddede değil: MCP araç listesi → `g19yb1`, CLI komutları → `egt6g1`.
+- Yerel mutasyon kaydı: 68/68 yakalandı (`spikes/kzejng/mutations.py`).
 
 ## Acceptance
 
