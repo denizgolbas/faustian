@@ -468,6 +468,109 @@ fn an_agent_that_dies_mid_turn_is_shown_as_an_error_and_the_next_message_is_answ
     r.end(steps, "quit");
 }
 
+/// What the shell and chat panes wire, end to end in the window (what `tests/list.rs` does not
+/// cover): the new agent dialog's "Giriş yap" for a signed-out account shows the hub's sign-in
+/// command as a line to copy; a model picked on the chat page reaches the agent; a chat whose
+/// agent died mid-turn is "Yarım kaldı" in the list and its "Devam et" goes on; one a usage
+/// limit stopped is "Limit doldu" with no "Başka hesapla".
+#[test]
+fn the_panes_wiring_works_in_the_window() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let in_shell = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("shell {selector} {text:?}: {e}"))
+        };
+        // A chat from the top bar: its account's folder is made, with no sign-in in it.
+        chat(&r, "merhaba")?;
+        in_shell("#root .ajan .list", "Chat 1")?;
+
+        // "Giriş yap": the dialog's foot says how, the command on its own line, selectable.
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        in_shell(".na-modal .foot button.primary", "Giriş yap")?;
+        shell("document.querySelector('.na-modal .foot button.primary').click(); return 'ok';")?;
+        in_shell(".na-modal .foot .err", "CLAUDE_CONFIG_DIR=")?;
+        let foot = shell(
+            "const e = document.querySelector('.na-modal .foot .err'); \
+             const c = getComputedStyle(e); \
+             return JSON.stringify({ text: e.textContent, select: c.userSelect || c.webkitUserSelect, \
+               lines: e.getClientRects().length, ws: c.whiteSpace });",
+        )?;
+        let foot: Value = serde_json::from_str(foot.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {foot}"))?;
+        let text = foot["text"].as_str().unwrap_or("");
+        assert!(text.contains("/login") && text.contains("claude"), "{foot}");
+        assert!(
+            text.contains(&*s.home().join("accounts").join("claude").to_string_lossy())
+                || text.contains("$HOME/"),
+            "the account's folder: {foot}"
+        );
+        assert_ne!(
+            foot["select"], "none",
+            "the command can be selected: {foot}"
+        );
+        shell(
+            "[...document.querySelectorAll('button')]\
+               .find(b => b.textContent.trim() === 'Vazgeç').click(); return 'ok';",
+        )?;
+
+        // A model picked from the chat page's settings pill reaches the agent.
+        r.call(
+            "island.click",
+            json!({"selector": "#bar [data-act=\"settings\"]"}),
+        )?;
+        r.call(
+            "island.eval",
+            json!({"js": "const it = [...document.querySelectorAll('#menu .it')] \
+                .find((e) => e.textContent.trim().startsWith('Opus')); it.click(); return 'ok';"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#bar [data-act=\"settings\"]", "text": "Opus", "timeout_ms": 20000}),
+        )?;
+        send(&r, "options?")?;
+        drawn(&r, "model=opus")?;
+
+        // The agent dies mid-turn: "Yarım kaldı" in the list; its "Devam et" goes on.
+        send(&r, "exit")?;
+        in_shell("#root .ajan .list .it .l3", "Yarım kaldı")?;
+        let go = shell(
+            "const b = [...document.querySelectorAll('#root .ajan .list .it .onward')]\
+               .find(b => b.textContent.trim() === 'Devam et'); \
+             if (!b || b.offsetParent === null) return 'hidden'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(go, "pressed");
+        drawn(&r, "echo: Devam et")?;
+
+        // A usage limit: "Limit doldu" (with when it opens), no "Başka hesapla".
+        send(&r, "hit-limit")?;
+        let line = in_shell("#root .ajan .list .it .l3", "Limit doldu")?;
+        let line = line["text"].as_str().unwrap_or_default().to_string();
+        assert!(line.contains("'de açılır"), "the hub knew when: {line}");
+        let other = shell(
+            "const b = [...document.querySelectorAll('#root .ajan .list .it .onward')]\
+               .find(b => b.textContent.includes('Başka hesapla')); \
+             return b ? (b.offsetParent === null ? 'hidden' : 'shown') : 'none';",
+        )?;
+        assert_eq!(other, "hidden");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A frozen chat island keeps the half-written message: the page saves it when told it
 /// freezes, its web view goes, and the island made again has the draft back in the composer
 /// and the chat drawn again (from the same pane, which kept following the chat).
