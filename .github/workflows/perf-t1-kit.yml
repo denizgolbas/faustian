@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: perf-t1-kit-${{ github.ref }}
+  group: perf-t1-kit-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:

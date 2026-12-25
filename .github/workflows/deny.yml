@@ -5,17 +5,17 @@ name: deny
 on:
   push:
     branches: [v3]
-    paths: ["crates/**/Cargo.toml", "crates/**/Cargo.lock", "crates/**/deny.toml", "deny.toml", "spikes/**/Cargo.lock", ".github/scripts/deny-all.sh", ".github/workflows/deny.yml"]
+    paths: ["crates/**/Cargo.toml", "crates/**/Cargo.lock", "crates/**/deny.toml", "deny.toml", "spikes/**/Cargo.lock", ".github/scripts/**", ".github/workflows/deny.yml"]
   pull_request:
-    paths: ["crates/**/Cargo.toml", "crates/**/Cargo.lock", "crates/**/deny.toml", "deny.toml", "spikes/**/Cargo.lock", ".github/scripts/deny-all.sh", ".github/workflows/deny.yml"]
+    paths: ["crates/**/Cargo.toml", "crates/**/Cargo.lock", "crates/**/deny.toml", "deny.toml", "spikes/**/Cargo.lock", ".github/scripts/**", ".github/workflows/deny.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: deny-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: deny-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   deny:
@@ -31,5 +31,7 @@ jobs:
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-deny
+      - name: the guard goes red on planted cases (nested workspace, looser deny.toml)
+        run: .github/scripts/test_deny_guard.sh
       - name: every stand-alone workspace has a deny.toml and passes
         run: .github/scripts/deny-all.sh
