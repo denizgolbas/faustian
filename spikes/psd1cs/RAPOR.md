@@ -2,6 +2,8 @@
 
 Madde: psd1cs (üst: 37fmyg, P0 denemeleri). Alt işler UI-S3.1 … UI-S3.6. Kod: `crates/s3-chats` (köprü v0, `crates/s1-bridge`, üzerine). CI: `.github/workflows/s3-chats.yml`. PR: denizgolbas/faustian #169. Ek: [`v2-sayfa-notlari.md`](v2-sayfa-notlari.md) (v2 sayfalarının tek başına ne okuduğu, ne yolladığı), [`origin-localhost.patch`](origin-localhost.patch) (köprüye önerilen değişiklik, uygulanmadı).
 
+**macOS sonradan ölçüldü: [`RAPOR-macos.md`](RAPOR-macos.md)** (ikinci adım, PR #173; bir GitHub macOS koşucusunda). Aşağıda "macOS ölçülmedi" diyen her yer bu raporun yazıldığı anı anlatır.
+
 Bütün sayılar tek bir CI koşusundan: `s3-chats` koşusu 51790580213, commit c6f1388 (GitHub'ın barındırdığı koşucular: `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm`). **macOS'ta hiçbir şey ölçülmedi ve koşulmadı**: bu denemenin macOS barındırıcısı yok (aşağıda "Ölçülmeyenler"). Bu Mac'te yalnız derleme, birim testleri ve ekransız Linux kapsayıcısında işlev denemesi yapıldı; oradan hiçbir sayı bu rapora girmedi.
 
 Koşucular referans makine değil: GPU'ları yok (WebKitGTK ve GPUI Mesa'nın yazılım sürücüsüyle, WebView2 yazılım GPU süreciyle çiziyor), 4 sanal çekirdekliler, her değer tek koşudan ve koşudan koşuya oynar. Bütçelerle (R-mac) karşılaştırma bu yüzden yön gösterir, kapı ölçümü değildir.
