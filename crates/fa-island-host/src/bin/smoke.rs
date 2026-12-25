@@ -6,6 +6,10 @@
 //! On macOS the window is never shown or focused (and is drawn by hand). On Windows and
 //! Linux the web view is a child window, so the window is a real one: run it on a CI runner
 //! or under Xvfb, not on a desk.
+//!
+//! `--swap` goes on after that: a second island takes the first one's place in the layout
+//! (as a chat takes the shell's), must become ready too, and the try then holds for two
+//! seconds so that a script can look at the windows (`swapped` is printed first).
 
 use std::time::{Duration, Instant};
 
@@ -49,43 +53,55 @@ fn allow(url: &str) -> bool {
     origin::navigation_allowed(url, KIND, Platform::current())
 }
 
-struct Smoke {
-    island: Option<Island>,
+/// One island with its side of the bridge.
+struct Page {
+    island: Island,
     inbox: Inbox,
     session: Session,
 }
 
+#[derive(Default)]
+struct Smoke {
+    pages: Vec<Page>,
+}
+
 impl Smoke {
-    /// Takes what the page said. True once the page is ready.
+    /// Takes what the pages said. True once the newest page is ready.
     fn drain(&mut self) -> bool {
-        for incoming in self.inbox.take() {
-            let Incoming::Message { at, from, raw } = incoming else {
-                println!("refused: {incoming:?}");
-                continue;
-            };
-            let got = self.session.receive(&from, &raw, at);
-            if let (Some(reply), Some(island)) = (got.reply, &self.island) {
-                island.post(&reply.to_page_script());
-            }
-            match got.inbound {
-                Inbound::Hello(_) => println!("hello from {from}"),
-                Inbound::Ready(_) => {
-                    println!("ready");
-                    return true;
+        let newest = self.pages.len().saturating_sub(1);
+        let mut ready = false;
+        for (n, page) in self.pages.iter_mut().enumerate() {
+            for incoming in page.inbox.take() {
+                let Incoming::Message { at, from, raw } = incoming else {
+                    println!("refused: {incoming:?}");
+                    continue;
+                };
+                let got = page.session.receive(&from, &raw, at);
+                if let Some(reply) = got.reply {
+                    page.island.post(&reply.to_page_script());
                 }
-                _ => {}
+                match got.inbound {
+                    Inbound::Hello(_) => println!("hello from {from}"),
+                    Inbound::Ready(_) => {
+                        println!("ready");
+                        ready |= n == newest;
+                    }
+                    _ => {}
+                }
             }
         }
-        false
+        ready
     }
 }
 
 impl Render for Smoke {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        // Only the newest island is laid out: the others are left out, as a window does
+        // with the shell while a chat is open.
         div()
             .size_full()
             .relative()
-            .children(self.island.as_ref().map(Island::element))
+            .children(self.pages.last().map(|page| page.island.element()))
     }
 }
 
@@ -115,14 +131,8 @@ fn main() {
             focus: !HIDDEN,
             ..Default::default()
         };
-        let inbox = Inbox::default();
-        let for_view = inbox.clone();
         let opened = cx.open_window(options, move |_window: &mut Window, cx: &mut App| {
-            cx.new(|_| Smoke {
-                island: None,
-                inbox: for_view,
-                session: Session::new(Policy::new(KIND, &[], false), Platform::current()),
-            })
+            cx.new(|_| Smoke::default())
         });
         cx.spawn(async move |cx| {
             let window = match opened.await {
@@ -136,47 +146,59 @@ fn main() {
                 .flatten();
             #[cfg(target_os = "macos")]
             println!("pump: {}", pump.is_some());
-            let spec = Spec {
-                start: origin::start_url(KIND, "/index.html"),
-                serve,
-                allow,
-            };
-            // Outside any update: WebView2 pumps window messages while it starts.
-            let island = match Island::open(spec, inbox, window.into(), cx) {
-                Ok(island) => island,
-                Err(e) => fail(format!("no island: {e}")),
-            };
-            println!("island created");
-            if window
-                .update(cx, |smoke, _, cx| {
-                    smoke.island = Some(island);
-                    cx.notify();
-                })
-                .is_err()
-            {
-                fail("the window is gone");
-            }
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(16))
-                    .await;
-                // Outside any update: the hidden window is drawn by hand.
-                #[cfg(target_os = "macos")]
-                if let Some(pump) = &pump {
-                    pump.draw();
+            let swap = std::env::args().any(|a| a == "--swap");
+            for round in 0..if swap { 2 } else { 1 } {
+                let spec = Spec {
+                    start: origin::start_url(KIND, "/index.html"),
+                    serve,
+                    allow,
+                };
+                let inbox = Inbox::default();
+                // Outside any update: WebView2 pumps window messages while it starts.
+                let island = match Island::open(spec, inbox.clone(), window.into(), cx) {
+                    Ok(island) => island,
+                    Err(e) => fail(format!("no island: {e}")),
+                };
+                println!("island created");
+                let page = Page {
+                    island,
+                    inbox,
+                    session: Session::new(Policy::new(KIND, &[], false), Platform::current()),
+                };
+                if window
+                    .update(cx, |smoke, _, cx| {
+                        smoke.pages.push(page);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    fail("the window is gone");
                 }
-                match window.update(cx, |smoke, _, _| smoke.drain()) {
-                    Ok(true) => {
-                        println!("done in {} ms", started.elapsed().as_millis());
-                        std::process::exit(0);
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(16))
+                        .await;
+                    // Outside any update: the hidden window is drawn by hand.
+                    #[cfg(target_os = "macos")]
+                    if let Some(pump) = &pump {
+                        pump.draw();
                     }
-                    Ok(false) => {}
-                    Err(_) => fail("the window is gone"),
+                    match window.update(cx, |smoke, _, _| smoke.drain()) {
+                        Ok(true) => break,
+                        Ok(false) => {}
+                        Err(_) => fail("the window is gone"),
+                    }
+                    if started.elapsed() > LIMIT {
+                        fail("not ready in time");
+                    }
                 }
-                if started.elapsed() > LIMIT {
-                    fail("not ready in time");
+                if round == 1 {
+                    println!("swapped");
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
                 }
             }
+            println!("done in {} ms", started.elapsed().as_millis());
+            std::process::exit(0);
         })
         .detach();
     });

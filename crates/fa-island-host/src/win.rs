@@ -12,13 +12,13 @@
 //! renderer process. The profile is InPrivate: nothing an island stores outlives it.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     num::NonZeroIsize,
     path::PathBuf,
     rc::{Rc, Weak},
 };
 
-use gpui::{AnyElement, AnyWindowHandle, AsyncApp, IntoElement, Styled, Window, canvas};
+use gpui::{AnyElement, AnyWindowHandle, AsyncApp, Window};
 use raw_window_handle::{
     HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
 };
@@ -29,7 +29,11 @@ use wry::{
     dpi::{PhysicalPosition, PhysicalSize},
 };
 
-use crate::{Inbox, PhysRect, Spec, message, navigation, new_window, respond};
+use crate::{
+    Inbox, PhysRect, Spec,
+    child::{Change, Slot},
+    message, navigation, new_window, respond,
+};
 
 thread_local! {
     /// The live islands of this process, for the shared environment.
@@ -68,7 +72,7 @@ fn to_wry(rect: PhysRect) -> Rect {
 /// One island: its web view, a child window that follows [`Island::element`].
 pub struct Island {
     webview: Rc<WebView>,
-    placed: Rc<Cell<Option<PhysRect>>>,
+    slot: Rc<Slot>,
 }
 
 impl Island {
@@ -128,48 +132,31 @@ impl Island {
             live.retain(|w| w.strong_count() > 0);
             live.push(Rc::downgrade(&webview));
         });
-        Ok(Self {
-            webview,
-            placed: Rc::default(),
-        })
+        let child = Rc::downgrade(&webview);
+        let slot = Slot::new(move |change| {
+            let Some(webview) = child.upgrade() else {
+                return;
+            };
+            let done = match change {
+                Change::Bounds(rect) => webview.set_bounds(to_wry(rect)),
+                Change::Visible(visible) => webview.set_visible(visible),
+            };
+            if done.is_err() {
+                eprintln!("fa-island-host: the child window refused a change");
+            }
+        });
+        Ok(Self { webview, slot })
     }
 
-    /// The island as an element: the child window follows where this is laid out. The first
-    /// layout also shows it.
+    /// The island as an element: the child window follows where this is laid out, and is
+    /// hidden after a draw that leaves the element out.
     pub fn element(&self) -> AnyElement {
-        let (webview, placed) = (self.webview.clone(), self.placed.clone());
-        // Prepaint runs once per drawn frame with the slot's rectangle in window coordinates.
-        canvas(
-            move |bounds, window, _cx| {
-                let rect = PhysRect::of(
-                    bounds.origin.x.into(),
-                    bounds.origin.y.into(),
-                    bounds.size.width.into(),
-                    bounds.size.height.into(),
-                    window.scale_factor(),
-                );
-                if placed.get() != Some(rect) {
-                    let first = placed.get().is_none();
-                    if webview.set_bounds(to_wry(rect)).is_ok() {
-                        placed.set(Some(rect));
-                        if first {
-                            let _ = webview.set_visible(true);
-                        }
-                    }
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .size_full()
-        .into_any_element()
+        self.slot.element()
     }
 
-    /// Shows or hides the child window. An island that is left out of the layout must be
-    /// hidden with this: nothing else moves its window away.
+    /// Hides an island that is still in the layout, or lets it be shown again.
     pub fn set_visible(&self, visible: bool) {
-        if self.webview.set_visible(visible).is_err() {
-            eprintln!("fa-island-host: set_visible failed");
-        }
+        self.slot.set_visible(visible);
     }
 
     /// The warm state of plan/03 §4.8: WebView2's `MemoryUsageTargetLevel`, `Low` while the
@@ -193,6 +180,17 @@ impl Island {
     pub fn post(&self, script: &str) {
         if !self.try_post(script) {
             eprintln!("fa-island-host: island call failed");
+        }
+    }
+
+    /// Runs `js` in the page and hands its result, as JSON, to `done`.
+    pub fn read(&self, js: &str, done: impl Fn(String) + Send + 'static) {
+        if self
+            .webview
+            .evaluate_script_with_callback(js, done)
+            .is_err()
+        {
+            eprintln!("fa-island-host: island read failed");
         }
     }
 
