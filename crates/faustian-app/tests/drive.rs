@@ -1480,6 +1480,65 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
     r.end(steps, "quit");
 }
 
+/// The new agent dialog's account cards show no usage bars: the 5-hour and weekly limits are
+/// not read, so v2's empty bars ("—"), their header note and "kullanımı okunamıyor" are not
+/// shown; the account's name and the model it starts on are.
+#[test]
+fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .nacc .m", "timeout_ms": 10000}),
+        )?;
+        let card = shell(
+            "const shown = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0; \
+             const c = document.querySelector('.na-modal .nacc'); \
+             const seen = (e) => shown(e) ? e.textContent : null; \
+             return JSON.stringify({ \
+               bars: [...c.querySelectorAll('.b')].map(shown), \
+               note: [...document.querySelectorAll('.na-modal .nsec .hd .faint')].filter(shown).map((e) => e.textContent), \
+               m: [...c.querySelectorAll('.m > span')].map(seen), \
+               title: seen(c.querySelector('.t')), \
+               drawn: c.textContent });",
+        )?;
+        let card: Value = serde_json::from_str(card.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {card}"))?;
+        // v2 draws them; none is shown.
+        assert!(
+            card["drawn"]
+                .as_str()
+                .unwrap_or("")
+                .contains("kullanımı okunamıyor"),
+            "{card}"
+        );
+        assert_eq!(card["bars"], json!([false]), "{card}");
+        assert!(!card["note"].to_string().contains("çubuklar"), "{card}");
+        assert_eq!(card["m"][0], Value::Null, "{card}");
+        assert_eq!(card["m"][1], "varsayılan model", "{card}");
+        assert!(
+            card["title"].as_str().unwrap_or("").contains("claude"),
+            "{card}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's "Şuradan devam" (v2's `newEarlier`): it lists the account's closed
 /// chats in the dialog's folder, and starting with one picked opens that chat again (no new
 /// agent) with the task as its next message. The menu is still hidden by the app's rules, so
