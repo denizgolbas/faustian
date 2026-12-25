@@ -14,8 +14,9 @@
 #                 and cancel-in-progress true (on pull_request at least); no workflow that starts on push or pull_request
 #                 keys a cancelling group on the ref alone (a second merge would cancel the first)
 # macos-on-pr     no job can get a macOS runner on pull_request: a macOS label is only allowed in
-#                 the branch of an expression that pull_request does not take, or in a job whose
-#                 `if:` excludes pull_request
+#                 the branch of an expression that pull_request does not take (the event test
+#                 may name pull_request or another event), or in a job whose `if:` is false on
+#                 pull_request
 # permissions     top-level permissions are exactly `contents: read`; a workflow with a
 #                 pull_request trigger grants no write permission in any job
 # pr-paths        a pull_request trigger has `paths`, and outside the workspace-wide checks it
@@ -34,8 +35,13 @@ WORKSPACE_WIDE = %w[ci-pr-fast ci-pr-full].freeze
 # matches files of two different crates.
 CATCH_ALL = %w[Cargo.lock Cargo.toml rust-toolchain.toml deny.toml .cargo/config.toml .gitattributes].freeze
 ANY_CRATE = %w[crates/workflow-rules-probe-a/src/lib.rs crates/workflow-rules-probe-b/tests/it.rs].freeze
-NOT_PR = "github.event_name != 'pull_request'"
 IS_PR = "github.event_name == 'pull_request'"
+# A test on the event that is false on pull_request (`!= 'pull_request'`, `== 'push'`, …) and one
+# that is true on it (`== 'pull_request'`, `!= 'push'`, …).
+OTHER_EVENT = "'(?!pull_request')[a-z_]+'"
+FALSE_ON_PR = /github\.event_name\s*(?:!=\s*'pull_request'|==\s*#{OTHER_EVENT})/
+TRUE_ON_PR = /github\.event_name\s*(?:==\s*'pull_request'|!=\s*#{OTHER_EVENT})/
+LITERAL = "'(?:[^']|'')+'"
 
 Finding = Struct.new(:file, :rule, :message) do
   def to_s = "#{file}: [#{rule}] #{message}"
@@ -105,12 +111,12 @@ def macos_guarded?(text)
     next true unless literal =~ /macos/i
 
     before = text[0...start]
-    # ... != 'pull_request' && '<macOS>'
-    next true if before =~ /#{Regexp.escape(NOT_PR)}\s*&&\s*\z/
+    # <false on pull_request> && '<macOS>'            (the literal may sit in fromJSON(...))
+    next true if before =~ /#{FALSE_ON_PR}\s*&&\s*(?:fromJSON\(\s*)?\z/
 
-    # ... == 'pull_request' && '<not empty>' || '<macOS>': pull_request takes the first literal
+    # <true on pull_request> && '<not empty>' || '<macOS>': pull_request takes the first literal
     # (checked on its own turn). An empty first literal is false and would fall through to this.
-    before.match?(/#{Regexp.escape(IS_PR)}\s*&&\s*'(?:[^']|'')+'\s*\|\|\s*\z/)
+    before.match?(/#{TRUE_ON_PR}\s*&&\s*(?:fromJSON\(\s*)?#{LITERAL}\s*\)?\s*\|\|\s*(?:fromJSON\(\s*)?\z/)
   end
 end
 
@@ -180,7 +186,9 @@ def check_file(path)
   # macos-on-pr
   jobs.each do |id, job|
     next unless job.is_a?(Hash)
-    next if job["if"].to_s.include?(NOT_PR)
+    # An `if:` that is false on pull_request, with no `||` that could still let it through.
+    condition = job["if"].to_s
+    next if condition =~ FALSE_ON_PR && !condition.include?("||")
 
     texts = strings(job["runs-on"]) + strings(job["strategy"])
     texts += strings(job["with"]) if job["uses"]
@@ -269,6 +277,11 @@ FAULTS = [
   ["macOS when the test is the wrong way round", "macos-on-pr",
    %q(github.event_name != 'pull_request' && '{"runner":"macos-15"},' || '',),
    %q(github.event_name == 'pull_request' && '{"runner":"macos-15"},' || '',)],
+  ["macOS guarded by a test that pull_request passes", "macos-on-pr",
+   %q(github.event_name != 'pull_request' && '{"runner":"macos-15"},' || '',),
+   %q(github.event_name != 'push' && '{"runner":"macos-15"},' || '',)],
+  ["job `if` with an `||` that lets pull_request through", "macos-on-pr",
+   "    if: github.event_name != 'pull_request'\n", "    if: github.event_name != 'pull_request' || github.ref_name == 'x'\n"],
   ["empty pull_request branch that falls through to macOS", "macos-on-pr",
    %q('["ubuntu-24.04"]' ||), %q('' ||)],
   ["choice between the lists that is not the event test", "macos-on-pr",
@@ -320,6 +333,17 @@ def self_test
     found = check_file(flat)
     failures << "a one-segment wildcard is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
 
+    # The same guard written with another event and with fromJSON around each list.
+    other = File.join(dir, "other.yml")
+    File.write(other, GOOD.sub(%q{${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["macos-15", "ubuntu-24.04"]') }}},
+                               %q{${{ github.event_name != 'push' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04", "macos-15"]') }}})
+                          .sub("    if: github.event_name != 'pull_request'\n", "    if: github.event_name == 'push'\n"))
+    found = check_file(other)
+    failures << "a guard on another event is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
+    unless File.read(other).include?("!= 'push' && fromJSON") && File.read(other).include?("if: github.event_name == 'push'")
+      failures << "the other-event fixture was not built"
+    end
+
     # A release workflow (no pull_request) may grant write in a job and needs no group.
     release = File.join(dir, "release.yml")
     File.write(release, "on:\n  push:\n    tags: ['v*']\npermissions:\n  contents: read\njobs:\n  publish:\n" \
@@ -339,7 +363,7 @@ def self_test
     end
   end
   if failures.empty?
-    puts "self-test: #{FAULTS.size} planted faults found, each under its own rule; 5 good files clean"
+    puts "self-test: #{FAULTS.size} planted faults found, each under its own rule; 6 good files clean"
     return true
   end
   failures.each { |f| warn "self-test FAILED: #{f}" }
