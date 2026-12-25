@@ -27,27 +27,28 @@ use s1_bridge::{
     session::{Inbound, Policy, Session},
 };
 
-const KIND: &str = "probe";
+/// The first island's kind, and the kind of the one that takes its place with `--swap`: two
+/// origins, each with its own files, as the shell and a chat are.
+const KINDS: [&str; 2] = ["probe", "stranger"];
 const LIMIT: Duration = Duration::from_secs(30);
 const HIDDEN: bool = cfg!(target_os = "macos");
-const INDEX: &[u8] = b"<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
-<title>host smoke</title></head><body>\n<script src=\"/bridge.js\"></script>\n\
-<script src=\"/smoke.js\"></script>\n</body></html>\n";
 // Ready as the app's pages say it: after the first animation frame, or on the next task when
 // the page is hidden (a page in a hidden window gets no frames). `frame()` is for `--swap`:
-// the page answers when it has had a frame.
+// the page answers when it has had a frame. The page's kind is in its own markup.
 const SMOKE_JS: &[u8] = b"\"use strict\";\n(() => {\n  const B = window.faustianBridge;\n  \
+const kind = document.documentElement.dataset.kind;\n  \
 window.frame = () => requestAnimationFrame(() => B.send(\"probe.frame\", {}));\n  \
-B.hello({ kind: \"probe\", page: \"host-smoke-0.2.0\", caps: [] }).then(() => {\n    \
+B.hello({ kind, page: \"host-smoke-0.3.0\", caps: [] }).then(() => {\n    \
 let said = false;\n    const ready = () => {\n      if (said) return;\n      said = true;\n      \
 B.ready();\n    };\n    if (document.visibilityState === \"hidden\") setTimeout(ready, 0);\n    \
 else {\n      document.addEventListener(\"visibilitychange\", () => setTimeout(ready, 0), { once: true });\n      \
 requestAnimationFrame(ready);\n    }\n  });\n})();\n";
 
-fn serve(url: &str) -> Option<Asset> {
-    let path = origin::request_path(url, KIND)?;
+/// The files of one kind's island. Each kind has its own page; neither serves the other's.
+fn files(url: &str, kind: &str, index: &'static [u8]) -> Option<Asset> {
+    let path = origin::request_path(url, kind)?;
     let (content_type, body) = match path {
-        "/" | "/index.html" => ("text/html; charset=utf-8", INDEX),
+        "/" | "/index.html" => ("text/html; charset=utf-8", index),
         "/smoke.js" => ("text/javascript; charset=utf-8", SMOKE_JS),
         _ => return assets::shared(path),
     };
@@ -58,8 +59,36 @@ fn serve(url: &str) -> Option<Asset> {
     })
 }
 
-fn allow(url: &str) -> bool {
-    origin::navigation_allowed(url, KIND, Platform::current())
+fn serve_first(url: &str) -> Option<Asset> {
+    const INDEX: &[u8] = b"<!DOCTYPE html>\n<html lang=\"en\" data-kind=\"probe\"><head>\
+<meta charset=\"utf-8\"><title>host smoke</title></head><body>\n\
+<script src=\"/bridge.js\"></script>\n<script src=\"/smoke.js\"></script>\n</body></html>\n";
+    files(url, KINDS[0], INDEX)
+}
+
+fn serve_second(url: &str) -> Option<Asset> {
+    const INDEX: &[u8] = b"<!DOCTYPE html>\n<html lang=\"en\" data-kind=\"stranger\"><head>\
+<meta charset=\"utf-8\"><title>host smoke, second</title></head><body>\n\
+<script src=\"/bridge.js\"></script>\n<script src=\"/smoke.js\"></script>\n</body></html>\n";
+    files(url, KINDS[1], INDEX)
+}
+
+fn allow_first(url: &str) -> bool {
+    origin::navigation_allowed(url, KINDS[0], Platform::current())
+}
+
+fn allow_second(url: &str) -> bool {
+    origin::navigation_allowed(url, KINDS[1], Platform::current())
+}
+
+/// The page of round `n` of the try.
+fn spec(n: usize) -> Spec {
+    let start = origin::start_url(KINDS[n], "/index.html");
+    if n == 0 {
+        Spec::new(start, serve_first, allow_first)
+    } else {
+        Spec::new(start, serve_second, allow_second)
+    }
 }
 
 /// One island with its side of the bridge.
@@ -162,8 +191,9 @@ fn main() {
             #[cfg(target_os = "macos")]
             println!("pump: {}", pump.is_some());
             let swap = std::env::args().any(|a| a == "--swap");
-            for round in 0..if swap { 2 } else { 1 } {
-                let spec = Spec::new(origin::start_url(KIND, "/index.html"), serve, allow);
+            let rounds = if swap { 2 } else { 1 };
+            for (round, kind) in KINDS.into_iter().enumerate().take(rounds) {
+                let spec = spec(round);
                 let inbox = Inbox::default();
                 // Inside a window update, as a window creates its islands. On Windows and
                 // Linux the web view itself comes a moment later.
@@ -173,7 +203,7 @@ fn main() {
                         island,
                         inbox,
                         session: Session::new(
-                            Policy::new(KIND, &["probe"], false),
+                            Policy::new(kind, &["probe"], false),
                             Platform::current(),
                         ),
                     });
@@ -204,6 +234,40 @@ fn main() {
                         fail("not ready in time");
                     }
                 }
+                // The page must be as wide as its slot (the window is 480 px wide): a web view
+                // that keeps the size it was created with draws a page 1 px wide.
+                let (tx, rx) = std::sync::mpsc::channel::<String>();
+                let asked = Instant::now();
+                let width = loop {
+                    let tx = tx.clone();
+                    let read = window.update(cx, |smoke, _, _| {
+                        smoke.pages[round]
+                            .island
+                            .read("innerWidth", move |v| drop(tx.send(v)));
+                    });
+                    if read.is_err() {
+                        fail("the window is gone");
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(200))
+                        .await;
+                    #[cfg(target_os = "macos")]
+                    if let Some(pump) = &pump {
+                        pump.draw();
+                    }
+                    let last = rx
+                        .try_iter()
+                        .last()
+                        .and_then(|v| v.trim().parse::<f64>().ok());
+                    match last {
+                        Some(w) if w >= 400.0 => break w,
+                        last if asked.elapsed() > Duration::from_secs(5) => {
+                            fail(format!("the page is {last:?} px wide in a 480 px slot"))
+                        }
+                        _ => {}
+                    }
+                };
+                println!("page width {width}");
                 if round == 1 {
                     println!("swapped");
                     cx.background_executor().timer(Duration::from_secs(2)).await;
@@ -241,6 +305,39 @@ fn main() {
                 }
                 println!("back, with a frame");
                 cx.background_executor().timer(Duration::from_secs(2)).await;
+            }
+            // A page that has been idle asks for one animation frame and must get it: a chat
+            // page draws an arriving answer in one, long after its first frame.
+            if std::env::args().any(|a| a == "--idle-frame") && !HIDDEN {
+                for round in 0..3 {
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                    let asked = window.update(cx, |smoke, _, _| {
+                        smoke.frames.clear();
+                        smoke.pages[0].island.post("window.frame()");
+                    });
+                    if asked.is_err() {
+                        fail("the window is gone");
+                    }
+                    let since = Instant::now();
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(16))
+                            .await;
+                        let framed = window.update(cx, |smoke, _, _| {
+                            smoke.drain();
+                            smoke.frames.contains(&0)
+                        });
+                        match framed {
+                            Ok(true) => break,
+                            Ok(false) => {}
+                            Err(_) => fail("the window is gone"),
+                        }
+                        if since.elapsed() > Duration::from_secs(5) {
+                            fail(format!("idle page, round {round}: no animation frame"));
+                        }
+                    }
+                    println!("a frame after idling, {} ms", since.elapsed().as_millis());
+                }
             }
             println!("done in {} ms", started.elapsed().as_millis());
             if std::env::args().any(|a| a == "--quit") {
