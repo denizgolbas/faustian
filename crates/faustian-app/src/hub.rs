@@ -8,34 +8,66 @@
 //! `FAUSTIAN_HOME`, else `~/.faustian-preview`; v2's `~/.faustian` is refused
 //! (`AppHub::opts`).
 
+use fa_chat_pane::{Call, HubIn};
 use faustian_hub_client::{Account, AppHub, ConnectError, HubOpts, HubProgram};
+use faustian_link::StreamItem;
+use faustian_proto::generated::ops::ChatSubscribeArgsForm;
+use serde_json::Value;
+use std::path::PathBuf;
 use std::sync::mpsc;
+use tokio::sync::mpsc as tmpsc;
 
 /// The argument that makes this executable the hub.
 pub const HUBD_ARG: &str = "--hubd";
 
 /// What the hub thread tells the window.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum FromHub {
     /// Connected (the hub was started if none ran); its accounts.
     Ready { accounts: Vec<Account> },
     /// No connection: the CLI word (`not-running`, `failed`, …) and the reason.
     Failed { word: String, why: String },
+    /// `agent.start` made this chat ([`ToHub::StartChat`]).
+    Chat { chat: String },
+    /// `agent.start` failed.
+    StartFailed { why: String },
+    /// For the chat pane ([`fa_chat_pane::ChatPane::on_hub`]).
+    Pane(HubIn),
+}
+
+/// What the window asks of the hub thread.
+#[derive(Debug, Clone)]
+pub enum ToHub {
+    /// `agent.start {account, folder}`, answered with [`FromHub::Chat`].
+    StartChat { account: String, folder: PathBuf },
+    /// A chat pane's call ([`fa_chat_pane::Out::Hub`]); its answers come as [`FromHub::Pane`].
+    Pane(Call),
 }
 
 pub struct HubThread {
     rx: mpsc::Receiver<FromHub>,
+    tx: tmpsc::UnboundedSender<ToHub>,
 }
 
 impl HubThread {
+    /// Asks the hub thread for something; its answer comes through [`HubThread::try_recv`].
+    pub fn ask(&self, what: ToHub) {
+        let _ = self.tx.send(what);
+    }
+
     /// What the hub thread said since the last call, if anything.
     pub fn try_recv(&self) -> Option<FromHub> {
         self.rx.try_recv().ok()
     }
 
-    /// Waits for the next message (the headless `--hub-check`).
+    /// Waits for the next message (the headless checks).
     pub fn recv(&self) -> Option<FromHub> {
         self.rx.recv().ok()
+    }
+
+    /// Waits at most `limit` for the next message.
+    pub fn recv_timeout(&self, limit: std::time::Duration) -> Option<FromHub> {
+        self.rx.recv_timeout(limit).ok()
     }
 }
 
@@ -51,16 +83,14 @@ pub fn opts() -> Result<HubOpts, ConnectError> {
     Ok(o)
 }
 
-/// Starts the hub thread: connect (starting the hub when none answers), then list accounts.
+/// Starts the hub thread: connect (starting the hub when none answers), list accounts, then
+/// carry out what the window asks ([`ToHub`]).
 pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
     let (tx, rx) = mpsc::channel();
+    let (ask, mut asks) = tmpsc::unbounded_channel::<ToHub>();
     std::thread::Builder::new()
         .name("hub".into())
         .spawn(move || {
-            let fail = |e: &dyn ErrorWord| FromHub::Failed {
-                word: e.word(),
-                why: e.to_string(),
-            };
             let rt = match tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
                 .enable_all()
@@ -78,25 +108,126 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
             rt.block_on(async move {
                 let opts = match opts {
                     Ok(o) => o,
-                    Err(e) => return drop(tx.send(fail(&e))),
+                    Err(e) => return drop(tx.send(failed(&e))),
                 };
                 let app = match AppHub::open_with(opts).await {
                     Ok(a) => a,
-                    Err(e) => return drop(tx.send(fail(&e))),
+                    Err(e) => return drop(tx.send(failed(&e))),
                 };
                 let msg = match app.accounts().await {
                     Ok(accounts) => FromHub::Ready { accounts },
-                    Err(e) => fail(&e),
+                    Err(e) => failed(&e),
                 };
                 if tx.send(msg).is_err() {
                     return;
                 }
-                // Stays connected while the window lives (the next steps send and stream here).
-                std::future::pending::<()>().await;
+                // Each request on its own task: a slow call never holds up the next one.
+                while let Some(what) = asks.recv().await {
+                    let (app, tx) = (app.clone(), tx.clone());
+                    tokio::spawn(async move { carry_out(&app, what, &tx).await });
+                }
             });
         })
         .expect("a thread can be spawned");
-    HubThread { rx }
+    HubThread { rx, tx: ask }
+}
+
+fn failed(e: &dyn ErrorWord) -> FromHub {
+    FromHub::Failed {
+        word: e.word(),
+        why: e.to_string(),
+    }
+}
+
+/// One request: `agent.start`, or a chat pane's call as `fa_chat_pane`'s table says
+/// (`chat.subscribe` → `open_chat_with(full)` and its deltas; `chat.send`; `chat.stop`;
+/// `chat.page`, `permission.answer` → `call_raw`).
+async fn carry_out(app: &AppHub, what: ToHub, tx: &mpsc::Sender<FromHub>) {
+    let call = match what {
+        ToHub::StartChat { account, folder } => {
+            let msg = match app.start_chat(&account, &folder, None).await {
+                Ok(c) => FromHub::Chat { chat: c.chat },
+                Err(e) => FromHub::StartFailed { why: e.to_string() },
+            };
+            let _ = tx.send(msg);
+            return;
+        }
+        ToHub::Pane(call) => call,
+    };
+    let pane = |h: HubIn| tx.send(FromHub::Pane(h)).is_ok();
+    let fail = |msg: String| {
+        pane(HubIn::Failed {
+            op: call.op.to_string(),
+            tag: call.tag,
+            msg,
+        })
+    };
+    let chat = call
+        .args
+        .get("chat")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match call.op {
+        "chat.subscribe" => {
+            let tail = call.args.get("tail").and_then(Value::as_u64);
+            let mut open = match app
+                .open_chat_with(chat, tail, Some(ChatSubscribeArgsForm::Full))
+                .await
+            {
+                Ok(o) => o,
+                Err(e) => {
+                    fail(e.to_string());
+                    return;
+                }
+            };
+            let page = serde_json::to_value(&open.page).unwrap_or(Value::Null);
+            if !pane(HubIn::Page(page)) {
+                return;
+            }
+            while let Some(item) = open.events.next().await {
+                let ok = match item {
+                    StreamItem::Event(e) if e.event == "chat.delta" => {
+                        pane(HubIn::Delta(Value::Object(e.data)))
+                    }
+                    StreamItem::Reset(page)
+                    | StreamItem::Resumed {
+                        exact: false,
+                        data: page,
+                    } => pane(HubIn::Page(page)),
+                    StreamItem::End(_) => break,
+                    _ => true,
+                };
+                if !ok {
+                    break;
+                }
+            }
+        }
+        "chat.send" => {
+            let text = call
+                .args
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if let Err(e) = app.send(chat, text).await {
+                fail(e.to_string());
+            }
+        }
+        "chat.stop" => {
+            if let Err(e) = app.stop(chat).await {
+                fail(e.to_string());
+            }
+        }
+        op => match app.hub().call_raw(op, call.args.clone()).await {
+            Ok(page) => {
+                if let Some(tag) = call.tag {
+                    pane(HubIn::Paged { tag, page });
+                }
+            }
+            Err(e) => {
+                fail(e.to_string());
+            }
+        },
+    }
 }
 
 /// The two error types' CLI word and text.
@@ -126,6 +257,7 @@ pub fn status_text(msg: Option<&FromHub>) -> String {
             many => format!("hub: hazır · {} hesap", many.len()),
         },
         Some(FromHub::Failed { word, .. }) => format!("hub: {word}"),
+        Some(_) => "hub: hazır".into(),
     }
 }
 
@@ -171,20 +303,14 @@ mod tests {
 
     #[test]
     fn a_refused_root_comes_back_as_failed() {
-        let t = spawn(Err(ConnectError::Folder {
+        let e = ConnectError::Folder {
             path: "/x".into(),
             why: "no".into(),
-        }));
-        assert_eq!(
-            t.recv(),
-            Some(FromHub::Failed {
-                word: "failed".into(),
-                why: ConnectError::Folder {
-                    path: "/x".into(),
-                    why: "no".into()
-                }
-                .to_string()
-            })
+        };
+        let want = e.to_string();
+        let t = spawn(Err(e));
+        assert!(
+            matches!(t.recv(), Some(FromHub::Failed { word, why }) if word == "failed" && why == want)
         );
     }
 }

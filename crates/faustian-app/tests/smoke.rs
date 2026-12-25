@@ -2,7 +2,6 @@
 //! connects, hidden (`--smoke`: never shown or focused, quits when both are there). macOS only
 //! until the Linux and Windows hosts are in. Each run has its own data root.
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod common;
 
 #[cfg(target_os = "macos")]

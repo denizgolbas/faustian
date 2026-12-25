@@ -12,10 +12,23 @@ description = "Ü0 (ydm9g7, 6ywhky): the Faustian app. A GPUI window with a nati
 [features]
 default = ["runtime-shaders"]
 runtime-shaders = ["gpui_platform/runtime_shaders"]
+# TEST ONLY: builds faustiand's stand-in ACP agent (it echoes) as a binary of this crate, so
+# the chat tests run a whole chat without a real account. CI builds with --all-features.
+test-acp-stub = []
 
 [[bin]]
 name = "faustian-app"
 path = "src/main.rs"
+
+[[bin]]
+name = "faustian-app-acp-stub"
+path = "../faustiand/src/bin/acp_stub.rs"
+required-features = ["test-acp-stub"]
+
+[[test]]
+name = "chat"
+path = "tests/chat.rs"
+required-features = ["test-acp-stub"]
 
 [dependencies]
 anyhow = "1"
@@ -24,6 +37,7 @@ fa-island-proto = { path = "../fa-island-proto" }
 faustian-hub-client = { path = "../faustian-hub-client" }
 faustian-hub-life = { path = "../faustian-hub-life" }
 faustian-link = { path = "../faustian-link" }
+faustian-proto = { path = "../faustian-proto" }
 faustiand = { path = "../faustiand" }
 gpui.workspace = true
 gpui_platform.workspace = true
