@@ -10,8 +10,8 @@ createdBy: agent
 owner: agent Sonnet yazar
 pr: https://github.com/denizgolbas/faustian/pull/170
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-25T15:04:38Z
-rev: 10
+updated: 2026-12-25T17:35:47Z
+rev: 11
 account: claude-ravenboard
 effort: high
 mode: auto
@@ -49,4 +49,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [x] UI-1.1: a11y/test_id'siz bileşende lint kırılıyor (PR #170: tür sistemi + spec lint + GPUI ağaç dökümü lint, mutasyon sınaması CI'da)
 - [x] UI-1.2: `xtask tokens --check` CI'da; bütün çiftler WCAG AA'yı geçiyor (1435 çift, 5 tema)
 - [ ] UI-1.3: geçiş yerelde 1 karede (ölçüldü, testte), adalarda 1 mesajda — AÇIK: adaya canlı geçiş 3d71k6'yı bekliyor; sistemin yüksek karşıtlık bayrağı işletim sisteminden okunmuyor (GPUI 0.3.0'da API yok)
-- [ ] UI-1.29: sözde dil ekran görüntülerinde kesilen metin yok — AÇIK: kırpılan metin 200'den yerelde 5'e (CI yazı tipleriyle 42) indi; bütçe design/i18n/pseudo-budget.json
+- [ ] UI-1.29: sözde dil ekran görüntülerinde kesilen metin yok — AÇIK: onaylı TR/EN tasarımı değiştirilmedi; 208 kırpma (çoğu ray satırı) design/i18n/PSEUDO-KIRPMALAR.md'de sahibe listelendi

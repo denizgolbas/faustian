@@ -447,3 +447,14 @@ Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit)
 5. **Koordinatör açık PR'ları kendisi izler;** yazarın raporunun ulaşmasını beklemez.
 
 Değişmeyenler: yazar ile inceleyici farklı hesap ve modeldedir; ajan kendi PR'ını birleştirmez; macOS dahil bütün iş akışları `v3`'te koşar.
+
+## 25 Aralık 2026: "test rules" kırmızısı v3'ün kendi hatasıyken birleştirme kuralı (koordinatör kararı)
+
+#154 (bekleme denetimi) ile #158 (güncelleyici testleri) çapraz birleşti; `ci/sleep_lint.py` bütün ağacı taradığı için
+`crates/faustian-update/tests/` altındaki 8 sabit bekleme her PR'da `ci-pr-fast` içindeki "test rules" işini kırmızı yapıyor.
+Düzeltme PR #178'de.
+
+- #178 birleşene kadar: bir PR'da "test rules" kırmızısının TEK sebebi bu 8 satırsa (log'da başka dosya yoksa, PR'ın kendi
+  dosyalarında sıfır bulgu varsa) bu kırmızı birleştirmeyi durdurmaz. Koordinatör log'u kendisi okur ve madde notuna yazar.
+- Diğer bütün Linux ve Windows işleri yeşil olmak zorundadır; bu istisna başka hiçbir işe uygulanmaz.
+- #178 birleşince istisna biter.
