@@ -238,9 +238,25 @@ impl Hub {
         }
     }
 
-    /// Chats that exist (an idle hub with none may exit).
+    /// Chats that exist.
     pub fn chat_count(&self) -> usize {
         self.chats.lock().unwrap().len()
+    }
+
+    /// Chats whose agent is at work: starting, in a turn, or with messages waiting. A hub with
+    /// no client and none of these may exit (its idle chats and their agents end with it: they
+    /// are not kept across a restart yet).
+    pub fn working_count(&self) -> usize {
+        self.chats
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|e| {
+                let s = &e.session;
+                e.chat.state != "failed"
+                    && (s.busy || e.chat.state == "starting" || !s.queue.is_empty())
+            })
+            .count()
     }
 
     /// Ends every agent process (the hub is stopping): stdin is closed, and what has not ended

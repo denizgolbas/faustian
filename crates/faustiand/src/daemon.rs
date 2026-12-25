@@ -1,5 +1,7 @@
 //! The hub's life: begin (lock, `hub.json` starting), cookie, listen, `ready`, serve until
-//! `hub.stop`, a signal, or idle (no connection and no chat for the idle time), then stop.
+//! `hub.stop`, a signal, or idle (no client connected and no agent at work for the idle time:
+//! idle chats do not keep it), then stop: every agent is shut down (stdin closed, then killed
+//! with what it started).
 
 use crate::hub::{Hub, Say};
 use faustian_hub_life::{Begin, HubInfo, Root, SystemClock};
@@ -126,7 +128,9 @@ async fn wait_for_stop(
             }
             _ = terminated() => return "signal",
             _ = tick.tick() => {
-                if !server.conns().is_empty() || ops.chat_count() > 0 {
+                // No client and no agent at work: idle (the window closed, say). Idle chats do not
+                // keep the hub; their agents end with it.
+                if !server.conns().is_empty() || ops.working_count() > 0 {
                     quiet_since = tokio::time::Instant::now();
                 } else if !idle.is_zero() && quiet_since.elapsed() >= idle {
                     return "idle";
