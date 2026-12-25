@@ -140,6 +140,17 @@ pub fn page_meta(meta: &Value) -> Value {
         let failed = out.get("state").and_then(Value::as_str) == Some("failed");
         out.insert("restartable".into(), json!(failed));
     }
+    // A waiting message's ↑ (faustiand's `chat.steer`): v2's page draws it where `steerable`
+    // says so, which is while a turn runs on an agent that takes messages into it (`canSteer`).
+    if !out.contains_key("steerable") {
+        let busy = matches!(
+            out.get("state").and_then(Value::as_str),
+            Some("running" | "permission")
+        );
+        let can = busy && out.get("canSteer").and_then(Value::as_bool) == Some(true);
+        let n = out["queued"].as_array().map_or(0, Vec::len);
+        out.insert("steerable".into(), json!(vec![can; n]));
+    }
     Value::Object(out)
 }
 
@@ -348,6 +359,26 @@ fn post(env: Envelope) -> Out {
 }
 
 impl ChatPane {
+    /// A call on the waiting message at the page's `index`, with its text when the chat is drawn.
+    fn queued_call(&self, op: &'static str, b: &Value) -> Vec<Out> {
+        let Some(index) = b["index"].as_u64() else {
+            return vec![];
+        };
+        let mut args = json!({ "chat": self.chat, "index": index });
+        let text = self
+            .model
+            .as_ref()
+            .and_then(|m| m.meta["queued"][index as usize].as_str());
+        if let Some(t) = text {
+            args["text"] = json!(t);
+        }
+        vec![Out::Hub(Call {
+            op,
+            args,
+            tag: None,
+        })]
+    }
+
     pub fn new(chat: &str) -> Self {
         Self {
             chat: chat.to_string(),
@@ -492,25 +523,10 @@ impl ChatPane {
                 args: json!({ "chat": self.chat }),
                 tag: None,
             })],
-            // A waiting message's ✕: taken back (with its text, so one sent meanwhile is not).
-            "chat.unqueue" => match b["index"].as_u64() {
-                Some(index) => {
-                    let mut args = json!({ "chat": self.chat, "index": index });
-                    let text = self
-                        .model
-                        .as_ref()
-                        .and_then(|m| m.meta["queued"][index as usize].as_str());
-                    if let Some(t) = text {
-                        args["text"] = json!(t);
-                    }
-                    vec![Out::Hub(Call {
-                        op: "chat.unqueue",
-                        args,
-                        tag: None,
-                    })]
-                }
-                None => vec![],
-            },
+            // A waiting message's ✕: taken back; its ↑: sent into the running turn. Each with
+            // its text, so one sent meanwhile is not taken in its stead.
+            "chat.unqueue" => self.queued_call("chat.unqueue", b),
+            "chat.steerQueued" => self.queued_call("chat.steer", b),
             // chat.rendered, chat.view, chat.draft: nothing for the hub in Ü0.
             _ => vec![],
         }
