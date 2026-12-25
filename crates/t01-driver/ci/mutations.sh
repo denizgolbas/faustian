@@ -37,7 +37,16 @@ run island-poll "island wait_for without polling"
 run no-shift "island query"
 run type-no-events "island type"
 run quit-stays "quit"
-run eval-any "island eval cannot be forged"
+run eval-any "island eval ignores blind answers"
+run tick-poll "wait_for app event without polling"
+run island-poll-counted "island wait_for without polling"
+run no-island-deadline "island call without an answer fails by name"
+# Review B1 is a macOS bug: a hidden window gets no frame from the system, so a frame GPUI
+# defers is never drawn unless something else wakes the app. On Linux and Windows the platform
+# asks for the next frame itself (at most 33 ms later), so pacing loses no frame there.
+if [ "$(uname -s)" = Darwin ]; then
+  run paced "wait right after input answers at once"
+fi
 refuse loopback-off "non-loopback address refused"
 refuse real-home-off "real home refused"
 # With the token check off the app goes on to open its window: on macOS that start would not

@@ -34,9 +34,18 @@ pub enum Mutation {
     RealHomeOff = 12,
     /// `--automation` takes any address, not only loopback.
     LoopbackOff = 13,
+    /// The old behaviour behind review B1: GPUI's frame pacing stays on under the driver and
+    /// deadline timers are never cancelled (a stale one may rescue a lost frame, late).
+    Paced = 14,
+    /// While a wait is open, a 5 ms timer emits `tick` app events (a poller through events).
+    TickPoll = 15,
+    /// The page's `drv.wait` polls every 40 ms and counts each poll as a DOM change.
+    IslandPollCounted = 16,
+    /// Island calls get no deadline in the app.
+    NoIslandDeadline = 17,
 }
 
-pub const ALL: [Mutation; 13] = [
+pub const ALL: [Mutation; 17] = [
     Mutation::PollWait,
     Mutation::NoWake,
     Mutation::ClickOff,
@@ -50,6 +59,10 @@ pub const ALL: [Mutation; 13] = [
     Mutation::AuthOff,
     Mutation::RealHomeOff,
     Mutation::LoopbackOff,
+    Mutation::Paced,
+    Mutation::TickPoll,
+    Mutation::IslandPollCounted,
+    Mutation::NoIslandDeadline,
 ];
 
 impl Mutation {
@@ -68,6 +81,10 @@ impl Mutation {
             Self::AuthOff => "auth-off",
             Self::RealHomeOff => "real-home-off",
             Self::LoopbackOff => "loopback-off",
+            Self::Paced => "paced",
+            Self::TickPoll => "tick-poll",
+            Self::IslandPollCounted => "island-poll-counted",
+            Self::NoIslandDeadline => "no-island-deadline",
         }
     }
 

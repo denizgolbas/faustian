@@ -63,8 +63,8 @@ impl Scratch {
         Ok(Self { dir, token, auth })
     }
 
-    /// For a launch that cannot pass the environment (macOS `open`): the runner's token in an
-    /// owner-only file the app deletes on reading.
+    /// The runner's token for the app: an owner-only file the app deletes on reading. Written
+    /// just before each launch.
     pub fn write_auth_file(&self) -> std::io::Result<()> {
         create_private(&self.dir.join(AUTH_FILE), &self.auth)
     }

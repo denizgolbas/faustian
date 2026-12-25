@@ -37,10 +37,9 @@ pub const MARKER: &str = "faustian-driver-v0";
 
 /// Env var / file name the runner and the app share in the scratch home.
 pub const TOKEN_FILE: &str = "driver-token";
-/// The runner's one-time token for the app, when the runner starts the app itself.
-pub const AUTH_ENV: &str = "FAUSTIAN_DRIVER_AUTH";
-/// The same token in the scratch home (owner-only), when macOS `open` starts the app; the app
-/// deletes it on reading.
+/// The runner's one-time token for the app, in the scratch home (owner-only from creation);
+/// the app reads and deletes it at start. Never in argv or the environment (`ps eww` shows a
+/// process's environment to other processes of the same user, even after `remove_var`).
 pub const AUTH_FILE: &str = "runner-token";
 /// The app refuses `--automation` unless the scratch home holds this file.
 pub const SCRATCH_MARK: &str = ".faustian-scratch";

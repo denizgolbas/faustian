@@ -94,6 +94,7 @@
       observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
       document.addEventListener("input", onChange, true);
       if (FAULT === "island-poll") poller = setInterval(check, 40);
+      if (FAULT === "island-poll-counted") poller = setInterval(onChange, 40);
       timer = setTimeout(() => {
         stop();
         reject(new Error(`${selector} not met in ${timeoutMs} ms (${evals} checks, ${changes} changes)`));

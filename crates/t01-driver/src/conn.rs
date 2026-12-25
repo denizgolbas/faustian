@@ -5,10 +5,10 @@
 //! - the app sends [`Hello`] with the token the runner left in the scratch home (the runner
 //!   checks it, so a stray process cannot pose as the app);
 //! - the runner's first line must be `{"auth": <token>}` with the one-time token it handed the
-//!   app at launch: in the environment ([`AUTH_ENV`]) when it starts the app itself, or, when
-//!   macOS `open` starts it (which passes no environment), in an owner-only file in the scratch
-//!   home that the app reads and deletes at once. Never on the command line. A wrong or missing
-//!   token ends the app before any call is read.
+//!   app at launch, in an owner-only file in the scratch home ([`AUTH_FILE`]) that the app reads
+//!   and deletes at start. Never on the command line and never in the environment (another
+//!   process of the same user can read a process's environment, e.g. `ps eww`, even after
+//!   `remove_var`). A wrong or missing token ends the app before any window exists.
 //!
 //! Requests are read on a reader thread and handed to `on_request` (which wakes the GUI's
 //! task: no polling on either side). Replies go through a writer thread, so the UI thread never
@@ -24,7 +24,7 @@ use std::{
 };
 
 use crate::proto::{
-    AUTH_ENV, AUTH_FILE, Hello, MARKER, Request, Response, SCRATCH_MARK, TOKEN_FILE, auth_ok,
+    AUTH_FILE, Hello, MARKER, Request, Response, SCRATCH_MARK, TOKEN_FILE, auth_ok,
 };
 
 /// Where `--automation` points: the runner's address and the scratch home.
@@ -88,21 +88,11 @@ fn read_token(path: &Path) -> Result<String, String> {
     Ok(token)
 }
 
-/// The runner's one-time token: from the environment, or from the scratch home's file, which
-/// is deleted as soon as it is read. Call once, at start, before any thread is spawned.
+/// The runner's one-time token from the scratch home's file, which is deleted as soon as it is
+/// read (a second app on the same home finds none).
 pub fn take_runner_token(home: &Path) -> Result<String, String> {
-    if let Some(t) = std::env::var_os(AUTH_ENV) {
-        // SAFETY: called at the very start of `main`, before any other thread exists.
-        unsafe { std::env::remove_var(AUTH_ENV) };
-        let t = t.to_string_lossy().trim().to_string();
-        return if t.len() >= 16 {
-            Ok(t)
-        } else {
-            Err("runner token too short".into())
-        };
-    }
     let path = home.join(AUTH_FILE);
-    let t = read_token(&path).map_err(|e| format!("no runner token ({AUTH_ENV} or file): {e}"))?;
+    let t = read_token(&path).map_err(|e| format!("no runner token ({AUTH_FILE}): {e}"))?;
     std::fs::remove_file(&path).map_err(|e| format!("runner token file: {e}"))?;
     Ok(t)
 }
@@ -276,12 +266,9 @@ mod tests {
     fn runner_token_file_is_read_once() {
         let dir = temp("auth");
         std::fs::write(dir.join(AUTH_FILE), "fedcba9876543210fedcba").unwrap();
-        // The env var is not set in tests, so the file is used and then deleted.
-        if std::env::var_os(AUTH_ENV).is_none() {
-            assert_eq!(take_runner_token(&dir).unwrap(), "fedcba9876543210fedcba");
-            assert!(!dir.join(AUTH_FILE).exists());
-            assert!(take_runner_token(&dir).is_err());
-        }
+        assert_eq!(take_runner_token(&dir).unwrap(), "fedcba9876543210fedcba");
+        assert!(!dir.join(AUTH_FILE).exists());
+        assert!(take_runner_token(&dir).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

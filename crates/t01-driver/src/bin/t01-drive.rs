@@ -9,9 +9,8 @@
 //! Exit 0 when every check passed (or, with `--mutate`, when every `--expect-red` check
 //! failed and the report still lists every check); 1 otherwise; 2 on bad arguments.
 //!
-//! The app gets the runner's one-time token in its environment (`--app`) or, since macOS
-//! `open` passes no environment, in an owner-only file in the scratch home that the app
-//! deletes on reading (`--open-app`). Never on the command line.
+//! The app gets the runner's one-time token in an owner-only file in the scratch home that it
+//! deletes at start, however it is started. Never on the command line or in the environment.
 //!
 //! `--refusals` starts the app in ways it must refuse, before any window exists: a
 //! non-loopback address, a runner that cannot show the token, no token, a home that is not a
@@ -29,7 +28,7 @@ use std::{
 use serde::Serialize;
 use t01_driver::{
     client::{Listener, Scratch},
-    proto::AUTH_ENV,
+    proto::AUTH_FILE,
     scenario::{self, CHECKS, Check, Report},
 };
 
@@ -217,22 +216,11 @@ fn wait_gone(_: u32, _: Duration) -> Result<(), String> {
     Err("`--open-app` is macOS only".into())
 }
 
-fn spawn(
-    bin: &Path,
-    args: &[String],
-    token: &str,
-    stderr: Stdio,
-) -> std::io::Result<std::process::Child> {
-    Command::new(bin)
-        .args(args)
-        .env(AUTH_ENV, token)
-        .stderr(stderr)
-        .spawn()
-}
-
 fn launch(a: &Args, app_args: &[String], scratch: &Scratch) -> std::io::Result<App> {
+    // The runner's token, by file only (never argv or the environment), on every platform.
+    scratch.write_auth_file()?;
     if let Some(bin) = &a.app {
-        let mut child = spawn(bin, app_args, &scratch.auth, Stdio::inherit())?;
+        let mut child = Command::new(bin).args(app_args).spawn()?;
         let pid = child.id();
         let (tx, done) = mpsc::channel();
         thread::spawn(move || {
@@ -244,7 +232,6 @@ fn launch(a: &Args, app_args: &[String], scratch: &Scratch) -> std::io::Result<A
             status: None,
         });
     }
-    scratch.write_auth_file()?;
     // macOS (RULES.md UPDATE 2): background, hidden, new instance; the bundle is LSUIElement.
     let bundle = a.open_app.as_ref().expect("checked");
     let status = Command::new("open")
@@ -327,19 +314,18 @@ struct Refusals {
     checks: Vec<Check>,
 }
 
-/// Runs the app once with `args` and the runner token `token`, up to 20 s; returns its exit
-/// code and what it wrote to stderr.
+/// Runs the app once with `args`, the runner token `token` left in `home` first, up to 20 s;
+/// returns its exit code and what it wrote to stderr.
 fn refused_run(
     bin: &Path,
     args: &[String],
-    token: Option<&str>,
+    token: Option<(&Path, &str)>,
 ) -> Result<(Option<i32>, String), String> {
+    if let Some((home, t)) = token {
+        std::fs::write(home.join(AUTH_FILE), t).map_err(|e| format!("token file: {e}"))?;
+    }
     let mut cmd = Command::new(bin);
     cmd.args(args).stdout(Stdio::null()).stderr(Stdio::piped());
-    match token {
-        Some(t) => cmd.env(AUTH_ENV, t),
-        None => cmd.env_remove(AUTH_ENV),
-    };
     let mut child = cmd.spawn().map_err(|e| format!("spawn: {e}"))?;
     let pid = child.id();
     let mut err = child.stderr.take().expect("piped");
@@ -411,7 +397,7 @@ fn refusals(a: &Args) -> Refusals {
         // Nobody accepts on it: with the rule off, the app connects and then waits in vain.
         let l = Listener::bind().map_err(|e| e.to_string())?;
         let addr = format!("0.0.0.0:{}", l.addr.port());
-        let got = refused_run(bin, &args(addr, &s.dir), Some(&s.auth));
+        let got = refused_run(bin, &args(addr, &s.dir), Some((&s.dir, &s.auth)));
         let _ = std::fs::remove_dir_all(&s.dir);
         expect(got, 2, "only a loopback address")
     })();
@@ -441,7 +427,7 @@ fn refusals(a: &Args) -> Refusals {
                 });
             let _ = tx.send(r);
         });
-        let got = refused_run(bin, &args(addr, &s.dir), Some(&other.auth));
+        let got = refused_run(bin, &args(addr, &s.dir), Some((&s.dir, &other.auth)));
         let served = rx.recv_timeout(Duration::from_secs(30));
         let _ = std::fs::remove_dir_all(&s.dir);
         let _ = std::fs::remove_dir_all(&other.dir);
@@ -469,7 +455,7 @@ fn refusals(a: &Args) -> Refusals {
         let got = refused_run(
             bin,
             &args("127.0.0.1:9".into(), &dir),
-            Some("0123456789abcdef0123"),
+            Some((&dir, "0123456789abcdef0123")),
         );
         let _ = std::fs::remove_dir_all(&dir);
         expect(got, 3, "not a scratch home")
@@ -487,7 +473,9 @@ fn refusals(a: &Args) -> Refusals {
         let real = home.join(".faustian");
         std::fs::rename(&s.dir, &real).map_err(|e| e.to_string())?;
         let cmd_args = args("127.0.0.1:9".into(), &real);
-        let got = with_home(&home, || refused_run(bin, &cmd_args, Some(&s.auth)));
+        let got = with_home(&home, || {
+            refused_run(bin, &cmd_args, Some((&real, &s.auth)))
+        });
         let _ = std::fs::remove_dir_all(&home);
         expect(got, 3, "real ~/.faustian")
     })();

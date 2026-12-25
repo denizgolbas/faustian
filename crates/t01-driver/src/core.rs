@@ -2,13 +2,15 @@
 //! happened, the waits, and the island calls in flight. The GUI feeds it and sends what it
 //! returns; every method is a plain function of its inputs, so all of it is tested here.
 //!
-//! Waits are woken, never polled, and only by what can change their condition: a wait for an
-//! app event is checked when it is made and then once per app event ([`Core::emit`]); a wait on
-//! an element's text or presence once per drawn frame ([`Core::end_frame`]). Its only timer is
-//! the deadline, which the GUI arms once per wait and cancels when the wait ends
-//! ([`Core::expire`]). [`WaitDone`] makes that visible: `evals == 1 + relevant`, where
-//! `relevant` is the events (event waits) or frames (element waits) seen while waiting, and
-//! `frames` counts every frame drawn meanwhile, so a redraw poller shows too.
+//! Waits are woken, never polled, and only by what can change their condition. An event is
+//! declared against what it changes: a wait for app event `job.done` is changed only by an
+//! event named `job.done`, so it is checked when it is made and then once per event of that
+//! name ([`Core::emit`]); other events do not touch it. A wait on an element's text or presence
+//! is checked once per drawn frame ([`Core::end_frame`]). Its only timer is the deadline, which
+//! the GUI arms once per wait and cancels when the wait ends ([`Core::expire`]). [`WaitDone`]
+//! makes that visible: `evals == 1 + relevant`, where `relevant` counts the wake-ups that could
+//! change the condition; `events` and `frames` count every app event and frame meanwhile, so a
+//! poller that wakes through synthetic events or redraws shows too (the scenario bounds both).
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -33,13 +35,20 @@ struct Wait {
     cond: Cond,
     since: Instant,
     evals: u32,
+    /// Wake-ups that could change the condition (matching events, or frames).
+    relevant: u32,
     frames_at_start: u64,
     events_at_start: u64,
 }
 
 impl Wait {
-    fn on_events(&self) -> bool {
-        matches!(self.cond, Cond::Event { .. })
+    /// True if `name` (an app event) can change this wait's condition.
+    fn changed_by(&self, name: &str) -> bool {
+        matches!(&self.cond, Cond::Event { event, .. } if event == name)
+    }
+
+    fn on_frames(&self) -> bool {
+        !matches!(self.cond, Cond::Event { .. })
     }
 }
 
@@ -109,7 +118,7 @@ impl Core {
         self.frame += 1;
         self.nodes = std::mem::take(&mut self.building);
         if !mutate::on(Mutation::NoWake) {
-            self.check_waits(now, false);
+            self.check_waits(now, |w| w.on_frames());
         }
     }
 
@@ -125,7 +134,7 @@ impl Core {
             self.events.pop_front();
         }
         if !mutate::on(Mutation::NoWake) {
-            self.check_waits(now, true);
+            self.check_waits(now, |w| w.changed_by(name));
         }
     }
 
@@ -154,6 +163,7 @@ impl Core {
             cond,
             since: now,
             evals: 0,
+            relevant: 0,
             frames_at_start: self.frame,
             events_at_start: self.seq,
         });
@@ -227,12 +237,16 @@ impl Core {
         self.waits.len()
     }
 
-    fn check_waits(&mut self, now: Instant, on_event: bool) {
+    /// Checks every wait that `woken` says this wake-up can change (and counts it).
+    fn check_waits(&mut self, now: Instant, woken: impl Fn(&Wait) -> bool) {
         let mut i = 0;
         while i < self.waits.len() {
-            if self.waits[i].on_events() == on_event
-                && let Some(done) = self.check(i, now)
-            {
+            if !woken(&self.waits[i]) {
+                i += 1;
+                continue;
+            }
+            self.waits[i].relevant += 1;
+            if let Some(done) = self.check(i, now) {
                 let w = self.waits.remove(i);
                 self.out.push(Response::ok(w.re, json!(done)));
             } else {
@@ -261,7 +275,7 @@ impl Core {
         let frames = (self.frame - w.frames_at_start) as u32;
         hit.then(|| WaitDone {
             evals: w.evals,
-            relevant: if w.on_events() { events } else { frames },
+            relevant: w.relevant,
             events,
             frames,
             waited_ms: now.saturating_duration_since(w.since).as_secs_f64() * 1e3,
@@ -472,7 +486,8 @@ mod tests {
         assert!(c.take_out().is_empty());
         c.emit("job.done", json!({"n": 1}), t + Duration::from_millis(300));
         let d = done(&c.take_out()[0]);
-        assert_eq!((d.events, d.frames, d.relevant), (2, 3, 2));
+        // `other` cannot change a wait for `job.done`: counted as an event, never checked.
+        assert_eq!((d.events, d.frames, d.relevant), (2, 3, 1));
         assert_eq!(d.evals, 1 + d.relevant);
         assert_eq!(d.event.unwrap().data["n"], 1);
         assert!((d.waited_ms - 300.0).abs() < 1.0);
@@ -577,6 +592,26 @@ mod tests {
         assert!(c.take_out().is_empty());
         frame(&mut c, &[], t);
         assert!(c.take_out()[0].ok);
+    }
+
+    #[test]
+    fn a_flood_of_other_events_is_counted_but_never_checks() {
+        let mut c = Core::new();
+        let t = Instant::now();
+        c.wait(
+            1,
+            Cond::Event {
+                event: "job.done".into(),
+                after: 0,
+            },
+            t,
+        );
+        for _ in 0..50 {
+            c.emit("tick", json!({}), t);
+        }
+        c.emit("job.done", json!({}), t);
+        let d = done(&c.take_out()[0]);
+        assert_eq!((d.evals, d.relevant, d.events), (2, 1, 51));
     }
 
     #[test]

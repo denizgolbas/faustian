@@ -200,7 +200,20 @@ impl Shared {
             cx.background_executor().timer(after).await;
             let _ = sink.unbounded_send(Msg::Expire(re));
         });
+        if t01_driver::mutate::on(t01_driver::mutate::Mutation::Paced) {
+            // The old behaviour: the timer outlives its call and wakes the app later.
+            task.detach();
+            return;
+        }
         self.deadlines.borrow_mut().insert(re, task);
+    }
+
+    /// An island call's deadline (none under the `no-island-deadline` fault).
+    #[cfg(feature = "automation")]
+    fn island_deadline(&self, re: u64, after: Duration, cx: &mut AsyncApp) {
+        if !t01_driver::mutate::on(t01_driver::mutate::Mutation::NoIslandDeadline) {
+            self.deadline(re, after, cx);
+        }
     }
 
     /// The app says `name` happened (the driver's event log; nothing without automation).
@@ -665,6 +678,19 @@ impl Host {
                     })
                     .detach();
                 }
+                if on(Mutation::TickPoll) {
+                    // A poller through app events: a `tick` every 5 ms while a wait is open.
+                    let s = s.clone();
+                    cx.spawn(async move |cx| {
+                        while s.core.borrow().waits_open() > 0 {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(5))
+                                .await;
+                            s.emit("tick", json!({}));
+                        }
+                    })
+                    .detach();
+                }
                 if on(Mutation::PollWait) {
                     let s = s.clone();
                     cx.spawn(async move |cx| {
@@ -683,7 +709,7 @@ impl Host {
                 if self.island.is_none() {
                     return reply(Response::err(re, "no_island", "the island is not up"));
                 }
-                let mut limit = ISLAND_CALL;
+                let mut limit = island_limit(&p);
                 let (t, body, shift) = match req.m.as_str() {
                     "island.query" => ("drv.query", json!({"selector": str_of("selector")}), true),
                     "island.click" => ("drv.click", json!({"selector": str_of("selector")}), false),
@@ -715,7 +741,7 @@ impl Host {
                         shift_rects: shift,
                     },
                 );
-                s.deadline(re, limit, cx);
+                s.island_deadline(re, limit, cx);
                 self.post(&env.to_page_script());
             }
             "island.eval" => {
@@ -725,7 +751,7 @@ impl Host {
                 // A fresh random nonce per call: a page cannot answer an eval it was not sent.
                 let n = nonce();
                 s.core.borrow_mut().eval_sent(re, n);
-                s.deadline(re, ISLAND_CALL, cx);
+                s.island_deadline(re, island_limit(&p), cx);
                 self.post(&eval_script(n, &str_of("js")));
             }
             "quit" => {
@@ -857,7 +883,7 @@ pub fn main() {
         // frame per 33.3 ms, and does the same in Low Power Mode or under heat. Under the
         // driver every frame counts (waits wake on frames), so none of these apply.
         #[cfg(feature = "automation")]
-        if is_auto {
+        if is_auto && !t01_driver::mutate::on(t01_driver::mutate::Mutation::Paced) {
             options.inactive_frame_interval = None;
             options.low_power_frame_interval = None;
             options.thermal_frame_interval = None;
@@ -921,15 +947,27 @@ fn start_driver(
 #[cfg(feature = "automation")]
 fn driver_fault() -> Option<&'static str> {
     use t01_driver::mutate::{Mutation, on};
-    [Mutation::IslandPoll, Mutation::TypeNoEvents]
-        .into_iter()
-        .find(|m| on(*m))
-        .map(|m| m.name())
+    [
+        Mutation::IslandPoll,
+        Mutation::IslandPollCounted,
+        Mutation::TypeNoEvents,
+    ]
+    .into_iter()
+    .find(|m| on(*m))
+    .map(|m| m.name())
 }
 
 /// An island call's deadline in the app (a page that never answers fails the call by name).
 #[cfg(feature = "automation")]
 const ISLAND_CALL: Duration = Duration::from_secs(10);
+
+/// An island call's deadline: `deadline_ms` if the call gives one, else [`ISLAND_CALL`].
+#[cfg(feature = "automation")]
+fn island_limit(p: &Value) -> Duration {
+    p["deadline_ms"]
+        .as_u64()
+        .map_or(ISLAND_CALL, Duration::from_millis)
+}
 #[cfg(feature = "automation")]
 const ISLAND_CALL_SLACK: Duration = Duration::from_secs(2);
 

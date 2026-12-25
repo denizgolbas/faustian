@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// Every check, in order. `ci/mutations.sh` names them.
-pub const CHECKS: [&str; 20] = [
+pub const CHECKS: [&str; 22] = [
     "connect",
     "island attached",
     "query native by test_id",
@@ -27,10 +27,12 @@ pub const CHECKS: [&str; 20] = [
     "island query",
     "island type",
     "island click reaches host over bridge",
+    "wait right after input answers at once",
     "island wait_for without polling",
     "island eval",
     "island eval error",
-    "island eval cannot be forged",
+    "island call without an answer fails by name",
+    "island eval ignores blind answers",
     "bridge rate limit surfaces as error",
     "wait_for timeout",
     "unknown element refused",
@@ -45,6 +47,8 @@ pub const TOP_BAR: f32 = 48.0;
 const CALL: Duration = Duration::from_secs(20);
 const WAIT: u64 = 10_000;
 const LATENCY_SAMPLES: usize = 50;
+/// Rounds of the back-to-back check.
+const BACK_TO_BACK: usize = 5;
 /// Calls sent at once by the rate-limit check: over the bridge's 500 page messages a second.
 const BURST: usize = 700;
 
@@ -120,6 +124,8 @@ pub struct Numbers {
     pub island_wait_evals: u32,
     pub island_wait_changes: u32,
     pub island_wait_ms: f64,
+    /// The slowest round of input + wait sent back to back.
+    pub back_to_back_max_ms: f64,
     /// The burst over the bridge's rate limit: answered, rate_limited, other errors.
     pub burst_ok: u32,
     pub burst_rate_limited: u32,
@@ -307,9 +313,19 @@ pub fn run(
         if d.waited_ms < JOB_MS * 0.5 {
             return Err(format!("{detail}: returned before the job could finish"));
         }
-        // Checks equal the app events that could change the condition: no other wake-up.
-        if d.evals != 1 + d.relevant || d.relevant != d.events {
-            return Err(format!("{detail}: checked without an app event (polling)"));
+        // Checks equal the app events that could change the condition (`job.done` only):
+        // no other wake-up.
+        if d.evals != 1 + d.relevant {
+            return Err(format!(
+                "{detail}: checked without a matching app event (polling)"
+            ));
+        }
+        // In this step the app emits exactly one event (`job.done`); one more at most. A flood
+        // of other or synthetic events (a poller through events) is red.
+        if d.events > 2 {
+            return Err(format!(
+                "{detail}: app events without a cause (a poller through events)"
+            ));
         }
         // Nothing else draws while the job runs: the status frame and the done frame, at most
         // a couple more. A redraw timer shows here.
@@ -458,6 +474,39 @@ pub fn run(
         ))
     });
 
+    // Review B1: input and a wait sent back to back, with no older wait pending (so no older
+    // deadline can wake the app). A frame the window defers and nobody asks for again leaves
+    // the wait open until its 3 s deadline; here every round must answer within 300 ms.
+    report.run("wait right after input answers at once", |n| {
+        let mut worst: f64 = 0.0;
+        for i in 1..=BACK_TO_BACK {
+            let t = Instant::now();
+            let a = c.send("click", json!({"test_id": "top.input"}));
+            let b = c.send("island.type", json!({"selector": "#name", "text": i.to_string()}));
+            let k = c.send("island.click", json!({"selector": "#go"}));
+            let want = format!("Merhaba, Dünya{}", (1..=i).map(|j| j.to_string()).collect::<String>());
+            let w = c.send(
+                "wait_for",
+                json!({"cond": {"test_id": "top.island", "text": want}, "timeout_ms": 3000}),
+            );
+            let d = w.wait(CALL).map_err(f).and_then(wait_done);
+            let ms = t.elapsed().as_secs_f64() * 1e3;
+            for p in [a, b, k] {
+                p.wait(CALL).map_err(|e| format!("round {i}: {}", f(e)))?;
+            }
+            let d = d.map_err(|e| format!("round {i} after {ms:.0} ms: {e}"))?;
+            worst = worst.max(ms);
+            if ms > 300.0 {
+                return Err(format!(
+                    "round {i}: {want:?} after {ms:.0} ms ({} frames): a deferred frame nobody redrew",
+                    d.frames
+                ));
+            }
+        }
+        n.back_to_back_max_ms = worst;
+        Ok(format!("{BACK_TO_BACK} rounds, slowest {worst:.1} ms"))
+    });
+
     report.run("island wait_for without polling", |n| {
         c.call("island.click", json!({"selector": "#later"}), CALL)
             .map_err(f)?;
@@ -480,8 +529,15 @@ pub fn run(
         if !(JOB_MS * 0.5..=1000.0).contains(&ms) {
             return Err(format!("{detail}: not the page's 300 ms timer"));
         }
-        if evals != 1 + changes || changes > 3 {
+        if evals != 1 + changes {
             return Err(format!("{detail}: checked without a DOM change (polling)"));
+        }
+        // The page's timer changes #late once; one more at most. A poller that counts its own
+        // polls as changes is red here.
+        if changes > 2 {
+            return Err(format!(
+                "{detail}: DOM changes without a cause (a counting poller)"
+            ));
         }
         Ok(detail)
     });
@@ -508,9 +564,29 @@ pub fn run(
         }
     });
 
-    // A hostile page: it sends answers to evals it was never sent (guessed ids) and tries to
-    // swap the driver's object. The eval must still get its own answer.
-    report.run("island eval cannot be forged", |_| {
+    // A page that never answers: the app's own deadline ends the call by name.
+    report.run("island call without an answer fails by name", |_| {
+        let t = Instant::now();
+        let r = c
+            .send(
+                "island.eval",
+                json!({"js": "await new Promise(() => {});", "deadline_ms": 300}),
+            )
+            .wait(Duration::from_secs(3));
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        match r {
+            Err(e) if e.code == "island_timeout" && (250.0..2000.0).contains(&ms) => {
+                Ok(format!("after {ms:.0} ms: {}", e.msg))
+            }
+            other => Err(format!("after {ms:.0} ms: {other:?}")),
+        }
+    });
+
+    // A page that answers evals it was never sent (guessed ids) and tries to swap the
+    // driver's object: blind answers are ignored. This is all it shows: the driver script runs
+    // in the page's own JS world, so a page that wraps the message path (`JSON.stringify`,
+    // `postMessage`) sees the nonce and can rewrite any island answer (see the report).
+    report.run("island eval ignores blind answers", |_| {
         let v = c
             .call("island.eval", json!({"js": FORGE_JS}), CALL)
             .map_err(f)?;
@@ -518,7 +594,7 @@ pub fn run(
             .call("island.eval", json!({"js": "return 'after';"}), CALL)
             .map_err(f)?;
         if v == "real:fixed" && after == "after" {
-            Ok("67 forged answers ignored; the driver object cannot be swapped".into())
+            Ok("67 blind answers ignored; the driver object cannot be swapped".into())
         } else {
             Err(format!("got {v}, then {after}"))
         }
