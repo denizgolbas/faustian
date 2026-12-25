@@ -60,6 +60,7 @@
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
 use crate::chats::{Chat, Sub, TAIL, delta};
+use crate::compaction;
 use crate::limit;
 use crate::options;
 use crate::subagents;
@@ -105,6 +106,8 @@ struct Session {
     task_ids: HashMap<String, String>,
     /// A subagent's tool calls: their `toolCallId` → the subagent's session id.
     nested: HashMap<String, String>,
+    /// The agent's compactions: their `compactionId` → the compaction item's `n`.
+    compactions: HashMap<String, usize>,
 }
 
 impl Session {
@@ -122,6 +125,7 @@ impl Session {
             subs: HashMap::new(),
             task_ids: HashMap::new(),
             nested: HashMap::new(),
+            compactions: HashMap::new(),
         }
     }
 }
@@ -1348,6 +1352,26 @@ impl Hub {
                             (update["used"].as_u64(), update["size"].as_u64())
                         {
                             e.chat.set_usage(used, size);
+                        }
+                        false
+                    }
+                    // A compaction is one item, changed in place by its updates.
+                    AgentEvent::Other { update, .. }
+                        if update["sessionUpdate"] == "compaction_update" =>
+                    {
+                        if let Some(id) = update["compactionId"].as_str() {
+                            match e.session.compactions.get(id) {
+                                Some(&n) => {
+                                    e.chat.update_item(n, |i| compaction::merge(i, &update))
+                                }
+                                None => {
+                                    e.chat.close_open();
+                                    let mut item = compaction::fresh(id);
+                                    compaction::merge(&mut item, &update);
+                                    let (n, _) = e.chat.add_item(item);
+                                    e.session.compactions.insert(id.to_string(), n);
+                                }
+                            }
                         }
                         false
                     }
