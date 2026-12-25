@@ -7,6 +7,7 @@
 //! - [`events`]: hub-wide events (`events.subscribe`: the live chat list).
 //! - [`limit`]: a turn stopped by the account's usage limit, and when it opens again.
 //! - [`options`]: a chat's settings (model, mode) as the agent offers them; automatic modes.
+//! - [`tools`]: a tool call as a chat item, merged from the agent's updates.
 //! - [`store`]: chats on disk under the data root, so they outlive the hub.
 //! - [`ask`]: `faustiand ask`, a command-line client (start the hub if needed, send, print).
 
@@ -18,3 +19,4 @@ pub mod hub;
 pub mod limit;
 pub mod options;
 pub mod store;
+pub mod tools;

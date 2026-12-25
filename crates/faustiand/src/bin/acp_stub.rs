@@ -24,6 +24,10 @@
 //! The usage limit: a prompt containing "hit-limit" is answered (as an ordinary end of turn)
 //! "You've hit your limit · resets 7pm (Europe/Istanbul)"; one containing "quota-error" fails its
 //! turn with "Claude AI usage limit reached|1767225600".
+//!
+//! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
+//! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
+//! output in a console fence) and an edit (one `tool_call`, completed, with a diff and where).
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -186,6 +190,33 @@ fn main() {
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
                         "update": {"sessionUpdate": "config_option_update", "configOptions": sub,
                             "_meta": {"claudeCode": {"parentToolUseId": "toolu_1"}}}}}),
+                    );
+                }
+                if text.contains("run-tools") {
+                    let up = |u: Value| {
+                        send(
+                            &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}}),
+                        )
+                    };
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_ls", "title": "`ls -la`",
+                        "kind": "execute", "status": "pending",
+                        "rawInput": {"command": "ls -la", "description": "List the files"},
+                        "_meta": {"claudeCode": {"toolName": "Bash"}}}),
+                    );
+                    up(
+                        json!({"sessionUpdate": "tool_call_update", "toolCallId": "toolu_ls", "status": "in_progress"}),
+                    );
+                    up(
+                        json!({"sessionUpdate": "tool_call_update", "toolCallId": "toolu_ls", "status": "completed",
+                        "content": [{"type": "content", "content": {"type": "text", "text": "```console\nfile-a\nfile-b\n```"}}]}),
+                    );
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_edit", "title": "Edit notes.md",
+                        "kind": "edit", "status": "completed",
+                        "rawInput": {"file_path": "/work/notes.md", "old_string": "old", "new_string": "new"},
+                        "locations": [{"path": "/work/notes.md", "line": 2}],
+                        "content": [{"type": "diff", "path": "/work/notes.md", "oldText": "old", "newText": "new"}]}),
                     );
                 }
                 if text.contains("options?") {
