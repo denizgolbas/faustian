@@ -1,0 +1,6 @@
+PASS non-loopback address refused (1694 ms): exit 2: faustian-t01: --automation 0.0.0.0:63127: only a loopback address is allowed
+PASS runner without the app's token refused (24 ms): exit 3: faustian-t01: driver: the runner did not prove itself (wrong or missing auth line); the call got `closed`
+PASS no runner token refused (12 ms): exit 3: faustian-t01: no runner token (runner-token): token: No such file or directory (os error 2)
+PASS not a scratch home refused (8 ms): exit 3: faustian-t01: <out>/refusals/not-scratch is not a scratch home (no .faustian-scratch); refusing automation
+PASS real home refused (18 ms): exit 3: faustian-t01: refusing automation in the real ~/.faustian
+refusals: 5/5 checks passed
