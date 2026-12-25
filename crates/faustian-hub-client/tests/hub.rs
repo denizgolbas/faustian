@@ -1003,7 +1003,25 @@ impl Fake {
     }
 }
 
-/// Text an answer adds in a delta: its text ops' `add`, and the `text` of items it upserts.
+/// Whether the hub under test is the real faustiand (`FAUSTIAN_TEST_HUBD`).
+fn real_hub() -> bool {
+    std::env::var_os("FAUSTIAN_TEST_HUBD").is_some_and(|p| !p.is_empty())
+}
+
+/// The account a test starts its chat with. faustiand lists only the account folders that exist,
+/// and agent.start makes one for any valid id: with none yet, `test` (its test agent,
+/// `FAUSTIAN_TEST_ACP`, needs no login). `FAUSTIAN_TEST_ACCOUNT` picks one on the real hub.
+async fn test_account(app: &AppHub, real: bool) -> String {
+    let accounts = app.accounts().await.unwrap();
+    match (std::env::var("FAUSTIAN_TEST_ACCOUNT"), accounts.first()) {
+        (Ok(a), _) if real => a,
+        (_, Some(a)) => a.id.clone(),
+        (_, None) if real => "test".into(),
+        (_, None) => panic!("the stand-in lists one account"),
+    }
+}
+
+/// Text an answer adds in a delta: its text ops' `add`, and the `text` of agent items it upserts.
 fn answer_text(item: &StreamItem) -> String {
     let StreamItem::Event(e) = item else {
         panic!("expected a delta, got {item:?}")
@@ -1019,7 +1037,10 @@ fn answer_text(item: &StreamItem) -> String {
     {
         match op["op"].as_str() {
             Some("text") => out.push_str(op["add"].as_str().unwrap_or_default()),
-            Some("upsert") => out.push_str(op["item"]["text"].as_str().unwrap_or_default()),
+            // The agent's new item (faustiand brings the first piece in it); not the user's.
+            Some("upsert") if op["item"]["kind"] == "agent" => {
+                out.push_str(op["item"]["text"].as_str().unwrap_or_default())
+            }
             _ => {}
         }
     }
@@ -1031,15 +1052,11 @@ fn answer_text(item: &StreamItem) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_app_starts_a_chat_and_reads_the_answer_as_it_streams() {
     let scratch = Scratch::new();
-    let real = std::env::var_os("FAUSTIAN_TEST_HUBD").is_some_and(|p| !p.is_empty());
+    let real = real_hub();
     let app = AppHub::open_with(scratch.opts(true)).await.unwrap();
     assert!(app.no_hub().is_none());
 
-    let accounts = app.accounts().await.unwrap();
-    let account = match std::env::var("FAUSTIAN_TEST_ACCOUNT") {
-        Ok(a) if real => a,
-        _ => accounts.first().expect("at least one account").id.clone(),
-    };
+    let account = test_account(&app, real).await;
     let chat = app
         .start_chat(&account, scratch.dir.path(), None)
         .await
@@ -1069,7 +1086,7 @@ async fn the_app_starts_a_chat_and_reads_the_answer_as_it_streams() {
             let idle = matches!(&item, StreamItem::Event(e)
                 if e.data.get("meta").and_then(|m| m.get("state")).and_then(Value::as_str)
                     == Some("idle"));
-            if (!real && text == want) || (real && idle && !text.is_empty()) {
+            if text == want || (real && idle && !text.is_empty()) {
                 break;
             }
         }
@@ -1080,7 +1097,8 @@ async fn the_app_starts_a_chat_and_reads_the_answer_as_it_streams() {
         "no whole answer in {limit} s; so far {deltas} deltas: {text:?}"
     );
     assert!(deltas > 1, "the answer came in one piece, not streamed");
-    if !real {
+    // The stand-in and faustiand's test agent (FAUSTIAN_TEST_ACP) both echo.
+    if !real || std::env::var_os("FAUSTIAN_TEST_ACP").is_some() {
         assert_eq!(text, want);
     }
 
@@ -1090,37 +1108,57 @@ async fn the_app_starts_a_chat_and_reads_the_answer_as_it_streams() {
 }
 
 /// `open_chat_with`: the page is in the form asked for, and so is the page of the re-open after
-/// a drop (the link sends the same arguments again, with `since`).
+/// a drop (the link sends the same arguments again, with `since`). faustiand sends whole texts
+/// in every form and has no `test.drop`: against it, the form must only stay what it was, and
+/// the drop is left out.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_form_asked_for_is_kept_across_a_reconnect() {
     use faustian_proto::generated::ops::ChatSubscribeArgsForm;
     use faustian_proto::generated::types::ChatPageForm;
     let scratch = Scratch::new();
+    let real = real_hub();
     let app = AppHub::open_with(scratch.opts(true)).await.unwrap();
     let other = HubClient::connect(scratch.opts(false)).await.unwrap();
+    let account = test_account(&app, real).await;
+    let chat = app
+        .start_chat(&account, scratch.dir.path(), None)
+        .await
+        .unwrap()
+        .chat;
     let mut open = app
-        .open_chat_with("form-chat", Some(5), Some(ChatSubscribeArgsForm::Full))
+        .open_chat_with(&chat, Some(5), Some(ChatSubscribeArgsForm::Full))
         .await
         .unwrap();
-    assert_eq!(open.page.form, Some(ChatPageForm::Full));
+    let form = open.page.form;
+    if !real {
+        assert_eq!(form, Some(ChatPageForm::Full));
+    }
 
     let dropped = other
         .call_raw("test.drop", json!({"client": app.hub().welcome().client}))
-        .await
-        .unwrap();
-    assert_eq!(dropped["dropped"], true);
-    match next(&mut open.events).await {
-        StreamItem::Disconnected(_) => {}
-        other => panic!("expected Disconnected, got {other:?}"),
-    }
-    match next(&mut open.events).await {
-        StreamItem::Resumed { data, .. } | StreamItem::Reset(data) => {
+        .await;
+    match dropped {
+        Err(e) if real && e.code() == Some(faustian_proto::ErrorCode::UnknownOp) => {}
+        r => {
+            assert_eq!(r.unwrap()["dropped"], true);
+            match next(&mut open.events).await {
+                StreamItem::Disconnected(_) => {}
+                other => panic!("expected Disconnected, got {other:?}"),
+            }
+            let page = loop {
+                match next(&mut open.events).await {
+                    StreamItem::Resumed { data, .. } | StreamItem::Reset(data) => break data,
+                    // faustiand's state changes (starting → idle) may come in between.
+                    StreamItem::Event(_) => {}
+                    other => panic!("expected the re-open's page, got {other:?}"),
+                }
+            };
             assert_eq!(
-                data["form"], "full",
-                "the re-open asked for another form: {data}"
+                page.get("form").cloned(),
+                form.map(|f| json!(f)),
+                "the re-open asked for another form: {page}"
             );
         }
-        other => panic!("expected the re-open's page, got {other:?}"),
     }
     stop_hub(&other, &scratch).await;
 }
