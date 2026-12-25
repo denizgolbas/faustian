@@ -304,8 +304,10 @@
     queueReport();
   }
 
+  // At once, not with the next task: the host should know the page's parts by the time
+  // anything else the page sends after this drawing reaches it.
   function refresh() {
-    if (started) queueReport();
+    if (started) report();
   }
 
   Object.defineProperty(g, "faustianFocus", { value: Object.freeze({ start, chordOf, refresh }) });

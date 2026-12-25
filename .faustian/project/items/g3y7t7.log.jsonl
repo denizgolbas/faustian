@@ -14,3 +14,14 @@
 {"at":"2026-12-25T20:16:42Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #230: v2 style attributes applied via CSSOM under the island CSP (no unsafe-inline); scene 7/7 in WebKitGTK; #218 merged at b741a53"}
 {"at":"2026-12-25T20:21:41Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #235: ChatPane::on_page_gone / PageIn::Gone, the pane half of freezing; #230 merged at 629130c"}
 {"at":"2026-12-25T20:31:44Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #243: app chat island freeze/thaw keeps the draft (driver chat.freeze/chat.thaw, drive.rs test); #235 merged at 53b5b3e"}
+{"at":"2026-12-25T20:52:48Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #253: fa-shell-pane + fa-shell-live (shell page hub side out of the window); #243 merged at 4b9de92"}
+{"at":"2026-12-25T21:02:24Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #261: fa-shell-pane wires chat.close/forget/rename/resume and chats.history to the page; #253 merged at 6036962"}
+{"at":"2026-12-25T21:04:46Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #262: chat.flag from the row, the history's title from the hub; #261 merged at 71e5a3e"}
+{"at":"2026-12-25T21:16:07Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #267: chat page agent mark, unwired composer buttons hidden, strings in the system language; #262 merged at 2dec0fc"}
+{"at":"2026-12-25T21:17:06Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #268: live test checks the title again after faustiand #265; #267 merged at f496928"}
+{"at":"2026-12-25T21:19:28Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #269: shell pane App::Called for every chat call, rename/forget by name, act continue, subagents 0 (what c98tv5's #263/#266 shell_state gained)"}
+{"at":"2026-12-25T21:22:11Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #272: dialog's Giriş yap (newSignIn) -> App::SignIn, accounts re-read (newAccounts), account tool from the hub; #268, #269 merged"}
+{"at":"2026-12-25T21:26:50Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #273: close at work refused then stop:true (live test), failed chat reason drawn as an error (driver test); #272 merged"}
+{"at":"2026-12-25T21:32:49Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #276: chat page work mode back, wired to chat.option (automatic modes held back); #273 merged"}
+{"at":"2026-12-25T21:43:16Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #280: Giriş yap shows the hub's signIn command in the new agent dialog (window shell_state path and fa-shell-pane); #276 merged"}
+{"at":"2026-12-25T21:44:15Z","by":"agent Uşak 101","kind":"note","note":"PR #281: chat page reads faustiand's choices[].automatic (#277) instead of a copy of its rule"}
