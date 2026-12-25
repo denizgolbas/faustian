@@ -4,7 +4,7 @@ name: ci-pr-full
 # ci-pr-fast), everything on Windows (clippy, all test targets), stand-alone crates on both, two retries,
 # flaky-test report, and the stress run of the crates the PR changes. Ready pull requests (not drafts)
 # and every push to v3; on a push the Linux job runs all targets, since ci-pr-fast does not run there.
-# No macOS job here; macOS runs in the nightly lane, by hand.
+# macOS runs on push to v3 and by hand, never on a pull request. This lane replaces the `crates` workflow.
 on:
   push:
     branches: [v3]
@@ -12,6 +12,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - "deny.toml"
       - "crates/**"
       - "xtask/**"
       - "ci/**"
@@ -25,6 +26,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - "deny.toml"
       - "crates/**"
       - "xtask/**"
       - "ci/**"
@@ -63,14 +65,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        # No macOS job on pull requests (the free macOS queue takes hours); macOS runs on push to v3 and by hand.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "windows-2025"]' || '["ubuntu-24.04", "windows-2025", "macos-15"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: ${{ inputs.cold && format('ci-full-cold-{0}', github.run_id) || 'ci-full' }}
-      - name: clippy (Windows; Linux runs it in ci-pr-fast)
-        if: runner.os == 'Windows'
+      - name: clippy (Linux runs it in ci-pr-fast on a pull request)
+        if: runner.os != 'Linux' || github.event_name != 'pull_request'
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: tests (nextest, 2 retries, quarantined tests left out)
         run: |
