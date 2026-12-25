@@ -1,0 +1,28 @@
+[package]
+name = "faustiand"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "srgfc4 (Ü0 scope): the hub process. Life cycle from faustian-hub-life, wire from faustian-hub-wire, agent sessions over ACP (claude-agent-acp), chat ops: agent.start, chat.send, chat.subscribe."
+
+[[bin]]
+name = "faustiand"
+path = "src/main.rs"
+
+# Test stand-in for an ACP agent (it echoes): the tests run sessions without a real account.
+[[bin]]
+name = "faustian-acp-stub"
+path = "src/bin/acp_stub.rs"
+
+[dependencies]
+faustian-hub-life = { path = "../faustian-hub-life" }
+faustian-hub-wire = { path = "../faustian-hub-wire" }
+faustian-hub-client = { path = "../faustian-hub-client" }
+faustian-link = { path = "../faustian-link" }
+faustian-proto = { path = "../faustian-proto" }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "time", "sync", "macros", "signal", "process"] }
+
+[dev-dependencies]
+tempfile = "3"

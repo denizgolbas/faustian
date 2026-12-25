@@ -1,0 +1,409 @@
+//! The ops faustiand answers (Ü0 scope) and the agent sessions behind them.
+//!
+//! - `hub.status`, `hub.stop`
+//! - `agent.start {account, folder, prompt?}` → `{chat, nickname, state}`: a new chat; the agent
+//!   starts in the background (ACP `initialize`, `session/new`), then the prompt is sent
+//! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
+//!   message sent while the agent is starting or busy waits its turn
+//! - `chat.subscribe {chat, tail?, since?}` → `ChatPage` (answered in the chat lane), then
+//!   `chat.delta` events; `chat.unsubscribe {sub}`
+//! - `chats.list` → `ChatSummary` rows
+//!
+//! A chat's `meta.state`: starting → idle ⇄ running; failed when the agent cannot start or exits.
+
+use crate::acp::{Acp, FromAgent};
+use crate::agent;
+use crate::chats::{Chat, Sub, TAIL, delta};
+use faustian_hub_wire::{Conn, Handler, HubError, Lane};
+use faustian_proto::{Call, ErrorCode};
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use tokio::sync::watch;
+
+struct Session {
+    acp: Option<Arc<Acp>>,
+    session_id: Option<String>,
+    busy: bool,
+    queue: VecDeque<String>,
+}
+
+struct Entry {
+    chat: Chat,
+    session: Session,
+}
+
+pub struct Hub {
+    root: PathBuf,
+    epoch: u64,
+    chats: Mutex<BTreeMap<String, Entry>>,
+    next_chat: AtomicU64,
+    next_sub: AtomicU64,
+    stop: watch::Sender<bool>,
+    me: Weak<Hub>,
+}
+
+fn bad(msg: impl Into<String>) -> HubError {
+    HubError::new(ErrorCode::BadArgs, msg)
+}
+
+fn text_of(content: &Value) -> String {
+    match content {
+        Value::String(s) => s.clone(),
+        Value::Object(o) => o
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        Value::Array(a) => a.iter().map(text_of).collect(),
+        _ => String::new(),
+    }
+}
+
+impl Hub {
+    pub fn new(root: &Path, epoch: u64, stop: watch::Sender<bool>) -> Arc<Hub> {
+        Arc::new_cyclic(|me| Hub {
+            root: root.to_path_buf(),
+            epoch,
+            chats: Mutex::new(BTreeMap::new()),
+            next_chat: AtomicU64::new(0),
+            next_sub: AtomicU64::new(0),
+            stop,
+            me: me.clone(),
+        })
+    }
+
+    /// Chats that exist (an idle hub with none may exit).
+    pub fn chat_count(&self) -> usize {
+        self.chats.lock().unwrap().len()
+    }
+
+    /// Ends every agent process (the hub is stopping).
+    pub fn stop_agents(&self) {
+        for e in self.chats.lock().unwrap().values() {
+            if let Some(a) = &e.session.acp {
+                a.kill();
+            }
+        }
+    }
+
+    fn find<'a>(chats: &'a mut BTreeMap<String, Entry>, name: &str) -> Option<&'a mut Entry> {
+        if chats.contains_key(name) {
+            return chats.get_mut(name);
+        }
+        chats.values_mut().find(|e| e.chat.nickname == name)
+    }
+
+    fn with_chat<T>(&self, key: &str, f: impl FnOnce(&mut Entry) -> T) -> Option<T> {
+        self.chats.lock().unwrap().get_mut(key).map(f)
+    }
+
+    fn agent_start(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let s = |k: &str| args.get(k).and_then(Value::as_str);
+        let account = s("account").ok_or_else(|| bad("agent.start needs account"))?;
+        agent::check_account(account).map_err(bad)?;
+        let folder = s("folder").ok_or_else(|| bad("agent.start needs folder"))?;
+        let folder_path = Path::new(folder);
+        if !folder_path.is_absolute() || !folder_path.is_dir() {
+            return Err(bad(format!(
+                "folder {folder:?} is not an existing absolute folder"
+            )));
+        }
+        let n = self.next_chat.fetch_add(1, Ordering::Relaxed) + 1;
+        let key = format!("hub:{n}");
+        let nickname = format!("Chat {n}");
+        let chat = Chat::new(
+            key.clone(),
+            nickname.clone(),
+            account.into(),
+            folder.into(),
+            self.epoch,
+        );
+        let mut queue = VecDeque::new();
+        if let Some(p) = s("prompt").filter(|p| !p.is_empty()) {
+            queue.push_back(p.to_string());
+        }
+        self.chats.lock().unwrap().insert(
+            key.clone(),
+            Entry {
+                chat,
+                session: Session {
+                    acp: None,
+                    session_id: None,
+                    busy: false,
+                    queue,
+                },
+            },
+        );
+        let me = self.clone();
+        let (account, folder, k) = (account.to_string(), folder.to_string(), key.clone());
+        tokio::spawn(async move { me.open_session(k, account, folder).await });
+        Ok(json!({"chat": key, "nickname": nickname, "state": "starting"}))
+    }
+
+    async fn open_session(self: Arc<Self>, key: String, account: String, folder: String) {
+        let fail = |me: &Arc<Self>, why: String| {
+            me.with_chat(&key, |e| {
+                e.chat.close_open();
+                e.chat.add("notice", &why);
+                e.chat.set_state("failed");
+            });
+        };
+        let cmd = match agent::claude_command(&self.root, &account) {
+            Ok(c) => c,
+            Err(e) => return fail(&self, e),
+        };
+        let weak = self.me.clone();
+        let k = key.clone();
+        let tell: crate::acp::Tell = Arc::new(move |m| {
+            if let Some(me) = weak.upgrade() {
+                me.on_agent(&k, m);
+            }
+        });
+        let acp = match Acp::spawn(cmd, tell) {
+            Ok(a) => a,
+            Err(e) => return fail(&self, format!("the agent did not start: {e}")),
+        };
+        self.with_chat(&key, |e| e.session.acp = Some(acp.clone()));
+        let init = acp
+            .request(
+                "initialize",
+                json!({
+                    "protocolVersion": 1,
+                    "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}},
+                    "clientInfo": {"name": "faustian", "title": "Faustian", "version": env!("CARGO_PKG_VERSION")},
+                }),
+            )
+            .await;
+        if let Err(e) = init {
+            return fail(&self, format!("the agent did not answer initialize: {e}"));
+        }
+        let new = acp
+            .request("session/new", json!({"cwd": folder, "mcpServers": []}))
+            .await;
+        let sid = match new {
+            Ok(v) => match v.get("sessionId").and_then(Value::as_str) {
+                Some(s) => s.to_string(),
+                None => return fail(&self, "the agent opened no session".into()),
+            },
+            Err(e) => return fail(&self, format!("the agent could not open a session: {e}")),
+        };
+        self.with_chat(&key, |e| {
+            e.session.session_id = Some(sid);
+            e.chat.set_state("idle");
+        });
+        self.next_turn(&key);
+    }
+
+    /// Sends the next waiting message when the agent is ready and not busy.
+    fn next_turn(self: &Arc<Self>, key: &str) {
+        let go = self.with_chat(key, |e| {
+            let s = &mut e.session;
+            if s.busy || s.session_id.is_none() || s.acp.is_none() {
+                return None;
+            }
+            let text = s.queue.pop_front()?;
+            s.busy = true;
+            e.chat.close_open();
+            e.chat.set_state("running");
+            Some((s.acp.clone()?, s.session_id.clone()?, text))
+        });
+        let Some(Some((acp, sid, text))) = go else {
+            return;
+        };
+        let me = self.clone();
+        let key = key.to_string();
+        tokio::spawn(async move {
+            let r = acp
+                .request(
+                    "session/prompt",
+                    json!({"sessionId": sid, "prompt": [{"type": "text", "text": text}]}),
+                )
+                .await;
+            me.with_chat(&key, |e| {
+                e.session.busy = false;
+                e.chat.close_open();
+                if let Err(err) = &r {
+                    e.chat.add("notice", &format!("the turn failed: {err}"));
+                }
+                if e.chat.state != "failed" {
+                    e.chat.set_state("idle");
+                }
+            });
+            me.next_turn(&key);
+        });
+    }
+
+    fn on_agent(&self, key: &str, m: FromAgent) {
+        self.with_chat(key, |e| match m {
+            FromAgent::Update(p) => {
+                let u = &p["update"];
+                match u["sessionUpdate"].as_str().unwrap_or("") {
+                    "agent_message_chunk" => e.chat.stream("agent", &text_of(&u["content"])),
+                    "agent_thought_chunk" => e.chat.stream("thought", &text_of(&u["content"])),
+                    "tool_call" => {
+                        e.chat.close_open();
+                        let title = u["title"].as_str().unwrap_or("a tool");
+                        e.chat.add("notice", &format!("Tool: {title}"));
+                    }
+                    _ => {}
+                }
+            }
+            FromAgent::PermissionRefused(p) => {
+                e.chat.close_open();
+                let title = p["toolCall"]["title"].as_str().unwrap_or("an action");
+                e.chat.add(
+                    "notice",
+                    &format!("The agent asked to run {title}; refused (permissions are not in this preview yet)."),
+                );
+            }
+            FromAgent::Exited(code, tail) => {
+                e.session.acp = None;
+                e.session.busy = false;
+                e.chat.close_open();
+                let tail = tail.trim();
+                let why = match code {
+                    Some(c) => format!("the agent process exited (code {c})"),
+                    None => "the agent process exited".to_string(),
+                };
+                let text = if tail.is_empty() { why } else { format!("{why}: {tail}") };
+                e.chat.add("notice", &text);
+                e.chat.set_state("failed");
+            }
+        });
+    }
+
+    fn chat_send(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.send needs chat"))?;
+        let text = args
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.send needs text"))?;
+        let key = {
+            let mut chats = self.chats.lock().unwrap();
+            let e = Self::find(&mut chats, name)
+                .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+            if e.chat.state == "failed" {
+                return Err(HubError::new(
+                    ErrorCode::Failed,
+                    format!("chat {name:?} has failed; start a new one"),
+                ));
+            }
+            e.chat.close_open();
+            e.chat.add("user", text);
+            e.session.queue.push_back(text.to_string());
+            e.chat.key.clone()
+        };
+        let queued = self
+            .with_chat(&key, |e| e.session.busy || e.session.session_id.is_none())
+            .unwrap_or(false);
+        self.next_turn(&key);
+        Ok(json!({"chat": key, "status": "sent", "queued": queued}))
+    }
+
+    fn subscribe(&self, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let Some(name) = args.get("chat").and_then(Value::as_str) else {
+            return conn.reply(id, Err(bad("chat.subscribe needs chat")));
+        };
+        let tail = args
+            .get("tail")
+            .and_then(Value::as_u64)
+            .map_or(TAIL, |t| t.min(200) as usize);
+        let since = args
+            .get("since")
+            .and_then(|s| Some((s.get("epoch")?.as_u64()?, s.get("seq")?.as_u64()?)));
+        let mut chats = self.chats.lock().unwrap();
+        let Some(e) = Self::find(&mut chats, name) else {
+            return conn.reply(
+                id,
+                Err(HubError::new(
+                    ErrorCode::NotFound,
+                    format!("no chat {name:?}"),
+                )),
+            );
+        };
+        let sub = format!("s{}", self.next_sub.fetch_add(1, Ordering::Relaxed) + 1);
+        let replay = since.and_then(|(ep, n)| e.chat.since(ep, n));
+        let page = e
+            .chat
+            .page(tail, Some(&sub), since.is_some() && replay.is_none());
+        // The page goes in the chat lane, then what is replayed, then live deltas: one order.
+        conn.reply_in(Lane::Chat, id, Ok(page));
+        for (n, d) in replay.unwrap_or_default() {
+            let _ = conn.send_in(Lane::Chat, &delta(&sub, n, &d));
+        }
+        e.chat.subs.push(Sub {
+            conn: conn.clone(),
+            id: sub,
+        });
+    }
+
+    fn unsubscribe(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let sub = args
+            .get("sub")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.unsubscribe needs sub"))?;
+        for e in self.chats.lock().unwrap().values_mut() {
+            e.chat
+                .subs
+                .retain(|s| !(s.id == sub && s.conn.id() == conn.id()));
+        }
+        Ok(json!({"sub": sub}))
+    }
+}
+
+impl Handler for Hub {
+    fn call(&self, conn: &Conn, call: Call) {
+        // `self` is behind the server's Arc; the session tasks need an Arc of their own.
+        let me = self.arc();
+        let args = call.args.unwrap_or_default();
+        let r = match call.op.as_str() {
+            "hub.status" => Ok(json!({
+                "protocol": faustian_proto::PROTOCOL,
+                "version": env!("CARGO_PKG_VERSION"),
+                "pid": std::process::id(),
+                "state": "ready",
+                "epoch": self.epoch,
+                "chats": self.chat_count(),
+            })),
+            "hub.stop" => {
+                let _ = self.stop.send(true);
+                Ok(json!({"stopping": true}))
+            }
+            "agent.start" => me.agent_start(&args),
+            "chat.send" => me.chat_send(&args),
+            "chat.subscribe" => return self.subscribe(conn, call.id, &args),
+            "chat.unsubscribe" => self.unsubscribe(conn, &args),
+            "chats.list" => Ok(Value::Array(
+                self.chats
+                    .lock()
+                    .unwrap()
+                    .values()
+                    .map(|e| e.chat.summary())
+                    .collect(),
+            )),
+            other => Err(HubError::new(
+                ErrorCode::UnknownOp,
+                format!("unknown operation: {other}"),
+            )),
+        };
+        conn.reply(call.id, r);
+    }
+
+    fn closed(&self, conn: &Conn) {
+        for e in self.chats.lock().unwrap().values_mut() {
+            e.chat.subs.retain(|s| s.conn.id() != conn.id());
+        }
+    }
+}
+
+impl Hub {
+    fn arc(&self) -> Arc<Hub> {
+        self.me.upgrade().expect("the hub is alive while it serves")
+    }
+}
