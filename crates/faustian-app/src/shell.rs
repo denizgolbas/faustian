@@ -1,5 +1,7 @@
-//! The shell island's page, compiled in and served on `faustian-island://shell/` (macOS
-//! spelling; `origin` gives each OS its own). The CSP and `/bridge.js` are s1-bridge's.
+//! The shell island's page: v2's shell (its agents area) unchanged, on bridge v1 through
+//! `assets/shell/compat.js`, compiled in and served on `faustian-island://shell/` (macOS
+//! spelling; `origin` gives each OS its own). The CSP and `/bridge.js` are s1-bridge's. What
+//! the page draws comes from [`crate::shell_state`].
 
 use s1_bridge::{
     assets::{self, Asset},
@@ -9,22 +11,82 @@ use s1_bridge::{
 pub const KIND: &str = "shell";
 pub const START: &str = "/index.html";
 
+/// v2's shell files (`assets/v2`, see its README), by their path under `/v2/`.
+const V2: &[(&str, &[u8])] = &[
+    (
+        "shared/tokens.css",
+        include_bytes!("../assets/v2/shared/tokens.css"),
+    ),
+    (
+        "shell/shell.css",
+        include_bytes!("../assets/v2/shell/shell.css"),
+    ),
+    (
+        "shell/states.css",
+        include_bytes!("../assets/v2/shell/states.css"),
+    ),
+    (
+        "shell/areas/ajanlar.css",
+        include_bytes!("../assets/v2/shell/areas/ajanlar.css"),
+    ),
+    (
+        "shell/states.js",
+        include_bytes!("../assets/v2/shell/states.js"),
+    ),
+    (
+        "shell/shell.js",
+        include_bytes!("../assets/v2/shell/shell.js"),
+    ),
+    (
+        "shell/clip.js",
+        include_bytes!("../assets/v2/shell/clip.js"),
+    ),
+    (
+        "shell/chat-order.js",
+        include_bytes!("../assets/v2/shell/chat-order.js"),
+    ),
+    (
+        "shell/areas/ajanlar.js",
+        include_bytes!("../assets/v2/shell/areas/ajanlar.js"),
+    ),
+    (
+        "tools/claude.svg",
+        include_bytes!("../assets/v2/tools/claude.svg"),
+    ),
+];
+
+/// Where the page finds the tools' logos (v2's state `logoBase`).
+pub const LOGO_BASE: &str = "/v2/tools/";
+
 /// The shell page's files; every one gets the CSP header.
 pub fn asset(path: &str) -> Option<Asset> {
-    let (content_type, body): (_, &'static [u8]) = match path {
+    const JS: &str = "text/javascript; charset=utf-8";
+    const CSS: &str = "text/css; charset=utf-8";
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    let (content_type, body): (&'static str, &'static [u8]) = match path {
         "/" | "/index.html" => (
             "text/html; charset=utf-8",
             include_bytes!("../assets/shell/index.html"),
         ),
-        "/shell.css" => (
-            "text/css; charset=utf-8",
-            include_bytes!("../assets/shell/shell.css"),
-        ),
-        "/shell.js" => (
-            "text/javascript; charset=utf-8",
-            include_bytes!("../assets/shell/shell.js"),
-        ),
-        _ => return assets::shared(path),
+        "/shell/compat.js" => (JS, include_bytes!("../assets/shell/compat.js")),
+        // The theme variables a VS Code web view gave v2's pages: the chat page's.
+        "/shell/theme.css" => (CSS, include_bytes!("../assets/chat/theme.css")),
+        p => match p
+            .strip_prefix("/v2/")
+            .and_then(|f| V2.iter().find(|(n, _)| *n == f))
+        {
+            Some((name, body)) => (
+                if name.ends_with(".css") {
+                    CSS
+                } else if name.ends_with(".svg") {
+                    "image/svg+xml"
+                } else {
+                    JS
+                },
+                *body,
+            ),
+            None => return assets::shared(path),
+        },
     };
     Some(Asset {
         content_type,
@@ -52,20 +114,24 @@ pub fn allow(url: &str, platform: Platform) -> bool {
 mod tests {
     use super::*;
 
+    /// Every script, stylesheet and logo the page names is served on the shell origin only.
     #[test]
     fn serves_the_shell_and_the_shared_bridge_on_its_origin_only() {
         let p = Platform::Mac;
-        for url in [
-            start(p),
-            origin::url(KIND, "/shell.js", p),
-            origin::url(KIND, "/shell.css?v=1", p),
-            origin::url(KIND, "/bridge.js", p),
-        ] {
+        let html = std::str::from_utf8(asset(START).unwrap().body).unwrap();
+        let named: Vec<&str> = html
+            .split(['"'])
+            .filter(|s| s.starts_with('/') && s.len() > 1)
+            .collect();
+        assert!(named.len() >= 12, "{named:?}");
+        let logo = format!("{LOGO_BASE}claude.svg");
+        for path in named.iter().copied().chain([logo.as_str()]) {
+            let url = origin::url(KIND, path, p);
             let a = serve(&url, p).unwrap_or_else(|| panic!("{url} not served"));
-            assert!(a.csp_header, "{url} without the CSP header");
+            assert!(a.csp_header && !a.body.is_empty(), "{url}");
         }
         assert!(serve(&origin::url(KIND, "/nope.js", p), p).is_none());
-        assert!(serve(&origin::url("chat", "/shell.js", p), p).is_none());
+        assert!(serve(&origin::url("chat", "/shell/compat.js", p), p).is_none());
         assert!(allow(&start(p), p));
         assert!(!allow("https://example.com/", p));
     }
@@ -73,13 +139,18 @@ mod tests {
     #[test]
     fn the_page_speaks_bridge_v1_as_a_shell() {
         let html = std::str::from_utf8(asset(START).unwrap().body).unwrap();
-        assert!(html.contains("/bridge.js") && html.contains("/shell.js"));
         assert!(
             !html.contains("<script>"),
             "the island CSP allows no inline script"
         );
-        let js = std::str::from_utf8(asset("/shell.js").unwrap().body).unwrap();
-        assert!(js.contains("kind: \"shell\"") && js.contains("bridge.ready()"));
+        // The bridge and the shim come before v2's scripts, which call acquireVsCodeApi at once.
+        let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("no {s}"));
+        assert!(at("/bridge.js") < at("/shell/compat.js"));
+        assert!(at("/shell/compat.js") < at("/v2/shell/states.js"));
+        assert!(at("/v2/shell/shell.js") < at("/v2/shell/areas/ajanlar.js"));
+        let js = std::str::from_utf8(asset("/shell/compat.js").unwrap().body).unwrap();
+        assert!(js.contains("kind: \"shell\"") && js.contains("B.ready()"));
+        assert!(js.contains("acquireVsCodeApi"));
         assert!(fa_island_proto::IslandBridge::new(KIND, Platform::Mac, false).is_some());
     }
 }

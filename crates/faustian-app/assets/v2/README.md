@@ -11,3 +11,12 @@ at the same commit. The page reads it as `window.STR` (`src/chat.rs` `boot_js`).
 
 They move to v3's own design later (6ywhky); until then they are kept as they are, so a diff
 against v2 shows every change.
+
+## The shell page
+
+Copied the same way, unchanged, at the same commit, for the shell island: `shell/states.js`,
+`shell/shell.js`, `shell/clip.js`, `shell/chat-order.js`, `shell/areas/ajanlar.js`,
+`shell/shell.css`, `shell/states.css`, `shell/areas/ajanlar.css`, and `tools/claude.svg` (the
+logo a chat row shows). Their order is v2's (`extension/shell/window.js` `html()`). The page
+runs on bridge v1 through `assets/shell/compat.js` (this crate's own, not v2's); the state the
+page draws is built by `src/shell_state.rs`.
