@@ -1923,6 +1923,7 @@ dependencies = [
  "fa-island-host",
  "fa-island-proto",
  "fa-islands",
+ "fa-shell-pane",
  "faustian-hub-client",
  "faustian-hub-life",
  "faustian-link",
