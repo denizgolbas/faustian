@@ -1781,6 +1781,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fa-islands"
+version = "0.0.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
