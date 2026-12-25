@@ -9,8 +9,8 @@ blockedBy: [nbhdjh]
 createdBy: agent Planlayıcı
 owner: agent Uşak 67
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T23:46:25Z
-rev: 6
+updated: 2026-12-25T06:53:03Z
+rev: 7
 account: claude-altay-ea-claude
 effort: high
 mode: auto
