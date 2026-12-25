@@ -49,8 +49,8 @@
       return s;
     },
   });
-  // For the app's own page scripts (rowmenu.js): post as v2 does without taking the API, and
-  // the id of the chat drawn under a name.
+  // For the app's own page scripts (rowmenu.js, firstrun.js): post as v2 does without taking
+  // the API, the id of the chat drawn under a name, and the accounts drawn.
   Object.defineProperty(window, "faustianShell", {
     value: Object.freeze({
       post: (m) => api.postMessage(m),
@@ -58,6 +58,7 @@
         const c = drawn && Array.isArray(drawn.chats) ? drawn.chats.find((x) => x.name === name) : null;
         return c ? c.id : null;
       },
+      accounts: () => (drawn && Array.isArray(drawn.accounts) ? drawn.accounts : []),
     }),
   });
   let taken = false;
@@ -101,6 +102,8 @@
     drawn = env.b.data;
     deliver({ ...env.b.data, type: "state" });
     tell();
+    // For the app's own page scripts: v2 does not draw again what a state left unchanged.
+    window.dispatchEvent(new CustomEvent("faustian-state"));
   });
   B.on("shell.pageMsg", (env) => {
     if (!env.b || typeof env.b.page !== "string") return;

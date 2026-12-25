@@ -461,6 +461,16 @@ mod on {
                     })
                 })
             }
+            // As if the window became the active one (a hidden window never does).
+            "window.activated" => {
+                let done = this.update(cx, |w, _| w.activated());
+                with(|d| {
+                    d.send(match done {
+                        Ok(()) => Response::ok(re, json!({})),
+                        Err(e) => Response::err(re, "gone", e.to_string()),
+                    })
+                })
+            }
             "quit" => {
                 with(|d| {
                     d.send(Response::ok(re, json!({})));
