@@ -358,7 +358,12 @@ impl Hub {
             (self.say)("chats.skipped", json!({"files": skipped.len()}));
         }
         let mut chats = self.chats.lock().unwrap();
-        let mut top = 0;
+        // A file that could not be read keeps its number: no new chat is written over it.
+        let mut top = skipped
+            .iter()
+            .filter_map(|p| p.file_stem()?.to_str()?.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0);
         for s in saved {
             top = top.max(crate::store::number_of(&s.key).unwrap_or(0));
             let mut session = Session::new(VecDeque::new());

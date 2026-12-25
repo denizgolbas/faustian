@@ -884,6 +884,20 @@ impl Render for AppWindow {
         } else {
             Vec::new()
         };
+        // The hub could not be reached: what happened, what to do, and the detail (with the
+        // hub log's last lines), under the top bar.
+        let failure = match &self.hub_state {
+            Some(FromHub::Failed { why, .. }) => Some(
+                drive::tag(div(), "app.label.hub-failure".into(), why)
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .bg(rgb(0x3a1f22))
+                    .text_color(rgb(0xf2c4c4))
+                    .child(why.clone()),
+            ),
+            _ => None,
+        };
         let shell_view = self.shell.as_ref().map(|p| p.island.view.clone());
         // The chat over the shell's middle column; over the whole area until the shell said
         // where; not shown while the shell has no room for it (the new agent dialog is open).
@@ -951,6 +965,7 @@ impl Render for AppWindow {
                             .child(self.status.clone()),
                     ),
             )
+            .children(failure)
             .child(
                 div()
                     .flex_1()
