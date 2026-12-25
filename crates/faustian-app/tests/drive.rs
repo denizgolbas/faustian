@@ -436,6 +436,52 @@ fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
     r.end(steps, "quit");
 }
 
+/// Nothing opens a file yet and nothing undoes an edit: a change's card keeps its lines but
+/// shows no button ("Kodda aç", "Geri al", "Farkı aç"), and its file path is not drawn as a
+/// link.
+#[test]
+fn a_changes_card_shows_no_button_that_does_nothing() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "run-tools")?;
+        drawn(&r, "echo: run-tools")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .step.ok .diff .lines .l", "timeout_ms": 20000}),
+        )?;
+        let page = r.call(
+            "island.eval",
+            json!({"js": "const shown = (e) => getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0; \
+                const box = document.querySelector('#log .step.ok .diff'); \
+                const path = box.closest('.step').querySelector('.head [data-act=\"file\"]'); \
+                return JSON.stringify({ \
+                  buttons: [...box.querySelectorAll('.dh button, .dh a')].map((b) => b.textContent), \
+                  shown: [...box.querySelectorAll('.dh button, .dh a')].filter(shown).map((b) => b.textContent), \
+                  lines: box.querySelectorAll('.lines .l').length, \
+                  path: path ? { text: path.textContent, cursor: getComputedStyle(path).cursor, \
+                    line: getComputedStyle(path).textDecorationLine } : null });"}),
+        )?;
+        let page: Value = serde_json::from_str(page.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {page}"))?;
+        // v2's skin draws the buttons; the pane's rules hide every one of them.
+        assert!(page["buttons"].to_string().contains("Kodda aç"), "{page}");
+        assert_eq!(page["shown"], json!([]), "{page}");
+        assert!(page["lines"].as_u64().unwrap_or(0) >= 2, "{page}");
+        let path = &page["path"];
+        assert!(
+            path["text"].as_str().unwrap_or("").contains("notes.md"),
+            "{page}"
+        );
+        assert_ne!(path["cursor"], "pointer", "{page}");
+        assert_eq!(path["line"], "none", "{page}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An agent that dies in the middle of a turn: the page says why as the error box (the
 /// chat's last notice), the turn's working line goes, and the next message starts the agent
 /// again and is answered.
@@ -859,6 +905,113 @@ fn the_agents_commands_are_offered_behind_the_slash_button() {
         assert_eq!(value, "/review ");
         r.call("island.click", json!({"selector": "#go"}))?;
         drawn(&r, "echo: /review")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// v2's copy buttons put their text on the clipboard (the page asks its host, `copy`; the shim
+/// copies itself): an answer's "Kopyala" its text, a code block's its code. The web view's copy
+/// is recorded here rather than run, so the Mac's clipboard is left alone.
+#[test]
+fn the_copy_buttons_copy_the_answer_and_the_code() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "kod\n```\nlet x = 1;\n```")?;
+        drawn(&r, "echo: kod")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .md pre button.copy", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the code's copy button: {e}"))?;
+        // What the web view would copy: the selected text when "copy" runs.
+        r.call(
+            "island.eval",
+            json!({"js": "window.faCopied = []; document.execCommand = (c) => { \
+                if (c === 'copy') { const e = document.activeElement; \
+                  window.faCopied.push(e && 'value' in e ? e.value.slice(e.selectionStart, e.selectionEnd) : String(getSelection())); } \
+                return true; }; return 'ok';"}),
+        )?;
+        let copied = |r: &Run| -> Result<Vec<String>, String> {
+            let v = r.call(
+                "island.eval",
+                json!({"js": "return JSON.stringify(window.faCopied);"}),
+            )?;
+            serde_json::from_str(v.as_str().unwrap_or("[]")).map_err(|e| format!("{e}: {v}"))
+        };
+        r.call(
+            "island.eval",
+            json!({"js": "const ns = document.querySelectorAll('#log > .step button.copy[data-act=\"copy\"]'); \
+                ns[ns.length - 1].click(); return 'ok';"}),
+        )?;
+        let got = copied(&r)?;
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(
+            got[0].starts_with("echo: kod") && got[0].contains("let x = 1;"),
+            "{got:?}"
+        );
+        r.call(
+            "island.eval",
+            json!({"js": "const ns = document.querySelectorAll('#log .md pre button.copy'); \
+                ns[ns.length - 1].click(); return 'ok';"}),
+        )?;
+        let got = copied(&r)?;
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[1].trim(), "let x = 1;", "{got:?}");
+        // The focus goes back where it was (the composer: a script's click moves none), not to
+        // the body the shim's hidden box left.
+        let focus = r.call(
+            "island.eval",
+            json!({"js": "document.getElementById('input').focus(); \
+                const ns = document.querySelectorAll('#log .md pre button.copy'); ns[ns.length - 1].click(); \
+                const a = document.activeElement; return a && a.isConnected ? a.id : '';"}),
+        )?;
+        assert_eq!(focus, "input");
+        let left = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('body > textarea').length;"}),
+        )?;
+        assert_eq!(left, 0, "the hidden box goes");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A web link in an answer: v2's menu on it, "Tarayıcıda aç" asks the window to open it
+/// (`link.open`); the window opens it in the default browser, under the driver only says so.
+#[test]
+fn a_link_in_an_answer_is_handed_to_the_browser() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "bak [site](https://example.com/sayfa)")?;
+        drawn(&r, "echo: bak")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .md a[href=\"https://example.com/sayfa\"]", "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"selector": "#log .md a[href=\"https://example.com/sayfa\"]"}),
+        )?;
+        let after = r.seq()?;
+        let picked = r.call(
+            "island.eval",
+            json!({"js": "const it = [...document.querySelectorAll('#menu .it')] \
+                .find((e) => e.textContent.includes('Tarayıcı')); if (!it) return 'none'; it.click(); return 'ok';"}),
+        )?;
+        assert_eq!(picked, "ok");
+        let opened = r.event("open_link", after)?;
+        assert_eq!(opened["url"], "https://example.com/sayfa", "{opened}");
+        assert_eq!(
+            opened["opened"], false,
+            "no browser under the driver: {opened}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");

@@ -13,7 +13,11 @@ use t01_driver::client::{self, Listener};
 use crate::common::Scratch;
 
 const ACP: &str = env!("CARGO_BIN_EXE_faustian-app-acp-stub");
-const CALL: Duration = Duration::from_secs(30);
+/// Every wait below is for an event or a state of a page, never for time to pass. These are
+/// only how long a wait may last before the test gives up; long, because the machine may be
+/// very busy (other agents build and test on it), and a met condition returns at once.
+pub const WAIT_MS: u64 = 90_000;
+const CALL: Duration = Duration::from_secs(120);
 
 /// The app, hidden, with the test driver connected.
 pub struct Driven<'a> {
@@ -48,7 +52,7 @@ impl Driven<'_> {
     pub fn there(&self, island: &str, selector: &str) -> Result<Value, String> {
         self.call(
             "island.wait_for",
-            json!({"island": island, "selector": selector, "timeout_ms": 20000}),
+            json!({"island": island, "selector": selector, "timeout_ms": WAIT_MS}),
         )
     }
 
@@ -56,7 +60,7 @@ impl Driven<'_> {
     pub fn event(&self, name: &str, after: u64) -> Result<u64, String> {
         let e = self.call(
             "wait_for",
-            json!({"cond": {"event": name, "after": after}, "timeout_ms": 20000}),
+            json!({"cond": {"event": name, "after": after}, "timeout_ms": WAIT_MS}),
         )?;
         e["event"]["seq"]
             .as_u64()
@@ -69,7 +73,7 @@ impl Driven<'_> {
             let e = self
                 .call(
                     "wait_for",
-                    json!({"cond": {"event": "focus", "after": after}, "timeout_ms": 20000}),
+                    json!({"cond": {"event": "focus", "after": after}, "timeout_ms": WAIT_MS}),
                 )
                 .map_err(|e| format!("waiting for owner {want}: {e}"))?;
             after = e["event"]["seq"]
@@ -85,7 +89,7 @@ impl Driven<'_> {
     pub fn start_chat(&self) -> Result<u64, String> {
         let ready = self.call(
             "wait_for",
-            json!({"cond": {"event": "hub_ready"}, "timeout_ms": 20000}),
+            json!({"cond": {"event": "hub_ready"}, "timeout_ms": WAIT_MS}),
         )?;
         let account = ready["event"]["data"]["accounts"][0]
             .as_str()
@@ -94,7 +98,7 @@ impl Driven<'_> {
         let button = format!("app.button.account-{account}");
         self.call(
             "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
+            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": WAIT_MS}),
         )?;
         let t = self.last_seq()?;
         self.call("click", json!({"test_id": button}))?;
@@ -118,7 +122,7 @@ impl Driven<'_> {
         self.call("island.click", json!({"selector": "#go"}))?;
         self.call(
             "island.wait_for",
-            json!({"selector": "#log", "text": "echo: merhaba", "timeout_ms": 20000}),
+            json!({"selector": "#log", "text": "echo: merhaba", "timeout_ms": WAIT_MS}),
         )?;
         // Its turn is over in the list too: closing it asks nothing.
         self.there("shell", "#root .inbox .list > .it.on .l3:not(:has(.dot))")?;
@@ -154,7 +158,7 @@ pub fn driven(run: impl FnOnce(&Driven) -> Result<(), String>) {
             "--automation-home",
             drv.dir.to_str().unwrap(),
             "--exit-after-ms",
-            "120000",
+            "600000",
         ])
         .env("FAUSTIAN_HOME", s.home())
         .env("FAUSTIAN_TEST_ACP", ACP)
@@ -170,11 +174,11 @@ pub fn driven(run: impl FnOnce(&Driven) -> Result<(), String>) {
             .collect::<Vec<_>>()
     });
     let all = || -> Result<(), String> {
-        let (c, _, _) = listener.accept(&drv, Duration::from_secs(30))?;
+        let (c, _, _) = listener.accept(&drv, Duration::from_secs(120))?;
         let d = Driven { c: &c };
         run(&d)?;
         d.call("quit", json!({}))?;
-        if !c.wait_closed(Duration::from_secs(10)) {
+        if !c.wait_closed(Duration::from_secs(60)) {
             return Err("the app did not close".into());
         }
         Ok(())

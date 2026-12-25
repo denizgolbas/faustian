@@ -65,14 +65,13 @@ mod on {
     };
 
     use crate::window::AppWindow;
+    use fa_island_host::mac::Pump;
     use faustian_app::{Args, TOP_BAR_HEIGHT};
     use gpui::{
         AnyElement, AsyncWindowContext, Bounds, Div, IntoElement, Modifiers, MouseButton,
         MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, PlatformInput, Styled,
         WeakEntity, WindowOptions, canvas, point, px,
     };
-    use objc2::{msg_send, rc::Retained, runtime::AnyObject};
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use s1_bridge::envelope::Envelope;
     use serde_json::{Value, json};
     use t01_driver::{
@@ -101,7 +100,7 @@ mod on {
         /// Island calls in flight (the page answers them, not the core).
         island: HashSet<u64>,
         answers: Answers,
-        pump: Option<FramePump>,
+        pump: Option<Pump>,
     }
 
     thread_local! {
@@ -265,11 +264,7 @@ mod on {
             return;
         };
         if with(|d| d.pump.is_none()) == Some(true) {
-            let raw = cx
-                .update(|window, _| HasWindowHandle::window_handle(window).map(|h| h.as_raw()))
-                .ok()
-                .and_then(Result::ok);
-            let pump = raw.and_then(FramePump::new);
+            let pump = cx.update(|window, _| Pump::new(window)).ok().flatten();
             with(|d| d.pump = pump);
         }
         for msg in msgs {
@@ -311,7 +306,7 @@ mod on {
         // Outside any borrow: drawing runs the tag canvases, which borrow the driver.
         let pump = with(|d| d.pump.take()).flatten();
         if let Some(p) = pump {
-            p.display();
+            p.draw();
             with(|d| d.pump = Some(p));
         }
     }
@@ -594,35 +589,6 @@ mod on {
                 Response::err(re, "island", format!("the page answered {text}"))
             };
             self.send(r);
-        }
-    }
-
-    /// A hidden window gets no display-link frames: this asks GPUI's layer to display, which
-    /// runs GPUI's frame at once (as `t01-driver`'s and `s1-island`'s pumps). Called outside
-    /// any GPUI update.
-    struct FramePump {
-        view: Retained<AnyObject>,
-    }
-
-    impl FramePump {
-        fn new(raw: RawWindowHandle) -> Option<Self> {
-            let RawWindowHandle::AppKit(handle) = raw else {
-                return None;
-            };
-            // SAFETY: the handle's view is GPUI's live NSView; retaining it keeps it alive.
-            let view = unsafe { Retained::retain(handle.ns_view.as_ptr().cast::<AnyObject>()) }?;
-            Some(Self { view })
-        }
-
-        fn display(&self) {
-            // SAFETY: main thread; the layer is nil-checked.
-            unsafe {
-                let layer: *mut AnyObject = msg_send![&*self.view, layer];
-                if !layer.is_null() {
-                    let _: () = msg_send![layer, setNeedsDisplay];
-                    let _: () = msg_send![layer, displayIfNeeded];
-                }
-            }
         }
     }
 }

@@ -1,7 +1,7 @@
 use fa_chat_pane::{
     Call, ChatPane, HubIn, Out,
     model::{Applied, ChatModel, placeholder},
-    page::{COMPAT_JS, Urls, chat_html},
+    page::{COMPAT_JS, PANE_CSS, Urls, chat_html},
     replay::{PLAYED, Replay},
 };
 use fa_island_proto::check_host;
@@ -696,6 +696,48 @@ fn tool_plan_subagent_and_thought_items_have_every_field_v2s_page_reads() {
 }
 
 #[test]
+fn only_web_links_are_handed_to_the_browser() {
+    use fa_chat_pane::pane::{LINK_MAX, link_to_open};
+    let ask = |url: Value| {
+        link_to_open(&Envelope::event(
+            "link.open",
+            Some(json!({ "url": url, "where": "browser" })),
+        ))
+    };
+    assert_eq!(
+        ask(json!("https://example.com/a?b=1")).as_deref(),
+        Some("https://example.com/a?b=1")
+    );
+    assert_eq!(
+        ask(json!(" HTTP://example.com ")).as_deref(),
+        Some("HTTP://example.com")
+    );
+    for bad in [
+        json!("file:///etc/passwd"),
+        json!("javascript:alert(1)"),
+        json!("vscode://open"),
+        json!("mailto:a@example.com"),
+        json!("https://"),
+        json!("https://exa mple.com"),
+        json!("https://example.com/\nx"),
+        json!(""),
+        json!(3),
+        json!(format!("https://example.com/{}", "a".repeat(LINK_MAX))),
+    ] {
+        assert_eq!(ask(bad.clone()), None, "{bad}");
+    }
+    // Another row, or none: nothing to open.
+    assert_eq!(
+        link_to_open(&Envelope::event(
+            "chat.send",
+            Some(json!({"url": "https://example.com"}))
+        )),
+        None
+    );
+    assert_eq!(link_to_open(&Envelope::event("link.open", None)), None);
+}
+
+#[test]
 fn faustiands_header_is_filled_in_to_what_v2s_page_reads() {
     use fa_chat_pane::pane::page_meta;
     let hub = json!({ "nickname": "Chat 1", "state": "idle", "cwd": "/w", "account": "claude-2" });
@@ -859,4 +901,17 @@ fn a_setting_picked_on_the_page_goes_to_the_hub_and_modes_that_act_alone_are_hel
         ))
         .is_empty()
     );
+}
+
+#[test]
+fn the_pane_hides_a_changes_buttons_that_nothing_answers() {
+    // No editor opens a file and no hub op undoes an edit yet (the window's drive test checks
+    // the drawn card).
+    for rule in [
+        ".diff .dh [data-act=\"diff\"]",
+        ".diff .dh.skin > button.sb",
+        "[data-act=\"file\"]",
+    ] {
+        assert!(PANE_CSS.contains(rule), "{rule}");
+    }
 }

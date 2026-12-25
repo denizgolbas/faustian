@@ -48,3 +48,18 @@
 #queue button[data-act="steerQueued"] {
   display: none !important;
 }
+
+/* Nothing opens a file yet (there is no editor) and faustiand has no op to undo an edit: a
+   change's "Kodda aç" and "Geri al" (v2's skin), v2's "Farkı aç" link, and a file path's look
+   of a link go. The change itself stays drawn in its tool card. */
+.diff .dh [data-act="diff"],
+.diff .dh.skin > button.sb {
+  display: none !important;
+}
+[data-act="file"] {
+  cursor: inherit !important;
+  text-decoration: none !important;
+}
+.md a.path[data-act="file"] {
+  color: inherit !important;
+}

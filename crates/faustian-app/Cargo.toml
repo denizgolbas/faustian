@@ -57,6 +57,8 @@ required-features = ["test-acp-stub"]
 anyhow = "1"
 fa-chat-live = { path = "../fa-chat-live" }
 fa-chat-pane = { path = "../fa-chat-pane" }
+# The island host on every OS: WKWebView on macOS, WebKitGTK on Linux, WebView2 on Windows.
+fa-island-host = { path = "../fa-island-host" }
 fa-island-proto = { path = "../fa-island-proto" }
 fa-islands = { path = "../fa-islands" }
 faustian-hub-client = { path = "../faustian-hub-client" }
@@ -79,20 +81,6 @@ serde_json = "1"
 sys-locale = "0.3"
 t01-driver = { path = "../t01-driver", optional = true }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "macros"] }
-
-# The island host is macOS first (Ü0, plan/13); the Linux and Windows hosts come from S3's
-# (WebKitGTK, WebView2). Until then the binary says that its host is pending there.
-[target.'cfg(target_os = "macos")'.dependencies]
-wry = { version = "=0.58.2", default-features = false }
-objc2 = "0.6"
-# The completion block of WKWebView's snapshot (the test driver's `island.snapshot`).
-block2 = "0.6"
-raw-window-handle = "0.6"
-
-# Linux (WebKitGTK) and Windows (WebView2): the web views of the shared host crate, behind
-# `src/child/host.rs`.
-[target.'cfg(any(target_os = "linux", windows))'.dependencies]
-fa-island-host = { path = "../fa-island-host" }
 
 [dev-dependencies]
 # `tests/look.rs` puts the islands' pictures together into one of the window.

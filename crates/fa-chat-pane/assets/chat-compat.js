@@ -15,6 +15,10 @@
 //         | "handover" | "restart" | "mcpRefresh"}  the row of the same name
 //   {type:"option", id, value}       chat.option {key: id, value}
 //   {type:"autoApprove"}             chat.autoApprove {on}, the opposite of what the page shows
+//   {type:"copy", text}              nothing: the shim writes the text to the clipboard itself
+//                                    (v2's copy buttons and Cmd+C on selected chat text)
+//   {type:"openLink", how:"copy"}    the same with the link
+//   {type:"openLink", url}           link.open {url, where: "browser"}: the window opens it
 //   {type:"ready"}                   nothing: the bridge's sys.ready says it
 //   anything else                    dropped (logged once per type)
 //
@@ -73,10 +77,43 @@
     restart: () => ({}),
     mcpRefresh: () => ({}),
   };
+  // The web view's own copy (a hidden text box selected, "copy" run within the click or key
+  // that asked), the async clipboard as the fallback; the focus goes back where it was.
+  const toClipboard = (text) => {
+    const t = String(text || "");
+    if (!t) return;
+    const back = document.activeElement;
+    const box = document.createElement("textarea");
+    box.value = t;
+    box.setAttribute("readonly", "");
+    box.style.position = "fixed";
+    box.style.opacity = "0";
+    box.style.pointerEvents = "none";
+    document.body.append(box);
+    box.select();
+    let done = false;
+    try {
+      done = document.execCommand("copy");
+    } catch (_) {
+      done = false;
+    }
+    box.remove();
+    if (back && typeof back.focus === "function") back.focus();
+    if (!done && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {});
+  };
   const post = (m) => {
     if (!m || typeof m.type !== "string") return;
     switch (m.type) {
       case "ready":
+        return;
+      case "copy":
+        toClipboard(m.text);
+        return;
+      case "openLink":
+        // "Tarayıcıda aç" and "Önizlemede aç" (the app has no preview beside the chat) both open
+        // the default browser; the host opens only http and https.
+        if (m.how === "copy") toClipboard(m.url);
+        else B.send("link.open", { url: String(m.url || ""), where: "browser" });
         return;
       case "send":
         B.send("chat.send", { text: String(m.text || ""), attachments: [], mode: "queue" });

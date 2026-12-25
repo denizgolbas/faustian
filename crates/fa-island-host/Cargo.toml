@@ -26,6 +26,8 @@ s1-bridge = { path = "../s1-bridge" }
 # wry is pinned like the S1 and S3 hosts this crate comes from.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# The completion block of WKWebView's snapshot (`Island::snapshot`).
+block2 = "0.6"
 wry = { version = "=0.58.2", default-features = false }
 # The shaders are compiled when the try starts, so that it builds without Xcode's Metal
 # Toolchain component.
