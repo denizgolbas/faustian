@@ -34,7 +34,14 @@
   const ic = (name, cls = '') => `<i class="ic ic-${name} ${cls}" aria-hidden="true"></i>`;
   /** Kısayol tuşu: k('⌘N') ya da k('⌘','⇧','R'). Görsel; ekran okuyucuya aria-keyshortcuts ile gider. */
   const k = (...keys) => `<kbd class="kbd" aria-hidden="true">${keys.map(esc).join('')}</kbd>`;
-  const ks = s => (s || '').replace('⌘', 'Meta+').replace('⇧', 'Shift+').replace('⌥', 'Alt+').replace('⌃', 'Control+').replace('↵', 'Enter');
+  /** aria-keyshortcuts değeri (WAI-ARIA: "Meta+Shift+Enter"; birden çok seçenek boşlukla). '⌘[ / ⌘]' iki kısayol verir. */
+  const KEYN = { '↵': 'Enter', '⎋': 'Escape', 'Esc': 'Escape', '←': 'ArrowLeft', '→': 'ArrowRight', '↑': 'ArrowUp', '↓': 'ArrowDown', '⇥': 'Tab', '⌫': 'Backspace', '␣': 'Space' };
+  const MODN = { '⌃': 'Control', '⌥': 'Alt', '⇧': 'Shift', '⌘': 'Meta' };
+  const ks = s => (s || '').split(/\s*\/\s*/).map(one => {
+    let mods = [], rest = one.trim();
+    while (rest && MODN[rest[0]] && rest.length > 1) { mods.push(MODN[rest[0]]); rest = rest.slice(1); }
+    return [...mods, KEYN[rest] || rest].join('+');
+  }).filter(Boolean).join(' ');
   const attrs = o => Object.entries(o || {}).filter(([, v]) => v !== undefined && v !== null && v !== false).map(([a, v]) => (v === true ? ` ${a}` : ` ${a}="${esc(v)}"`)).join('');
 
   /** Düğme. o: {kind:'primary'|'ghost'|'danger', sm, lg, icon, kbd, label (erişilebilir ad, görünen metin yoksa), disabled, cls, attrs} */

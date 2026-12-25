@@ -83,8 +83,8 @@ Ortak katmana zaten alınanlar (ekranlardan gelen öneriyle): `.banner` uzun met
 
 ## 5. Bilinen eksikler
 
-- İkon üreticisi (`gen_icons.py`) eski taslakta `/tmp`'deydi, depoda yok. İkonlar `icons.css`'te veri URL'si olarak duruyor; 0mf43w ikonları tek kaynaktan (SVG dosyaları) üretmeli.
+- İkonlar Lucide 1.96.0'dan üretiliyor (`tools/icons.mjs`, eşleme `icons/kaynak.json`, lisans `icons/LICENSE-lucide.txt`). 0mf43w aynı eşlemeyle Rust tarafına (SVG ya da yol verisi) üretebilir; ad listesi `icons/KAYNAK.md`'de.
 - Basılı (`:active`) ve hata durumları birçok bileşende maketlerde çizilmedi (tablo §2).
 - Yoğunluk "sıkı" yalnız boyları değiştiriyor; ekranlar sıkı kipte görüntülenmedi (canlı: `&density=compact`), yalnız denetlendi.
-- Büyük yazıda (%125) 13 denetim kabının kenarını geçiyor (içe aktarma tuş tablosu, Kod parça çubuğu, Projeler PR sütunu, Eşleştirme cihaz menüleri): `denetim/OZET.md` › Bilgi. Uygulamada dar genişlik kuralları (sütun gizleme, satır kaydırma) gerekir.
+- Büyük yazıda (%125) 33 bilgi uyarısı var (Mac; sıkılaşan kırpma kuralıyla): Projeler tablosu (başlık sütunu daralıp kayboluyor, PR sütunu), içe aktarma tuş tablosu, Eşleştirme cihaz menüleri, Kod parça çubuğu, birkaç meta satırı: `denetim/OZET.md` › Bilgi. Uygulamada dar genişlik kuralları (sütun gizleme, satır kaydırma) gerekir.
 - Yeni limit adı `diff.maxFileMb` (Fark ekranının hata durumu) plan/18 kaydında yok; uydurma bir addır, limit kaydına girmeli ya da değişmeli.

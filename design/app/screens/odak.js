@@ -81,7 +81,7 @@
     const a = o.agent || A;
     return `<div class="fx-head">${av(a, 'lg')}<div class="col" style="min-width:0">
         <h2>${a.name}</h2>
-        <span class="meta"><span class="ell">${a.toolName} · ${a.accName}</span><span class="wt">${ic('branch', 'xs')}${o.wt || A.wt}</span></span></div>
+        <span class="meta"><span class="ell">${a.toolName} · ${a.accName}</span><span class="wt">${ic('branch', 'xs')}<span class="ell">${o.wt || A.wt}</span></span></span></div>
       <span class="grow"></span>
       ${st(o.state || A.state, o.stText || D.STATE_TEXT[o.state || A.state]())}
       <span class="acts">${o.acts || ''}${o.stop !== false ? btn(t('Durdur', 'Stop'), { sm: true, kind: 'ghost', icon: 'stop', kbd: '⌘.' }) : ''}${ib('collapse', t('Odaktan çık', 'Leave focus'), { sm: true, kbd: '⌘⇧↵' })}${ib('more', t('Sohbet menüsü', 'Chat menu'), { sm: true, popup: 'menu' })}</span></div>`;

@@ -23,6 +23,8 @@
   .sum { border: 1px solid var(--line-2); border-radius: var(--r-md); padding: 14px; display: flex; flex-direction: column; gap: 8px; align-self: start; }
   .sum .tot { font-size: var(--t-h3); font-weight: var(--w-semi); }
   .site-btn { height: 36px; border-radius: 8px; background: var(--a2); color: var(--bg-2); font-weight: var(--w-semi); display: grid; place-items: center; width: 100%; }
+  /* kabı kenarda kestiği için halka içeride, düğme yazısının renginde (zemine göre ≥ 4,5:1) */
+  .site-btn:focus-visible { outline: 2px solid var(--bg-2); outline-offset: -5px; }
   .picked { outline: 2px solid var(--focus); outline-offset: 2px; position: relative; }
   .pick-tip { position: absolute; z-index: 5; background: var(--bg-3); color: var(--tx-1); border-radius: var(--r-md); box-shadow: var(--shadow-3); padding: 10px; display: flex; flex-direction: column; gap: 8px; width: 300px; }
   .pick-tip .sel { font: var(--t-meta) var(--font-mono); color: var(--tx-2); }
@@ -81,14 +83,14 @@
       <div class="field pv-url ${o.urlFocus ? 'focus' : ''} ${o.err ? 'err' : ''}">${ic(o.err ? 'alert' : 'lock', 'xs tx-3')}<input aria-label="${t('Adres', 'Address')}" value="${o.url === undefined ? P.url : o.url}" placeholder="${t('Adres yaz ya da port seç…', 'Type an address or pick a port…')}"></div>
       <div class="seg" role="radiogroup" aria-label="${t('Genişlik', 'Width')}"><button type="button" role="radio" aria-checked="true" aria-label="${t('Masaüstü', 'Desktop')}">${ic('monitor', 'xs')}</button><button type="button" role="radio" aria-checked="false" aria-label="${t('Mobil', 'Mobile')}">${ic('phone', 'xs')}</button></div>
       ${ib('target', t('Öğe seç', 'Pick element'), { sm: true, kbd: '⌘⇧C', on: o.picking, pressed: o.picking ? 'true' : 'false' })}
-      ${ib('terminal', t('Konsol', 'Console'), { sm: true, kbd: '⌥⌘J', on: o.console, pressed: o.console ? 'true' : 'false' })}
+      ${ib('terminal', t('Konsol', 'Console'), { sm: true, kbd: '⌥⌘I', on: o.console, pressed: o.console ? 'true' : 'false' })}
       ${btn(t('Ajana ver', 'Give to agent'), { sm: true, icon: 'send', kbd: '⌘L', popup: 'menu', sr: t('yalnız adres gider, çerez gitmez', 'only the address is sent, never cookies') })}
     </div>`;
   }
 
   function userPane(o = {}) {
     return `<section class="pane" aria-label="${t('Önizleme (senin tarayıcın)', 'Preview (your browser)')}">
-      <div class="pane-head">${ic('globe', 'sm tx-2')}<h2 class="nm t-ui">${t('Önizleme', 'Preview')}</h2><span class="meta"><span class="wt" title="worktree">${ic('branch', 'xs')}${o.wt || A.wt} · :${o.port || P.port}</span><span class="ell">${t('senin tarayıcın · ayrı depo · ajan süremez', 'your browser · own storage · agents cannot drive it')}</span></span>
+      <div class="pane-head">${ic('globe', 'sm tx-2')}<h2 class="nm t-ui">${t('Önizleme', 'Preview')}</h2><span class="meta"><span class="wt" title="worktree">${ic('branch', 'xs')}<span class="ell">${o.wt || A.wt} · :${o.port || P.port}</span></span><span class="ell">${t('senin tarayıcın · ayrı depo · ajan süremez', 'your browser · own storage · agents cannot drive it')}</span></span>
         <span class="acts">${ib('expand', t('Büyüt', 'Maximise'), { sm: true })}${ib('more', t('Önizleme menüsü', 'Preview menu'), { sm: true, popup: 'menu' })}</span></div>
       ${o.tabs || ''}${toolbar(o)}
       <div class="pane-body" style="position:relative">${o.body || site({ picked: o.picked })}${o.after || ''}</div>
@@ -125,7 +127,7 @@
     return F.win({
       rail: { active: 'onizleme' }, titlebar: {},
       bar: bar(t('Açık önizleme yok', 'No open preview')),
-      body: `<div class="pv one">${userPane({ url: '', urlFocus: true, body: F.empty({ icon: 'globe', title: t('Bir adres aç', 'Open an address'), text: t('Çalışan geliştirme sunucuları aşağıda; her worktree kendi portunda, aynı projedeki ajanlar birbirinin sunucusunu ezmez.', 'Running dev servers are listed below; each worktree has its own port, so agents in the same project never clobber each other\'s server.'), extra: `<ul class="col gap-1" style="width:420px;margin-top:12px;text-align:left">${ports.map(([p, wt, a]) => `<li><button type="button" class="list-row card">${ic('globe', 'sm tx-2')}<span class="mono">localhost:${p}</span><span class="wt">${ic('branch', 'xs')}${wt}</span><span class="grow"></span>${av(a, 'xs')}</button></li>`).join('')}</ul>
+      body: `<div class="pv one">${userPane({ url: '', urlFocus: true, body: F.empty({ icon: 'globe', title: t('Bir adres aç', 'Open an address'), text: t('Çalışan geliştirme sunucuları aşağıda; her worktree kendi portunda, aynı projedeki ajanlar birbirinin sunucusunu ezmez.', 'Running dev servers are listed below; each worktree has its own port, so agents in the same project never clobber each other\'s server.'), extra: `<ul class="col gap-1" style="width:420px;margin-top:12px;text-align:left">${ports.map(([p, wt, a]) => `<li><button type="button" class="list-row card">${ic('globe', 'sm tx-2')}<span class="mono">localhost:${p}</span><span class="wt">${ic('branch', 'xs')}<span class="ell">${wt}</span></span><span class="grow"></span>${av(a, 'xs')}</button></li>`).join('')}</ul>
             <p class="t-meta" style="margin-top:10px">${t('Sunucu yok mu? Ajana "geliştirme sunucusunu başlat" de ya da ⌃` ile terminali aç.', 'No server? Ask an agent to "start the dev server" or open the terminal with ⌃`.')}</p>` }) })}</div>`,
     });
   }

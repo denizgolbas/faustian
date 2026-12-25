@@ -3,7 +3,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const T = JSON.parse(readFileSync(join(root, 'tokens', 'tokens.json'), 'utf8'));
+// FAUSTIAN_TOKENS_JSON / FAUSTIAN_TOKENS_CSS: başka dosyayla çalış (selftest.mjs bozuk kopyayla dener)
+const T = JSON.parse(readFileSync(process.env.FAUSTIAN_TOKENS_JSON || join(root, 'tokens', 'tokens.json'), 'utf8'));
 // "$extends": bir temanın renklerini başka bir temadan miras al; "$" ile başlayan anahtarlar açıklamadır.
 for (const [name, cols] of Object.entries(T.color)) {
   const base = cols.$extends ? T.color[cols.$extends] : {};
@@ -33,7 +34,7 @@ for (const [d, vals] of Object.entries(T.density)) {
 L.push('@media (prefers-reduced-motion: reduce) { :root { --d-hover: 0ms; --d-state: 0ms; --d-panel: 0ms; --d-layout: 0ms; --d-pulse: 0ms; } }');
 L.push('[data-motion="reduce"] { --d-hover: 0ms; --d-state: 0ms; --d-panel: 0ms; --d-layout: 0ms; --d-pulse: 0ms; }');
 const out = L.join('\n') + '\n';
-const file = join(root, 'tokens.css');
+const file = process.env.FAUSTIAN_TOKENS_CSS || join(root, 'tokens.css');
 if (process.argv.includes('--check')) {
   let cur = ''; try { cur = readFileSync(file, 'utf8'); } catch {}
   if (cur !== out) { console.error('tokens.css güncel değil: node design/tools/tokens.mjs'); process.exit(1); }

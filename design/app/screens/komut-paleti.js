@@ -88,7 +88,7 @@
   function agentPreview(c) {
     return preview({
       head: `${F.av(c, 'sm')}<b>${c.name}</b><span class="grow"></span>${st(c.state, D.STATE_TEXT[c.state]())}`,
-      body: `<dl class="kv"><dt>${t('Hesap', 'Account')}</dt><dd>${c.accName}</dd><dt>${t('Model', 'Model')}</dt><dd>${c.model} · ${t('efor', 'effort')} ${c.effort}</dd><dt>${t('Dal', 'Branch')}</dt><dd><span class="wt">${ic('branch', 'xs')}${c.wt}</span></dd></dl>
+      body: `<dl class="kv"><dt>${t('Hesap', 'Account')}</dt><dd>${c.accName}</dd><dt>${t('Model', 'Model')}</dt><dd>${c.model} · ${t('efor', 'effort')} ${c.effort}</dd><dt>${t('Dal', 'Branch')}</dt><dd><span class="wt">${ic('branch', 'xs')}<span class="ell">${c.wt}</span></span></dd></dl>
         <div class="hr"></div>
         <div class="steps" style="font-size:var(--t-meta)">${(c.id === 'harita' ? [['search', t('Aradı', 'Searched'), 'useMarkers', ''], ['eye', t('Okuyor', 'Reading'), 'harita/MapView.tsx', 'live']] : [['pencil', t('Düzenledi', 'Edited'), 'para/yuvarla.ts', ''], ['pencil', t('Düzenliyor', 'Editing'), 'sepet/sepet.ts', 'live']]).map(([i, v, f, l]) => `<div class="step ${l} ${c.c}">${ic(i, 'xs')}<span class="v">${v}</span><span class="f">${f}</span></div>`).join('')}</div>
         <p class="t-meta tx-2">${t('↵ ile odakta aç, ⌥↵ ile yan bölmeye koy.', '↵ opens it in focus, ⌥↵ puts it in a split.')}</p>`,
@@ -153,7 +153,7 @@
     const list = [
       grp(t('Ajanlar', 'Agents'), [agentOpt(A('test'), { q, sel: true }), agentOpt(D.MANY[16], { q, kbd: false })], t('2', '2')),
       grp(t('Dosyalar', 'Files'), files.map(f => fileOpt(f, { q })).concat(`<div role="option" aria-selected="false" class="opt-row more" id="pomore">${ic('chev-d', 'xs')}${t('+ 214 dosya daha · # ile yalnız dosyalarda ara', '+ 214 more files · use # to search files only')}</div>`), '218'),
-      grp(t('Eylemler', 'Actions'), [actOpt(t('Testleri çalıştır', 'Run tests'), '⌘⇧T', 'play', { q, meta: t('kumbara · pnpm test', 'kumbara · pnpm test') }), actOpt(t('Düşen testleri ajana ver', 'Give failing tests to an agent'), null, 'spark', { q })], '6'),
+      grp(t('Eylemler', 'Actions'), [actOpt(t('Testleri çalıştır', 'Run tests'), null, 'play', { q, meta: t('kumbara · pnpm test', 'kumbara · pnpm test') }), actOpt(t('Düşen testleri ajana ver', 'Give failing tests to an agent'), null, 'spark', { q })], '6'),
       grp(t('İşler', 'Jobs'), [jobOpt(t('Gece testleri', 'Nightly tests'), t('her gün 02:00 · son: 3 hata', 'daily 02:00 · last: 3 failures'), { q })], '3'),
       giveRow(q, false),
     ].join('');
@@ -167,7 +167,7 @@
 
   function commandMode() {
     const rows = [
-      [t('Yeni ajan', 'New agent'), '⌘N', 'plus'], [t('Bekleyenleri aç', 'Open Waiting on you'), '⌘I', 'inbox'], [t('Düzen: Izgara', 'Layout: Grid'), '⌥⌘1', 'grid'], [t('Düzen: Yığın', 'Layout: Stack'), '⌥⌘2', 'stack'],
+      [t('Yeni ajan', 'New agent'), '⌘N', 'plus'], [t('Yeni sohbet', 'New chat'), '⌘J', 'message'], [t('Yeni sohbet, yeni bölmede', 'New chat in a new pane'), '⌘⇧J', 'split'], [t('Bekleyenleri aç', 'Open Waiting on you'), '⌘I', 'inbox'], [t('Düzen: Izgara', 'Layout: Grid'), '⌥⌘1', 'grid'], [t('Düzen: Yığın', 'Layout: Stack'), '⌥⌘2', 'stack'],
       [t('Düzen: Odak', 'Layout: Focus'), '⌥⌘3', 'focus'], [t('Düzeni kaydet…', 'Save layout…'), null, 'layers'], [t('Rayı sağa al', 'Move rail to the right'), null, 'sidebar'], [t('Terminali aç/kapat', 'Toggle terminal'), '⌃`', 'terminal'],
       [t('Tema: açık', 'Theme: light'), null, 'sun'], [t('Ajanı durdur', 'Stop agent'), '⌘.', 'stop'],
     ];

@@ -20,6 +20,8 @@ h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: var(--w-semi); line-he
 ul, ol { list-style: none; }
 :focus { outline: none; }
 :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Kabını dolduran ya da kesen bir kabın içindeki öğeler: halka içeride çizilir, yoksa kap keser. */
+.tab:focus-visible, .htab:focus-visible, .dr-tab:focus-visible, [role="textbox"]:focus-visible, [role="treeitem"]:focus-visible, .list-row:focus-visible, .tab.is-focus, [role="textbox"].is-focus { outline-offset: -2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- yardımcılar ---------- */
@@ -54,7 +56,7 @@ ul, ol { list-style: none; }
 .win { width: 100vw; height: 100vh; display: grid; grid-template-rows: var(--h-titlebar) minmax(0, 1fr); background: var(--bg-0); overflow: hidden; position: relative; }
 .win-body { display: grid; grid-template-columns: var(--h-rail) minmax(0, 1fr); min-height: 0; }
 .win-body.rail-right { grid-template-columns: minmax(0, 1fr) var(--h-rail); }
-.win-body.rail-right > .rail { order: 2; border-right: 0; border-left: 1px solid var(--line-1); }
+.win-body.rail-right > .rail { border-right: 0; border-left: 1px solid var(--line-1); }
 .win-body.rail-hidden { grid-template-columns: minmax(0, 1fr); }
 .win-body.rail-mini { grid-template-columns: var(--h-rail-collapsed) minmax(0, 1fr); }
 .win-body.no-rail { grid-template-columns: minmax(0, 1fr); }
@@ -106,7 +108,7 @@ ul, ol { list-style: none; }
 .tag.err { color: var(--err); background: var(--err-soft); }
 .tag.info { color: var(--info); background: var(--info-soft); }
 .tag.halt { color: var(--halt); background: var(--halt-soft); }
-.wt { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: var(--r-xs); font: var(--w-medium) var(--t-micro)/1 var(--font-mono); color: var(--tx-2); background: var(--bg-3); border: 1px solid var(--line-1); white-space: nowrap; flex: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.wt { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: var(--r-xs); font: var(--w-medium) var(--t-micro)/1 var(--font-mono); color: var(--tx-2); background: var(--bg-3); border: 1px solid var(--line-1); white-space: nowrap; flex: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis;  min-width: 0; max-width: 100%; overflow: hidden; }
 .seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-sm); background: var(--bg-2); border: 1px solid var(--line-2); flex: none; }
 .seg > * { height: 24px; padding: 0 8px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; color: var(--tx-2); font-size: var(--t-meta); font-weight: var(--w-medium); white-space: nowrap; }
 .seg > [aria-pressed="true"], .seg > [aria-checked="true"], .seg > [aria-selected="true"] { background: var(--bg-4); color: var(--tx-1); box-shadow: var(--shadow-1); }
@@ -241,7 +243,9 @@ ul, ol { list-style: none; }
 .htab[aria-selected="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--ember); }
 /* bölme ayırıcı (sürükle) */
 .splitter { background: transparent; position: relative; }
-.drop-hint { position: absolute; border: 2px dashed var(--focus); background: var(--info-soft); border-radius: var(--r-lg); z-index: 5; display: grid; place-items: center; color: var(--info); font-weight: var(--w-semi); }
+.drop-hint { position: absolute; border: 2px dashed var(--focus); background: transparent; border-radius: var(--r-lg); z-index: 5; display: grid; place-items: center; font-weight: var(--w-semi); }
+/* Bırakma yerinin adı kendi dolu zemininde: altındaki yazıyla karışmaz. */
+.drop-hint > span { background: var(--bg-2); color: var(--tx-1); border: 1px solid var(--focus); border-radius: var(--r-sm); padding: 4px 10px; box-shadow: var(--shadow-2); }
 
 /* donuk ada: web adası üstüne yerel katman açılınca son kare */
 .frozen { position: relative; }
@@ -253,7 +257,8 @@ ul, ol { list-style: none; }
 .chat.tight { padding: var(--s3); gap: 10px; font-size: var(--t-ui); line-height: 20px; }
 .chat.read { max-width: 760px; margin: 0 auto; width: 100%; }
 .to-bottom { justify-content: flex-end; }
-.fade-top { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 36px); mask-image: linear-gradient(to bottom, transparent 0, #000 36px); }
+/* Yukarıda kayan içerik var: yazıyı soldurmaz (maske kontrastı düşürür), yalnız üst kenara ince çizgi. */
+.fade-top { box-shadow: inset 0 1px 0 var(--line-2); }
 .m-user { align-self: flex-end; max-width: 82%; background: var(--bg-4); border-radius: 12px 12px 4px 12px; padding: 8px 12px; color: var(--tx-1); }
 .m-agent { color: var(--tx-1); }
 .m-agent p + p { margin-top: 8px; }

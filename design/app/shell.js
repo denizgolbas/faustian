@@ -24,7 +24,7 @@
       ${o.bare ? '' : `<button type="button" class="cmdfield" aria-keyshortcuts="Meta+K">${ic('search', 'sm')}<span class="grow">${t('Ara, komut, ajana iş ver…', 'Search, command, give a task…')}</span>${k('⌘K')}</button>`}
       <div class="tb-right">
         ${o.bare ? (o.right || '') : `${o.right || ''}${phone}
-        ${ib('bell', t('Bildirimler', 'Notifications') + (o.bell ? `, ${o.bell} ${t('yeni', 'new')}` : ''), { badge: o.bell, sm: false })}
+        ${ib('bell', t('Bildirimler', 'Notifications') + (o.bell ? `, ${o.bell} ${t('yeni', 'new')}` : ''), { badge: o.bell, sm: false, kbd: '⌥⌘U', popup: 'dialog', expanded: F.bellOpen ? 'true' : 'false', on: !!F.bellOpen })}
         ${ib('gear', t('Ayarlar', 'Settings'), { kbd: '⌘,' })}`}
       </div>
     </header>`;
@@ -88,7 +88,7 @@
       <div class="row t-meta tx-2">${ic('wifi', 'sm')}<span>${t('2 bilgisayar · hub hazır', '2 computers · hub ready')}</span><span class="ml-auto num">212 MB</span></div>
     </div>`;
     return `<nav class="rail" aria-label="${t('Ray', 'Rail')}" data-region="2">
-      <div class="rail-top">${btn(t('Yeni ajan', 'New agent'), { icon: 'plus', kbd: '⌘N' })}${ib('search', t('Sohbetlerde ara', 'Search chats'), { kbd: '⌘⇧K' })}</div>
+      <div class="rail-top">${btn(t('Yeni ajan', 'New agent'), { icon: 'plus', kbd: '⌘N' })}${ib('search', t('Sohbetlerde ara', 'Search chats'), { kbd: '⌥⌘J' })}</div>
       ${navs}
       <div class="rail-list">${list}</div>
       ${foot}
@@ -100,15 +100,19 @@
     const side = o.railSide || P.rail;
     const railHtml = o.rail === false ? '' : rail(Object.assign({ mini: side === 'mini' }, o.rail));
     const bodyCls = o.rail === false ? 'no-rail' : side === 'right' ? 'rail-right' : side === 'hidden' ? 'rail-hidden' : side === 'mini' ? 'rail-mini' : '';
+    // Kip (aria-modal) açıksa arkadaki her şey etkisiz: inert (odak almaz, ekran okuyucuya görünmez). Adalar donuk görüntüdür.
+    const modal = /aria-modal="true"/.test(o.overlay || '');
+    const tb = titlebar(o.titlebar || {});
     return `<div class="win">
-      ${titlebar(o.titlebar || {})}
-      <div class="win-body ${bodyCls}">
-        ${side === 'hidden' && o.rail !== false ? '' : railHtml}
+      ${modal ? tb.replace(/^(\s*<header )/, '$1inert ') : tb}
+      <div class="win-body ${bodyCls}"${modal ? ' inert' : ''}>
+        ${side === 'hidden' || side === 'right' ? '' : railHtml}
         <main class="canvas" aria-label="${o.mainLabel || t('Tuval', 'Canvas')}" data-region="3">
           ${o.bar ? canvasBar(o.bar) : ''}
           <div class="canvas-body">${o.body || ''}</div>
           ${o.drawer || ''}
         </main>
+        ${side === 'right' ? railHtml : ''}
       </div>
       ${o.overlay || ''}
     </div>`;
@@ -123,7 +127,7 @@
     const meta = [a.accName, o.showModel === false ? null : a.model].filter(Boolean).join(' · ');
     const stTxt = o.stText || D.STATE_TEXT[a.state]();
     return `<section class="pane ${a.c} ${o.focused ? 'focused' : ''} ${o.attn ? 'attn' : ''}" aria-label="${t('Sohbet', 'Chat')}: ${esc(F.stripTags(a.name))}" ${o.style ? `style="${o.style}"` : ''}>
-      <div class="pane-head">${av(a, 'sm')}<h2 class="nm t-ui">${a.name}</h2><span class="meta"><span class="ell">${meta}</span>${a.wt && o.wt !== false ? `<span class="wt" title="worktree">${ic('branch', 'xs')}${a.wt}</span>` : ''}</span>
+      <div class="pane-head">${av(a, 'sm')}<h2 class="nm t-ui">${a.name}</h2><span class="meta"><span class="ell">${meta}</span>${a.wt && o.wt !== false ? `<span class="wt" title="worktree">${ic('branch', 'xs')}<span class="ell">${a.wt}</span></span>` : ''}</span>
         ${st(a.state, stTxt)}
         <span class="acts">${o.actions !== undefined ? o.actions : `${ib('expand', t('Odakta aç', 'Open in focus'), { sm: true, kbd: '⌘⇧↵' })}${ib('more', t('Sohbet menüsü', 'Chat menu'), { sm: true, popup: 'menu' })}`}</span></div>
       <div class="pane-body">${o.body || ''}</div>

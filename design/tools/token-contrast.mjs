@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { parse, over, ratio } from './contrast.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const T = JSON.parse(readFileSync(join(root, 'tokens', 'tokens.json'), 'utf8'));
+const T = JSON.parse(readFileSync(process.env.FAUSTIAN_TOKENS_JSON || join(root, 'tokens', 'tokens.json'), 'utf8'));
 // "$extends": bir temanın renklerini başka bir temadan miras al; "$" ile başlayan anahtarlar açıklamadır.
 for (const [name, cols] of Object.entries(T.color)) {
   const base = cols.$extends ? T.color[cols.$extends] : {};

@@ -110,7 +110,7 @@
       title: t('Projeler', 'Projects'),
       meta: o.meta !== undefined ? o.meta : t('kumbara · 9 madde · 2 çalışıyor · 1 incelemende', 'kumbara · 9 items · 2 running · 1 to review'),
       right: `${F.seg(t('Görünüm', 'View'), [['list', t('Liste', 'List'), 'list'], ['board', t('Pano', 'Board'), 'board'], ['plan', t('Plan', 'Plan'), 'calendar']], 'list')}
-        ${btn(t('Süz', 'Filter'), { sm: true, icon: 'filter' })}${btn(t('Yeni madde', 'New item'), { sm: true, icon: 'plus', kbd: '⌘⇧N' })}`,
+        ${btn(t('Süz', 'Filter'), { sm: true, icon: 'filter' })}${btn(t('Yeni madde', 'New item'), { sm: true, icon: 'plus', kbd: '⌥⌘N' })}`,
     };
   }
 
@@ -129,7 +129,7 @@
       body: F.empty({
         icon: 'board', title: t('Bu projede iş maddesi yok', 'No work items in this project'),
         text: t('Maddeler projenin .faustian/project klasöründe düz dosyalardır; ajanlar ve CLI de okur. Bir madde ekle ya da bir plan belgesinden maddeleri çıkart.', 'Items are plain files in the project\'s .faustian/project folder; agents and the CLI read them too. Add an item or extract items from a plan document.'),
-        acts: `${btn(t('Madde ekle', 'Add item'), { kind: 'primary', kbd: '⌘⇧N' })}${btn(t('Plandan maddeler çıkart', 'Extract items from a plan'))}`,
+        acts: `${btn(t('Madde ekle', 'Add item'), { kind: 'primary', kbd: '⌥⌘N' })}${btn(t('Plandan maddeler çıkart', 'Extract items from a plan'))}`,
         extra: `<p class="t-meta tx-2 mono" style="margin-top:8px">faustian project item add "…"</p>`,
       }),
     });

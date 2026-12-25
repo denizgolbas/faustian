@@ -82,7 +82,7 @@
     return {
       title: t('İşler', 'Jobs'),
       meta: o.meta !== undefined ? o.meta : t('5 iş · 4 açık · 1 kuyrukta (limit)', '5 jobs · 4 on · 1 queued (limit)'),
-      right: `${F.seg(t('Görünüm', 'View'), [['list', t('Liste', 'List'), 'list'], ['cal', t('Takvim', 'Calendar'), 'calendar']], 'list')}${btn(t('Yeni iş', 'New job'), { sm: true, icon: 'plus', kbd: '⌘⇧N' })}`,
+      right: `${F.seg(t('Görünüm', 'View'), [['list', t('Liste', 'List'), 'list'], ['cal', t('Takvim', 'Calendar'), 'calendar']], 'list')}${btn(t('Yeni iş', 'New job'), { sm: true, icon: 'plus', kbd: '⌥⌘N' })}`,
     };
   }
 
@@ -103,7 +103,7 @@
       body: F.empty({
         icon: 'clock', title: t('Henüz zamanlanmış iş yok', 'No scheduled jobs yet'),
         text: t('Bir ajana düzenli yapacağı bir iş ver: zamanı sen seç, hangi hesap ve modelle çalışacağı hep görünür.', 'Give an agent a recurring task: you pick the time, and the account and model it uses are always visible.'),
-        acts: btn(t('Yeni iş', 'New job'), { kind: 'primary', kbd: '⌘⇧N' }),
+        acts: btn(t('Yeni iş', 'New job'), { kind: 'primary', kbd: '⌥⌘N' }),
         extra: `<div class="tpl">${tp.map(([i, n, d]) => `<button type="button" class="card">${ic(i, 'sm tx-2')}<b>${n}</b><span class="t-meta tx-2">${d}</span></button>`).join('')}</div>`,
       }),
     });

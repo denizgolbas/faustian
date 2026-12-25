@@ -55,7 +55,7 @@
     return `<aside class="rv-side" aria-label="${t('Ajanlar ve dosyalar', 'Agents and files')}">
       <div class="rv-prog"><div class="row t-meta"><span class="grow">${o.prog || t('14 parçadan 3\'ü karara bağlandı', '3 of 14 hunks decided')}</span><span class="num tx-2">${o.pct || F.pct(21)}</span></div><span class="progress"><i style="width:${o.w || '21%'}"></i></span></div>
       ${groups.map(g => `<section class="rv-g ${g.a.c}" aria-label="${F.esc(F.stripTags(g.a.name))}">
-        <div class="rv-gh">${av(g.a, 'sm')}<span class="col grow" style="min-width:0"><b class="ell">${g.a.name}</b><span class="t-meta tx-2 nowrap">${g.meta}</span></span>${btn(t('Hepsini kabul', 'Accept all'), { sm: true, kbd: '⌥⇧Y', sr: `, ${F.stripTags(g.a.name)}` })}</div>
+        <div class="rv-gh">${av(g.a, 'sm')}<span class="col grow" style="min-width:0"><b class="ell">${g.a.name}</b><span class="t-meta tx-2 nowrap">${g.meta}</span></span>${btn(t('Hepsini kabul', 'Accept all'), { sm: true, kbd: '⌥Y', sr: `, ${F.stripTags(g.a.name)}` })}</div>
         <ul class="col">${g.files.map(([f, p, m, s, sel]) => `<li><button type="button" class="list-row rv-f" ${sel ? 'aria-current="true"' : ''}>${s === 'ok' ? ic('check', 'xs ink-ok') : s === 'err' ? ic('alert', 'xs ink-err') : s === 'warn' ? ic('alert', 'xs ink-halt') : '<span class="dot wait" aria-hidden="true"></span>'}<span class="mono ell grow">${f}</span><span class="mono t-meta ink-ok">+${p}</span><span class="mono t-meta ink-err">−${m}</span>${s === 'ok' ? `<span class="sr-only">, ${t('kabul edildi', 'accepted')}</span>` : s === 'err' ? `<span class="sr-only">, ${t('uygulanamıyor', 'does not apply')}</span>` : `<span class="sr-only">, ${t('bekliyor', 'pending')}</span>`}</button></li>`).join('')}</ul>
       </section>`).join('')}
     </aside>`;
@@ -72,7 +72,7 @@
       meta: o.meta !== undefined ? o.meta : t('3 ajan · 7 dosya · 14 parça', '3 agents · 7 files · 14 hunks'),
       right: `${F.seg(t('Süz', 'Filter'), [['wait', t('Bekleyen', 'Pending')], ['all', t('Tümü', 'All')], ['done', t('Karara bağlanan', 'Decided')]], 'wait')}
         ${F.seg(t('Grupla', 'Group by'), [['agent', t('Ajana göre', 'By agent')], ['file', t('Dosyaya göre', 'By file')]], 'agent')}
-        ${btn(t('Hepsini kabul et', 'Accept everything'), { sm: true, kbd: '⌘⇧↵' })}`,
+        ${btn(t('Hepsini kabul et', 'Accept everything'), { sm: true, kbd: '⌥⌘Y' })}`,
     };
   }
 

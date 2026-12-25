@@ -7,6 +7,7 @@
 - **Bütün ekranlar ve durumlar:** [`index.html`](index.html) (görüntüler + her birleşimin canlı bağlantısı).
 - **Görüntüler:** `shots/<ekran>/<durum>.<tema>.<dil>.webp` (1440 × 900, pencerenin kendisi). Her durum koyu·TR ve açık·EN; normal durum dört birleşimin hepsi. Öteki birleşimler canlı açılır.
 - **Canlı:** `view.html?screen=<ekran>&state=<durum>&theme=dark|light&lang=tr|en`. Ek: `&density=compact`, `&scale=125` (büyük yazı), `&rail=left|right|hidden|mini`, `&notes=off` (tasarım notlarını gizle), `&theme=dark-warm` (renk varyantı B).
+- **Neler çizildi, neler çizilmedi:** aşağıda "Kapsam".
 - **Belgeler:** [KLAVYE.md](KLAVYE.md) (kısayollar, F6 bölgeleri, odak sırası) · [TASLAK.md](TASLAK.md) (eski taslaktan alınan / atılan) · [VARYANTLAR.md](VARYANTLAR.md) (sahibin seçeceği iki konu) · [DEVIR.md](DEVIR.md) (0mf43w'nin devralacakları) · [denetim/OZET.md](denetim/OZET.md) (kontrast ve ad denetimi) · [denetim/ADLAR.md](denetim/ADLAR.md) (her denetimin erişilebilir adı, TR/EN).
 
 ## Yapı
@@ -15,13 +16,15 @@
 design/
   tokens/tokens.json   tek belirteç kaynağı (renk, yazı, boşluk, köşe, boy, hareket, yoğunluk, kontrast çiftleri)
   tokens.css           üretilir: node design/tools/tokens.mjs
-  ui.css, icons.css    bileşen sınıfları ve ikonlar (maket katmanı)
+  ui.css, icons.css    bileşen sınıfları ve ikonlar (maket katmanı; ikonlar Lucide'den üretilir, icons/KAYNAK.md)
+  icons/               ikon kaynak eşlemesi (kaynak.json), lisans (LICENSE-lucide.txt), KAYNAK.md
   view.html            tek çizici; app/render.js istenen ekranı çizer
   app/core.js          iki dil (t), düğme, seçici, durum hapı, avatar, boş/yükleniyor kalıpları
   app/shell.js         üst çubuk, ray, tuval, bölme, yazma kutusu
   app/data.js          uydurma veri (gerçek kişi, makine, yol yok)
   app/screens/*.js     ekran başına bir dosya; her biri durumlarını kendisi çizer
-  tools/               shoot.mjs (görüntü), check.mjs (denetim), pack.py (webp), gallery.mjs (index.html)
+  tools/               shoot.mjs (görüntü), check.mjs (denetim), selftest.mjs (denetimin sınanması), probes.mjs ve pixels.mjs (sayfa ve piksel ölçümleri),
+                       pack.py (webp), gallery.mjs (index.html), icons.mjs (ikonlar)
   denetim/             check.mjs'in ürettiği özet ve ad tablosu
   taslak-0/            eski taslak, olduğu gibi
 ```
@@ -35,6 +38,8 @@ Komutlar (`design/tools` içinde, bir kez `npm ci`):
 | `python3 pack.py` | `shots-raw` → `shots/*.webp` |
 | `node gallery.mjs` | `index.html` |
 | `node check.mjs [--screen a,b] [--quick]` | denetim; hata varsa çıkış 1. CI: `.github/workflows/design.yml` |
+| `node selftest.mjs` | denetimin sınanması: bilinen 23 bozukluğun her biri kırmızı vermeli; CI'da da koşar |
+| `node icons.mjs <lucide-static/icons>` | `icons/kaynak.json` → `icons.css` |
 
 Hiçbir araç pencere açmaz ve öne gelmez (Playwright headless).
 
@@ -74,6 +79,15 @@ Hiçbir araç pencere açmaz ve öne gelmez (Playwright headless).
 - **Web adası kuralı** (plan 03): bir web adasının (sohbet, kabuk sayfası, önizleme) üstüne yerel bir şey çizilemez. Palet, menü ya da diyalog açılınca altındaki ada son karesinin donuk görüntüsüne geçer. Hiçbir kalıcı yerel öğe adanın üstüne binmez.
 - **Büyük yazı:** yazı ölçeği 12–18 px; düzen onunla büyür (`&scale=125` ile denenir).
 
+## Kapsam
+
+**Çizilenler (20 ekran):** 01 ilk açılış · 02 içe aktarma · 03 Pano (iki varyant) · 04 Ajanlar · 05 Odak · 06 yeni ajan · 07 Kod · 08 İnceleme · 09 Fark · 10 Bekleyenler · 11 Projeler · 12 İşler · 13 Hesaplar · 14 Önizleme tarayıcı · 15 Önizleme telefon · 16 terminal · 17 komut paleti · 18 eşleştirme · 19 Ayarlar (Görünüm, Klavye, Limitler ve yedi bölüm: Ajanlar ve hesaplar, Bağlantı ve telefon, Güncellemeler, Bildirimler, Ses, Gizlilik ve güvenlik, Gelişmiş) · 20 bildirim merkezi. Her ekranda normal, boş, yükleniyor, hata, çok veri; ekrana özgü ek durumlar `index.html`'de.
+
+**Çizilmeyenler, bilerek:**
+- Projeler'in pano ve plan görünümü, İşler'in takvimi: sekmeleri var, içleri yok. Plan bunları istemiyor; tasarımın kendi eklemesi. Sahip isterse sonraki tur.
+
+**Maddenin listesi dışında, sahibin 24 Aralık kararlarında olup henüz çizilmeyenler** (bu maddeye sayılmaz, sahip görsün diye burada): Docker sayfası; Git görünümleri (üç yönlü çakışma ekranı, sohbet başına değişiklik özeti); worktree listesi; Bilgisayarlar; sesli kip ekranı (ayarı Ayarlar › Ses'te var).
+
 ## Belirteçler
 
 Tek kaynak `tokens/tokens.json`. Ekranlar ham renk yazmaz. Kontrast çiftleri aynı dosyada (`contrastPairs`): düz metin, kod, yumuşak zemin üstünde metin (rozet, fark satırı), ajan rengi kendi tonunda, dolu zemin üstünde metin, metin dışı öğe (odak halkası, durum noktası). Hepsi iki temada (ve varyant B'de) WCAG 2.2 AA'yı geçer; sonuç [denetim/OZET.md](denetim/OZET.md).
@@ -82,5 +96,5 @@ Rust'a üretim, yüksek kontrast takımı ve bileşen kataloğu 0mf43w'nin işi:
 
 ## Lisanslar
 
-- İkonlar: projenin kendi çizimi (eski taslaktan; 6 yenisi aynı çizgide). Yazı tipi: sistemin kendi yazı tipi; hiçbir yazı tipi eklenmedi.
-- Araçlar (yalnız geliştirme, ürünle dağıtılmaz): Playwright (Apache-2.0), axe-core (MPL-2.0; plan 03 soru 8 MPL-2.0'ı izin listesine aldı), Pillow (HPND). GPL yok.
+- İkonlar: [Lucide](https://lucide.dev) 1.96.0 (`lucide-static`), ISC; Feather'dan türeyenler ayrıca MIT. Lisans metni [icons/LICENSE-lucide.txt](icons/LICENSE-lucide.txt), ikon başına kaynak [icons/KAYNAK.md](icons/KAYNAK.md). Kaynağı bilinmeyen ikon yok. Yazı tipi: sistemin kendi yazı tipi; hiçbir yazı tipi eklenmedi.
+- Araçlar (yalnız geliştirme, ürünle dağıtılmaz): Playwright (Apache-2.0), axe-core (MPL-2.0; plan 03 soru 8 MPL-2.0'ı izin listesine aldı), pngjs (MIT), Pillow (HPND). Hepsi `npm ci` ya da pip ile kurulur, depoya girmez. GPL yok.

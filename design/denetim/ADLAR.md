@@ -990,3 +990,30 @@ Bölgeler (F6 sırası): 1:Üst çubuk → 2:Ray → 3:Tuval
 | 57 | radio | Sistemi izle | Follow system |
 | 58 | radio | Azalt | Reduce |
 | 59 | radio | Tam | Full |
+
+## 20 · Bildirimler / Notifications
+
+Bölgeler (F6 sırası): 1:Üst çubuk → 2:Ray → 3:Tuval
+
+| # | Rol | TR | EN |
+|---|---|---|---|
+| 1 | button | Tümünü okundu say | Mark all read |
+| 2 | button | Kapat | Close |
+| 3 | button | Dikkat durumu: Serbest | Attention: Available |
+| 4 | button | Bildirim ayarları | Notification settings |
+| 5 | radio | Tümü | All |
+| 6 | radio | Seni bekleyen | Waiting on you |
+| 7 | radio | Biten | Finished |
+| 8 | radio | Sorunlar | Problems |
+| 9 | button | Özeti aç | Open summary |
+| 10 | button | Bir kez izin ver | Allow once |
+| 11 | button | Reddet | Reject |
+| 12 | button | Sohbeti aç | Open chat |
+| 13 | button | Cevapla | Answer |
+| 14 | button | Cevapla | Answer |
+| 15 | button | İncele | Review |
+| 16 | button | Başka hesapla devam et | Continue with another account |
+| 17 | button | Cihazları göster | Show devices |
+| 18 | button | Bu ben değilim | This was not me |
+| 19 | button | Kaydı aç | Open log |
+| 20 | button | Ajana ver | Give to an agent |

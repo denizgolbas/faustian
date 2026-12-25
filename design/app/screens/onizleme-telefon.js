@@ -11,7 +11,8 @@
   .ph-tool { height: 44px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 var(--s3); border-bottom: 1px solid var(--line-1); white-space: nowrap; min-width: 0; }
   .ph-devs { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 48px; padding: var(--s4); overflow: hidden; }
   .ph-col { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-  .ph-cap { display: flex; align-items: center; gap: 8px; font-size: var(--t-meta); color: var(--tx-2); white-space: nowrap; }
+  /* cihaz çerçevesinin gölgesi yazının üstüne ya da altına düşmesin: başlık gölgenin üstünde, tuval renginde zeminle çizilir */
+  .ph-cap { display: flex; align-items: center; gap: 8px; font-size: var(--t-meta); color: var(--tx-2); white-space: nowrap; position: relative; z-index: 1; background: var(--bg-1); padding: 2px 8px; border-radius: var(--r-sm); }
   .ph-cap b { color: var(--tx-1); font-weight: var(--w-semi); }
   .dev { position: relative; background: var(--bg-0); border-radius: 44px; padding: 12px; box-shadow: 0 0 0 1px var(--line-3), var(--shadow-3); }
   .dev.android { border-radius: 30px; padding: 10px; }
@@ -83,7 +84,7 @@
       <div class="row"><h2 class="t-h3">${t('Cihazlar', 'Devices')}</h2><span class="grow"></span>${btn(t('Cihaz ekle', 'Add device'), { sm: true, icon: 'plus' })}</div>
       ${o.devsHtml || `<ul class="col" style="gap:2px">${devs.map((d, i) => `<li><button type="button" class="devrow" ${d.state === 'on' && i < 2 ? 'aria-current="true"' : ''}>${ic('phone', 'sm tx-2')}<b class="ell">${d.name}</b>${stTag(d)}<span class="sub">${d.ver} · ${d.kind}</span></button></li>`).join('')}</ul>`}
       <div class="hr"></div>
-      <div class="col gap-1"><span class="label">${t('Uygulama', 'App')}</span><span class="t-ui">kumbara · Expo dev client</span><span class="t-meta tx-2">${t('Metro: localhost:8081 · worktree', 'Metro: localhost:8081 · worktree')} <span class="wt">${ic('branch', 'xs')}${A.wt}</span></span></div>
+      <div class="col gap-1"><span class="label">${t('Uygulama', 'App')}</span><span class="t-ui">kumbara · Expo dev client</span><span class="t-meta tx-2">${t('Metro: localhost:8081 · worktree', 'Metro: localhost:8081 · worktree')} <span class="wt">${ic('branch', 'xs')}<span class="ell">${A.wt}</span></span></span></div>
       ${o.extra || ''}
       <div class="hr"></div>
       <p class="help">${t('Simülatörler ekransız çalışır: pencere açılmaz, öne gelmez. Görüntü JPEG kareler olarak gelir.', 'Simulators run headless: no window opens or comes to the front. The picture arrives as JPEG frames.')}</p>

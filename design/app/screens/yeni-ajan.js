@@ -109,7 +109,7 @@
 
   function cok() {
     const grp = (name, items) => `<li role="presentation"><div class="grp" role="presentation">${name}</div></li>` + items.map(([n, d, sel, warn]) => `<li role="option" aria-selected="${sel ? 'true' : 'false'}" class="it ${sel ? 'on' : ''}"><span class="grow" style="min-width:0"><span class="ell" style="display:block">${n}</span><span class="d">${d}</span></span><span class="end">${warn ? F.tag(warn, warn.indexOf('%') >= 0 || warn.indexOf('9') >= 0 ? 'ember' : 'ok') : ''}${sel ? ic('check', 'sm') : ''}</span></li>`).join('');
-    const pop = `<div class="na-pop layer" style="left:calc(50% - 410px + 16px + 267px);top:338px"><div class="menu">
+    const pop = `<div class="na-pop layer" id="na-pop" style="left:calc(50% - 410px + 16px + 267px);top:338px"><div class="menu">
       <div style="padding:4px">${F.field(t('Hesap ara', 'Search accounts'), { hideLabel: true, ph: t('Hesap, araç ya da model ara…', 'Search account, tool or model…'), icon: 'search', focus: true })}</div>
       <ul role="listbox" aria-label="${t('Hesap', 'Account')}" class="col">
         <li role="option" aria-selected="false" class="it"><span class="grow"><span>${t('Otomatik', 'Automatic')}</span><span class="d">${t('şu an → Kişisel · Claude (en çok boş limit)', 'now → Personal · Claude (most limit left)')}</span></span></li>
@@ -118,7 +118,7 @@
         ${grp('Gemini CLI', [[D.ACCOUNTS[3].name, 'gemini-3-pro · ' + pct(12)]])}
         ${grp('OpenCode', [[D.ACCOUNTS[4].name, 'deepseek-v4.1-flash-free', false, t('ücretsiz', 'free')]])}
       </ul></div></div>`;
-    const sel = { acc: F.select(t('Hesap', 'Account'), `${D.ACCOUNTS[0].name} <span class="tx-2">· ${pct(62)}</span>`, { help: t('12 hesap · 4 araç', '12 accounts · 4 tools') }).replace('aria-expanded="false"', 'aria-expanded="true"').replace('class="field select"', 'class="field select focus"') };
+    const sel = { acc: F.select(t('Hesap', 'Account'), `${D.ACCOUNTS[0].name} <span class="tx-2">· ${pct(62)}</span>`, { help: t('12 hesap · 4 araç', '12 accounts · 4 tools') }).replace('aria-expanded="false"', 'aria-expanded="true" aria-controls="na-pop"').replace('class="field select"', 'class="field select focus"') };
     return under() + dialog({ sel, noFocus: true }) + pop;
   }
 

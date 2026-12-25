@@ -15,7 +15,7 @@ Taslağın **görsel dili ve ilkeleri** iyiydi; çoğu alındı. **Yapısı** (2
 | Odak mavisi, 8 ajan rengi, sözdizimi renkleri | Var | Aynı aileler, açık temada koyulaştırıldı | Ajan rengi kendi tonunun üstünde de ≥ 4,5:1 |
 | Yazı ölçeği | micro 10,5 … h1 26, code 12,5 | Aynı | Sistem yazı tipi; dışarıdan yazı tipi indirilmiyor |
 | 4 px ızgarası, köşeler, yükseklikler, hareket süreleri | Var | Aynı | Ray 248 → 256 px (aşağıda) |
-| İkonlar | 103 çizgi ikon (`icons.css`, projenin kendi çizimi) | Aynen alındı, 6 ikon eklendi | Lisans: projenin kendi çizimi (MIT). Üreten betik `/tmp`'deydi, depoda yok; bkz. DEVIR.md |
+| İkonlar | 103 çizgi ikon (`icons.css`; kaynağı ve üreten betik belirsiz) | Adları ve çizgi kalınlığı alındı; çizimlerin hepsi atıldı, 109 ikon Lucide 1.96.0'dan (ISC, Feather türevleri MIT) yeniden üretildi | Kaynağı kanıtlanamayan ikon kalmasın: bir ikon (`inbox`) Feather'ın çizimiyle aynıydı, ötekilerin kaynağı bilinmiyordu. Eşleme ve lisans: `icons/KAYNAK.md`, `icons/LICENSE-lucide.txt`; üretici `tools/icons.mjs` |
 | İlkeler | Ajan önce; durum asla yalnız renk değil; klavye birinci sınıf; Türkçe önce; büyük harf etiket yok; yerel his | Aynen | README §İlkeler |
 | Ray (Filo), bölme başlığı, sohbet adası anatomisi | Adım çizgisi, küçük fark kartı, yazma kutusu | Alındı, genişletildi | Yazma kutusunda model/efor/kip görünür (seçici ilkesi) |
 | İzin kartı ve Y / A / N | Var | Aynı | Risk etiketi korundu |
@@ -24,6 +24,7 @@ Taslağın **görsel dili ve ilkeleri** iyiydi; çoğu alındı. **Yapısı** (2
 | İpucu kipi (⌘ basılı), F6 bölgeleri | Var | Aynı | KLAVYE.md |
 | Web adası kuralı | Adanın üstüne yerel bir şey çizilmez; palet açılınca ada donuk görüntü olur | Aynı | Plan 03 kuralı |
 | Boş / yükleniyor / hata kalıbı | İkon + tek satır başlık + tek cümle + tek açık eylem | Aynı kalıp, her ekranda | |
+| Bildirim merkezi (ekran 18) | Zilden sağda açılan panel; önce "seni bekleyen", sonra zamana göre; satırda Y / N ile karar; okunmadı noktası; "Tümünü okundu say"; süzgeç (Tümü, seni bekleyen, biten, hata) | Alındı: ekran 20 Bildirimler, yedi durum (normal, boş, yükleniyor, hata, çok, panel kapalıyken gelen, Sessiz) | Panel açıkken alttaki adalar donuk, pencere `inert`, odak panelde kalır; Esc ile zile döner |
 
 ## Atılanlar ve değişenler
 
@@ -45,6 +46,10 @@ Taslağın **görsel dili ve ilkeleri** iyiydi; çoğu alındı. **Yapısı** (2
 | Sayfa kısayolları ⌘0 Ajanlar, ⌘⇧R İnceleme | Sayfalar ⌃⌘1…7 (Windows/Linux Ctrl+Shift+1…7) | ⌘0 ve ⌘⇧ harfleri VS Code tabanındaki tuşlarla çakışıyordu; Ctrl+Alt Türkçe Q klavyede AltGr'dir (KLAVYE.md) |
 | `tokens.css` elle yazılmış | `design/tokens/tokens.json` tek kaynak → `tokens.css` üretilir; kontrast çiftleri de bu dosyada | Plan 03: tek belirteç kaynağı. Rust üretimi 0mf43w'nin işi |
 | Tasarım notu iğneleri her görüntüde | Aynı notlar, `&notes=off` ile gizlenebilir | Temiz görüntü de alınabilsin |
+| Bildirimler (18): sağ altta, tuvalin üstünde tost yığını | Atıldı. Panel kapalıyken gelen bildirim üst çubukta kısa bir şerit olur, 8 sn sonra zil rozetine çekilir; uygulama arkadaysa sistem bildirimi | Tost, canlı bir web adasının üstüne çizilirdi (plan 03 kuralı) |
+| Bildirimler (18): "Sessiz saatler 23:00–08:00" | Hub'daki dikkat durumu (Serbest, Kalabalık, Steril, Uzakta, Sessiz), panelin başında seçici; şu an hangi kanallara gittiği yanında yazar | plan/arastirma-ses/03: dikkat durumu bütün istemcilerde ortak; seçici ilkesi (kullanılan değer görünür) |
+| Bildirimler (18): panelin altında "Nereye gelsin" tablosu (Uygulama / Sistem / Telefon × tür) | Panelden çıktı; panel yalnız şu an kullanılan kanalları gösterir, "Bildirim ayarları" düğmesi Ayarlar › Bildirimler'e götürür | Kanal ayarı kalıcı bir ayar; plan/13 seçici tablosunda "Bildirim kanalları" Ayarlar'da |
+| Bildirimler (18): her bildirim aynı ağırlıkta | Her satırda teslim kaydı: hangi kanaldan gitti (telefon, ses, yalnız burada) ya da neden gitmedi; başarılı yeniden denemeler ve güncellemeler bildirim değil, "Yalnız özette" satırında sayılır; başarısız yeniden denemeler tek toplu bildirim | plan/arastirma-ses/03 ("bir öğe tek kanaldan gider", Özette düzeyi), plan/13 #21 ve #27 |
 
 ## Taslağın açık soruları
 

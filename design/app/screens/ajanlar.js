@@ -105,7 +105,7 @@
     return `<section class="pane ${a.c} ${o.attn ? 'attn' : ''}" aria-label="${t('Sekme grubu', 'Tab group')}">
       <div class="tabs"><div role="tablist" aria-label="${t('Sekmeler', 'Tabs')}" style="display:flex">${ids.map(id => { const c = A(id); return `<button type="button" role="tab" class="tab ${c.c}" aria-selected="${id === sel}">${av(c, 'xs')}<span class="ell">${c.name}</span>${c.state === 'wait' || c.state === 'q' ? '<span class="dot wait" aria-hidden="true"></span>' : c.state === 'done' ? ic('check', 'xs ink-ok') : ''}</button>`; }).join('')}</div>
         <span class="more">${ib('plus', t('Bu gruba sohbet ekle', 'Add a chat to this group'), { sm: true })}</span></div>
-      <div class="pane-head" style="border-top:0">${av(a, 'sm')}<span class="meta"><span class="ell">${a.accName} · ${a.model}</span><span class="wt">${ic('branch', 'xs')}${a.wt}</span></span>${st(a.state, D.STATE_TEXT[a.state]())}<span class="acts">${ib('expand', t('Odakta aç', 'Open in focus'), { sm: true })}${ib('more', t('Sohbet menüsü', 'Chat menu'), { sm: true, popup: 'menu' })}</span></div>
+      <div class="pane-head" style="border-top:0">${av(a, 'sm')}<span class="meta"><span class="ell">${a.accName} · ${a.model}</span><span class="wt">${ic('branch', 'xs')}<span class="ell">${a.wt}</span></span></span>${st(a.state, D.STATE_TEXT[a.state]())}<span class="acts">${ib('expand', t('Odakta aç', 'Open in focus'), { sm: true })}${ib('more', t('Sohbet menüsü', 'Chat menu'), { sm: true, popup: 'menu' })}</span></div>
       <div class="pane-body">${body[sel] ? body[sel]() : body.generic(a)}</div></section>`;
   }
 
@@ -221,10 +221,10 @@
         ${F.chatPane(A('odeme'), { focused: true, body: body.odeme(), style: 'grid-row: 1 / 3' })}
         ${F.chatPane(A('test'), { attn: true, body: body.test() })}
         ${tabGroup(['harita', 'erisim'], 'harita')}
-        <div class="drop-hint" style="left:calc(53.5% + 8px);top:calc(50% + 4px);width:calc(23% - 8px);bottom:8px">${t('Sağa böl', 'Split right')}</div>
+        <div class="drop-hint" style="left:calc(53.5% + 8px);top:calc(50% + 4px);width:calc(23% - 8px);bottom:8px"><span>${t('Sağa böl', 'Split right')}</span></div>
       </div>
       <div class="layer card ${a.c}" style="left:900px;top:560px;width:220px;padding:8px 10px;box-shadow:var(--shadow-3);opacity:.95" aria-hidden="true"><div class="row">${av(a, 'sm')}<b>${a.name}</b></div></div>`
-      + F.note(t('Her panel sürüklenip her yere bırakılır: bölmenin kenarı = böl, ortası = sekme grubuna ekle, pencere dışı = yeni pencere. Klavye: ⌘⌥ + ok tuşları.', 'Any panel can be dropped anywhere: pane edge = split, centre = add to tab group, outside the window = new window. Keyboard: ⌘⌥ + arrow keys.'), 'left:300px;top:850px;max-width:520px'),
+      + F.note(t('Her panel sürüklenip her yere bırakılır: bölmenin kenarı = böl, ortası = sekme grubuna ekle, pencere dışı = yeni pencere. Klavye: ⌃⌘ + ok taşır, ⌥⌘ ← / → bölmeler arasında odağı gezdirir.', 'Any panel can be dropped anywhere: pane edge = split, centre = add to tab group, outside the window = new window. Keyboard: ⌃⌘ + arrows move it, ⌥⌘ ← / → moves focus between panes.'), 'left:300px;top:812px;max-width:560px'),
     });
   }
 

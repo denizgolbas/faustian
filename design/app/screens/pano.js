@@ -45,7 +45,7 @@
   .pg-proj .sub { grid-column: 2 / 4; font-size: var(--t-meta); color: var(--tx-2); }
   `;
 
-  const wt = a => `<span class="wt">${ic('branch', 'xs')}${a.wt}</span>`;
+  const wt = a => `<span class="wt">${ic('branch', 'xs')}<span class="ell">${a.wt}</span></span>`;
   const projName = a => D.proj(a.proj).name;
 
   /* ---- satırlar ---- */
