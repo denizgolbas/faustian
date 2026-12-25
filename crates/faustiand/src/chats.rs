@@ -89,6 +89,9 @@ pub struct Chat {
     pub queued: Vec<String>,
     /// How much of the agent's context the session uses (`{used, size}`), once it said.
     pub usage: Option<Value>,
+    /// The agent's slash commands (`{name, description}`), as it last said; none while no agent
+    /// runs.
+    pub commands: Vec<Value>,
 }
 
 impl Chat {
@@ -117,6 +120,7 @@ impl Chat {
             resets_at: None,
             queued: Vec::new(),
             usage: None,
+            commands: Vec::new(),
         }
     }
 
@@ -159,6 +163,7 @@ impl Chat {
             "account": self.account,
             "options": self.options,
             "queued": self.queued,
+            "commands": self.commands,
             "outcome": self.outcome(),
         });
         if let Some(u) = &self.usage {
@@ -190,6 +195,14 @@ impl Chat {
         let usage = json!({"used": used, "size": size});
         if self.usage.as_ref() != Some(&usage) {
             self.usage = Some(usage);
+            self.meta_changed();
+        }
+    }
+
+    /// The agent's slash commands now (a delta with the meta when they changed).
+    pub fn set_commands(&mut self, commands: Vec<Value>) {
+        if self.commands != commands {
+            self.commands = commands;
             self.meta_changed();
         }
     }

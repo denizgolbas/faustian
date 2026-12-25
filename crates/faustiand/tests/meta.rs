@@ -1,6 +1,7 @@
 //! The chat's meta says what waits and how full the context is: `queued`, the user's messages
 //! waiting for the running turn (oldest first; emptied by chat.stop), and `usage {used, size}`
-//! from the agent's `usage_update`.
+//! from the agent's `usage_update`; and `commands`, the agent's slash commands from its
+//! `available_commands_update`, without the sign-in ones.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -156,5 +157,49 @@ async fn the_meta_says_what_waits_and_how_full_the_context_is() {
     })
     .await
     .expect("the waiting message goes");
+    stop(c, &root).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_meta_lists_the_agents_commands_without_the_sign_in_ones() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "hello"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    let meta = meta_until(&c, &chat, |m| m["state"] == "idle").await;
+    assert_eq!(meta["commands"], json!([]), "none before the agent says");
+
+    c.call_raw("chat.send", json!({"chat": chat, "text": "commands?"}))
+        .await
+        .unwrap();
+    let meta = meta_until(&c, &chat, |m| {
+        m["commands"].as_array().is_some_and(|l| !l.is_empty())
+    })
+    .await;
+    assert_eq!(
+        meta["commands"],
+        json!([
+            {"name": "review", "description": "Review the changes"},
+            {"name": "compact", "description": ""}
+        ]),
+        "login and Logout are left out; a missing description is empty"
+    );
+    serde_json::from_value::<ChatMeta>(meta).expect("a ChatMeta");
+
+    // The commands are the agent's: when its process ends, they go.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "exit"}))
+        .await
+        .unwrap();
+    let meta = meta_until(&c, &chat, |m| m["state"] == "failed").await;
+    assert_eq!(meta["commands"], json!([]));
     stop(c, &root).await;
 }
