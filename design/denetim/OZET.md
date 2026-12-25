@@ -7,7 +7,7 @@
 | Denetlenen sayfa (ekran × durum × tema × dil) | 501 |
 | Etkileşimli öğe / adsız | 21442 / 0 |
 | axe ihlali (WCAG 2.2 A/AA) | 0 |
-| Çizilmiş kontrastı ölçülen yazı / AA altı | 61362 / 0 |
+| Çizilmiş kontrastı ölçülen yazı / AA altı | 61350 / 0 |
 | En düşük oran (normal yazı eşiğine göre) | 4.55 |
 | Ölçülmeyen yazı (neden) | ekran okuyucuya özel 10557, etkin olmayan (inert, devre dışı) 13528, resmin parçası 843, salt emoji 0, görünmez 11660, açık menünün altında kalan 122 |
 | Odak halkası denetlenen / başarısız | 1601 / 0 |
@@ -25,7 +25,7 @@
 | 04 Ajanlar · yan yana | 8 | 34 | 1896 | 0 | 0 | 5368 | 0 | 4.58 | 0 | 0 |
 | 05 Odak · tek ajan | 7 | 29 | 1495 | 0 | 0 | 3625 | 0 | 4.79 | 0 | 0 |
 | 06 Yeni ajan | 5 | 21 | 324 | 0 | 0 | 953 | 0 | 4.73 | 0 | 0 |
-| 07 Kod · canlı ajan değişiklikleri | 5 | 21 | 1210 | 0 | 0 | 4367 | 0 | 4.79 | 0 | 0 |
+| 07 Kod · canlı ajan değişiklikleri | 5 | 21 | 1210 | 0 | 0 | 4355 | 0 | 4.79 | 0 | 0 |
 | 08 İnceleme | 6 | 25 | 1369 | 0 | 0 | 4887 | 0 | 4.79 | 0 | 0 |
 | 09 Fark | 6 | 25 | 1022 | 0 | 0 | 4558 | 0 | 4.55 | 0 | 0 |
 | 10 Bekleyenler | 5 | 21 | 1056 | 0 | 0 | 2703 | 0 | 4.66 | 0 | 0 |

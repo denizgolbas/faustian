@@ -33,7 +33,7 @@
     if (o.state === 'stale') {
       extra = `<div class="hk-stale" role="alert"><div class="row">${ic('alert', 'sm ink-err')}<b>${t('Bu parça artık uygulanamıyor', 'This hunk no longer applies')}</b></div>
         <p class="tx-2">${t('Dosya sen karar vermeden önce değişti (git pull, 3 dk önce). Ajanın satırları hâlâ burada; kaybolmadı.', 'The file changed before you decided (git pull, 3 min ago). The agent\'s lines are still here; nothing is lost.')}</p>
-        <div class="row wrap">${btn(t('Ajana yeniden uygulat', 'Ask the agent to reapply'), { sm: true, kind: 'primary', kbd: 'R' })}${btn(t('Üç yönlü birleştir', 'Three-way merge'), { sm: true, kbd: 'M' })}${btn(t('Reddet', 'Reject'), { sm: true, kind: 'ghost', kbd: 'N' })}</div></div>`;
+        <div class="row wrap">${btn(t('Ajana yeniden uygulat', 'Ask the agent to reapply'), { sm: true, kind: 'primary', kbd: 'T' })}${btn(t('Üç yönlü birleştir', 'Three-way merge'), { sm: true, kbd: 'M' })}${btn(t('Reddet', 'Reject'), { sm: true, kind: 'ghost', kbd: 'N' })}</div></div>`;
       acts = '';
     }
     return `<article class="hk ${o.focus ? 'is-focus' : ''} ${o.state === 'stale' ? 'stale' : ''} ${a.c}" tabindex="0" aria-label="${t('Parça', 'Hunk')} ${o.idx}: ${F.esc(F.stripTags(a.name))}, ${o.file}">

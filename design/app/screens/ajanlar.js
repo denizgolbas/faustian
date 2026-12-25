@@ -72,8 +72,8 @@
       <div class="m-agent">${t('Sürüm notlarını iki biçimde yazabilirim. Hangisi?', 'I can write the release notes in two ways. Which one?')}</div>
       <div class="perm" role="group" aria-label="${t('Soru', 'Question')}"><div class="hd">${ic('question', 'sm')}<span>${t('Soru', 'Question')}</span></div>
         <div class="col gap-1" role="radiogroup" aria-label="${t('Seçenekler', 'Options')}">
-          <button type="button" class="opt" role="radio" aria-checked="true"><span>${t('Kullanıcıya göre: ne değişti, ne yapmalı', 'For users: what changed, what to do')}</span>${k('1')}</button>
-          <button type="button" class="opt" role="radio" aria-checked="false"><span>${t('Geliştiriciye göre: PR listesi', 'For developers: list of PRs')}</span>${k('2')}</button>
+          <button type="button" class="opt" role="radio" aria-checked="true" aria-keyshortcuts="1"><span>${t('Kullanıcıya göre: ne değişti, ne yapmalı', 'For users: what changed, what to do')}</span>${k('1')}</button>
+          <button type="button" class="opt" role="radio" aria-checked="false" aria-keyshortcuts="2"><span>${t('Geliştiriciye göre: PR listesi', 'For developers: list of PRs')}</span>${k('2')}</button>
         </div></div>
     </div>${F.composer(A('notlar'), { sm: true, ph: t('Ya da kendi cevabını yaz…', 'Or type your own answer…') })}`;
 
@@ -207,7 +207,7 @@
     const tip = (x, style) => `<span class="kbd" aria-hidden="true" style="position:absolute;z-index:30;${style};background:var(--focus);color:var(--bg-0);border-color:transparent;height:20px;font-size:11px">${x}</span>`;
     return normal() + `<div aria-hidden="true">
       ${tip('⌘N', 'left:196px;top:56px')}${tip('⌘I', 'left:196px;top:126px')}${tip('⌃⌘1', 'left:196px;top:94px')}${tip('⌃⌘2', 'left:196px;top:158px')}${tip('⌃⌘3', 'left:196px;top:188px')}${tip('⌃⌘4', 'left:196px;top:218px')}
-      ${tip('⌘K', 'left:700px;top:10px')}${tip('⌘,', 'left:1404px;top:10px')}${tip('⌘\\\\', 'left:1400px;top:52px')}${tip('⌥⌘1', 'left:1160px;top:52px')}${tip('⌥⌘2', 'left:1236px;top:52px')}${tip('⌥⌘3', 'left:1310px;top:52px')}
+      ${tip('⌘K', 'left:700px;top:10px')}${tip('⌘,', 'left:1404px;top:10px')}${tip('⌘\\', 'left:1400px;top:52px')}${tip('⌥⌘1', 'left:1160px;top:52px')}${tip('⌥⌘2', 'left:1236px;top:52px')}${tip('⌥⌘3', 'left:1310px;top:52px')}
       ${tip('⌘⇧↵', 'left:760px;top:96px')}${tip('Y', 'left:1000px;top:366px')}${tip('A', 'left:1124px;top:366px')}${tip('N', 'left:1220px;top:366px')}${tip('F6', 'left:300px;top:850px')}
     </div>` + F.note(t('İpucu kipi: ⌘ (Windows/Linux\'ta Ctrl) 400 ms basılı tutulunca her hedefin kısayolu üstünde görünür.', 'Hint mode: hold ⌘ (Ctrl on Windows/Linux) for 400 ms to show every target\'s shortcut.'), 'left:560px;top:860px');
   }

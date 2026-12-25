@@ -37,11 +37,13 @@ Komutlar (`design/tools` içinde, bir kez `npm ci`):
 | `node shoot.mjs [--screen a,b] [--state …] [--theme …] [--lang …]` | görünmez Chromium'da çizer, `shots-raw/` altına PNG (git dışı) |
 | `python3 pack.py` | `shots-raw` → `shots/*.webp` |
 | `node gallery.mjs` | `index.html` |
-| `node check.mjs [--screen a,b] [--quick]` | denetim; hata varsa çıkış 1. CI: `.github/workflows/design.yml` |
-| `node selftest.mjs` | denetimin sınanması: bilinen 23 bozukluğun her biri kırmızı vermeli; CI'da da koşar |
+| `node check.mjs [--screen a,b] [--quick]` | denetim (ekranda gösterilen her tuş KLAVYE.md'de olmalı, `aria-keyshortcuts` görünen tuşla aynı olmalı, dahil); hata varsa çıkış 1. CI: `.github/workflows/design.yml` |
+| `node selftest.mjs` | denetimin sınanması: bilinen 25 bozukluğun her biri kırmızı vermeli; CI'da da koşar |
 | `node icons.mjs <lucide-static/icons>` | `icons/kaynak.json` → `icons.css` |
 
 Hiçbir araç pencere açmaz ve öne gelmez (Playwright headless).
+
+**Görüntüler neredeyse, ama tam değil, bayt bayt aynı çıkar.** Aynı makinede yeniden çizilen durum görüntülerinin hemen hepsi kayıtlıyla aynı baytlardır. Üç ekranda (Ayarlar/çok ve Ayarlar/hata'daki sayı alanı, Yeni ajan/çok'taki odaklı arama alanı) yuvarlak köşelerde 4–5 piksellik yumuşatma farkı çalıştırmadan çalıştırmaya değişebilir. "Farklı olan her görüntüyü işle" yapılırsa bu üçü değişmiş görünür; içerik değişmediyse kayıtlı görüntü geri alınır (`git checkout -- design/shots/…`).
 
 ## İlkeler
 

@@ -125,7 +125,7 @@
       [t('Seçimi ajana gönder', 'Send selection to agent'), '⌘L', t('Sen', 'You')], [t('Ajanı durdur', 'Stop agent'), '⌘.', t('Varsayılan', 'Default')], [t('Terminal çekmecesi', 'Terminal drawer'), '⌃`', 'VS Code'],
       [t('Bölgeler arası', 'Next region'), 'F6', t('Varsayılan', 'Default')], [t('Ayarlar', 'Settings'), '⌘,', 'VS Code'],
       [t('Yeni sohbet', 'New chat'), '⌘J', 'v2'], [t('Yeni sohbet (ikinci tuş)', 'New chat (second key)'), '⌘⇧J', 'v2'], [t('Sohbetlerde ara', 'Search chats'), '⌥⌘J', 'v2'],
-      [t('Sonraki / önceki bölme', 'Next / previous pane'), '⌥⌘→ / ⌥⌘←', 'VS Code'],
+      [t('Sonraki / önceki bölme', 'Next / previous pane'), '⌥⌘→ / ⌥⌘←', t('Varsayılan', 'Default')],
     ];
     return `<div class="sx-h"><h2 class="t-h2">${t('Klavye', 'Keyboard')}</h2><span class="t-meta tx-2">${t('Taban VS Code düzeni; üstüne Faustian\'ın tuşları, en üstte seninkiler.', 'Base is the VS Code layout; Faustian\'s keys on top, yours above all.')}</span><span class="grow"></span>${btn(t('keymap.json\'u aç', 'Open keymap.json'), { sm: true, icon: 'file' })}</div>
       <div class="banner halt" style="border:0;border-radius:var(--r-md);margin-bottom:8px">${ic('alert', 'sm')}<span><b>${t('1 çakışma:', '1 conflict:')}</b> ${t('⌘I hem Bekleyenler (Faustian, ayrılmış) hem Satır içi sohbet (VS Code). Ayrılmış tuş her yerde kazanır; Satır içi sohbet Kod\'da varsayılan tuş almaz; seçimi ⌘L ile ajana ver.', '⌘I is both Waiting on you (Faustian, reserved) and Inline chat (VS Code). Reserved keys win everywhere; Inline chat gets no default key in Code; send the selection to an agent with ⌘L.')}</span><span class="end">${btn(t('Başka tuş ata', 'Assign another key'), { sm: true })}</span></div>

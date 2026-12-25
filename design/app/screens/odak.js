@@ -103,8 +103,8 @@
     return `<div class="perm" role="group" aria-label="${t('Soru', 'Question')}">
       <div class="hd">${ic('question', 'sm')}<span>${t('Yuvarlama kuralı hangisi olsun?', 'Which rounding rule should I use?')}</span><span class="tx-2 t-meta w-med ml-auto">${t('cevap bekleniyor', 'waiting for you')}</span></div>
       <div class="col gap-1" role="radiogroup" aria-label="${t('Seçenekler', 'Options')}">
-        <button type="button" class="opt" role="radio" aria-checked="true"><span>${t('Yarıyı yukarı (0,005 → 0,01) · bugünkü faturalarla aynı', 'Half up (0.005 → 0.01) · same as current invoices')}</span>${k('1')}</button>
-        <button type="button" class="opt" role="radio" aria-checked="false"><span>${t('Bankacı yuvarlaması (yarıyı çifte)', 'Banker\'s rounding (half to even)')}</span>${k('2')}</button>
+        <button type="button" class="opt" role="radio" aria-checked="true" aria-keyshortcuts="1"><span>${t('Yarıyı yukarı (0,005 → 0,01) · bugünkü faturalarla aynı', 'Half up (0.005 → 0.01) · same as current invoices')}</span>${k('1')}</button>
+        <button type="button" class="opt" role="radio" aria-checked="false" aria-keyshortcuts="2"><span>${t('Bankacı yuvarlaması (yarıyı çifte)', 'Banker\'s rounding (half to even)')}</span>${k('2')}</button>
       </div>
       <div class="acts">${btn(t('Seçimi gönder', 'Send choice'), { kind: 'primary', sm: true, kbd: '↵' })}${btn(t('Kendi cevabımı yazacağım', 'I will type my own answer'), { sm: true, kind: 'ghost', kbd: 'R' })}</div>
     </div>`;

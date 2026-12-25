@@ -1,6 +1,6 @@
 # Klavye haritası ve odak sırası
 
-*k4asqg. Her eylemin bir kısayolu var; hepsi eylem kaydında durur (plan 03: tek eylem kaydı; kısayol, palet, adalar ve CLI aynı kaydı kullanır). Her kısayol yeniden eşlenebilir (m2d5mg). Ekranlardaki `aria-keyshortcuts` değerleri bu tabloyla aynıdır. v2 kısayolları (plan/17 AYR-04, SOH-21; madde 00fyzh) aynen korunur: ⌘J ve ⌘⇧J aynı yeni sohbet komutu, ⌥⌘J sohbet araması (Windows/Linux'ta v2'deki gibi Ctrl+Alt+J), ⌘K komut paleti, ⌘⇧P komut çubuğu. Plan dosyalarından ayrılan her yer en sondaki "Plandan ayrılanlar" tablosundadır; o tablodaki hiçbir şey karar değildir.*
+*k4asqg. Her eylemin bir kısayolu var; hepsi eylem kaydında durur (plan 03: tek eylem kaydı; kısayol, palet, adalar ve CLI aynı kaydı kullanır). Her kısayol yeniden eşlenebilir (m2d5mg). Ekranlardaki `aria-keyshortcuts` değerleri bu tabloyla aynıdır. v2 kısayolları (plan/17 AYR-04, SOH-21; madde 00fyzh) iki fark dışında korunur: ⌘J ve ⌘⇧J aynı yeni sohbet komutu, ⌥⌘J sohbet araması (Windows/Linux'ta v2'deki gibi Ctrl+Alt+J), ⌘K komut paleti, ⌘⇧P komut çubuğu. **v2'den iki fark** ("Plandan ayrılanlar" satır 17 ve 18): ⌘J Kod'da da uygulamanındır (v2 orada VS Code'un panel tuşuna bırakır) ve v2'nin F1'inin (Kod dışında komut çubuğu) karşılığı yoktur. Plan dosyalarından ayrılan her yer en sondaki "Plandan ayrılanlar" tablosundadır; o tablodaki hiçbir şey karar değildir.*
 
 **Kural: bir tuşun tek anlamı vardır.** Aynı tuş her ekranda aynı işi yapar; ekrana özgü tuşlar başka bir ekranın tuşunu başka anlamda kullanmaz.
 
@@ -27,9 +27,9 @@ Tablolar macOS tuşlarıyla yazıldı. Windows ve Linux'ta:
 - Bu yüzden plan 03'ün `layout.set` için yazdığı Ctrl+Alt+1/2/3 yerine **Alt+Shift+1/2/3** önerilir (planla fark, sahibin onayına: "Plandan ayrılanlar" satır 1, bedeliyle birlikte).
 - Tek istisna v2'den gelen sohbet araması Ctrl+Alt+J'dir: v2 kullanıcıları onu bilir ve plan/17 "her v2 özelliği çalışır" der. Bir düzende AltGr+J karakter yazıyorsa Ayarlar › Klavye bunu çakışma olarak gösterir; tuş m2d5mg ile değiştirilir.
 
-**Oklar istisnası:** ⌃⌘ + ok (bölmeyi taşı) plan 03'teki gibi Ctrl+Alt+Shift + ok olur. Okların AltGr karakteri yoktur. Bazı Linux masaüstleri (eski GNOME, Xfce) bu tuşla pencereyi çalışma alanına taşır; orada m2d5mg ile değiştirilir ve Ayarlar › Klavye çakışmayı gösterir.
+**Oklar istisnası:** ⌃⌘ + ok (bölmeyi taşı) plan 03'teki gibi Ctrl+Alt+Shift + ok olur. Okların AltGr karakteri yoktur. GNOME (bugünkü sürümler de, dört okta varsayılan olarak) ve Xfce bu tuşla pencereyi başka çalışma alanına taşır; masaüstü tuşu önce yakaladığı için orada bölme taşıma bu tuşla çalışmaz. Ayarlar › Klavye bunu çakışma olarak gösterir, tuş m2d5mg ile değiştirilir; sürükle bırak ve palet ("Bölmeyi taşı") her zaman çalışır. Windows'ta aynı tuş VS Code'da sütun seçimidir (aşağıdaki Windows/Linux tablosu).
 
-**Neden ⌘⇧ harf ya da ⌘0 değil:** Kod ekranının tabanı VS Code tuş haritası (plan 03, MIT). ⌘⇧E/F/G/D/X/H/P ve ⌘0 orada dolu. ⌘⇧3/4/5 macOS ekran görüntüsü.
+**Neden ⌘⇧ harf ya da ⌘0 değil:** Kod ekranının tabanı VS Code tuş haritası (plan 03, MIT). ⌘⇧E/F/G/D/X/H/P ve ⌘0 orada dolu. ⌘⇧3/4/5 macOS ekran görüntüsü. Ekrana özgü ⌘⇧ tuşları (Fark'ta ⌘⇧D, Önizleme'de ⌘⇧C ve ⌘⇧H) yalnız o ekranda çalışır; Kod'un editörü odaktayken VS Code'unkiler geçerlidir.
 
 ## Katmanlar
 
@@ -39,7 +39,7 @@ Tablolar macOS tuşlarıyla yazıldı. Windows ve Linux'ta:
 
 **Ayrılmış tuşlar** (web adası, editör ya da terminal odaktayken de uygulamanındır; plan 03 yalnız ada odağını sayar, genişletme "Plandan ayrılanlar" satır 6): ⌘K, ⌘⇧P, ⌘N, ⌘J, ⌘⇧J, ⌥⌘J, ⌘I, ⌘L, ⌘1…9, ⌃⌘1…7, ⌥⌘1…3, ⌘W, ⌘\\, ⌘⇧↵, ⌘., ⌘,, F6, ⇧F6, ⌘Q, ⌃\`. **Bu listedeki bir tuş Kod'da editör ya da terminal odaktayken de uygulamanındır; istisnası yoktur.** VS Code'un aynı tuştaki komutu "çakışmalar" tablosunda yazan yere taşınır.
 
-**Tek harfli tuşlar** (Y, A, N, S, R, J, K, O, M, 1…9): yalnız bir kart ya da liste odaktayken çalışır; yazı alanında asla. Yeni izin kartı odağı çalmaz, ekran okuyucuya duyurulur.
+**Tek harfli tuşlar** (Y, A, N, S, R, J, K, O, M, T, 1…9): yalnız bir kart ya da liste odaktayken çalışır; yazı alanında asla. Yeni izin kartı odağı çalmaz, ekran okuyucuya duyurulur.
 
 **İpucu kipi:** ⌘ (Windows/Linux'ta Ctrl) 400 ms basılı tutulunca görünen her hedefin kısayolu üstünde belirir (ekran 04, durum "ipucu").
 
@@ -109,7 +109,7 @@ Aynı tuş her ekranda aynı anlamı taşır: **⌘L = ajana ver** (seçim, adre
 | 07 Kod | ⌘L · ⌥⌘B · ⌘K D | Seçimi ajana gönder · yan sohbeti aç/kapat · çakışmada disk/editör farkı (VS Code'un "kaydedilenle karşılaştır" akoru; ⌥⌘D macOS'ta Dock'u gizler, kullanılmaz) |
 | 07 Kod, 08 İnceleme (parça odakta) | Y · N · S · ⇧Y · ⌥Y · O · J/K · ⌘Z | Kabul · ret · sor · dosyanın hepsini kabul · bu ajanın hepsini kabul · Kod'da aç · sonraki/önceki · kararı geri al |
 | 08 İnceleme | ⌥⌘Y | Hepsini kabul et (onay sorar) |
-| 08 İnceleme (uygulanamayan parça) | R · M | Ajandan yeniden uygulamasını iste · üç yönlü birleştir |
+| 08 İnceleme (uygulanamayan parça) | T · M | Ajana tekrar uygulat · üç yönlü birleştir (R her yerde "cevap yaz"dır) |
 | 08 İnceleme (ret uyarısı) | ↵ · Esc | Yine de reddet · vazgeç |
 | 09 Fark | F7 / ⇧F7 · ⌘⇧D | Sonraki / önceki parça (VS Code) · başka sürümle karşılaştır |
 | 10 Bekleyenler (liste odakta) | J/K · Y · A · N · S · R · ↵ | Gez · bir kez · hep · ret · sor · cevap yaz · sohbeti aç |
@@ -137,7 +137,7 @@ Paletteki kullanıcı görevleri ("Testleri çalıştır" gibi) varsayılan tuş
 | ⌘⇧J | Arama ayrıntıları | Yeni sohbet (v2, ⌘J ile aynı) | Faustian'ın (ayrılmış) |
 | ⌥⌘J | — | Sohbetlerde ara (v2) | Çakışma yok (Windows/Linux Ctrl+Alt+J; VS Code'da boş) |
 | ⌘⇧K | Satırı sil | — | VS Code'un kalır (önceki sürümde sohbet aramasıydı; v2 tuşu ⌥⌘J'ye geçti) |
-| ⌘1…9 | Editör grubuna odak | Sohbete git | Faustian'ın; editör grupları ⌥⌘→ / ← ile |
+| ⌘1…9 | Editör grubuna odak | Sohbete git | Faustian'ın; editör grupları arasında VS Code'un ⌘K ⌘← / ⌘K ⌘→ akoruyla (⌘K kuralıyla çalışır) |
 | ⌥⌘→ / ← | Sonraki / önceki editör sekmesi | Sonraki / önceki bölme | Faustian'ın (plan 03); editör sekmeleri ⌃Tab / ⌃⇧Tab ile |
 | ⌃⌘ + ok | Editörü yandaki gruba taşı | Bölmeyi taşı | Aynı anlam |
 | ⌘K | Akor başlangıcı | Palet | Palet hemen açılır; palet boşken ikinci tuş bir VS Code ⌘K akorunu tamamlarsa palet kapanır, akor çalışır (plan 03) |
@@ -145,6 +145,10 @@ Paletteki kullanıcı görevleri ("Testleri çalıştır" gibi) varsayılan tuş
 | ⌥⌘I | Geliştirici araçları | Önizleme'de konsol | Aynı anlam (sayfanın geliştirici konsolu) |
 | ⌘K D | Kaydedilenle karşılaştır | Çakışmada disk/editör farkı | Aynı anlam (VS Code akoru, ⌘K kuralıyla çalışır) |
 | ⌘B | Kenar çubuğu | Rayı gizle/göster | Aynı anlam |
+| ⌘⇧↵ | Üste satır ekle | Odak'ta aç / Odak'tan dön | Faustian'ın (ayrılmış, plan 03). Üste satır ekleme Kod'da varsayılan tuş almaz; `keymap.json` |
+| ⌃⌘1 | Editörü ilk gruba taşı | Pano sayfası | Faustian'ın (ayrılmış). Editörü gruba taşımak ⌃⌘ + ok ile (yukarıdaki satır, aynı anlam) |
+| ⌘K (terminal odakta) | Terminali temizle | Palet | Faustian'ın (ayrılmış). Terminal `clear` ile ya da kabuğun ⌃L'siyle temizlenir |
+| ⌘Q | Çık | Çık | Aynı anlam |
 | ⌘. | Hızlı düzeltme | Ajanı durdur | Faustian'ın (ayrılmış, editör odaktayken de). Hızlı düzeltme menüsü ampul düğmesinden açılır; tercih edilen düzeltmeyi uygulayan ⌥⌘. (VS Code "Auto Fix") değişmeden çalışır |
 
 **Windows/Linux'ta.** Yukarıdaki tablo macOS içindir. Karşılık kuralı Windows/Linux'ta VS Code'un şu varsayılanlarına da değer:
@@ -153,7 +157,12 @@ Paletteki kullanıcı görevleri ("Testleri çalıştır" gibi) varsayılan tuş
 |---|---|---|---|
 | Alt+Shift+→ / ← | Seçimi genişlet / daralt | Sonraki / önceki bölme (⌥⌘→ / ←) | Faustian'ın (macOS'takiyle aynı kural). Seçimi genişlet/daralt Kod'da varsayılan tuş almaz; `keymap.json` ile verilir, Ayarlar › Klavye çakışmayı gösterir |
 | Ctrl+Shift+5 | Terminali böl | Projeler sayfası (⌃⌘5) | Faustian'ın (ayrılmış). Terminal macOS'taki gibi ⌘\\ ile bölünür: Ctrl+\\ |
-| Ctrl+Alt+Shift+↑ / ↓ (Linux) | Satırı yukarı / aşağı kopyala | Bölmeyi taşı (⌃⌘↑ / ↓, plan 03) | Faustian'ın (plan 03'ün tuşu). Satır kopyalama Linux'ta `keymap.json` ile verilir; Windows'ta VS Code'unki Shift+Alt+↑/↓'dır ve ⌥⌘↑/↓ bu belgede kullanılmaz |
+| Ctrl+Alt+Shift + ok (Windows) | Sütun (kutu) seçimi, dört yön | Bölmeyi taşı (⌃⌘ + ok, plan 03) | Faustian'ın (plan 03'ün tuşu). Kod'da sütun seçimi Shift+Alt+sürükle ile (VS Code'un fare yolu) ya da `keymap.json` ile |
+| Ctrl+Alt+Shift+↑ / ↓ (Linux) | Satırı yukarı / aşağı kopyala | Bölmeyi taşı (⌃⌘↑ / ↓, plan 03) | Faustian'ın. Satır kopyalama Linux'ta `keymap.json` ile verilir (Windows'ta VS Code'unki Shift+Alt+↑/↓; ⌥⌘↑/↓ bu belgede kullanılmaz) |
+| Alt+Shift+1 (Windows/Linux) | Editörü ilk gruba taşı | Şablon: Izgara (⌥⌘1) | Faustian'ın (ayrılmış). Editörü gruba taşımak Ctrl+Alt+Shift + ok ile |
+| Ctrl+Q (Windows) | Görünümü hızlı aç | Çık (⌘Q) | Faustian'ın (ayrılmış, plan 03). Görünüm açmak paletten (⌘K, `>`) |
+
+Bu iki tablo örnektir, tam liste değildir: ayrılmış bir tuşun gölgelediği her VS Code tuşunu `faustian ui keymap check` listeler (plan 03 §3.5; madde 00fyzh).
 
 ## Bölgeler ve F6 sırası
 
@@ -174,7 +183,7 @@ Pencere en çok dört bölgedir. F6 sırayla gezer, ⇧F6 geri. **F6 sırası DO
 
 **Odak halkası:** 2 px `--focus`, 2 px boşluk; kabını dolduran ya da kesen bir kabın içindeki öğelerde (sekme, editör, ağaç öğesi, liste satırı) içeride çizilir. Her zeminde ≥ 3:1: belirteç denetimi (`non-text` çiftleri) ve `check.mjs`'in ekran görüntüsünden ölçtüğü gerçek halka.
 
-**Denetlenenler** (`check.mjs`; kural ihlali CI'ı kırmızı yapar, `selftest.mjs` her kuralın gerçekten kırmızı verdiğini sınar): pozitif tabindex yok; kip açıkken arkası inert; bileşik denetimde tek Tab durağı; F6 bölgeleri DOM'da ekrandaki sırayla; her etkileşimli öğenin adı var; türü başına bir denetimde odak halkası görünür ve ≥ 3:1.
+**Denetlenenler** (`check.mjs`; kural ihlali CI'ı kırmızı yapar, `selftest.mjs` her kuralın gerçekten kırmızı verdiğini sınar): pozitif tabindex yok; kip açıkken arkası inert; bileşik denetimde tek Tab durağı; F6 bölgeleri DOM'da ekrandaki sırayla; her etkileşimli öğenin adı var; türü başına bir denetimde odak halkası görünür ve ≥ 3:1; **ekranda gösterilen her tuş (`kbd` ve `aria-keyshortcuts`) bu belgede yazılı ve `aria-keyshortcuts` görünen tuşun karşılığı** (akorlar, ör. ⌘K D, bu niteliğe yazılmaz).
 
 ## Ekrana özgü odak notları
 
@@ -202,7 +211,7 @@ Bu tablodaki hiçbir şey karar değildir. Tasarım bunları önerir; sahip D-G 
 | # | Plan ne diyor (yer) | Tasarım ne öneriyor | Neden (tek satır) |
 |---|---|---|---|
 | 1 | `layout.set` Windows/Linux'ta Ctrl+Alt+1/2/3 (plan/03-ui-stack-deep §3.4 tablo) | Genel kural ⌥⌘ → **Alt+Shift**; şablonlar Alt+Shift+1/2/3 (⌥⌘J hariç, o v2'deki gibi Ctrl+Alt+J) | Ctrl+Alt, Türkçe Q ve çoğu Avrupa düzeninde AltGr'dir (`@ € ₺ { [ ] }` yazılamaz) ve Linux masaüstleri Ctrl+Alt'ı kendine ayırır. **Bedeli:** (a) Windows'ta Alt ve Shift'e basıp üçüncü tuşa basmadan bırakmak klavye düzenini sessizce değiştirir (Türkçe/İngilizce kuran kullanıcıda fark edilir); Alt+Shift+1 gibi tam bir birleşim değiştirmez. (b) Linux X11'de düzen değiştirme Alt+Shift'e bağlıysa (`grp:alt_shift_toggle`) birleşimi o yutabilir; orada m2d5mg ile değiştirilir |
-| 2 | `area.agents` = ⌘0 ve ⌘0 ayrılmış (plan/03-ui-stack-deep §3.4 tablo, §3.5 "Reserved chords") | ⌘0 kullanılmaz; sayfalar ⌃⌘1…7 (Windows/Linux Ctrl+Shift+1…7), Ajanlar ⌃⌘2 | ⌘0 VS Code tabanında dolu (ilk editör grubuna odak) ve yedi sayfa tek sıralı tuş ailesi ister |
+| 2 | `area.agents` = ⌘0 ve ⌘0 ayrılmış (plan/03-ui-stack-deep §3.4 tablo, §3.5 "Reserved chords") | ⌘0 kullanılmaz; sayfalar ⌃⌘1…7 (Windows/Linux Ctrl+Shift+1…7), Ajanlar ⌃⌘2 | ⌘0 VS Code tabanında dolu (kenar çubuğuna odak) ve yedi sayfa tek sıralı tuş ailesi ister |
 | 3 | `review.open` = ⌘⇧R (plan/03-ui-stack-deep §3.4 tablo) | İnceleme ⌃⌘4; ⌘⇧R = çöken bölmeyi yeniden yükle (⌘R "yenile" ailesi) | Sayfalar tek ailede (⌃⌘1…7); ⌘⇧R "yeniden yükle" anlamına daha yakın |
 | 4 | `preview.open` = ⌘⇧V (plan/03-ui-stack-deep §3.4 tablo) | ⌘⇧V kullanılmaz; Önizleme ⌃⌘7 | ⌘⇧V VS Code tabanında Markdown önizlemesidir; sayfalar tek ailede |
 | 5 | `chat.focusComposer` = ⌘J (plan/03-ui-stack-deep §3.4 tablo) **ile** ⌘J / ⌘⇧J yeni sohbet (plan/17 AYR-04; madde 00fyzh): **plan dosyaları birbirini tutmuyor** | ⌘J = yeni sohbet (plan/17 ve 00fyzh izlendi); yazma kutusuna odağın kendi tuşu yok (yeni sohbet zaten yazma kutusuna odaklar; var olan sohbette F6 ya da tıklama) | plan/17 v2 eşitlik denetimidir ve daha yenidir; "her v2 özelliği çalışır" ilkesi ⌘J'nin v2 anlamını korur |
@@ -210,9 +219,17 @@ Bu tablodaki hiçbir şey karar değildir. Tasarım bunları önerir; sahip D-G 
 | 7 | F6 / ⇧F6 bölgeleri: üst çubuk, ray, bölmeler, çekmece, bildirimler (plan/03-ui-stack-deep §6 Accessibility, "Focus order" altında "F6 / ⇧F6 cycle the regions") | En çok dört bölge: üst çubuk, ray, tuval, yan bölge (bağlam rafı ya da çekmece); bildirimler bölge değil | Bildirim merkezi kipli bir katmandır (⌥⌘U, odak içinde kalır); kısa duyuru odak çalmayan durum satırıdır |
 | 10 | ⌘⇧P kabukta komut çubuğu; Kod'da editör/terminal odaktayken VS Code'un listesi (plan/16-sahip-istekleri-beta22-tr "Klavye ve pano"; v2 böyle) | ⌘⇧P her yerde ayrılmış; her zaman palet `>` kipinde (VS Code eylemleri de bu listede) | Aynı tuşun odağa göre iki listesi olmasın; Kod'un VS Code eylemleri paletin `>` kipinde aranır |
 | 11 | Palette "Ajana iş ver: ‹metin›" satırı: ↵ görevi başlatır, ⌘↵ yeni ajan diyaloğunu açar (plan/03-ui-stack-deep §3.6) | Palette ↵ aç, ⌘↵ iş olarak ver, ⌥↵ bölmede aç | ⌘↵ her ekranda "birincil eylem"; ↵ her satırda aynı işi (aç) yapar |
+| 12 | ⌘. ayrılmış, ama yalnız ada odaktayken (plan/03-ui-stack-deep §3.5 "Reserved chords"); Kod'un editörü VS Code tabanındadır (§3.5 katman 1) | ⌘. editör odaktayken de ajanı durdurur | Tek anlam. **Bedeli:** Kod'da VS Code'un hızlı düzeltmesi tuşunu kaybeder; menü ampulden açılır, tercih edilen düzeltme ⌥⌘. (VS Code "Auto Fix") ile uygulanır |
+| 13 | Taban VS Code tuş haritası (plan/03-ui-stack-deep §3.5 katman 1): satır içi sohbet ⌘I | Satır içi sohbetin varsayılan tuşu yok; aynı işi ⌘L (seçimi ajana ver) görür | ⌘I Bekleyenler'in (ayrılmış); ⌃I Windows/Linux'ta Ctrl+I olup onunla çakışırdı |
+| 14 | — (plan dosyalarında "yeni bölmede yeni sohbet" eylemi yok; önceki öneri ⌘⇧J idi) | "Yeni sohbet, yeni bölmede" tuşsuz; palette "Yeni sohbet" satırında ⌥↵ | ⌘⇧J v2'deki anlamına döndü; çakışmasız bir tuş bulmak yerine paletin var olan "bölmede aç" yolu |
+| 15 | Taban VS Code tuş haritası: ⌘K D "kaydedilenle karşılaştır" (plan/03-ui-stack-deep §3.5) | Kod'da kaydetme çakışmasında disk/editör farkı ⌘K D (önceki öneri ⌥⌘D) | ⌥⌘D macOS'ta Dock'u gizler; ⌘K D VS Code'un aynı anlamdaki akorudur |
+| 16 | `crash.send`, `updates.check`, `worktree.onClose` plan/18-limitler-tr limit kaydında (satır "crash.send", "updates.check / updates.channel", "worktree.onClose"); ayarlar `faustian settings set` ile (plan/11-cli-deep, settings komutları tablosu), limitler `faustian limit set` ile (plan/18-limitler-tr, girişteki CLI satırı) | Ekranlar bu üçünü `faustian limit set` ile gösteriyor, öbür ayarları `faustian settings set` ile | Plan/18'de kayıtlı oldukları için; ayar mı limit mi olacakları sahibin kararı |
+| 17 | v2'de ⌘J yalnız Kod dışında yeni sohbettir; Kod'da VS Code'un panel tuşu kalır (v2 `extension/package.json` › keybindings, `when: faustian.area != 'kod'`); plan/17 AYR-04 v2 tuşlarının korunmasını ister | ⌘J Kod'da da yeni sohbet (ayrılmış) | Tek anlam; alt panelin karşılığı terminal çekmecesi ⌃\` |
+| 18 | v2'de F1 Kod dışında komut çubuğunu açar (v2 `extension/package.json` › keybindings); plan/17 AYR-04 | F1'in karşılığı yok; komut çubuğu ⌘⇧P ve ⌘K | F1 VS Code'da da komut paletidir; sahip isterse F1 = ⌘⇧P eklenir (çakışma yok) |
 
 8 ve 9 numaralar (⌥⌘J'nin Windows tuşu, ⌘⇧J'nin anlamı) bu turda v2'ye döndü; artık plandan ayrılmıyor.
 
 **Plan dosyalarında olmayan yeni tuşlar** (bir şeyden ayrılmıyor ama onlar da öneridir):
 - ⌥⌘Y: İnceleme'de hepsini kabul et (onay sorar). Önceki önerideki ⌘⇧↵ Odak tuşuyla çakışıyordu.
 - ⌥Y: bu ajanın hepsini kabul et. Önceki öneri ⌥⇧Y, Alt+Shift kuralında ⌥⌘Y ile aynı tuşa düşüyordu.
+- T: İnceleme'de uygulanamayan parçayı ajana tekrar uygulat (önceki R, kartlardaki "cevap yaz" ile çakışıyordu).

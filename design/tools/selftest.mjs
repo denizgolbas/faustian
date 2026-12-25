@@ -36,6 +36,8 @@ const CASES = [
   ['düğmenin yazısı tamamen kesildi', 'screen=yeni-ajan&state=normal&theme=dark&lang=tr', 'kırpma', { css: '.dialog-f .btn { max-width: 40px !important; overflow: hidden !important; }' }],
   ['yazı zeminle aynı renk (hiç görünmüyor)', 'screen=pano&state=normal&theme=dark&lang=tr', 'kontrast', { css: '.canvas-bar .title { color: var(--bg-1) !important; }' }],
   ['simge düğmesinin adı silindi', 'screen=pano&state=normal&theme=dark&lang=tr', 'ad', { js: `document.querySelectorAll('.ibtn').forEach(e => { e.removeAttribute('aria-label'); e.removeAttribute('title'); });` }],
+  ['ekrandaki tuş KLAVYE.md\'de yok', 'screen=kod&state=cok&theme=dark&lang=tr', 'tuş', { js: `const k = document.querySelector('.kbd'); k.textContent = '⌘⇧.';` }],
+  ['aria-keyshortcuts görünen tuştan farklı', 'screen=pano&state=normal&theme=dark&lang=tr', 'tuş', { js: `document.querySelector('[aria-keyshortcuts="Meta+N"]').setAttribute('aria-keyshortcuts', 'Meta+Shift+N');` }],
   ['anahtarın adı silindi', 'screen=ayarlar&state=normal&theme=dark&lang=tr', 'ad', { js: `document.querySelectorAll('[role=switch]').forEach(e => e.removeAttribute('aria-label'));` }],
 ];
 

@@ -255,3 +255,30 @@ export function focusSamples(max) {
   }
   return out;
 }
+
+/** Ekranda gösterilen tuşlar (KLAVYE.md ile karşılaştırılır, check.mjs).
+ *  shown: her `kbd` / `.kbd` öğesinin metni. ariaOnly: görünür tuşu olmayan `aria-keyshortcuts` değerleri, Mac yazımına çevrilmiş.
+ *  mismatch: görünür tuşu olan öğede `aria-keyshortcuts` o tuşun karşılığı değil. */
+export function keyLabels() {
+  const REV = { Control: '⌃', Alt: '⌥', Shift: '⇧', Meta: '⌘', Enter: '↵', Escape: 'Esc', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: '␣', Backspace: '⌫' };
+  const txt = e => (e.textContent || '').replace(/\s+/g, ' ').trim();
+  const shown = [...new Set([...document.querySelectorAll('kbd, .kbd')].map(txt).filter(Boolean))];
+  const ariaOnly = new Set();
+  const mismatch = [];
+  for (const el of document.querySelectorAll('[aria-keyshortcuts]')) {
+    const v = el.getAttribute('aria-keyshortcuts');
+    const k = el.querySelector('kbd, .kbd');
+    const m = !k && /\(([^()]+)\)\s*$/.exec(el.getAttribute('title') || '');
+    const label = k ? txt(k) : m ? m[1] : null;
+    if (label) {
+      const want = window.F.ks(label) || null;
+      if (want !== v) mismatch.push({ label, aria: v, want, text: txt(el).slice(0, 40) || el.getAttribute('aria-label') });
+    } else for (const one of v.split(' ')) ariaOnly.add(one.split('+').map(p => REV[p] || p).join(''));
+  }
+  // Görünür tuşu olup aria-keyshortcuts'u olmayan düğme (akor hariç: akor bu niteliğe yazılamaz).
+  for (const el of document.querySelectorAll('button, [role=button], a[href]')) {
+    const k = el.querySelector(':scope > kbd, :scope > .kbd');
+    if (k && !el.hasAttribute('aria-keyshortcuts') && !/\s/.test(txt(k).replace(/\s*\/\s*/g, '/'))) mismatch.push({ label: txt(k), aria: null, want: window.F.ks(txt(k)) || null, text: txt(el).slice(0, 40) });
+  }
+  return { shown, ariaOnly: [...ariaOnly], mismatch };
+}

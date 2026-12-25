@@ -7,6 +7,7 @@
 //     c. çizilmiş kontrast: her yazı, ekran görüntüsünden ölçülür (pixels.mjs; maske, örtü, gölge dahil)
 //     d. kırpma ve taşma: metin kabından taşıp kesilmez, dikeyde kesilmez, denetimin dışına taşmaz; eylem adı kesilmez
 //     e. klavye yapısı: pozitif tabindex yok, kip açıkken arkası inert, bileşik denetimde tek Tab durağı, F6 bölge sırası
+//     g. tuşlar: ekranda gösterilen her tuş (kbd, aria-keyshortcuts) KLAVYE.md'de var; aria-keyshortcuts görünen tuşun karşılığı
 //     f. odak halkası: türü başına bir denetimde :focus-visible çizilir ve zemine göre ≥ 3:1 (koyu·TR, açık·EN, sıcak)
 // Çıktı: design/denetim/sonuc.json, OZET.md, ADLAR.md. Hata varsa çıkış 1. Denetimin kendisi selftest.mjs ile sınanır.
 // Kullanım: node check.mjs [--screen a,b] [--quick]   (--quick: yalnız koyu+TR ve açık+EN)
@@ -17,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { catalogue, open, url } from './shoot.mjs';
-import { clipCheck, keyCheck } from './probes.mjs';
+import { clipCheck, keyCheck, keyLabels } from './probes.mjs';
 import { pixelContrast, focusRing, DSF } from './pixels.mjs';
 import { tokenContrast } from './token-contrast.mjs';
 
@@ -27,6 +28,20 @@ const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const arg = n => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : undefined; };
 const quick = process.argv.includes('--quick');
+// KLAVYE.md: Markdown kaçışları çözülür, aralıklar ("⌘1 … ⌘9", "⌃⌘1…7", "⌥⌘1–3") tek tek açılır.
+export function klavyeText(path = process.env.FAUSTIAN_KLAVYE_MD || join(design, 'KLAVYE.md')) {
+  const s = readFileSync(path, 'utf8').replace(/\\\\/g, '\\').replace(/\\`/g, '`');
+  const extra = [];
+  s.replace(/([⌃⌥⇧⌘]*)(\d)\s*[…–]\s*([⌃⌥⇧⌘]*)(\d)/g, (m, a, x, b, y) => { for (let i = +x; i <= +y; i++) extra.push(a + i); return m; });
+  return s + '\n' + extra.join(' ');
+}
+const KLAVYE = klavyeText();
+const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Gösterilen bir tuş etiketi KLAVYE.md'de yazılı mı ("⌥⌘→ / ⌥⌘←", "⌘1…⌘9" gibi seçenek ve aralıklar tek tek). */
+export function inKlavye(label, text = KLAVYE) {
+  const alts = label.split(/\s+\/\s+|\s*·\s*|…/).map(x => x.trim()).filter(Boolean);
+  return alts.length > 0 && alts.every(a => new RegExp(`(?<![⌃⌥⇧⌘A-Za-z0-9])${reEsc(a)}(?![A-Za-z0-9⌃⌥⇧⌘])`).test(text));
+}
 const INTERACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'combobox', 'slider', 'spinbutton', 'treeitem', 'listbox', 'gridcell']);
 
 export async function newAuditPage(browser) {
@@ -59,10 +74,11 @@ export async function auditPage(page, cdp, o = { pixels: true, focus: false }) {
   }
   const clip = await page.evaluate(clipCheck);
   const keys = await page.evaluate(keyCheck);
+  const keymap = await page.evaluate(keyLabels);
   const regions = await page.evaluate(() => [...document.querySelectorAll('[data-region]')].map(e => `${e.dataset.region}:${e.getAttribute('aria-label') || e.tagName}`));
   const px = o.pixels ? await pixelContrast(page) : { measured: [], skipped: {}, candidates: 0 };
   const focus = o.focus ? await focusRing(page, cdp) : [];
-  return { axe, controls, unnamed, clip, keys, regions, px, focus };
+  return { axe, controls, unnamed, clip, keys, keymap, regions, px, focus };
 }
 
 /** Bir sayfanın sonucundan hata satırları. */
@@ -73,6 +89,8 @@ export function pageFailures(r, where) {
   for (const m of r.px.measured) if (!(m.ratio >= m.min)) f.push({ where, kind: 'kontrast', what: `kontrast (çizilmiş) ${m.ratio} < ${m.min}: "${m.text}"`, detail: m.sel });
   for (const c of r.clip) f.push({ where, kind: 'kırpma', what: `kırpma: ${c.why}: "${c.text}" (${c.cls})` });
   for (const k of r.keys) f.push({ where, kind: 'klavye', what: `klavye: ${k.why}: "${k.text}"` });
+  for (const l of [...r.keymap.shown, ...r.keymap.ariaOnly]) if (!inKlavye(l)) f.push({ where, kind: 'tuş', what: `tuş KLAVYE.md'de yok: "${l}"` });
+  for (const m of r.keymap.mismatch) f.push({ where, kind: 'tuş', what: `aria-keyshortcuts görünen tuşla aynı değil: "${m.label}" → ${m.aria} (olmalı ${m.want}): "${m.text}"` });
   for (const x of r.focus) if (!x.ok) f.push({ where, kind: 'odak', what: `odak halkası: oran ${x.ratio} (≥ 3), değişen piksel ${x.changed}/${x.need}: "${x.text}"` });
   return f;
 }
