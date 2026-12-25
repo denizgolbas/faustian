@@ -1,0 +1,14 @@
+/* The app's own rules over v2's shell (loaded after its stylesheets; v2's files stay as they
+   are). Buttons of the agents area with nothing behind them in the app yet are hidden rather
+   than left dead; each comes back when the hub or the app can do what it asks:
+   - the history (clock) button: no list of closed chats yet;
+   - the chat header's star and flag, the rows' star, and the row menu's "Takip et" and
+     "Önemli olarak işaretle": the hub keeps no flags yet (chat.flag);
+   - the chat header's "Devret" and "Kodda aç": no hand-over, no editor yet. */
+#root .ajan button.iconbtn[title="Geçmiş ve istatistik"],
+#root .ajan .hflags,
+#root .ajan .it > button.star,
+#root .ajan .rowmenu .o:nth-child(-n+2),
+#root .ajan .chead > .row:first-child > button.sm {
+  display: none !important;
+}

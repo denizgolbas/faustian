@@ -232,6 +232,9 @@ fn start_js(task: &str) -> String {
 const ALLOW_JS: &str = "(() => { const b = document.querySelector('button[data-act=\"decide\"].pri'); \
      if (!b) return 'none'; b.click(); return 'clicked'; })()";
 
+/// What a row's "Devam et" sends to a chat whose turn was cut short.
+const CONTINUE: &str = "Devam et";
+
 /// How long the closing window waits for the hub thread's [`FromHub::Closed`].
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
@@ -564,6 +567,20 @@ impl AppWindow {
                 }
             }
             FromHub::Closed => {}
+            FromHub::Called {
+                method,
+                chat,
+                error,
+            } => {
+                if let Some(e) = &error {
+                    self.status = format!("{method}: {e}");
+                    cx.notify();
+                }
+                report(
+                    "chat_call",
+                    json!({"ms": ms(self.started), "method": method, "chat": chat, "error": error}),
+                );
+            }
         }
         cx.notify();
     }
@@ -676,6 +693,26 @@ impl AppWindow {
                     self.to_shell(shell_state::new_done(Some(busy)));
                 }
             }
+            Ask::Close(chat) => {
+                // The middle column empties at once; the list shows the chat asleep when the
+                // hub says so.
+                if self.chat.as_ref().is_some_and(|c| c.chat == chat) {
+                    self.chat = None;
+                    self.shell_data.shown = None;
+                    self.push_shell();
+                    cx.notify();
+                }
+                self.hub.ask(ToHub::ChatCall {
+                    method: "chat.close",
+                    chat,
+                    args: json!({}),
+                });
+            }
+            Ask::Continue(chat) => self.hub.ask(ToHub::ChatCall {
+                method: "chat.send",
+                chat,
+                args: json!({"text": CONTINUE}),
+            }),
             Ask::Nothing => {}
         }
     }

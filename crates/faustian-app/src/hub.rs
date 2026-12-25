@@ -38,6 +38,12 @@ pub enum FromHub {
     NothingToReopen,
     /// [`ToHub::Close`] is done: the hub was asked to stop if idle, the connection closed.
     Closed,
+    /// A [`ToHub::ChatCall`] was answered: `error` when the hub refused it.
+    Called {
+        method: &'static str,
+        chat: String,
+        error: Option<String>,
+    },
 }
 
 /// What the window asks of the hub thread.
@@ -62,6 +68,13 @@ pub enum ToHub {
     /// The last chat ([`crate::last`]) if the hub still has it: [`FromHub::Chat`], else
     /// [`FromHub::NothingToReopen`].
     Reopen,
+    /// A call on one chat whose result the window only needs to know went through
+    /// (`chat.close {chat}`, `chat.send {chat, text}`): [`FromHub::Called`]. `args` gets `chat`.
+    ChatCall {
+        method: &'static str,
+        chat: String,
+        args: Value,
+    },
     /// The window is closing: `hub.stop {ifIdle}` (the hub ends now unless an agent is at work
     /// or another client is connected), then close; answered with [`FromHub::Closed`].
     Close,
@@ -254,6 +267,20 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
             let _ = tx.send(match found {
                 Some(chat) => FromHub::Chat { chat },
                 None => FromHub::NothingToReopen,
+            });
+        }
+        ToHub::ChatCall {
+            method,
+            chat,
+            mut args,
+        } => {
+            args["chat"] = json!(chat);
+            let error = app.hub().call_raw(method, args).await.err();
+            let error = error.map(|e| e.to_string());
+            let _ = tx.send(FromHub::Called {
+                method,
+                chat,
+                error,
             });
         }
         // The ask loop handles it.

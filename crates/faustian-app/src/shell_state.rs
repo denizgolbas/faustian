@@ -192,6 +192,11 @@ pub enum Ask {
     NewAgent,
     /// Start an agent.
     Start(Start),
+    /// Close this chat (a row's X or its menu's "Sohbeti kapat"; one at work after v2's own
+    /// "Durdur ve kapat"): `chat.close`, its agent ends and the chat sleeps.
+    Close(String),
+    /// Go on with this chat's interrupted turn (a row's "Devam et").
+    Continue(String),
     /// Anything else: nothing to do yet.
     Nothing,
 }
@@ -210,6 +215,10 @@ pub fn ask(m: &Value) -> Ask {
             match a["op"].as_str() {
                 Some("show") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Show),
                 Some("newAgent") => Ask::NewAgent,
+                Some("close") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Close),
+                Some("act") if a["act"] == "continue" => {
+                    text(&a["chat"]).map_or(Ask::Nothing, Ask::Continue)
+                }
                 Some("newStart") => match text(&a["account"]) {
                     Some(account) => Ask::Start(Start {
                         account,
@@ -356,6 +365,23 @@ mod tests {
             })
         );
         assert_eq!(ask(&area(json!({"op": "newStart"}))), Ask::Nothing);
+        assert_eq!(
+            ask(&area(json!({"op": "close", "chat": "hub:2", "stop": true}))),
+            Ask::Close("hub:2".into())
+        );
+        assert_eq!(
+            ask(&area(
+                json!({"op": "act", "act": "continue", "chat": "hub:2"})
+            )),
+            Ask::Continue("hub:2".into())
+        );
+        // Not bound yet (and hidden on the page, `assets/shell/app.css`).
+        assert_eq!(
+            ask(&area(
+                json!({"op": "act", "act": "handover", "chat": "hub:2"})
+            )),
+            Ask::Nothing
+        );
         assert_eq!(
             ask(&area(json!({"op": "frame", "chat": "hub:2"}))),
             Ask::Nothing

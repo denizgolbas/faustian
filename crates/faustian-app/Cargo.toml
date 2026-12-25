@@ -44,6 +44,11 @@ path = "tests/look.rs"
 required-features = ["test-acp-stub", "automation"]
 
 [[test]]
+name = "list"
+path = "tests/list.rs"
+required-features = ["test-acp-stub", "automation"]
+
+[[test]]
 name = "chat"
 path = "tests/chat.rs"
 required-features = ["test-acp-stub"]
