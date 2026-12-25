@@ -448,6 +448,17 @@ impl ShellPane {
     }
 
     fn start_from(&mut self, s: Start, dialog: bool) -> Vec<Out> {
+        self.start_on(s, dialog, None, None)
+    }
+
+    /// [`Self::start_from`] on a model or reasoning level picked in the dialog.
+    fn start_on(
+        &mut self,
+        s: Start,
+        dialog: bool,
+        model: Option<String>,
+        level: Option<String>,
+    ) -> Vec<Out> {
         if self.starting {
             return match dialog {
                 true => self
@@ -467,6 +478,12 @@ impl ShellPane {
         }
         if let Some(n) = &s.nickname {
             args["nickname"] = json!(n);
+        }
+        if let Some(m) = model {
+            args["model"] = json!(m);
+        }
+        if let Some(l) = level {
+            args["effort"] = json!(l);
         }
         vec![self.call("agent.start", args, Waiting::Start { start: s, dialog })]
     }
@@ -532,6 +549,11 @@ impl ShellPane {
             }
             Ask::Folder => vec![Out::App(App::PickFolder)],
             Ask::Start(s) => self.start_from(s, true),
+            Ask::StartWith {
+                start,
+                model,
+                level,
+            } => self.start_on(start, true, model, level),
             Ask::Close { chat, stop } => self.close(&chat, stop),
             Ask::Forget(chat) => self.forget(&self.key_of(&chat)),
             Ask::Rename { chat, nickname } => self.rename(&self.key_of(&chat), &nickname),
