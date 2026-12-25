@@ -897,6 +897,57 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
     r.end(steps, "quit");
 }
 
+/// A message waiting behind the running turn is taken back with its ✕ (faustiand's
+/// `chat.unqueue`, #331): it leaves the queue and is never sent; the one after it still goes
+/// once the turn is over.
+#[test]
+fn a_waiting_message_is_taken_back_with_its_x() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 1")?;
+        send(&r, "geri al")?;
+        send(&r, "kalsın")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#queue .q + .q", "text": "kalsın", "timeout_ms": 10000}),
+        )?;
+        let queued = |r: &Run| -> Result<Value, String> {
+            r.call(
+                "island.eval",
+                json!({"js": "return [...document.querySelectorAll('#queue .q span')].map((s) => s.textContent);"}),
+            )
+        };
+        assert_eq!(queued(&r)?, json!(["geri al", "kalsın"]));
+        // The first one's ✕.
+        r.call(
+            "island.click",
+            json!({"selector": "#queue .q button[data-act=\"unqueue\"]"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#queue .q:only-child", "text": "kalsın", "timeout_ms": 10000}),
+        )?;
+        assert_eq!(queued(&r)?, json!(["kalsın"]));
+        // Stopped: the one left goes next; the one taken back never does.
+        r.call(
+            "island.click",
+            json!({"selector": "#go[data-act=\"cancel\"]"}),
+        )?;
+        let log = drawn(&r, "echo: kalsın")?;
+        assert!(!log.contains("echo: geri al"), "{log}");
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#queue:empty", "timeout_ms": 10000}),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An agent that dies in the middle of a turn: the page says why as the error box (the
 /// chat's last notice), the turn's working line goes, and the next message starts the agent
 /// again and is answered.
@@ -1200,7 +1251,7 @@ fn the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended() {
             json!({"js": "const b = document.querySelector('#queue .q button[data-act=\"unqueue\"]'); \
                 return b ? (b.offsetParent === null ? 'hidden' : 'shown') : 'none';"}),
         )?;
-        assert_eq!(x, "hidden", "no op takes it off the queue yet");
+        assert_eq!(x, "shown", "its ✕ takes it back (chat.unqueue)");
         // Stopped: faustiand drops what waited (`chat.stop`), and the queue goes from the page.
         r.call(
             "island.click",
@@ -1917,9 +1968,18 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
         let first: Value = serde_json::from_str(first.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {first}"))?;
         let text = first["text"].as_str().unwrap_or("");
-        assert!(text.contains("Önce giriş yap") && text.contains("/login"), "{first}");
-        assert!(first["cmd"].as_str().unwrap_or("").contains("claude"), "{first}");
-        assert_ne!(first["select"], "none", "the command can be selected: {first}");
+        assert!(
+            text.contains("Önce giriş yap") && text.contains("/login"),
+            "{first}"
+        );
+        assert!(
+            first["cmd"].as_str().unwrap_or("").contains("claude"),
+            "{first}"
+        );
+        assert_ne!(
+            first["select"], "none",
+            "the command can be selected: {first}"
+        );
         assert_eq!(first["buttons"], 0, "no \"+ Yeni ajan\" yet: {first}");
         picture("first-signed-out.png")?;
 

@@ -42,9 +42,8 @@
   border-radius: 3px;
 }
 
-/* A queued message's ✕ and ↑: faustiand has no op to take a message off the queue or send it at
-   once yet. */
-#queue button[data-act="unqueue"],
+/* A queued message's ↑: faustiand has no op to send it at once yet (its ✕ takes it back,
+   chat.unqueue). */
 #queue button[data-act="steerQueued"] {
   display: none !important;
 }
