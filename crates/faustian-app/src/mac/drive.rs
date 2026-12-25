@@ -9,7 +9,7 @@
 //! element's text or presence), `click` (a tagged native element), `island.query`,
 //! `island.click`, `island.type`, `island.eval` (a synchronous function body), `island.wait_for`
 //! (a selector whose text contains `text`; a MutationObserver in the page answers through the
-//! bridge's `test.event`, nothing polls), `quit`.
+//! bridge's `test.event`, nothing polls), `close` (the window, as its close button), `quit`.
 
 #[cfg(feature = "automation")]
 pub use on::*;
@@ -368,6 +368,17 @@ mod on {
                 if !matches!(sent, Ok(true)) {
                     with(|d| d.answer_island(re, json!({"err": "no island"}).to_string()));
                 }
+                Some(())
+            }
+            // As the close button: the window tells the hub, then the app ends.
+            "close" => {
+                with(|d| {
+                    d.send(Response::ok(re, json!({})));
+                    if let Some(o) = d.outbox.take() {
+                        o.close();
+                    }
+                });
+                let _ = this.update_in(cx, |w, window, _| w.close(window));
                 Some(())
             }
             "quit" => {
