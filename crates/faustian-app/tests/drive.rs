@@ -162,10 +162,12 @@ fn send(r: &Run, text: &str) -> Result<(), String> {
 
 /// Waits until the chat page's transcript holds `text`; the transcript.
 fn drawn(r: &Run, text: &str) -> Result<String, String> {
-    let drawn = r.call(
-        "island.wait_for",
-        json!({"selector": "#log", "text": text, "timeout_ms": 20000}),
-    )?;
+    let drawn = r
+        .call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": text, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("#log {text:?}: {e}"))?;
     Ok(drawn["text"].as_str().unwrap_or_default().to_string())
 }
 
@@ -694,6 +696,80 @@ fn a_turns_plan_is_drawn_once_with_its_done_step_struck_through() {
                 .contains("line-through"),
             "{seen}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// What the chat's header (faustiand's meta, #300) says, where v2's page shows it: how full the
+/// context is in the bar, a message waiting for the running turn above the composer (no ✕ yet;
+/// gone with the turn's stop),
+/// a turn the agent died in as "Yarım kaldı" with "Devam et" on the last line, and a usage
+/// limit as "Limit doldu · …'de açılır" there, with no "Başka hesapla".
+#[test]
+fn the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let wait = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{selector} {text:?}: {e}"))
+        };
+        chat(&r, "merhaba")?;
+        // The context: 52 000 of 200 000 tokens.
+        send(&r, "usage?")?;
+        drawn(&r, "echo: usage?")?;
+        wait("#bar .ctx", "Bağlam %26")?;
+
+        // A message sent while a turn runs waits above the composer, then goes.
+        send(&r, "slow")?;
+        drawn(&r, "slow line 1")?;
+        send(&r, "sonraki")?;
+        wait("#queue .q", "sonraki")?;
+        let x = r.call(
+            "island.eval",
+            json!({"js": "const b = document.querySelector('#queue .q button[data-act=\"unqueue\"]'); \
+                return b ? (b.offsetParent === null ? 'hidden' : 'shown') : 'none';"}),
+        )?;
+        assert_eq!(x, "hidden", "no op takes it off the queue yet");
+        // Stopped: faustiand drops what waited (`chat.stop`), and the queue goes from the page.
+        r.call(
+            "island.click",
+            json!({"selector": "#go[data-act=\"cancel\"]"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#queue:empty", "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the queue left: {e}"))?;
+
+        // The agent dies mid-turn: the last line says so, and its "Devam et" goes on.
+        send(&r, "exit")?;
+        wait("#log > .tail.outcome.interrupted", "Yarım kaldı")?;
+        r.call(
+            "island.click",
+            json!({"selector": "#log > .tail.outcome.interrupted button[data-act=\"continueTurn\"]"}),
+        )?;
+        drawn(&r, "echo: Devam et")?;
+
+        // The usage limit: when it opens, and no other account offered.
+        send(&r, "hit-limit")?;
+        let tail = wait("#log > .tail.outcome.limit", "Limit doldu")?;
+        let tail = tail["text"].as_str().unwrap_or_default().to_string();
+        assert!(tail.contains("'de açılır"), "{tail}");
+        let other = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#log > .tail button[data-act=\"balanceOtherAccount\"]').length;"}),
+        )?;
+        assert_eq!(other, 0, "no \"Başka hesapla\"");
         Ok(())
     })();
     r.end(steps, "quit");
