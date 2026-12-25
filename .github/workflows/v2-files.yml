@@ -14,11 +14,12 @@ on:
       - "Cargo.lock"
       - ".github/workflows/v2-files.yml"
   pull_request:
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
     paths:
       - "migrate/**"
       - "plan/08-platforms-release-deep.md"
       - "crates/faustian-v2home/**"
-      - "Cargo.lock"
       - ".github/workflows/v2-files.yml"
   workflow_dispatch:
 

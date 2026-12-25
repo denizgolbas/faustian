@@ -4,14 +4,19 @@ name: oracle
 # macOS, Windows and Linux (must be green), and against the Rust hub (failures go to the transit
 # table, not red). There is no nightly run: schedule and workflow_dispatch only fire for workflow
 # files on the default branch (main), and this file lives on v3 only. The Rust lane runs on every
-# push and PR to v3 instead; while no crate builds a `faustiand` binary it is skipped, visibly. v2 is checked out at the commit testing/oracle/manifest.json pins;
+# push to v3 instead, and on a PR that touches the paths below; while no crate builds a `faustiand`
+# binary it is skipped, visibly. v2 is checked out at the commit testing/oracle/manifest.json pins;
 # `oracle run` first checks those files are unchanged (any edit or quarantine is red).
 on:
   push:
     branches: [v3]
     paths: ["testing/oracle/**", "crates/**", "Cargo.lock", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
   pull_request:
-    paths: ["testing/oracle/**", "crates/**", "Cargo.lock", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock change or a change to another crate does not start it; the push to v3 does (list
+    # above). The crate that brings the `faustiand` binary (2mwct1) adds its own directory, and
+    # those of the crates it depends on, to this list.
+    paths: ["testing/oracle/**", "crates/faustian-oracle/**", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
 
 # Pull requests: a newer push to the PR replaces the run that is still going for it.
 # Pushes to v3 and manual runs are never cancelled: each such run is alone in its group, so two
