@@ -1796,6 +1796,7 @@ dependencies = [
 name = "faustian-link"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "faustian-proto",
  "getrandom 0.3.4",
  "hmac",

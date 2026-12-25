@@ -17,6 +17,15 @@
 //!
 //! A `bye` that a retry cannot fix (`UNAUTHENTICATED`, `PROTOCOL`), a squatted pipe and a
 //! protocol mismatch are never retried.
+//!
+//! **Chunks** (protocol 4, `x-wire` chunkBytes): a hub sends a `result` over 256 KiB as `chunk`s
+//! `n = 0 … of-1` with `id` = the call's id (NDJSON: `chunk` messages, `data` in base64; framed:
+//! binary frames with the header `{"t":"chunk","id","n","of"}` and the raw bytes). Joined in order
+//! they are the JSON of the whole `result` message, which is then handled as if it had come whole.
+//! Other messages may come between two chunks. A gap, a repeated `n` or a changed `of` fails only
+//! that call (`PROTOCOL`); a result above [`ConnectOpts::result_max`] fails it with `TOO_LARGE`;
+//! the rest of a failed call's chunks, and chunks for a call nobody waits for, are dropped
+//! ([`Stats::dropped`]).
 
 use crate::LinkError;
 use crate::auth;
@@ -89,7 +98,13 @@ pub struct ConnectOpts {
     pub stream_queue: usize,
     /// The same, in bytes on the wire: whichever is reached first ends the stream.
     pub stream_bytes: usize,
+    /// The largest result taken in chunks: a call whose chunks add up to more fails with
+    /// `TOO_LARGE`.
+    pub result_max: usize,
 }
+
+/// The default [`ConnectOpts::result_max`].
+pub const RESULT_MAX: usize = 64 * 1024 * 1024;
 
 /// The default [`ConnectOpts::stream_bytes`]: plan/05 §3.8.1's outbound cap for a `cli`
 /// connection (8 MB), applied per stream on the client side.
@@ -115,6 +130,7 @@ impl std::fmt::Debug for ConnectOpts {
             .field("features", &self.features)
             .field("stream_queue", &self.stream_queue)
             .field("stream_bytes", &self.stream_bytes)
+            .field("result_max", &self.result_max)
             .finish()
     }
 }
@@ -142,6 +158,7 @@ impl ConnectOpts {
             features: vec!["page".into()],
             stream_queue: STREAM_QUEUE,
             stream_bytes: STREAM_BYTES,
+            result_max: RESULT_MAX,
         }
     }
 
@@ -317,6 +334,7 @@ impl Link {
             too_slow: Vec::new(),
             size: 0,
             next_wait: Duration::ZERO,
+            chunks: HashMap::new(),
         };
         tokio::spawn(actor.run(conn));
         Ok(Link {
@@ -690,6 +708,15 @@ struct Actor {
     /// last [`STABLE`], so a hub that takes every connection and drops it at once cannot make the
     /// link dial in a loop.
     next_wait: Duration,
+    /// Results arriving in chunks, by call id.
+    chunks: HashMap<u64, Chunks>,
+}
+
+/// A result being joined from its chunks.
+struct Chunks {
+    next: u64,
+    of: u64,
+    bytes: Vec<u8>,
 }
 
 const ORPHANS_MAX: usize = 10_000;
@@ -822,6 +849,14 @@ impl Actor {
                                 break Lost::Dropped(write_error(e));
                             }
                         }
+                        Some(FromReader::Got(Incoming::Bin { header, body }, size)) => {
+                            self.size = size;
+                            if let Some(m) = self.on_bin(&header, body)
+                                && let Err(e) = self.on_msg(m, writer).await
+                            {
+                                break Lost::Dropped(e);
+                            }
+                        }
                         Some(FromReader::Got(..)) => {}
                         Some(FromReader::Ended(e)) => break Lost::Dropped(e),
                         None => break Lost::Dropped(LinkError::Disconnected("the reader stopped".into())),
@@ -867,7 +902,7 @@ impl Actor {
                     };
                 }
                 Ok(Some(FromReader::Got(
-                    Incoming::Msg(m @ (Msg::Result(_) | Msg::Event(_))),
+                    Incoming::Msg(m @ (Msg::Result(_) | Msg::Event(_) | Msg::Chunk(_))),
                     size,
                 ))) => {
                     self.size = size;
@@ -1055,9 +1090,113 @@ impl Actor {
             }
             Msg::Event(e) => self.on_event(e),
             Msg::Bye(b) => return Err(LinkError::from_bye(b.code, b.error)),
+            Msg::Chunk(c) => {
+                use base64::Engine;
+                let bytes = base64::engine::general_purpose::STANDARD.decode(c.data.as_bytes());
+                let joined = match bytes {
+                    Ok(b) => self.on_chunk(c.id, c.n, c.of, b),
+                    Err(e) => self.chunk_failed(
+                        c.id,
+                        faustian_proto::ErrorCode::Protocol,
+                        format!("chunk {} of call {}: data is not base64: {e}", c.n, c.id),
+                    ),
+                };
+                if let Some(m) = joined {
+                    // A whole result (or a call's failure); never another chunk, so no loop.
+                    return Box::pin(self.on_msg(m, writer)).await;
+                }
+            }
             _ => {}
         }
         self.end_too_slow(writer).await
+    }
+
+    /// A binary frame: a chunk (`{"t":"chunk","id","n","of"}` and raw bytes) is joined; other
+    /// binary frames have no reader in the link yet and are dropped.
+    fn on_bin(&mut self, header: &Map<String, Value>, body: Vec<u8>) -> Option<Msg> {
+        let num = |k: &str| header.get(k).and_then(Value::as_u64);
+        match (
+            header.get("t").and_then(Value::as_str),
+            num("id"),
+            num("n"),
+            num("of"),
+        ) {
+            (Some("chunk"), Some(id), Some(n), Some(of)) => self.on_chunk(id, n, of, body),
+            _ => {
+                self.shared.stats.lock().unwrap().dropped += 1;
+                None
+            }
+        }
+    }
+
+    /// One chunk of call `id`'s result. Returns the whole `result` once its last chunk is in, or
+    /// a failed `result` for the call when the chunks are wrong (see the module docs).
+    fn on_chunk(&mut self, id: u64, n: u64, of: u64, bytes: Vec<u8>) -> Option<Msg> {
+        if !self.pending.contains_key(&id) {
+            // Nobody waits (unknown, cancelled, timed out, or a call that already failed).
+            self.chunks.remove(&id);
+            self.shared.stats.lock().unwrap().dropped += 1;
+            return None;
+        }
+        let max = self.opts.result_max;
+        let c = self.chunks.entry(id).or_insert(Chunks {
+            next: 0,
+            of,
+            bytes: Vec::new(),
+        });
+        if n != c.next || of != c.of || n >= of {
+            let why = format!(
+                "chunk {n} of {of} for call {id}: expected chunk {} of {}",
+                c.next, c.of
+            );
+            return self.chunk_failed(id, faustian_proto::ErrorCode::Protocol, why);
+        }
+        if c.bytes.len() + bytes.len() > max {
+            let why = format!("the result of call {id} is larger than {max} bytes (result_max)");
+            return self.chunk_failed(id, faustian_proto::ErrorCode::TooLarge, why);
+        }
+        c.bytes.extend_from_slice(&bytes);
+        c.next += 1;
+        if c.next < c.of {
+            return None;
+        }
+        let c = self.chunks.remove(&id).expect("present");
+        self.size = c.bytes.len();
+        match serde_json::from_slice::<Msg>(&c.bytes) {
+            Ok(Msg::Result(r)) if r.id == id => Some(Msg::Result(r)),
+            Ok(other) => self.chunk_failed(
+                id,
+                faustian_proto::ErrorCode::Protocol,
+                format!(
+                    "the chunks of call {id} joined into something else than its result: {other:?}"
+                ),
+            ),
+            Err(e) => self.chunk_failed(
+                id,
+                faustian_proto::ErrorCode::Protocol,
+                format!("the chunks of call {id} are not one JSON message: {e}"),
+            ),
+        }
+    }
+
+    /// Call `id` fails: its partial chunks are forgotten and a failed `result` stands in for the
+    /// hub's, so it reaches the caller (or stream) the one way results do.
+    fn chunk_failed(
+        &mut self,
+        id: u64,
+        code: faustian_proto::ErrorCode,
+        why: String,
+    ) -> Option<Msg> {
+        self.chunks.remove(&id);
+        Some(Msg::Result(faustian_proto::CallResult {
+            id,
+            ok: false,
+            data: None,
+            error: Some(why),
+            code: Some(code),
+            retry_after_ms: None,
+            detail: None,
+        }))
     }
 
     /// Ends the streams whose reader fell behind, and closes them at the hub.
@@ -1338,6 +1477,7 @@ impl Actor {
         }
         self.orphans.clear();
         self.abandoned.clear();
+        self.chunks.clear();
     }
 
     /// The link is over: everything ends with `err`.

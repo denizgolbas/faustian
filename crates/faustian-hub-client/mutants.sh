@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Mutation self-test for faustian-hub-client (item c98tv5): a check that cannot fail is worth
 # nothing. Each mutant below plants one fault (in this crate, in the stand-in hub, or in the
-# faustian-link code the resume depends on); the integration test must go red for every one.
+# faustian-link code the resume and the chunk joining depend on); its test must go red for every
+# one.
 # The file is restored after each mutant, whatever happens.
 #
 # Usage: crates/faustian-hub-client/mutants.sh   (from the repository root; needs perl, cargo)
@@ -11,19 +12,25 @@ cd "$(dirname "$0")/../.."
 C=crates/faustian-hub-client
 L=crates/faustian-link
 
-# name @@ file @@ exact text @@ replacement (each text must occur exactly once in its file)
+# name @@ file @@ exact text @@ replacement @@ suite (each text must occur exactly once in its file;
+# the suite is the test that must go red: hub = this crate's integration test, chunks = the
+# faustian-link chunk test)
 MUTANTS=(
-  "failed start not noticed@@$C/src/start.rs@@&& !status.success()@@&& false"
-  "ready never required before the probe@@$C/src/start.rs@@j.state == HubState::Ready &&@@j.state != HubState::Ready &&"
-  "may_start ignored@@$C/src/client.rs@@starter: opts.may_start.then(|| opts.starter.clone()),@@starter: Some(opts.starter.clone()),"
-  "v2 hub accepted@@$C/src/client.rs@@if protocol < opts.min_protocol {@@if false {"
-  "silent hub taken for no hub@@$C/src/client.rs@@Err(_) => Err(LinkError::Timeout(format!(@@Err(_) => Err(LinkError::NotRunning(format!("
-  "reconnect never starts the hub@@$C/src/client.rs@@dial.armed.store(true, Ordering::Release);@@dial.armed.store(false, Ordering::Release);"
-  "a clean stop counts as a crash@@$C/src/client.rs@@HubState::Starting | HubState::Ready | HubState::Draining)@@HubState::Starting | HubState::Ready | HubState::Draining | HubState::Stopping)"
-  "hub replay skips one delta@@$C/src/bin/hubd_stub.rs@@.filter(|(k, _)| *k > n)@@.filter(|(k, _)| *k > n + 1)"
-  "hub never replays (always reset)@@$C/src/bin/hubd_stub.rs@@Some((e, n)) if e == epoch &&@@Some((e, n)) if e != epoch &&"
-  "link re-opens without since@@$L/src/client.rs@@(Resume::EpochSeq, Some(epoch), Some(seq)) => {@@(Resume::EpochSeq, Some(epoch), Some(seq)) if false => {"
-  "custom dialler never local (no cookie)@@$L/src/transport/mod.rs@@Target::Custom(d) => d.is_local(),@@Target::Custom(d) => false && d.is_local(),"
+  "failed start not noticed@@$C/src/start.rs@@&& !status.success()@@&& false@@hub"
+  "ready never required before the probe@@$C/src/start.rs@@j.state == HubState::Ready &&@@j.state != HubState::Ready &&@@hub"
+  "may_start ignored@@$C/src/client.rs@@starter: opts.may_start.then(|| opts.starter.clone()),@@starter: Some(opts.starter.clone()),@@hub"
+  "v2 hub accepted@@$C/src/client.rs@@if protocol < opts.min_protocol {@@if false {@@hub"
+  "silent hub taken for no hub@@$C/src/client.rs@@Err(_) => Err(LinkError::Timeout(format!(@@Err(_) => Err(LinkError::NotRunning(format!(@@hub"
+  "reconnect never starts the hub@@$C/src/client.rs@@dial.armed.store(true, Ordering::Release);@@dial.armed.store(false, Ordering::Release);@@hub"
+  "a clean stop counts as a crash@@$C/src/client.rs@@HubState::Starting | HubState::Ready | HubState::Draining)@@HubState::Starting | HubState::Ready | HubState::Draining | HubState::Stopping)@@hub"
+  "hub replay skips one delta@@$C/src/bin/hubd_stub.rs@@.filter(|(k, _)| *k > n)@@.filter(|(k, _)| *k > n + 1)@@hub"
+  "hub never replays (always reset)@@$C/src/bin/hubd_stub.rs@@Some((e, n)) if e == epoch &&@@Some((e, n)) if e != epoch &&@@hub"
+  "link re-opens without since@@$L/src/client.rs@@(Resume::EpochSeq, Some(epoch), Some(seq)) => {@@(Resume::EpochSeq, Some(epoch), Some(seq)) if false => {@@hub"
+  "custom dialler never local (no cookie)@@$L/src/transport/mod.rs@@Target::Custom(d) => d.is_local(),@@Target::Custom(d) => false && d.is_local(),@@hub"
+  "chunks taken out of order@@$L/src/client.rs@@if n != c.next || of != c.of || n >= of {@@if of != c.of || n >= of {@@chunks"
+  "result size never capped@@$L/src/client.rs@@if c.bytes.len() + bytes.len() > max {@@if false {@@chunks"
+  "chunks for unknown calls kept@@$L/src/client.rs@@if !self.pending.contains_key(&id) {@@if false {@@chunks"
+  "binary chunk frames ignored@@$L/src/client.rs@@(Some(\"chunk\"), Some(id), Some(n), Some(of)) =>@@(Some(\"chunk\"), Some(id), Some(n), Some(of)) if false =>@@chunks"
 )
 
 backup=""
@@ -36,7 +43,13 @@ survived=()
 for m in "${MUTANTS[@]}"; do
   name=${m%%@@*}; rest=${m#*@@}
   file=${rest%%@@*}; rest=${rest#*@@}
-  from=${rest%%@@*}; to=${rest#*@@}
+  from=${rest%%@@*}; rest=${rest#*@@}
+  to=${rest%%@@*}; suite=${rest#*@@}
+  case $suite in
+    hub) tests=(-p faustian-hub-client --features test-hub-stub --test hub) ;;
+    chunks) tests=(-p faustian-link --test chunks) ;;
+    *) echo "::error::mutant '$name': unknown suite '$suite'"; exit 2 ;;
+  esac
   target=$file
   backup=$(mktemp)
   cp "$file" "$backup"
@@ -48,12 +61,12 @@ for m in "${MUTANTS[@]}"; do
   FROM="$from" TO="$to" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/' "$file"
   log="${RUNNER_TEMP:-/tmp}/mutant.log"
   # A mutant that does not compile proves nothing: it must build, then fail its tests.
-  if ! cargo test --locked -q -p faustian-hub-client --features test-hub-stub --test hub --no-run >"$log" 2>&1; then
+  if ! cargo test --locked -q "${tests[@]}" --no-run >"$log" 2>&1; then
     tail -20 "$log"
     echo "::error::mutant '$name' does not compile"
     exit 2
   fi
-  if cargo test --locked -q -p faustian-hub-client --features test-hub-stub --test hub >"$log" 2>&1; then
+  if cargo test --locked -q "${tests[@]}" >"$log" 2>&1; then
     echo "SURVIVED: $name"
     survived+=("$name")
   else
