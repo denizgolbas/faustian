@@ -8,6 +8,7 @@ description = "g3y7t7: the shell pane's adapter between the hub's chat list and 
 
 [dependencies]
 s1-bridge = { path = "../s1-bridge" }
+jiff = "0.2"
 serde_json = "1"
 
 [dev-dependencies]

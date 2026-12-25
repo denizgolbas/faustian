@@ -112,6 +112,52 @@ fn a_chat_row_has_what_v2s_list_reads() {
 }
 
 #[test]
+fn a_chat_a_limit_stopped_says_when_it_opens_in_v2s_words() {
+    use jiff::{
+        Timestamp,
+        tz::{Offset, TimeZone},
+    };
+    let tz = TimeZone::fixed(Offset::constant(3));
+    // 2026-12-25 15:00 at +03.
+    let now: Timestamp = "2026-12-25T12:00:00Z".parse().unwrap();
+    let ms = |s: &str| s.parse::<Timestamp>().unwrap().as_millisecond();
+    let say = |o: &str, at: Option<i64>| fa_shell_pane::state::outcome_text(o, at, now, &tz);
+    assert_eq!(
+        say("limit", Some(ms("2026-12-25T16:00:00Z"))),
+        "Limit doldu · 19:00'de açılır"
+    );
+    assert_eq!(
+        say("limit", Some(ms("2026-12-26T04:05:00Z"))),
+        "Limit doldu · yarın 07:05'de açılır"
+    );
+    assert_eq!(
+        say("limit", Some(ms("2027-01-02T07:00:00Z"))),
+        "Limit doldu · 2 Oca 10:00'de açılır"
+    );
+    // The day is the local one: 22:30Z on the 25th is the 26th at +03.
+    assert_eq!(
+        say("limit", Some(ms("2026-12-25T22:30:00Z"))),
+        "Limit doldu · yarın 01:30'de açılır"
+    );
+    // No time from the agent: the words alone, nothing made up.
+    assert_eq!(say("limit", None), "Limit doldu");
+    assert_eq!(say("interrupted", None), "Yarım kaldı");
+    for o in ["working", "waiting", "done", "ready", ""] {
+        assert_eq!(say(o, None), "", "{o}: v2 draws its line from the state");
+    }
+
+    let mut c = summary();
+    c["outcome"] = json!("limit");
+    assert_eq!(chat_row(&c)["outcomeText"], "Limit doldu");
+    c["resetsAt"] = json!(Timestamp::now().as_millisecond() + 3_600_000);
+    let line = chat_row(&c)["outcomeText"].as_str().unwrap().to_string();
+    assert!(
+        line.starts_with("Limit doldu · ") && line.ends_with("'de açılır"),
+        "{line}"
+    );
+}
+
+#[test]
 fn a_chat_kept_from_an_earlier_run_is_listed_as_sleeping() {
     let mut c = summary();
     c["state"] = json!("idle");
