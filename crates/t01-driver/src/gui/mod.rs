@@ -25,9 +25,9 @@ use gpui::{
 use gpui::{
     Keystroke, Modifiers, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point,
 };
+use raw_window_handle::HasWindowHandle;
 #[cfg(any(target_os = "macos", windows))]
-use raw_window_handle::{HandleError, WindowHandle as RawHandle};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use raw_window_handle::{HandleError, RawWindowHandle, WindowHandle as RawHandle};
 use s1_bridge::{
     origin::Platform,
     session::{Inbound, Session},

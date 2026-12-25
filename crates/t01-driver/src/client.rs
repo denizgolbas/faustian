@@ -5,7 +5,7 @@
 use std::{
     collections::HashMap,
     hash::{BuildHasher, Hasher},
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, ErrorKind, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{
@@ -88,10 +88,13 @@ impl Listener {
             Err(_) => return Err(format!("the app did not connect in {timeout:?}")),
         };
         stream.set_nodelay(true).ok();
-        stream
+        let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
+        // The timeout is set and cleared on the handle the reader thread keeps: on Windows a
+        // cloned socket handle does not see a timeout cleared on the original.
+        reader
+            .get_ref()
             .set_read_timeout(Some(Duration::from_secs(10)))
             .map_err(|e| e.to_string())?;
-        let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
         let mut line = String::new();
         reader
             .read_line(&mut line)
@@ -103,12 +106,16 @@ impl Listener {
         if hello.token != scratch.token {
             return Err("wrong token".into());
         }
-        stream.set_read_timeout(None).map_err(|e| e.to_string())?;
+        reader
+            .get_ref()
+            .set_read_timeout(None)
+            .map_err(|e| e.to_string())?;
         Ok((Client::start(stream, reader), hello))
     }
 }
 
-type Waiters = Arc<Mutex<HashMap<u64, Sender<Response>>>>;
+/// Calls waiting for a reply; `None` once the app has closed the connection.
+type Waiters = Arc<Mutex<Option<HashMap<u64, Sender<Response>>>>>;
 
 pub struct Client {
     writer: Mutex<TcpStream>,
@@ -147,23 +154,31 @@ impl Pending {
 
 impl Client {
     fn start(stream: TcpStream, reader: BufReader<TcpStream>) -> Self {
-        let waiters: Waiters = Arc::default();
+        let waiters: Waiters = Arc::new(Mutex::new(Some(HashMap::new())));
         let (closed_tx, closed_rx) = mpsc::channel();
         let w = waiters.clone();
         thread::spawn(move || {
             for line in reader.lines() {
-                let Ok(line) = line else { break };
+                let line = match line {
+                    Ok(l) => l,
+                    Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+                        continue;
+                    }
+                    Err(_) => break,
+                };
                 let Ok(r) = serde_json::from_str::<Response>(&line) else {
                     eprintln!("t01-drive: bad line from app: {line}");
                     continue;
                 };
-                if let Some(tx) = w.lock().unwrap().remove(&r.re) {
+                let tx = w.lock().unwrap().as_mut().and_then(|m| m.remove(&r.re));
+                if let Some(tx) = tx {
                     let _ = tx.send(r);
                 } else {
                     eprintln!("t01-drive: reply nobody waits for: {line}");
                 }
             }
-            w.lock().unwrap().clear();
+            // Dropping every sender ends the calls in flight; later calls fail at once.
+            *w.lock().unwrap() = None;
             let _ = closed_tx.send(());
         });
         Self {
@@ -182,7 +197,9 @@ impl Client {
             *n
         };
         let (tx, rx) = mpsc::channel();
-        self.waiters.lock().unwrap().insert(id, tx);
+        if let Some(m) = self.waiters.lock().unwrap().as_mut() {
+            m.insert(id, tx);
+        }
         let line =
             serde_json::to_string(&Request { id, m: m.into(), p }).expect("request serializes");
         let _ = writeln!(self.writer.lock().unwrap(), "{line}");
@@ -244,6 +261,12 @@ mod tests {
         assert_eq!(a.wait(Duration::from_secs(5)).unwrap()["m"], "a");
         app.join().unwrap();
         assert!(client.wait_closed(Duration::from_secs(5)));
+        let t = Instant::now();
+        let e = client
+            .call("late", json!({}), Duration::from_secs(20))
+            .unwrap_err();
+        assert_eq!(e.code, "closed");
+        assert!(t.elapsed() < Duration::from_secs(5));
         std::fs::remove_dir_all(&parent).unwrap();
     }
 
