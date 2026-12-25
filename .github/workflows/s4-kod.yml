@@ -11,6 +11,14 @@ on:
     paths: ["spikes/s4/**", ".github/workflows/s4-kod.yml"]
   workflow_dispatch:
 
+# Pull requests: a newer push to the PR replaces the run that is still going for it.
+# Pushes to v3 and manual runs are never cancelled: each such run is alone in its group, so two
+# merges close together both get their full run (and the macOS legs of a push are not thrown
+# away by the next push).
+concurrency:
+  group: s4-kod-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -31,7 +39,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025, ubuntu-24.04]
+        # No macOS job on pull requests (the free macOS queue takes about a day and blocks the PR);
+        # macOS still runs on push to v3 and on manual runs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025", "ubuntu-24.04"]' || '["macos-15", "windows-2025", "ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Rust toolchain (from rust-toolchain.toml)
@@ -78,7 +88,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04, windows-2025]
+        # No macOS job on pull requests (the free macOS queue takes about a day and blocks the PR);
+        # macOS still runs on push to v3 and on manual runs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "windows-2025"]' || '["macos-15", "ubuntu-24.04", "windows-2025"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Rust toolchain (from rust-toolchain.toml)
@@ -99,7 +111,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04]
+        # No macOS job on pull requests (the free macOS queue takes about a day and blocks the PR);
+        # macOS still runs on push to v3 and on manual runs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["macos-15", "ubuntu-24.04"]') }}
         chunk: [64, 128, 256, 512, 1024]
     env:
       KOD_ROPE_CHUNK_MAX: ${{ matrix.chunk }}

@@ -3,14 +3,13 @@ id: yz9pm4
 parent: zr32r3
 order: w
 title: "Kapı D-G: sahip tasarımı inceler ve onaylar"
-status: todo
+status: accepted
 flags: [opus]
 blockedBy: [k4asqg, 0mf43w]
 createdBy: agent
-draft: true
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T10:59:21Z
-rev: 5
+updated: 2026-12-25T11:48:21Z
+rev: 6
 account: claude-altay-ea-claude
 effort: medium
 mode: plan
@@ -38,6 +37,6 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] Sahip bütün ekranları ve tasarım sistemini gözden geçirdi
-- [ ] Sahibin inceleme notlarının hepsi kapalı (design/notes.md'de açık madde 0)
-- [ ] Sahibin yazılı onayı var
+- [x] Sahip bütün ekranları ve tasarım sistemini gözden geçirdi
+- [x] Sahibin inceleme notlarının hepsi kapalı (design/notes.md'de açık madde 0) — sahip not vermedi, dosya açılmadı
+- [x] Sahibin yazılı onayı var — plan/13 "tasarım kapısı D-G geçti"
