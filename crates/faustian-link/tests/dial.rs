@@ -6,7 +6,7 @@
 mod support;
 
 use faustian_link::dial::{DialOpts, dial_stdio};
-use faustian_link::discover::{self, Channel};
+use faustian_link::discover::{self, Channel, DataRoot};
 use faustian_link::transport::{Dial, DialFuture, Dialed};
 use faustian_link::{Backoff, ConnectOpts, Framing, Link, StreamItem, Subscription, Target, auth};
 use serde_json::{Value, json};
@@ -47,7 +47,7 @@ fn root() -> tempfile::TempDir {
 fn serve(root: &std::path::Path) -> (TestHub, tokio::task::JoinHandle<()>, DialOpts) {
     let cookie = auth::write_cookie(&auth::cookie_path(root)).unwrap();
     let hub = TestHub::new().with_cookie(cookie);
-    let addr = discover::address(root, Channel::Preview);
+    let addr = DataRoot::overridden(root, Channel::Preview).address();
     let task = match &addr {
         #[cfg(unix)]
         discover::Address::Socket(p) => support::testhub::listen_unix(&hub, p),

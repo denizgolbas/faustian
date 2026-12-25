@@ -7,14 +7,19 @@
 //! - after the hub dies and comes back, the link reconnects and the follow resumes (by handle,
 //!   as the restarted hub gives the window a new id; v2 has no `seq`, so not exact);
 //! - a lone surrogate the hub writes (its 50 000-character cut splits an emoji) is read;
-//! - `chat.subscribe` is not in v2's hub (protocol 3): the hub says so.
+//! - `chat.subscribe` is not in v2's hub (protocol 3): the hub says so;
+//! - the default data root's address is byte for byte v2's `platform.hubSocket(home)`, and an
+//!   overridden root's pipe hashes the root (plan/13, "Windows boru adının özeti").
 
 mod support;
 
+use faustian_link::discover::{Address, Channel, DataRoot};
 use faustian_link::{Backoff, ConnectOpts, Link, StreamItem, Subscription};
 use serde_json::{Value, json};
 use std::time::Duration;
-use support::nodehub::{FakeWindow, NodeHub, WinChat, scratch_home, v2_client_calls, v2_extension};
+use support::nodehub::{
+    FakeWindow, NodeHub, WinChat, node, scratch_home, scrub, v2_client_calls, v2_extension,
+};
 
 fn opts(hub: &NodeHub) -> ConnectOpts {
     let mut o = ConnectOpts::v2_home(&hub.home, "faustian-cli");
@@ -248,4 +253,81 @@ async fn reconnect_after_the_hub_restarts() {
         2
     );
     assert_eq!(link.stats().connections, 2);
+}
+
+#[tokio::test]
+async fn the_default_address_is_v2s_and_an_overridden_root_has_its_own_pipe() {
+    let Some(ext) = v2_extension() else { return };
+    let home = scratch_home();
+    let h = home.path();
+    let sep = std::path::MAIN_SEPARATOR;
+    // The home as given, with a trailing separator, with other letter case and a space.
+    let homes = [
+        h.display().to_string(),
+        format!("{}{sep}", h.display()),
+        format!("{}{sep}Sub Dir", h.display()),
+        format!("{}{sep}SUB DIR", h.display()),
+    ];
+    let script = r#"
+const p = require(require('path').join(process.argv[1], 'platform.js'));
+const os = require('os'), path = require('path'), crypto = require('crypto');
+const hash = (x) => crypto.createHash('sha256').update(path.resolve(x).toLowerCase()).digest('hex').slice(0, 8);
+const out = JSON.parse(process.argv[2]).map((h) => ({
+  native: p.hubSocket(h), pipe: p.hubSocket(h, 'win32'), root: path.join(h, 'R2'), rootHash: hash(path.join(h, 'R2')),
+}));
+process.stdout.write(JSON.stringify({ user: os.userInfo().username, out }));
+"#;
+    let mut cmd = tokio::process::Command::new(node());
+    scrub(&mut cmd, h);
+    let out = cmd
+        .arg("-e")
+        .arg(script)
+        .arg(&ext)
+        .arg(serde_json::to_string(&homes).unwrap())
+        .output()
+        .await
+        .expect("node runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let user = v["user"].as_str().unwrap();
+    let mut pipes = Vec::new();
+    for (home, got) in homes.iter().zip(v["out"].as_array().unwrap()) {
+        let stable = DataRoot::default_in(std::path::Path::new(home), Channel::Stable);
+        let native = got["native"].as_str().unwrap();
+        let want = if cfg!(windows) {
+            Address::Pipe(native.to_string())
+        } else {
+            Address::Socket(native.into())
+        };
+        assert_eq!(stable.address(), want, "{home}: this OS's address");
+        let v2_pipe = got["pipe"].as_str().unwrap();
+        assert_eq!(stable.pipe_name(user), v2_pipe, "{home}: Windows' rule");
+        assert_eq!(
+            DataRoot::default_in(std::path::Path::new(home), Channel::Preview).pipe_name(user),
+            v2_pipe.replace(r"\pipe\faustian-hub-", r"\pipe\faustian-preview-hub-"),
+            "{home}: Preview only adds its infix"
+        );
+        let root = got["root"].as_str().unwrap();
+        let over = DataRoot::overridden(std::path::Path::new(root), Channel::Preview);
+        let pipe = over.pipe_name(user);
+        assert!(
+            pipe.ends_with(&format!("-{}", got["rootHash"].as_str().unwrap())),
+            "{root}: an overridden root hashes the root: {pipe}"
+        );
+        pipes.push(v2_pipe.to_string());
+        pipes.push(pipe);
+    }
+    // The same home spelt differently is one pipe (v2's lower-casing and path.resolve);
+    // different folders are different pipes.
+    assert_eq!(pipes[0], pipes[2], "a trailing separator changes nothing");
+    assert_eq!(
+        pipes[4], pipes[6],
+        "letter case changes nothing (the hash input is lower-cased)"
+    );
+    assert_ne!(pipes[0], pipes[4]);
+    assert_ne!(pipes[1], pipes[5], "two overridden roots, two pipes");
 }

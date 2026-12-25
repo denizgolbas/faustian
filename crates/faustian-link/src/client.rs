@@ -21,7 +21,7 @@
 use crate::LinkError;
 use crate::auth;
 use crate::codec::{Incoming, MsgReader, MsgWriter, ReadError, WriteError};
-use crate::discover::{self, Channel};
+use crate::discover::{self, DataRoot};
 use crate::stream::{EventStream, StreamItem};
 use crate::transport::{BoxIo, Target};
 use faustian_proto::frame::Frame;
@@ -110,10 +110,10 @@ impl ConnectOpts {
         }
     }
 
-    /// The hub of a v3 data root (`FAUSTIAN_HOME`, `~/.faustian-preview`), and its cookie.
-    pub fn local(root: &Path, channel: Channel, name: impl Into<String>) -> Self {
-        let mut o = Self::new(Target::from(discover::address(root, channel)), name);
-        o.cookie = Some(auth::cookie_path(root));
+    /// The hub of a v3 data root (see [`DataRoot::from_env`]), and its cookie.
+    pub fn local(root: &DataRoot, name: impl Into<String>) -> Self {
+        let mut o = Self::new(Target::from(root.address()), name);
+        o.cookie = Some(root.cookie());
         o
     }
 

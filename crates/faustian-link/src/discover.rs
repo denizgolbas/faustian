@@ -1,22 +1,31 @@
-//! Where a hub listens (plan/11 §5.2 `discover`).
+//! Where a hub listens (plan/11 §5.2 `discover`). **This module owns the rule**: the hub side
+//! (`faustian-hub-life`) calls [`DataRoot::address`] rather than keeping its own copy
+//! (plan/13, "Windows boru adının özeti", 25 Dec 2026).
 //!
-//! **Stand-in.** The v3 rule belongs to the hub's life cycle (`faustian-hub-life`, item vymb19,
-//! PR #155, not merged), whose `standin::socket_address` names this module as its future home.
-//! Until one of them owns it, both rules are here, in this one module:
+//! The data root `R` (plan/05 §2.2) is `~/.faustian` (Stable) or `~/.faustian-preview` (Preview,
+//! P1–P3), unless `FAUSTIAN_HOME` overrides it. The hub listens on:
 //!
-//! - [`v2_address`]: v2's `platform.hubSocket(home)` (`extension/platform.js` at the pinned v2
-//!   commit). The Node hub listens there, so every test against it uses this rule. Unix:
-//!   `<home>/.faustian/remote/hub.sock`. Windows: `\\.\pipe\faustian-hub-<user>-<hash8>`, `hash8` =
-//!   the first 8 hex digits of SHA-256 over `path.resolve(home).toLowerCase()`.
-//! - [`address`]: the v3 rule as PR #155 has it: `<root>/remote/hub.sock`, or
-//!   `\\.\pipe\faustian[-preview]-hub-<user>-<hash8>` with the hash over the **data root** (not the
-//!   home, as v2). The two hashes differ on purpose or by accident; whoever merges second must
-//!   make them agree (noted in the PR).
+//! - Unix: `R/remote/hub.sock`.
+//! - Windows: `\\.\pipe\faustian[-preview]-hub-<user>-<hash8>`, where `hash8` is the first 8 hex
+//!   digits of SHA-256 over a lower-cased absolute path:
+//!   - **default root**: the path is the **home** folder. The Stable name is then byte for byte
+//!     v2's `platform.hubSocket(home)` (`extension/platform.js:23-29` at the pinned v2 commit), so
+//!     v2 clients keep finding the hub; Preview adds its `-preview` infix and nothing else.
+//!   - **root overridden by `FAUSTIAN_HOME`**: the path is the **data root**, so two data roots of
+//!     one user (tests, CI) never share a pipe. An override that names the default root itself
+//!     counts as the default.
 //!
-//! The cookie sits beside the socket: `<root>/remote/local.cookie` ([`crate::auth::cookie_path`]).
+//! v2 has no `FAUSTIAN_HOME`: its root is always `<home>/.faustian`, and overriding the home
+//! (`HOME`/`USERPROFILE`) moves both, so v2 always hashes the home. v3 differs only for an
+//! overridden root, which v2 cannot express.
+//!
+//! The cookie sits beside the socket: `R/remote/local.cookie` ([`crate::auth::cookie_path`]).
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+
+/// The environment variable that overrides the data root (tests, CI).
+pub const HOME_ENV: &str = "FAUSTIAN_HOME";
 
 /// A local hub address.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,32 +43,154 @@ pub enum Channel {
     Preview,
 }
 
-/// v2's rule (the Node hub's): see the module docs.
-pub fn v2_address(home: &Path) -> Address {
-    if cfg!(windows) {
-        Address::Pipe(pipe_name("faustian", &user_name(), home))
-    } else {
-        Address::Socket(home.join(".faustian").join("remote").join("hub.sock"))
+impl Channel {
+    /// The data root's folder name under the home: `.faustian` or `.faustian-preview`.
+    pub fn dir_name(self) -> &'static str {
+        match self {
+            Channel::Stable => ".faustian",
+            Channel::Preview => ".faustian-preview",
+        }
     }
-}
 
-/// The data root v2's hub uses under a home: `<home>/.faustian` (its cookie would be
-/// `<home>/.faustian/remote/local.cookie`).
-pub fn v2_root(home: &Path) -> PathBuf {
-    home.join(".faustian")
-}
-
-/// The v3 rule (PR #155's stand-in): see the module docs.
-pub fn address(root: &Path, channel: Channel) -> Address {
-    if cfg!(windows) {
-        let prefix = match channel {
+    fn pipe_prefix(self) -> &'static str {
+        match self {
             Channel::Stable => "faustian",
             Channel::Preview => "faustian-preview",
-        };
-        Address::Pipe(pipe_name(prefix, &user_name(), root))
-    } else {
-        Address::Socket(root.join("remote").join("hub.sock"))
+        }
     }
+}
+
+/// A data root, and whether it is the default one under a home (which decides the pipe name).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataRoot {
+    path: PathBuf,
+    /// The home this root is the default of; `None` when `FAUSTIAN_HOME` moved it elsewhere.
+    home: Option<PathBuf>,
+    channel: Channel,
+}
+
+impl DataRoot {
+    /// The default root under `home`: `<home>/.faustian[-preview]`.
+    pub fn default_in(home: &Path, channel: Channel) -> Self {
+        Self {
+            path: home.join(channel.dir_name()),
+            home: Some(home.to_path_buf()),
+            channel,
+        }
+    }
+
+    /// A root given explicitly (`FAUSTIAN_HOME`, `--root`, a test's temp folder).
+    pub fn overridden(path: &Path, channel: Channel) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            home: None,
+            channel,
+        }
+    }
+
+    /// The pure rule behind [`DataRoot::from_env`]: a non-empty override wins, unless it names
+    /// the default root under `home`; otherwise the default under `home`. `None` when neither is
+    /// known.
+    pub fn resolve(
+        override_root: Option<&Path>,
+        home: Option<&Path>,
+        channel: Channel,
+    ) -> Option<Self> {
+        let home = home.filter(|h| !h.as_os_str().is_empty());
+        match override_root.filter(|r| !r.as_os_str().is_empty()) {
+            Some(root) => Some(match home {
+                Some(h) if same_path(root, &h.join(channel.dir_name())) => {
+                    Self::default_in(h, channel)
+                }
+                _ => Self::overridden(root, channel),
+            }),
+            None => home.map(|h| Self::default_in(h, channel)),
+        }
+    }
+
+    /// `FAUSTIAN_HOME`, else the home (`USERPROFILE` on Windows, `HOME` elsewhere: what Node's
+    /// `os.homedir()` reads first).
+    pub fn from_env(channel: Channel) -> Option<Self> {
+        let root = std::env::var_os(HOME_ENV);
+        Self::resolve(
+            root.as_deref().map(Path::new),
+            home_from_env().as_deref(),
+            channel,
+        )
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn channel(&self) -> Channel {
+        self.channel
+    }
+
+    /// Whether `FAUSTIAN_HOME` (or an explicit root) moved the root off its default.
+    pub fn is_overridden(&self) -> bool {
+        self.home.is_none()
+    }
+
+    /// Where this root's hub listens: see the module docs.
+    pub fn address(&self) -> Address {
+        if cfg!(windows) {
+            Address::Pipe(self.pipe_name(&user_name()))
+        } else {
+            Address::Socket(self.path.join("remote").join("hub.sock"))
+        }
+    }
+
+    /// The Windows pipe name for a given user (what [`DataRoot::address`] uses on Windows).
+    /// Public so tests on every OS can compare it with v2's.
+    pub fn pipe_name(&self, user: &str) -> String {
+        let hashed = self.home.as_deref().unwrap_or(&self.path);
+        pipe_name(self.channel.pipe_prefix(), user, hashed)
+    }
+
+    /// `R/remote/local.cookie`.
+    pub fn cookie(&self) -> PathBuf {
+        crate::auth::cookie_path(&self.path)
+    }
+}
+
+/// The home folder as Node's `os.homedir()` reads it first: `USERPROFILE` on Windows, `HOME`
+/// elsewhere.
+pub fn home_from_env() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// v2's address for a home (the Node hub's): the Stable default root's.
+pub fn v2_address(home: &Path) -> Address {
+    DataRoot::default_in(home, Channel::Stable).address()
+}
+
+/// The data root v2's hub uses under a home: `<home>/.faustian`.
+pub fn v2_root(home: &Path) -> PathBuf {
+    home.join(Channel::Stable.dir_name())
+}
+
+/// Two paths name the same folder, as the pipe hash sees them.
+fn same_path(a: &Path, b: &Path) -> bool {
+    hash_input(a) == hash_input(b)
+}
+
+/// Node's `path.resolve(p).toLowerCase()`.
+fn hash_input(path: &Path) -> String {
+    // On Windows std::path::absolute is GetFullPathNameW, which resolve imitates (no short-name
+    // expansion, separators normalised).
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let abs = abs.to_string_lossy();
+    // path.resolve drops trailing separators (but keeps a root's: `C:\`, `/`).
+    let trimmed = abs.trim_end_matches(['/', '\\']);
+    let abs = if trimmed.is_empty() || trimmed.ends_with(':') {
+        &abs[..trimmed.len() + 1]
+    } else {
+        trimmed
+    };
+    abs.to_lowercase()
 }
 
 /// `\\.\pipe\<prefix>-hub-<user>-<hash8>`; `user` keeps `[A-Za-z0-9_.-]` and turns the rest into
@@ -80,18 +211,7 @@ fn pipe_name(prefix: &str, user: &str, path: &Path) -> String {
     } else {
         user
     };
-    // Node's path.resolve; on Windows std::path::absolute is GetFullPathNameW, which resolve
-    // imitates (no short-name expansion, separators normalised).
-    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let abs = abs.to_string_lossy();
-    // path.resolve drops trailing separators (but keeps a root's: `C:\`, `/`).
-    let trimmed = abs.trim_end_matches(['/', '\\']);
-    let abs = if trimmed.is_empty() || trimmed.ends_with(':') {
-        &abs[..trimmed.len() + 1]
-    } else {
-        trimmed
-    };
-    let digest = Sha256::digest(abs.to_lowercase().as_bytes());
+    let digest = Sha256::digest(hash_input(path).as_bytes());
     let hash = crate::auth::hex(&digest[..4]);
     format!(r"\\.\pipe\{prefix}-hub-{user}-{hash}")
 }
@@ -162,8 +282,55 @@ mod tests {
             Address::Socket("/h/.faustian/remote/hub.sock".into())
         );
         assert_eq!(
-            address(Path::new("/r"), Channel::Preview),
+            DataRoot::overridden(Path::new("/r"), Channel::Preview).address(),
             Address::Socket("/r/remote/hub.sock".into())
+        );
+        assert_eq!(
+            DataRoot::default_in(Path::new("/h"), Channel::Preview).address(),
+            Address::Socket("/h/.faustian-preview/remote/hub.sock".into())
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_root_and_what_the_pipe_hashes() {
+        let h = Path::new("/tmp/h");
+        let r = |o: Option<&str>, home: Option<&Path>| {
+            DataRoot::resolve(o.map(Path::new), home, Channel::Preview)
+        };
+        let d = r(None, Some(h)).unwrap();
+        assert_eq!(d, DataRoot::default_in(h, Channel::Preview));
+        assert_eq!(d.path(), Path::new("/tmp/h/.faustian-preview"));
+        assert!(!d.is_overridden());
+        assert_eq!(r(Some(""), Some(h)).unwrap(), d, "empty override is none");
+        assert_eq!(
+            r(Some("/tmp/h/.faustian-preview/"), Some(h)).unwrap(),
+            d,
+            "an override naming the default root is the default"
+        );
+        let o = r(Some("/tmp/other"), Some(h)).unwrap();
+        assert!(o.is_overridden());
+        assert_eq!(r(Some("/tmp/other"), None).unwrap(), o);
+        assert_eq!(r(None, None), None);
+
+        // Default: the home is hashed (v2's rule, '/tmp/h' -> 1fc60e06); Preview only adds its
+        // infix. Overridden: the root is hashed, so two roots never share a pipe.
+        assert_eq!(
+            DataRoot::default_in(h, Channel::Stable).pipe_name("u"),
+            r"\\.\pipe\faustian-hub-u-1fc60e06"
+        );
+        assert_eq!(
+            d.pipe_name("u"),
+            r"\\.\pipe\faustian-preview-hub-u-1fc60e06"
+        );
+        assert_eq!(
+            DataRoot::overridden(h, Channel::Preview).pipe_name("u"),
+            r"\\.\pipe\faustian-preview-hub-u-1fc60e06",
+            "an overridden root is hashed itself"
+        );
+        assert_ne!(
+            o.pipe_name("u"),
+            DataRoot::overridden(Path::new("/tmp/other2"), Channel::Preview).pipe_name("u")
         );
     }
 }

@@ -6,7 +6,7 @@
 
 mod support;
 
-use faustian_link::discover::{self, Channel};
+use faustian_link::discover::{self, Channel, DataRoot};
 use faustian_link::{Backoff, ConnectOpts, Link, StreamItem, Subscription, Target, auth};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -30,7 +30,7 @@ fn root() -> tempfile::TempDir {
 fn serve(root: &std::path::Path) -> (TestHub, tokio::task::JoinHandle<()>) {
     let cookie = auth::write_cookie(&auth::cookie_path(root)).unwrap();
     let hub = TestHub::new().with_cookie(cookie);
-    let task = match discover::address(root, Channel::Preview) {
+    let task = match DataRoot::overridden(root, Channel::Preview).address() {
         #[cfg(unix)]
         discover::Address::Socket(p) => support::testhub::listen_unix(&hub, &p),
         #[cfg(windows)]
@@ -45,7 +45,10 @@ fn serve(root: &std::path::Path) -> (TestHub, tokio::task::JoinHandle<()>) {
 async fn the_right_cookie_gets_in() {
     let dir = root();
     let (hub, _task) = serve(dir.path());
-    let o = ConnectOpts::local(dir.path(), Channel::Preview, "faustian-cli");
+    let o = ConnectOpts::local(
+        &DataRoot::overridden(dir.path(), Channel::Preview),
+        "faustian-cli",
+    );
     assert!(o.target.is_local());
     let link = Link::connect(o).await.unwrap();
     assert!(link.hub().nonce.is_some(), "the welcome carried a nonce");
@@ -69,7 +72,10 @@ async fn a_wrong_or_missing_cookie_is_refused() {
     let (_hub, _task) = serve(dir.path());
 
     let other = root();
-    let mut o = ConnectOpts::local(dir.path(), Channel::Preview, "faustian-cli");
+    let mut o = ConnectOpts::local(
+        &DataRoot::overridden(dir.path(), Channel::Preview),
+        "faustian-cli",
+    );
     o.cookie = Some(auth::cookie_path(other.path()));
     auth::write_cookie(o.cookie.as_ref().unwrap()).unwrap(); // a cookie, but not this hub's
     let link = Link::connect(o.clone()).await.unwrap();
@@ -95,7 +101,10 @@ async fn a_wrong_or_missing_cookie_is_refused() {
 #[tokio::test]
 async fn nothing_listening_is_not_running() {
     let dir = root();
-    let mut o = ConnectOpts::local(dir.path(), Channel::Preview, "faustian-cli");
+    let mut o = ConnectOpts::local(
+        &DataRoot::overridden(dir.path(), Channel::Preview),
+        "faustian-cli",
+    );
     o.timeout = Duration::from_secs(5);
     let err = Link::connect(o).await.err().unwrap();
     assert_eq!((err.word(), err.exit()), ("not-running".into(), 3), "{err}");
@@ -105,7 +114,10 @@ async fn nothing_listening_is_not_running() {
 async fn a_subscription_resumes_over_the_real_transport() {
     let dir = root();
     let (hub, _task) = serve(dir.path());
-    let mut o = ConnectOpts::local(dir.path(), Channel::Preview, "faustian-cli");
+    let mut o = ConnectOpts::local(
+        &DataRoot::overridden(dir.path(), Channel::Preview),
+        "faustian-cli",
+    );
     o.reconnect = Some(Backoff {
         first: Duration::from_millis(20),
         max: Duration::from_millis(200),
@@ -148,7 +160,9 @@ async fn the_pipe_owner_check_accepts_our_own_hub() {
     // The squatter case (another user owns the pipe) needs a second user: see the CI workflow.
     let dir = root();
     let (_hub, _task) = serve(dir.path());
-    let Target::Pipe(name) = Target::from(discover::address(dir.path(), Channel::Preview)) else {
+    let Target::Pipe(name) =
+        Target::from(DataRoot::overridden(dir.path(), Channel::Preview).address())
+    else {
         panic!()
     };
     faustian_link::transport::npipe::connect(&name)
@@ -161,7 +175,9 @@ async fn the_pipe_owner_check_accepts_our_own_hub() {
 async fn the_socket_owner_check_accepts_our_own_hub() {
     let dir = root();
     let (_hub, _task) = serve(dir.path());
-    let Target::Socket(p) = Target::from(discover::address(dir.path(), Channel::Preview)) else {
+    let Target::Socket(p) =
+        Target::from(DataRoot::overridden(dir.path(), Channel::Preview).address())
+    else {
         panic!()
     };
     faustian_link::transport::unix::connect(&p).await.unwrap();

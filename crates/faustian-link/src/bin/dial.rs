@@ -10,7 +10,7 @@
 //! Exit: 0 when either side ended, 3 when no hub answers here, 5 for a squatted pipe or socket.
 
 use faustian_link::dial::{DialOpts, dial_stdio};
-use faustian_link::discover::{self, Channel};
+use faustian_link::discover::{self, Channel, DataRoot};
 use faustian_link::transport::Target;
 use std::path::PathBuf;
 
@@ -31,8 +31,20 @@ fn main() {
             }
             "--root" => {
                 let root = PathBuf::from(val());
-                target = Some(Target::from(discover::address(&root, Channel::Preview)));
-                cookie = Some(faustian_link::auth::cookie_path(&root));
+                let root = DataRoot::resolve(
+                    Some(&root),
+                    discover::home_from_env().as_deref(),
+                    Channel::Preview,
+                )
+                .unwrap_or_else(|| usage("--root needs a folder"));
+                target = Some(Target::from(root.address()));
+                cookie = Some(root.cookie());
+            }
+            "--env" => {
+                let root = DataRoot::from_env(Channel::Preview)
+                    .unwrap_or_else(|| usage("neither FAUSTIAN_HOME nor a home folder is set"));
+                target = Some(Target::from(root.address()));
+                cookie = Some(root.cookie());
             }
             "--socket" => target = Some(Target::Socket(PathBuf::from(val()))),
             "--pipe" => target = Some(Target::Pipe(val())),
@@ -41,7 +53,7 @@ fn main() {
         }
     }
     let Some(target) = target else {
-        usage("where is the hub? --v2-home, --root, --socket or --pipe")
+        usage("where is the hub? --v2-home, --root, --env, --socket or --pipe")
     };
     let opts = DialOpts { target, cookie };
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -59,7 +71,7 @@ fn main() {
 
 fn usage(why: &str) -> ! {
     eprintln!(
-        "faustian-link-dial: {why}\nusage: faustian-link-dial (--v2-home DIR | --root DIR | --socket PATH | --pipe NAME) [--cookie FILE]"
+        "faustian-link-dial: {why}\nusage: faustian-link-dial (--v2-home DIR | --root DIR | --env | --socket PATH | --pipe NAME) [--cookie FILE]"
     );
     std::process::exit(2);
 }
