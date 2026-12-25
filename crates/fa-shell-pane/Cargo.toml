@@ -7,6 +7,8 @@ publish.workspace = true
 description = "g3y7t7: the shell pane's adapter between the hub's chat list and v2's shell page on bridge v1"
 
 [dependencies]
+fa-chat-pane = { path = "../fa-chat-pane" }
+jiff = "0.2"
 s1-bridge = { path = "../s1-bridge" }
 serde_json = "1"
 

@@ -74,6 +74,18 @@ impl Scratch {
         c.output().unwrap()
     }
 
+    /// Marks `account` (a folder under `<root>/accounts`) as signed in to Claude Code, as
+    /// `accounts.list` reads it, so the new agent dialog offers "Başlat", not "Giriş yap".
+    pub fn sign_in(&self, account: &str) {
+        let dir = self.home().join("accounts").join(account);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(".claude.json"),
+            r#"{"oauthAccount": {"accountUuid": "test"}}"#,
+        )
+        .unwrap();
+    }
+
     /// The hub process `hub.json` names, if it runs.
     pub fn hub_pid(&self) -> Option<u32> {
         faustian_hub_life::hub_json::read(&Root::new(self.home()).hub_json())

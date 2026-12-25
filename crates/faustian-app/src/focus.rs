@@ -60,7 +60,25 @@ pub fn start_js(composer: Option<&str>, escape_leaves: bool) -> String {
 /// The shell page's start script, served as a file after [`PAGE_JS`]: it starts the handover
 /// with the page's parts ([`SHELL_PARTS`]) and makes the chat list one Tab stop with arrow
 /// keys.
-pub const SHELL_START_JS: &[u8] = include_bytes!("../assets/shell/focus-start.js");
+///
+/// The page's screen reader script (`assets/shell/a11y.js`: names, roles, what is said) is
+/// part of the same file, so the page loads one script for both.
+pub const SHELL_START_JS: &[u8] = concat!(
+    include_str!("../assets/shell/focus-start.js"),
+    include_str!("../assets/shell/a11y.js")
+)
+.as_bytes();
+
+/// The chat page's start script, served as a file after [`PAGE_JS`]: [`start_js`] with the
+/// composer (Escape stays the chat's key: it stops a running agent), then the page's screen
+/// reader script (`assets/chat/a11y.js`).
+pub fn chat_start_js() -> String {
+    format!(
+        "{}{}",
+        start_js(Some("#input"), false),
+        include_str!("../assets/chat/a11y.js")
+    )
+}
 
 /// The islands, as the handover names them.
 pub const SHELL: &str = "shell";
@@ -81,20 +99,26 @@ pub enum AppAction {
     FocusComposer,
     /// Show the n-th chat of the shell's list, counted from 1 as the list is drawn.
     GotoChat(u64),
+    /// Open the shell's new agent dialog.
+    NewAgent,
 }
 
 /// The app's answer to an action id of the key table; `None` for the actions it has nothing
 /// for yet (they are still reported as an `action` event line). The chords come from the
 /// table (`s1-focus/keys/`), not from here: in `klavye` these are ⌘. (`agent.stop`), ⌘W
-/// (`pane.close`), ⌘Q (`app.quit`) and ⌘1…⌘9 (`agent.goto {index}`); `chat.focusComposer`
-/// has no chord there (F6 into a chat lands in its composer instead), `plan03` binds it to ⌘J.
+/// (`pane.close`), ⌘Q (`app.quit`), ⌘1…⌘9 (`agent.goto {index}`), ⌘N (`agent.new`) and ⌘J
+/// or ⌘⇧J (`chat.new`); `chat.focusComposer` has no chord there (F6 into a chat lands in its
+/// composer instead), `plan03` binds it to ⌘J.
 ///
 /// With one window and one pane, closing the pane and quitting are both "close the window".
+/// And the one way to start a chat from the shell is v2's new agent dialog, whose button is
+/// labelled ⌘J: a new agent and a new chat both open it.
 pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
     match id {
         "agent.stop" => Some(AppAction::StopTurn),
         "pane.close" | "app.quit" => Some(AppAction::CloseWindow),
         "chat.focusComposer" => Some(AppAction::FocusComposer),
+        "agent.new" | "chat.new" => Some(AppAction::NewAgent),
         "agent.goto" => args
             .and_then(|a| a["index"].as_u64())
             .filter(|n| *n >= 1)
@@ -134,6 +158,16 @@ fn ring(accounts: &[String], parts: &[String], chat: bool) -> Ring {
         name: "bar".into(),
         stops: bar,
     }];
+    if !SHELL_PARTS
+        .iter()
+        .any(|(p, _)| parts.iter().any(|x| x == p))
+    {
+        // The shell page before it drew: one stop.
+        regions.push(Region {
+            name: "pane".into(),
+            stops: vec![Stop::island(SHELL)],
+        });
+    }
     for (part, region) in SHELL_PARTS {
         let mut stops = Vec::new();
         if parts.iter().any(|p| p == part) {
@@ -148,13 +182,6 @@ fn ring(accounts: &[String], parts: &[String], chat: bool) -> Ring {
                 stops,
             });
         }
-    }
-    if regions.len() == 1 {
-        // The shell page before it drew: one stop.
-        regions.push(Region {
-            name: "pane".into(),
-            stops: vec![Stop::island(SHELL)],
-        });
     }
     Ring::new(regions, TITLE)
         .expect("the app's ring has the title and an island")
@@ -315,6 +342,20 @@ impl Focus {
     pub fn focus_composer(&mut self) -> Vec<Effect> {
         self.handover
             .focus_stop(&Stop::island(CHAT), Entry::Composer)
+    }
+
+    /// The keyboard to the shell page, for a layer that opens in it ([`AppAction::NewAgent`]:
+    /// the dialog takes focus itself, and keeps it). A chat that had the keyboard gets it back
+    /// when it is shown again: the dialog covers its place while it is open.
+    pub fn focus_shell(&mut self) -> Vec<Effect> {
+        if *self.handover.owner() == Stop::island(CHAT) {
+            self.composer_wanted = true;
+        }
+        let stop = self.handover.ring().on_island(SHELL).next().cloned();
+        match stop {
+            Some(stop) => self.handover.focus_stop(&stop, Entry::Restore),
+            None => vec![],
+        }
     }
 
     /// The envelope that tells a page where to put focus, for [`Effect::FocusIsland`].
@@ -488,8 +529,13 @@ mod tests {
                 .unwrap()
                 .contains("faustianFocus")
         );
+        // The chat's: the composer, then the screen reader script in the same file.
+        let chat = chat_start_js();
+        assert!(chat.contains(r##"document.querySelector("#input")"##));
+        assert!(chat.contains("fa-live") && chat.matches("\"use strict\";").count() == 1);
         // The shell's own script: Escape stays v2's, and the parts are the ring's.
         let shell = std::str::from_utf8(SHELL_START_JS).unwrap();
+        assert!(shell.contains("fa-live") && shell.matches("\"use strict\";").count() == 1);
         assert!(shell.contains("escape: false"));
         for (part, _) in SHELL_PARTS {
             assert!(shell.contains(&format!("{part}: \"")), "{part}");
@@ -517,8 +563,11 @@ mod tests {
             goto_msg(3).to_json(),
             r#"{"v":1,"t":"shell.pageMsg","b":{"page":"focus","msg":{"goto":3}}}"#
         );
+        // ⌘N and ⌘J: the new agent dialog.
+        assert_eq!(action(&key(&mut f, "cmd-n")), Some(AppAction::NewAgent));
+        assert_eq!(action(&key(&mut f, "cmd-j")), Some(AppAction::NewAgent));
         // Bound in the table, nothing in the app yet; and not bound at all.
-        assert_eq!(action(&key(&mut f, "cmd-n")), None);
+        assert_eq!(action(&key(&mut f, "cmd-k")), None);
         assert_eq!(key(&mut f, "cmd-b"), vec![]);
         // From an island they come as `key.chord` (or through GPUI's hook): the same actions.
         f.set_chat(true);
@@ -594,6 +643,12 @@ mod tests {
         // The chat is hidden while it has the keyboard (the shell has no room for it for a
         // moment): the title takes it, and the chat gets it back when it is shown again.
         assert_eq!(f.set_chat(false), native(TITLE));
+        assert_eq!(f.set_chat(true), [at(CHAT, None, Entry::Composer)]);
+        // The new agent dialog opens in the shell page while the chat has the keyboard: the
+        // shell gets it; the dialog covers the chat, and when it is gone the chat has it again.
+        assert_eq!(f.focus_shell(), [at(SHELL, None, Entry::Restore)]);
+        assert_eq!(f.set_chat(false), vec![]);
+        assert_eq!(f.owner_name(), "shell");
         assert_eq!(f.set_chat(true), [at(CHAT, None, Entry::Composer)]);
         // A click on the title takes the keyboard back.
         assert_eq!(f.native_focused(TITLE), native(TITLE));

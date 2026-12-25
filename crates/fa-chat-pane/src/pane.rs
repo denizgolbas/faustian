@@ -8,10 +8,12 @@
 //! it touched.
 
 use fa_island_proto::check_host;
+use jiff::{Timestamp, tz::TimeZone};
 use s1_bridge::envelope::{Envelope, ErrorCode};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::model::{Applied, ChatModel};
+use crate::outcome;
 
 /// How many items one `chat.update` carries at most (bridge v1: chunks of 256).
 pub const CHUNK: usize = 256;
@@ -110,6 +112,101 @@ pub fn page_meta(meta: &Value) -> Value {
     if let Some(a) = account {
         out.insert("account".into(), a);
     }
+    if let Some(Value::Array(rows)) = out.get_mut("options") {
+        for row in rows.iter_mut() {
+            hold_back_automatic(row);
+        }
+    }
+    // faustiand's `outcome` (with `resetsAt` on a limit): v2's page draws an interrupted or
+    // limited chat's last line from `{key, text}` ("Yarım kaldı" with "Devam et", "Limit doldu ·
+    // 07:00'de açılır").
+    // A v2 header's (the replay's) is `{key, text}` already.
+    if let Some(key) = out
+        .get("outcome")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    {
+        let at = out.get("resetsAt").and_then(Value::as_i64);
+        let text = outcome::words(&key, at, Timestamp::now(), &TimeZone::system());
+        out.insert("outcome".into(), json!({ "key": key, "text": text }));
+    }
+    // No other account to hand the chat to yet: v2 offers "Başka hesapla" on a limit only when
+    // `accounts` has one.
+    out.insert("accounts".into(), Value::Array(vec![]));
+    Value::Object(out)
+}
+
+/// The page's menu offers only the choices that ask: one faustiand marks `automatic` (it lets
+/// the agent act without asking, and the hub sets it only when confirmed) needs a confirmation
+/// this page cannot ask yet. The current one stays, so its name is drawn.
+fn hold_back_automatic(row: &mut Value) {
+    let current = row["current"].as_str().unwrap_or("").to_string();
+    if let Some(Value::Array(choices)) = row.get_mut("choices") {
+        choices.retain(|c| c["automatic"] != true || c["value"] == current.as_str());
+    }
+}
+
+/// A tool call, plan, sub-agent or thought with every field v2's page reads to draw it (its
+/// `toolHtml`, `subagentHtml` and `paint`): one it reads without a check (`item.diffs.length`,
+/// `item.entries.map`) would throw and stop the page drawing the rest. A plan in ACP's shape
+/// (`entries: [{content, status}]`) gets v2's (`[{text, done}]`); a diff without its new text
+/// is left out.
+fn filled_in(item: &Value) -> Value {
+    let mut out = item.as_object().cloned().unwrap_or_default();
+    let text = |out: &mut Map<String, Value>, k: &str| {
+        if !out.get(k).is_some_and(Value::is_string) {
+            out.insert(k.into(), json!(""));
+        }
+    };
+    let list = |out: &Map<String, Value>, k: &str| -> Vec<Value> {
+        out.get(k)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    match item["kind"].as_str().unwrap_or("") {
+        "tool" => {
+            for k in ["title", "toolKind", "status", "input", "note", "output"] {
+                text(&mut out, k);
+            }
+            let locations: Vec<Value> = list(&out, "locations")
+                .into_iter()
+                .filter(|l| l["path"].is_string())
+                .collect();
+            let diffs: Vec<Value> = list(&out, "diffs")
+                .into_iter()
+                .filter(|d| d["path"].is_string() && d["newText"].is_string())
+                .collect();
+            out.insert("locations".into(), Value::Array(locations));
+            out.insert("diffs".into(), Value::Array(diffs));
+        }
+        "plan" => {
+            let entries: Vec<Value> = list(&out, "entries")
+                .into_iter()
+                .filter_map(|e| {
+                    let text = e["text"].as_str().or(e["content"].as_str())?;
+                    let done = e["done"] == true || e["status"] == "completed";
+                    Some(json!({ "text": text, "done": done }))
+                })
+                .collect();
+            out.insert("entries".into(), Value::Array(entries));
+        }
+        "subagent" => {
+            for k in ["title", "agentType", "state", "prompt", "report"] {
+                text(&mut out, k);
+            }
+            let tools: Vec<Value> = list(&out, "tools")
+                .iter()
+                .map(|t| {
+                    let mut t = t.clone();
+                    t["kind"] = json!("tool");
+                    filled_in(&t)
+                })
+                .collect();
+            out.insert("tools".into(), Value::Array(tools));
+        }
+        _ => text(&mut out, "text"),
+    }
     Value::Object(out)
 }
 
@@ -133,8 +230,10 @@ fn option_key(kind: &str) -> Option<&'static str> {
 /// one's "Stopped." (`stopCancelled`), an open one's none. A v2 item (no `state`) keeps what
 /// it has.
 pub fn page_item(item: &Value) -> Value {
-    if item["kind"] != "permission" {
-        return item.clone();
+    match item["kind"].as_str() {
+        Some("permission") => {}
+        Some("tool" | "plan" | "subagent" | "thought") => return filled_in(item),
+        _ => return item.clone(),
     }
     let mut out = item.as_object().cloned().unwrap_or_default();
     let mut options: Vec<Value> = item["options"].as_array().cloned().unwrap_or_default();
@@ -310,6 +409,15 @@ impl ChatPane {
                 tag: None,
             })],
             "chat.fetchEarlier" if env.is_request() => self.fetch_earlier(env, b),
+            // A setting picked in the bar's menus (the model, the work mode).
+            "chat.option" => match (b["key"].as_str(), b["value"].as_str()) {
+                (Some(option), Some(value)) => vec![Out::Hub(Call {
+                    op: "chat.option",
+                    args: json!({ "chat": self.chat, "option": option, "value": value }),
+                    tag: None,
+                })],
+                _ => vec![],
+            },
             "chat.decide" => match (b["item"].as_str(), b["option"].as_str()) {
                 (Some(item), Some(option)) => vec![Out::Hub(Call {
                     op: "permission.answer",

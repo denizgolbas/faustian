@@ -435,6 +435,9 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
         "logoSvg",
         // A failed chat's reason (its last notice) marked, drawn as an error by chat-pane.css.
         "fa-failed",
+        // The work mode only with a mode offered; the menu's auto approval left out.
+        "fa-no-mode",
+        "fa-left-out",
     ] {
         assert!(COMPAT_JS.contains(t), "{t}");
     }
@@ -628,6 +631,71 @@ fn the_subscribe_call_asks_for_the_full_form_and_a_tail() {
 }
 
 #[test]
+fn tool_plan_subagent_and_thought_items_have_every_field_v2s_page_reads() {
+    use fa_chat_pane::pane::page_item;
+    // A tool item with what v2 reads without a check missing or wrong: filled in, bad rows out.
+    let t = page_item(
+        &json!({"id": "t1", "kind": "tool", "toolKind": "edit", "status": "completed",
+        "locations": [{"path": "/w/a.md", "line": 2}, {"line": 3}],
+        "diffs": [{"path": "/w/a.md", "oldText": null, "newText": "new"}, {"path": "/w/b.md"}]}),
+    );
+    for k in ["title", "input", "note", "output"] {
+        assert_eq!(t[k], "", "{k}");
+    }
+    assert_eq!(t["toolKind"], "edit");
+    assert_eq!(t["locations"], json!([{"path": "/w/a.md", "line": 2}]));
+    assert_eq!(
+        t["diffs"],
+        json!([{"path": "/w/a.md", "oldText": null, "newText": "new"}]),
+        "a diff without its new text is left out"
+    );
+    let bare = page_item(&json!({"id": "t2", "kind": "tool"}));
+    assert_eq!(
+        (bare["locations"].clone(), bare["diffs"].clone()),
+        (json!([]), json!([]))
+    );
+    assert_eq!(bare["status"], "");
+
+    // A plan in ACP's shape gets v2's; one already in v2's stays.
+    let p = page_item(&json!({"id": "p", "kind": "plan", "entries": [
+        {"content": "Read the code", "status": "completed", "priority": "high"},
+        {"content": "Fix it", "status": "in_progress"},
+        {"text": "Test it", "done": false},
+        {"status": "pending"}]}));
+    assert_eq!(
+        p["entries"],
+        json!([{"text": "Read the code", "done": true}, {"text": "Fix it", "done": false},
+            {"text": "Test it", "done": false}])
+    );
+    assert_eq!(
+        page_item(&json!({"id": "p", "kind": "plan"}))["entries"],
+        json!([])
+    );
+
+    // A sub-agent: its fields and its tools, each filled in as a tool.
+    let s = page_item(&json!({"id": "s", "kind": "subagent", "state": "running",
+        "tools": [{"id": "t", "toolKind": "read"}]}));
+    assert_eq!(s["state"], "running");
+    assert_eq!(
+        (s["title"].as_str(), s["report"].as_str()),
+        (Some(""), Some(""))
+    );
+    assert_eq!(s["tools"][0]["diffs"], json!([]));
+    assert_eq!(
+        page_item(&json!({"id": "s", "kind": "subagent"}))["tools"],
+        json!([])
+    );
+
+    // A thought without text draws empty; others pass as they are.
+    assert_eq!(
+        page_item(&json!({"id": "h", "kind": "thought"}))["text"],
+        ""
+    );
+    let agent = json!({"id": "a", "kind": "agent", "text": "hi", "extra": 1});
+    assert_eq!(page_item(&agent), agent);
+}
+
+#[test]
 fn faustiands_header_is_filled_in_to_what_v2s_page_reads() {
     use fa_chat_pane::pane::page_meta;
     let hub = json!({ "nickname": "Chat 1", "state": "idle", "cwd": "/w", "account": "claude-2" });
@@ -671,4 +739,124 @@ fn faustiands_header_is_filled_in_to_what_v2s_page_reads() {
     let b = posts(&out)[0].b.clone().unwrap();
     assert_eq!(b["meta"]["account"]["tool"], "claude");
     assert_eq!(b["meta"]["commands"], json!([]));
+}
+
+#[test]
+fn a_chat_a_limit_stopped_or_that_stopped_half_way_says_so_on_its_last_line() {
+    use fa_chat_pane::pane::page_meta;
+    use jiff::{
+        Timestamp,
+        tz::{Offset, TimeZone},
+    };
+    // What v2's page reads for its last line: `outcome {key, text}`.
+    let m = page_meta(&json!({ "state": "idle", "outcome": "limit" }));
+    assert_eq!(
+        m["outcome"],
+        json!({ "key": "limit", "text": "Limit doldu" })
+    );
+    let soon = Timestamp::now().as_millisecond() + 3_600_000;
+    let m = page_meta(&json!({ "state": "idle", "outcome": "limit", "resetsAt": soon }));
+    let text = m["outcome"]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("Limit doldu · ") && text.ends_with("'de açılır"),
+        "{text}"
+    );
+    // "Başka hesapla" stays hidden: v2 offers it only with an account in `accounts`.
+    assert_eq!(m["accounts"], json!([]));
+    let m = page_meta(&json!({ "state": "failed", "outcome": "interrupted" }));
+    assert_eq!(
+        m["outcome"],
+        json!({ "key": "interrupted", "text": "Yarım kaldı" })
+    );
+    // Done: no words, the page draws no last line for it.
+    assert_eq!(
+        page_meta(&json!({ "outcome": "done" }))["outcome"]["text"],
+        ""
+    );
+    // No outcome from the hub: none drawn; a v2 header's stays as it is.
+    assert!(page_meta(&json!({ "state": "idle" }))["outcome"].is_null());
+    let v2 = json!({ "key": "limit", "text": "x" });
+    assert_eq!(page_meta(&json!({ "outcome": v2.clone() }))["outcome"], v2);
+
+    // The time is said in the local day, as v2's opensAt.
+    let tz = TimeZone::fixed(Offset::constant(3));
+    let now: Timestamp = "2026-12-25T12:00:00Z".parse().unwrap();
+    let at = "2026-12-26T04:00:00Z"
+        .parse::<Timestamp>()
+        .unwrap()
+        .as_millisecond();
+    assert_eq!(
+        fa_chat_pane::outcome::words("limit", Some(at), now, &tz),
+        "Limit doldu · yarın 07:00'de açılır"
+    );
+}
+
+#[test]
+fn a_setting_picked_on_the_page_goes_to_the_hub_and_modes_that_act_alone_are_held_back() {
+    use fa_chat_pane::pane::page_meta;
+    // faustiand's rows (its `options`), as Claude's adapter gives them.
+    let mode = json!({"id": "mode", "name": "Mode", "category": "mode", "current": "default",
+        "currentName": "Default", "choices": [
+            {"value": "default", "name": "Default"}, {"value": "acceptEdits", "name": "Accept Edits", "automatic": true},
+            {"value": "plan", "name": "Plan Mode"}, {"value": "bypassPermissions", "name": "Bypass Permissions", "automatic": true},
+            {"value": "dontAsk", "name": "Don't ask", "automatic": true}]});
+    let mode_raw = mode.clone();
+    let effort = json!({"id": "effort", "name": "Effort", "category": "thought_level",
+        "current": "auto", "currentName": "Auto", "choices": [
+            {"value": "low", "name": "Low"}, {"value": "high", "name": "High"},
+            {"value": "auto", "name": "Auto"}]});
+    let m =
+        page_meta(&json!({"nickname": "Chat 1", "account": "claude", "options": [mode, effort]}));
+    let values = |row: &Value| -> Vec<String> {
+        row["choices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["value"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        values(&m["options"][0]),
+        ["default", "plan"],
+        "only the modes that ask"
+    );
+    // Nothing marked: every choice stays, "auto" too.
+    assert_eq!(values(&m["options"][1]), ["low", "high", "auto"]);
+    // The hub's mark decides, not the words: a model named "Auto" that it does not mark stays.
+    let model = json!({"id": "model", "category": "model", "current": "default", "choices": [
+        {"value": "default", "name": "Default"}, {"value": "auto", "name": "Auto"}]});
+    let m2 = page_meta(&json!({"options": [model]}));
+    assert_eq!(values(&m2["options"][0]), ["default", "auto"]);
+    // One already chosen (elsewhere) stays, so the bar names it.
+    let mut stuck = mode_raw;
+    stuck["current"] = json!("bypassPermissions");
+    let m = page_meta(&json!({"options": [stuck]}));
+    assert_eq!(
+        values(&m["options"][0]),
+        ["default", "plan", "bypassPermissions"]
+    );
+
+    // A pick: chat.option on this chat.
+    let mut pane = ChatPane::new(CHAT);
+    let out = pane.on_page(&Envelope::event(
+        "chat.option",
+        Some(json!({"key": "mode", "value": "plan"})),
+    ));
+    match &out[..] {
+        [Out::Hub(c)] => {
+            assert_eq!(c.op, "chat.option");
+            assert_eq!(
+                c.args,
+                json!({"chat": CHAT, "option": "mode", "value": "plan"})
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        pane.on_page(&Envelope::event(
+            "chat.option",
+            Some(json!({"key": "mode"}))
+        ))
+        .is_empty()
+    );
 }

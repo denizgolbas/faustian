@@ -280,6 +280,14 @@ impl AppWindow {
                 let effects = self.focus_state.focus.focus_composer();
                 self.focus_state.pending.extend(effects);
             }
+            // As the shell page's "+ Yeni ajan" does; the dialog opens in that page, so the
+            // keyboard goes there (carried out with the next tick, after the dialog's data).
+            Some(AppAction::NewAgent) => {
+                let ask = Envelope::event("shell.newChat", Some(json!({})));
+                let _ = self.to_shell.send(fa_shell_live::ShellIn::App(ask));
+                let effects = self.focus_state.focus.focus_shell();
+                self.focus_state.pending.extend(effects);
+            }
             // The list's order is the page's: it picks the row, and asks for the chat as a
             // click on it would.
             Some(AppAction::GotoChat(n)) => {

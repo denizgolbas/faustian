@@ -189,7 +189,8 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 
 /// The chat page as the user sees it: the agent's mark before its answer (its initials and
 /// Claude's logo, drawn from the chat's header), the composer's buttons no hub op answers
-/// hidden ("+", "/", the work mode) and v2's strings in Turkish for a Turkish user.
+/// hidden ("+", "/"; the work mode is shown, wired) and v2's strings in Turkish for a Turkish
+/// user.
 #[test]
 fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turkish() {
     let s = Scratch::new();
@@ -229,9 +230,11 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
             "no initials in {mark}"
         );
         assert!(mark.contains("<image"), "no logo in the mark: {mark}");
-        for b in ["attach", "commands", "mode"] {
+        for b in ["attach", "commands"] {
             assert_eq!(seen[b], "none", "{b} is shown: {seen}");
         }
+        // The work mode is wired (chat.option): shown, the agent offering its modes.
+        assert_ne!(seen["mode"], "none", "the work mode is hidden: {seen}");
         assert_ne!(seen["go"], "none", "the send button stays: {seen}");
         assert_eq!(
             seen["placeholder"],
@@ -289,6 +292,177 @@ fn a_chat_whose_agent_cannot_start_shows_why_as_an_error() {
             rgb.len() >= 3 && rgb[0] > rgb[1] + 40 && rgb[0] > rgb[2] + 40,
             "{seen}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The work mode ("Çalışma şekli") on the chat page: shown once the agent offers its modes,
+/// its menu holds the ones that ask (not those that act without asking, nor Faustian's auto
+/// approval, which no hub op answers yet), and a pick reaches the agent (`chat.option`).
+#[test]
+fn the_work_mode_is_picked_on_the_chat_page_and_reaches_the_agent() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "html:not(.fa-no-mode) #bar [data-act=\"mode\"]", "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"selector": "#bar [data-act=\"mode\"]"}),
+        )?;
+        let menu = r.call(
+            "island.eval",
+            json!({"js": "const shown = (e) => getComputedStyle(e).display !== 'none'; \
+                const m = document.getElementById('menu'); \
+                return JSON.stringify({ open: !m.hidden, \
+                  heads: [...m.querySelectorAll('h6')].filter(shown).map((e) => e.textContent.trim()), \
+                  items: [...m.querySelectorAll('.it')].filter(shown).map((e) => e.textContent.trim()) });"}),
+        )?;
+        let menu: Value = serde_json::from_str(menu.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {menu}"))?;
+        assert_eq!(menu["open"], true, "{menu}");
+        assert_eq!(
+            menu["heads"],
+            json!(["Çalışma şekli"]),
+            "no Faustian section: {menu}"
+        );
+        let items: Vec<String> = menu["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|i| i.as_str().map(str::to_string))
+            .collect();
+        assert!(items.iter().any(|i| i.contains("Her şeyi sor")), "{menu}");
+        assert!(items.iter().any(|i| i.contains("Önce plan")), "{menu}");
+        assert_eq!(items.len(), 2, "only the modes that ask: {menu}");
+
+        r.call(
+            "island.eval",
+            json!({"js": "const it = [...document.querySelectorAll('#menu .it')] \
+                .find((e) => e.textContent.includes('Önce plan')); it.click(); return 'ok';"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#bar [data-act=\"mode\"]", "text": "Önce plan", "timeout_ms": 20000}),
+        )?;
+        send(&r, "options?")?;
+        drawn(&r, "mode=plan")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// What a real agent's turn holds, drawn as v2 draws it: a command's card with its purpose, its
+/// input and output, an edit's card with its diff (file name, counts, the changed lines), and a code block
+/// in the answer with its own copy button.
+#[test]
+fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "run-tools\n```rust\nfn main() {}\n```")?;
+        drawn(&r, "echo: run-tools")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .step.ok .diff", "timeout_ms": 20000}),
+        )?;
+        let page = r.call(
+            "island.eval",
+            json!({"js": "const steps = [...document.querySelectorAll('#log > .step')] \
+                  .filter((n) => n.querySelector(':scope > .head')); \
+                const card = (n) => ({ cls: n.className, \
+                  verb: (n.querySelector('.head b') || {}).textContent || '', \
+                  what: (n.querySelector('.head .sum, .head .path') || {}).textContent || '', \
+                  io: [...n.querySelectorAll('.io .row')].map((r) => r.textContent), \
+                  diff: n.querySelector('.diff') ? { name: n.querySelector('.diff .dh span').textContent, \
+                    add: n.querySelector('.diff .add').textContent, del: n.querySelector('.diff .del').textContent, \
+                    lines: [...n.querySelectorAll('.diff .l')].map((l) => l.className + '|' + l.textContent) } : null }); \
+                const pre = document.querySelector('#log .md pre'); \
+                return JSON.stringify({ cards: steps.map(card), \
+                  code: pre ? { text: pre.querySelector('code') ? pre.querySelector('code').textContent : pre.textContent, \
+                    copy: !!pre.querySelector('button.copy') } : null });"}),
+        )?;
+        let page: Value = serde_json::from_str(page.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {page}"))?;
+        let cards = page["cards"].as_array().cloned().unwrap_or_default();
+        // A command's card says what it is for (the agent's description) on its line; the
+        // command itself is its input.
+        let ls = cards
+            .iter()
+            .find(|c| c["io"].to_string().contains("ls -la"))
+            .ok_or(format!("the command's card: {page}"))?;
+        assert!(
+            ls["what"].as_str().unwrap_or("").contains("List the files"),
+            "{ls}"
+        );
+        let io = ls["io"].to_string();
+        assert!(io.contains("IN") && io.contains("ls -la"), "{ls}");
+        assert!(io.contains("OUT") && io.contains("file-a"), "{ls}");
+        let edit = cards
+            .iter()
+            .find(|c| !c["diff"].is_null())
+            .ok_or(format!("the edit's card: {page}"))?;
+        assert!(
+            edit["what"].as_str().unwrap_or("").contains("notes.md"),
+            "{edit}"
+        );
+        let d = &edit["diff"];
+        assert_eq!(
+            (d["name"].as_str(), d["add"].as_str(), d["del"].as_str()),
+            (Some("notes.md"), Some("+1"), Some("−1")),
+            "{edit}"
+        );
+        // v2's skin (chat-skin.js) draws the lines with their numbers, marked by class.
+        let lines = d["lines"].to_string();
+        assert!(lines.contains("l d|old"), "{edit}");
+        assert!(lines.contains("l a|new"), "{edit}");
+        let code = &page["code"];
+        assert!(
+            code["text"].as_str().unwrap_or("").contains("fn main() {}"),
+            "{page}"
+        );
+        assert_eq!(code["copy"], true, "{page}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// An agent that dies in the middle of a turn: the page says why as the error box (the
+/// chat's last notice), the turn's working line goes, and the next message starts the agent
+/// again and is answered.
+#[test]
+fn an_agent_that_dies_mid_turn_is_shown_as_an_error_and_the_next_message_is_answered() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        send(&r, "exit")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .notice.fa-failed", "timeout_ms": 20000}),
+        )?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const f = document.querySelectorAll('#log > .notice.fa-failed'); \
+                const t = document.querySelector('#log > .tail'); \
+                return JSON.stringify({ failed: f.length, text: f.length ? f[f.length - 1].textContent : '', \
+                  working: !!(t && t.classList.contains('working')) });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(seen["failed"], 1, "{seen}");
+        assert!(!seen["text"].as_str().unwrap_or("").is_empty(), "{seen}");
+        assert_eq!(seen["working"], false, "the turn is over: {seen}");
+        send(&r, "tekrar")?;
+        drawn(&r, "echo: tekrar")?;
         Ok(())
     })();
     r.end(steps, "quit");

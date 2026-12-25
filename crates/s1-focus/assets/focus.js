@@ -25,6 +25,9 @@
 //   repeat}. Never while the key belongs to an input method (isComposing or keyCode 229).
 // - focus.changed {has, editable, role?, label?} whenever any of the four changes.
 // - key.reserved {chords} from the host replaces the reserved list.
+// - The focused element was taken out of the page (it drew that part again) and nothing else
+//   took focus: the composer gets it, else the element marked [data-home]. A page script that
+//   knows better (it finds the same element again) does so first; this runs after it.
 //
 // Parts: a page with a list, a header and a side panel may be three stops among the window's
 // other stops (another island may come between two of them). It names them by selector; an
@@ -250,6 +253,21 @@
     return el;
   }
 
+  // After the page's own mutation observers, which may have put focus back themselves.
+  function recover() {
+    const el = doc.activeElement;
+    if (!last || last.isConnected !== false) return;
+    if (el && el !== doc.body && el.isConnected !== false) {
+      last = el;
+      return;
+    }
+    last = null;
+    const list = tabbables();
+    const to = list.find((x) => x.hasAttribute("data-composer")) || list.find((x) => x.hasAttribute("data-home"));
+    if (to) to.focus({ preventScroll: true });
+    queueReport();
+  }
+
   function setReserved(chords) {
     reserved = new Set(Array.isArray(chords) ? chords.filter((c) => typeof c === "string") : []);
   }
@@ -275,13 +293,21 @@
     doc.addEventListener("focusout", queueReport);
     g.addEventListener("focus", queueReport);
     g.addEventListener("blur", queueReport);
+    if (g.MutationObserver) {
+      const seen = () => {
+        if (last && last.isConnected === false) Promise.resolve().then(recover);
+      };
+      new g.MutationObserver(seen).observe(doc.body, { childList: true, subtree: true });
+    }
     bridge.on("focus.enter", (msg) => enter(msg.b && msg.b.entry, msg.b && msg.b.part));
     bridge.on("key.reserved", (msg) => setReserved(msg.b && msg.b.chords));
     queueReport();
   }
 
+  // At once, not with the next task: the host should know the page's parts by the time
+  // anything else the page sends after this drawing reaches it.
   function refresh() {
-    if (started) queueReport();
+    if (started) report();
   }
 
   Object.defineProperty(g, "faustianFocus", { value: Object.freeze({ start, chordOf, refresh }) });

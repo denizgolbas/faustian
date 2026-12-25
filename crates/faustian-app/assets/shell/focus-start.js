@@ -1,6 +1,7 @@
 "use strict";
 // The shell page's side of the focus handover (h5mf9j; crates/faustian-app/src/focus.rs), run
-// after /focus.js and before v2's scripts.
+// after /focus.js and before v2's scripts. v2's files stay as they are: what the keyboard needs
+// is put on its elements after it drew them (roles, tabindex; no classes).
 //
 // - The page is up to three stops of the window's ring, its parts: the chat list (`inbox`), the
 //   shown chat's header (`head`) and the context panel (`ctx`). The chat itself is another
@@ -9,42 +10,112 @@
 // - The list is one Tab stop: its rows (a chat, or a fold) take focus one at a time, Up, Down,
 //   Home and End move between them, Enter or Space opens a chat's row. The stop is the row
 //   that had focus last, else the shown chat's. Only that row's own buttons are Tab stops.
-//   F6 into the list lands on it (`data-home`).
-// - v2 draws the page anew on every state, so the rows are dressed again after each change, and
-//   a row that had focus gets it back. v2's rows carry no id: a row is known again by its name
-//   (the list is sorted by last activity, so its place may change), else by its place.
+//   F6 into the list lands on it (`data-home`). Shift+F10 (or the menu key) on a chat's row
+//   opens its menu, as a right click does.
+// - The context panel's tabs (v2 draws plain `<a>`s with a click) are a tablist with one Tab
+//   stop, the shown tab; Left, Right, Home and End show another one and keep focus on it.
+// - A layer over the page (the new agent dialog, a row's menu, a dialog of the app's own) keeps
+//   the keyboard while it is there: focus goes into it, Tab and Shift+Tab go round inside it,
+//   and when it closes focus is back where it was before (a row is found again by its name).
+//   When another chat is shown meanwhile, the list's stop is that chat's row.
+//   In a row's menu Up, Down, Home and End move between the options.
+// - The new agent dialog's choices that v2 draws as plain elements with a click (the account,
+//   the folder, the segments, a menu's options) are Tab stops; Enter or Space picks one.
+// - v2 draws the page anew on every state and the dialog anew on every choice, so all of this
+//   is put on again after each change, and an element that had focus gets it back: a row by
+//   its name (v2's rows carry no id, and the list is sorted by last activity), anything else
+//   by its place among the Tab stops of its part or layer.
 // - ⌘1…⌘9 (the key table's `agent.goto`) come from the host as shell.pageMsg {page: "focus",
 //   msg: {goto: n}}, passed on by compat.js as a "faustian-page" event: the n-th chat row as
 //   drawn is clicked.
 (() => {
   const F = window.faustianFocus;
-  F.start(
-    { reserved: [] },
-    {
-      escape: false,
-      parts: { inbox: "#root aside.panel.inbox", head: "#root section.panel.chat .chead", ctx: "#root aside.panel.ctxp" },
-    },
-  );
+  const PARTS = { inbox: "#root aside.panel.inbox", head: "#root section.panel.chat .chead", ctx: "#root aside.panel.ctxp" };
+  F.start({ reserved: [] }, { escape: false, parts: PARTS });
 
+  const STOPS = "a[href], button, input, select, textarea, [tabindex], [contenteditable]";
   const CHATS = "#root .inbox .list > .it";
   const ROWS = `${CHATS}, #root .inbox .list > button.fold`;
-  const rows = () => Array.from(document.querySelectorAll(ROWS));
-  let at = -1; // the row that is the list's Tab stop
-  let name = null; // that row's name, to find it again after v2 drew the list anew
-  let held = false; // focus was last put in the list
+  const TABS = "#root .ctxp .aj-tabs > a";
+  const MENU = "#root .rowmenu";
+  // The layers, the topmost first.
+  const LAYERS = [".st-dialog", ".na-modal", MENU];
+  const CHOICES = ".na-modal .nacc, .na-modal .proj, .na-modal .seg > a, .na-modal .menu .o";
 
+  const shown = (el) => el.getClientRects().length > 0;
+  const stops = (scope) =>
+    Array.from(scope.querySelectorAll(STOPS)).filter(
+      (el) => !el.disabled && el.tabIndex >= 0 && shown(el) && !el.hasAttribute("data-faustian-sentinel"),
+    );
+  const rows = () => Array.from(document.querySelectorAll(ROWS));
+  const layerOf = (el) => LAYERS.find((sel) => el.matches(sel));
+  const layer = () => {
+    for (const sel of LAYERS) {
+      const el = document.querySelector(sel);
+      if (el && shown(el)) return el;
+    }
+    return null;
+  };
   const nameOf = (row) => {
     const chat = row.classList.contains("it");
     const text = row.querySelector(chat ? ".nm" : ".fl");
     return (chat ? "chat " : "fold ") + (text ? text.textContent : "");
   };
-
   const set = (el, name, value) => {
     if (el.getAttribute(name) !== value) el.setAttribute(name, value);
   };
 
+  let at = -1; // the row that is the list's Tab stop
+  let name = null; // that row's name, to find it again after v2 drew the list anew
+  let held = false; // focus was last put in the list
+  let shownName = null; // the shown chat's row
+  // Where focus was last: {layer, index} in a layer, {row} in a list row, {part, index} in
+  // another element of a part. `outside` is the last one that was not in a layer.
+  let spot = null;
+  let outside = null;
+  let open = null; // the layer that is there now
+
+  function spotOf(el) {
+    if (!el || !el.closest) return null;
+    for (const sel of LAYERS) {
+      const inside = el.closest(sel);
+      if (!inside) continue;
+      const index = stops(inside).indexOf(el);
+      return index < 0 ? null : { layer: sel, index };
+    }
+    const row = el.closest(ROWS);
+    if (row) return { row: nameOf(row) };
+    for (const [part, sel] of Object.entries(PARTS)) {
+      const root = el.closest(sel);
+      if (!root) continue;
+      const index = stops(root).indexOf(el);
+      return index < 0 ? null : { part, index };
+    }
+    return null;
+  }
+
+  // The element a spot names now, if it is still there.
+  function find(s) {
+    if (!s) return null;
+    if (s.row) return rows().find((row) => nameOf(row) === s.row) || null;
+    const root = document.querySelector(s.layer || PARTS[s.part]);
+    if (!root || !shown(root)) return null;
+    const all = stops(root);
+    return all[Math.min(s.index, all.length - 1)] || null;
+  }
+
   function dress() {
     const all = rows();
+    // Another chat is shown now (opened from elsewhere: ⌘ and a digit, the new agent dialog):
+    // the list's stop is its row again, wherever focus was in the list.
+    const on = all.find((row) => row.classList.contains("on"));
+    const onName = on ? nameOf(on) : null;
+    if (onName && onName !== shownName) {
+      shownName = onName;
+      held = false;
+      if (spot && spot.row) spot = { row: onName };
+      if (outside && outside.row) outside = { row: onName };
+    }
     if (held) {
       const again = all.findIndex((row) => nameOf(row) === name);
       if (again >= 0) at = again;
@@ -63,46 +134,155 @@
       if (!row.classList.contains("it")) return;
       set(row, "role", "option");
       set(row, "aria-selected", row.classList.contains("on") ? "true" : "false");
+      set(row, "aria-haspopup", "menu");
       for (const b of row.querySelectorAll("button")) set(b, "tabindex", here ? "0" : "-1");
     });
+    // The context panel's tabs: the shown one is the Tab stop.
+    for (const tabs of document.querySelectorAll("#root .ctxp .aj-tabs")) set(tabs, "role", "tablist");
+    for (const tab of document.querySelectorAll(TABS)) {
+      const on = tab.classList.contains("on");
+      set(tab, "role", "tab");
+      set(tab, "aria-selected", on ? "true" : "false");
+      set(tab, "tabindex", on ? "0" : "-1");
+    }
     return all;
   }
 
-  function redrawn() {
-    const all = dress();
-    const lost = !document.activeElement || document.activeElement === document.body;
-    if (held && lost && all[at]) all[at].focus({ preventScroll: true });
-    F.refresh();
+  // The layers and the dialog's click-only choices, as the keyboard and a screen reader need them.
+  function dressLayers() {
+    for (const el of document.querySelectorAll(CHOICES)) {
+      if (el.tagName === "BUTTON") continue;
+      const option = !!el.closest(".menu");
+      set(el, "tabindex", "0");
+      set(el, "role", option ? "option" : "radio");
+      set(el, option ? "aria-selected" : "aria-checked", el.classList.contains("on") ? "true" : "false");
+    }
+    for (const el of document.querySelectorAll(".na-modal")) set(el, "aria-modal", "true");
+    for (const el of document.querySelectorAll(MENU)) {
+      set(el, "role", "menu");
+      for (const o of el.querySelectorAll(".o")) set(o, "role", "menuitem");
+    }
   }
 
-  // Focus (or a key) is in `el`: the list holds it if `el` is in a row, and that row is the stop.
-  function seen(el) {
-    const row = el && el.closest ? el.closest(ROWS) : null;
-    held = !!row;
-    if (!row || nameOf(row) === name) return;
-    name = nameOf(row);
-    dress();
-  }
-
-  function move(row) {
+  function toRow(row) {
     held = true;
     name = nameOf(row);
     dress();
-    row.focus();
+    row.focus({ preventScroll: true });
   }
 
-  document.addEventListener("focusin", (e) => seen(e.target));
+  // Focus into a layer: where it was in it, else its first stop.
+  function into(L) {
+    const all = stops(L);
+    const was = spot && spot.layer === layerOf(L) ? all[Math.min(spot.index, all.length - 1)] : null;
+    const el = was || all[0];
+    if (el) el.focus({ preventScroll: true });
+  }
+
+  function redrawn() {
+    dressLayers();
+    const all = dress();
+    const L = layer();
+    const now = L ? layerOf(L) : null;
+    if (now !== open) {
+      // A layer that went away: focus goes back to where it was before it (with nothing
+      // before it, focus.js puts it on the list's stop).
+      if (spot && spot.layer && spot.layer !== now) spot = outside;
+      open = now;
+    }
+    const a = document.activeElement;
+    const lost = !a || a === document.body || !a.isConnected;
+    if (L) {
+      if (lost || !L.contains(a)) into(L);
+    } else if (lost && spot) {
+      // A row that is gone (its chat was closed): the list's stop, else the column's first.
+      const column = document.querySelector(PARTS.inbox);
+      const el = find(spot) || (spot.row ? all[at] || (column && stops(column)[0]) : null);
+      if (el && el.matches(ROWS)) toRow(el);
+      else if (el) el.focus({ preventScroll: true });
+    }
+    F.refresh();
+  }
+
+  // Focus (or a key, or the mouse) is on `el`.
+  function seen(el) {
+    const s = spotOf(el);
+    if (!s) return;
+    spot = s;
+    if (!s.layer) outside = s;
+    held = !!s.row;
+    if (s.row && s.row !== name) {
+      name = s.row;
+      dress();
+    }
+  }
+
+  document.addEventListener("focusin", (e) => {
+    const L = layer();
+    if (L && !L.contains(e.target) && !e.target.hasAttribute("data-faustian-sentinel")) into(L);
+    else seen(e.target);
+  });
+  // WebKit does not focus a button the mouse presses: the press says where the user is, too.
+  document.addEventListener("mousedown", (e) => seen(e.target.closest ? e.target.closest(STOPS) : null), true);
+
+  // Keys in a layer: Tab goes round inside it, the arrows walk a menu, Enter or Space picks a
+  // choice that is not a button (a button's own click is the browser's).
+  function layerKey(e, chord, L) {
+    const all = stops(L);
+    const i = all.indexOf(document.activeElement);
+    const go = (to) => {
+      e.preventDefault();
+      const el = all[(to + all.length) % all.length];
+      if (el) el.focus();
+    };
+    if (chord === "tab") return go(i + 1);
+    if (chord === "shift-tab") return go(i < 0 ? all.length - 1 : i - 1);
+    if (L.matches(MENU)) {
+      if (chord === "down") return go(i + 1);
+      if (chord === "up") return go(i < 0 ? all.length - 1 : i - 1);
+      if (chord === "home") return go(0);
+      if (chord === "end") return go(all.length - 1);
+    }
+    const t = e.target;
+    if ((chord === "enter" || chord === "space") && t.matches && t.matches(CHOICES) && t.tagName !== "BUTTON") {
+      e.preventDefault();
+      t.click();
+    }
+  }
 
   document.addEventListener("keydown", (e) => {
-    // A page that is not the key window's gets keys but no focus events: a key says where
-    // focus is, too.
+    // A key says where focus is, too.
     seen(e.target);
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    const chord = F.chordOf(e);
+    const L = layer();
+    if (L) return layerKey(e, chord, L);
+    const chat = e.target.closest ? e.target.closest(CHATS) : null;
+    if (chat && (chord === "shift-f10" || e.key === "ContextMenu")) {
+      // v2 opens the row's menu on a right click, where the pointer is.
+      e.preventDefault();
+      const r = chat.getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, clientX: r.left + 24, clientY: r.top + r.height / 2 };
+      chat.dispatchEvent(new MouseEvent("contextmenu", at));
+      return;
+    }
+    const tab = e.target.closest ? e.target.closest(TABS) : null;
+    if (tab) {
+      // Showing a tab draws the panel anew; focus comes back to the panel's Tab stop, the
+      // tab that is shown then.
+      const tabs = Array.from(document.querySelectorAll(TABS));
+      const i = tabs.indexOf(tab);
+      const to = { left: i - 1, right: i + 1, home: 0, end: tabs.length - 1, enter: i, space: i };
+      if (!Object.prototype.hasOwnProperty.call(to, chord)) return;
+      e.preventDefault();
+      tabs[(to[chord] + tabs.length) % tabs.length].click();
+      return;
+    }
     const all = rows();
     const i = all.indexOf(e.target); // a row itself, not a button in it
     if (i < 0) return;
     let to = -1;
-    switch (F.chordOf(e)) {
+    switch (chord) {
       case "up": to = Math.max(0, i - 1); break;
       case "down": to = Math.min(all.length - 1, i + 1); break;
       case "home": to = 0; break;
@@ -116,7 +296,7 @@
       default: return;
     }
     e.preventDefault();
-    move(all[to]);
+    toRow(all[to]);
   });
 
   window.addEventListener("faustian-page", (e) => {
@@ -126,6 +306,7 @@
     if (row) row.click();
   });
 
-  new MutationObserver(redrawn).observe(document.getElementById("root"), { childList: true, subtree: true });
+  // v2's dialog is a child of body, shown and hidden with `hidden`.
+  new MutationObserver(redrawn).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
   redrawn();
 })();

@@ -10,10 +10,12 @@
 
 use crate::last;
 use fa_chat_live::PageIn;
-use faustian_hub_client::{Account, AppHub, ConnectError, HubClient, HubOpts, HubProgram};
-use faustian_link::{StreamItem, Subscription};
+use fa_shell_live::{ShellIn, ToWindow};
+use faustian_hub_client::{
+    Account, AppHub, ConnectError, HubClient, HubOpts, HubProgram, StartError,
+};
 use s1_bridge::envelope::Envelope;
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use tokio::sync::mpsc as tmpsc;
@@ -32,8 +34,6 @@ pub enum FromHub {
     Chat { chat: String },
     /// `agent.start` failed.
     StartFailed { why: String },
-    /// The hub's chats ([`ToHub::WatchChats`]): the whole list, each time it changed.
-    Chats(Vec<Value>),
     /// [`ToHub::Reopen`]: the hub no longer has the last chat (or none was kept).
     NothingToReopen,
     /// [`ToHub::Close`] is done: the hub was asked to stop if idle, the connection closed.
@@ -50,8 +50,17 @@ pub enum ToHub {
         prompt: Option<String>,
         nickname: Option<String>,
     },
-    /// `events.subscribe`: the chat list now and whenever it changes, as [`FromHub::Chats`].
-    WatchChats,
+    /// Runs the shell page's pane against the hub (`fa_shell_live::run`, g3y7t7's
+    /// `fa-shell-pane`) until `input` closes: what the shell island says and what the window
+    /// asks go in on `input`, what to post to the island and what only the window can do come
+    /// out on `out`. `folder` is where a new agent works when the page names none.
+    Shell {
+        folder: String,
+        input: tmpsc::UnboundedReceiver<ShellIn>,
+        out: tmpsc::UnboundedSender<ToWindow>,
+    },
+    /// Keeps this chat as the last one ([`crate::last`]): one the shell pane started.
+    KeepLast(last::Last),
     /// Runs `chat`'s pane against the hub (`fa_chat_live::run`) until `page` closes: what its
     /// island says goes in on `page`, the envelopes to post to it come out on `post`.
     Live {
@@ -172,10 +181,11 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
     HubThread { rx, tx: ask }
 }
 
+/// `why`: what happened and what to do, in a sentence the window shows, then the detail.
 fn failed(e: &dyn ErrorWord) -> FromHub {
     FromHub::Failed {
         word: e.word(),
-        why: e.to_string(),
+        why: format!("{}\n{e}", e.what_to_do()),
     }
 }
 
@@ -216,28 +226,13 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
             };
             let _ = tx.send(msg);
         }
-        ToHub::WatchChats => {
-            let opened = app.hub().subscribe(Subscription::events(Map::new())).await;
-            let Ok((first, mut events)) = opened else {
-                return;
-            };
-            let list = |v: &Value| v["list"].as_array().cloned().unwrap_or_default();
-            if tx.send(FromHub::Chats(list(&first))).is_err() {
-                return;
-            }
-            while let Some(item) = events.next().await {
-                let now = match item {
-                    StreamItem::Event(e) if e.event == "chat.list" => list(&Value::Object(e.data)),
-                    // A new hub, or missed changes: its answer is the list from the start.
-                    StreamItem::Reset(data) | StreamItem::Resumed { exact: false, data } => {
-                        list(&data)
-                    }
-                    StreamItem::End(_) => break,
-                    _ => continue,
-                };
-                if tx.send(FromHub::Chats(now)).is_err() {
-                    break;
-                }
+        ToHub::Shell { folder, input, out } => {
+            let logo_base = crate::shell::LOGO_BASE.to_string();
+            fa_shell_live::run(app.clone(), folder, logo_base, input, out).await;
+        }
+        ToHub::KeepLast(kept) => {
+            if let Err(e) = last::save(root, &kept) {
+                eprintln!("faustian-app: the last chat was not kept: {e}");
             }
         }
         ToHub::Live { chat, page, post } => {
@@ -261,20 +256,65 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
     }
 }
 
-/// The two error types' CLI word and text.
+/// The two error types' CLI word and text, and what the window says of them.
 trait ErrorWord: std::fmt::Display {
     fn word(&self) -> String;
+    fn what_to_do(&self) -> String;
 }
+
+const SERVICE: &str = "Faustian'ın arka plan hizmeti";
 
 impl ErrorWord for ConnectError {
     fn word(&self) -> String {
         ConnectError::word(self)
+    }
+
+    fn what_to_do(&self) -> String {
+        match self {
+            ConnectError::NotAnswering { pid: Some(p), .. } => {
+                let kill = if cfg!(windows) {
+                    format!("taskkill /PID {p} /F")
+                } else {
+                    format!("kill {p}")
+                };
+                format!(
+                    "{SERVICE} yanıt vermiyor: eski bir süreç takılı kalmış (pid {p}). Onu \
+                     kapatın ({kill}), sonra uygulamayı yeniden açın."
+                )
+            }
+            ConnectError::NotAnswering { pid: None, .. } => format!(
+                "{SERVICE}nin adresini yanıt vermeyen bir süreç tutuyor. Uygulamayı kapatıp \
+                 yeniden açın; sürerse bilgisayarı yeniden başlatın."
+            ),
+            ConnectError::V2HubRunning { .. } => {
+                "Eski bir Faustian (sürüm 2) çalışıyor. Önce onu kapatın, sonra uygulamayı \
+                 yeniden açın."
+                    .into()
+            }
+            ConnectError::Start(StartError::NoProgram | StartError::Spawn { .. }) => {
+                format!("{SERVICE} çalıştırılamadı. Uygulamayı yeniden kurun.")
+            }
+            ConnectError::Folder { path, .. }
+            | ConnectError::Start(StartError::Folder { path, .. }) => format!(
+                "Faustian'ın veri klasörü kullanılamıyor ({}). Ayrıntı aşağıda.",
+                path.display()
+            ),
+            ConnectError::Start(_) | ConnectError::NotRunning(_) => format!(
+                "{SERVICE} başlamadı. Uygulamayı yeniden açmayı deneyin; neden aşağıda, \
+                 günlüğün son satırlarıyla."
+            ),
+            ConnectError::Link(_) => format!("{SERVICE}ne bağlanılamadı. Ayrıntı aşağıda."),
+        }
     }
 }
 
 impl ErrorWord for faustian_link::LinkError {
     fn word(&self) -> String {
         faustian_link::LinkError::word(self)
+    }
+
+    fn what_to_do(&self) -> String {
+        format!("{SERVICE} hesapları vermedi. Uygulamayı yeniden açmayı deneyin.")
     }
 }
 
@@ -287,7 +327,10 @@ pub fn status_text(msg: Option<&FromHub>) -> String {
             [one] => format!("hub: hazır · {}", one.label.as_deref().unwrap_or(&one.id)),
             many => format!("hub: hazır · {} hesap", many.len()),
         },
-        Some(FromHub::Failed { word, .. }) => format!("hub: {word}"),
+        // What happened and what to do; the detail is under the top bar.
+        Some(FromHub::Failed { why, .. }) => {
+            format!("hub: {}", why.lines().next().unwrap_or(""))
+        }
         Some(_) => "hub: hazır".into(),
     }
 }
@@ -327,9 +370,13 @@ mod tests {
         );
         let failed = FromHub::Failed {
             word: "not-running".into(),
-            why: "x".into(),
+            why: "Hizmet başlamadı.\nthe detail".into(),
         };
-        assert_eq!(status_text(Some(&failed)), "hub: not-running");
+        assert_eq!(
+            status_text(Some(&failed)),
+            "hub: Hizmet başlamadı.",
+            "what happened, without the detail"
+        );
     }
 
     #[test]
@@ -340,8 +387,61 @@ mod tests {
         };
         let want = e.to_string();
         let t = spawn(Err(e));
+        assert!(matches!(t.recv(), Some(FromHub::Failed { word, why })
+                if word == "failed" && why.starts_with("Faustian'ın veri klasörü kullanılamıyor (/x)")
+                    && why.ends_with(&format!("\n{want}"))));
+    }
+
+    /// Each way the hub cannot be reached says what happened and what to do, then the detail.
+    #[test]
+    fn each_start_failure_says_what_to_do() {
+        let says = |e: ConnectError| match failed(&e) {
+            FromHub::Failed { why, .. } => {
+                assert!(why.ends_with(&e.to_string()), "the detail stays: {why}");
+                why.lines().next().unwrap().to_string()
+            }
+            _ => unreachable!(),
+        };
+        let hung = says(ConnectError::NotAnswering {
+            pid: Some(4321),
+            why: "no welcome".into(),
+        });
+        assert!(hung.contains("takılı kalmış (pid 4321)"), "{hung}");
         assert!(
-            matches!(t.recv(), Some(FromHub::Failed { word, why }) if word == "failed" && why == want)
+            hung.contains("4321 /F)") || hung.contains("kill 4321"),
+            "{hung}"
         );
+        assert!(hung.ends_with("uygulamayı yeniden açın."), "{hung}");
+        let held = says(ConnectError::NotAnswering {
+            pid: None,
+            why: "x".into(),
+        });
+        assert!(held.contains("yanıt vermeyen bir süreç tutuyor"), "{held}");
+        let v2 = says(ConnectError::V2HubRunning { protocol: 3 });
+        assert!(v2.starts_with("Eski bir Faustian (sürüm 2)"), "{v2}");
+        let crashed = says(ConnectError::Start(StartError::Failed {
+            status: "exit status: 1".into(),
+            log_tail: "faustiand: cannot start: lock".into(),
+        }));
+        assert!(crashed.contains("başlamadı"), "{crashed}");
+        let slow = says(ConnectError::Start(StartError::Timeout {
+            waited: std::time::Duration::from_secs(10),
+            log_tail: String::new(),
+        }));
+        assert!(slow.contains("başlamadı"), "{slow}");
+        let missing = says(ConnectError::Start(StartError::NoProgram));
+        assert!(missing.contains("yeniden kurun"), "{missing}");
+        let folder = says(ConnectError::Start(StartError::Folder {
+            path: "/data".into(),
+            error: "permission denied".into(),
+        }));
+        assert!(
+            folder.contains("veri klasörü kullanılamıyor (/data)"),
+            "{folder}"
+        );
+        let link = says(ConnectError::Link(
+            faustian_link::LinkError::Unauthenticated("cookie".into()),
+        ));
+        assert!(link.contains("bağlanılamadı"), "{link}");
     }
 }

@@ -391,13 +391,15 @@ async fn a_message_streams_its_answer_then_the_end_of_the_turn() {
                 id: "t1".into(),
                 title: "Read a.txt".into(),
                 kind: "read".into(),
-                status: "pending".into()
+                status: "pending".into(),
+                update: json!({"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Read a.txt", "kind": "read", "status": "pending"})
             },
             AgentEvent::ToolCallUpdate {
                 session: s1.clone(),
                 id: "t1".into(),
                 status: Some("completed".into()),
-                title: None
+                title: None,
+                update: json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"})
             },
             AgentEvent::Other {
                 session: s1.clone(),

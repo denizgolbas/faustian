@@ -118,7 +118,7 @@ pub fn asset(path: &str) -> Option<Asset> {
         // The composer is v2's `#input`; Escape stays the chat's own key.
         "/chat/focus-start.js" => (
             JS,
-            FOCUS_START.get_or_init(|| leak(crate::focus::start_js(Some("#input"), false))),
+            FOCUS_START.get_or_init(|| leak(crate::focus::chat_start_js())),
         ),
         "/chat/theme.css" => (CSS, include_bytes!("../assets/chat/theme.css")),
         "/chat/pane.css" => (CSS, page::PANE_CSS.as_bytes()),

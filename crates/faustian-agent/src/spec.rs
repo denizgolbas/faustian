@@ -144,9 +144,10 @@ pub fn account_dir(root: &Path, id: &str) -> PathBuf {
 }
 
 /// The Claude Code config folders under `<root>/accounts`, sorted, as `accounts.list` items
-/// (`{id, label, tool, toolName, signedIn}`). Signed in: its own `.claude.json` has an
+/// (`{id, label, tool, toolName, signedIn, signIn?}`). Signed in: its own `.claude.json` has an
 /// `oauthAccount` (what `/login` writes); only that key's presence is read, nothing of it is
-/// returned.
+/// returned. One not signed in says how: `signIn: {command, then}`, the command to paste in a
+/// terminal ([`sign_in_command`]) and what to type in it after (`/login`).
 pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
     let mut ids: Vec<String> = std::fs::read_dir(root.join("accounts"))
         .into_iter()
@@ -159,8 +160,14 @@ pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
     ids.sort();
     ids.into_iter()
         .map(|id| {
-            let signed_in = signed_in(&account_dir(root, &id));
-            serde_json::json!({"id": id, "label": id, "tool": "claude", "toolName": "Claude Code", "signedIn": signed_in})
+            let dir = account_dir(root, &id);
+            let signed_in = signed_in(&dir);
+            let mut row = serde_json::json!({"id": id, "label": id, "tool": "claude", "toolName": "Claude Code", "signedIn": signed_in});
+            if !signed_in {
+                row["signIn"] =
+                    serde_json::json!({"command": sign_in_command(&dir), "then": "/login"});
+            }
+            row
         })
         .collect()
 }
@@ -176,11 +183,22 @@ pub fn signed_in(dir: &Path) -> bool {
 
 /// How to sign in once with the account folder `dir`: the command for a terminal.
 pub fn sign_in_hint(dir: &Path) -> String {
-    let d = dir.display();
+    let c = sign_in_command(dir);
     if cfg!(windows) {
-        format!("$env:CLAUDE_CONFIG_DIR=\"{d}\"; claude   (PowerShell), then type /login")
+        format!("{c}   (PowerShell), then type /login")
     } else {
-        format!("CLAUDE_CONFIG_DIR='{d}' claude   then type /login")
+        format!("{c}   then type /login")
+    }
+}
+
+/// The command that starts Claude Code with the account folder `dir`, to paste as it is in a
+/// terminal (PowerShell on Windows); `/login` is typed in it after. The folder is quoted.
+pub fn sign_in_command(dir: &Path) -> String {
+    let d = dir.display().to_string();
+    if cfg!(windows) {
+        format!("$env:CLAUDE_CONFIG_DIR='{}'; claude", d.replace('\'', "''"))
+    } else {
+        format!("CLAUDE_CONFIG_DIR='{}' claude", d.replace('\'', r"'\''"))
     }
 }
 
@@ -397,6 +415,27 @@ mod tests {
     }
 
     #[test]
+    fn a_sign_in_command_is_pasted_as_it_is() {
+        let dir = Path::new("/tmp/it's here/accounts/work");
+        let c = sign_in_command(dir);
+        if cfg!(windows) {
+            assert_eq!(
+                c,
+                "$env:CLAUDE_CONFIG_DIR='/tmp/it''s here/accounts/work'; claude"
+            );
+        } else {
+            assert_eq!(
+                c,
+                r"CLAUDE_CONFIG_DIR='/tmp/it'\''s here/accounts/work' claude"
+            );
+        }
+        assert!(
+            sign_in_hint(dir).starts_with(&c),
+            "the hint is the command, then /login"
+        );
+    }
+
+    #[test]
     fn accounts_are_the_folders_and_say_whether_they_are_signed_in() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -415,6 +454,18 @@ mod tests {
         assert_eq!(ids, ["claude", "work"]);
         assert_eq!(a[0]["signedIn"], true);
         assert_eq!(a[1]["signedIn"], false);
+        assert!(a[0].get("signIn").is_none(), "signed in: nothing to do");
+        let work = account_dir(root, "work");
+        assert_eq!(
+            a[1]["signIn"],
+            serde_json::json!({"command": sign_in_command(&work), "then": "/login"})
+        );
+        let c = a[1]["signIn"]["command"].as_str().unwrap();
+        assert!(
+            c.contains(&*work.to_string_lossy()) && c.contains("claude"),
+            "{c}"
+        );
+        assert!(!c.contains("/login"), "the command alone, to paste");
         assert!(
             a[0].get("oauthAccount").is_none(),
             "nothing of the login is sent"

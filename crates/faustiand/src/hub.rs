@@ -35,8 +35,9 @@
 //!   agent's open permission question (a `permission` item, state `open`; the chat's state is
 //!   `permission` meanwhile) with an "allow once" or "reject" option. Questions still open when
 //!   the turn stops or ends are answered "cancelled".
-//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn}]}` (folders under
-//!   `<root>/accounts`)
+//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn, signIn?}]}` (folders
+//!   under `<root>/accounts`); one not signed in has `signIn: {command, then}`, the command to
+//!   paste in a terminal and what to type in it after (`/login`)
 //! - `chats.list` → `ChatSummary` rows of the open chats
 //! - `events.subscribe {kinds?, since?}` → `{sub, seq, list, reset?}`, then `chat.list` events
 //!   when the list changes ([`crate::events`]); `events.unsubscribe {sub}`
@@ -60,6 +61,7 @@
 use crate::chats::{Chat, Sub, TAIL, delta};
 use crate::limit;
 use crate::options;
+use crate::tools;
 use faustian_agent::{
     self as agent, Agent, AgentEvent, ClaudeOpts, PermAnswer, PermissionId, PermissionPolicy,
     SessionId, SessionOpts, StopReason,
@@ -90,6 +92,10 @@ struct Session {
     saved_session: Option<String>,
     /// Counts `chat.close`s: an agent start begun before one does not go on after it.
     closes: u64,
+    /// The agent's tool calls: its `toolCallId` → the tool item's `n`.
+    tools: HashMap<String, usize>,
+    /// The running turn's plan item (`n`); a turn's plan is one item, changed in place.
+    plan: Option<usize>,
 }
 
 impl Session {
@@ -102,6 +108,8 @@ impl Session {
             perms: HashMap::new(),
             saved_session: None,
             closes: 0,
+            tools: HashMap::new(),
+            plan: None,
         }
     }
 }
@@ -198,6 +206,22 @@ fn cancel_perms(e: &mut Entry) {
         e.chat
             .set_state(if e.session.busy { "running" } else { "idle" });
     }
+}
+
+/// An ACP `plan` update's entries as the plan item's: `{text, done}`.
+fn plan_entries(update: &Value) -> Value {
+    let entries: Vec<Value> = update["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            json!({
+                "text": e["content"].as_str().unwrap_or(""),
+                "done": e["status"] == "completed",
+            })
+        })
+        .collect();
+    Value::Array(entries)
 }
 
 /// A turn ended on `error` (or its agent's last words): on the usage limit, or cut off.
@@ -357,7 +381,12 @@ impl Hub {
             (self.say)("chats.skipped", json!({"files": skipped.len()}));
         }
         let mut chats = self.chats.lock().unwrap();
-        let mut top = 0;
+        // A file that could not be read keeps its number: no new chat is written over it.
+        let mut top = skipped
+            .iter()
+            .filter_map(|p| p.file_stem()?.to_str()?.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0);
         for s in saved {
             top = top.max(crate::store::number_of(&s.key).unwrap_or(0));
             let mut session = Session::new(VecDeque::new());
@@ -994,6 +1023,8 @@ impl Hub {
             }
             let text = s.queue.pop_front()?;
             s.busy = true;
+            // A new turn: its plan is a new item.
+            s.plan = None;
             e.chat.close_open();
             e.chat.set_state("running");
             Some((s.agent.clone()?, s.session_id.clone()?, text))
@@ -1019,14 +1050,19 @@ impl Hub {
                     e.chat.stream("thought", &text);
                     false
                 }
-                AgentEvent::ToolCall { title, .. } => {
-                    e.chat.close_open();
-                    let title = if title.is_empty() {
-                        "a tool".into()
-                    } else {
-                        title
-                    };
-                    e.chat.add("notice", &format!("Tool: {title}"));
+                // A tool call is one item, changed in place by its updates.
+                AgentEvent::ToolCall { id, update, .. }
+                | AgentEvent::ToolCallUpdate { id, update, .. } => {
+                    match e.session.tools.get(&id) {
+                        Some(&n) => e.chat.update_item(n, |item| tools::merge(item, &update)),
+                        None => {
+                            e.chat.close_open();
+                            let mut item = tools::fresh(&id);
+                            tools::merge(&mut item, &update);
+                            let (n, _) = e.chat.add_item(item);
+                            e.session.tools.insert(id, n);
+                        }
+                    }
                     false
                 }
                 AgentEvent::Permission {
@@ -1119,6 +1155,23 @@ impl Hub {
                     e.chat.add("notice", &text);
                     e.chat.set_options(Vec::new());
                     e.chat.set_state("failed");
+                    false
+                }
+                AgentEvent::Other { update, .. } if update["sessionUpdate"] == "plan" => {
+                    let entries = plan_entries(&update);
+                    match e.session.plan {
+                        Some(n) => e.chat.update_item(n, |item| {
+                            item.insert("entries".into(), entries);
+                        }),
+                        None => {
+                            e.chat.close_open();
+                            let mut item = Map::new();
+                            item.insert("kind".into(), json!("plan"));
+                            item.insert("entries".into(), entries);
+                            let (n, _) = e.chat.add_item(item);
+                            e.session.plan = Some(n);
+                        }
+                    }
                     false
                 }
                 AgentEvent::Other { update, .. }

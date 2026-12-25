@@ -1,7 +1,8 @@
 //! The Faustian window: the native top bar and, under it, the shell island (v2's shell, its
-//! agents area: the chat list and the new agent dialog, drawn from the hub's data by
-//! `faustian_app::shell_state`) with the chat island laid over the agents area's middle column
-//! (v2's chat page; `fa_chat_live::run` on the hub thread drives its `fa_chat_pane::ChatPane`).
+//! agents area: the chat list and the new agent dialog; `fa_shell_live::run` on the hub thread
+//! drives its `fa_shell_pane::ShellPane`) with the chat island laid over the agents area's
+//! middle column (v2's chat page; `fa_chat_live::run` drives its `fa_chat_pane::ChatPane`). The
+//! window only carries out what the panes cannot: islands, their places, the top bar.
 //! A timer takes what the islands and the hub thread said (AppKit and the hub deliver between
 //! frames).
 
@@ -17,9 +18,10 @@ use std::{
 use fa_chat_live::PageIn;
 use fa_island_proto::IslandBridge;
 use fa_islands::limits::FREEZE_GRACE;
+use fa_shell_live::{ShellIn, ToWindow};
+use fa_shell_pane::{App as PaneApp, Slot, Start};
 use faustian_app::hub::{self, FromHub, HubThread, ToHub};
 use faustian_app::seen::Seen;
-use faustian_app::shell_state::{self, Ask, Shell};
 use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, shell};
 use faustian_hub_client::Account;
 use gpui::{
@@ -27,7 +29,7 @@ use gpui::{
     div, px, rgb,
 };
 use s1_bridge::{envelope::Envelope, origin::Platform, session::Inbound};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::mpsc as tmpsc;
 
 #[cfg(any(target_os = "linux", windows))]
@@ -145,8 +147,6 @@ pub struct AppWindow {
     hub: HubThread,
     hub_state: Option<FromHub>,
     accounts: Vec<Account>,
-    /// A chat is being started (`agent.start` sent).
-    starting: bool,
     /// `--smoke-chat` / `--smoke-reopen`: the text to send, whether it was, and the page's drawn
     /// text as last read.
     smoke_chat: Option<SmokeChat>,
@@ -156,36 +156,14 @@ pub struct AppWindow {
     focus_state: focus_glue::FocusState,
     /// `--smoke-shell`.
     smoke_shell: Option<SmokeShell>,
-    /// What the shell page draws.
-    shell_data: Shell,
+    /// To the shell pane (`ToHub::Shell`): the shell island's messages, the app's asks.
+    to_shell: tmpsc::UnboundedSender<ShellIn>,
+    /// From the shell pane: what to post to the shell island, what only the window can do.
+    from_shell: tmpsc::UnboundedReceiver<ToWindow>,
     /// Where the shell page has room for the chat (its agents area's middle column), as it last
     /// said: `None` before it said anything (the chat then takes the whole island area),
     /// `Some(None)` when no chat goes there now.
     slot: Option<Option<Slot>>,
-    /// The new agent dialog asked for an agent and waits for the answer.
-    dialog_starting: bool,
-}
-
-/// A place on the shell page, in its CSS pixels (the island area's logical pixels).
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Slot {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-}
-
-impl Slot {
-    fn of(v: &Value) -> Option<Slot> {
-        let n = |k: &str| v[k].as_f64().map(|f| f as f32);
-        let slot = Slot {
-            x: n("x")?,
-            y: n("y")?,
-            w: n("w")?,
-            h: n("h")?,
-        };
-        (slot.w >= 1.0 && slot.h >= 1.0).then_some(slot)
-    }
 }
 
 struct SmokeChat {
@@ -227,6 +205,10 @@ fn start_js(task: &str) -> String {
         serde_json::to_string(task).expect("a string")
     )
 }
+
+/// The name on the shell list's row of the chat shown (`--smoke-shell`); empty when none.
+const LISTED_JS: &str = "(() => { const n = document.querySelector('#root .ajan .list .it.on .nm'); \
+     return n ? n.textContent : ''; })()";
 
 /// Presses the first open permission card's "allow once" button (`--smoke-chat`).
 const ALLOW_JS: &str = "(() => { const b = document.querySelector('button[data-act=\"decide\"].pri'); \
@@ -277,6 +259,15 @@ impl AppWindow {
             }
         })
         .detach();
+        // The shell page's pane, on the hub thread from the start (it waits for the page).
+        let hub = hub::spawn(hub::opts());
+        let (to_shell, input) = tmpsc::unbounded_channel();
+        let (out, from_shell) = tmpsc::unbounded_channel();
+        hub.ask(ToHub::Shell {
+            folder: app_folder().display().to_string(),
+            input,
+            out,
+        });
         Self {
             started,
             smoke: args.smoke,
@@ -288,14 +279,13 @@ impl AppWindow {
             .into(),
             shell,
             chat: None,
-            hub: hub::spawn(hub::opts()),
+            hub,
             hub_state: None,
             accounts: Vec::new(),
-            starting: false,
             closed: false,
-            shell_data: Shell::default(),
+            to_shell,
+            from_shell,
             slot: None,
-            dialog_starting: false,
             focus_state: focus_glue::FocusState::new(cx),
             smoke_shell: args.smoke_shell.clone().map(|task| SmokeShell {
                 task,
@@ -338,7 +328,7 @@ impl AppWindow {
                         json!({"ms": ms(self.started), "painted_ms": r.painted_ms}),
                     );
                     self.status = "hazır".into();
-                    self.push_shell();
+                    let _ = self.to_shell.send(ShellIn::Ready);
                     cx.notify();
                     // The shell page learns the app's chords; it takes no focus by itself.
                     let reserved = self.focus_state.page_ready(false);
@@ -347,13 +337,25 @@ impl AppWindow {
                     }
                     self.smoke_done(cx);
                 }
-                // The test driver's `island.wait_for` on the shell page.
+                // The driver's `island.wait_for` answers from either page.
                 Inbound::App(env) if drive::on_page(&env) => {}
                 Inbound::App(env) if self.focus_state.on_page(faustian_app::focus::SHELL, &env) => {
                 }
-                Inbound::App(env) => self.on_shell(&env, window, cx),
+                Inbound::App(env) => {
+                    let _ = self.to_shell.send(ShellIn::App(env));
+                }
                 Inbound::Dropped(why) => report("dropped", json!({"why": format!("{why:?}")})),
                 _ => {}
+            }
+        }
+        while let Ok(to) = self.from_shell.try_recv() {
+            match to {
+                ToWindow::Post(env) => {
+                    if let Some(page) = &self.shell {
+                        page.island.post(&env.to_page_script());
+                    }
+                }
+                ToWindow::App(a) => self.on_shell_pane(a, window, cx),
             }
         }
         if let Some(c) = self.chat.as_mut() {
@@ -439,23 +441,15 @@ impl AppWindow {
                     report("dialog_started", json!({"ms": ms(started)}));
                 }
             });
-        } else if let Some(name) = self.shell_data.shown.as_ref().and_then(|id| {
-            self.shell_data
-                .chats
-                .iter()
-                .find(|c| c["key"] == id.as_str())
-                .and_then(|c| c["nickname"].as_str())
-                .map(str::to_string)
-        }) && !sh.listed.load(Ordering::Relaxed)
-        {
+        } else if self.chat.is_some() && !sh.listed.load(Ordering::Relaxed) {
+            // The shown chat's row, marked as the one shown, with its name.
             let listed = sh.listed.clone();
-            page.island
-                .read("document.getElementById('root').innerText", move |v| {
-                    let text = serde_json::from_str::<String>(&v).unwrap_or_default();
-                    if text.contains(&name) && !listed.swap(true, Ordering::Relaxed) {
-                        report("shell_listed", json!({"ms": ms(started), "name": name}));
-                    }
-                });
+            page.island.read(LISTED_JS, move |v| {
+                let name = serde_json::from_str::<String>(&v).unwrap_or_default();
+                if !name.is_empty() && !listed.swap(true, Ordering::Relaxed) {
+                    report("shell_listed", json!({"ms": ms(started), "name": name}));
+                }
+            });
         }
     }
 
@@ -515,9 +509,6 @@ impl AppWindow {
                     json!({"ms": ms(self.started), "accounts": ids}),
                 );
                 self.accounts = accounts.clone();
-                self.shell_data.accounts = accounts.clone();
-                self.hub.ask(ToHub::WatchChats);
-                self.push_shell();
                 if self.smoke_chat.as_ref().is_some_and(|sc| sc.text.is_some()) {
                     let id = accounts
                         .first()
@@ -535,26 +526,14 @@ impl AppWindow {
                 self.hub_state = Some(FromHub::Failed { word, why });
                 self.smoke_done(cx);
             }
+            // The last chat, found again ([`ToHub::Reopen`]): the pane shows it.
+            // The last chat, reopened at start: shown as a started one.
             FromHub::Chat { chat } => {
-                self.starting = false;
                 report("chat_started", json!({"chat": chat}));
-                if std::mem::take(&mut self.dialog_starting) {
-                    self.to_shell(shell_state::new_done(None));
-                }
-                self.show_chat(&chat, window, cx);
+                let _ = self.to_shell.send(ShellIn::Show(chat));
             }
-            FromHub::StartFailed { why } => {
-                self.starting = false;
-                report("chat_start_failed", json!({"why": why}));
-                if std::mem::take(&mut self.dialog_starting) {
-                    self.to_shell(shell_state::new_done(Some(&why)));
-                }
-                self.status = format!("sohbet başlamadı: {why}");
-            }
-            FromHub::Chats(list) => {
-                self.shell_data.chats = list;
-                self.push_shell();
-            }
+            // Only `ToHub::StartChat` says it, which the window leaves to the pane.
+            FromHub::StartFailed { why } => self.status = format!("sohbet başlamadı: {why}"),
             FromHub::NothingToReopen => {
                 if self
                     .smoke_chat
@@ -581,112 +560,100 @@ impl AppWindow {
         }
     }
 
+    /// Where the chat island is drawn in the island area: `None` when no chat is drawn,
+    /// `Some(None)` over the whole area (before the shell said where), else the shell's slot
+    /// (logical px: x, y, w, h).
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn chat_place(&self) -> Option<Option<[f64; 4]>> {
+        self.chat.as_ref()?;
+        Some(match self.slot {
+            None => None,
+            Some(None) => return None,
+            Some(Some(r)) => Some([r.x, r.y, r.w, r.h]),
+        })
+    }
+
+    /// A top bar account button: the pane starts an agent in the app's folder.
     fn start_chat(&mut self, account: String, cx: &mut Context<Self>) {
-        self.start_agent(
-            shell_state::Start {
-                account,
-                folder: None,
-                prompt: None,
-                nickname: None,
-            },
-            cx,
-        );
-    }
-
-    /// `agent.start`, in the folder asked for or the app's ([`faustian_app::chat_folder`]).
-    fn start_agent(&mut self, s: shell_state::Start, cx: &mut Context<Self>) -> bool {
-        if self.starting {
-            return false;
-        }
-        self.starting = true;
-        self.status = format!("{} ile sohbet başlıyor", s.account);
-        self.hub.ask(ToHub::StartChat {
-            account: s.account,
-            folder: s.folder.map_or_else(app_folder, Into::into),
-            prompt: s.prompt,
-            nickname: s.nickname,
-        });
+        self.status = format!("{account} ile sohbet başlıyor");
+        let _ = self.to_shell.send(ShellIn::Start(Start {
+            account,
+            folder: None,
+            prompt: None,
+            nickname: None,
+        }));
         cx.notify();
-        true
     }
 
-    /// What the shell page asked (`shell.openChat`, `shell.newChat`, `shell.pageMsg`).
-    fn on_shell(&mut self, env: &Envelope, window: &mut Window, cx: &mut Context<Self>) {
-        let b = env.b.clone().unwrap_or(Value::Null);
-        let ask = match (env.t.as_str(), b["page"].as_str()) {
-            ("shell.openChat", _) => match b["chat"].as_str() {
-                Some(chat) if !chat.is_empty() => Ask::Show(chat.to_string()),
-                _ => Ask::Nothing,
-            },
-            ("shell.newChat", _) => Ask::NewAgent,
-            ("shell.pageMsg", Some("layout")) => {
-                let slot = Slot::of(&b["msg"]["slot"]);
-                if self.slot != Some(slot) {
-                    // Said when the chat gets a place or loses it (not the first "none yet").
-                    if slot.is_some() || matches!(self.slot, Some(Some(_))) {
-                        let at = slot.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h}));
-                        report("chat_slot", json!({"ms": ms(self.started), "slot": at}));
-                    }
-                    self.slot = Some(slot);
-                    cx.notify();
+    /// What the shell pane asks of the window.
+    fn on_shell_pane(&mut self, a: PaneApp, window: &mut Window, cx: &mut Context<Self>) {
+        match a {
+            // Over the middle column: a new island when another chat was shown (closing the
+            // old one's channels ends its pane).
+            PaneApp::Show(chat) => {
+                if self.chat.as_ref().is_none_or(|c| c.chat != chat) {
+                    self.chat = None;
+                    self.open_chat(&chat, window, cx);
                 }
-                Ask::Nothing
             }
-            ("shell.pageMsg", Some("v2")) => shell_state::ask(&b["msg"]),
-            _ => Ask::Nothing,
-        };
-        match ask {
-            Ask::Show(chat) => self.show_chat(&chat, window, cx),
-            Ask::NewAgent => {
-                let data = self.shell_data.new_agent(&app_folder());
-                self.to_shell(shell_state::area_msg(
-                    json!({"op": "newAgent", "data": data}),
-                ));
+            // Said when the chat gets a place or loses it (not the first "none yet").
+            PaneApp::Slot(slot) => {
+                let at = slot.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h}));
+                report("chat_slot", json!({"ms": ms(self.started), "slot": at}));
+                self.slot = Some(slot);
+            }
+            PaneApp::Dialog => {
                 report("new_agent_dialog", json!({"ms": ms(self.started)}));
                 if let Some(sh) = self.smoke_shell.as_mut() {
                     sh.dialog = true;
                 }
             }
-            Ask::Start(s) => {
-                if self.start_agent(s, cx) {
-                    self.dialog_starting = true;
-                } else {
-                    let busy = "Başka bir ajan başlıyor; biraz sonra yeniden dene.";
-                    self.to_shell(shell_state::new_done(Some(busy)));
+            PaneApp::Started { chat, start } => {
+                report("chat_started", json!({"chat": chat}));
+                self.status = "hazır".into();
+                self.hub.ask(ToHub::KeepLast(faustian_app::last::Last {
+                    chat,
+                    account: start.account,
+                    folder: start
+                        .folder
+                        .unwrap_or_else(|| app_folder().display().to_string()),
+                }));
+            }
+            PaneApp::StartFailed(why) => {
+                report("chat_start_failed", json!({"why": why}));
+                self.status = format!("sohbet başlamadı: {why}");
+            }
+            // The shown chat was closed or deleted: its island goes.
+            PaneApp::Hide(chat) => {
+                if self.chat.as_ref().is_some_and(|c| c.chat == chat) {
+                    self.chat = None;
+                    report("chat_hidden", json!({"ms": ms(self.started), "chat": chat}));
                 }
             }
-            Ask::Nothing => {}
-        }
-    }
-
-    /// Shows `chat` in the agents area, its island over the middle column (a new island when
-    /// another chat was shown: closing the old one's channels ends its pane).
-    fn show_chat(&mut self, chat: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.shell_data.shown = Some(chat.to_string());
-        self.push_shell();
-        if self.chat.as_ref().is_none_or(|c| c.chat != chat) {
-            self.chat = None;
-            self.open_chat(chat, window, cx);
+            // A call on a chat was answered; an error shows in the status line.
+            PaneApp::Called {
+                method,
+                chat,
+                error,
+            } => {
+                report(
+                    "chat_call",
+                    json!({"method": method, "chat": chat, "error": error}),
+                );
+                if let Some(why) = error {
+                    self.status = format!("{method}: {why}");
+                }
+            }
+            // "Giriş yap": the pane shows the hub's sign-in command in the dialog, on a line to
+            // copy; the app starts nothing for the user.
+            PaneApp::SignIn(account) => {
+                report(
+                    "sign_in",
+                    json!({"ms": ms(self.started), "account": account}),
+                );
+            }
         }
         cx.notify();
-    }
-
-    /// The shell page's state, once the page can take it.
-    fn push_shell(&self) {
-        if let Some(page) = self.shell.as_ref().filter(|p| p.ready) {
-            let body = json!({"page": "v2", "data": self.shell_data.state()});
-            page.island
-                .post(&Envelope::event("shell.state", Some(body)).to_page_script());
-        }
-    }
-
-    /// A v2 message to the shell page (`shell.pageMsg {page: "v2", msg}`).
-    fn to_shell(&self, msg: Value) {
-        if let Some(page) = self.shell.as_ref().filter(|p| p.ready) {
-            let body = json!({"page": "v2", "msg": msg});
-            page.island
-                .post(&Envelope::event("shell.pageMsg", Some(body)).to_page_script());
-        }
     }
 
     /// A chat island's page, bound to `chat_key`, its `sys.init.state` `saved`.
@@ -884,6 +851,20 @@ impl Render for AppWindow {
         } else {
             Vec::new()
         };
+        // The hub could not be reached: what happened, what to do, and the detail (with the
+        // hub log's last lines), under the top bar.
+        let failure = match &self.hub_state {
+            Some(FromHub::Failed { why, .. }) => Some(
+                drive::tag(div(), "app.label.hub-failure".into(), why)
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .bg(rgb(0x3a1f22))
+                    .text_color(rgb(0xf2c4c4))
+                    .child(why.clone()),
+            ),
+            _ => None,
+        };
         let shell_view = self.shell.as_ref().map(|p| p.island.view.clone());
         // The chat over the shell's middle column; over the whole area until the shell said
         // where; not shown while the shell has no room for it (the new agent dialog is open).
@@ -895,10 +876,10 @@ impl Render for AppWindow {
                 Some(Some(r)) => Some(
                     div()
                         .absolute()
-                        .left(px(r.x))
-                        .top(px(r.y))
-                        .w(px(r.w))
-                        .h(px(r.h))
+                        .left(px(r.x as f32))
+                        .top(px(r.y as f32))
+                        .w(px(r.w as f32))
+                        .h(px(r.h as f32))
                         .child(view),
                 ),
                 Some(None) => None,
@@ -951,6 +932,7 @@ impl Render for AppWindow {
                             .child(self.status.clone()),
                     ),
             )
+            .children(failure)
             .child(
                 div()
                     .flex_1()
