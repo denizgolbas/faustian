@@ -1,0 +1,11 @@
+# Files exempt from ci/sleep_lint.py, one path per line (repo-relative), optional "# reason".
+# This list may only shrink: CI fails a PR that adds a line. A file leaves the list when it is
+# next touched. Carried-over v2 tests go here; new code never does.
+#
+# Initial entries: merged to v3 before the lint existed. Some sleeps may run on tokio's paused
+# clock (allowed by the rules); the owner of each file checks and removes the line.
+crates/faustian-link/tests/link.rs
+crates/faustian-link/tests/squat.rs
+crates/faustian-link/tests/support/nodehub.rs
+crates/faustian-link/tests/support/sshd.rs
+hub/review-ledger/ledger.test.js
