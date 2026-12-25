@@ -1,7 +1,8 @@
 //! Who has the keyboard, and where it goes next (plan/03-ui-stack-deep.md §4.6).
 //!
 //! The window is a ring of stops in Tab order, grouped into regions for F6. A stop is a native
-//! element or the island. [`Handover`] is the host's side of the rule and has no GUI in it: a
+//! element, an island, or one part of an island's page (a page that told `focus.js` its parts:
+//! a list, a header; the host then orders them among the other stops). [`Handover`] is the host's side of the rule and has no GUI in it: a
 //! host feeds it the keys its native content got, the island's `focus.*` and `key.*` messages
 //! and the native focus changes a click made, and carries out the [`Effect`]s it returns.
 //!
@@ -18,6 +19,8 @@
 //! `NativeView::reserve_action`), the host takes it there and the page never sees it; that is
 //! [`Source::Hook`]. A page can only ask: `focus.leave` and `key.chord` count only while the
 //! island owns the keyboard, and `key.chord` only for a chord the key table reserves.
+
+use std::collections::HashMap;
 
 use s1_bridge::{envelope::Envelope, origin::Platform};
 use serde::Serialize;
@@ -36,7 +39,37 @@ pub const REGION_PREV: &str = "region.prev";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
     Native(String),
-    Island,
+    /// An island, or with `part` one part of its page.
+    Island {
+        island: String,
+        part: Option<String>,
+    },
+}
+
+impl Stop {
+    /// A whole island.
+    pub fn island(island: &str) -> Self {
+        Stop::Island {
+            island: island.into(),
+            part: None,
+        }
+    }
+
+    /// One part of an island's page.
+    pub fn part(island: &str, part: &str) -> Self {
+        Stop::Island {
+            island: island.into(),
+            part: Some(part.into()),
+        }
+    }
+
+    /// The island this stop is, or is a part of.
+    pub fn on_island(&self) -> Option<&str> {
+        match self {
+            Stop::Native(_) => None,
+            Stop::Island { island, .. } => Some(island),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,11 +86,13 @@ pub struct Ring {
     head: String,
     /// (region, stop) in Tab order.
     order: Vec<(usize, Stop)>,
+    /// Per region, the position F6 goes to when the region had no stop yet (its first otherwise).
+    homes: Vec<Option<usize>>,
 }
 
 impl Ring {
-    /// One island, at least one native stop, no empty region, no name twice, and `head` one
-    /// of the native stops.
+    /// At least one island stop and one native stop, no empty region, no stop twice, and
+    /// `head` one of the native stops.
     pub fn new(regions: Vec<Region>, head: &str) -> Result<Self, String> {
         let order: Vec<(usize, Stop)> = regions
             .iter()
@@ -67,30 +102,40 @@ impl Ring {
         if regions.iter().any(|r| r.stops.is_empty()) {
             return Err("a region has no stop".into());
         }
-        if order.iter().filter(|(_, s)| *s == Stop::Island).count() != 1 {
-            return Err("the ring needs exactly one island".into());
+        if !order.iter().any(|(_, s)| s.on_island().is_some()) {
+            return Err("the ring needs an island".into());
+        }
+        if (1..order.len()).any(|i| order[..i].iter().any(|(_, s)| *s == order[i].1)) {
+            return Err("a stop is in the ring twice".into());
         }
         let natives: Vec<&str> = order
             .iter()
             .filter_map(|(_, s)| match s {
                 Stop::Native(name) => Some(name.as_str()),
-                Stop::Island => None,
+                Stop::Island { .. } => None,
             })
             .collect();
         if natives.is_empty() {
             return Err("the ring needs a native stop".into());
         }
-        if (1..natives.len()).any(|i| natives[..i].contains(&natives[i])) {
-            return Err("a native stop is named twice".into());
-        }
         if !natives.contains(&head) {
             return Err(format!("the head stop {head:?} is not a native stop"));
         }
         Ok(Self {
+            homes: vec![None; regions.len()],
             regions,
             head: head.into(),
             order,
         })
+    }
+
+    /// Makes `stop` the one F6 goes to in its region while the region had no stop yet (a chat
+    /// column is entered in the chat, not in the header above it).
+    pub fn with_home(mut self, stop: &Stop) -> Self {
+        if let Some(at) = self.position(stop) {
+            self.homes[self.order[at].0] = Some(at);
+        }
+        self
     }
 
     pub fn regions(&self) -> &[Region] {
@@ -101,8 +146,16 @@ impl Ring {
     pub fn natives(&self) -> impl Iterator<Item = &str> {
         self.order.iter().filter_map(|(_, s)| match s {
             Stop::Native(name) => Some(name.as_str()),
-            Stop::Island => None,
+            Stop::Island { .. } => None,
         })
+    }
+
+    /// The stops that are `island` or parts of it, in Tab order.
+    pub fn on_island<'a>(&'a self, island: &'a str) -> impl Iterator<Item = &'a Stop> {
+        self.order
+            .iter()
+            .map(|(_, s)| s)
+            .filter(move |s| s.on_island() == Some(island))
     }
 
     fn position(&self, stop: &Stop) -> Option<usize> {
@@ -110,12 +163,8 @@ impl Ring {
     }
 }
 
-/// Which side has the keyboard.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Owner {
-    Native(String),
-    Island,
-}
+/// The stop that has the keyboard.
+pub type Owner = Stop;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -133,8 +182,13 @@ pub enum Source {
 pub enum Effect {
     /// Take the keyboard back from the web view (if it has it) and focus this native stop.
     FocusNative { stop: String },
-    /// Clear the native focus, give the web view the keyboard, then post `focus.enter`.
-    FocusIsland { entry: Entry },
+    /// Clear the native focus, give this island's web view the keyboard, then post it
+    /// `focus.enter` with `entry` and `part`.
+    FocusIsland {
+        island: String,
+        part: Option<String>,
+        entry: Entry,
+    },
     /// The island took the keyboard on its own (a click in it): clear the native focus.
     BlurNative,
     /// Run an action of the key table.
@@ -173,8 +227,10 @@ pub struct Handover {
     table: KeyTable,
     platform: Platform,
     owner: Owner,
-    /// The page's last `focus.changed`.
-    page: Changed,
+    /// Each island page's last `focus.changed`.
+    pages: HashMap<String, Changed>,
+    /// What [`Handover::page_focus`] says of an island that reported nothing.
+    silent: Changed,
     /// Per region, the position (in Tab order) it had last.
     last_in_region: Vec<Option<usize>>,
     pub counts: Counts,
@@ -194,7 +250,8 @@ impl Handover {
             table,
             platform,
             owner: Owner::Native(first.clone()),
-            page: Changed::default(),
+            pages: HashMap::new(),
+            silent: Changed::default(),
             counts: Counts::default(),
         };
         this.remember(&Stop::Native(first));
@@ -205,7 +262,7 @@ impl Handover {
     pub fn start(&self) -> Vec<Effect> {
         match &self.owner {
             Owner::Native(stop) => vec![Effect::FocusNative { stop: stop.clone() }],
-            Owner::Island => vec![],
+            Owner::Island { .. } => vec![],
         }
     }
 
@@ -221,9 +278,10 @@ impl Handover {
         &self.ring
     }
 
-    /// The page's last `focus.changed` (plan: "whether single-letter keys are safe").
-    pub fn page_focus(&self) -> &Changed {
-        &self.page
+    /// The last `focus.changed` of `island`'s page (plan: "whether single-letter keys are
+    /// safe").
+    pub fn page_focus(&self, island: &str) -> &Changed {
+        self.pages.get(island).unwrap_or(&self.silent)
     }
 
     /// The reserved chords for `sys.init.reserved` and `key.reserved`.
@@ -239,13 +297,13 @@ impl Handover {
     }
 
     /// A key the host got. With a native stop as owner, Tab and Shift+Tab move along the
-    /// ring and a chord of the key table runs its action. With the island as owner, only a
+    /// ring and a chord of the key table runs its action. With an island as owner, only a
     /// reserved chord is acted on (the host was offered it before the web view); any other key
     /// is one the web view left, and stays unused. Returns nothing for a key that is not the
     /// handover's.
     pub fn native_key(&mut self, chord: &Chord) -> Vec<Effect> {
         let text = chord.to_string();
-        if self.owner == Owner::Island {
+        if self.owner.on_island().is_some() {
             return match self.table.binding(self.platform, &text).cloned() {
                 Some(binding) if binding.island => {
                     self.counts.chords_hooked += 1;
@@ -267,15 +325,17 @@ impl Handover {
         }
     }
 
-    /// An allowed non-`sys` message from the island. Only `focus.*` and `key.*` are looked at.
-    pub fn page(&mut self, env: &Envelope) -> Vec<Effect> {
+    /// An allowed non-`sys` message from `island`'s page. Only `focus.*` and `key.*` are
+    /// looked at.
+    pub fn page(&mut self, island: &str, env: &Envelope) -> Vec<Effect> {
+        let owns = self.owner.on_island() == Some(island);
         match env.t.as_str() {
             msg::LEAVE => {
-                let Some(Leave { dir }) = body(env) else {
+                let Some(Leave { dir, part }) = body(env) else {
                     self.counts.bad_bodies += 1;
                     return vec![];
                 };
-                if self.owner != Owner::Island {
+                if !owns {
                     self.counts.stale_leaves += 1;
                     return vec![];
                 }
@@ -283,6 +343,15 @@ impl Handover {
                     return vec![];
                 }
                 self.counts.leaves += 1;
+                // The part Tab left is where the step starts, if focus moved inside the page
+                // since the host last heard.
+                if let Some(part) = part {
+                    let left = Stop::part(island, &part);
+                    if self.ring.position(&left).is_some() {
+                        self.remember(&left);
+                        self.owner = left;
+                    }
+                }
                 match dir {
                     Dir::Next => self.step(1),
                     Dir::Prev => self.step(-1),
@@ -298,22 +367,43 @@ impl Handover {
                     self.counts.bad_bodies += 1;
                     return vec![];
                 };
-                let took = changed.has && !self.page.has && self.owner != Owner::Island;
-                self.page = changed;
-                if took {
-                    // A click in the island, or the engine's own focus move.
-                    self.owner = Owner::Island;
-                    self.remember(&Stop::Island);
-                    return vec![Effect::BlurNative];
+                let had = self.page_focus(island).has;
+                let named = changed
+                    .part
+                    .as_deref()
+                    .map(|part| Stop::part(island, part))
+                    .filter(|stop| self.ring.position(stop).is_some());
+                let has = changed.has;
+                self.pages.insert(island.to_string(), changed);
+                if !has {
+                    return vec![];
                 }
-                vec![]
+                if owns {
+                    // Focus moved inside the page, perhaps into another of its parts.
+                    if let Some(stop) = named {
+                        self.remember(&stop);
+                        self.owner = stop;
+                    }
+                    return vec![];
+                }
+                let Some(stop) = named.or_else(|| self.ring.on_island(island).next().cloned())
+                else {
+                    return vec![];
+                };
+                if had {
+                    return vec![];
+                }
+                // A click in the island, or the engine's own focus move.
+                self.remember(&stop);
+                self.owner = stop;
+                vec![Effect::BlurNative]
             }
             msg::CHORD => {
                 let Some(KeyChord { chord, .. }) = body(env) else {
                     self.counts.bad_bodies += 1;
                     return vec![];
                 };
-                if self.owner != Owner::Island && !mutate::on(Mutation::TrustUnfocused) {
+                if !owns && !mutate::on(Mutation::TrustUnfocused) {
                     self.counts.chords_unfocused += 1;
                     return vec![];
                 }
@@ -332,40 +422,49 @@ impl Handover {
         }
     }
 
-    /// The island loaded a new document (it said `sys.hello`): what the old one reported about
-    /// its focus is gone. The owner stays; if it is the island, the new page is told where to
+    /// `island` loaded a new document (it said `sys.hello`): what the old one reported about
+    /// its focus is gone. The owner stays; if it is this island, the new page is told where to
     /// put focus once it can listen, as after a reload in a browser.
-    pub fn page_loaded(&mut self) -> Vec<Effect> {
-        self.page = Changed::default();
-        match self.owner {
-            Owner::Island => vec![Effect::FocusIsland {
+    pub fn page_loaded(&mut self, island: &str) -> Vec<Effect> {
+        self.pages.remove(island);
+        match &self.owner {
+            Owner::Island { island: i, part } if i == island => vec![Effect::FocusIsland {
+                island: i.clone(),
+                part: part.clone(),
                 entry: Entry::Restore,
             }],
-            Owner::Native(_) => vec![],
+            _ => vec![],
         }
     }
 
-    /// Gives the island the keyboard without a key press: a window that opens on its chat
-    /// puts focus in the composer (`Entry::Composer`).
-    pub fn focus_island(&mut self, entry: Entry) -> Vec<Effect> {
-        let at = self
-            .ring
-            .position(&Stop::Island)
-            .expect("a ring has an island");
-        self.go(at, entry)
+    /// Gives an island stop the keyboard without a key press: a window that opens on its chat
+    /// puts focus in the composer (`Entry::Composer`). Nothing for a stop the ring has not.
+    pub fn focus_stop(&mut self, stop: &Stop, entry: Entry) -> Vec<Effect> {
+        match self.ring.position(stop) {
+            Some(at) => self.go(at, entry),
+            None => vec![],
+        }
     }
 
-    /// Replaces the ring when the window's native stops changed. The owner stays where it is
-    /// if that stop still exists; an owner that is gone moves to the ring's head stop.
+    /// Replaces the ring when the window's stops changed. The owner stays where it is if that
+    /// stop still exists; an owner that is gone moves to the ring's head stop (to another stop
+    /// of its island, if it was a part of a page that still has one).
     pub fn set_ring(&mut self, ring: Ring) -> Vec<Effect> {
         self.ring = ring;
         self.last_in_region = vec![None; self.ring.regions.len()];
-        let owner = match &self.owner {
-            Owner::Native(name) => Stop::Native(name.clone()),
-            Owner::Island => Stop::Island,
-        };
+        let owner = self.owner.clone();
         if self.ring.position(&owner).is_some() {
             self.remember(&owner);
+            return vec![];
+        }
+        // The owner's part of a page went away but the page is still a stop: the keyboard stays
+        // in that web view.
+        let same_island = owner
+            .on_island()
+            .and_then(|island| self.ring.on_island(island).next().cloned());
+        if let Some(stop) = same_island {
+            self.remember(&stop);
+            self.owner = stop;
             return vec![];
         }
         let head = Stop::Native(self.ring.head.clone());
@@ -379,7 +478,7 @@ impl Handover {
         if self.owner == Owner::Native(stop.into()) || self.ring.position(&target).is_none() {
             return vec![];
         }
-        let from_island = self.owner == Owner::Island;
+        let from_island = self.owner.on_island().is_some();
         self.owner = Owner::Native(stop.into());
         self.remember(&target);
         if from_island {
@@ -405,11 +504,9 @@ impl Handover {
     }
 
     fn here(&self) -> usize {
-        let stop = match &self.owner {
-            Owner::Native(name) => Stop::Native(name.clone()),
-            Owner::Island => Stop::Island,
-        };
-        self.ring.position(&stop).expect("the owner is in the ring")
+        self.ring
+            .position(&self.owner)
+            .expect("the owner is in the ring")
     }
 
     /// One stop along the ring, wrapping.
@@ -432,7 +529,10 @@ impl Handover {
             .iter()
             .position(|(r, _)| *r == region)
             .expect("no region is empty");
-        self.go(self.last_in_region[region].unwrap_or(first), Entry::Restore)
+        let at = self.last_in_region[region]
+            .or(self.ring.homes[region])
+            .unwrap_or(first);
+        self.go(at, Entry::Restore)
     }
 
     fn go(&mut self, at: usize, entry: Entry) -> Vec<Effect> {
@@ -443,9 +543,16 @@ impl Handover {
                 self.owner = Owner::Native(name.clone());
                 vec![Effect::FocusNative { stop: name }]
             }
-            Stop::Island => {
-                self.owner = Owner::Island;
-                vec![Effect::FocusIsland { entry }]
+            Stop::Island { island, part } => {
+                self.owner = Stop::Island {
+                    island: island.clone(),
+                    part: part.clone(),
+                };
+                vec![Effect::FocusIsland {
+                    island,
+                    part,
+                    entry,
+                }]
             }
         }
     }
@@ -467,8 +574,22 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    const ISLAND: &str = "island";
+
     fn native(name: &str) -> Stop {
         Stop::Native(name.into())
+    }
+
+    fn island() -> Stop {
+        Stop::island(ISLAND)
+    }
+
+    fn enter(entry: Entry) -> Effect {
+        Effect::FocusIsland {
+            island: ISLAND.into(),
+            part: None,
+            entry,
+        }
     }
 
     fn ring() -> Ring {
@@ -480,7 +601,7 @@ mod tests {
                 },
                 Region {
                     name: "pane".into(),
-                    stops: vec![Stop::Island],
+                    stops: vec![island()],
                 },
                 Region {
                     name: "foot".into(),
@@ -501,7 +622,7 @@ mod tests {
     }
 
     fn page(h: &mut Handover, t: &str, b: Value) -> Vec<Effect> {
-        h.page(&Envelope::event(t, Some(b)))
+        h.page(ISLAND, &Envelope::event(t, Some(b)))
     }
 
     fn to_native(stop: &str) -> Vec<Effect> {
@@ -509,7 +630,7 @@ mod tests {
     }
 
     fn to_island(entry: Entry) -> Vec<Effect> {
-        vec![Effect::FocusIsland { entry }]
+        vec![enter(entry)]
     }
 
     #[test]
@@ -520,18 +641,18 @@ mod tests {
                 stops,
             }]
         };
-        assert!(Ring::new(one(vec![native("a"), Stop::Island]), "a").is_ok());
+        assert!(Ring::new(one(vec![native("a"), island()]), "a").is_ok());
         for (regions, head) in [
             (one(vec![native("a")]), "a"),
-            (one(vec![Stop::Island]), "a"),
-            (one(vec![native("a"), Stop::Island, Stop::Island]), "a"),
-            (one(vec![native("a"), native("a"), Stop::Island]), "a"),
-            (one(vec![native("a"), Stop::Island]), "b"),
+            (one(vec![island()]), "a"),
+            (one(vec![native("a"), island(), island()]), "a"),
+            (one(vec![native("a"), native("a"), island()]), "a"),
+            (one(vec![native("a"), island()]), "b"),
             (
                 vec![
                     Region {
                         name: "r".into(),
-                        stops: vec![native("a"), Stop::Island],
+                        stops: vec![native("a"), island()],
                     },
                     Region {
                         name: "e".into(),
@@ -552,7 +673,7 @@ mod tests {
         assert_eq!(h.start(), to_native("n1"));
         assert_eq!(key(&mut h, "tab"), to_native("n2"));
         assert_eq!(key(&mut h, "tab"), to_island(Entry::First));
-        assert_eq!(*h.owner(), Owner::Island);
+        assert_eq!(*h.owner(), island());
         // The island owns the keyboard: a key that still reaches the host is not acted on,
         // unless the key table reserves it (the host's hook before the web view).
         assert_eq!(key(&mut h, "tab"), vec![]);
@@ -567,10 +688,7 @@ mod tests {
                 source: Source::Hook
             }]
         );
-        assert_eq!(
-            (h.counts.chords_hooked, *h.owner() == Owner::Island),
-            (1, true)
-        );
+        assert_eq!((h.counts.chords_hooked, *h.owner() == island()), (1, true));
         assert_eq!(
             page(&mut h, msg::LEAVE, json!({"dir": "next"})),
             to_native("n3")
@@ -638,7 +756,7 @@ mod tests {
                 source: Source::Island
             }]
         );
-        assert_eq!(*h.owner(), Owner::Island);
+        assert_eq!(*h.owner(), island());
         // Bound but not reserved (plan03), not bound at all, not even a chord, the macOS spelling.
         for chord in ["ctrl-j", "ctrl-b", "K", "cmd-k"] {
             assert_eq!(
@@ -702,12 +820,7 @@ mod tests {
             Source::Island => page(h, msg::CHORD, json!({"chord": "f6"})),
         };
         let moved = |effects: Vec<Effect>| effects.into_iter().nth(1).unwrap();
-        assert_eq!(
-            moved(f6(&mut h, Source::Native)),
-            Effect::FocusIsland {
-                entry: Entry::Restore
-            }
-        );
+        assert_eq!(moved(f6(&mut h, Source::Native)), enter(Entry::Restore));
         assert_eq!(
             moved(f6(&mut h, Source::Island)),
             Effect::FocusNative { stop: "n3".into() }
@@ -721,24 +834,14 @@ mod tests {
             moved(key(&mut h, "shift-f6")),
             Effect::FocusNative { stop: "n3".into() }
         );
-        assert_eq!(
-            moved(key(&mut h, "shift-f6")),
-            Effect::FocusIsland {
-                entry: Entry::Restore
-            }
-        );
+        assert_eq!(moved(key(&mut h, "shift-f6")), enter(Entry::Restore));
         let back = page(&mut h, msg::CHORD, json!({"chord": "shift-f6"}));
         assert!(
             matches!(&back[0], Effect::Run { action, source: Source::Island, .. } if action == REGION_PREV)
         );
         assert_eq!(back[1], Effect::FocusNative { stop: "n2".into() });
         // The same from a host that is offered the key before the web view.
-        assert_eq!(
-            moved(f6(&mut h, Source::Native)),
-            Effect::FocusIsland {
-                entry: Entry::Restore
-            }
-        );
+        assert_eq!(moved(f6(&mut h, Source::Native)), enter(Entry::Restore));
         let out = f6(&mut h, Source::Hook);
         assert!(
             matches!(&out[0], Effect::Run { action, source: Source::Hook, .. } if action == REGION_NEXT)
@@ -749,24 +852,27 @@ mod tests {
     #[test]
     fn a_new_document_forgets_the_old_ones_focus_report() {
         let mut h = handover("plan03");
-        assert_eq!(h.page_loaded(), vec![]);
+        assert_eq!(h.page_loaded(ISLAND), vec![]);
         page(
             &mut h,
             msg::CHANGED,
             json!({"has": true, "editable": true, "label": "Alan"}),
         );
-        assert!(h.page_focus().has && *h.owner() == Owner::Island);
+        assert!(h.page_focus(ISLAND).has && *h.owner() == island());
         // The island reloads while it has the keyboard: the new page is told to take focus.
-        assert_eq!(h.page_loaded(), to_island(Entry::Restore));
-        assert_eq!(*h.page_focus(), Changed::default());
-        assert_eq!(*h.owner(), Owner::Island);
+        assert_eq!(h.page_loaded(ISLAND), to_island(Entry::Restore));
+        assert_eq!(*h.page_focus(ISLAND), Changed::default());
+        assert_eq!(*h.owner(), island());
     }
 
     #[test]
     fn the_island_can_be_given_the_keyboard_and_the_ring_replaced() {
         let mut h = handover("klavye");
-        assert_eq!(h.focus_island(Entry::Composer), to_island(Entry::Composer));
-        assert_eq!(*h.owner(), Owner::Island);
+        assert_eq!(
+            h.focus_stop(&island(), Entry::Composer),
+            to_island(Entry::Composer)
+        );
+        assert_eq!(*h.owner(), island());
         // A ring with other native stops: the island keeps the keyboard.
         let small = Ring::new(
             vec![
@@ -776,7 +882,7 @@ mod tests {
                 },
                 Region {
                     name: "pane".into(),
-                    stops: vec![Stop::Island],
+                    stops: vec![island()],
                 },
             ],
             "title",
@@ -792,7 +898,137 @@ mod tests {
         assert_eq!(h.set_ring(ring()), vec![]);
         assert_eq!(key(&mut h, "tab"), to_island(Entry::First));
         assert_eq!(h.set_ring(small), vec![]);
-        assert_eq!(*h.owner(), Owner::Island);
+        assert_eq!(*h.owner(), island());
+    }
+
+    /// A window with two islands, one of them a page in parts: the bar, the list (a part of
+    /// the shell page), then the chat column: the header (another part of that page) and the
+    /// chat island.
+    #[test]
+    fn two_islands_and_a_page_in_parts() {
+        let chat = Stop::island("chat");
+        let window = Ring::new(
+            vec![
+                Region {
+                    name: "bar".into(),
+                    stops: vec![native("title")],
+                },
+                Region {
+                    name: "list".into(),
+                    stops: vec![Stop::part("shell", "list")],
+                },
+                Region {
+                    name: "chat".into(),
+                    stops: vec![Stop::part("shell", "head"), chat.clone()],
+                },
+            ],
+            "title",
+        )
+        .unwrap()
+        .with_home(&chat);
+        let mut h = Handover::new(
+            window,
+            KeyTable::builtin("klavye").unwrap(),
+            Platform::Linux,
+        );
+        let at = |island: &str, part: Option<&str>, entry| Effect::FocusIsland {
+            island: island.into(),
+            part: part.map(str::to_string),
+            entry,
+        };
+        let say = |h: &mut Handover, island: &str, t: &str, b: Value| {
+            h.page(island, &Envelope::event(t, Some(b)))
+        };
+        // Tab: the title, the list, the header (the same page again), the chat, the title.
+        assert_eq!(
+            key(&mut h, "tab"),
+            [at("shell", Some("list"), Entry::First)]
+        );
+        assert_eq!(
+            say(
+                &mut h,
+                "shell",
+                msg::LEAVE,
+                json!({"dir": "next", "part": "list"})
+            ),
+            [at("shell", Some("head"), Entry::First)]
+        );
+        // The other island does not own the keyboard: its leave is stale.
+        assert_eq!(
+            say(&mut h, "chat", msg::LEAVE, json!({"dir": "next"})),
+            vec![]
+        );
+        assert_eq!(h.counts.stale_leaves, 1);
+        assert_eq!(
+            say(
+                &mut h,
+                "shell",
+                msg::LEAVE,
+                json!({"dir": "next", "part": "head"})
+            ),
+            [at("chat", None, Entry::First)]
+        );
+        assert_eq!(
+            say(&mut h, "chat", msg::LEAVE, json!({"dir": "next"})),
+            to_native("title")
+        );
+        // F6: the list; from there the chat column, entered in the chat, not in its header.
+        assert_eq!(
+            key(&mut h, "f6")[1],
+            at("shell", Some("list"), Entry::Restore)
+        );
+        assert_eq!(
+            say(&mut h, "shell", msg::CHORD, json!({"chord": "f6"}))[1],
+            at("chat", None, Entry::Restore)
+        );
+        // A click in the shell's header while the chat has the keyboard.
+        assert_eq!(
+            say(
+                &mut h,
+                "shell",
+                msg::CHANGED,
+                json!({"has": true, "editable": false, "part": "head", "parts": ["list", "head"]})
+            ),
+            vec![Effect::BlurNative]
+        );
+        assert_eq!(*h.owner(), Stop::part("shell", "head"));
+        // Focus moves inside the page to its other part: the owner follows.
+        assert_eq!(
+            say(
+                &mut h,
+                "shell",
+                msg::CHANGED,
+                json!({"has": true, "editable": true, "part": "list"})
+            ),
+            vec![]
+        );
+        assert_eq!(*h.owner(), Stop::part("shell", "list"));
+        // Shift+Tab from the list's first element whatever the host thought: the title.
+        assert_eq!(
+            say(
+                &mut h,
+                "shell",
+                msg::LEAVE,
+                json!({"dir": "prev", "part": "list"})
+            ),
+            to_native("title")
+        );
+        // Shift+F6 from the bar: the chat column, where it was last (the header).
+        assert_eq!(
+            key(&mut h, "shift-f6")[1],
+            at("shell", Some("head"), Entry::Restore)
+        );
+        // A page that loads again is told to take focus only if it is the owner's.
+        assert_eq!(h.page_loaded("chat"), vec![]);
+        assert_eq!(
+            h.page_loaded("shell"),
+            [at("shell", Some("head"), Entry::Restore)]
+        );
+        // The chat goes away: the ring without it, and a stop that is not there is not given
+        // the keyboard.
+        assert_eq!(h.focus_stop(&chat, Entry::Composer).len(), 1);
+        assert_eq!(h.set_ring(ring()), to_native("n2"));
+        assert_eq!(h.focus_stop(&chat, Entry::Composer), vec![]);
     }
 
     #[test]
@@ -807,8 +1043,8 @@ mod tests {
             ),
             vec![Effect::BlurNative]
         );
-        assert_eq!(*h.owner(), Owner::Island);
-        assert!(h.page_focus().editable);
+        assert_eq!(*h.owner(), island());
+        assert!(h.page_focus(ISLAND).editable);
         // Moving inside the page changes nothing for the host.
         assert_eq!(
             page(
@@ -835,11 +1071,6 @@ mod tests {
         assert_eq!(h.native_focused("nope"), vec![]);
         assert_eq!(*h.owner(), Owner::Native("n1".into()));
         // F6 from the first region goes to the island's region.
-        assert_eq!(
-            key(&mut h, "f6")[1],
-            Effect::FocusIsland {
-                entry: Entry::Restore
-            }
-        );
+        assert_eq!(key(&mut h, "f6")[1], enter(Entry::Restore));
     }
 }

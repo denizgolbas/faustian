@@ -3,6 +3,7 @@
 //! | t | dir | body |
 //! |---|---|---|
 //! | `focus.enter` | host → page | [`Enter`]: sent after the web view got the keyboard |
+//! |   |   | A page may be several stops of the window's ring (its parts: a list, a header, …); `part` names one in all three `focus.*` bodies |
 //! | `focus.leave` | page → host | [`Leave`]: Tab past the last element, Shift+Tab before the first, Esc nobody used |
 //! | `focus.changed` | page → host | [`Changed`] |
 //! | `key.chord` | page → host | [`KeyChord`]: only chords in the reserved list, never during composition |
@@ -30,9 +31,13 @@ pub enum Entry {
     Composer,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Enter {
     pub entry: Entry,
+    /// The part of the page to enter, for a page that told `focus.js` its parts; the whole
+    /// page otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,9 +48,12 @@ pub enum Dir {
     Escape,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Leave {
     pub dir: Dir,
+    /// The part Tab left, when the page has parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
@@ -58,6 +66,12 @@ pub struct Changed {
     pub role: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// The part the focused element is in, when the page has parts and it is in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
+    /// The page's parts that have something to focus now, when it has parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parts: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -85,10 +99,19 @@ mod tests {
         }
         assert_eq!(
             serde_json::to_value(Enter {
-                entry: Entry::Restore
+                entry: Entry::Restore,
+                part: None,
             })
             .unwrap(),
             json!({"entry": "restore"})
+        );
+        assert_eq!(
+            serde_json::to_value(Enter {
+                entry: Entry::First,
+                part: Some("list".into()),
+            })
+            .unwrap(),
+            json!({"entry": "first", "part": "list"})
         );
         for (text, dir) in [
             ("next", Dir::Next),
@@ -99,6 +122,14 @@ mod tests {
             assert_eq!(leave.dir, dir);
         }
         assert!(serde_json::from_value::<Leave>(json!({"dir": "up"})).is_err());
+        let leave: Leave = serde_json::from_value(json!({"dir": "next", "part": "list"})).unwrap();
+        assert_eq!(leave.part.as_deref(), Some("list"));
+        let changed: Changed = serde_json::from_value(
+            json!({"has": true, "editable": false, "part": "list", "parts": ["list", "head"]}),
+        )
+        .unwrap();
+        assert_eq!(changed.part.as_deref(), Some("list"));
+        assert_eq!(changed.parts.map(|p| p.len()), Some(2));
         let changed: Changed = serde_json::from_value(
             json!({"has": true, "editable": false, "role": "button", "label": "Bir"}),
         )

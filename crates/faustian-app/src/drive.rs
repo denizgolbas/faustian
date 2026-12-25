@@ -362,7 +362,8 @@ mod on {
                     return;
                 };
                 let js = script(&m, &p, re);
-                let sent = this.update(cx, |w, _| match w.island() {
+                // "island": "shell" | "chat" names one; without it, the one in front.
+                let sent = this.update(cx, |w, _| match w.island_named(p["island"].as_str()) {
                     Some(island) => {
                         island.read(&js, move |v| answers.lock().unwrap().push((re, v)));
                         true
