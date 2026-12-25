@@ -27,7 +27,9 @@ fn delta(ops: Value) -> Value {
 }
 
 #[test]
-fn text_deltas_append_and_a_wrong_offset_asks_for_the_item_again() {
+/// A wrong offset used to resubscribe; it now fetches the one item again. A `reset` still
+/// resubscribes.
+fn text_deltas_append_and_a_wrong_offset_resubscribes() {
     let mut m = ChatModel::from_page(&page_of(
         2,
         vec![item(0, "user", "hi"), item(1, "agent", "Hé")],
@@ -57,6 +59,8 @@ fn text_deltas_append_and_a_wrong_offset_asks_for_the_item_again() {
         }
     );
     assert_eq!(m.by_id("id-1").unwrap()["text"], "Héllo 👋", "unchanged");
+    let reset = m.apply(&delta(json!([{ "op": "reset", "reason": "gone" }])));
+    assert_eq!(reset, Applied::Resubscribe("gone".into()));
 }
 
 #[test]
