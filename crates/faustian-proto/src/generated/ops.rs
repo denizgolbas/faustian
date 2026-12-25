@@ -1620,6 +1620,535 @@ pub struct BrowserCloseArgs {
     pub page: String,
 }
 
+/// `changes.list` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesListArgs {
+    /// Only what this chat wrote: its key (window:chat) or its nickname.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// pending (default), conflicted, stale, decided or all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<ChangesListArgsState>,
+    /// Only files that match this glob (project-relative).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Only change sets recorded at or after this time (ms since 1970).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
+    /// Counts only: files and hunks are left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<bool>,
+    /// The project: its folder. The caller's own when left out (a chat's project, the terminal's folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChangesListArgsState {
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "conflicted")]
+    Conflicted,
+    #[serde(rename = "stale")]
+    Stale,
+    #[serde(rename = "decided")]
+    Decided,
+    #[serde(rename = "all")]
+    All,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChangesListArgsState {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChangesListArgsState::Pending => "pending",
+            ChangesListArgsState::Conflicted => "conflicted",
+            ChangesListArgsState::Stale => "stale",
+            ChangesListArgsState::Decided => "decided",
+            ChangesListArgsState::All => "all",
+            ChangesListArgsState::Unknown => "",
+        }
+    }
+}
+
+/// `changes.list` data.
+pub type ChangesListData = ChangeSets;
+
+/// `changes.get` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesGetArgs {
+    /// What to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// Instead of a target: everything pending from this chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// The project: its folder. The caller's own when left out (a chat's project, the terminal's folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+/// `changes.get` data.
+pub type ChangesGetData = ChangeSets;
+
+/// `changes.diff` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesDiffArgs {
+    /// A change set, a file of one, or a hunk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// Instead of a target: everything from this chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// Only this file (project-relative).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// What to compare with: cs:<id>, chat:<chat> or call:<tool call> (the text before it). Left out: the text before the target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// patch (default) or json.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<ChangesDiffArgsFormat>,
+    /// Lines of context in a patch (3 by default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unified: Option<u64>,
+    /// The project: its folder. The caller's own when left out (a chat's project, the terminal's folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChangesDiffArgsFormat {
+    #[serde(rename = "patch")]
+    Patch,
+    #[serde(rename = "json")]
+    Json,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChangesDiffArgsFormat {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChangesDiffArgsFormat::Patch => "patch",
+            ChangesDiffArgsFormat::Json => "json",
+            ChangesDiffArgsFormat::Unknown => "",
+        }
+    }
+}
+
+/// `changes.diff` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesDiffData {
+    /// patch or json.
+    pub format: String,
+    /// format patch: the unified patch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patch: Option<String>,
+    /// format json: the files with their hunks and texts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<ChangeFile>>,
+}
+
+/// `changes.watch` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesWatchArgs {
+    /// Only what this chat wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// Resume after this ledger seq.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
+    /// The project: its folder. The caller's own when left out (a chat's project, the terminal's folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+/// `changes.watch` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesWatchData {
+    /// The subscription.
+    pub sub: String,
+    /// The ledger's last seq when the watch began.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+}
+
+/// `changes.decide` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesDecideArgs {
+    /// What to decide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub targets: Option<Vec<String>>,
+    /// Every pending hunk from this chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// Every pending hunk in files that match this glob.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Every pending hunk of the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all: Option<bool>,
+    /// accept, reject, reopen (take a decision back) or ask.
+    pub decision: ChangesDecideArgsDecision,
+    /// For reject, when later hunks were written on top: refuse (default), cascade (reject those too) or keep-later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<ChangesDecideArgsMode>,
+    /// For ask: ask, fix, test or explain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verb: Option<ChangesDecideArgsVerb>,
+    /// For ask: the question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Say what would be decided and what would conflict; change nothing.
+    #[serde(rename = "dryRun")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dry_run: Option<bool>,
+    /// For reject: write the file although it has other open conflicts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force: Option<bool>,
+    /// hunk id → the content hash the caller saw. A hunk whose hash differs is not decided (conflict hunk-changed).
+    #[serde(rename = "contentHashes")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hashes: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The project: its folder. The caller's own when left out (a chat's project, the terminal's folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChangesDecideArgsDecision {
+    #[serde(rename = "accept")]
+    Accept,
+    #[serde(rename = "reject")]
+    Reject,
+    #[serde(rename = "reopen")]
+    Reopen,
+    #[serde(rename = "ask")]
+    Ask,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChangesDecideArgsDecision {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChangesDecideArgsDecision::Accept => "accept",
+            ChangesDecideArgsDecision::Reject => "reject",
+            ChangesDecideArgsDecision::Reopen => "reopen",
+            ChangesDecideArgsDecision::Ask => "ask",
+            ChangesDecideArgsDecision::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChangesDecideArgsMode {
+    #[serde(rename = "refuse")]
+    Refuse,
+    #[serde(rename = "cascade")]
+    Cascade,
+    #[serde(rename = "keep-later")]
+    KeepLater,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChangesDecideArgsMode {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChangesDecideArgsMode::Refuse => "refuse",
+            ChangesDecideArgsMode::Cascade => "cascade",
+            ChangesDecideArgsMode::KeepLater => "keep-later",
+            ChangesDecideArgsMode::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChangesDecideArgsVerb {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "fix")]
+    Fix,
+    #[serde(rename = "test")]
+    Test,
+    #[serde(rename = "explain")]
+    Explain,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChangesDecideArgsVerb {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChangesDecideArgsVerb::Ask => "ask",
+            ChangesDecideArgsVerb::Fix => "fix",
+            ChangesDecideArgsVerb::Test => "test",
+            ChangesDecideArgsVerb::Explain => "explain",
+            ChangesDecideArgsVerb::Unknown => "",
+        }
+    }
+}
+
+/// `changes.decide` data.
+pub type ChangesDecideData = DecisionReport;
+
+/// `changes.lease` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesLeaseArgs {
+    /// The file (project-relative).
+    pub path: String,
+    /// The project: its folder. The caller's own when left out (a chat's project, the terminal's folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+/// `changes.lease` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesLeaseData {
+    /// The lease, for changes.release and changes.decide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease: Option<String>,
+    /// Seconds it lasts unless renewed (10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl: Option<u64>,
+    /// The file's records, in ledger order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Vec<LedgerRecord>>,
+    /// sha256 → the text, for the blobs the chain names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blobs: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Set instead of a lease: the client that has the file open.
+    #[serde(rename = "claimedBy")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_by: Option<String>,
+}
+
+/// `changes.release` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesReleaseArgs {
+    /// The lease.
+    pub lease: String,
+}
+
+/// `changes.release` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesReleaseData {
+    /// Whether the lease was still held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub released: Option<bool>,
+}
+
+/// `changes.observe` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesObserveArgs {
+    /// The file (project-relative).
+    pub path: String,
+    /// sha256 of the bytes before, absent (no file) or unknown.
+    #[serde(rename = "beforeHash")]
+    pub before_hash: String,
+    /// sha256 of the bytes now, or absent (deleted).
+    #[serde(rename = "afterHash")]
+    pub after_hash: String,
+    /// The bytes now, base64; left out when the hub has that blob or the file is too large to keep.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// What the sender knows of who wrote it: exact or probable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<ChangesObserveArgsAttribution>,
+    /// The chat behind it, when the sender knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// For changes record: the snapshot from changes.record.begin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<String>,
+    /// The project: its folder. The caller's own when left out (a chat's project, the terminal's folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChangesObserveArgsAttribution {
+    #[serde(rename = "exact")]
+    Exact,
+    #[serde(rename = "probable")]
+    Probable,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChangesObserveArgsAttribution {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChangesObserveArgsAttribution::Exact => "exact",
+            ChangesObserveArgsAttribution::Probable => "probable",
+            ChangesObserveArgsAttribution::Unknown => "",
+        }
+    }
+}
+
+/// `changes.observe` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesObserveData {
+    /// The change set it went into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cs: Option<String>,
+    /// The ledger seq of its record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    /// The hub already had this change (the same path and bytes, from a tool call).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duplicate: Option<bool>,
+}
+
+/// `changes.record.begin` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesRecordBeginArgs {
+    /// The project's folder.
+    pub root: String,
+    /// Who to show as its author (default cli:<command name>).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// A chat to attribute it to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+}
+
+/// `changes.record.begin` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesRecordBeginData {
+    /// Names the recording in changes.observe and changes.record.end.
+    pub snapshot: String,
+}
+
+/// `changes.record.end` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesRecordEndArgs {
+    /// From changes.record.begin.
+    pub snapshot: String,
+}
+
+/// `changes.record.end` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesRecordEndData {
+    /// The change set; left out when nothing changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cs: Option<String>,
+    /// How many files it holds.
+    pub files: u64,
+}
+
+/// `editor.apply` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorApplyArgs {
+    /// The file (project-relative).
+    pub path: String,
+    /// The edits, in the coordinates of the text baseHash names (UTF-8 byte offsets; provisional, see range); they must not overlap.
+    pub edits: Vec<EditorApplyArgsEdits>,
+    /// sha256 of the text the edits were made against, or the word absent for a new file.
+    #[serde(rename = "baseHash")]
+    pub base_hash: String,
+    /// The agent's tool call, for attribution.
+    #[serde(rename = "toolCall")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call: Option<String>,
+    /// The project: its folder. The caller's own when left out (a chat's project, the terminal's folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorApplyArgsEditsRange {
+    /// First byte (UTF-8) of the text replaced.
+    pub start: u64,
+    /// The byte after its last.
+    pub end: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorApplyArgsEdits {
+    /// Where, in the text baseHash names: UTF-8 byte offsets. Provisional: a form anchored on text (oldText, newText) is added for agents before the MCP tool ships.
+    pub range: EditorApplyArgsEditsRange,
+    /// What goes there.
+    pub text: String,
+}
+
+/// `editor.apply` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorApplyData {
+    /// How many edits went in.
+    pub applied: u64,
+    /// The edits held back.
+    pub conflicts: Vec<EditorApplyDataConflicts>,
+    /// The change set they went into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cs: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorApplyDataConflicts {
+    /// The edit's place in edits.
+    pub index: u64,
+    /// overlaps-unsaved-edit or base-mismatch.
+    pub kind: String,
+}
+
+/// `editor.claim` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorClaimArgs {
+    /// The files.
+    pub paths: Vec<String>,
+    /// The project: its folder. The caller's own when left out (a chat's project, the terminal's folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+/// `editor.claim` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorClaimData {
+    /// How many paths this client now holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed: Option<u64>,
+}
+
+/// `editor.release` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorReleaseArgs {
+    /// The files.
+    pub paths: Vec<String>,
+    /// The project: its folder. The caller's own when left out (a chat's project, the terminal's folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+/// `editor.release` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorReleaseData {
+    /// How many paths this client still holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed: Option<u64>,
+}
+
 /// How the CLI reaches an op (plan/12 §6 `cli` block).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cli {
@@ -4524,9 +5053,388 @@ pub const OPS: &[OpInfo] = &[
         ],
         has_data: false,
     },
+    OpInfo {
+        name: "changes.list",
+        area: "changes",
+        grant: "changes",
+        tool: Some("changes_list"),
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: true,
+        destructive: false,
+        confirm: None,
+        routable: true,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::Path(&["changes", "list"]),
+        description: "The change sets agents wrote in a project: who wrote what, in which files, and which hunks still wait for a decision. Without the texts (changes.get gives those).",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: false, cli: false, description: "Only what this chat wrote: its key (window:chat) or its nickname." },
+            ArgInfo { name: "state", kind: "string", required: false, cli: false, description: "pending (default), conflicted, stale, decided or all." },
+            ArgInfo { name: "path", kind: "string", required: false, cli: false, description: "Only files that match this glob (project-relative)." },
+            ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Only change sets recorded at or after this time (ms since 1970)." },
+            ArgInfo { name: "summary", kind: "boolean", required: false, cli: false, description: "Counts only: files and hunks are left out." },
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "changes.get",
+        area: "changes",
+        grant: "changes",
+        tool: Some("changes_get"),
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: true,
+        destructive: false,
+        confirm: None,
+        routable: true,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::Path(&["changes", "show"]),
+        description: "Change sets in full, with the text of every hunk. The target is a hunk (<change set>:<file>:<index>), a file of a change set (<change set>:<file>), a change set (its id or a start of it, 6 characters or more), a file (its project-relative path: every pending hunk in it) or a line of a file (<path>:<line>: the pending hunk that covers it).",
+        args: &[
+            ArgInfo { name: "target", kind: "string", required: false, cli: false, description: "What to show." },
+            ArgInfo { name: "chat", kind: "string", required: false, cli: false, description: "Instead of a target: everything pending from this chat." },
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "changes.diff",
+        area: "changes",
+        grant: "changes",
+        tool: Some("changes_diff"),
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: true,
+        destructive: false,
+        confirm: None,
+        routable: true,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::Path(&["changes", "diff"]),
+        description: "What agents changed, as a unified patch or as hunks: a change set, a chat's changes, or a file against a base.",
+        args: &[
+            ArgInfo { name: "target", kind: "string", required: false, cli: false, description: "A change set, a file of one, or a hunk." },
+            ArgInfo { name: "chat", kind: "string", required: false, cli: false, description: "Instead of a target: everything from this chat." },
+            ArgInfo { name: "path", kind: "string", required: false, cli: false, description: "Only this file (project-relative)." },
+            ArgInfo { name: "base", kind: "string", required: false, cli: false, description: "What to compare with: cs:<id>, chat:<chat> or call:<tool call> (the text before it). Left out: the text before the target." },
+            ArgInfo { name: "format", kind: "string", required: false, cli: false, description: "patch (default) or json." },
+            ArgInfo { name: "unified", kind: "integer", required: false, cli: false, description: "Lines of context in a patch (3 by default)." },
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "changes.watch",
+        area: "changes",
+        grant: "changes",
+        tool: None,
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: true,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::Path(&["changes", "watch"]),
+        description: "Follow a project's change sets: every record the hub adds to the review ledger comes as a changes.updated event, in order.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: false, cli: false, description: "Only what this chat wrote." },
+            ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume after this ledger seq." },
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "changes.decide",
+        area: "changes",
+        grant: "changesDecide",
+        tool: Some("changes_decide"),
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: true,
+        confirm: None,
+        routable: true,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::None("hand-written: changes accept, changes reject and changes ask are one op"),
+        description: "Accept or reject what an agent wrote, take a decision back, or ask the agent about a hunk. Accept changes no text. Reject takes the agent's text out and keeps what the user typed inside it; the file is rewritten by the app when it has the file open, else under a lease. Agents have no changesDecide grant unless the user gives it to their chat. A target is a hunk (<change set>:<file>:<index>), a file of a change set (<change set>:<file>), a change set (its id or a start of it, 6 characters or more), a file (its project-relative path: every pending hunk in it) or a line of a file (<path>:<line>: the pending hunk that covers it).",
+        args: &[
+            ArgInfo { name: "targets", kind: "array", required: false, cli: false, description: "What to decide." },
+            ArgInfo { name: "chat", kind: "string", required: false, cli: false, description: "Every pending hunk from this chat." },
+            ArgInfo { name: "path", kind: "string", required: false, cli: false, description: "Every pending hunk in files that match this glob." },
+            ArgInfo { name: "all", kind: "boolean", required: false, cli: false, description: "Every pending hunk of the project." },
+            ArgInfo { name: "decision", kind: "string", required: true, cli: false, description: "accept, reject, reopen (take a decision back) or ask." },
+            ArgInfo { name: "mode", kind: "string", required: false, cli: false, description: "For reject, when later hunks were written on top: refuse (default), cascade (reject those too) or keep-later." },
+            ArgInfo { name: "verb", kind: "string", required: false, cli: false, description: "For ask: ask, fix, test or explain." },
+            ArgInfo { name: "text", kind: "string", required: false, cli: false, description: "For ask: the question." },
+            ArgInfo { name: "dryRun", kind: "boolean", required: false, cli: false, description: "Say what would be decided and what would conflict; change nothing." },
+            ArgInfo { name: "force", kind: "boolean", required: false, cli: false, description: "For reject: write the file although it has other open conflicts." },
+            ArgInfo { name: "contentHashes", kind: "object", required: false, cli: false, description: "hunk id → the content hash the caller saw. A hunk whose hash differs is not decided (conflict hunk-changed)." },
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "changes.lease",
+        area: "changes",
+        grant: "changesDecide",
+        tool: None,
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::None("taken by changes accept and changes reject when no app has the file open"),
+        description: "Ask to rewrite a file for a decision while no app has it open. The hub answers with a lease and what is needed to replay the file (its chain of blobs and the decisions so far), or with who has claimed the path: then the decision goes through that app.",
+        args: &[
+            ArgInfo { name: "path", kind: "string", required: true, cli: false, description: "The file (project-relative)." },
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "changes.release",
+        area: "changes",
+        grant: "changesDecide",
+        tool: None,
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::None("sent by changes accept and changes reject when they are done"),
+        description: "Give a lease back before it runs out.",
+        args: &[
+            ArgInfo { name: "lease", kind: "string", required: true, cli: false, description: "The lease." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "changes.observe",
+        area: "changes",
+        grant: "changesDecide",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::None("sent by the app's file watcher and by changes record"),
+        description: "Tell the hub that a file changed on disk: the app's watcher sends it for changes no tool call reported, and changes record for each file its command changed. The hub decides whose change it is and adds it to the ledger.",
+        args: &[
+            ArgInfo { name: "path", kind: "string", required: true, cli: false, description: "The file (project-relative)." },
+            ArgInfo { name: "beforeHash", kind: "string", required: true, cli: false, description: "sha256 of the bytes before, absent (no file) or unknown." },
+            ArgInfo { name: "afterHash", kind: "string", required: true, cli: false, description: "sha256 of the bytes now, or absent (deleted)." },
+            ArgInfo { name: "after", kind: "string", required: false, cli: false, description: "The bytes now, base64; left out when the hub has that blob or the file is too large to keep." },
+            ArgInfo { name: "attribution", kind: "string", required: false, cli: false, description: "What the sender knows of who wrote it: exact or probable." },
+            ArgInfo { name: "chat", kind: "string", required: false, cli: false, description: "The chat behind it, when the sender knows." },
+            ArgInfo { name: "snapshot", kind: "string", required: false, cli: false, description: "For changes record: the snapshot from changes.record.begin." },
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "changes.record.begin",
+        area: "changes",
+        grant: "changesDecide",
+        tool: None,
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::None("hand-written: changes record -- <command> is begin, the command, observe and end"),
+        description: "Start recording what a command changes: the caller snapshots the project's files, runs the command, sends changes.observe for each file that differs and ends with changes.record.end. Everything goes into one change set under the author's name.",
+        args: &[
+            ArgInfo { name: "root", kind: "string", required: true, cli: false, description: "The project's folder." },
+            ArgInfo { name: "author", kind: "string", required: false, cli: false, description: "Who to show as its author (default cli:<command name>)." },
+            ArgInfo { name: "chat", kind: "string", required: false, cli: false, description: "A chat to attribute it to." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "changes.record.end",
+        area: "changes",
+        grant: "changesDecide",
+        tool: None,
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::None("hand-written: changes record -- <command>"),
+        description: "End a recording: its change set is closed for new files and can be reviewed.",
+        args: &[
+            ArgInfo { name: "snapshot", kind: "string", required: true, cli: false, description: "From changes.record.begin." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "editor.apply",
+        area: "editor",
+        grant: "edit",
+        tool: Some("editor_apply"),
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::None("agents write through it over MCP; a person edits in the app"),
+        description: "Write to a file through Faustian instead of the disk: the edits go into the open buffer (or the file) as this chat's change set, attributed exactly, and can be reviewed hunk by hunk. Edits that overlap text the user has not saved are held back and reported. An agent writes only in its own chat's project: the service ignores another project given by an agent and refuses files on the sensitive-file list.",
+        args: &[
+            ArgInfo { name: "path", kind: "string", required: true, cli: false, description: "The file (project-relative)." },
+            ArgInfo { name: "edits", kind: "array", required: true, cli: false, description: "The edits, in the coordinates of the text baseHash names (UTF-8 byte offsets; provisional, see range); they must not overlap." },
+            ArgInfo { name: "baseHash", kind: "string", required: true, cli: false, description: "sha256 of the text the edits were made against, or the word absent for a new file." },
+            ArgInfo { name: "toolCall", kind: "string", required: false, cli: false, description: "The agent's tool call, for attribution." },
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "editor.claim",
+        area: "editor",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::None("internal: sent by the app for its open buffers"),
+        description: "The app says which files it has open in buffers. While a path is claimed, a decision on it from the CLI or a phone is sent to the app, which applies it in the buffer; the hub drops a client's claims when its connection closes.",
+        args: &[
+            ArgInfo { name: "paths", kind: "array", required: true, cli: false, description: "The files." },
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "editor.release",
+        area: "editor",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: Some("changes"),
+        cli: Cli::None("internal: sent by the app when buffers close"),
+        description: "The app closed these buffers: decisions on the paths go through a lease again.",
+        args: &[
+            ArgInfo { name: "paths", kind: "array", required: true, cli: false, description: "The files." },
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
+        ],
+        has_data: true,
+    },
 ];
 
 /// The op of this name.
 pub fn op(name: &str) -> Option<&'static OpInfo> {
     OPS.iter().find(|o| o.name == name)
+}
+
+// ---- schema/hub/grants.json (xtask/src/grants.rs)
+
+/// Whether an agent inside Faustian holds a grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentsHold {
+    /// Every agent does.
+    Default,
+    /// Only a chat the user gave it to.
+    ByUser,
+    /// No agent can be given it.
+    Never,
+}
+
+/// One grant (schema/hub/grants.json).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GrantInfo {
+    pub name: &'static str,
+    pub since: &'static str,
+    pub agents: AgentsHold,
+    pub description: &'static str,
+}
+
+/// Every grant an op names.
+pub const GRANTS: &[GrantInfo] = &[
+    GrantInfo { name: "read", since: "v2", agents: AgentsHold::Default, description: "See: chats, accounts, projects, jobs, devices and containers as lists and text." },
+    GrantInfo { name: "message", since: "v2", agents: AgentsHold::Default, description: "Steer: send a chat a message, stop its turn." },
+    GrantInfo { name: "start", since: "v2", agents: AgentsHold::Default, description: "Start agents." },
+    GrantInfo { name: "permissions", since: "v2", agents: AgentsHold::Never, description: "Answer permission cards and questions." },
+    GrantInfo { name: "control", since: "v2", agents: AgentsHold::Never, description: "Chat options and automatic approval: the user's own terminal only." },
+    GrantInfo { name: "items", since: "v2", agents: AgentsHold::Default, description: "Work-item tools; the hub checks each call against the item the chat works on." },
+    GrantInfo { name: "projects", since: "v2", agents: AgentsHold::Never, description: "The user's own project operations: the user's terminal only." },
+    GrantInfo { name: "devices", since: "v2", agents: AgentsHold::Never, description: "Simulators, emulators and runs: the user's terminal only for now." },
+    GrantInfo { name: "docker", since: "v2", agents: AgentsHold::Never, description: "Start, stop and restart containers: the user's terminal only for now." },
+    GrantInfo { name: "jobs", since: "v2", agents: AgentsHold::Default, description: "List, run, cancel, pause and resume jobs." },
+    GrantInfo { name: "jobsAdmin", since: "v2", agents: AgentsHold::Never, description: "Create, change and delete jobs." },
+    GrantInfo { name: "browser", since: "v2", agents: AgentsHold::Default, description: "An agent's own web pages in its chat's preview." },
+    GrantInfo { name: "edit", since: "v3", agents: AgentsHold::Default, description: "Write to files through Faustian (editor.apply), so the change is attributed exactly and can be reviewed (plan/00 Q43). An agent's by default on one condition, which the service keeps: an agent's project argument is confined to its own chat's project, and the sensitive-file list applies (plan/13)." },
+    GrantInfo { name: "changes", since: "v3", agents: AgentsHold::Default, description: "Read agent change sets: list, get, diff, watch." },
+    GrantInfo { name: "changesDecide", since: "v3", agents: AgentsHold::ByUser, description: "Accept and reject what agents wrote, and everything that writes the review ledger. Not an agent's by default: an agent that accepts its own changes defeats review. The user can give it to one chat (a reviewer); how far that reaches (plan/13 decision 15: the chat's own changes, until it closes) is the hub's to enforce, this table cannot say it." },
+    GrantInfo { name: "ui", since: "v3", agents: AgentsHold::Never, description: "The app itself: what only the window that draws the editor may say (its open buffers)." },
+];
+
+/// What an agent inside Faustian holds unless the user changes it.
+pub const AGENT_GRANTS: &[&str] = &["read", "message", "start", "items", "jobs", "browser", "edit", "changes"];
+
+/// The grant of this name.
+pub fn grant(name: &str) -> Option<&'static GrantInfo> {
+    GRANTS.iter().find(|g| g.name == name)
+}
+
+/// Why a caller that holds `grants` may not call `op`, or `None` when it may. `agent`: the
+/// caller is an agent inside Faustian (a chat's token). The rule and the words are v2's
+/// (remote/agents.js refusal()); what `agentsIf` names is checked by the hub besides.
+pub fn refusal(op: &OpInfo, grants: &[&str], agent: bool) -> Option<String> {
+    if agent && !op.agents {
+        return Some(format!("{}: agents cannot do this; only the user can (in the chat tab or on the phone)", op.name));
+    }
+    let as_agent = agent && op.agent_grant.is_some_and(|g| grants.contains(&g));
+    if !grants.contains(&op.grant) && !as_agent {
+        return Some(format!("not allowed: {} needs the {} grant", op.name, op.grant));
+    }
+    None
 }

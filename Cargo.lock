@@ -1797,6 +1797,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "faustian-review-ledger"
+version = "0.0.0"
+dependencies = [
+ "faustian-proto",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "faustian-v2home"
 version = "0.1.0"
 dependencies = [

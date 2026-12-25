@@ -92,7 +92,7 @@
           "defaultWindow": 32,
           "maxSubs": 64
         },
-        "schema": "9c689dd112c6a5f4bff32b75e0de9fda3423186e5418808950019a5f7236bc2c",
+        "schema": "dc34d4cc86f7d55342b0c3f43f71a675a7bc3661e8b5f3b358e0cd152c371bb4",
         "resume": "r2"
       },
       {
@@ -466,6 +466,233 @@
           "state": "running"
         }
       }
+    ],
+    "LedgerRecord": [
+      {
+        "v": 1,
+        "seq": 6,
+        "t": 1798142403000,
+        "type": "hunk.decided",
+        "hunk": "01jg7k00000000000000000001:0:0",
+        "state": "accepted",
+        "by": {
+          "kind": "user"
+        },
+        "contentHash": "00000000000000ff"
+      },
+      {
+        "v": 1,
+        "seq": 11,
+        "t": 1798142405000,
+        "type": "ask.sent",
+        "hunk": "01jg7k00000000000000000001:0:0",
+        "chat": "chat-a",
+        "verb": "ask"
+      },
+      {
+        "v": 1,
+        "seq": 15,
+        "t": 1798142406000,
+        "type": "path.moved",
+        "from": "src/config.rs",
+        "to": "src/settings/config.rs"
+      },
+      {
+        "v": 1,
+        "seq": 16,
+        "t": 1798142406000,
+        "type": "chain.folded",
+        "path": "src/settings/config.rs",
+        "newBase": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4"
+      },
+      {
+        "v": 1,
+        "seq": 17,
+        "t": 1798142406000,
+        "type": "stale.marked",
+        "hunks": [
+          "01jg7k00000000000000000002:0:0",
+          "01jg7k00000000000000000002:0:1",
+          "01jg7k00000000000000000001:1:0"
+        ],
+        "reason": "git-checkout"
+      },
+      {
+        "v": 1,
+        "seq": 20,
+        "t": 1798142406000,
+        "type": "cs.closed",
+        "cs": "01jg7k00000000000000000001"
+      },
+      {
+        "v": 1,
+        "seq": 2,
+        "t": 1798142401000,
+        "type": "file.observed",
+        "cs": "01jg7k00000000000000000001",
+        "file": 0,
+        "path": "src/config.rs",
+        "before": "abababababababababababababababababababababababababababababababab",
+        "after": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+        "kind": "modified",
+        "attribution": "exact",
+        "diffAlgo": "histogram-v1",
+        "eol": "lf",
+        "encoding": "utf-8"
+      },
+      {
+        "v": 1,
+        "seq": 1,
+        "t": 1798142401000,
+        "type": "cs.open",
+        "cs": "01jg7k00000000000000000001",
+        "chat": "chat-a",
+        "toolCall": "call-1",
+        "agentName": "Agent A",
+        "color": "#3366ff",
+        "source": "acp-diff",
+        "turn": "turn-1",
+        "said": "add a timeout setting"
+      }
+    ],
+    "LedgerFormat": [
+      {
+        "format": "faustian-review",
+        "v": 1,
+        "created": "2026-12-24T20:00:00.000Z"
+      }
+    ],
+    "LedgerProject": [
+      {
+        "v": 1,
+        "root": "/work/project",
+        "gitDir": "/work/project/.git"
+      }
+    ],
+    "ChangeSets": [
+      {
+        "v": 1,
+        "project": "/work/project",
+        "changeSets": [
+          {
+            "id": "01jg7k00000000000000000001",
+            "chat": "w:c",
+            "agent": "Recep",
+            "color": "#a78bfa",
+            "toolCall": "call-1",
+            "source": "acp-diff",
+            "said": "fix the login test",
+            "createdMs": 1766600000000,
+            "files": [
+              {
+                "index": 2,
+                "path": "src/a.rs",
+                "kind": "modified",
+                "hunks": [
+                  {
+                    "id": "01jg7k00000000000000000001:2:3",
+                    "state": "pending",
+                    "before": {
+                      "start": 40,
+                      "lines": 3
+                    },
+                    "after": {
+                      "start": 40,
+                      "lines": 13
+                    },
+                    "added": 12,
+                    "removed": 2,
+                    "contentHash": "9f8e7d6c5b4a3921",
+                    "beforeText": "a\n",
+                    "afterText": "b\n"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "totals": {
+          "pending": 14,
+          "conflicted": 1,
+          "stale": 0
+        }
+      }
+    ],
+    "DecisionReport": [
+      {
+        "decided": [
+          {
+            "hunk": "01jg7k00000000000000000001:2:3",
+            "state": "rejected"
+          }
+        ],
+        "conflicts": [
+          {
+            "hunk": "01jg7k00000000000000000001:2:4",
+            "kind": "depends-on-later",
+            "dependsOn": [
+              "01jg7k00000000000000000001:2:5"
+            ]
+          }
+        ],
+        "filesWritten": [
+          "src/a.rs"
+        ],
+        "noticesQueued": [
+          "w:c"
+        ],
+        "dryRun": false
+      }
+    ],
+    "ChangesUpdated": [
+      {
+        "project": "/work/project",
+        "records": [
+          {
+            "v": 1,
+            "seq": 1,
+            "t": 1798142401000,
+            "type": "cs.open",
+            "cs": "01jg7k00000000000000000001",
+            "chat": "chat-a",
+            "toolCall": "call-1",
+            "agentName": "Agent A",
+            "color": "#3366ff",
+            "source": "acp-diff",
+            "turn": "turn-1",
+            "said": "add a timeout setting"
+          },
+          {
+            "v": 1,
+            "seq": 2,
+            "t": 1798142401000,
+            "type": "file.observed",
+            "cs": "01jg7k00000000000000000001",
+            "file": 0,
+            "path": "src/config.rs",
+            "before": "abababababababababababababababababababababababababababababababab",
+            "after": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+            "kind": "modified",
+            "attribution": "exact",
+            "diffAlgo": "histogram-v1",
+            "eol": "lf",
+            "encoding": "utf-8"
+          },
+          {
+            "v": 1,
+            "seq": 3,
+            "t": 1798142401000,
+            "type": "file.observed",
+            "cs": "01jg7k00000000000000000001",
+            "file": 1,
+            "path": "docs/ayarlar şğıİöü.md",
+            "before": "absent",
+            "after": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+            "kind": "created",
+            "diffAlgo": "histogram-v1"
+          }
+        ]
+      }
     ]
   },
   "data": {
@@ -572,6 +799,214 @@
       "text": "whole output",
       "total": 12,
       "truncated": false
+    },
+    "changes.list": {
+      "v": 1,
+      "project": "/work/project",
+      "changeSets": [
+        {
+          "id": "01jg7k00000000000000000001",
+          "chat": "w:c",
+          "agent": "Recep",
+          "color": "#a78bfa",
+          "toolCall": "call-1",
+          "source": "acp-diff",
+          "said": "fix the login test",
+          "createdMs": 1766600000000,
+          "files": [
+            {
+              "index": 2,
+              "path": "src/a.rs",
+              "kind": "modified",
+              "hunks": [
+                {
+                  "id": "01jg7k00000000000000000001:2:3",
+                  "state": "pending",
+                  "before": {
+                    "start": 40,
+                    "lines": 3
+                  },
+                  "after": {
+                    "start": 40,
+                    "lines": 13
+                  },
+                  "added": 12,
+                  "removed": 2,
+                  "contentHash": "9f8e7d6c5b4a3921",
+                  "beforeText": "a\n",
+                  "afterText": "b\n"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "totals": {
+        "pending": 14,
+        "conflicted": 1,
+        "stale": 0
+      }
+    },
+    "changes.get": {
+      "v": 1,
+      "project": "/work/project",
+      "changeSets": [
+        {
+          "id": "01jg7k00000000000000000001",
+          "chat": "w:c",
+          "agent": "Recep",
+          "color": "#a78bfa",
+          "toolCall": "call-1",
+          "source": "acp-diff",
+          "said": "fix the login test",
+          "createdMs": 1766600000000,
+          "files": [
+            {
+              "index": 2,
+              "path": "src/a.rs",
+              "kind": "modified",
+              "hunks": [
+                {
+                  "id": "01jg7k00000000000000000001:2:3",
+                  "state": "pending",
+                  "before": {
+                    "start": 40,
+                    "lines": 3
+                  },
+                  "after": {
+                    "start": 40,
+                    "lines": 13
+                  },
+                  "added": 12,
+                  "removed": 2,
+                  "contentHash": "9f8e7d6c5b4a3921",
+                  "beforeText": "a\n",
+                  "afterText": "b\n"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "totals": {
+        "pending": 14,
+        "conflicted": 1,
+        "stale": 0
+      }
+    },
+    "changes.diff": {
+      "format": "json",
+      "files": [
+        {
+          "index": 2,
+          "path": "src/a.rs",
+          "kind": "modified",
+          "hunks": [
+            {
+              "id": "01jg7k00000000000000000001:2:3",
+              "state": "pending",
+              "before": {
+                "start": 40,
+                "lines": 3
+              },
+              "after": {
+                "start": 40,
+                "lines": 13
+              },
+              "added": 12,
+              "removed": 2,
+              "contentHash": "9f8e7d6c5b4a3921",
+              "beforeText": "a\n",
+              "afterText": "b\n"
+            }
+          ]
+        }
+      ]
+    },
+    "changes.watch": {
+      "sub": "s1",
+      "seq": 25
+    },
+    "changes.decide": {
+      "decided": [
+        {
+          "hunk": "01jg7k00000000000000000001:2:3",
+          "state": "rejected"
+        }
+      ],
+      "conflicts": [
+        {
+          "hunk": "01jg7k00000000000000000001:2:4",
+          "kind": "depends-on-later",
+          "dependsOn": [
+            "01jg7k00000000000000000001:2:5"
+          ]
+        }
+      ],
+      "filesWritten": [
+        "src/a.rs"
+      ],
+      "noticesQueued": [
+        "w:c"
+      ],
+      "dryRun": false
+    },
+    "changes.lease": {
+      "lease": "l1",
+      "ttl": 10,
+      "chain": [
+        {
+          "v": 1,
+          "seq": 2,
+          "t": 1798142401000,
+          "type": "file.observed",
+          "cs": "01jg7k00000000000000000001",
+          "file": 0,
+          "path": "src/config.rs",
+          "before": "abababababababababababababababababababababababababababababababab",
+          "after": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+          "kind": "modified",
+          "attribution": "exact",
+          "diffAlgo": "histogram-v1",
+          "eol": "lf",
+          "encoding": "utf-8"
+        },
+        {
+          "v": 1,
+          "seq": 3,
+          "t": 1798142401000,
+          "type": "file.observed",
+          "cs": "01jg7k00000000000000000001",
+          "file": 1,
+          "path": "docs/ayarlar şğıİöü.md",
+          "before": "absent",
+          "after": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "kind": "created",
+          "diffAlgo": "histogram-v1"
+        }
+      ],
+      "blobs": {
+        "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2": "text\n"
+      }
+    },
+    "changes.observe": {
+      "cs": "01jg7k00000000000000000001",
+      "seq": 26,
+      "duplicate": false
+    },
+    "changes.record.end": {
+      "cs": "01jg7k00000000000000000001",
+      "files": 2
+    },
+    "editor.apply": {
+      "applied": 1,
+      "conflicts": [
+        {
+          "index": 1,
+          "kind": "overlaps-unsaved-edit"
+        }
+      ],
+      "cs": "01jg7k00000000000000000001"
     }
   }
 }
