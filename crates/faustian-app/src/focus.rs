@@ -44,6 +44,33 @@ pub fn start_js(composer: Option<&str>, escape_leaves: bool) -> String {
     )
 }
 
+/// What the app does today for an action of the key table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppAction {
+    /// Stop the open chat's running turn.
+    StopTurn,
+    /// Close the window; the app ends with its last window.
+    CloseWindow,
+    /// Put focus in the chat's composer.
+    FocusComposer,
+}
+
+/// The app's answer to an action id of the key table; `None` for the actions it has nothing
+/// for yet (they are still reported as an `action` event line). The chords come from the
+/// table (`s1-focus/keys/`), not from here: in `klavye` these are ⌘. (`agent.stop`), ⌘W
+/// (`pane.close`) and ⌘Q (`app.quit`); `chat.focusComposer` has no chord there (F6 into a
+/// chat lands in its composer instead), `plan03` binds it to ⌘J.
+///
+/// With one window and one pane, closing the pane and quitting are both "close the window".
+pub fn app_action(id: &str) -> Option<AppAction> {
+    match id {
+        "agent.stop" => Some(AppAction::StopTurn),
+        "pane.close" | "app.quit" => Some(AppAction::CloseWindow),
+        "chat.focusComposer" => Some(AppAction::FocusComposer),
+        _ => None,
+    }
+}
+
 /// The top bar's first stop, always there: the window's title.
 pub const TITLE: &str = "title";
 
@@ -162,6 +189,11 @@ impl Focus {
         (reserved, effects)
     }
 
+    /// The keyboard to the island's composer ([`AppAction::FocusComposer`]).
+    pub fn focus_composer(&mut self) -> Vec<Effect> {
+        self.handover.focus_island(Entry::Composer)
+    }
+
     /// The envelope that tells the page where to put focus, for [`Effect::FocusIsland`].
     pub fn enter(entry: Entry) -> Envelope {
         Envelope::event(msg::ENTER, Some(json!({ "entry": entry })))
@@ -239,6 +271,36 @@ mod tests {
                 .unwrap()
                 .contains("faustianFocus")
         );
+    }
+
+    /// The app's shortcuts are the key table's: each chord below is looked up in the table in
+    /// force, and the action it names is one the app answers.
+    #[test]
+    fn the_key_tables_chords_reach_the_apps_actions() {
+        let mut f = Focus::new(Platform::Mac);
+        let action = |effects: &[Effect]| match effects.first() {
+            Some(Effect::Run { action, .. }) => app_action(action),
+            _ => None,
+        };
+        assert_eq!(action(&key(&mut f, "cmd-.")), Some(AppAction::StopTurn));
+        assert_eq!(action(&key(&mut f, "cmd-w")), Some(AppAction::CloseWindow));
+        assert_eq!(action(&key(&mut f, "cmd-q")), Some(AppAction::CloseWindow));
+        // Bound in the table, nothing in the app yet; and not bound at all.
+        assert_eq!(action(&key(&mut f, "cmd-n")), None);
+        assert_eq!(key(&mut f, "cmd-b"), vec![]);
+        // From the island they come as `key.chord` (or through GPUI's hook): the same actions.
+        f.page_ready(true);
+        assert_eq!(
+            action(&page(&mut f, msg::CHORD, json!({"chord": "cmd-."}))),
+            Some(AppAction::StopTurn)
+        );
+        assert_eq!(action(&key(&mut f, "cmd-w")), Some(AppAction::CloseWindow));
+        assert_eq!(
+            app_action("chat.focusComposer"),
+            Some(AppAction::FocusComposer)
+        );
+        assert_eq!(f.native_focused(TITLE), native(TITLE));
+        assert_eq!(f.focus_composer(), island(Entry::Composer));
     }
 
     #[test]

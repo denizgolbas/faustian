@@ -261,11 +261,22 @@ test("focus.enter: first, last, restore, composer", () => {
   p.field.setAttribute("data-composer", "");
   p.host("focus.enter", { entry: "composer" });
   assert.equal(p.doc.activeElement, p.field);
-  // An element that went away or cannot take focus is not restored to.
+  // Restore with nothing focused before (a new page): the composer, since the page has one.
+  const fresh = page();
+  fresh.field.setAttribute("data-composer", "");
+  fresh.host("focus.enter", { entry: "restore" });
+  assert.equal(fresh.doc.activeElement, fresh.field);
+  // An element that went away or cannot take focus is not restored to: the composer takes
+  // its place, and the first element in a page without one.
   p.two.focus();
   p.two.disabled = true;
   p.host("focus.enter", { entry: "restore" });
-  assert.equal(p.doc.activeElement, p.one);
+  assert.equal(p.doc.activeElement, p.field);
+  const plain = page();
+  plain.two.focus();
+  plain.two.disabled = true;
+  plain.host("focus.enter", { entry: "restore" });
+  assert.equal(plain.doc.activeElement, plain.one);
   p.host("focus.enter", {});
   assert.equal(p.doc.activeElement, p.one);
 });

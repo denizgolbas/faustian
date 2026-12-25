@@ -10,7 +10,8 @@
 //
 // What it does once started:
 // - focus.enter {entry} from the host: focus the first, last or last-focused element, or the
-//   composer ([data-composer]).
+//   composer ([data-composer]). "restore" with nothing focused before goes to the composer if
+//   the page has one, else to the first element.
 // - Two sentinels, one before and one after the page's content. Tab past the last element lands
 //   on the end sentinel: focus.leave {dir:"next"}. Shift+Tab before the first lands on the start
 //   sentinel: focus.leave {dir:"prev"}. A sentinel focused from outside the document (the
@@ -99,7 +100,11 @@
     const list = tabbables();
     let el = null;
     if (entry === "restore" && last && list.includes(last)) el = last;
-    if (entry === "composer") el = list.find((x) => x.hasAttribute("data-composer")) || null;
+    // The composer when asked for, and for "restore" in a page nothing was focused in yet:
+    // a chat is entered where one types.
+    if (!el && (entry === "composer" || entry === "restore")) {
+      el = list.find((x) => x.hasAttribute("data-composer")) || null;
+    }
     if (!el) el = entry === "last" ? list[list.length - 1] : list[0];
     if (el) el.focus();
     queueReport();
