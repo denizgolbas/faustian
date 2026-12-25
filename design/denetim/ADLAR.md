@@ -41,10 +41,8 @@ Bölgeler (F6 sırası): 1:Üst çubuk → 3:İlk açılış
 | 9 | checkbox | VS Code | VS Code |
 | 10 | checkbox | Cursor | Cursor |
 | 11 | checkbox | Faustian 2 | Faustian 2 |
-| 12 | button | ⌃⌘I tuşuna taşı | Move to ⌃⌘I |
-| 13 | button | ⌥⌘N tuşuna taşı | Move to ⌥⌘N |
-| 14 | button | ⌃1 tuşuna taşı | Move to ⌃1 |
-| 15 | button | 5 çakışma daha | 5 more clashes |
+| 12 | button | ⌃⌥⌘N tuşuna taşı | Move to ⌃⌥⌘N |
+| 13 | button | 5 çakışma daha | 5 more clashes |
 
 ## 03 · Pano / Home
 

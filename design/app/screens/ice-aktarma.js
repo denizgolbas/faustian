@@ -45,15 +45,15 @@
     ['box', t('Eklentiler', 'Extensions'), 23, 0, t('Çalıştırılmaz (v3\'te eklenti katmanı yok). 18\'inin dil desteği zaten içeride', 'Not run (no extension layer in v3). 18 have built-in language support already')],
   ];
   const CONFLICTS = [
-    ['⌘I', t('Satır içi sohbet', 'Inline chat'), t('Bekleyenler', 'Waiting on you'), '⌃⌘I'],
+    ['⌘I', t('Satır içi sohbet', 'Inline chat'), t('Bekleyenler', 'Waiting on you'), { text: t('tuşsuz; yerine ⌘L', 'no key; use ⌘L') }],
     ['⌘K', t('Akor başlangıcı', 'Chord prefix'), t('Komut paleti (akorlar boş paletten tamamlanır)', 'Command palette (chords complete from the empty palette)'), null],
-    ['⌘N', t('Yeni dosya', 'New file'), t('Yeni ajan', 'New agent'), '⌥⌘N'],
-    ['⌘1', t('1. düzenleyici grubu', 'Editor group 1'), t('1. sohbete git', 'Go to chat 1'), '⌃1'],
+    ['⌘N', t('Yeni dosya', 'New file'), t('Yeni ajan', 'New agent'), '⌃⌥⌘N'],
+    ['⌘1', t('1. düzenleyici grubu', 'Editor group 1'), t('1. sohbete git', 'Go to chat 1'), { text: t('gruplar: ⌘K ⌘← / ⌘K ⌘→', 'groups: ⌘K ⌘← / ⌘K ⌘→') }],
   ];
   function conflicts(list, extra = 0) {
     return `<section class="card" aria-labelledby="ia-cf" style="flex:none"><div class="card-h"><h3 id="ia-cf" class="t-h3">${t('Çakışan tuşlar', 'Clashing keys')}</h3><span class="tag ember">${list.length + extra}</span><span class="tx-2 t-meta">${t('Faustian\'ın tuşu kalır; seninkini başka tuşa taşıyabilirsin', 'Faustian\'s key wins; you can move yours to another key')}</span></div>
       <table class="tbl"><thead><tr><th scope="col">${t('Tuş', 'Key')}</th><th scope="col">${t('Editörde', 'In your editor')}</th><th scope="col">${t('Faustian\'da', 'In Faustian')}</th><th scope="col">${t('Öneri', 'Suggestion')}</th></tr></thead>
-      <tbody>${list.map(([key, a, b, mv]) => `<tr><td>${k(key)}<span class="sr-only">${key}</span></td><td>${a}</td><td>${b}</td><td>${mv ? btn(t(`${mv} tuşuna taşı`, `Move to ${mv}`), { sm: true }) : `<span class="t-meta tx-2">${t('değişiklik gerekmez', 'no change needed')}</span>`}</td></tr>`).join('')}
+      <tbody>${list.map(([key, a, b, mv]) => `<tr><td>${k(key)}<span class="sr-only">${key}</span></td><td>${a}</td><td>${b}</td><td>${mv && mv.text ? `<span class="t-meta tx-2">${mv.text}</span>` : mv ? btn(t(`${mv} tuşuna taşı`, `Move to ${mv}`), { sm: true }) : `<span class="t-meta tx-2">${t('değişiklik gerekmez', 'no change needed')}</span>`}</td></tr>`).join('')}
       ${extra ? `<tr><td colspan="4">${btn(t(`${extra} çakışma daha`, `${extra} more clashes`), { sm: true, kind: 'ghost', icon: 'chev-d' })}</td></tr>` : ''}</tbody></table></section>`;
   }
 

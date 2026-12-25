@@ -37,11 +37,17 @@ Komutlar (`design/tools` içinde, bir kez `npm ci`):
 | `node shoot.mjs [--screen a,b] [--state …] [--theme …] [--lang …]` | görünmez Chromium'da çizer, `shots-raw/` altına PNG (git dışı) |
 | `python3 pack.py` | `shots-raw` → `shots/*.webp` |
 | `node gallery.mjs` | `index.html` |
-| `node check.mjs [--screen a,b] [--quick]` | denetim (ekranda gösterilen her tuş KLAVYE.md'de olmalı, `aria-keyshortcuts` görünen tuşla aynı olmalı, dahil); hata varsa çıkış 1. CI: `.github/workflows/design.yml` |
-| `node selftest.mjs` | denetimin sınanması: bilinen 25 bozukluğun her biri kırmızı vermeli; CI'da da koşar |
+| `node check.mjs [--screen a,b] [--quick]` | denetim (tuşlar dahil: aşağıda); hata varsa çıkış 1. CI: `.github/workflows/design.yml` |
+| `node selftest.mjs` | denetimin sınanması: bilinen 29 bozukluğun her biri kırmızı vermeli; CI'da da koşar |
 | `node icons.mjs <lucide-static/icons>` | `icons/kaynak.json` → `icons.css` |
 
 Hiçbir araç pencere açmaz ve öne gelmez (Playwright headless).
+
+**Tuş denetimi ne görür, ne göremez.** `check.mjs` her sayfada şunları okur: tuş kapakları (`kbd`, `.kbd`), `aria-keyshortcuts`, ve görünen her yazıdaki (düğme yazısı, düz cümle, `title`, `placeholder`) ⌘ ⌥ ⌃ ⇧ dizilerini ya da Ctrl/Alt/Shift yazımlarını. Her biri `KLAVYE.md`'nin **tuş tablolarında** olmalıdır ("Her yerde", "Ajanlar ve düzen", "Kartlar…", "Ekrana özgü tuşlar"ın Tuş sütunu, ayrılmış ve tek harfli tuş listeleri). Belgede yalnız "kullanılmaz", "VS Code'un kalır" ya da plan farkı olarak geçen tuş (⌘0, ⌥⌘D) kırmızıdır. Görünen tuşu olan öğenin `aria-keyshortcuts`'u o tuşun karşılığı olmalıdır. Sınırları:
+- **Anlamı denetlemez.** Tabloda olan bir tuş başka bir eyleme konursa (Y ile N'nin yer değiştirmesi, ⌘⇧D'nin Pano'da bir düğmede çıkması) yeşil kalır.
+- **Değiştiricisiz tuşlar yalnız tuş kapağında görülür.** Düz yazıda tek harf (X, Q), F tuşları ve Esc gibi adlar tuş sayılmaz; tuş kapağındaki bir tek harf de tabloda bir yerde geçiyorsa (Y, A, N…) geçer.
+- **Görünür tuşu olmayan `aria-keyshortcuts`** (raydaki sayfalar, sohbet satırları) yalnız tabloda var mı diye denetlenir; başka geçerli bir tuşla değiştirilirse fark edilmez.
+- **Yazım birebir karşılaştırılır:** ⌥⌘ ile ⌘⌥ ya da ⇧Esc ile ⇧⎋ ayrı tuş sayılır; belge ve ekranlar aynı yazımı kullanmalıdır (⌘⇧J, ⌥⌘J, ⌃⌘1, ⇧Esc).
 
 **Görüntüler neredeyse, ama tam değil, bayt bayt aynı çıkar.** Aynı makinede yeniden çizilen durum görüntülerinin hemen hepsi kayıtlıyla aynı baytlardır. Üç ekranda (Ayarlar/çok ve Ayarlar/hata'daki sayı alanı, Yeni ajan/çok'taki odaklı arama alanı) yuvarlak köşelerde 4–5 piksellik yumuşatma farkı çalıştırmadan çalıştırmaya değişebilir. "Farklı olan her görüntüyü işle" yapılırsa bu üçü değişmiş görünür; içerik değişmediyse kayıtlı görüntü geri alınır (`git checkout -- design/shots/…`).
 

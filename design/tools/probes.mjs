@@ -282,3 +282,35 @@ export function keyLabels() {
   }
   return { shown, ariaOnly: [...ariaOnly], mismatch };
 }
+
+/** Görünen her yazıda ve `title`/`placeholder` niteliğinde yazılmış tuşlar (⌘ ⌥ ⌃ ⇧ ya da Ctrl/Alt/Shift/Cmd yazımı).
+ *  Düğme yazısı ve düz cümle dahil. Dönen: [{ key, win, ctx }]; win: Windows/Linux yazımı mı. */
+export function keyMentions() {
+  const K = '(?:F\\d{1,2}|Esc|Tab|Enter|Space|[A-Z0-9]|[↵←→↑↓⎋\\[\\]\\\\.,/`;\'=-])';
+  const MAC = new RegExp(`[⌃⌥⇧⌘]+${K}`, 'g');
+  const WIN = new RegExp(`\\b(?:Ctrl|Alt|Shift|Cmd|Option)(?:\\+(?:Ctrl|Alt|Shift|Cmd|Option))*\\+(?:F\\d{1,2}|Esc|Tab|Enter|Space|[A-Z0-9]|[←→↑↓\`\\\\.,/])(?![a-z])`, 'g');
+  const CHORD = /^ ([⌃⌥⇧⌘]*(?:[A-Z0-9]|[←→↑↓]))(?![A-Za-z0-9])/;
+  const out = [];
+  const scan = (s, ctx) => {
+    if (!s) return;
+    for (const m of s.matchAll(MAC)) {
+      let key = m[0];
+      if (key === '⌘K') { const c = CHORD.exec(s.slice(m.index + key.length)); if (c) key += ' ' + c[1]; }
+      // "⌘1…⌘9" gibi aralığın ikinci ucu ayrıca eşleşir; ikisi de denetlenir.
+      out.push({ key, win: false, ctx: s.trim().slice(0, 60) });
+    }
+    for (const m of s.matchAll(WIN)) out.push({ key: m[0], win: true, ctx: s.trim().slice(0, 60) });
+  };
+  const vis = el => el && el.checkVisibility && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  // Bitişik metin düğümleri tek yazı sayılır (⌘ ve harf ayrı düğümlerde olabilir).
+  const seen = new Set();
+  for (let n; (n = w.nextNode());) {
+    const p = n.parentElement;
+    if (!p || seen.has(p) || !vis(p) || p.closest('script,style,.sr-only')) continue;
+    seen.add(p);
+    scan([...p.childNodes].filter(c => c.nodeType === 3).map(c => c.textContent).join(''), 'text');
+  }
+  for (const el of document.querySelectorAll('[title],[placeholder]')) if (vis(el)) { scan(el.getAttribute('title')); scan(el.getAttribute('placeholder')); }
+  return out;
+}

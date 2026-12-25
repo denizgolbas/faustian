@@ -5,7 +5,7 @@
 | Ölçü | Değer |
 |---|---|
 | Denetlenen sayfa (ekran × durum × tema × dil) | 501 |
-| Etkileşimli öğe / adsız | 21442 / 0 |
+| Etkileşimli öğe / adsız | 21424 / 0 |
 | axe ihlali (WCAG 2.2 A/AA) | 0 |
 | Çizilmiş kontrastı ölçülen yazı / AA altı | 61350 / 0 |
 | En düşük oran (normal yazı eşiğine göre) | 4.55 |
@@ -20,7 +20,7 @@
 | Ekran | Durum | Sayfa | Öğe | Adsız | axe | Yazı | AA altı | En düşük | Kırpma | Klavye |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 01 İlk açılış | 5 | 21 | 223 | 0 | 0 | 1205 | 0 | 5.85 | 0 | 0 |
-| 02 İçe aktarma | 5 | 21 | 207 | 0 | 0 | 1650 | 0 | 5.76 | 0 | 0 |
+| 02 İçe aktarma | 5 | 21 | 189 | 0 | 0 | 1650 | 0 | 5.76 | 0 | 0 |
 | 03 Pano | 6 | 25 | 1022 | 0 | 0 | 3222 | 0 | 4.79 | 0 | 0 |
 | 04 Ajanlar · yan yana | 8 | 34 | 1896 | 0 | 0 | 5368 | 0 | 4.58 | 0 | 0 |
 | 05 Odak · tek ajan | 7 | 29 | 1495 | 0 | 0 | 3625 | 0 | 4.79 | 0 | 0 |
@@ -61,9 +61,7 @@
 
 *Her ekranın normal durumu, koyu tema, TR; 40 sayfa. Bu iki kip kırmızı yapmaz; bulunanlar aşağıda.*
 
-- ice-aktarma/scale=125: kırpma: denetim pencerenin dışına taşıyor: "⌃⌘I tuşuna taşı" (btn sm)
-- ice-aktarma/scale=125: kırpma: denetim pencerenin dışına taşıyor: "⌥⌘N tuşuna taşı" (btn sm)
-- ice-aktarma/scale=125: kırpma: denetim pencerenin dışına taşıyor: "⌃1 tuşuna taşı" (btn sm)
+- ice-aktarma/scale=125: kırpma: denetim pencerenin dışına taşıyor: "⌃⌥⌘N tuşuna taşı" (btn sm)
 - kod/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "Test onarımı" (kau c2)
 - kod/scale=125: kırpma: denetim kabının kenarını geçiyor: "SorS" (btn ghost sm)
 - projeler/scale=125: kırpma: denetimin yazısı tamamen kesildi: "Sepet toplamı tek yuvarlama" (ell )

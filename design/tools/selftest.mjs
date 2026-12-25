@@ -38,6 +38,10 @@ const CASES = [
   ['simge düğmesinin adı silindi', 'screen=pano&state=normal&theme=dark&lang=tr', 'ad', { js: `document.querySelectorAll('.ibtn').forEach(e => { e.removeAttribute('aria-label'); e.removeAttribute('title'); });` }],
   ['ekrandaki tuş KLAVYE.md\'de yok', 'screen=kod&state=cok&theme=dark&lang=tr', 'tuş', { js: `const k = document.querySelector('.kbd'); k.textContent = '⌘⇧.';` }],
   ['aria-keyshortcuts görünen tuştan farklı', 'screen=pano&state=normal&theme=dark&lang=tr', 'tuş', { js: `document.querySelector('[aria-keyshortcuts="Meta+N"]').setAttribute('aria-keyshortcuts', 'Meta+Shift+N');` }],
+  ['düğme yazısında KLAVYE.md\'de olmayan tuş', 'screen=ice-aktarma&state=normal&theme=dark&lang=tr', 'tuş', { js: `const b = [...document.querySelectorAll('.btn > span')].find(e => /taşı/.test(e.textContent)); b.textContent = '⌥⌘G tuşuna taşı';` }],
+  ['düz cümlede KLAVYE.md\'de olmayan tuş', 'screen=pano&state=normal&theme=dark&lang=tr', 'tuş', { js: `const p = document.createElement('p'); p.textContent = 'Hepsini görmek için ⌘⇧U kullan.'; document.querySelector('main').append(p);` }],
+  ['KLAVYE.md\'de yalnız "kullanılmaz" diye geçen ⌘0', 'screen=pano&state=normal&theme=dark&lang=tr', 'tuş', { js: `const k = document.createElement('kbd'); k.className = 'kbd'; k.textContent = '⌘0'; document.querySelector('main').append(k);` }],
+  ['KLAVYE.md\'de yalnız "kullanılmaz" diye geçen ⌥⌘D, düğme yazısında', 'screen=kod&state=hata&theme=dark&lang=tr', 'tuş', { js: `const b = [...document.querySelectorAll('.btn > span')].find(e => /Farkı göster/.test(e.textContent)); b.textContent = 'Farkı göster (⌥⌘D)';` }],
   ['anahtarın adı silindi', 'screen=ayarlar&state=normal&theme=dark&lang=tr', 'ad', { js: `document.querySelectorAll('[role=switch]').forEach(e => e.removeAttribute('aria-label'));` }],
 ];
 
