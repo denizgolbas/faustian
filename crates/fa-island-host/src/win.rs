@@ -1,7 +1,7 @@
 //! The Windows host: a WebView2 web view as a child window of the GPUI window.
 //!
 //! From the S3 host (`s3-chats/src/host_win.rs`) and S1's before it. Everything runs on the
-//! main thread. wry pumps the message loop while WebView2 starts, so [`Island::open`] must
+//! main thread. wry pumps the message loop while WebView2 starts, so [`Web::open`] must
 //! not run while GPUI's app state is borrowed: call it from a task, between updates.
 //!
 //! The start URL is the bridge's (`faustian-island://<kind>.localhost/…`), so wry's
@@ -30,7 +30,7 @@ use wry::{
 };
 
 use crate::{
-    Inbox, PhysRect, Spec,
+    PhysRect, Reports, Spec,
     child::{Change, Slot},
     message, navigation, new_window, respond,
 };
@@ -69,18 +69,18 @@ fn to_wry(rect: PhysRect) -> Rect {
     }
 }
 
-/// One island: its web view, a child window that follows [`Island::element`].
-pub struct Island {
+/// One island: its web view, a child window that follows [`Web::element`].
+pub struct Web {
     webview: Rc<WebView>,
     slot: Rc<Slot>,
 }
 
-impl Island {
+impl Web {
     /// Creates the island in `window`, from a task (outside any window update). The same
     /// call on every OS.
     pub fn open(
         spec: Spec,
-        inbox: Inbox,
+        inbox: Reports,
         window: AnyWindowHandle,
         cx: &mut AsyncApp,
     ) -> anyhow::Result<Self> {
@@ -89,7 +89,7 @@ impl Island {
     }
 
     /// `parent` is the GPUI window's HWND. Not inside a GPUI update.
-    pub fn create(spec: Spec, inbox: Inbox, parent: NonZeroIsize) -> anyhow::Result<Self> {
+    pub fn create(spec: Spec, inbox: Reports, parent: NonZeroIsize) -> anyhow::Result<Self> {
         let start = spec.start.clone();
         let (files, rule) = (spec.clone(), spec);
         let (nav, popups, messages) = (inbox.clone(), inbox.clone(), inbox);
@@ -176,7 +176,7 @@ impl Island {
         self.webview.evaluate_script(script).is_ok()
     }
 
-    /// [`Island::try_post`], with a refusal written to stderr.
+    /// [`Web::try_post`], with a refusal written to stderr.
     pub fn post(&self, script: &str) {
         if !self.try_post(script) {
             eprintln!("fa-island-host: island call failed");
@@ -200,7 +200,7 @@ impl Island {
     }
 }
 
-impl Drop for Island {
+impl Drop for Web {
     fn drop(&mut self) {
         let last = LIVE.with(|live| {
             live.borrow()

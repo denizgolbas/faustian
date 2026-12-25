@@ -9,8 +9,10 @@
 
 mod common;
 
-use common::{Scratch, ends_within, events};
-use std::time::Duration;
+use common::{Scratch, events};
+// Only the hidden window's tests wait for processes to end.
+#[cfg(target_os = "macos")]
+use {common::ends_within, std::time::Duration};
 
 const ACP: &str = env!("CARGO_BIN_EXE_faustian-app-acp-stub");
 
