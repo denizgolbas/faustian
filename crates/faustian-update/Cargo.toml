@@ -1,0 +1,44 @@
+[package]
+name = "faustian-update"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Faustian v3 updater: signed feed with a root -> release key chain, channels, rollout, resumable download with progress (plan/08-platforms-release-deep.md §3.5, §3.8, §3.9)."
+
+[[bin]]
+# A small test binary: the CLI (`faustian update apply --json`) does not exist yet. It runs
+# check + download against a feed URL and prints the same JSONL the CLI will print.
+name = "faustian-update-test"
+path = "src/bin/faustian-update-test.rs"
+required-features = ["net"]
+
+[features]
+default = ["net"]
+# The HTTP half: download, check over HTTP, progress, the test binary. `xtask feed` uses the
+# crate without it (types, canonical JSON, signing, verification).
+net = ["dep:fs4", "dep:reqwest", "dep:rustls", "dep:tokio"]
+
+[dependencies]
+base64 = "0.23.1"
+ed25519-dalek = "3.0.0"
+fs4 = { version = "0.13.1", optional = true }
+getrandom = "0.4.4"
+hex = "0.4.3"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream"], optional = true }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+semver = { version = "1.0.28", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time", "fs", "io-util", "net", "sync"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.192"
+
+[dev-dependencies]
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time", "net", "io-util", "sync", "process"] }
+
+[[example]]
+name = "schema-samples"
+required-features = ["net"]
