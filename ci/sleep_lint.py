@@ -63,7 +63,7 @@ def scan_text(path, text):
                 if name:
                     pats.append(re.compile(r"(?<![\w:.])" + re.escape(name) + r"\s*\("))
     for no, line in enumerate(text.splitlines(), 1):
-        if not in_test and CFG_TEST.match(line.strip()):
+        if not in_test and CFG_TEST.match(re.sub(r'"[^"]*"', '""', line.strip())):
             in_test = True
         if not in_test:
             continue
