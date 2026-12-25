@@ -74,21 +74,30 @@ jobs:
           cargo clippy --locked -p t01-driver --all-targets --features "$FEATURES" -- -D warnings
 
       - name: unit tests
+        if: ${{ !cancelled() }}
         run: |
           cargo test --locked -p t01-driver
           cargo test --locked -p t01-driver --features "$FEATURES"
 
-      # The app without the feature must not contain the driver; with it, it must.
-      - name: marker check
+      - name: build (without and with automation)
+        id: build
+        if: ${{ !cancelled() }}
         run: |
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
           cargo build --locked -p t01-driver --bin faustian-t01
           mkdir -p plain && cp "target/debug/faustian-t01$ext" plain/
           cargo build --locked -p t01-driver --features "$FEATURES" --bins
+
+      # The app without the feature must not contain the driver; with it, it must.
+      - name: marker check
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
           crates/t01-driver/ci/marker.sh "plain/faustian-t01$ext" "target/debug/faustian-t01$ext"
 
       - name: scenario (3 runs, each a fresh app)
         id: scenario
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
           cmd=(target/debug/t01-drive$ext --app "target/debug/faustian-t01$ext" --out out/run --repeat 3)
@@ -99,7 +108,7 @@ jobs:
           fi
 
       - name: self-test (four planted faults)
-        if: ${{ !cancelled() && steps.scenario.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
           args=("target/debug/faustian-t01$ext" "target/debug/t01-drive$ext" out/mutations)

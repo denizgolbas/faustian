@@ -25,7 +25,9 @@ use gpui::{
 use gpui::{
     Keystroke, Modifiers, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point,
 };
-use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, WindowHandle as RawHandle};
+#[cfg(any(target_os = "macos", windows))]
+use raw_window_handle::{HandleError, WindowHandle as RawHandle};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use s1_bridge::{
     origin::Platform,
     session::{Inbound, Session},
@@ -86,8 +88,10 @@ pub struct Slot {
 }
 
 /// A raw window handle as a `HasWindowHandle` for wry.
+#[cfg(any(target_os = "macos", windows))]
 pub struct Parent(pub RawWindowHandle);
 
+#[cfg(any(target_os = "macos", windows))]
 impl HasWindowHandle for Parent {
     fn window_handle(&self) -> Result<RawHandle<'_>, HandleError> {
         // SAFETY: the handle comes from GPUI's live window, which outlives the island.
@@ -453,9 +457,12 @@ impl Host {
                 self.shared.flush();
             }
             Inbound::App(env) => match env.t.as_str() {
+                // The `drv` area is only allowed (and only named) in automation builds.
+                #[cfg(feature = "automation")]
                 "drv.attached" => self
                     .shared
                     .emit("island.attached", env.b.unwrap_or(Value::Null)),
+                #[cfg(feature = "automation")]
                 "drv.evalResult" => {
                     if t01_driver::mutate::on(t01_driver::mutate::Mutation::IslandMute) {
                         return;

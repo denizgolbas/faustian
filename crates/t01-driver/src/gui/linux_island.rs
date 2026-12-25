@@ -12,7 +12,6 @@ use super::{Msg, Sink, Slot};
 
 pub struct Island {
     host: IslandHost,
-    scale: f32,
 }
 
 impl Island {
@@ -38,10 +37,7 @@ impl Island {
             let _ = sink.unbounded_send(msg);
             vec![]
         })?;
-        Ok(Self {
-            host,
-            scale: slot.scale,
-        })
+        Ok(Self { host })
     }
 
     pub fn post(&self, script: &str) {
@@ -49,7 +45,6 @@ impl Island {
     }
 
     pub fn set_bounds(&mut self, slot: Slot) {
-        self.scale = slot.scale;
         self.host.set_bounds(phys(slot));
     }
 }
