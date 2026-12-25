@@ -203,6 +203,17 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     assert_eq!(check_data("chats.history", Some(&rows)), "");
     let resumed = serde_json::json!({"chat": "hub:1", "state": "idle", "sleeping": true});
     same::<ChatResumeData>(&resumed, "chat.resume");
+    let flag = serde_json::json!({"chat": "hub:1", "flag": "important", "on": true});
+    same::<ChatFlagData>(&flag, "chat.flag");
+    assert_eq!(check_args("chat.flag", Some(&flag)), "");
+    assert_ne!(
+        check_args(
+            "chat.flag",
+            Some(&serde_json::json!({"chat": "hub:1", "flag": "pinned", "on": true}))
+        ),
+        "",
+        "starred or important only"
+    );
     assert_eq!(check_data("chat.resume", Some(&resumed)), "");
     assert_eq!(
         check_args(
