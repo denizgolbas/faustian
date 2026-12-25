@@ -156,7 +156,12 @@ impl Hub {
             });
         };
         let cmd = match agent::claude_command(&self.root, &account) {
-            Ok(c) => c,
+            Ok((c, note)) => {
+                if let Some(n) = note {
+                    self.with_chat(&key, |e| e.chat.add("notice", &n));
+                }
+                c
+            }
             Err(e) => return fail(&self, e),
         };
         let weak = self.me.clone();
