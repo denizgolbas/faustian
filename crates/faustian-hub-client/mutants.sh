@@ -48,12 +48,12 @@ for m in "${MUTANTS[@]}"; do
   FROM="$from" TO="$to" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/' "$file"
   log="${RUNNER_TEMP:-/tmp}/mutant.log"
   # A mutant that does not compile proves nothing: it must build, then fail its tests.
-  if ! cargo test --locked -q -p faustian-hub-client --test hub --no-run >"$log" 2>&1; then
+  if ! cargo test --locked -q -p faustian-hub-client --features test-hub-stub --test hub --no-run >"$log" 2>&1; then
     tail -20 "$log"
     echo "::error::mutant '$name' does not compile"
     exit 2
   fi
-  if cargo test --locked -q -p faustian-hub-client --test hub >"$log" 2>&1; then
+  if cargo test --locked -q -p faustian-hub-client --features test-hub-stub --test hub >"$log" 2>&1; then
     echo "SURVIVED: $name"
     survived+=("$name")
   else

@@ -63,7 +63,7 @@ jobs:
       - name: test
         run: |
           set -o pipefail
-          cargo test --locked -p faustian-hub-client -- --nocapture 2>&1 | tee "$RUNNER_TEMP/test.log"
+          cargo test --locked -p faustian-hub-client --features test-hub-stub -- --nocapture 2>&1 | tee "$RUNNER_TEMP/test.log"
           { echo "### faustian-hub-client on ${{ runner.os }}"; grep -E "^test |test result" "$RUNNER_TEMP/test.log"; } >> "$GITHUB_STEP_SUMMARY"
       - name: mutation self-test
         if: runner.os != 'macOS'

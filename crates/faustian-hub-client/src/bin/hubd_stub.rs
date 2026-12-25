@@ -1,12 +1,14 @@
-//! `faustian-hubd-stub`: a stand-in for faustiand, for `faustian-hub-client`'s integration tests,
-//! until the hub's wire layer and ops exist (zzweap, 2mwct1; the alpha hub is the Node SEA one).
+//! `faustian-hubd-stub`: a **test-only stand-in** for faustiand, for `faustian-hub-client`'s
+//! integration test, until the hub's wire layer and ops exist (zzweap, 2mwct1; the alpha hub is
+//! the Node SEA one). Built only with the feature `test-hub-stub`; never shipped. It must not grow
+//! into a second hub: the test runs against the real faustiand with `FAUSTIAN_TEST_HUBD`.
 //!
 //! **Real:** the life cycle is faustian-hub-life's (`Hub::begin`: the lock, `hub.json`
 //! starting → ready → stopping, the crash journal, the stale-socket rule; `remote/hub.log`), the
 //! address is `faustian_link::discover`'s, the cookie is written fresh at each start and checked
 //! with `faustian_link::auth`, and the codec is faustian-link's over `faustian-proto`.
 //!
-//! **Stand-in:** NDJSON only, and these ops:
+//! **Stand-in:** NDJSON only, and these ops (shapes from faustian-proto's generated types):
 //! - `hub.status` → `{protocol, pid, epoch, connections, resumes, resets}`
 //! - `hub.stop` → answers, then stops cleanly (`hub.json` `stopping`)
 //! - `chat.subscribe {chat, since?: {epoch, seq}}` → `{chat, epoch, seq, sub, items: []}`, then
@@ -28,6 +30,10 @@ use faustian_link::auth;
 use faustian_link::codec::{Incoming, MsgReader, MsgWriter};
 use faustian_link::discover::Address;
 use faustian_link::transport::BoxIo;
+use faustian_proto::generated::ops::{
+    ChatSubscribeArgs, ChatUnsubscribeArgs, ChatUnsubscribeData, HubStatusData,
+};
+use faustian_proto::generated::types::{ChatDelta, ChatPage, DeltaOp, DeltaText};
 use faustian_proto::{Bye, CallResult, ErrorCode, Event, Framing, Msg, Welcome};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -459,6 +465,11 @@ fn result(id: u64, r: Result<Value, (ErrorCode, String)>) -> Msg {
     }
 }
 
+/// A generated type as JSON (they always serialise).
+fn wire<T: serde::Serialize>(v: &T) -> Value {
+    serde_json::to_value(v).expect("generated types serialise")
+}
+
 fn delta(sub: &str, seq: u64, fields: &Map<String, Value>) -> Msg {
     Msg::Event(Event {
         event: "chat.delta".into(),
@@ -486,14 +497,25 @@ fn on_call(
     };
     let str_arg = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_string);
     match op {
-        "hub.status" => reply(Ok(json!({
-            "protocol": faustian_proto::PROTOCOL,
-            "pid": std::process::id(),
-            "epoch": s.epoch,
-            "connections": s.conns.len(),
-            "resumes": s.resumes,
-            "resets": s.resets,
-        }))),
+        "hub.status" => {
+            // faustian-proto's HubStatusData, plus the stand-in's own counters (a real hub need
+            // not have them; the test reads them only when present).
+            let mut v = wire(&HubStatusData {
+                protocol: faustian_proto::PROTOCOL as u64,
+                phone: None,
+                phones: None,
+                windows: None,
+                jobs: None,
+                version: Some(env!("CARGO_PKG_VERSION").into()),
+                pid: Some(std::process::id() as u64),
+                state: Some("ready".into()),
+            });
+            v["epoch"] = json!(s.epoch);
+            v["connections"] = json!(s.conns.len());
+            v["resumes"] = json!(s.resumes);
+            v["resets"] = json!(s.resets);
+            reply(Ok(v))
+        }
         "hub.stop" => {
             reply(Ok(json!({"stopping": true})));
             drop(s);
@@ -505,15 +527,12 @@ fn on_call(
             });
         }
         "chat.subscribe" => {
-            let Some(chat) = str_arg("chat") else {
-                return reply(Err((
-                    ErrorCode::BadArgs,
-                    "chat.subscribe needs chat".into(),
-                )));
+            let a: ChatSubscribeArgs = match serde_json::from_value(Value::Object(args)) {
+                Ok(a) => a,
+                Err(e) => return reply(Err((ErrorCode::BadArgs, format!("chat.subscribe: {e}")))),
             };
-            let since = args
-                .get("since")
-                .and_then(|v| Some((v.get("epoch")?.as_u64()?, v.get("seq")?.as_u64()?)));
+            let chat = a.chat;
+            let since = a.since.map(|s| (s.epoch, s.seq));
             s.next_sub += 1;
             let sub = format!("s{}", s.next_sub);
             let (epoch, ring) = (s.epoch, s.ring);
@@ -528,12 +547,24 @@ fn on_call(
                 }
                 _ => None,
             };
-            let mut page = json!({
-                "chat": chat, "epoch": epoch, "seq": c.seq, "sub": sub, "items": [],
-            });
+            // The stand-in keeps no items: an empty page (first = total = seq).
+            let mut page = ChatPage {
+                chat: chat.clone(),
+                epoch,
+                seq: c.seq,
+                total: c.seq,
+                first: c.seq,
+                items: Vec::new(),
+                next_before: None,
+                meta: None,
+                open_cards: None,
+                form: None,
+                sub: Some(sub.clone()),
+                reset: None,
+            };
             match (&since, &replay) {
                 (Some(_), None) => {
-                    page["reset"] = json!(true);
+                    page.reset = Some(true);
                     s.resets += 1;
                 }
                 (Some(_), Some(_)) => s.resumes += 1,
@@ -542,17 +573,22 @@ fn on_call(
             if let Some(c) = s.conns.get_mut(&conn) {
                 c.subs.insert(sub.clone(), chat);
             }
-            reply(Ok(page));
+            reply(Ok(wire(&page)));
             for (n, fields) in replay.unwrap_or_default() {
                 let _ = out.send(Out::Msg(delta(&sub, n, &fields)));
             }
         }
         "chat.unsubscribe" => {
-            let sub = str_arg("sub").unwrap_or_default();
+            let a: ChatUnsubscribeArgs = match serde_json::from_value(Value::Object(args)) {
+                Ok(a) => a,
+                Err(e) => {
+                    return reply(Err((ErrorCode::BadArgs, format!("chat.unsubscribe: {e}"))));
+                }
+            };
             if let Some(c) = s.conns.get_mut(&conn) {
-                c.subs.remove(&sub);
+                c.subs.remove(&a.sub);
             }
-            reply(Ok(json!({"sub": sub})));
+            reply(Ok(wire(&ChatUnsubscribeData { sub: a.sub })));
         }
         "test.emit" => {
             let Some(chat) = str_arg("chat") else {
@@ -570,14 +606,20 @@ fn on_call(
                 });
                 c.seq += 1;
                 let seq = c.seq;
-                let mut fields = Map::new();
-                fields.insert("chat".into(), chat.clone().into());
-                fields.insert("epoch".into(), epoch.into());
-                fields.insert("total".into(), seq.into());
-                fields.insert(
-                    "ops".into(),
-                    json!([{"op": "text", "n": 0, "field": "text", "at": 0, "add": format!("{text} {seq}")}]),
-                );
+                let Value::Object(fields) = wire(&ChatDelta {
+                    chat: chat.clone(),
+                    epoch,
+                    total: seq,
+                    ops: vec![DeltaOp::Text(DeltaText {
+                        n: 0,
+                        field: "text".into(),
+                        at: 0,
+                        add: format!("{text} {seq}"),
+                    })],
+                    meta: None,
+                }) else {
+                    unreachable!("a struct serialises to an object")
+                };
                 c.ring.push_back((seq, fields.clone()));
                 while c.ring.len() > ring {
                     c.ring.pop_front();

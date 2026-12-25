@@ -6,12 +6,23 @@ license.workspace = true
 publish.workspace = true
 description = "HUB-11 (c98tv5): connect to faustiand, start it on demand (ensure_running), call, subscribe, and resume after a drop; on faustian-link and faustian-hub-life."
 
-# Stand-in for faustiand until the hub's wire layer and ops exist (zzweap, 2mwct1; the alpha hub
-# is the Node SEA one, plan/13 'hub dili'). The life cycle is the real one (faustian-hub-life:
-# lock, hub.json, address, cookie); the ops are a handful, enough for the integration test.
+# TEST-ONLY STAND-IN for faustiand, never part of a normal build: built only with the feature
+# `test-hub-stub` (crates.yml's --all-features, the faustian-hub-client workflow). It exists until
+# the hub's wire layer and ops do (zzweap, 2mwct1); the life cycle is the real one
+# (faustian-hub-life: lock, hub.json, address, cookie), the ops are a handful. It must not grow
+# into a second hub. The integration test runs against a real hub with FAUSTIAN_TEST_HUBD.
+[features]
+test-hub-stub = []
+
 [[bin]]
 name = "faustian-hubd-stub"
 path = "src/bin/hubd_stub.rs"
+required-features = ["test-hub-stub"]
+
+[[test]]
+name = "hub"
+path = "tests/hub.rs"
+required-features = ["test-hub-stub"]
 
 [dependencies]
 faustian-link = { path = "../faustian-link" }

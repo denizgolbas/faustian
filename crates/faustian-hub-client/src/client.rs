@@ -184,7 +184,9 @@ impl Dial for LocalDial {
 
 /// The root's last hub ended without saying `stopping`: `hub.json` names a process that is gone
 /// while `starting`, `ready` or `draining`. No file, an unreadable one, or any other state: not a
-/// crash, so a reconnect does not start a hub.
+/// crash, so a reconnect does not start a hub. That includes `failed` (#155's next push): like
+/// `stopping`, the hub let go, and only an explicit `ensure_running` starts the next one (the new
+/// process waits for the lock in faustian-hub-life, then takes over).
 fn crashed(root: &Root) -> bool {
     matches!(
         hub_json::read(&root.hub_json()),

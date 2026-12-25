@@ -1,10 +1,24 @@
 //! HUB-11's integration test (item c98tv5): against a hub process started on demand, on the
 //! socket (Unix) or pipe (Windows) the data root names.
 //!
-//! The hub is `faustian-hubd-stub`: faustian-hub-life's real life cycle (lock, `hub.json`, crash
-//! journal, address, cookie) with a stand-in op set, until faustiand has its wire layer (see the
-//! binary's docs). Every test uses its own scratch data root, and kills the hub it started
-//! through the pid in that root's `hub.json` (never by name).
+//! **The hub comes from one place, [`hub_under_test`]:** `FAUSTIAN_TEST_HUBD` (the real faustiand,
+//! once it has its wire layer; started with `FAUSTIAN_TEST_OPS=1`), else the test-only stand-in
+//! `faustian-hubd-stub` (faustian-hub-life's real life cycle with a few ops; see its docs). What
+//! the tests need from a hub:
+//! - the handshake: NDJSON, `welcome` with protocol 4, `client` and `nonce`, then the cookie's
+//!   `auth`;
+//! - `hub.status` (`HubStatusData` with `protocol` and `pid`), `hub.stop` (clean stop);
+//! - `chat.subscribe {chat, since?}` → `ChatPage` with `sub`, `epoch`, `seq`, then `chat.delta`
+//!   events with the subscription's `seq`; with `since` in the ring, exactly the missed deltas,
+//!   else `reset: true`; a new epoch for each start; `chat.unsubscribe {sub}`;
+//! - test ops: `test.emit {chat, n, text}` → `{seq, live}` (deltas whose text op adds
+//!   `"<text> <seq>"`), `test.drop {client}` (closes that connection at once).
+//!
+//! The tests of the client's own start errors (a failed start, a hub never ready) use the stand-in
+//! always: they need a hub that fails on purpose.
+//!
+//! Every test uses its own scratch data root, and kills every hub process it spawned (the
+//! `Starter` records them), never by name.
 
 use faustian_hub_client::{
     ConnectError, HubClient, HubOpts, HubProgram, StartError, ensure_running,
@@ -62,7 +76,7 @@ impl Scratch {
     }
 
     fn opts(&self, may_start: bool) -> HubOpts {
-        self.opts_with(may_start, stub())
+        self.opts_with(may_start, hub_under_test())
     }
 
     fn opts_with(&self, may_start: bool, program: HubProgram) -> HubOpts {
@@ -111,10 +125,13 @@ impl Drop for Scratch {
     }
 }
 
-/// The stub, exiting by itself after 20 s without a connection (a test that fails half-way
-/// leaves nothing running for long).
-fn stub() -> HubProgram {
-    HubProgram::new(STUB).arg("--idle-ms").arg("20000")
+/// The hub the tests run against: `FAUSTIAN_TEST_HUBD`, else the stand-in, which exits by itself
+/// after 20 s without a connection (a test that fails half-way leaves nothing running for long).
+fn hub_under_test() -> HubProgram {
+    match std::env::var_os("FAUSTIAN_TEST_HUBD").filter(|p| !p.is_empty()) {
+        Some(real) => HubProgram::new(real).env("FAUSTIAN_TEST_OPS", "1"),
+        None => HubProgram::new(STUB).arg("--idle-ms").arg("20000"),
+    }
 }
 
 fn kill(pid: u32) {
@@ -200,7 +217,6 @@ async fn starts_on_demand_calls_subscribes_and_resumes_after_a_drop() {
         "the call reached the hub that was started"
     );
     assert_eq!(status["protocol"], faustian_proto::PROTOCOL);
-    let epoch = status["epoch"].as_u64().unwrap();
 
     // A second client finds the running hub: no second start.
     let b = HubClient::connect(scratch.opts(true)).await.unwrap();
@@ -209,10 +225,8 @@ async fn starts_on_demand_calls_subscribes_and_resumes_after_a_drop() {
 
     // Subscribe.
     let (page, mut stream) = a.subscribe_chat("c1").await.unwrap();
-    assert_eq!(
-        (page["epoch"].as_u64(), page["seq"].as_u64()),
-        (Some(epoch), Some(0))
-    );
+    assert_eq!(page["seq"].as_u64(), Some(0));
+    let epoch = page["epoch"].as_u64().expect("the page has an epoch");
 
     let emit = |n: u64| {
         let b = b.clone();
@@ -275,11 +289,14 @@ async fn starts_on_demand_calls_subscribes_and_resumes_after_a_drop() {
     );
     assert_eq!(a.link().stats().connections, 2, "one reconnect");
     let st: Value = b.call_raw("hub.status", json!({})).await.unwrap();
-    assert_eq!(
-        (st["resumes"].as_u64(), st["resets"].as_u64()),
-        (Some(1), Some(0)),
-        "the hub replayed from the client's seq; it did not reset"
-    );
+    // The stand-in counts resumes; a hub without the counters is judged by the stream alone.
+    if st.get("resumes").is_some() {
+        assert_eq!(
+            (st["resumes"].as_u64(), st["resets"].as_u64()),
+            (Some(1), Some(0)),
+            "the hub replayed from the client's seq; it did not reset"
+        );
+    }
     assert_eq!(st["pid"], pid, "the same hub throughout");
 
     stop_hub(&b, &scratch).await;
