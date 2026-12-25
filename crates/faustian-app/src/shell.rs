@@ -58,6 +58,9 @@ const V2: &[(&str, &[u8])] = &[
 /// Where the page finds the tools' logos (v2's state `logoBase`).
 pub const LOGO_BASE: &str = "/v2/tools/";
 
+/// [`crate::focus::start_js`] for the shell page, made once.
+static FOCUS_START: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 /// The shell page's files; every one gets the CSP header.
 pub fn asset(path: &str) -> Option<Asset> {
     const JS: &str = "text/javascript; charset=utf-8";
@@ -69,6 +72,15 @@ pub fn asset(path: &str) -> Option<Asset> {
             include_bytes!("../assets/shell/index.html"),
         ),
         "/shell/compat.js" => (JS, include_bytes!("../assets/shell/compat.js")),
+        // The focus handover (crate::focus): the page has no composer, and Escape stays v2's
+        // own key (it closes its menus, dialogs and panels).
+        "/focus.js" => (JS, crate::focus::PAGE_JS),
+        "/shell/focus-start.js" => (
+            JS,
+            FOCUS_START
+                .get_or_init(|| crate::focus::start_js(None, false))
+                .as_bytes(),
+        ),
         // The theme variables a VS Code web view gave v2's pages: the chat page's.
         "/shell/theme.css" => (CSS, include_bytes!("../assets/chat/theme.css")),
         p => match p
@@ -147,6 +159,12 @@ mod tests {
         let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("no {s}"));
         assert!(at("/bridge.js") < at("/shell/compat.js"));
         assert!(at("/shell/compat.js") < at("/v2/shell/states.js"));
+        // The focus handover after the bridge, its start after it; Escape stays the page's.
+        assert!(at("/bridge.js") < at("/focus.js"));
+        assert!(at("/focus.js") < at("/shell/focus-start.js"));
+        let start = std::str::from_utf8(asset("/shell/focus-start.js").unwrap().body).unwrap();
+        assert!(start.contains("faustianFocus.start") && start.contains("escape: false"));
+        assert!(!start.contains("data-composer"));
         assert!(at("/v2/shell/shell.js") < at("/v2/shell/areas/ajanlar.js"));
         let js = std::str::from_utf8(asset("/shell/compat.js").unwrap().body).unwrap();
         assert!(js.contains("kind: \"shell\"") && js.contains("B.ready()"));
