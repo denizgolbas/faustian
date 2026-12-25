@@ -1907,6 +1907,7 @@ dependencies = [
  "s1-bridge",
  "serde",
  "serde_json",
+ "t01-driver",
  "tempfile",
  "tokio",
  "wry",
