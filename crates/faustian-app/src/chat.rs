@@ -21,6 +21,7 @@ pub const URLS: Urls<'static> = Urls {
     // After v2's strings: the focus handover's page script and its start (crate::focus).
     boot: &["/chat/boot.js", "/focus.js", "/chat/focus-start.js"],
     css: &["/chat/theme.css"],
+    pane_css: "/chat/pane.css",
 };
 
 const STRINGS: &str = include_str!("../assets/v2/strings.json");
@@ -50,12 +51,29 @@ const V2: &[(&str, &[u8])] = &[
     ),
 ];
 
-/// `tr` when the system's language is Turkish (`LC_ALL`, `LC_MESSAGES`, `LANG`), else `en`:
-/// v2's rule for its own strings.
+/// `tr` when the user's language is Turkish, else `en`: v2's rule for its own strings. The
+/// first of `LC_ALL`, `LC_MESSAGES`, `LANG` that names a language decides; `C` and `POSIX` name
+/// none (a terminal's `LANG=C.UTF-8`), and without one the system's preferred language does
+/// (macOS: its language list).
 pub fn language() -> &'static str {
-    let asked = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+    let env = ["LC_ALL", "LC_MESSAGES", "LANG"].map(|k| std::env::var(k).ok());
+    language_of(env, sys_locale::get_locales())
+}
+
+/// [`language`] from the variables' values, in that order, and the system's languages.
+fn language_of(
+    env: impl IntoIterator<Item = Option<String>>,
+    system: impl IntoIterator<Item = String>,
+) -> &'static str {
+    let names = |v: &String| {
+        let lang = v.split(['.', '@']).next().unwrap_or("");
+        !lang.is_empty() && lang != "C" && lang != "POSIX"
+    };
+    let asked = env
+        .into_iter()
+        .flatten()
+        .find(names)
+        .or_else(|| system.into_iter().find(names))
         .unwrap_or_default();
     if asked.to_ascii_lowercase().starts_with("tr") {
         "tr"
@@ -103,6 +121,7 @@ pub fn asset(path: &str) -> Option<Asset> {
             FOCUS_START.get_or_init(|| leak(crate::focus::start_js(Some("#input"), false))),
         ),
         "/chat/theme.css" => (CSS, include_bytes!("../assets/chat/theme.css")),
+        "/chat/pane.css" => (CSS, page::PANE_CSS.as_bytes()),
         p => match p
             .strip_prefix("/v2/")
             .and_then(|f| V2.iter().find(|(n, _)| *n == f))
@@ -144,7 +163,7 @@ mod tests {
             .collect();
         assert_eq!(
             refs.len(),
-            2 + URLS.boot.len() + URLS.css.len() + page::CHAT_JS.len() + page::CHAT_CSS.len(),
+            3 + URLS.boot.len() + URLS.css.len() + page::CHAT_JS.len() + page::CHAT_CSS.len(),
             "{refs:?}"
         );
         for r in refs {
@@ -195,5 +214,58 @@ mod tests {
             "an unknown language falls back to English"
         );
         assert!(fa_island_proto::IslandBridge::new(KIND, Platform::Mac, false).is_some());
+    }
+
+    #[test]
+    fn the_language_is_the_first_one_named_then_the_systems() {
+        let env = |v: [Option<&str>; 3]| v.map(|x| x.map(str::to_string));
+        let sys = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        // A terminal's LANG=C.UTF-8 names no language: the system's (macOS: tr-TR) decides.
+        assert_eq!(
+            language_of(env([None, None, Some("C.UTF-8")]), sys(&["tr-TR"])),
+            "tr"
+        );
+        assert_eq!(
+            language_of(env([None, None, Some("POSIX")]), sys(&["tr-TR"])),
+            "tr"
+        );
+        assert_eq!(
+            language_of(env([None, None, None]), sys(&["tr-TR", "en-US"])),
+            "tr"
+        );
+        assert_eq!(
+            language_of(env([None, None, None]), sys(&["en-US", "tr-TR"])),
+            "en"
+        );
+        // One named wins over the system, the first named over the rest.
+        assert_eq!(
+            language_of(env([None, None, Some("en_US.UTF-8")]), sys(&["tr-TR"])),
+            "en"
+        );
+        assert_eq!(
+            language_of(
+                env([Some("tr_TR.UTF-8"), None, Some("en_US.UTF-8")]),
+                sys(&[])
+            ),
+            "tr"
+        );
+        assert_eq!(
+            language_of(env([Some(""), Some("C"), Some("tr_TR")]), sys(&["en"])),
+            "tr"
+        );
+        assert_eq!(language_of(env([None, None, None]), sys(&[])), "en");
+    }
+
+    /// The page links fa-chat-pane's own stylesheet last, so its rules (the buttons no hub op
+    /// answers yet, hidden) are over v2's.
+    #[test]
+    fn the_panes_stylesheet_comes_after_v2s() {
+        let html = std::str::from_utf8(asset(START).unwrap().body).unwrap();
+        let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} missing"));
+        assert!(at("/v2/shell/chat-skin.css") < at("/chat/pane.css"));
+        let css = std::str::from_utf8(asset("/chat/pane.css").unwrap().body).unwrap();
+        for b in ["attach", "commands", "mode"] {
+            assert!(css.contains(&format!("[data-act=\"{b}\"]")), "{b} hidden");
+        }
     }
 }

@@ -4,7 +4,7 @@
 
 use std::{borrow::Cow, collections::HashMap, fs, path::Path};
 
-use fa_chat_pane::page::{COMPAT_JS, Urls, chat_html};
+use fa_chat_pane::page::{COMPAT_JS, PANE_CSS, Urls, chat_html};
 use serde_json::Value;
 
 /// S3's VS Code theme variables, which v2's stylesheets read.
@@ -15,6 +15,7 @@ pub const URLS: Urls<'static> = Urls {
     compat: "/chat/compat.js",
     boot: &["/chat/boot.js"],
     css: &["/chat/theme.css"],
+    pane_css: "/chat/pane.css",
 };
 
 /// The island CSP as the app sends it (s1-bridge's): no inline script, no style attributes.
@@ -80,6 +81,7 @@ impl Files {
             "/" | "/index.html" => ("", Cow::Borrowed(self.index.as_bytes())),
             "/chat/compat.js" => text(COMPAT_JS)?,
             "/chat/theme.css" => text(THEME_CSS)?,
+            "/chat/pane.css" => text(PANE_CSS)?,
             "/chat/boot.js" => ("", Cow::Borrowed(self.boot.as_bytes())),
             "/bridge.js" => {
                 let a = s1_bridge::assets::shared(path)?;

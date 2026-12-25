@@ -16,9 +16,19 @@ fn the_origin_serves_the_page_the_shim_the_bridge_and_v2s_files() {
     let (ct, page) = f.get("/index.html").unwrap();
     assert!(ct.starts_with("text/html"));
     let page = String::from_utf8(page.into_owned()).unwrap();
-    for src in ["/bridge.js", URLS.compat, "/chat/boot.js", "/v2/chat.js"] {
+    for src in [
+        "/bridge.js",
+        URLS.compat,
+        "/chat/boot.js",
+        "/v2/chat.js",
+        URLS.pane_css,
+    ] {
         assert!(page.contains(src), "{src}");
     }
+    // fa-chat-pane's own rules, served as CSS.
+    let (ct, css) = f.get(URLS.pane_css).unwrap();
+    assert!(ct.starts_with("text/css"));
+    assert!(String::from_utf8_lossy(&css).contains("[data-act=\"attach\"]"));
     assert!(
         f.get("/chat/compat.js")
             .unwrap()
