@@ -15,6 +15,10 @@
 //!   the deltas after `since` from the chat's ring; `reset: true` when the epoch differs or `since`
 //!   left the ring. Every chat name exists (it is made on first use).
 //! - `chat.unsubscribe {sub}`
+//! - Ü0 (`faustian_hub_client::app`): `accounts.list` → one account `stub-account`;
+//!   `agent.start {account}` → `{chat: "stub:<n>"}`; `chat.send {chat, text}` → three deltas
+//!   whose text ops on item 1 add up to `"echo: <text>"`, then `{chat, status: "sent"}`;
+//!   `chat.stop {chat}` → `{chat, state: "idle"}`.
 //! - `test.emit {chat, n?, text?}` → `n` deltas (`chat.delta`, `seq` + 1 each); answers
 //!   `{seq, live}`, `live` = deltas handed to subscribers.
 //! - `test.drop {client?}` → closes that connection (the welcome's `client`; default the caller's).
@@ -35,7 +39,8 @@ use faustian_link::codec::{Incoming, MsgReader, MsgWriter};
 use faustian_link::discover::Address;
 use faustian_link::transport::BoxIo;
 use faustian_proto::generated::ops::{
-    ChatSubscribeArgs, ChatUnsubscribeArgs, ChatUnsubscribeData, HubStatusData,
+    ChatSendArgs, ChatSendData, ChatStopArgs, ChatStopData, ChatSubscribeArgs, ChatUnsubscribeArgs,
+    ChatUnsubscribeData, HubStatusData,
 };
 use faustian_proto::generated::types::{ChatDelta, ChatPage, DeltaOp, DeltaText};
 use faustian_proto::{Bye, CallResult, ErrorCode, Event, Framing, Msg, Welcome};
@@ -521,6 +526,40 @@ fn delta(sub: &str, seq: u64, fields: &Map<String, Value>) -> Msg {
     })
 }
 
+/// One delta with one text op on `chat`: kept in its ring, handed to its subscribers. Returns
+/// the delta's `seq` and how many subscribers got it.
+fn emit(s: &mut State, chat: &str, op: DeltaText) -> (u64, u64) {
+    let (epoch, ring) = (s.epoch, s.ring);
+    let c = s.chats.entry(chat.to_string()).or_insert_with(|| Chat {
+        seq: 0,
+        ring: VecDeque::new(),
+    });
+    c.seq += 1;
+    let seq = c.seq;
+    let Value::Object(fields) = wire(&ChatDelta {
+        chat: chat.to_string(),
+        epoch,
+        total: seq,
+        ops: vec![DeltaOp::Text(op)],
+        meta: None,
+    }) else {
+        unreachable!("a struct serialises to an object")
+    };
+    c.ring.push_back((seq, fields.clone()));
+    while c.ring.len() > ring {
+        c.ring.pop_front();
+    }
+    let mut live = 0;
+    for k in s.conns.values() {
+        for (sub, ch) in &k.subs {
+            if ch == chat && k.out.send(Out::Msg(delta(sub, seq, &fields))).is_ok() {
+                live += 1;
+            }
+        }
+    }
+    (seq, live)
+}
+
 fn on_call(
     st: &Shared,
     conn: u64,
@@ -632,48 +671,92 @@ fn on_call(
             }
             reply(Ok(wire(&ChatUnsubscribeData { sub: a.sub })));
         }
+        // Ü0's ops (crate::app), as small as a test needs: one account, a chat per start, and an
+        // answer to each message streamed as three text deltas on the chat's item 1.
+        "accounts.list" => reply(Ok(json!({"accounts": [
+            {"id": "stub-account", "label": "Stand-in", "tool": "stub"}
+        ]}))),
+        "agent.start" => {
+            let Some(account) = str_arg("account") else {
+                return reply(Err((
+                    ErrorCode::BadArgs,
+                    "agent.start needs account".into(),
+                )));
+            };
+            if account != "stub-account" {
+                return reply(Err((ErrorCode::NotFound, format!("no account {account}"))));
+            }
+            s.next_sub += 1;
+            reply(Ok(json!({"chat": format!("stub:{}", s.next_sub)})))
+        }
+        "chat.send" => {
+            let a: ChatSendArgs = match serde_json::from_value(Value::Object(args)) {
+                Ok(a) => a,
+                Err(e) => return reply(Err((ErrorCode::BadArgs, format!("chat.send: {e}")))),
+            };
+            let answer = format!("echo: {}", a.text);
+            let chars: Vec<char> = answer.chars().collect();
+            let third = chars.len().div_ceil(3).max(1);
+            let mut at = 0u64;
+            for part in chars.chunks(third) {
+                let add: String = part.iter().collect();
+                let len = add.encode_utf16().count() as u64;
+                emit(
+                    &mut s,
+                    &a.chat,
+                    DeltaText {
+                        n: 1,
+                        field: "text".into(),
+                        at,
+                        add,
+                    },
+                );
+                at += len;
+            }
+            reply(Ok(wire(&ChatSendData {
+                chat: Some(a.chat),
+                nickname: None,
+                message_id: None,
+                status: Some("sent".into()),
+                state: None,
+                queued: None,
+                reply: None,
+                pending: None,
+                note: None,
+            })))
+        }
+        "chat.stop" => {
+            let a: ChatStopArgs = match serde_json::from_value(Value::Object(args)) {
+                Ok(a) => a,
+                Err(e) => return reply(Err((ErrorCode::BadArgs, format!("chat.stop: {e}")))),
+            };
+            reply(Ok(wire(&ChatStopData {
+                chat: a.chat,
+                state: Some("idle".into()),
+            })))
+        }
         "test.emit" => {
             let Some(chat) = str_arg("chat") else {
                 return reply(Err((ErrorCode::BadArgs, "test.emit needs chat".into())));
             };
             let n = args.get("n").and_then(Value::as_u64).unwrap_or(1);
             let text = str_arg("text").unwrap_or_else(|| "delta".into());
-            let (epoch, ring) = (s.epoch, s.ring);
-            let mut live = 0u64;
-            let mut last = 0;
+            let (mut live, mut last) = (0u64, 0u64);
             for _ in 0..n {
-                let c = s.chats.entry(chat.clone()).or_insert_with(|| Chat {
-                    seq: 0,
-                    ring: VecDeque::new(),
-                });
-                c.seq += 1;
-                let seq = c.seq;
-                let Value::Object(fields) = wire(&ChatDelta {
-                    chat: chat.clone(),
-                    epoch,
-                    total: seq,
-                    ops: vec![DeltaOp::Text(DeltaText {
+                let seq = s.chats.get(&chat).map_or(0, |c| c.seq) + 1;
+                let add = format!("{text} {seq}");
+                let (seq, l) = emit(
+                    &mut s,
+                    &chat,
+                    DeltaText {
                         n: 0,
                         field: "text".into(),
                         at: 0,
-                        add: format!("{text} {seq}"),
-                    })],
-                    meta: None,
-                }) else {
-                    unreachable!("a struct serialises to an object")
-                };
-                c.ring.push_back((seq, fields.clone()));
-                while c.ring.len() > ring {
-                    c.ring.pop_front();
-                }
+                        add,
+                    },
+                );
+                live += l;
                 last = seq;
-                for k in s.conns.values() {
-                    for (sub, ch) in &k.subs {
-                        if *ch == chat && k.out.send(Out::Msg(delta(sub, seq, &fields))).is_ok() {
-                            live += 1;
-                        }
-                    }
-                }
             }
             reply(Ok(json!({"seq": last, "live": live})));
         }
