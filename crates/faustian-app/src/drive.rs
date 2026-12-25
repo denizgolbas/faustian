@@ -436,6 +436,18 @@ mod on {
                     })
                 })
             }
+            // The folder the system's picker would give after "Klasör seç…" (no panel opens
+            // under the driver): `{path}`, or no path for a closed picker.
+            "folder.pick" => {
+                let path = p["path"].as_str().map(str::to_string);
+                let done = this.update(cx, |w, _| w.folder_picked(path));
+                with(|d| {
+                    d.send(match done {
+                        Ok(()) => Response::ok(re, json!({})),
+                        Err(e) => Response::err(re, "gone", e.to_string()),
+                    })
+                })
+            }
             "quit" => {
                 with(|d| {
                     d.send(Response::ok(re, json!({})));
