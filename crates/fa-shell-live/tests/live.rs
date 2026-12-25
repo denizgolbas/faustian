@@ -224,6 +224,12 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         assert_eq!(row["name"], "Ada");
         assert_eq!(row["state"], "idle");
 
+        // agent.start made the account's folder, with no sign-in in it: read again (as after a
+        // sign-in), the hub says it is signed out.
+        to_shell.send(ShellIn::Accounts).unwrap();
+        let s = state_until(&mut out_rx, &mut seen, |s| s["accounts"][0]["signedIn"] == false).await;
+        assert_eq!(s["accounts"][0]["id"], "claude");
+
         // The island made again: the new page is drawn as it was.
         to_shell.send(ShellIn::Gone).unwrap();
         to_shell.send(ShellIn::Ready).unwrap();
