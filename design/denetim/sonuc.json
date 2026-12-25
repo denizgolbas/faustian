@@ -24,11 +24,11 @@
   "tokenPairsFailed": 0,
   "failures": 0,
   "infoPages": 42,
-  "infoWarnings": 30,
+  "infoWarnings": 31,
   "pseudoPages": 124,
-  "pseudoClipped": 208,
+  "pseudoClipped": 240,
   "pseudoNew": 0,
-  "pseudoKnown": 208
+  "pseudoKnown": 240
  },
  "failures": [],
  "pages": [

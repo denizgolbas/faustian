@@ -84,6 +84,7 @@
 - projeler/scale=125: kırpma: denetim kabının kenarını geçiyor: "#198" (t-meta ink-info row)
 - projeler/scale=125: kırpma: denetim kabının kenarını geçiyor: "#211" (t-meta ink-info row)
 - projeler/scale=125: kırpma: denetim kabının kenarını geçiyor: "#204" (t-meta ink-info row)
+- onizleme-tarayici/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "JPEG kareler · 15 fps · yalnız izlersin, tıklamaların ajana " ()
 - onizleme-telefon/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%62" (t-meta)
 - onizleme-telefon/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%18" (t-meta)
 - onizleme-telefon/scale=125: kırpma: metin kabından taşıp kesiliyor (… yok): "%40" (t-meta)

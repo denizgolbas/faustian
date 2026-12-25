@@ -32,7 +32,7 @@
   .frame .site { margin: 10px; border-radius: var(--r-md); border: 1px solid var(--line-2); flex: 1; zoom: .62; }
   .sum { position: relative; }
   .frame .cursor { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 30%, transparent); z-index: 3; }
-  .frame-foot { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line-1); font-size: var(--t-meta); color: var(--tx-2); flex: none; }
+  .frame-foot { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line-1); font-size: var(--t-meta); color: var(--tx-2); white-space: nowrap; flex: none; }
   .agent-label { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--c) 16%, var(--bg-2)); color: var(--c); font-size: var(--t-meta); font-weight: var(--w-semi); white-space: nowrap; flex: none; }
   .console { height: 200px; flex: none; border-top: 1px solid var(--line-2); background: var(--bg-1); display: flex; flex-direction: column; min-height: 0; }
   .console .ln { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 3px 10px; font: var(--t-meta)/var(--lh-meta) var(--font-mono); border-bottom: 1px solid var(--line-1); white-space: nowrap; }

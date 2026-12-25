@@ -462,6 +462,26 @@ mod tests {
         }
     }
 
+    /// `scan_dir` is what screen crates call: it must report a planted file, honour `exempt`,
+    /// and stay quiet about a clean one.
+    #[test]
+    fn scan_dir_reports_a_planted_file_in_a_directory() {
+        let dir = std::env::temp_dir().join(format!("fa-ui-scan-{}", std::process::id()));
+        let sub = dir.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(
+            sub.join("screen.rs"),
+            "fn f() { div().id(\"x\").on_click(|_, _, _| {}); }",
+        )
+        .unwrap();
+        std::fs::write(dir.join("clean.rs"), "fn g() { let a = 1; }").unwrap();
+        let hits = scan_dir(&dir, &[]).unwrap();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert!(hits[0].0.ends_with("screen.rs") && hits[0].1.contains(&".on_click("));
+        assert!(scan_dir(&dir, &["screen.rs"]).unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn the_source_scan_sees_raw_interactive_elements() {
         assert!(!raw_interactive_hits("div().id(\"x\").on_click(|_, _, _| {})").is_empty());

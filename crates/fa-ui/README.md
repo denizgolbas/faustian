@@ -23,3 +23,6 @@ from `faustian-tokens`, which is generated from `design/tokens/tokens.json` and
 - A clickable element without a role has no node in GPUI's tree; `a11y::scan_dir` (source scan) is what stops it.
   Screen crates call it over their own `src` in a test.
 - Component coverage: `gpui_ui::IMPLEMENTED` + `PENDING` is the whole catalogue (a test).
+- Known gap: the `accessibility_id` (AccessKit author id, what UIA `AutomationId` / `AXIdentifier` / AT-SPI id are made from)
+  cannot be checked: GPUI 0.3.0's tree dump does not write it (`window/a11y/debug.rs`) and its internals are `pub(crate)`.
+  The tree lint reads the element id instead, which the components set from the same `TestId`.

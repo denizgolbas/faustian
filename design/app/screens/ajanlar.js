@@ -55,7 +55,7 @@
           <div class="row"><span class="grow">tema/renkler.ts</span><span class="ink-ok">+2</span><span class="ink-err">−2</span></div>
           <div class="row"><span class="grow">form/odak.test.tsx</span><span class="ink-ok">+38</span></div>
         </div>
-        <div class="row" style="padding:0 14px 12px;flex-wrap:wrap">${btn(t('İncele', 'Review'), { kind: 'primary', sm: true, icon: 'diff', kbd: '⌃⌘4' })}${btn(t('Hepsini kabul et', 'Accept all'), { sm: true })}<span class="grow"></span>${btn(t('Arşivle', 'Archive'), { sm: true, kind: 'ghost' })}</div>
+        <div class="row" style="padding:0 14px 12px">${btn(t('İncele', 'Review'), { kind: 'primary', sm: true, icon: 'diff', kbd: '⌃⌘4' })}${btn(t('Hepsini kabul et', 'Accept all'), { sm: true })}<span class="grow"></span>${btn(t('Arşivle', 'Archive'), { sm: true, kind: 'ghost' })}</div>
       </div>
     </div>${F.composer(A('erisim'), { sm: true, ph: t('Devam ettir…', 'Follow up…') })}`;
 

@@ -29,6 +29,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const design = join(here, '..');
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+const bundledFontCss = () => {
+  const f = n => pathToFileURL(join(here, 'fonts', n)).href;
+  return `@font-face{font-family:"Noto Sans";src:url("${f('NotoSans-VF.woff')}") format("woff");font-weight:100 900}
+@font-face{font-family:"Noto Sans Mono";src:url("${f('NotoSansMono-VF.woff')}") format("woff");font-weight:100 900}
+@font-face{font-family:"Noto Sans Math";src:url("${f('NotoSansMath-arrows.woff')}") format("woff");font-weight:100 900}
+:root{--font-ui:"Noto Sans","Noto Sans Math",sans-serif;--font-mono:"Noto Sans Mono","Noto Sans Math",monospace}`;
+};
 const arg = n => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : undefined; };
 const quick = process.argv.includes('--quick');
 // KLAVYE.md'nin uygulama tuşları: yalnız tuş tablolarından ve tuş listelerinden okunur ("Her yerde", "Ajanlar ve düzen",
@@ -177,6 +184,8 @@ async function main() {
       const j = jobs[i++];
       await page.goto(url(`screen=${j.screen}&state=${j.state}&theme=${j.theme}&lang=${j.lang}${j.extra ? '&' + j.extra : ''}`));
       await page.waitForSelector('body[data-ready="1"]');
+      // sözde dil sayfaları: sistem yazı tipi yerine pakete konan Noto Sans (tools/fonts), böylece kırpma listesi işletim sistemine bağlı olmaz
+      if (j.pseudo) { await page.addStyleTag({ content: bundledFontCss() }); await page.evaluate(() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))); }
       const focus = !j.info && ((j.theme === 'dark' && j.lang === 'tr') || (j.theme === 'light' && j.lang === 'en') || j.theme === 'dark-warm');
       const r = await auditPage(page, cdp, { pixels: !j.info, focus, catalogue: j.screen === 'katalog' && !j.info ? { group: j.state } : null });
       if (j.pseudo) r.pseudoOk = await pseudoTranslated(page);
@@ -194,12 +203,17 @@ async function main() {
   const pseudoRows = pseudo.flatMap(r => r.clip.map(c => ({ key: keyOf(r, c), screen: r.screen, state: r.state, why: c.why, text: c.text, cls: c.cls, px: c.px })));
   const known = new Set(process.env.FAUSTIAN_PSEUDO_KNOWN !== undefined ? JSON.parse(process.env.FAUSTIAN_PSEUDO_KNOWN) : JSON.parse(readFileSync(join(design, 'i18n', 'pseudo-known.json'), 'utf8')).entries);
   const fresh = pseudoRows.filter(x => !known.has(x.key));
+  // tam koşuda artık görülmeyen kayıt da kırmızı: bayat kayıt silinir (yoksa aynı kırpma geri geldiğinde gizlenir)
+  const complete = !only && !quick && (!arg('lang') || arg('lang').split(',').includes('pseudo'));
+  const seen = new Set(pseudoRows.map(x => x.key));
+  const stale = complete ? [...known].filter(k => !seen.has(k)) : [];
+  for (const k of stale) failures.push({ where: 'sözde dil', what: `bilinenler listesinde artık görülmeyen kayıt (silin): ${k}` });
   for (const r of pseudo) if (!r.pseudoOk) failures.push({ where: `${r.screen}/${r.state}/pseudo`, what: 'sözde dil çevrilmedi (metin köşeli parantezli ve aksanlı değil)' });
   for (const x of fresh) failures.push({ where: `${x.screen}/${x.state}/pseudo`, what: `sözde dilde YENİ kırpma (${x.px} px): ${x.why}: "${x.text}" (${x.cls}); düzeltin ya da bilinenlere yazın (design/i18n/pseudo-known.json)` });
   if (process.env.FAUSTIAN_PSEUDO_LIST) writeFileSync(process.env.FAUSTIAN_PSEUDO_LIST, JSON.stringify(pseudoRows, null, 1));
   if (!arg('lang') || arg('lang').includes('pseudo')) {
     for (const x of pseudoRows) console.log(`SÖZDE ${x.key} (${x.cls}) ${x.px}px`);
-    console.log(`sözde dil: ${pseudo.length} sayfa, ${pseudoRows.length} kırpılan metin, ${fresh.length} yeni, ${known.size} bilinen`);
+    console.log(`sözde dil: ${pseudo.length} sayfa, ${pseudoRows.length} kırpılan metin, ${fresh.length} yeni, ${stale.length} bayat, ${known.size} bilinen`);
   }
   const info = results.filter(r => r.info && !r.pseudo);
   const warnings = info.flatMap(r => pageFailures(r, `${r.screen}/${r.extra}`).map(f => `${f.where}: ${f.what}`));

@@ -139,7 +139,7 @@
     const [ios, and] = DEVS();
     const fail = `<div class="scr" style="align-items:center;justify-content:center;padding:18px;text-align:center;gap:10px;background:var(--bg-2)">${ic('alert', 'lg ink-err')}<b>${t('Açılamadı', 'Could not boot')}</b><span class="t-meta tx-2">${t('Diskte yer yok: simülatör için 6 GB gerekli, 2,1 GB boş.', 'Out of disk space: the simulator needs 6 GB, 2.1 GB free.')}</span></div>`;
     return page({ meta: t('iPhone 16 açılamadı', 'iPhone 16 failed to boot'), devs: [{ ...ios, state: 'err' }, and, ...DEVS().slice(2)],
-      extra: `<div class="errbox">${ic('alert', 'sm')}<div class="col gap-1"><b>${t('simctl hatası', 'simctl error')}</b><div class="logs"><span class="e">Unable to boot device: No space left on device</span><span>xcrun simctl boot 6F2A…</span></div><div class="row" style="margin-top:6px;flex-wrap:wrap">${btn(t('Yeniden dene', 'Try again'), { sm: true })}${btn(t('Hatayı ajana ver', 'Give error to agent'), { sm: true, kind: 'ghost' })}</div></div></div>`,
+      extra: `<div class="errbox">${ic('alert', 'sm')}<div class="col gap-1"><b>${t('simctl hatası', 'simctl error')}</b><div class="logs"><span class="e">Unable to boot device: No space left on device</span><span>xcrun simctl boot 6F2A…</span></div><div class="row" style="margin-top:6px">${btn(t('Yeniden dene', 'Try again'), { sm: true })}${btn(t('Hatayı ajana ver', 'Give error to agent'), { sm: true, kind: 'ghost' })}</div></div></div>`,
       body: device(ios, { screen: fail, acts: false, cap: F.tag(t('Açılamadı', 'Failed'), 'err') }) + device(and) });
   }
 

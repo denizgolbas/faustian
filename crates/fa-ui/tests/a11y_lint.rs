@@ -7,7 +7,7 @@ use fa_ui::{
     gpui_ui::{
         Badge, Banner, Button, ButtonVariant, Checkbox, IMPLEMENTED, IconButton, MenuItem, Meter,
         PENDING, StatusPill, Tab, TextField, Toggle, ak_role, locale, theme,
-        tree_lint::{TreeViolation, label_of, lint_tree},
+        tree_lint::{TreeViolation, label_of, lint_tree, numeric_value_of},
     },
     i18n::Locale,
 };
@@ -238,6 +238,12 @@ fn every_real_component_is_green_in_the_gpui_tree_and_keeps_its_name(cx: &mut Te
     ] {
         assert_eq!(label_of(&json, id).as_deref(), Some(label), "{id}");
     }
+}
+
+#[gpui::test]
+fn a_meter_announces_its_numeric_value(cx: &mut TestAppContext) {
+    let json = tree_of(None, cx);
+    assert_eq!(numeric_value_of(&json, "t.meter.a"), Some(0.4));
 }
 
 #[gpui::test]

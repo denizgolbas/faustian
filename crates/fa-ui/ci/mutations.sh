@@ -51,6 +51,12 @@ mutate "the GPUI theme init is pinned to warm dark" crates/fa-ui/src/gpui_ui/the
   's/ThemeState::new\(ThemeChoice::System, sys\)/ThemeState::new(ThemeChoice::Fixed(faustian_tokens::ThemeId::DarkWarm), sys)/' $T --test a11y_lint
 mutate "the test_id parser takes two parts" crates/fa-ui/src/a11y.rs \
   's/parts\.len\(\) < 3/parts.len() < 2/' $T --lib
+mutate "a structural role with a test_id hides from the tree lint" crates/fa-ui/src/gpui_ui/tree_lint.rs \
+  's/if STRUCTURAL\.contains\(&role\) && id\.is_none\(\) \{/if STRUCTURAL.contains(\&role) {/' $T --lib
+mutate "a meter loses its numeric value" crates/fa-ui/src/gpui_ui/components.rs \
+  's/^\s*\.aria_numeric_value\(self\.value\)$//' $T --test a11y_lint
+mutate "scan_dir never reports a hit" crates/fa-ui/src/a11y.rs \
+  's/if !hits\.is_empty\(\) \{/if false {/' $T --lib
 mutate "the source scan stops seeing clicks" crates/fa-ui/src/a11y.rs \
   's/^    "\.on_click\(",$//' $T --lib
 mutate "a blank name is accepted" crates/fa-ui/src/a11y.rs \
