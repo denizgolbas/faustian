@@ -4,7 +4,6 @@
 //! frames).
 
 use std::{
-    path::PathBuf,
     rc::Rc,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -22,7 +21,8 @@ use gpui::{
 use s1_bridge::{origin::Platform, session::Inbound};
 use serde_json::json;
 
-use super::host::{Inbox, Incoming, Island, Spec};
+#[cfg(target_os = "macos")]
+use crate::mac::host::{Inbox, Incoming, Island, Spec};
 
 const ISLAND_BG: u32 = 0x0e0e11;
 const TICK: Duration = Duration::from_millis(16);
@@ -105,15 +105,6 @@ struct SmokeChat {
 
 fn report(event: &str, fields: serde_json::Value) {
     println!("{}", event_line(event, fields));
-}
-
-/// Where a new chat's agent works: the folder the app was started in, else the home folder.
-fn chat_folder() -> PathBuf {
-    std::env::current_dir()
-        .ok()
-        .filter(|d| d.parent().is_some())
-        .or_else(faustian_link::discover::home_from_env)
-        .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 impl AppWindow {
@@ -335,7 +326,10 @@ impl AppWindow {
         self.status = format!("{account} ile sohbet başlıyor");
         self.hub.ask(ToHub::StartChat {
             account,
-            folder: chat_folder(),
+            folder: faustian_app::chat_folder(
+                std::env::current_dir().ok(),
+                faustian_link::discover::home_from_env(),
+            ),
         });
         cx.notify();
     }

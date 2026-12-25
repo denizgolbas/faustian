@@ -1,14 +1,14 @@
-//! macOS: the window (`window`) and the WKWebView island host (`host`).
+//! macOS: the app's run loop and the WKWebView island host (`host`). The window itself is
+//! `crate::window`, shared with the Linux and Windows hosts as they come.
 
-mod host;
-mod window;
+pub mod host;
 
 use std::time::Instant;
 
+use crate::window::{AppWindow, ms};
 use faustian_app::{Args, TOP_BAR_HEIGHT};
 use gpui::{App, AppContext as _, Bounds, Window, WindowBounds, WindowOptions, px, size};
 use serde_json::json;
-use window::{AppWindow, ms};
 
 /// Opens the window and runs until it is closed, the exit timer fires, or (`--smoke`) the
 /// shell is ready (exit 0). A window that cannot open, or a smoke run not ready before the
