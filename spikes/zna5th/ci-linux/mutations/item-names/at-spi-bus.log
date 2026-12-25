@@ -1,0 +1,4 @@
+dbus-daemon[13712]: Activating service name='org.a11y.atspi.Registry' requested by ':1.0' (uid=1001 pid=13725 comm="python3 /home/runner/work/faustian/faustian/crates" label="unconfined")
+dbus-daemon[13712]: Successfully activated service 'org.a11y.atspi.Registry'
+SpiRegistry daemon is running with well-known name - org.a11y.atspi.Registry
+X connection to :99 broken (explicit kill or server shutdown).

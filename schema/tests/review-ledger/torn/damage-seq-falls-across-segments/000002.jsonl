@@ -1,0 +1,2 @@
+{"v":1,"seq":5,"t":1798142400005,"type":"file.observed","cs":"01jg7k00000000000000000001","file":0,"path":"src/a.rs","before":"absent","after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"created","diffAlgo":"histogram-v1"}
+{"v":1,"seq":6,"t":1798142400006,"type":"hunk.decided","hunk":"01jg7k00000000000000000001:0:0","state":"accepted","by":{"kind":"user"},"contentHash":"0123456789abcdef"}

@@ -1,182 +1,232 @@
-/* Faustian v3 · tasarım değişkenleri (design tokens)
-   Tek kaynak. GPUI tarafında aynı adlar Rust'ta bir tema yapısına üretilir (tokens → theme.rs).
-   Kural: ekranlar renk, boyut, süre yazmaz; yalnız bu değişkenleri kullanır.
-   Tema: <html data-theme="dark"> (varsayılan) ya da data-theme="light". */
-
+/* ÜRETİLDİ: design/tokens/tokens.json → node design/tools/tokens.mjs. Elle düzenlemeyin. */
 :root {
-  /* ---------- yazı ---------- */
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Inter", "Noto Sans", Ubuntu, sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, "DejaVu Sans", sans-serif;
   --font-mono: "SF Mono", ui-monospace, "Cascadia Code", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
-
-  /* ölçek: boyut / satır yüksekliği. 13 arayüzün temeli, 14 okunacak metin (sohbet). */
-  --t-micro: 10.5px;  --lh-micro: 14px;  /* rozet sayıları, kısayol tuşları */
-  --t-meta: 11.5px;   --lh-meta: 16px;   /* zaman, yol, ikincil bilgi */
-  --t-ui: 13px;       --lh-ui: 18px;     /* düğme, liste, menü */
-  --t-read: 14px;     --lh-read: 22px;   /* sohbet metni, açıklamalar */
-  --t-h3: 15px;       --lh-h3: 20px;     /* kart ve bölüm başlığı */
-  --t-h2: 18px;       --lh-h2: 24px;     /* sayfa başlığı */
-  --t-h1: 26px;       --lh-h1: 32px;     /* yalnız ilk açılış */
-  --t-code: 12.5px;   --lh-code: 20px;   /* editör, terminal, fark */
-  --w-regular: 400; --w-medium: 510; --w-semi: 600;
-
-  /* ---------- boşluk: 4 px ızgarası ---------- */
-  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px;
-
-  /* ---------- köşe ---------- */
-  --r-xs: 4px;   /* rozet, kısayol */
-  --r-sm: 6px;   /* düğme, alan */
-  --r-md: 8px;   /* kart */
-  --r-lg: 12px;  /* bölme (pane), pencere içi panel, diyalog */
+  --t-micro: 10.5px; --lh-micro: 14px;
+  --t-meta: 11.5px; --lh-meta: 16px;
+  --t-ui: 13px; --lh-ui: 18px;
+  --t-read: 14px; --lh-read: 22px;
+  --t-h3: 15px; --lh-h3: 20px;
+  --t-h2: 18px; --lh-h2: 24px;
+  --t-h1: 26px; --lh-h1: 32px;
+  --t-code: 12.5px; --lh-code: 20px;
+  --w-regular: 400;
+  --w-medium: 510;
+  --w-semi: 600;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+  --s10: 40px;
+  --s12: 48px;
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
   --r-pill: 999px;
-
-  /* ---------- yükseklikler ---------- */
   --h-titlebar: 40px;
+  --h-rail: 256px;
+  --h-rail-collapsed: 56px;
   --h-pane-head: 36px;
+  --h-tab: 34px;
   --h-control: 28px;
   --h-control-sm: 24px;
   --h-control-lg: 34px;
   --h-row: 30px;
-  --w-rail: 248px;
-
-  /* ---------- hareket ---------- */
+  --h-rail-row: 44px;
+  --h-hit-min: 24px;
+  --h-pane-min-w: 360px;
+  --h-palette-w: 640px;
+  --h-drawer: 240px;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
   --ease-in-out: cubic-bezier(.6, 0, .3, 1);
-  --d-hover: 80ms;    /* üzerine gelme, basma */
-  --d-state: 140ms;   /* durum değişimi, odak halkası */
-  --d-panel: 200ms;   /* panel, palet, bildirim girişi */
-  --d-layout: 240ms;  /* bölme düzeni değişimi (ızgara ↔ yığın ↔ odak) */
-  --d-pulse: 1600ms;  /* çalışan ajan noktası */
+  --d-hover: 80ms;
+  --d-state: 140ms;
+  --d-panel: 200ms;
+  --d-layout: 240ms;
+  --d-pulse: 1600ms;
 }
-
-/* ====================== KOYU TEMA (varsayılan) ====================== */
 :root, [data-theme="dark"] {
   color-scheme: dark;
-  /* yüzeyler: 0 pencere kabuğu, 1 tuval, 2 bölme, 3 yükseltilmiş/üstüne gelme, 4 denetim */
-  --bg-0: #0a0a0c;
-  --bg-1: #0f0f12;
-  --bg-2: #151519;
-  --bg-3: #1c1c21;
-  --bg-4: #25252b;
-  --bg-sel: #2a2a31;          /* seçili satır */
-  --overlay: #000000a6;       /* palet ve diyalog arkası */
-
-  --line-1: #ffffff0d;        /* ayraç */
-  --line-2: #ffffff17;        /* denetim kenarı */
-  --line-3: #ffffff26;        /* vurgulu kenar */
-
-  /* metin: kontrast oranları --bg-2 üzerinde */
-  --tx-1: #ededf1;            /* 15.6:1 */
-  --tx-2: #a9a9b3;            /*  7.9:1 */
-  --tx-3: #85858f;            /*  5.0:1  (AA, küçük metin için de geçer) */
-  --tx-4: #5c5c66;            /*  2.6:1  yalnız süs: pasif ikon, ayraç noktası */
-
-  /* marka: kor (ember). Tek anlamı var: "burada sen davranırsın" (birincil eylem, senin sıran) */
+  --bg-0: #0b0b0d;
+  --bg-1: #111114;
+  --bg-2: #17171b;
+  --bg-3: #1e1e23;
+  --bg-4: #27272d;
+  --bg-sel: #2c2c34;
+  --overlay: #000000a6;
+  --press: #00000066;
+  --line-1: #ffffff0f;
+  --line-2: #ffffff1a;
+  --line-3: #ffffff2b;
+  --tx-1: #ededf1;
+  --tx-2: #ababb5;
+  --tx-3: #93939d;
+  --tx-4: #5e5e68;
   --ember: #ff6a3d;
-  --ember-hi: #ff8a62;
-  --ember-ink: #ff8a62;       /* koyu zeminde kor renkli metin, 6.6:1 */
-  --ember-on: #1d0b04;        /* kor zemin üstünde metin, 8.3:1 */
+  --ember-hi: #ff845c;
+  --ember-ink: #ff8a62;
+  --ember-on: #1d0b04;
   --ember-soft: #ff6a3d1f;
-  --ember-line: #ff6a3d59;
-
-  /* odak halkası: hiçbir durum rengine benzemeyen mavi */
-  --focus: #7fb0ff;
-
-  /* durumlar: hep ikon + yazı ile, asla yalnız renk */
-  --ok: #3fd69a;      --ok-soft: #3fd69a1a;     /* bitti, eklendi, bağlı */
-  --wait: var(--ember); --wait-soft: var(--ember-soft); /* seni bekliyor (izin, soru) */
-  --err: #ff5d73;     --err-soft: #ff5d731c;    /* hata, silindi, durdu */
-  --info: #7fb0ff;    --info-soft: #7fb0ff1a;   /* bilgi, sırada */
-  --idle: #5c5c66;
-
-  /* fark */
-  --diff-add: #3fd69a1c;  --diff-add-strong: #3fd69a40;  --diff-add-gutter: #3fd69a;
-  --diff-del: #ff5d731c;  --diff-del-strong: #ff5d7340;  --diff-del-gutter: #ff5d73;
-
-  /* ajan renkleri: her ajanın kendi rengi; kenar şeridi, avatar, yazar izi */
-  --a1: #a48bff;  /* menekşe */
-  --a2: #33cdb6;  /* turkuaz */
-  --a3: #6eaaff;  /* gök */
-  --a4: #f173b6;  /* pembe */
-  --a5: #a3d94e;  /* fıstık */
-  --a6: #e3bf62;  /* altın */
-  --a7: #8f97ff;  /* çivit */
-  --a8: #5ccfe6;  /* buz */
-
-  /* sözdizimi */
-  --syn-kw: #ff9a74;
-  --syn-fn: #8fb8ff;
-  --syn-str: #b4e08a;
-  --syn-num: #f0c27b;
-  --syn-type: #c5a6ff;
-  --syn-com: #80808a;   /* 4.7:1: yorumlar da okunur */
-  --syn-punc: #9a9aa5;
-  --syn-var: #e3e3ea;
-
+  --ember-line: #ff6a3d66;
+  --focus: #86b4ff;
+  --ok: #43d69c;
+  --ok-soft: #43d69c1a;
+  --err: #ff7a8c;
+  --err-soft: #ff61781f;
+  --info: #86b4ff;
+  --info-soft: #86b4ff1a;
+  --halt: #c9b27a;
+  --halt-soft: #c9b27a1a;
+  --idle: #5e5e68;
+  --diff-add: #43d69c1c;
+  --diff-add-strong: #43d69c33;
+  --diff-del: #ff61781c;
+  --diff-del-strong: #ff617833;
+  --a1: #a993ff;
+  --a2: #36cfb8;
+  --a3: #72adff;
+  --a4: #f27bba;
+  --a5: #a6da52;
+  --a6: #e5c266;
+  --a7: #9299ff;
+  --a8: #5fd1e7;
+  --syn-kw: #ff9d78;
+  --syn-fn: #92baff;
+  --syn-str: #b6e18d;
+  --syn-num: #f1c47e;
+  --syn-type: #c8aaff;
+  --syn-com: #a0a0a7;
+  --syn-punc: #a0a0ab;
+  --syn-var: #e4e4eb;
   --shadow-1: 0 1px 2px #0000008c;
   --shadow-2: 0 8px 24px -6px #000000b3, 0 0 0 1px #ffffff0f;
-  --shadow-3: 0 24px 64px -12px #000000d9, 0 0 0 1px #ffffff14;
+  --shadow-3: 0 24px 64px -12px #000000d9, 0 0 0 1px #ffffff17;
 }
-
-/* ====================== AÇIK TEMA ====================== */
 [data-theme="light"] {
   color-scheme: light;
-  --bg-0: #e9e7e2;
+  --bg-0: #e8e6e1;
   --bg-1: #f3f2ee;
   --bg-2: #ffffff;
   --bg-3: #f6f5f2;
-  --bg-4: #ecebe6;
-  --bg-sel: #e8e6e0;
-  --overlay: #1a181433;
-
-  --line-1: #1a18140f;
-  --line-2: #1a18141c;
-  --line-3: #1a18142e;
-
-  --tx-1: #1b1a1f;            /* 16.9:1 */
-  --tx-2: #4f4e57;            /*  8.3:1 */
-  --tx-3: #66656f;            /*  5.7:1 (en koyu zeminde 4.6) */
-  --tx-4: #a8a7ae;            /*  süs */
-
+  --bg-4: #ebeae5;
+  --bg-sel: #e5e3dc;
+  --overlay: #1a181438;
+  --press: #1a18142e;
+  --line-1: #1a181412;
+  --line-2: #1a181421;
+  --line-3: #1a181436;
+  --tx-1: #1b1a1f;
+  --tx-2: #4c4b54;
+  --tx-3: #63626c;
+  --tx-4: #a5a4ab;
   --ember: #ff6a3d;
   --ember-hi: #ff7f57;
-  --ember-ink: #b63c0d;       /* açık zeminde kor metin, 5.8:1 */
+  --ember-ink: #aa370b;
   --ember-on: #1d0b04;
-  --ember-soft: #ff6a3d1a;
-  --ember-line: #ff6a3d66;
-
-  --focus: #2962c7;
-
-  --ok: #0e754e;      --ok-soft: #0e754e14;
-  --err: #c02b42;     --err-soft: #c02b4212;
-  --info: #2962c7;    --info-soft: #2962c712;
-  --idle: #a8a7ae;
-
-  --diff-add: #11875a14;  --diff-add-strong: #11875a33;  --diff-add-gutter: #0e754e;
-  --diff-del: #d12f4812;  --diff-del-strong: #d12f482e;  --diff-del-gutter: #c02b42;
-
-  --a1: #6b4dd4;
-  --a2: #087365;
-  --a3: #2563c0;
-  --a4: #b03578;
-  --a5: #4c710e;
-  --a6: #816110;
-  --a7: #4e58d3;
-  --a8: #0f6f86;
-
-  --syn-kw: #c4410f;
-  --syn-fn: #2a5fc0;
-  --syn-str: #3f7d17;
-  --syn-num: #9a6200;
-  --syn-type: #7b46c9;
-  --syn-com: #6e6d75;
-  --syn-punc: #5f5e68;
+  --ember-soft: #ff6a3d1c;
+  --ember-line: #e0582d80;
+  --focus: #2860c4;
+  --ok: #0c6a46;
+  --ok-soft: #0c6f4a14;
+  --err: #b2263d;
+  --err-soft: #b9283f12;
+  --info: #255bb8;
+  --info-soft: #2860c412;
+  --halt: #755912;
+  --halt-soft: #7a5d1214;
+  --idle: #a5a4ab;
+  --diff-add: #11875a17;
+  --diff-add-strong: #11875a26;
+  --diff-del: #d12f4814;
+  --diff-del-strong: #d12f4824;
+  --a1: #6444cf;
+  --a2: #056a5d;
+  --a3: #205bb4;
+  --a4: #a62f6e;
+  --a5: #45690c;
+  --a6: #7a5b0d;
+  --a7: #4650cb;
+  --a8: #0c687e;
+  --syn-kw: #ad380c;
+  --syn-fn: #285bb9;
+  --syn-str: #376d13;
+  --syn-num: #875600;
+  --syn-type: #7443c2;
+  --syn-com: #616067;
+  --syn-punc: #5c5b65;
   --syn-var: #1b1a1f;
-
   --shadow-1: 0 1px 2px #1a18141a;
   --shadow-2: 0 8px 24px -8px #1a181433, 0 0 0 1px #1a18141a;
-  --shadow-3: 0 24px 64px -16px #1a181455, 0 0 0 1px #1a18141f;
+  --shadow-3: 0 24px 64px -16px #1a181459, 0 0 0 1px #1a181421;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  :root { --d-hover: 0ms; --d-state: 0ms; --d-panel: 0ms; --d-layout: 0ms; }
+[data-theme="dark-warm"] {
+  color-scheme: dark;
+  --bg-0: #0e0c0b;
+  --bg-1: #14120f;
+  --bg-2: #1a1715;
+  --bg-3: #221f1b;
+  --bg-4: #2b2723;
+  --bg-sel: #322d28;
+  --overlay: #000000a6;
+  --press: #00000066;
+  --line-1: #fff4e80f;
+  --line-2: #fff4e81c;
+  --line-3: #fff4e82d;
+  --tx-1: #efebe5;
+  --tx-2: #b4ada5;
+  --tx-3: #9b948c;
+  --tx-4: #625c56;
+  --ember: #ff6a3d;
+  --ember-hi: #ff845c;
+  --ember-ink: #ff8a62;
+  --ember-on: #1d0b04;
+  --ember-soft: #ff6a3d1f;
+  --ember-line: #ff6a3d66;
+  --focus: #86b4ff;
+  --ok: #43d69c;
+  --ok-soft: #43d69c1a;
+  --err: #ff7a8c;
+  --err-soft: #ff61781f;
+  --info: #86b4ff;
+  --info-soft: #86b4ff1a;
+  --halt: #c9b27a;
+  --halt-soft: #c9b27a1a;
+  --idle: #625c56;
+  --diff-add: #43d69c1c;
+  --diff-add-strong: #43d69c33;
+  --diff-del: #ff61781c;
+  --diff-del-strong: #ff617833;
+  --a1: #a993ff;
+  --a2: #36cfb8;
+  --a3: #72adff;
+  --a4: #f27bba;
+  --a5: #a6da52;
+  --a6: #e5c266;
+  --a7: #9299ff;
+  --a8: #5fd1e7;
+  --syn-kw: #ff9d78;
+  --syn-fn: #92baff;
+  --syn-str: #b6e18d;
+  --syn-num: #f1c47e;
+  --syn-type: #c8aaff;
+  --syn-com: #a0a0a7;
+  --syn-punc: #a0a0ab;
+  --syn-var: #e4e4eb;
+  --shadow-1: 0 1px 2px #0000008c;
+  --shadow-2: 0 8px 24px -6px #000000b3, 0 0 0 1px #ffffff0f;
+  --shadow-3: 0 24px 64px -12px #000000d9, 0 0 0 1px #ffffff17;
 }
+[data-density="compact"] {
+  --h-control: 24px;
+  --h-row: 26px;
+  --h-rail-row: 32px;
+  --h-pane-head: 32px;
+  --h-tab: 30px;
+  --h-titlebar: 36px;
+}
+@media (prefers-reduced-motion: reduce) { :root { --d-hover: 0ms; --d-state: 0ms; --d-panel: 0ms; --d-layout: 0ms; --d-pulse: 0ms; } }
+[data-motion="reduce"] { --d-hover: 0ms; --d-state: 0ms; --d-panel: 0ms; --d-layout: 0ms; --d-pulse: 0ms; }

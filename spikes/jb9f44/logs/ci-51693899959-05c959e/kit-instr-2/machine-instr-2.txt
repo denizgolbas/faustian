@@ -1,0 +1,7 @@
+runner: ubuntu-24.04, instruction run 2
+commit: 9d34803df7e02dc3c3896134cd024a92685a7ed4
+rustc 1.100.1 (20ddd0171 2026-11-25)
+valgrind-3.22.0
+model name	: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+4
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.14) 2.39

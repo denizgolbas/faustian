@@ -1,0 +1,12 @@
+{
+  "name": "@faustian/review-ledger",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The review ledger's writer (ED-M1-29, plan/04-deep §4): the hub is the only writer of agent change sets and decisions.",
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test ledger.test.js",
+    "fixtures": "node tools/fixtures.js"
+  }
+}

@@ -1,0 +1,225 @@
+{
+  "$schema": "../../meta/ops.schema.json",
+  "area": "editor",
+  "x-source": "plan/04-editor-core-deep.md §4.4; ED-M1-39. editor.open is ui.open (plan/12 §6) and comes with the ui area.",
+  "ops": [
+    {
+      "name": "editor.apply",
+      "grant": "edit",
+      "tool": "editor_apply",
+      "agents": true,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "agents write through it over MCP; a person edits in the app"
+      },
+      "description": "Write to a file through Faustian instead of the disk: the edits go into the open buffer (or the file) as this chat's change set, attributed exactly, and can be reviewed hunk by hunk. Edits that overlap text the user has not saved are held back and reported. An agent writes only in its own chat's project: the service ignores another project given by an agent and refuses files on the sensitive-file list.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The file (project-relative)."
+          },
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "range": {
+                  "description": "Where, in the text baseHash names: UTF-8 byte offsets. Provisional: a form anchored on text (oldText, newText) is added for agents before the MCP tool ships.",
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "First byte (UTF-8) of the text replaced."
+                    },
+                    "end": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The byte after its last."
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "description": "What goes there."
+                }
+              },
+              "required": [
+                "range",
+                "text"
+              ]
+            },
+            "maxItems": 10000,
+            "x-maxJson": 16000000,
+            "description": "The edits, in the coordinates of the text baseHash names (UTF-8 byte offsets; provisional, see range); they must not overlap."
+          },
+          "baseHash": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "sha256 of the text the edits were made against, or the word absent for a new file."
+          },
+          "toolCall": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The agent's tool call, for attribution."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [
+          "path",
+          "edits",
+          "baseHash"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "applied": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many edits went in."
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The edit's place in edits."
+                },
+                "kind": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "description": "overlaps-unsaved-edit or base-mismatch."
+                }
+              },
+              "required": [
+                "index",
+                "kind"
+              ]
+            },
+            "description": "The edits held back."
+          },
+          "cs": {
+            "type": "string",
+            "maxLength": 26,
+            "description": "The change set they went into."
+          }
+        },
+        "required": [
+          "applied",
+          "conflicts"
+        ]
+      }
+    },
+    {
+      "name": "editor.claim",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "internal: sent by the app for its open buffers"
+      },
+      "description": "The app says which files it has open in buffers. While a path is claimed, a decision on it from the CLI or a phone is sent to the app, which applies it in the buffer; the hub drops a client's claims when its connection closes.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4096,
+              "description": "Project-relative."
+            },
+            "maxItems": 10000,
+            "x-maxJson": 4000000,
+            "description": "The files."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "claimed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many paths this client now holds."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "editor.release",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "internal: sent by the app when buffers close"
+      },
+      "description": "The app closed these buffers: decisions on the paths go through a lease again.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4096,
+              "description": "Project-relative."
+            },
+            "maxItems": 10000,
+            "x-maxJson": 4000000,
+            "description": "The files."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "claimed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many paths this client still holds."
+          }
+        },
+        "required": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Faustian v3 · Tasarım</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="icons.css">
+<link rel="stylesheet" href="ui.css">
+<style>
+  body { overflow: auto; background: var(--bg-1); }
+  .wrap { max-width: 1360px; margin: 0 auto; padding: 40px 32px 64px; }
+  header { display: flex; align-items: flex-end; gap: 24px; margin-bottom: 28px; }
+  header p { color: var(--tx-2); max-width: 720px; margin-top: 6px; font-size: var(--t-read); line-height: var(--lh-read); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; }
+  .sc { display: flex; flex-direction: column; gap: 6px; border-radius: var(--r-lg); padding: 8px 8px 12px; background: var(--bg-2); border: 1px solid var(--line-1); }
+  .sc:hover { border-color: var(--line-3); }
+  .sc img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; border-radius: var(--r-md); border: 1px solid var(--line-1); background: var(--bg-0); }
+  .cap { display: flex; align-items: center; gap: 8px; padding: 4px 4px 0; }
+  .nn { font: 600 var(--t-meta) var(--font-mono); color: var(--tx-3); }
+  .sc p { padding: 0 4px; color: var(--tx-3); font-size: var(--t-meta); line-height: var(--lh-meta); }
+  .links { margin-left: auto; display: flex; gap: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="row"><span class="ws c2" style="padding:0"><span class="mark" style="background:var(--ember);color:var(--ember-on)">F</span></span><span class="t-h1">Faustian v3 · Tasarım</span></div>
+      <p>Çok sayıda kod ajanını yan yana çalıştıran, GPU ile çizilen yerel bir editörün baştan tasarımı. 25 ekran, koyu ve açık tema, Türkçe önce. İlkeler, değişkenler ve v2 karşılaştırması README'de.</p>
+    </div>
+    <div class="links"><a class="btn" href="README.md"><i class="ic sm ic-file"></i>README</a><a class="btn" href="tokens.css"><i class="ic sm ic-sliders"></i>tokens.css</a></div>
+  </header>
+  <div class="grid">
+    <a class="sc" href="screens/01-ilk-acilis.html"><img src="shots/01-ilk-acilis.png" alt="İlk açılış ekranı" loading="lazy"><div class="cap"><span class="nn">01</span><b>İlk açılış</b></div><p>Dil, tema ve yoğunluk; Faustian 2 bulunursa dosyalarına dokunmadan taşıma önerisi.</p></a>
+    <a class="sc" href="screens/02-ice-aktarma.html"><img src="shots/02-ice-aktarma.png" alt="İçe aktarma ekranı" loading="lazy"><div class="cap"><span class="nn">02</span><b>İçe aktarma</b></div><p>VS Code, Cursor, VSCodium, Windsurf ya da v2’den tema, tuş ve ayarlar; kapsam raporu.</p></a>
+    <a class="sc" href="screens/03-yan-yana.html"><img src="shots/03-yan-yana.png" alt="Ana pencere · yan yana ekranı" loading="lazy"><div class="cap"><span class="nn">03</span><b>Ana pencere · yan yana</b></div><p>Izgara düzeni: dört ajan aynı anda; biri yazıyor, biri izin istiyor, biri bitti.</p></a>
+    <a class="sc" href="screens/04-yigin.html"><img src="shots/04-yigin.png" alt="Ana pencere · yığın ekranı" loading="lazy"><div class="cap"><span class="nn">04</span><b>Ana pencere · yığın</b></div><p>Bir büyük ajan, sağda öteki ajanların canlı şeritleri.</p></a>
+    <a class="sc" href="screens/05-odak.html"><img src="shots/05-odak.png" alt="Tek ajan · odak ekranı" loading="lazy"><div class="cap"><span class="nn">05</span><b>Tek ajan · odak</b></div><p>Tek ajan, okuma genişliğinde sohbet, plan, soru ve bağlam rafı.</p></a>
+    <a class="sc" href="screens/06-yeni-ajan.html"><img src="shots/06-yeni-ajan.png" alt="Yeni ajan (⌘N) ekranı" loading="lazy"><div class="cap"><span class="nn">06</span><b>Yeni ajan (⌘N)</b></div><p>Görev, araç, hesap, çalışma yeri ve izin kipi; aynı işi üç ajana verme.</p></a>
+    <a class="sc" href="screens/07-kod-canli.html"><img src="shots/07-kod-canli.png" alt="Kod · canlı düzenleme ekranı" loading="lazy"><div class="cap"><span class="nn">07</span><b>Kod · canlı düzenleme</b></div><p>Ajan aynı dosyada canlı yazıyor; satır başına yazar şeridi ve yan sohbet.</p></a>
+    <a class="sc" href="screens/08-inceleme.html"><img src="shots/08-inceleme.png" alt="İnceleme · fark ekranı" loading="lazy"><div class="cap"><span class="nn">08</span><b>İnceleme · fark</b></div><p>Bütün ajan değişiklikleri; parça başına kabul, ret ya da sor (Y/N/S).</p></a>
+    <a class="sc" href="screens/09-bekleyenler.html"><img src="shots/09-bekleyenler.png" alt="Bekleyenler (⌘I) ekranı" loading="lazy"><div class="cap"><span class="nn">09</span><b>Bekleyenler (⌘I)</b></div><p>Bütün izinler, sorular ve hatalar tek kuyrukta, klavyeyle karar.</p></a>
+    <a class="sc" href="screens/10-projeler.html"><img src="shots/10-projeler.png" alt="Projeler ve iş öğeleri ekranı" loading="lazy"><div class="cap"><span class="nn">10</span><b>Projeler ve iş öğeleri</b></div><p>Plan şeridi, bağımlılıklar ve işi ajanlara paralel dağıtma.</p></a>
+    <a class="sc" href="screens/11-isler.html"><img src="shots/11-isler.png" alt="İşler ekranı" loading="lazy"><div class="cap"><span class="nn">11</span><b>İşler</b></div><p>Zamanlanmış ajan işleri, kurallar ve son 30 çalışma.</p></a>
+    <a class="sc" href="screens/12-hesaplar.html"><img src="shots/12-hesaplar.png" alt="Hesaplar ve sınırlar ekranı" loading="lazy"><div class="cap"><span class="nn">12</span><b>Hesaplar ve sınırlar</b></div><p>5 saat ve hafta ölçerleri, dolma tahmini, devretme kuralları, maliyet.</p></a>
+    <a class="sc" href="screens/13-onizleme-tarayici.html"><img src="shots/13-onizleme-tarayici.png" alt="Önizleme · tarayıcı ekranı" loading="lazy"><div class="cap"><span class="nn">13</span><b>Önizleme · tarayıcı</b></div><p>Yerel sayfa; öğe seçip ajana gönderme, konsol ve ağ çekmecesi.</p></a>
+    <a class="sc" href="screens/14-onizleme-telefon.html"><img src="shots/14-onizleme-telefon.png" alt="Önizleme · telefon ekranı" loading="lazy"><div class="cap"><span class="nn">14</span><b>Önizleme · telefon</b></div><p>iOS ve Android simülatör çerçeveleri, cihaz araçları ve günlük.</p></a>
+    <a class="sc" href="screens/15-terminal.html"><img src="shots/15-terminal.png" alt="Terminal ekranı" loading="lazy"><div class="cap"><span class="nn">15</span><b>Terminal</b></div><p>Alt çekmece; ajanın terminali salt okunur, devralınabilir; uzak makine.</p></a>
+    <a class="sc" href="screens/16-komut-paleti.html"><img src="shots/16-komut-paleti.png" alt="Komut paleti (⌘K) ekranı" loading="lazy"><div class="cap"><span class="nn">16</span><b>Komut paleti (⌘K)</b></div><p>Ajan, komut, dosya, iş ve ayar tek arama kutusunda; önizlemeli.</p></a>
+    <a class="sc" href="screens/17-ayarlar.html"><img src="shots/17-ayarlar.png" alt="Ayarlar ekranı" loading="lazy"><div class="cap"><span class="nn">17</span><b>Ayarlar</b></div><p>Görünüm: tema, yoğunluk, yazı boyutu, dil ve hareketi azalt.</p></a>
+    <a class="sc" href="screens/18-bildirimler.html"><img src="shots/18-bildirimler.png" alt="Bildirimler ekranı" loading="lazy"><div class="cap"><span class="nn">18</span><b>Bildirimler</b></div><p>Bildirim merkezi, iki tost ve uygulama arkadayken sistem bildirimi.</p></a>
+    <a class="sc" href="screens/19-eslestirme.html"><img src="shots/19-eslestirme.png" alt="Telefon ve bilgisayar eşleştirme ekranı" loading="lazy"><div class="cap"><span class="nn">19</span><b>Telefon ve bilgisayar eşleştirme</b></div><p>QR ve 6 haneli kod; yerel ağdaki bilgisayarlar ve cihaz izinleri.</p></a>
+    <a class="sc" href="screens/20-durumlar.html"><img src="shots/20-durumlar.png" alt="Boş, yükleniyor, hata ekranı" loading="lazy"><div class="cap"><span class="nn">20</span><b>Boş, yükleniyor, hata</b></div><p>Her durum: ikon, tek satır başlık, yardımcı cümle, tek net eylem.</p></a>
+    <a class="sc" href="screens/21-acik-tema.html"><img src="shots/21-acik-tema.png" alt="Açık tema · ana pencere ekranı" loading="lazy"><div class="cap"><span class="nn">21</span><b>Açık tema · ana pencere</b></div><p>Ana pencere açık temada; aynı değişkenler, ölçülmüş kontrast.</p></a>
+    <a class="sc" href="screens/22-acik-inceleme.html"><img src="shots/22-acik-inceleme.png" alt="Açık tema · inceleme ekranı" loading="lazy"><div class="cap"><span class="nn">22</span><b>Açık tema · inceleme</b></div><p>İnceleme ekranı açık temada; fark renkleri ve kısayollar.</p></a>
+    <a class="sc" href="screens/23-klavye.html"><img src="shots/23-klavye.png" alt="Klavyeyle her şey ekranı" loading="lazy"><div class="cap"><span class="nn">23</span><b>Klavyeyle her şey</b></div><p>⌘ basılı tutunca ipucu kipi, kısayol listesi ve üç fare-siz akış.</p></a>
+    <a class="sc" href="screens/24-tr-en.html"><img src="shots/24-tr-en.png" alt="Türkçe ve İngilizce ekranı" loading="lazy"><div class="cap"><span class="nn">24</span><b>Türkçe ve İngilizce</b></div><p>Aynı bileşenler iki dilde; uzunluk, ek ve biçim kuralları.</p></a>
+    <a class="sc" href="screens/25-erisilebilirlik.html"><img src="shots/25-erisilebilirlik.png" alt="Erişilebilirlik ekranı" loading="lazy"><div class="cap"><span class="nn">25</span><b>Erişilebilirlik</b></div><p>Odak sırası, ölçülmüş kontrast, renksiz okuma, ekran okuyucu metni.</p></a>
+  </div>
+</div>
+</body>
+</html>

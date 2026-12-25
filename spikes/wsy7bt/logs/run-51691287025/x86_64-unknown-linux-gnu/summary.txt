@@ -1,0 +1,9 @@
+== wayland-mutter
+-- wayland-mutter: 22 passed, 0 failed
+== wayland-kwin
+-- wayland-kwin: 10 passed, 0 failed
+
+| session | passed | failed |
+|---|---|---|
+| wayland-mutter | 22 | 0 |
+| wayland-kwin | 10 | 0 |

@@ -1,0 +1,1 @@
+session=egl-kwin WAYLAND_DISPLAY=wl-egl-kwin DISPLAY=

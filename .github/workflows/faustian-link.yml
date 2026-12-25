@@ -1,0 +1,131 @@
+name: faustian-link
+
+# CLI-1.1 (item vmsjzd): faustian-link's tests with every outside piece they need:
+#   - v2's Node hub (extension/remote/hub.js at the commit schema/ was exported from) in a scratch
+#     home, and v2's own link/client.js for the parity check (Linux, Windows);
+#   - ssh dial-stdio through a throw-away sshd the test starts (own keys, port, HOME; 127.0.0.1)
+#     (Linux);
+#   - a pipe squatted by a second local user, refused as wrong-owner (Windows).
+# fmt, clippy and the tests that need nothing outside also run in crates.yml. macOS is left out:
+# the free macOS queue does not get a runner in time; the macOS run is local and labelled so.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "crates/faustian-link/**"
+      - "crates/faustian-proto/**"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/faustian-link.yml"
+  pull_request:
+    paths:
+      - "crates/faustian-link/**"
+      - "crates/faustian-proto/**"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/faustian-link.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: faustian-link-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  # v2 (main of this repository) at the commit schema/hub/ops/*.json was exported from; the same
+  # as in schema.yml and faustian-proto.yml.
+  V2_COMMIT: 824d0c72e2be5b9f705423630369596fed6bf4ba
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Node hub ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: v2 at the exported commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.V2_COMMIT }}
+          path: v2
+          sparse-checkout: extension
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-link
+      - name: sshd binary (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          test -x /usr/sbin/sshd || { sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends openssh-server; }
+          /usr/sbin/sshd -V 2>&1 || true
+      - name: build the tests
+        run: cargo test --locked -p faustian-link --no-run
+      # A second, standard user creates a pipe name first (spikes/nf7db4/windows/squat.js, run as
+      # that user through a scheduled task); the test must refuse it and write nothing to it.
+      - name: squatter (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $node = (Get-Command node).Source
+          $pipe = '\\.\pipe\faustian-link-squat-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+          $u = 'sqt'
+          $pw = 'Sq!' + [guid]::NewGuid().ToString('N').Substring(0, 24)
+          New-LocalUser -Name $u -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires -AccountNeverExpires | Out-Null
+          $inf = Join-Path $env:RUNNER_TEMP 'sq-rights.inf'
+          secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
+          $lines = @(Get-Content $inf)
+          if ($lines -match '^SeBatchLogonRight') { $lines = $lines -replace '^(SeBatchLogonRight\s*=.*)$', "`$1,$u" } else { $lines = $lines -replace '^\[Privilege Rights\]$', "[Privilege Rights]`r`nSeBatchLogonRight = $u" }
+          Set-Content -Path $inf -Value $lines -Encoding Unicode
+          secedit /configure /db (Join-Path $env:RUNNER_TEMP 'sq-rights.sdb') /cfg $inf /areas USER_RIGHTS | Out-Null
+          $dir = 'C:\sqt'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item spikes\nf7db4\windows\squat.js "$dir\squat.js"
+          icacls $dir /grant "${u}:(OI)(CI)F" | Out-Null
+          $log = "$dir\squat.log"
+          $action = New-ScheduledTaskAction -Execute $node -Argument "$dir\squat.js `"$pipe`" $log 900"
+          Register-ScheduledTask -TaskName 'FaustianLinkSquatter' -Action $action -User $u -Password $pw -RunLevel Limited | Out-Null
+          Start-ScheduledTask -TaskName 'FaustianLinkSquatter'
+          for ($i = 0; $i -lt 60; $i++) { if ((Test-Path $log) -and ((Get-Content $log -Raw) -match 'listening')) { break }; Start-Sleep -Milliseconds 500 }
+          Get-Content $log
+          if (-not ((Get-Content $log -Raw) -match 'listening')) { throw 'the squatter did not come up' }
+          "FAUSTIAN_TEST_SQUAT_PIPE=$pipe" >> $env:GITHUB_ENV
+          "FAUSTIAN_TEST_SQUAT_LOG=$log" >> $env:GITHUB_ENV
+      - name: test (Node hub; Linux also ssh, Windows also the squatter)
+        env:
+          FAUSTIAN_V2: ${{ github.workspace }}/v2/extension
+          FAUSTIAN_LINK_REQUIRE_NODE: "1"
+          FAUSTIAN_TEST_SSHD: ${{ runner.os == 'Linux' && '1' || '0' }}
+        run: |
+          set -o pipefail
+          # --nocapture: a skipped part says SKIPPED on stderr, which a passing test would hide.
+          cargo test --locked -p faustian-link -- --nocapture 2>&1 | tee "$RUNNER_TEMP/test.log"
+          # Visible proof that nothing outside was skipped on this OS.
+          { echo "### faustian-link on ${{ runner.os }}"; grep -E "^test |test result|SKIPPED" "$RUNNER_TEMP/test.log"; } >> "$GITHUB_STEP_SUMMARY"
+          if grep -q "SKIPPED: FAUSTIAN_V2" "$RUNNER_TEMP/test.log"; then echo "::error::Node hub tests were skipped"; exit 1; fi
+          if [ "${{ runner.os }}" = Linux ] && grep -q "SKIPPED: FAUSTIAN_TEST_SSHD" "$RUNNER_TEMP/test.log"; then echo "::error::ssh tests were skipped"; exit 1; fi
+          if [ "${{ runner.os }}" = Windows ] && grep -q "SKIPPED: FAUSTIAN_TEST_SQUAT" "$RUNNER_TEMP/test.log"; then echo "::error::the squat test was skipped"; exit 1; fi
+      - name: squatter clean-up (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Unregister-ScheduledTask -TaskName 'FaustianLinkSquatter' -Confirm:$false -ErrorAction SilentlyContinue
+          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'squat\.js' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

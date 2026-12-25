@@ -1,0 +1,7 @@
+runner: ubuntu-24.04, instruction run 1
+commit: c7e4b123b4510b83ff1e40dd14bfd50927fd2b4c
+rustc 1.100.1 (20ddd0171 2026-11-25)
+valgrind-3.22.0
+model name	: AMD EPYC 9V74 80-Core Processor
+4
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.14) 2.39

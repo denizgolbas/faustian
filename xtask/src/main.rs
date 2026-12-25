@@ -8,6 +8,10 @@
 //! - `schema/gen/proto.js`: the hub's JavaScript validators and a v2-shaped op table.
 //! - `schema/gen/protocol.ts`: the phone's TypeScript types and the same validators.
 //! - `schema/gen/protocol.md`: the tables for people and agents.
+//! - a grants section at the end of the op table's Rust file, proto.js, protocol.ts and
+//!   protocol.md, from `schema/hub/grants.json` (`grants.rs`).
+//! - `schema/gen/review-ledger.js` and `crates/faustian-review-ledger/src/generated.rs`: the review
+//!   ledger's constants, string shapes and field order (`ledger.rs`).
 //!
 //! With `--check` nothing is written: it fails, naming the files, when any differs from what the
 //! schema makes now (the CI drift check).
@@ -16,7 +20,9 @@ mod feed;
 mod gen_docs;
 mod gen_rust;
 mod gen_ts;
+mod grants;
 mod ir;
+mod ledger;
 mod vir;
 
 use std::path::{Path, PathBuf};
@@ -120,5 +126,7 @@ fn generate(root: &Path) -> Result<Vec<(String, String)>, String> {
         "schema/gen/protocol.md".into(),
         gen_docs::markdown(&s, &hash),
     ));
+    grants::append(&grants::load(root, &s.ops)?, &mut out)?;
+    out.extend(ledger::files(root)?);
     Ok(out)
 }

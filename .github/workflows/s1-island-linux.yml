@@ -5,13 +5,18 @@ name: s1-island-linux
 on:
   push:
     branches: [v3]
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-linux/**", ".github/workflows/s1-island-linux.yml"]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-linux/**", "crates/s1-bridge/**", ".github/workflows/s1-island-linux.yml"]
   pull_request:
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-linux/**", ".github/workflows/s1-island-linux.yml"]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-linux/**", "crates/s1-bridge/**", ".github/workflows/s1-island-linux.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  # A new push to the same pull request cancels its older runs; pushes to v3 never cancel.
+  group: s1-island-linux-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -54,10 +59,14 @@ jobs:
           key: ${{ matrix.target }}
 
       - name: clippy
-        run: cargo clippy --locked -p s1-island-linux --all-targets -- -D warnings
+        run: |
+          cargo clippy --locked -p s1-bridge -p s1-island-linux --all-targets -- -D warnings
+          cargo clippy --locked -p s1-island-linux --all-targets --features test-hooks -- -D warnings
 
       - name: test
-        run: cargo test --locked -p s1-island-linux
+        run: |
+          cargo test --locked -p s1-bridge -p s1-island-linux
+          cargo test --locked -p s1-island-linux --features test-hooks
 
       - name: build release
         run: cargo build --locked --release -p s1-island-linux
@@ -65,21 +74,41 @@ jobs:
       - name: session matrix (X11 and XWayland, mutter and kwin)
         run: crates/s1-island-linux/ci/matrix.sh target/release/faustian-island-linux out
 
+      # UI-S1.6: the scripted bridge test (s1-bridge, the same script as on macOS and Windows)
+      # in all five sessions.
+      - name: bridge test (X11 and XWayland, mutter and kwin)
+        if: always()
+        env:
+          MATRIX_MODE: bridge
+        run: crates/s1-island-linux/ci/matrix.sh target/release/faustian-island-linux out-bridge
+
       # The island thread is held back 10 ms after it acknowledges close, while the window is
       # destroyed. Without the X sync in IslandHost::close this failed every time (BadWindow,
-      # exit 1); see spikes/a155pd/RAPOR.md.
-      - name: quit race (island thread held back after close)
+      # exit 1); see spikes/a155pd/RAPOR.md. The hook exists only with the `test-hooks`
+      # feature, so this last step rebuilds the binary with it; the release binary used above
+      # cannot reach it.
+      - name: quit race (island thread held back after close, test-hooks build)
         if: always()
         env:
           ISLAND_ARGS: --close-stall-ms 10
-        run: crates/s1-island-linux/ci/matrix.sh target/release/faustian-island-linux out-stall x11-bare wayland-kwin
+        run: |
+          cargo build --locked --release -p s1-island-linux --features test-hooks
+          crates/s1-island-linux/ci/matrix.sh target/release/faustian-island-linux out-stall x11-bare wayland-kwin
+
+      # Self-test of the bridge test, with the test-hooks binary built above: one run per
+      # deliberate fault (s1-bridge/src/mutate.rs: an outside navigation allowed, the origin
+      # check off, no CSP header, sys.init answering the wrong id). Each must turn its guarding
+      # check red while all 18 checks stay listed; a fault the test misses fails this step.
+      - name: bridge test self-check (four faults on purpose, test-hooks build)
+        if: ${{ !cancelled() }}
+        run: crates/s1-island-linux/ci/mutations.sh target/release/faustian-island-linux out-faults
 
       - name: summary
         if: always()
         run: |
           {
             echo "### ${{ matrix.target }} (${{ matrix.runner }})"
-            for d in out/*/ out-stall/*/; do
+            for d in out/*/ out-bridge/*/ out-stall/*/ out-faults/*/*/; do
               [ -d "$d" ] || continue
               echo "#### $d"
               echo '```'; cat "$d/session.txt" "$d/checks.txt" "$d/numbers.txt" 2>/dev/null || echo "no results"; echo '```'
@@ -92,5 +121,7 @@ jobs:
           name: s1-island-linux-${{ matrix.target }}
           path: |
             out/
+            out-bridge/
             out-stall/
+            out-faults/
           if-no-files-found: warn
