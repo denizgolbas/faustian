@@ -19,6 +19,8 @@ on:
       - "quarantine.toml"
       - ".config/nextest.toml"
       - ".github/actions/rust-setup/**"
+      - ".gitattributes"
+      - ".cargo/**"
       - ".github/workflows/ci-pr-full.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -33,6 +35,8 @@ on:
       - "quarantine.toml"
       - ".config/nextest.toml"
       - ".github/actions/rust-setup/**"
+      - ".gitattributes"
+      - ".cargo/**"
       - ".github/workflows/ci-pr-full.yml"
   workflow_dispatch:
     inputs:

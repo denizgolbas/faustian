@@ -26,6 +26,7 @@ on:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - ".gitattributes"
+      - ".cargo/config.toml"
       - ".github/workflows/review-ledger.yml"
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
@@ -37,6 +38,7 @@ on:
       - "schema/**"
       - "xtask/**"
       - ".gitattributes"
+      - ".cargo/config.toml"
       - ".github/workflows/review-ledger.yml"
   workflow_dispatch:
 

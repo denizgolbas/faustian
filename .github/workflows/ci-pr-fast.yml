@@ -20,6 +20,8 @@ on:
       - "quarantine.toml"
       - ".config/nextest.toml"
       - ".github/actions/rust-setup/**"
+      - ".gitattributes"
+      - ".cargo/**"
       - ".github/workflows/ci-pr-fast.yml"
   workflow_dispatch:
     inputs:
