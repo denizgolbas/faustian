@@ -112,19 +112,26 @@ impl Chat {
     /// The last `tail` items as a page (`ChatPage`).
     pub fn page(&self, tail: usize, sub: Option<&str>, reset: bool) -> Value {
         let total = self.items.len();
-        let first = total.saturating_sub(tail);
+        self.range(total.saturating_sub(tail), total, sub, reset)
+    }
+
+    /// Items `lo..hi` as a page (`ChatPage`); `nextBefore` when items come before `lo`.
+    pub fn range(&self, lo: usize, hi: usize, sub: Option<&str>, reset: bool) -> Value {
+        let total = self.items.len();
+        let hi = hi.min(total);
+        let lo = lo.min(hi);
         let mut p = json!({
             "chat": self.key,
             "epoch": self.epoch,
             "seq": self.seq,
             "total": total,
-            "first": first,
-            "items": self.items[first..].to_vec(),
+            "first": if lo == hi { total } else { lo },
+            "items": self.items[lo..hi].to_vec(),
             "meta": self.meta(),
             "form": "light",
         });
-        if first > 0 {
-            p["nextBefore"] = json!(first);
+        if lo > 0 && lo < hi {
+            p["nextBefore"] = json!(lo);
         }
         if let Some(s) = sub {
             p["sub"] = json!(s);
@@ -133,6 +140,34 @@ impl Chat {
             p["reset"] = json!(true);
         }
         p
+    }
+
+    /// `chat.page`: the `limit` items before `before`, from `after + 1`, or around `around`;
+    /// with none of them, the last `limit`.
+    pub fn page_at(
+        &self,
+        before: Option<u64>,
+        after: Option<u64>,
+        around: Option<u64>,
+        limit: usize,
+    ) -> Value {
+        let total = self.items.len();
+        let (lo, hi) = match (before, after, around) {
+            (Some(b), _, _) => {
+                let b = (b as usize).min(total);
+                (b.saturating_sub(limit), b)
+            }
+            (None, Some(a), _) => {
+                let lo = (a as usize).saturating_add(1);
+                (lo, lo.saturating_add(limit))
+            }
+            (None, None, Some(c)) => {
+                let lo = (c as usize).saturating_sub(limit / 2);
+                (lo, lo.saturating_add(limit))
+            }
+            (None, None, None) => (total.saturating_sub(limit), total),
+        };
+        self.range(lo, hi, None, false)
     }
 
     /// The deltas after `seq`, when the ring still has all of them.
@@ -296,6 +331,41 @@ mod tests {
         for (_, d) in &c.ring {
             let _: ChatDelta = serde_json::from_value(Value::Object(d.clone())).unwrap();
         }
+    }
+
+    #[test]
+    fn chat_page_reads_before_after_and_around() {
+        let mut c = chat();
+        for i in 0..10 {
+            c.add("user", &i.to_string());
+        }
+        let ns = |p: &Value| -> Vec<u64> {
+            p["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|i| i["n"].as_u64().unwrap())
+                .collect()
+        };
+        let p = c.page_at(Some(6), None, None, 3);
+        assert_eq!(ns(&p), [3, 4, 5]);
+        assert_eq!(
+            (p["first"].as_u64(), p["nextBefore"].as_u64()),
+            (Some(3), Some(3))
+        );
+        assert_eq!(ns(&c.page_at(Some(2), None, None, 5)), [0, 1]);
+        assert!(
+            c.page_at(Some(2), None, None, 5)
+                .get("nextBefore")
+                .is_none(),
+            "the start"
+        );
+        assert_eq!(ns(&c.page_at(None, Some(7), None, 5)), [8, 9]);
+        assert_eq!(ns(&c.page_at(None, None, Some(5), 3)), [4, 5, 6]);
+        assert_eq!(ns(&c.page_at(None, None, None, 2)), [8, 9]);
+        let empty = c.page_at(None, Some(20), None, 5);
+        assert_eq!((ns(&empty).len(), empty["first"].as_u64()), (0, Some(10)));
+        let _: ChatPage = serde_json::from_value(c.page_at(Some(6), None, None, 3)).unwrap();
     }
 
     #[test]

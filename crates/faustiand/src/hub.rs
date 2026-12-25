@@ -7,6 +7,10 @@
 //!   message sent while the agent is starting or busy waits its turn
 //! - `chat.subscribe {chat, tail?, since?}` → `ChatPage` (answered in the chat lane), then
 //!   `chat.delta` events; `chat.unsubscribe {sub}`
+//! - `chat.page {chat, before?|after?|around?, limit?}` → `ChatPage`
+//! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn, drops waiting messages
+//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn}]}` (folders under
+//!   `<root>/accounts`)
 //! - `chats.list` → `ChatSummary` rows
 //!
 //! A chat's `meta.state`: starting → idle ⇄ running; failed when the agent cannot start or exits.
@@ -343,6 +347,38 @@ impl Hub {
         });
     }
 
+    fn page(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.page needs chat"))?;
+        let n = |k: &str| args.get(k).and_then(Value::as_u64);
+        let limit = n("limit").map_or(100, |l| l.clamp(1, 200) as usize);
+        let mut chats = self.chats.lock().unwrap();
+        let e = Self::find(&mut chats, name)
+            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        Ok(e.chat.page_at(n("before"), n("after"), n("around"), limit))
+    }
+
+    /// `chat.stop`: cancels the running turn (ACP `session/cancel`) and drops the messages
+    /// waiting for their turn. The turn ends when the agent answers the prompt.
+    fn stop_turn(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.stop needs chat"))?;
+        let mut chats = self.chats.lock().unwrap();
+        let e = Self::find(&mut chats, name)
+            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        e.session.queue.clear();
+        if e.session.busy
+            && let (Some(acp), Some(sid)) = (&e.session.acp, &e.session.session_id)
+        {
+            acp.notify("session/cancel", json!({"sessionId": sid}));
+        }
+        Ok(json!({"chat": e.chat.key, "state": e.chat.state}))
+    }
+
     fn unsubscribe(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
         let sub = args
             .get("sub")
@@ -379,6 +415,9 @@ impl Handler for Hub {
             "chat.send" => me.chat_send(&args),
             "chat.subscribe" => return self.subscribe(conn, call.id, &args),
             "chat.unsubscribe" => self.unsubscribe(conn, &args),
+            "chat.page" => self.page(&args),
+            "chat.stop" => self.stop_turn(&args),
+            "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),
             "chats.list" => Ok(Value::Array(
                 self.chats
                     .lock()

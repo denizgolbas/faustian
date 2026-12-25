@@ -73,6 +73,30 @@ pub fn account_dir(root: &Path, account: &str) -> PathBuf {
     root.join("accounts").join(account)
 }
 
+/// `accounts.list`: the Claude Code config folders under `<root>/accounts`, sorted. An account
+/// is signed in when its own `.claude.json` has an `oauthAccount` (what `/login` writes); only
+/// that key's presence is read, nothing of it is sent.
+pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
+    let mut ids: Vec<String> = std::fs::read_dir(root.join("accounts"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|id| check_account(id).is_ok())
+        .collect();
+    ids.sort();
+    ids.into_iter()
+        .map(|id| {
+            let signed_in = std::fs::read(account_dir(root, &id).join(".claude.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .is_some_and(|v| v.get("oauthAccount").is_some_and(|a| !a.is_null()));
+            serde_json::json!({"id": id, "label": id, "tool": "claude", "toolName": "Claude Code", "signedIn": signed_in})
+        })
+        .collect()
+}
+
 /// A program on `PATH`.
 pub fn which(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
@@ -148,6 +172,31 @@ pub fn claude_command(root: &Path, account: &str) -> Result<Command, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accounts_are_the_folders_and_say_whether_they_are_signed_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert!(list_accounts(root).is_empty());
+        std::fs::create_dir_all(root.join("accounts/work")).unwrap();
+        std::fs::create_dir_all(root.join("accounts/claude")).unwrap();
+        std::fs::create_dir_all(root.join("accounts/bad name")).unwrap();
+        std::fs::write(root.join("accounts/stray.txt"), "x").unwrap();
+        std::fs::write(
+            root.join("accounts/claude/.claude.json"),
+            r#"{"oauthAccount": {"accountUuid": "0"}}"#,
+        )
+        .unwrap();
+        let a = list_accounts(root);
+        let ids: Vec<&str> = a.iter().map(|v| v["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["claude", "work"]);
+        assert_eq!(a[0]["signedIn"], true);
+        assert_eq!(a[1]["signedIn"], false);
+        assert!(
+            a[0].get("oauthAccount").is_none(),
+            "nothing of the login is sent"
+        );
+    }
 
     #[test]
     fn account_ids_are_plain_folder_names() {
