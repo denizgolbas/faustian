@@ -20,6 +20,29 @@ pub const TEST_ACP_ENV: &str = "FAUSTIAN_TEST_ACP";
 pub const ADAPTERS_ENV: &str = "FAUSTIAN_ACP_ADAPTERS";
 
 const ADAPTER_ENTRY: &str = "node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js";
+/// The adapter version faustiand is built and tried against (Apache-2.0). It is installed by the
+/// user with npm, never copied into the repository.
+pub const ADAPTER_VERSION: &str = "0.116.0";
+
+/// The installed adapter's version (its `package.json`).
+fn adapter_version(entry: &Path) -> Option<String> {
+    let pkg = entry.parent()?.parent()?.join("package.json");
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(pkg).ok()?).ok()?;
+    v["version"].as_str().map(str::to_string)
+}
+
+/// A note when the installed adapter is not the pinned version (it still runs).
+pub fn version_note(found: Option<&str>) -> Option<String> {
+    match found {
+        Some(v) if v == ADAPTER_VERSION => None,
+        Some(v) => Some(format!(
+            "claude-agent-acp {v} is installed; faustiand is tried with {ADAPTER_VERSION}"
+        )),
+        None => Some(format!(
+            "claude-agent-acp: version unknown; faustiand is tried with {ADAPTER_VERSION}"
+        )),
+    }
+}
 
 /// Environment variables the agent keeps from the hub's own.
 const KEEP_ENV: &[&str] = &[
@@ -145,28 +168,29 @@ fn base(program: &Path, account_dir: &Path) -> Command {
     cmd
 }
 
-/// The command that runs a Claude Code agent over ACP with `account` of `root`. Makes the
-/// account folder (0700) when it is missing.
-pub fn claude_command(root: &Path, account: &str) -> Result<Command, String> {
+/// The command that runs a Claude Code agent over ACP with `account` of `root`, and a note to
+/// show (the adapter is not the pinned version). Makes the account folder (0700) when missing.
+pub fn claude_command(root: &Path, account: &str) -> Result<(Command, Option<String>), String> {
     check_account(account)?;
     let dir = account_dir(root, account);
     faustian_hub_life::paths::ensure_private_dir(&dir)
         .map_err(|e| format!("account folder {}: {e}", dir.display()))?;
     if let Some(stub) = std::env::var_os(TEST_ACP_ENV).filter(|v| !v.is_empty()) {
-        return Ok(base(Path::new(&stub), &dir));
+        return Ok((base(Path::new(&stub), &dir), None));
     }
     let node = which("node").ok_or("node is not installed (the Claude adapter runs on it)")?;
     let entry = adapter_entry(root).ok_or(format!(
-        "the Claude ACP adapter is not installed: npm install --prefix {} @agentclientprotocol/claude-agent-acp",
+        "the Claude ACP adapter is not installed. Install it with: npm install --prefix {} @agentclientprotocol/claude-agent-acp@{ADAPTER_VERSION}",
         root.join("adapters").display()
     ))?;
+    let note = version_note(adapter_version(&entry).as_deref());
     let mut cmd = base(&node, &dir);
     cmd.arg(OsString::from(entry));
     // The adapter uses the Claude Code installed here instead of its bundled copy (v2 does too).
     if let Some(claude) = which("claude") {
         cmd.env("CLAUDE_CODE_EXECUTABLE", claude);
     }
-    Ok(cmd)
+    Ok((cmd, note))
 }
 
 #[cfg(test)]
@@ -196,6 +220,17 @@ mod tests {
             a[0].get("oauthAccount").is_none(),
             "nothing of the login is sent"
         );
+    }
+
+    #[test]
+    fn only_another_adapter_version_gets_a_note() {
+        assert_eq!(version_note(Some(ADAPTER_VERSION)), None);
+        assert!(
+            version_note(Some("0.1.0"))
+                .unwrap()
+                .contains(ADAPTER_VERSION)
+        );
+        assert!(version_note(None).is_some());
     }
 
     #[test]
