@@ -70,6 +70,8 @@ fn the_window_draws_the_streamed_answer_on_the_chat_page() {
             "hub {hub} still runs"
         );
     }
+    // And no hub came back: the stop went over a connection that cannot start one.
+    assert_eq!(s.hub_pid(), None, "a hub runs again after the close");
     // The next start (a new hub; faustiand keeps chats across restarts, #226) opens it again.
     let again = s.app_with(
         &["--smoke-reopen", "--exit-after-ms", "60000"],

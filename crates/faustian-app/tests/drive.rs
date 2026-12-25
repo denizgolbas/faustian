@@ -181,6 +181,42 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
     r.end(steps, "quit");
 }
 
+/// A frozen chat island keeps the half-written message: the page saves it when told it
+/// freezes, its web view goes, and the island made again has the draft back in the composer
+/// and the chat drawn again (from the same pane, which kept following the chat).
+#[test]
+fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        let draft = "yarım kalan mesaj ğüşiöç";
+        let typed = r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        assert_eq!(typed["value"], draft);
+        let after = r.seq()?;
+        r.call("chat.freeze", json!({}))?;
+        let frozen = r.event("chat_frozen", after)?;
+        assert_eq!(
+            frozen["saved"], true,
+            "the page saved before its web view went"
+        );
+        // No web view while frozen.
+        assert!(
+            r.call("island.query", json!({"selector": "#input"}))
+                .is_err()
+        );
+        let after = r.seq()?;
+        r.call("chat.thaw", json!({}))?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: merhaba")?;
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        assert_eq!(input[0]["value"], draft, "the draft is back: {input}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 #[test]
 fn after_the_window_is_closed_the_next_start_brings_the_last_chat_back() {
     let s = Scratch::new();

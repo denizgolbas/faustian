@@ -114,6 +114,17 @@ impl Island {
         }
     }
 
+    /// Runs `js` in the page and hands its result, as JSON, to `done`.
+    pub fn read(&self, js: &str, done: impl Fn(String) + Send + 'static) {
+        if self
+            .webview
+            .evaluate_script_with_callback(js, done)
+            .is_err()
+        {
+            eprintln!("fa-island-host: island read failed");
+        }
+    }
+
     /// Loads another URL of the island's origin (the navigation rule still applies).
     pub fn load(&self, url: &str) -> bool {
         self.webview.load_url(url).is_ok()

@@ -10,7 +10,7 @@
 
 use crate::last;
 use fa_chat_live::PageIn;
-use faustian_hub_client::{Account, AppHub, ConnectError, HubOpts, HubProgram};
+use faustian_hub_client::{Account, AppHub, ConnectError, HubClient, HubOpts, HubProgram};
 use s1_bridge::envelope::Envelope;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -124,6 +124,10 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                     Err(e) => return drop(tx.send(failed(&e))),
                 };
                 let root = opts.root.path().to_path_buf();
+                // For hub.stop at the close: a connection that never starts or reconnects a hub.
+                let mut stop_opts = opts.clone();
+                stop_opts.may_start = false;
+                stop_opts.link.reconnect = None;
                 let app = match AppHub::open_with(opts).await {
                     Ok(a) => a,
                     Err(e) => return drop(tx.send(failed(&e))),
@@ -138,11 +142,14 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                 // Each request on its own task: a slow call never holds up the next one.
                 while let Some(what) = asks.recv().await {
                     if let ToHub::Close = what {
-                        let _ = app
-                            .hub()
-                            .call_raw("hub.stop", json!({"ifIdle": true}))
-                            .await;
+                        // First the app's own connection (it may start a hub: asking on it,
+                        // the hub stopping could start another), then hub.stop on one that
+                        // cannot.
                         app.close().await;
+                        if let Ok(c) = HubClient::connect(stop_opts).await {
+                            let _ = c.call_raw("hub.stop", json!({"ifIdle": true})).await;
+                            c.close().await;
+                        }
                         let _ = tx.send(FromHub::Closed);
                         return;
                     }
