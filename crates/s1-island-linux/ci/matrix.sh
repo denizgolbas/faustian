@@ -225,7 +225,16 @@ start_xvfb() {
   export DISPLAY=":$1"
   Xvfb "$DISPLAY" -screen 0 1280x800x24 >/dev/null 2>&1 &
   pids="$pids $!"
-  for _ in $(seq 1 50); do xdpyinfo >/dev/null 2>&1 && return 0; sleep 0.1; done
+  for _ in $(seq 1 50); do
+    if xdpyinfo >/dev/null 2>&1; then
+      # Services the bus starts (kwin_x11 asks for kglobalaccel) need the display. Without it
+      # kglobalaccel aborts and kwin asks again, about 150 times; on a CI runner that pushed
+      # kwin_x11 past the 30 s wait_wm limit (runs 51686605961 and 51702669539).
+      dbus-update-activation-environment DISPLAY || echo "could not pass DISPLAY to the session bus"
+      return 0
+    fi
+    sleep 0.1
+  done
   echo "Xvfb did not start"; return 1
 }
 
@@ -245,13 +254,6 @@ for session in "$@"; do
   dir="$out/$session"; mkdir -p "$dir"
   if [ -e "$dir/done" ]; then echo "$dir already has results; give a new out dir"; exit 2; fi
   pids=""
-  # Each session starts with empty config, cache and data directories. kwin writes kwinrc on its
-  # first run; in CI a second kwin_x11 on the same runner (the bridge step after the probe step)
-  # never set _NET_SUPPORTING_WM_CHECK, on both runners. Not seen in a local container, so the
-  # cause is not proven; a fresh state removes the one thing the two starts did not share.
-  home=$(mktemp -d "$XDG_RUNTIME_DIR/home-$session.XXXXXX")
-  export XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache" XDG_DATA_HOME="$home/data"
-  mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
   inner=("$self" --inner "$session" "$bin" "$dir")
   echo "== $session"
   case "$session" in
