@@ -35,8 +35,9 @@
 //!   agent's open permission question (a `permission` item, state `open`; the chat's state is
 //!   `permission` meanwhile) with an "allow once" or "reject" option. Questions still open when
 //!   the turn stops or ends are answered "cancelled".
-//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn}]}` (folders under
-//!   `<root>/accounts`)
+//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn, signIn?}]}` (folders
+//!   under `<root>/accounts`); one not signed in has `signIn: {command, then}`, the command to
+//!   paste in a terminal and what to type in it after (`/login`)
 //! - `chats.list` → `ChatSummary` rows of the open chats
 //! - `events.subscribe {kinds?, since?}` → `{sub, seq, list, reset?}`, then `chat.list` events
 //!   when the list changes ([`crate::events`]); `events.unsubscribe {sub}`

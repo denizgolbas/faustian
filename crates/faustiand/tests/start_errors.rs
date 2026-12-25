@@ -122,6 +122,15 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         ),
         (&json!("claude"), &json!(false))
     );
+    // How to sign in, to copy: the command alone, then what to type.
+    let sign_in = &accounts["accounts"][0]["signIn"];
+    let command = sign_in["command"].as_str().expect("signIn.command");
+    assert!(
+        command.contains("CLAUDE_CONFIG_DIR") && command.ends_with("claude"),
+        "{command}"
+    );
+    assert!(n.contains(command), "the notice says the same command: {n}");
+    assert_eq!(sign_in["then"], "/login");
 
     // Signed in (what /login writes, as far as faustiand reads it): accounts.list says so, and
     // the next message tries again; now the adapter is missing, and the notice says how to
@@ -136,6 +145,7 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     .unwrap();
     let accounts = c.call_raw("accounts.list", json!({})).await.unwrap();
     assert_eq!(accounts["accounts"][0]["signedIn"], true);
+    assert!(accounts["accounts"][0].get("signIn").is_none());
     let sent = c
         .call_raw("chat.send", json!({"chat": chat, "text": "hello"}))
         .await
