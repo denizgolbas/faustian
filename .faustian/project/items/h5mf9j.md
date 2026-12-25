@@ -8,9 +8,10 @@ flags: [p0, ui, opus]
 blockedBy: [wqeph2]
 createdBy: agent Planlayıcı
 owner: agent Uşak 93
+pr: https://github.com/denizgolbas/faustian/pull/171
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-25T11:13:19Z
-rev: 4
+updated: 2026-12-25T13:19:59Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto

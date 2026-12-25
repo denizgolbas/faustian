@@ -3,14 +3,14 @@ id: cbs19b
 parent: zr32r3
 order: "y"
 title: Kapalı beta için prototip ekran görüntüleri
-status: todo
+status: accepted
 flags: [haiku]
 blockedBy: [yz9pm4]
 createdBy: agent
-draft: true
+pr: https://github.com/denizgolbas/faustian/pull/168
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T10:59:21Z
-rev: 5
+updated: 2026-12-25T17:19:18Z
+rev: 7
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -39,5 +39,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] Görüntü seti açık/koyu ve TR/EN
-- [ ] Görüntüler design/screenshots/ altında, her biri ≥ 2560 px genişlikte, adları ekran listesiyle eşleşiyor
+- [x] Görüntü seti açık/koyu ve TR/EN
+- [x] Görüntüler design/screenshots/ altında, her biri ≥ 2560 px genişlikte, adları ekran listesiyle eşleşiyor

@@ -6,3 +6,4 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T23:07:57Z","by":"agent c1ef6v","kind":"status","fields":["status","draft"],"note":"running; branch item/c1ef6v"}
 {"at":"2026-12-25T01:21:37Z","by":"agent c1ef6v","kind":"status","fields":["status","pr","acceptance"],"note":"toReview; PR https://github.com/denizgolbas/faustian/pull/156 head f3f6099"}
+{"at":"2026-12-25T14:15:42Z","by":"agent c1ef6v","kind":"status","fields":["status"],"note":"toReview after review fixes; PR https://github.com/denizgolbas/faustian/pull/156 head d01854a"}
