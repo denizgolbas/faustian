@@ -110,7 +110,55 @@ pub fn page_meta(meta: &Value) -> Value {
     if let Some(a) = account {
         out.insert("account".into(), a);
     }
+    if let Some(Value::Array(rows)) = out.get_mut("options") {
+        for row in rows.iter_mut() {
+            hold_back_automatic(row);
+        }
+    }
     Value::Object(out)
+}
+
+/// Words that make a mode choice automatic: faustiand's rule (`options::is_automatic`), which
+/// refuses such a choice without `confirmed`.
+const AUTOMATIC: [&str; 7] = [
+    "bypass", "yolo", "full", "auto", "accept", "never", "danger",
+];
+
+/// Whether choosing `value` (named `name`) for `row` lets the agent act without asking, as
+/// faustiand decides it: a mode option (category `mode`, or an id with mode, approval or
+/// permission in it) whose choice's value or name has one of [`AUTOMATIC`] or "dont ask".
+pub fn is_automatic(row: &Value, value: &str, name: &str) -> bool {
+    let id = row["id"].as_str().unwrap_or("").to_lowercase();
+    let mode = row["category"] == "mode"
+        || ["mode", "approval", "permission"]
+            .iter()
+            .any(|w| id.contains(w));
+    if !mode {
+        return false;
+    }
+    let text = format!("{value} {name}").to_lowercase();
+    let dont_ask = text.match_indices("dont").any(|(i, _)| {
+        let rest = &text[i + 4..];
+        rest.starts_with("ask")
+            || rest
+                .chars()
+                .next()
+                .is_some_and(|c| rest[c.len_utf8()..].starts_with("ask"))
+    });
+    AUTOMATIC.iter().any(|w| text.contains(w)) || dont_ask
+}
+
+/// The page's menu offers only the choices that ask (the current one stays, so its name is
+/// drawn): one that acts without asking needs a confirmation this page cannot ask yet.
+fn hold_back_automatic(row: &mut Value) {
+    let current = row["current"].as_str().unwrap_or("").to_string();
+    let probe = row.clone();
+    if let Some(Value::Array(choices)) = row.get_mut("choices") {
+        choices.retain(|c| {
+            let value = c["value"].as_str().unwrap_or("");
+            value == current || !is_automatic(&probe, value, c["name"].as_str().unwrap_or(""))
+        });
+    }
 }
 
 /// v2's strings for an option kind (v2's `PERMISSION_LABELS`).
@@ -310,6 +358,15 @@ impl ChatPane {
                 tag: None,
             })],
             "chat.fetchEarlier" if env.is_request() => self.fetch_earlier(env, b),
+            // A setting picked in the bar's menus (the model, the work mode).
+            "chat.option" => match (b["key"].as_str(), b["value"].as_str()) {
+                (Some(option), Some(value)) => vec![Out::Hub(Call {
+                    op: "chat.option",
+                    args: json!({ "chat": self.chat, "option": option, "value": value }),
+                    tag: None,
+                })],
+                _ => vec![],
+            },
             "chat.decide" => match (b["item"].as_str(), b["option"].as_str()) {
                 (Some(item), Some(option)) => vec![Out::Hub(Call {
                     op: "permission.answer",
