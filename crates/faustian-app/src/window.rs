@@ -652,6 +652,9 @@ impl AppWindow {
                     json!({"ms": ms(self.started), "account": account}),
                 );
             }
+            // "Klasör seç…": the folder picker is not here yet (the window's author wires it;
+            // what it picks goes back as `ShellIn::Folder`).
+            PaneApp::PickFolder => report("pick_folder", json!({"ms": ms(self.started)})),
         }
         cx.notify();
     }
