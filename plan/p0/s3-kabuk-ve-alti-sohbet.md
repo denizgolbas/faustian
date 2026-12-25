@@ -2,7 +2,25 @@
 
 Ayrıntı, yöntem ve bütün tablolar: [`spikes/psd1cs/RAPOR.md`](../../spikes/psd1cs/RAPOR.md). Kod: `crates/s3-chats`. PR: #169. Bütün sayılar tek CI koşusundan: `s3-chats` koşusu 51790580213, commit c6f1388 (GitHub koşucuları: Linux ve Windows, x64 ve arm64; GPU'suz, 4 sanal çekirdek, tek koşu). **macOS'ta hiçbir şey ölçülmedi** (bu denemenin macOS barındırıcısı yok; macOS CI koşucusu yok).
 
-## Sonuç
+## macOS (ikinci adım, PR #173)
+
+Ayrıntı: [`spikes/psd1cs/RAPOR-macos.md`](../../spikes/psd1cs/RAPOR-macos.md). `s3-chats` koşusu 51808118251, commit 36525dc, `macos-15-intel` koşucusu (Intel Core i7-8700B, 4 sanal çekirdek, 14 GB, macOS 15.8.3, sanallaştırılmış grafik, piksel oranı 1). Apple silikonlu koşucu (`macos-15`) bir saatte gelmedi; ondan sayı yok.
+
+| Ölçü (macOS koşucusu, WKWebView) | Değer | Bütçe / kural |
+|---|---|---|
+| Sohbet adası başına web içerik süreci, 300 öğelik sohbet, yaratılınca | 42,6–47,5 MB | G0 kuralı ≤ 35 MB |
+| Aynı, bir tur akıttıktan sonra (`chats-5`) | 47,1–51,4 MB | ≤ 35 MB |
+| Neredeyse boş sohbetle (4 öğe), yaratılınca / bir tur sonra | 16,0–20,8 / 24,9–27,1 MB | – |
+| `chats-5`: uygulama / WebKit (web içerik + GPU + ağ) / birlikte | 58,6 / 271,7 (248,8 + 18,0 + 4,9) / 330,3 MB | uygulama ≤ 110, adalar ≤ 195; B14 ≤ 400 (hub 70 ve MCP 25 dahil; onlarla 425) |
+| Yaratılırken tam bir yeni web içerik süreci beliren ada | 6 / 6 | – |
+| Donuktan canlıya, girdi alana kadar: ortanca / en çok (5 tur) | 710 / 1.057 ms | B2 ≤ 500 ms |
+| Altı akış: barındırıcının yolladığı / planlanan güncelleme; sayfa gecikmesi p95 (en kötü); yetişen | 471 / 2.294; 161 ms; 0 / 6 | – |
+| Sayfalar: betik hatası; planın CSP'siyle stil özniteliği raporu; `style-src-attr` ile | 0; 190; 0 | – |
+| Öz sınama (5 kasıtlı hata, 6 koşu) | 6 / 6 yakalandı | – |
+
+Okuma: bellek sayıları makinenin hızına bağlı değil ve koşucunun piksel oranı 1 olduğu için gerçek bir Mac için alt sınıra yakın; **"ada başına ≤ 35 MB" bu sayıyla tutmuyor**. Süre ve kare sayıları 4 çekirdekli, sanal grafikli Intel koşucusuna ait; R-mac'e taşınamaz. Bu Mac'te gizli pencereli yerel deneme (Apple M5; kapı sayısı değil) bellekte aynı yönde (yaratılınca 46–48 MB), akışta barındırıcı 2.294 güncellemenin hepsini yolladı.
+
+## Sonuç (Linux ve Windows, PR #169)
 
 - **Windows kökeni:** köprü v0'ın `https://faustian-island.<tür>/` yazımında tür TLD oluyor (`chat`, `shell`, `web` devredilmiş TLD'ler). CI'da paket yakalamayla ölçüldü: ada sayfası kendi sıkı CSP'siyle yalnız yüklenirken bile WebView2 `faustian-island.chat` adını DNS'e soruyor. `.invalid`, `.test`, `.example` de soruluyor; **yalnız `.localhost` hiç sorulmuyor**. Öneri: `https://faustian-island.<tür>.localhost`. **Karar verildi (plan/13, 25 Aralık 2026) ve `fix/origin-localhost` PR'ıyla uygulandı**: köprü (`s1-bridge/src/origin.rs`, üç işlev), barındırıcı testleri ve `s3-chats`; DNS yakalama bir CI denetimi oldu (bir ada adı sorulursa kırmızı).
 - **v2 sayfaları değişmeden ada olarak çalışıyor.** Betik hatası yok. Planın CSP'si yalnız `style="…"` özniteliklerini durduruyor (sohbette 2, kabukta 6 yer); `style-src-attr 'unsafe-inline'` ile konsol temiz.

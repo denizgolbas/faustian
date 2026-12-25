@@ -13,17 +13,17 @@ path = "src/main.rs"
 [features]
 # Deliberate faults for the scenario checks' self-test (`--mutate`). Off in a normal build.
 test-hooks = ["s1-bridge/test-hooks"]
+# macOS: compile Metal shaders at startup instead of build time (no Metal Toolchain needed).
+runtime-shaders = ["gpui_platform/runtime_shaders"]
 
 [dependencies]
 s1-bridge = { path = "../s1-bridge" }
 http = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-
-# The hosts are Linux (WebKitGTK, X11 child) and Windows (WebView2). The pure parts (synthetic
-# chats, page packaging, the origin rule, the controller, memory bookkeeping) build and are
-# tested on every OS; on macOS the binary only says that its host is not written.
-[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+# The hosts: Linux (WebKitGTK, X11 child), Windows (WebView2) and macOS (WKWebView as a GPUI
+# native view). The pure parts (synthetic chats, page packaging, the origin rule, the
+# controller, memory bookkeeping) need none of this and are tested on every OS.
 gpui.workspace = true
 gpui_platform.workspace = true
 raw-window-handle = "0.6"
@@ -42,3 +42,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
 ] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wry = { version = "=0.58.2", default-features = false }
+objc2 = "0.6"
+# Process list and `phys_footprint` (libproc).
+libc = "0.2"
