@@ -125,9 +125,8 @@ impl Run {
     }
 }
 
-/// Starts a chat from the top bar's account button, sends `text` from the chat page, and waits
-/// for the echo on the page; the chat's key.
-fn chat(r: &Run, text: &str) -> Result<String, String> {
+/// Starts a chat from the top bar's account button; the chat's key once its page is ready.
+fn open_chat(r: &Run) -> Result<String, String> {
     // The hub is there and its accounts are drawn as buttons in the native top bar.
     let ready = r.event("hub_ready", 0)?;
     let account = ready["accounts"][0]
@@ -143,18 +142,33 @@ fn chat(r: &Run, text: &str) -> Result<String, String> {
     r.call("click", json!({"test_id": button}))?;
     let started = r.event("chat_started", after)?;
     r.event("chat_ready", after)?;
+    Ok(started["chat"].as_str().unwrap_or_default().to_string())
+}
 
-    // The chat page: type, send, and the agent's streamed answer is drawn.
+/// Types `text` into the chat page's composer and presses send.
+fn send(r: &Run, text: &str) -> Result<(), String> {
     let typed = r.call("island.type", json!({"selector": "#input", "text": text}))?;
     assert_eq!(typed["value"], text);
     r.call("island.click", json!({"selector": "#go"}))?;
-    let answer = format!("echo: {text}");
+    Ok(())
+}
+
+/// Waits until the chat page's transcript holds `text`; the transcript.
+fn drawn(r: &Run, text: &str) -> Result<String, String> {
     let drawn = r.call(
         "island.wait_for",
-        json!({"selector": "#log", "text": answer, "timeout_ms": 20000}),
+        json!({"selector": "#log", "text": text, "timeout_ms": 20000}),
     )?;
-    assert!(drawn["text"].as_str().unwrap().contains(&answer), "{drawn}");
-    Ok(started["chat"].as_str().unwrap_or_default().to_string())
+    Ok(drawn["text"].as_str().unwrap_or_default().to_string())
+}
+
+/// A chat from the top bar, `text` sent from the chat page, and the agent's streamed echo
+/// drawn; the chat's key.
+fn chat(r: &Run, text: &str) -> Result<String, String> {
+    let key = open_chat(r)?;
+    send(r, text)?;
+    drawn(r, &format!("echo: {text}"))?;
+    Ok(key)
 }
 
 #[test]
@@ -197,15 +211,44 @@ fn after_the_window_is_closed_the_next_start_brings_the_last_chat_back() {
         let started = again.event("chat_started", 0)?;
         assert_eq!(started["chat"], key.as_str(), "another chat came back");
         again.event("chat_ready", 0)?;
-        let drawn = again.call(
-            "island.wait_for",
-            json!({"selector": "#log", "text": "echo: merhaba", "timeout_ms": 20000}),
-        )?;
-        let text = drawn["text"].as_str().unwrap_or_default();
+        let text = drawn(&again, "echo: merhaba")?;
         // The user's message is on the page too, not only the answer.
         let asked = text.replace("echo: merhaba", "");
         assert!(asked.contains("merhaba"), "no user message in {text:?}");
         Ok(())
     })();
     again.end(steps, "quit");
+}
+
+/// The agent asks for a permission (the stand-in does for a message with "permission"): the
+/// question is drawn on the chat page as a card, the runner presses its "allow once" button,
+/// the hub carries the answer to the agent (`permission.answer`), and the agent goes on and
+/// writes its answer, which says it was allowed.
+#[test]
+fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "permission please")?;
+        // The card and its "allow once" button.
+        const ALLOW: &str = "button[data-act=\"decide\"].pri";
+        r.call(
+            "island.wait_for",
+            json!({"selector": ALLOW, "timeout_ms": 20000}),
+        )?;
+        let open = r.call("island.query", json!({"selector": ALLOW}))?;
+        assert_eq!(open.as_array().map(Vec::len), Some(1), "{open}");
+        // No answer before the decision.
+        let before = drawn(&r, "permission please")?;
+        assert!(
+            !before.contains("echo:"),
+            "answered before the decision: {before:?}"
+        );
+        r.call("island.click", json!({"selector": ALLOW}))?;
+        drawn(&r, "echo: permission please (allowed)")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
 }
