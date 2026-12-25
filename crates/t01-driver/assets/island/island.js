@@ -8,6 +8,10 @@
     .hello({ kind: "demo", page: "0.1.0" })
     .then(() => bridge.ready())
     .catch(() => {});
+  // Typing reaches the page as input events; #echo shows the name as they arrive.
+  $("name").addEventListener("input", () => {
+    $("echo").textContent = $("name").value;
+  });
   $("go").addEventListener("click", () => {
     const text = `Merhaba, ${$("name").value}`;
     $("out").textContent = text;

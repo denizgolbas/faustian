@@ -2,13 +2,18 @@
 //! happened, the waits, and the island calls in flight. The GUI feeds it and sends what it
 //! returns; every method is a plain function of its inputs, so all of it is tested here.
 //!
-//! Waits are woken, never polled. A wait is checked once when it is made, then once each time
-//! the app calls [`Core::end_frame`] (a frame was drawn) or [`Core::emit`] (an app event).
-//! Its only timer is the deadline, which the GUI arms once per wait ([`Core::expire`]).
-//! [`WaitDone::evals`] and [`WaitDone::wakes`] make that visible: without polling,
-//! `evals == 1 + wakes` exactly.
+//! Waits are woken, never polled, and only by what can change their condition: a wait for an
+//! app event is checked when it is made and then once per app event ([`Core::emit`]); a wait on
+//! an element's text or presence once per drawn frame ([`Core::end_frame`]). Its only timer is
+//! the deadline, which the GUI arms once per wait and cancels when the wait ends
+//! ([`Core::expire`]). [`WaitDone`] makes that visible: `evals == 1 + relevant`, where
+//! `relevant` is the events (event waits) or frames (element waits) seen while waiting, and
+//! `frames` counts every frame drawn meanwhile, so a redraw poller shows too.
 
-use std::{collections::HashMap, time::Instant};
+use std::{
+    collections::{HashMap, VecDeque},
+    time::Instant,
+};
 
 use serde_json::{Value, json};
 
@@ -20,19 +25,30 @@ use crate::{
 /// The app's request id on the driver connection.
 pub type ReqId = u64;
 
+/// The event log keeps this many events; an event wait with an older `after` may miss some.
+pub const EVENT_LOG: usize = 4096;
+
 struct Wait {
     re: ReqId,
     cond: Cond,
     since: Instant,
     evals: u32,
-    wakes_at_start: u64,
+    frames_at_start: u64,
+    events_at_start: u64,
+}
+
+impl Wait {
+    fn on_events(&self) -> bool {
+        matches!(self.cond, Cond::Event { .. })
+    }
 }
 
 /// An island call in flight: what to do with the page's answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IslandCall {
-    /// Answer `re` with the page's reply body; for `query`, shift rects into window coords.
-    Plain { re: ReqId, shift_rects: bool },
+pub struct IslandCall {
+    pub re: ReqId,
+    /// For `query`: shift the page's rects into window coordinates.
+    pub shift_rects: bool,
 }
 
 #[derive(Default)]
@@ -40,16 +56,13 @@ pub struct Core {
     frame: u64,
     nodes: Vec<Node>,
     building: Vec<Node>,
-    events: Vec<Event>,
+    events: VecDeque<Event>,
     seq: u64,
     waits: Vec<Wait>,
-    /// Frames drawn plus events emitted, since start.
-    wakes: u64,
     /// Bridge request id → driver call.
     island_calls: HashMap<u32, IslandCall>,
-    /// `island.eval` id → driver call.
-    evals_out: HashMap<u32, ReqId>,
-    next_eval: u32,
+    /// `island.eval` nonce → driver call.
+    evals_out: HashMap<u64, ReqId>,
     /// The island's top-left corner in window coordinates (logical px), from the last frame.
     pub island_origin: (f32, f32),
     out: Vec<Response>,
@@ -81,8 +94,8 @@ impl Core {
         &self.nodes
     }
 
-    pub fn events(&self) -> &[Event] {
-        &self.events
+    pub fn events(&self) -> impl Iterator<Item = &Event> {
+        self.events.iter()
     }
 
     /// Called by each tagged element while a frame is prepainted.
@@ -90,30 +103,30 @@ impl Core {
         self.building.push(node);
     }
 
-    /// Called once a frame has been painted: its elements become the current ones.
+    /// Called once a frame has been painted: its elements become the current ones, and the
+    /// waits on elements are checked.
     pub fn end_frame(&mut self, now: Instant) {
         self.frame += 1;
         self.nodes = std::mem::take(&mut self.building);
-        if mutate::on(Mutation::NoWake) {
-            return;
+        if !mutate::on(Mutation::NoWake) {
+            self.check_waits(now, false);
         }
-        self.wakes += 1;
-        self.check_waits(now);
     }
 
-    /// The app says `name` happened.
+    /// The app says `name` happened; the waits on events are checked.
     pub fn emit(&mut self, name: &str, data: Value, now: Instant) {
         self.seq += 1;
-        self.events.push(Event {
+        self.events.push_back(Event {
             seq: self.seq,
             name: name.into(),
             data,
         });
-        if mutate::on(Mutation::NoWake) {
-            return;
+        while self.events.len() > EVENT_LOG {
+            self.events.pop_front();
         }
-        self.wakes += 1;
-        self.check_waits(now);
+        if !mutate::on(Mutation::NoWake) {
+            self.check_waits(now, true);
+        }
     }
 
     pub fn find(&self, test_id: &str) -> Option<&Node> {
@@ -132,40 +145,81 @@ impl Core {
             .collect()
     }
 
-    /// `wait_for`: answers at once if the condition already holds, otherwise keeps it until a
-    /// frame or an event makes it true, or [`Core::expire`] ends it.
-    pub fn wait(&mut self, re: ReqId, cond: Cond, now: Instant) {
+    /// `wait_for`: answers at once if the condition already holds, otherwise keeps it until
+    /// what can change it makes it true, or [`Core::expire`] ends it. Returns true if the
+    /// wait is still open (the GUI then arms its deadline).
+    pub fn wait(&mut self, re: ReqId, cond: Cond, now: Instant) -> bool {
         self.waits.push(Wait {
             re,
             cond,
             since: now,
             evals: 0,
-            wakes_at_start: self.wakes,
+            frames_at_start: self.frame,
+            events_at_start: self.seq,
         });
         let i = self.waits.len() - 1;
         if let Some(done) = self.check(i, now) {
             let w = self.waits.remove(i);
             self.out.push(Response::ok(w.re, json!(done)));
+            return false;
+        }
+        true
+    }
+
+    /// The `poll-wait` fault: check every wait without anything having happened.
+    pub fn poll(&mut self, now: Instant) {
+        let mut i = 0;
+        while i < self.waits.len() {
+            if let Some(done) = self.check(i, now) {
+                let w = self.waits.remove(i);
+                self.out.push(Response::ok(w.re, json!(done)));
+            } else {
+                i += 1;
+            }
         }
     }
 
-    /// The `poll-wait` fault: check every wait without a wake-up.
-    pub fn poll(&mut self, now: Instant) {
-        self.check_waits(now);
-    }
-
-    /// The deadline of wait `re` passed. No-op if it already ended.
+    /// The deadline of call `re` passed: a wait, an island call or an eval. No-op if it ended.
     pub fn expire(&mut self, re: ReqId, now: Instant) {
         if let Some(i) = self.waits.iter().position(|w| w.re == re) {
             let w = self.waits.remove(i);
             let msg = format!(
-                "{:?} not met in {:.0} ms ({} checks, {} wake-ups)",
+                "{:?} not met in {:.0} ms ({} checks, {} events, {} frames)",
                 w.cond,
                 now.saturating_duration_since(w.since).as_secs_f64() * 1e3,
                 w.evals,
-                self.wakes - w.wakes_at_start
+                self.seq - w.events_at_start,
+                self.frame - w.frames_at_start,
             );
             self.out.push(Response::err(re, "timeout", msg));
+            return;
+        }
+        let island = self
+            .island_calls
+            .iter()
+            .find(|(_, c)| c.re == re)
+            .map(|(id, _)| *id);
+        if let Some(id) = island {
+            self.island_calls.remove(&id);
+            self.out.push(Response::err(
+                re,
+                "island_timeout",
+                "the page did not answer in time",
+            ));
+            return;
+        }
+        let eval = self
+            .evals_out
+            .iter()
+            .find(|(_, r)| **r == re)
+            .map(|(n, _)| *n);
+        if let Some(n) = eval {
+            self.evals_out.remove(&n);
+            self.out.push(Response::err(
+                re,
+                "island_timeout",
+                "the page did not answer in time",
+            ));
         }
     }
 
@@ -173,10 +227,12 @@ impl Core {
         self.waits.len()
     }
 
-    fn check_waits(&mut self, now: Instant) {
+    fn check_waits(&mut self, now: Instant, on_event: bool) {
         let mut i = 0;
         while i < self.waits.len() {
-            if let Some(done) = self.check(i, now) {
+            if self.waits[i].on_events() == on_event
+                && let Some(done) = self.check(i, now)
+            {
                 let w = self.waits.remove(i);
                 self.out.push(Response::ok(w.re, json!(done)));
             } else {
@@ -201,9 +257,13 @@ impl Core {
             }
             Cond::Exists { test_id, exists } => (self.find(test_id).is_some() == *exists, None),
         };
+        let events = (self.seq - w.events_at_start) as u32;
+        let frames = (self.frame - w.frames_at_start) as u32;
         hit.then(|| WaitDone {
             evals: w.evals,
-            wakes: (self.wakes - w.wakes_at_start) as u32,
+            relevant: if w.on_events() { events } else { frames },
+            events,
+            frames,
             waited_ms: now.saturating_duration_since(w.since).as_secs_f64() * 1e3,
             frame: self.frame,
             event,
@@ -217,7 +277,7 @@ impl Core {
 
     /// The page answered bridge request `re` (`ok`, body or error).
     pub fn island_reply(&mut self, re: u32, ok: bool, body: Option<Value>, err: Option<String>) {
-        let Some(IslandCall::Plain {
+        let Some(IslandCall {
             re: req,
             shift_rects,
         }) = self.island_calls.remove(&re)
@@ -230,24 +290,45 @@ impl Core {
             return;
         }
         let mut body = body.unwrap_or(Value::Null);
-        if shift_rects {
+        if shift_rects && !mutate::on(Mutation::NoShift) {
             shift(&mut body, self.island_origin);
         }
         self.out.push(Response::ok(req, body));
     }
 
-    /// A new `island.eval` id for request `re`.
-    pub fn eval_sent(&mut self, re: ReqId) -> u32 {
-        self.next_eval += 1;
-        self.evals_out.insert(self.next_eval, re);
-        self.next_eval
+    /// The bridge dropped a page message unread (its rate limit): any island call in flight
+    /// may have lost its answer, so every one fails now, by name, instead of hanging.
+    pub fn rate_dropped(&mut self) {
+        let mut res: Vec<ReqId> = self.island_calls.drain().map(|(_, c)| c.re).collect();
+        res.extend(self.evals_out.drain().map(|(_, re)| re));
+        res.sort_unstable();
+        for re in res {
+            self.out.push(Response::err(
+                re,
+                "rate_limited",
+                "the bridge dropped a page message (over 500 a second); this call's answer may be lost",
+            ));
+        }
     }
 
-    /// The page's `drv.evalResult {id, ok, value?, error?}`.
-    pub fn eval_result(&mut self, b: &Value) {
-        let Some(id) = b["id"].as_u64() else { return };
-        let Some(re) = self.evals_out.remove(&(id as u32)) else {
-            return;
+    /// `island.eval` for request `re` went out with this nonce.
+    pub fn eval_sent(&mut self, re: ReqId, nonce: u64) {
+        self.evals_out.insert(nonce, re);
+    }
+
+    /// The page's `drv.evalResult {id, ok, value?, error?}`. Only a nonce the host handed out
+    /// and has not seen answered counts; anything else is dropped.
+    pub fn eval_result(&mut self, b: &Value) -> bool {
+        let Some(mut id) = b["id"].as_u64() else {
+            return false;
+        };
+        if mutate::on(Mutation::EvalAny)
+            && let Some(any) = self.evals_out.keys().next()
+        {
+            id = *any;
+        }
+        let Some(re) = self.evals_out.remove(&id) else {
+            return false;
         };
         if b["ok"] == true {
             self.out.push(Response::ok(re, b["value"].clone()));
@@ -255,6 +336,7 @@ impl Core {
             let msg = b["error"].as_str().unwrap_or("error").to_string();
             self.out.push(Response::err(re, "js", msg));
         }
+        true
     }
 
     pub fn island_calls_open(&self) -> usize {
@@ -279,17 +361,34 @@ fn shift(body: &mut Value, (dx, dy): (f32, f32)) {
     }
 }
 
+/// A nonce for one `island.eval`: random, below 2^53 so JavaScript keeps it exact. The page
+/// cannot know it before the host sends the script that carries it.
+#[cfg(feature = "automation")]
+pub fn nonce() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u64(N.fetch_add(1, Ordering::Relaxed));
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    (h.finish() & ((1 << 53) - 1)).max(1)
+}
+
 /// The script that runs `js` as the body of an async function in the island and sends the
 /// outcome back over the bridge as `drv.evalResult`. It goes in through the same host → page
 /// path as every bridge envelope (wry's `evaluate_script`); the page's CSP forbids `eval`, so
 /// this is the only way to run new code there, and only automation builds have it.
 #[cfg(feature = "automation")]
-pub fn eval_script(id: u32, js: &str) -> String {
-    // `js` is placed as code on purpose (that is what island.eval is); the id is a number.
+pub fn eval_script(nonce: u64, js: &str) -> String {
+    // `js` is placed as code on purpose (that is what island.eval is); the nonce is a number.
     format!(
         "(async()=>{{let ok=true,value,error;try{{value=await (async()=>{{{js}\n}})();}}\
          catch(e){{ok=false;error=String(e&&e.message||e);}}\
-         window.__faustianDriver&&window.__faustianDriver.evalResult({id},ok,value,error);}})();"
+         window.__faustianDriver&&window.__faustianDriver.evalResult({nonce},ok,value,error);}})();"
     )
 }
 
@@ -317,6 +416,10 @@ mod tests {
         core.end_frame(now);
     }
 
+    fn done(r: &Response) -> WaitDone {
+        serde_json::from_value(r.r.clone().unwrap()).unwrap()
+    }
+
     #[test]
     fn query_matches_last_frame_only() {
         let mut c = Core::new();
@@ -327,6 +430,7 @@ mod tests {
         assert_eq!(c.query(&json!({"test_id": "b"}))[0].text, "2");
         assert!(c.query(&json!({"test_id": "c"})).is_empty());
         assert_eq!(c.query(&json!({"role": "label", "text": "1"})).len(), 1);
+        assert!(c.query(&json!({"role": "button"})).is_empty());
         c.end_frame(t);
         assert_eq!(c.query(&json!({})).len(), 1);
     }
@@ -336,7 +440,7 @@ mod tests {
         let mut c = Core::new();
         let t = Instant::now();
         frame(&mut c, &[node("a", "x")], t);
-        c.wait(
+        let open = c.wait(
             1,
             Cond::Text {
                 test_id: "a".into(),
@@ -344,39 +448,54 @@ mod tests {
             },
             t,
         );
-        let out = c.take_out();
-        assert_eq!(out.len(), 1);
-        let done: WaitDone = serde_json::from_value(out[0].r.clone().unwrap()).unwrap();
-        assert_eq!((done.evals, done.wakes), (1, 0));
+        assert!(!open);
+        let d = done(&c.take_out()[0]);
+        assert_eq!((d.evals, d.relevant, d.frames, d.events), (1, 0, 0, 0));
     }
 
     #[test]
-    fn wait_is_checked_once_per_wake_and_never_otherwise() {
+    fn event_wait_is_checked_once_per_event_and_never_on_frames() {
         let mut c = Core::new();
         let t = Instant::now();
-        c.wait(
+        assert!(c.wait(
             7,
             Cond::Event {
                 event: "job.done".into(),
                 after: 0,
             },
             t,
-        );
-        assert!(c.take_out().is_empty());
-        // Time passing alone does nothing: there is no timer to wake the wait.
+        ));
         for _ in 0..3 {
             frame(&mut c, &[], t);
         }
         c.emit("other", json!({}), t);
         assert!(c.take_out().is_empty());
         c.emit("job.done", json!({"n": 1}), t + Duration::from_millis(300));
-        let out = c.take_out();
-        let done: WaitDone = serde_json::from_value(out[0].r.clone().unwrap()).unwrap();
-        assert_eq!(done.wakes, 5);
-        assert_eq!(done.evals, 1 + done.wakes);
-        assert_eq!(done.event.unwrap().data["n"], 1);
-        assert!((done.waited_ms - 300.0).abs() < 1.0);
+        let d = done(&c.take_out()[0]);
+        assert_eq!((d.events, d.frames, d.relevant), (2, 3, 2));
+        assert_eq!(d.evals, 1 + d.relevant);
+        assert_eq!(d.event.unwrap().data["n"], 1);
+        assert!((d.waited_ms - 300.0).abs() < 1.0);
         assert_eq!(c.waits_open(), 0);
+    }
+
+    #[test]
+    fn element_wait_is_checked_once_per_frame_and_never_on_events() {
+        let mut c = Core::new();
+        let t = Instant::now();
+        assert!(c.wait(
+            1,
+            Cond::Text {
+                test_id: "s".into(),
+                text: "done".into(),
+            },
+            t,
+        ));
+        c.emit("e", json!({}), t);
+        frame(&mut c, &[node("s", "running")], t);
+        frame(&mut c, &[node("s", "done")], t);
+        let d = done(&c.take_out()[0]);
+        assert_eq!((d.evals, d.relevant, d.frames, d.events), (3, 2, 2, 1));
     }
 
     #[test]
@@ -396,6 +515,17 @@ mod tests {
         assert!(c.take_out().is_empty());
         c.emit("job.done", json!({}), t);
         assert_eq!(c.take_out().len(), 1);
+    }
+
+    #[test]
+    fn event_log_is_bounded() {
+        let mut c = Core::new();
+        let t = Instant::now();
+        for _ in 0..EVENT_LOG + 10 {
+            c.emit("e", json!({}), t);
+        }
+        assert_eq!(c.events().count(), EVENT_LOG);
+        assert_eq!(c.events().next().unwrap().seq, 11);
     }
 
     #[test]
@@ -451,7 +581,6 @@ mod tests {
 
     #[test]
     fn polling_breaks_the_evals_equation() {
-        // What the `poll-wait` fault does, seen from the numbers the scenario checks.
         let mut c = Core::new();
         let t = Instant::now();
         c.wait(
@@ -466,27 +595,34 @@ mod tests {
             c.poll(t);
         }
         c.emit("e", json!({}), t);
-        let done: WaitDone = serde_json::from_value(c.take_out()[0].r.clone().unwrap()).unwrap();
-        assert_eq!(done.wakes, 1);
-        assert_eq!(done.evals, 12);
-        assert_ne!(done.evals, 1 + done.wakes);
+        let d = done(&c.take_out()[0]);
+        assert_eq!((d.relevant, d.evals), (1, 12));
+        assert_ne!(d.evals, 1 + d.relevant);
     }
 
     #[test]
-    fn island_replies_are_routed_and_shifted() {
+    fn island_replies_are_routed_shifted_and_expire() {
         let mut c = Core::new();
         c.island_origin = (0.0, 40.0);
+        let t = Instant::now();
         c.island_sent(
             5,
-            IslandCall::Plain {
+            IslandCall {
                 re: 11,
                 shift_rects: true,
             },
         );
         c.island_sent(
             6,
-            IslandCall::Plain {
+            IslandCall {
                 re: 12,
+                shift_rects: false,
+            },
+        );
+        c.island_sent(
+            7,
+            IslandCall {
+                re: 13,
                 shift_rects: false,
             },
         );
@@ -498,35 +634,81 @@ mod tests {
         );
         c.island_reply(6, false, None, Some("no element #x".into()));
         c.island_reply(99, true, None, None); // stray: ignored
+        c.expire(13, t);
+        c.island_reply(7, true, None, None); // after its deadline: ignored
         let out = c.take_out();
-        assert_eq!(out.len(), 2);
+        assert_eq!(out.len(), 3);
         assert_eq!(out[0].re, 11);
         assert_eq!(
             out[0].r.as_ref().unwrap()[0]["rect"],
             json!([1.0, 42.0, 3.0, 4.0])
         );
-        assert_eq!(out[1].re, 12);
         assert_eq!(out[1].err.as_ref().unwrap().msg, "no element #x");
+        assert_eq!(
+            (out[2].re, out[2].err.as_ref().unwrap().code.as_str()),
+            (13, "island_timeout")
+        );
         assert_eq!(c.island_calls_open(), 0);
     }
 
     #[test]
-    fn eval_results_are_routed() {
+    fn rate_drop_fails_every_call_in_flight_by_name() {
         let mut c = Core::new();
-        let a = c.eval_sent(20);
-        let b = c.eval_sent(21);
-        c.eval_result(&json!({"id": b, "ok": false, "error": "boom"}));
-        c.eval_result(&json!({"id": a, "ok": true, "value": {"x": 3}}));
-        c.eval_result(&json!({"id": a, "ok": true, "value": 1})); // twice: ignored
+        c.island_sent(
+            1,
+            IslandCall {
+                re: 20,
+                shift_rects: false,
+            },
+        );
+        c.island_sent(
+            2,
+            IslandCall {
+                re: 21,
+                shift_rects: false,
+            },
+        );
+        c.eval_sent(22, 777);
+        c.rate_dropped();
         let out = c.take_out();
-        assert_eq!(out.len(), 2);
+        assert_eq!(
+            out.iter().map(|r| r.re).collect::<Vec<_>>(),
+            vec![20, 21, 22]
+        );
+        assert!(
+            out.iter()
+                .all(|r| r.err.as_ref().unwrap().code == "rate_limited")
+        );
+        assert_eq!(c.island_calls_open(), 0);
+    }
+
+    #[test]
+    fn eval_answers_need_the_exact_nonce() {
+        let mut c = Core::new();
+        c.eval_sent(20, 9_000_000_001);
+        c.eval_sent(21, 9_000_000_002);
+        // A hostile page guessing small ids gets nothing.
+        for id in 0..2000u64 {
+            assert!(!c.eval_result(&json!({"id": id, "ok": true, "value": "FORGED"})));
+        }
+        assert!(c.take_out().is_empty());
+        assert!(c.eval_result(&json!({"id": 9_000_000_002u64, "ok": false, "error": "boom"})));
+        assert!(c.eval_result(&json!({"id": 9_000_000_001u64, "ok": true, "value": {"x": 3}})));
+        assert!(!c.eval_result(&json!({"id": 9_000_000_001u64, "ok": true, "value": 1}))); // once
+        let out = c.take_out();
         assert_eq!((out[0].re, out[0].ok), (21, false));
         assert_eq!(out[1].r.as_ref().unwrap()["x"], 3);
-        #[cfg(feature = "automation")]
-        {
-            let s = eval_script(a, "return 1+2");
-            assert!(s.contains("evalResult(1,"));
-            assert!(s.contains("return 1+2\n"));
-        }
+    }
+
+    #[cfg(feature = "automation")]
+    #[test]
+    fn nonces_differ_and_fit_javascript() {
+        let a = nonce();
+        let b = nonce();
+        assert_ne!(a, b);
+        assert!(a < (1 << 53) && b < (1 << 53));
+        let s = eval_script(a, "return 1+2");
+        assert!(s.contains(&format!("evalResult({a},")));
+        assert!(s.contains("return 1+2\n"));
     }
 }

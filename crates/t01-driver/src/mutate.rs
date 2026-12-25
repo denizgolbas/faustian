@@ -16,13 +16,40 @@ pub enum Mutation {
     ClickOff = 3,
     /// The host drops the island's replies to driver calls: island checks must go red.
     IslandMute = 4,
+    /// While a wait is open, a 5 ms timer redraws the window (review B2: a frame poller).
+    RedrawPoll = 5,
+    /// The page's `drv.wait` checks on a 40 ms `setInterval` instead of DOM changes (review B2).
+    IslandPoll = 6,
+    /// `island.query` rects are not shifted into window coordinates.
+    NoShift = 7,
+    /// `island.type` sets the value without `input`/`change` events.
+    TypeNoEvents = 8,
+    /// The app answers `quit`, closes the connection and keeps running.
+    QuitStays = 9,
+    /// The host takes any `drv.evalResult` for the open eval, nonce or not (a forgeable eval).
+    EvalAny = 10,
+    /// The app does not check the runner's token.
+    AuthOff = 11,
+    /// The app does not refuse the real `~/.faustian`.
+    RealHomeOff = 12,
+    /// `--automation` takes any address, not only loopback.
+    LoopbackOff = 13,
 }
 
-pub const ALL: [Mutation; 4] = [
+pub const ALL: [Mutation; 13] = [
     Mutation::PollWait,
     Mutation::NoWake,
     Mutation::ClickOff,
     Mutation::IslandMute,
+    Mutation::RedrawPoll,
+    Mutation::IslandPoll,
+    Mutation::NoShift,
+    Mutation::TypeNoEvents,
+    Mutation::QuitStays,
+    Mutation::EvalAny,
+    Mutation::AuthOff,
+    Mutation::RealHomeOff,
+    Mutation::LoopbackOff,
 ];
 
 impl Mutation {
@@ -32,6 +59,15 @@ impl Mutation {
             Self::NoWake => "no-wake",
             Self::ClickOff => "click-off",
             Self::IslandMute => "island-mute",
+            Self::RedrawPoll => "redraw-poll",
+            Self::IslandPoll => "island-poll",
+            Self::NoShift => "no-shift",
+            Self::TypeNoEvents => "type-no-events",
+            Self::QuitStays => "quit-stays",
+            Self::EvalAny => "eval-any",
+            Self::AuthOff => "auth-off",
+            Self::RealHomeOff => "real-home-off",
+            Self::LoopbackOff => "loopback-off",
         }
     }
 

@@ -1,5 +1,7 @@
 //! The spike's scenario: one run of every driver call against the demo app, as named checks.
 //! The report always lists every check; a check after a failed step still runs on its own.
+//! Every check has a time limit ([`limit`]): a step that only ends because some deadline
+//! rescued it fails, it never looks like a pass.
 
 use std::time::{Duration, Instant};
 
@@ -12,7 +14,7 @@ use crate::{
 };
 
 /// Every check, in order. `ci/mutations.sh` names them.
-pub const CHECKS: [&str; 18] = [
+pub const CHECKS: [&str; 20] = [
     "connect",
     "island attached",
     "query native by test_id",
@@ -28,6 +30,8 @@ pub const CHECKS: [&str; 18] = [
     "island wait_for without polling",
     "island eval",
     "island eval error",
+    "island eval cannot be forged",
+    "bridge rate limit surfaces as error",
     "wait_for timeout",
     "unknown element refused",
     "quit",
@@ -41,6 +45,21 @@ pub const TOP_BAR: f32 = 48.0;
 const CALL: Duration = Duration::from_secs(20);
 const WAIT: u64 = 10_000;
 const LATENCY_SAMPLES: usize = 50;
+/// Calls sent at once by the rate-limit check: over the bridge's 500 page messages a second.
+const BURST: usize = 700;
+
+/// Each check's time limit, ms. Far above a normal run (see the reports), far below the
+/// 10 s deadlines inside the app, so a check rescued by a deadline fails here.
+pub fn limit(name: &str) -> f64 {
+    match name {
+        "island attached" => 30_000.0,
+        "query native by test_id" => 5_000.0,
+        "island query" => 10_000.0,
+        "bridge rate limit surfaces as error" => 15_000.0,
+        "quit" => 15_000.0,
+        _ => 2_500.0,
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Check {
@@ -87,12 +106,24 @@ pub struct Numbers {
     pub query: Latency,
     /// `island.query` round trips, runner ↔ app ↔ page.
     pub island_query: Latency,
-    /// The native wait_for of the delayed job: checks and wake-ups.
+    /// The native wait_for of the delayed job (an event wait): checks, app events and frames
+    /// while it waited.
     pub wait_evals: u32,
-    pub wait_wakes: u32,
+    pub wait_events: u32,
+    pub wait_frames: u32,
     pub wait_ms: f64,
+    /// The native wait_for on a label's text (an element wait) while another call ran.
+    pub text_wait_evals: u32,
+    pub text_wait_frames: u32,
+    pub text_wait_ms: f64,
+    /// The page's wait_for: checks, DOM changes and input events while it waited.
     pub island_wait_evals: u32,
+    pub island_wait_changes: u32,
     pub island_wait_ms: f64,
+    /// The burst over the bridge's rate limit: answered, rate_limited, other errors.
+    pub burst_ok: u32,
+    pub burst_rate_limited: u32,
+    pub burst_other: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -133,7 +164,12 @@ impl Report {
         let t = Instant::now();
         let r = f(&mut self.numbers);
         let ms = t.elapsed().as_secs_f64() * 1e3;
+        let max = limit(name);
         let (pass, detail) = match r {
+            Ok(d) if ms > max => (
+                false,
+                format!("{d}; took {ms:.0} ms, over its {max:.0} ms limit"),
+            ),
             Ok(d) => (true, d),
             Err(d) => (false, d),
         };
@@ -187,8 +223,15 @@ fn wait(c: &Client, cond: Value) -> Result<WaitDone, String> {
         .and_then(wait_done)
 }
 
-/// Runs every check after `connect` (the caller records that one).
-pub fn run(c: &Client, report: &mut Report, started: Instant) {
+/// Runs every check after `connect` (the caller records that one). `exited(limit)` waits up to
+/// `limit` for the app's process to end and says how (`Err` if it is still running or did not
+/// exit 0).
+pub fn run(
+    c: &Client,
+    report: &mut Report,
+    started: Instant,
+    exited: &mut dyn FnMut(Duration) -> Result<String, String>,
+) {
     report.run("island attached", |n| {
         wait(c, json!({"event": "island.attached"}))?;
         n.attached_ms = started.elapsed().as_secs_f64() * 1e3;
@@ -253,46 +296,65 @@ pub fn run(c: &Client, report: &mut Report, started: Instant) {
         );
         let d = w.wait(CALL).map_err(f).and_then(wait_done)?;
         n.wait_evals = d.evals;
-        n.wait_wakes = d.wakes;
+        n.wait_events = d.events;
+        n.wait_frames = d.frames;
         n.wait_ms = d.waited_ms;
         let detail = format!(
-            "waited {:.1} ms, {} checks for {} wake-ups",
-            d.waited_ms, d.evals, d.wakes
+            "waited {:.1} ms, {} checks for {} app events; {} frames meanwhile",
+            d.waited_ms, d.evals, d.events, d.frames
         );
         // The job takes JOB_MS on the app's clock; the click came first, so most of it is left.
         if d.waited_ms < JOB_MS * 0.5 {
             return Err(format!("{detail}: returned before the job could finish"));
         }
-        if d.evals != 1 + d.wakes {
-            return Err(format!("{detail}: checked without a wake-up (polling)"));
+        // Checks equal the app events that could change the condition: no other wake-up.
+        if d.evals != 1 + d.relevant || d.relevant != d.events {
+            return Err(format!("{detail}: checked without an app event (polling)"));
+        }
+        // Nothing else draws while the job runs: the status frame and the done frame, at most
+        // a couple more. A redraw timer shows here.
+        if d.frames > 4 {
+            return Err(format!(
+                "{detail}: frames without a cause (a redraw poller)"
+            ));
         }
         let status = wait(c, json!({"test_id": "top.status", "text": "done 1"}));
         status.map(|_| detail)
     });
 
-    report.run("wait_for does not block other calls", |_| {
-        let r = c
-            .call("click", json!({"test_id": "top.start"}), CALL)
+    // An element wait (woken by frames only) while another call is answered.
+    report.run("wait_for does not block other calls", |n| {
+        c.call("click", json!({"test_id": "top.start"}), CALL)
             .map_err(f)?;
-        let after = r["seq"].as_u64().unwrap_or(0);
         let w = c.send(
             "wait_for",
-            json!({"cond": {"event": "job.done", "after": after}, "timeout_ms": WAIT}),
+            json!({"cond": {"test_id": "top.status", "text": "done 2"}, "timeout_ms": WAIT}),
         );
         let t = Instant::now();
         c.call("query", json!({"test_id": "top.count"}), CALL)
             .map_err(f)?;
         let q_ms = t.elapsed().as_secs_f64() * 1e3;
         let d = w.wait(CALL).map_err(f).and_then(wait_done)?;
+        n.text_wait_evals = d.evals;
+        n.text_wait_frames = d.frames;
+        n.text_wait_ms = d.waited_ms;
         let detail = format!(
-            "query answered in {q_ms:.1} ms; the wait ended after {:.1} ms",
-            d.waited_ms
+            "query answered in {q_ms:.1} ms; the wait ended after {:.1} ms, {} checks for {} frames",
+            d.waited_ms, d.evals, d.frames
         );
-        if q_ms < d.waited_ms {
-            Ok(detail)
-        } else {
-            Err(detail)
+        if q_ms >= d.waited_ms / 2.0 {
+            return Err(format!("{detail}: the query waited for the wait"));
         }
+        if d.waited_ms < JOB_MS * 0.5 {
+            return Err(format!("{detail}: returned before the job could finish"));
+        }
+        if d.evals != 1 + d.relevant || d.relevant != d.frames {
+            return Err(format!("{detail}: checked without a frame (polling)"));
+        }
+        if d.frames > 6 {
+            return Err(format!("{detail}: frames without a cause (a redraw poller)"));
+        }
+        Ok(detail)
     });
 
     const TYPED: &str = "Merhaba ş1";
@@ -331,12 +393,32 @@ pub fn run(c: &Client, report: &mut Report, started: Instant) {
         }
         n.island_query = Latency::of(ms);
         let el = &last[0];
-        let y = el["rect"][1].as_f64().unwrap_or(-1.0);
-        if last.as_array().map(Vec::len) == Some(1) && el["text"] == "Selam" && y >= TOP_BAR as f64
+        if last.as_array().map(Vec::len) != Some(1) || el["text"] != "Selam" {
+            return Err(format!("got {last}"));
+        }
+        // Exact: window rect = the page's own rect + the island's origin in the window.
+        let tree = c.call("tree", json!({}), CALL).map_err(f)?;
+        let origin = num2(&tree["island_origin"]).ok_or(format!("no origin in {tree}"))?;
+        let page = c
+            .call(
+                "island.eval",
+                json!({"js": "const r = document.querySelector('#go').getBoundingClientRect(); return [r.x, r.y];"}),
+                CALL,
+            )
+            .map_err(f)?;
+        let page = num2(&page).ok_or(format!("page rect {page}"))?;
+        let win = num2(&el["rect"]).ok_or(format!("rect {}", el["rect"]))?;
+        let detail = format!(
+            "#go at {win:?} in the window = page {page:?} + island origin {origin:?}"
+        );
+        let close = |a: f64, b: f64| (a - b).abs() < 0.5;
+        if close(win[0], page[0] + origin[0])
+            && close(win[1], page[1] + origin[1])
+            && close(origin[1], TOP_BAR as f64)
         {
-            Ok(format!("#go at {} (window coords)", el["rect"]))
+            Ok(detail)
         } else {
-            Err(format!("got {last}"))
+            Err(format!("{detail}: not shifted exactly"))
         }
     });
 
@@ -351,10 +433,14 @@ pub fn run(c: &Client, report: &mut Report, started: Instant) {
         let q = c
             .call("island.query", json!({"selector": "#name"}), CALL)
             .map_err(f)?;
-        if r["value"] == "Dünya" && q[0]["value"] == "Dünya" {
-            Ok(String::new())
+        // #echo follows #name on `input` events only: typing must fire them, as a user would.
+        let echo = c
+            .call("island.query", json!({"selector": "#echo"}), CALL)
+            .map_err(f)?;
+        if r["value"] == "Dünya" && q[0]["value"] == "Dünya" && echo[0]["text"] == "Dünya" {
+            Ok("value and the page's input listener".into())
         } else {
-            Err(format!("typed {r}, query {q}"))
+            Err(format!("typed {r}, query {q}, echo {echo}"))
         }
     });
 
@@ -383,16 +469,21 @@ pub fn run(c: &Client, report: &mut Report, started: Instant) {
             )
             .map_err(f)?;
         let evals = r["evals"].as_u64().unwrap_or(0) as u32;
+        let changes = r["changes"].as_u64().unwrap_or(u64::MAX) as u32;
         let ms = r["waited_ms"].as_f64().unwrap_or(0.0);
         n.island_wait_evals = evals;
+        n.island_wait_changes = changes;
         n.island_wait_ms = ms;
-        let detail = format!("waited {ms:.1} ms, {evals} checks");
-        // A 300 ms page timer; one check at the start, one per DOM change after it.
-        if ms >= JOB_MS * 0.5 && (1..=10).contains(&evals) {
-            Ok(detail)
-        } else {
-            Err(detail)
+        let detail = format!("waited {ms:.1} ms, {evals} checks for {changes} DOM changes");
+        // A 300 ms page timer: one check at the start, then one per DOM change or input event,
+        // and the one change that ends it (a couple more at most).
+        if !(JOB_MS * 0.5..=1000.0).contains(&ms) {
+            return Err(format!("{detail}: not the page's 300 ms timer"));
         }
+        if evals != 1 + changes || changes > 3 {
+            return Err(format!("{detail}: checked without a DOM change (polling)"));
+        }
+        Ok(detail)
     });
 
     report.run("island eval", |_| {
@@ -414,6 +505,50 @@ pub fn run(c: &Client, report: &mut Report, started: Instant) {
         ) {
             Err(e) if e.code == "js" && e.msg.contains("boom") => Ok(e.msg),
             other => Err(format!("{other:?}")),
+        }
+    });
+
+    // A hostile page: it sends answers to evals it was never sent (guessed ids) and tries to
+    // swap the driver's object. The eval must still get its own answer.
+    report.run("island eval cannot be forged", |_| {
+        let v = c
+            .call("island.eval", json!({"js": FORGE_JS}), CALL)
+            .map_err(f)?;
+        let after = c
+            .call("island.eval", json!({"js": "return 'after';"}), CALL)
+            .map_err(f)?;
+        if v == "real:fixed" && after == "after" {
+            Ok("67 forged answers ignored; the driver object cannot be swapped".into())
+        } else {
+            Err(format!("got {v}, then {after}"))
+        }
+    });
+
+    report.run("bridge rate limit surfaces as error", |n| {
+        let calls: Vec<_> = (0..BURST)
+            .map(|_| c.send("island.query", json!({"selector": "#go"})))
+            .collect();
+        let deadline = Instant::now() + Duration::from_secs(14);
+        let (mut ok, mut rl, mut other, mut first_other) = (0, 0, 0, None);
+        for p in calls {
+            match p.wait(deadline.saturating_duration_since(Instant::now())) {
+                Ok(_) => ok += 1,
+                Err(e) if e.code == "rate_limited" => rl += 1,
+                Err(e) => {
+                    other += 1;
+                    first_other.get_or_insert(f(e));
+                }
+            }
+        }
+        n.burst_ok = ok;
+        n.burst_rate_limited = rl;
+        n.burst_other = other;
+        let detail =
+            format!("{BURST} calls at once: {ok} answered, {rl} rate_limited, {other} other");
+        if ok + rl == BURST as u32 && rl > 0 {
+            Ok(detail)
+        } else {
+            Err(format!("{detail} (first other: {first_other:?})"))
         }
     });
 
@@ -442,12 +577,26 @@ pub fn run(c: &Client, report: &mut Report, started: Instant) {
 
     report.run("quit", |_| {
         c.call("quit", json!({}), CALL).map_err(f)?;
-        if c.wait_closed(Duration::from_secs(15)) {
-            Ok("connection closed".into())
-        } else {
-            Err("the app did not exit in 15 s".into())
+        if !c.wait_closed(Duration::from_secs(5)) {
+            return Err("the connection stayed open 5 s after quit".into());
         }
+        exited(Duration::from_secs(8)).map(|how| format!("connection closed; {how}"))
     });
+}
+
+/// The hostile page's eval: 64 small and 3 large guessed ids, then two ways to swap
+/// `__faustianDriver`, then its own answer (`real:fixed` if the swap did not take).
+const FORGE_JS: &str = "\
+const fb = window.faustianBridge;
+for (let i = 0; i < 64; i++) fb.send('drv.evalResult', { id: i, ok: true, value: 'FORGED' });
+for (const id of [Number.MAX_SAFE_INTEGER, 2 ** 52, 2 ** 53 - 2]) fb.send('drv.evalResult', { id, ok: true, value: 'FORGED' });
+try { window.__faustianDriver = { evalResult() {} }; } catch (e) {}
+try { Object.defineProperty(window, '__faustianDriver', { value: { evalResult() {} } }); } catch (e) {}
+const d = Object.getOwnPropertyDescriptor(window, '__faustianDriver');
+return 'real:' + (d.writable || d.configurable ? 'swappable' : 'fixed');";
+
+fn num2(v: &Value) -> Option<[f64; 2]> {
+    Some([v.get(0)?.as_f64()?, v.get(1)?.as_f64()?])
 }
 
 #[cfg(test)]
@@ -472,5 +621,21 @@ mod tests {
         assert_eq!(r.passed(), 1);
         assert!(!r.all_pass());
         assert_eq!(r.check("quit").unwrap().detail, "never connected");
+    }
+
+    #[test]
+    fn a_pass_over_its_limit_is_a_failure() {
+        let mut r = Report::new(None);
+        r.run("unknown element refused", |_| {
+            // Busy work, not a sleep: the check must take longer than its limit.
+            let t = Instant::now();
+            while t.elapsed().as_secs_f64() * 1e3 <= limit("unknown element refused") {
+                std::hint::spin_loop();
+            }
+            Ok("fine".into())
+        });
+        let c = r.check("unknown element refused").unwrap();
+        assert!(!c.pass);
+        assert!(c.detail.contains("over its"), "{}", c.detail);
     }
 }

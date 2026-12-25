@@ -5,6 +5,9 @@
 //
 // Input here is DOM-level: click() and InputEvents, not OS events (plan/10 §2.4, way A).
 (() => {
+  // A deliberate fault for the self-test, set by the host when it evaluates this script (only
+  // a `test-hooks` build ever puts anything but "" here; a page cannot change a const).
+  const FAULT = /*FAULT*/ "";
   const g = globalThis;
   const bridge = g.faustianBridge;
   if (!bridge || g.__faustianDriver) return;
@@ -39,18 +42,23 @@
     el.focus();
     for (const ch of Array.from(msg.b.text)) {
       el.value += ch;
-      el.dispatchEvent(new InputEvent("input", { data: ch, inputType: "insertText", bubbles: true }));
+      if (FAULT !== "type-no-events") {
+        el.dispatchEvent(new InputEvent("input", { data: ch, inputType: "insertText", bubbles: true }));
+      }
     }
-    el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (FAULT !== "type-no-events") el.dispatchEvent(new Event("change", { bubbles: true }));
     return { value: el.value };
   });
 
   // Waits on DOM changes (MutationObserver) and input events; the only timer is the deadline.
+  // `changes` counts those wake-ups, `evals` the condition checks: without polling,
+  // evals == 1 + changes.
   bridge.on("drv.wait", (msg) => {
     const { selector, timeoutMs } = msg.b;
     const want = msg.b.text;
     const start = performance.now();
     let evals = 0;
+    let changes = 0;
     const met = () => {
       evals += 1;
       const el = document.querySelector(selector);
@@ -59,33 +67,45 @@
     return new Promise((resolve, reject) => {
       let observer = null;
       let timer = null;
-      const finish = (el) => {
+      let poller = null;
+      const stop = () => {
         observer.disconnect();
-        document.removeEventListener("input", check, true);
+        document.removeEventListener("input", onChange, true);
         clearTimeout(timer);
-        resolve({ text: text(el), evals, waited_ms: performance.now() - start });
+        if (poller !== null) clearInterval(poller);
       };
       const check = () => {
         const el = met();
-        if (el) finish(el);
+        if (el) {
+          stop();
+          resolve({ text: text(el), evals, changes, waited_ms: performance.now() - start });
+        }
       };
-      observer = new MutationObserver(check);
+      const onChange = () => {
+        changes += 1;
+        check();
+      };
+      observer = new MutationObserver(onChange);
       const first = met();
       if (first) {
-        resolve({ text: text(first), evals, waited_ms: 0 });
+        resolve({ text: text(first), evals, changes, waited_ms: 0 });
         return;
       }
       observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
-      document.addEventListener("input", check, true);
+      document.addEventListener("input", onChange, true);
+      if (FAULT === "island-poll") poller = setInterval(check, 40);
       timer = setTimeout(() => {
-        observer.disconnect();
-        document.removeEventListener("input", check, true);
-        reject(new Error(`${selector} not met in ${timeoutMs} ms (${evals} checks)`));
+        stop();
+        reject(new Error(`${selector} not met in ${timeoutMs} ms (${evals} checks, ${changes} changes)`));
       }, timeoutMs);
     });
   });
 
+  // Not writable, not configurable: a page cannot swap it after it is here.
   Object.defineProperty(g, "__faustianDriver", {
+    writable: false,
+    configurable: false,
+    enumerable: false,
     value: Object.freeze({
       evalResult(id, ok, value, error) {
         let v = value === undefined ? null : value;

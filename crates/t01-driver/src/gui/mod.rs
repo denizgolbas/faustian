@@ -7,9 +7,15 @@
 //! arrived. Native input from the driver enters through `Window::dispatch_event` /
 //! `dispatch_keystroke`, the path OS events take after translation; no real mouse or keyboard,
 //! and the window never comes to the front (macOS: `--hidden`, never shown, frames drawn by hand).
+//!
+//! The driver's state ([`Core`]: element registry, event log, waits) and the connection exist
+//! only in a build with the feature `automation`; a plain build compiles them out (the
+//! `tagged` registry canvases, the end-of-frame canvas, the event log), so it holds no socket,
+//! no driver commands, no page script and no registry (ci/marker.sh).
 
+#[cfg(feature = "automation")]
+use std::{cell::RefCell, collections::HashMap};
 use std::{
-    cell::RefCell,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -23,7 +29,7 @@ use gpui::{
 };
 #[cfg(feature = "automation")]
 use gpui::{
-    Keystroke, Modifiers, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point,
+    Keystroke, Modifiers, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Task, point,
 };
 use raw_window_handle::HasWindowHandle;
 #[cfg(any(target_os = "macos", windows))]
@@ -33,9 +39,10 @@ use s1_bridge::{
     session::{Inbound, Session},
 };
 use serde_json::{Value, json};
+use t01_driver::page;
+#[cfg(feature = "automation")]
 use t01_driver::{
     core::Core,
-    page,
     proto::{Node, Request},
 };
 
@@ -57,10 +64,10 @@ const DEFAULT_EXIT_AFTER: Duration = Duration::from_secs(180);
 /// Everything the app's task wakes up for.
 pub enum Msg {
     /// A call from the runner (reader thread).
-    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    #[cfg(feature = "automation")]
     Driver(Request),
     /// The runner went away.
-    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    #[cfg(feature = "automation")]
     Closed,
     /// A page → host bridge message and the URL the engine gave for it.
     Page { from: String, raw: String },
@@ -70,8 +77,8 @@ pub enum Msg {
     Bounds(Slot),
     /// Something changed that needs a frame (hidden macOS draws by hand).
     Wake,
-    /// A wait's deadline passed.
-    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    /// The deadline of a driver call (a wait, an island call, an eval) passed.
+    #[cfg(feature = "automation")]
     Expire(u64),
 }
 
@@ -141,6 +148,8 @@ fn parse_args() -> Result<Args, String> {
     #[cfg(feature = "automation")]
     match (addr, home) {
         (Some(addr), Some(home)) => {
+            // After the loop: a fault named later on the line applies here too.
+            t01_driver::conn::check_addr(&addr)?;
             args.automation = Some(t01_driver::conn::Target { addr, home });
         }
         (None, None) => {}
@@ -151,30 +160,57 @@ fn parse_args() -> Result<Args, String> {
 
 /// State shared by the view (render), the app task and the driver.
 struct Shared {
+    #[cfg(feature = "automation")]
     core: RefCell<Core>,
     #[cfg(feature = "automation")]
     outbox: RefCell<Option<t01_driver::conn::Outbox>>,
+    /// Each open driver call's deadline timer; dropping it cancels it. Removed as soon as the
+    /// call is answered, so no stale deadline ever wakes the app.
+    #[cfg(feature = "automation")]
+    deadlines: RefCell<HashMap<u64, Task<()>>>,
     sink: Sink,
     started: Instant,
 }
 
 impl Shared {
-    /// Sends the driver's ready replies.
+    /// Sends the driver's ready replies and cancels their deadlines.
+    #[cfg(feature = "automation")]
     fn flush(&self) {
         let out = self.core.borrow_mut().take_out();
-        #[cfg(feature = "automation")]
+        if out.is_empty() {
+            return;
+        }
+        let mut deadlines = self.deadlines.borrow_mut();
+        for r in &out {
+            deadlines.remove(&r.re);
+        }
+        drop(deadlines);
         if let Some(o) = self.outbox.borrow().as_ref() {
             for r in &out {
                 o.send(r);
             }
         }
-        #[cfg(not(feature = "automation"))]
-        drop(out);
     }
 
+    /// Arms the deadline of call `re`: after `after`, the call fails by name unless answered.
+    #[cfg(feature = "automation")]
+    fn deadline(&self, re: u64, after: Duration, cx: &mut AsyncApp) {
+        let sink = self.sink.clone();
+        let task = cx.spawn(async move |cx| {
+            cx.background_executor().timer(after).await;
+            let _ = sink.unbounded_send(Msg::Expire(re));
+        });
+        self.deadlines.borrow_mut().insert(re, task);
+    }
+
+    /// The app says `name` happened (the driver's event log; nothing without automation).
+    #[cfg_attr(not(feature = "automation"), allow(unused_variables))]
     fn emit(&self, name: &str, data: Value) {
-        self.core.borrow_mut().emit(name, data, Instant::now());
-        self.flush();
+        #[cfg(feature = "automation")]
+        {
+            self.core.borrow_mut().emit(name, data, Instant::now());
+            self.flush();
+        }
     }
 }
 
@@ -225,6 +261,7 @@ impl Demo {
 }
 
 /// Wraps `el` so each drawn frame records it in the driver's registry with its bounds.
+#[cfg(feature = "automation")]
 fn tagged<E: ParentElement + Styled>(
     shared: &Rc<Shared>,
     el: E,
@@ -259,6 +296,12 @@ fn tagged<E: ParentElement + Styled>(
         .left_0()
         .size_full(),
     )
+}
+
+/// Without automation there is no registry: the element as is.
+#[cfg(not(feature = "automation"))]
+fn tagged<E>(_: &Rc<Shared>, el: E, _: &str, _: &str, _: &str, _: bool) -> E {
+    el
 }
 
 impl Render for Demo {
@@ -307,6 +350,7 @@ impl Render for Demo {
             &self.input,
             focused,
         );
+        #[cfg(feature = "automation")]
         let shared = s.clone();
         let sink = s.sink.clone();
         let last_slot = self.last_slot;
@@ -322,7 +366,10 @@ impl Render for Demo {
                         h: b.size.height.into(),
                         scale,
                     };
-                    shared.core.borrow_mut().island_origin = (slot.x, slot.y);
+                    #[cfg(feature = "automation")]
+                    {
+                        shared.core.borrow_mut().island_origin = (slot.x, slot.y);
+                    }
                     if last_slot != Some(slot) {
                         let _ = sink.unbounded_send(Msg::Bounds(slot));
                     }
@@ -331,8 +378,7 @@ impl Render for Demo {
             )
             .size_full(),
         );
-        let end = s.clone();
-        div()
+        let root = div()
             .size_full()
             .flex()
             .flex_col()
@@ -376,9 +422,12 @@ impl Render for Demo {
                         false,
                     )),
             )
-            .child(slot)
-            // Painted last: by then every tagged element of this frame has been recorded.
-            .child(
+            .child(slot);
+        // Painted last: by then every tagged element of this frame has been recorded.
+        #[cfg(feature = "automation")]
+        let root = {
+            let end = s.clone();
+            root.child(
                 canvas(
                     |_, _, _| {},
                     move |_, _, _, _| {
@@ -389,6 +438,8 @@ impl Render for Demo {
                 .absolute()
                 .size_0(),
             )
+        };
+        root
     }
 }
 
@@ -398,7 +449,7 @@ struct Host {
     window: WindowHandle<Demo>,
     session: Session,
     island: Option<island::Island>,
-    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    #[cfg(feature = "automation")]
     automation: bool,
     #[cfg(target_os = "macos")]
     pump: Option<mac_pump::FramePump>,
@@ -433,13 +484,16 @@ impl Host {
             Inbound::Hello(_) => {
                 #[cfg(feature = "automation")]
                 if self.automation {
-                    self.post(page::DRIVER_JS);
+                    self.post(&page::driver_js(driver_fault()));
                 }
                 self.shared.emit("island.hello", json!({}));
             }
             Inbound::Ready(r) => self
                 .shared
                 .emit("island.ready", json!({"paintedMs": r.painted_ms})),
+            #[cfg(not(feature = "automation"))]
+            Inbound::Reply(_) => {}
+            #[cfg(feature = "automation")]
             Inbound::Reply(env) => {
                 if t01_driver::mutate::on(t01_driver::mutate::Mutation::IslandMute) {
                     return;
@@ -484,6 +538,13 @@ impl Host {
                 other => eprintln!("faustian-t01: page message {other} not handled"),
             },
             Inbound::Pong { .. } => {}
+            #[cfg(feature = "automation")]
+            Inbound::Dropped(s1_bridge::session::Refusal::Rate) => {
+                // Over the bridge's rate limit: the message was not read, so an island call
+                // may have lost its answer. Every one in flight fails by name, never silence.
+                self.shared.core.borrow_mut().rate_dropped();
+                self.shared.flush();
+            }
             Inbound::Dropped(why) => eprintln!("faustian-t01: page message dropped: {why:?}"),
         }
     }
@@ -491,7 +552,7 @@ impl Host {
     #[cfg(feature = "automation")]
     fn on_driver(&mut self, req: Request, cx: &mut AsyncApp) {
         use t01_driver::{
-            core::{IslandCall, eval_script},
+            core::{IslandCall, eval_script, nonce},
             mutate::{Mutation, on},
             proto::{Cond, Response},
         };
@@ -509,7 +570,11 @@ impl Host {
             }
             "tree" => {
                 let c = s.core.borrow();
-                let r = json!({"frame": c.frame(), "nodes": c.nodes()});
+                let r = json!({
+                    "frame": c.frame(),
+                    "nodes": c.nodes(),
+                    "island_origin": [c.island_origin.0, c.island_origin.1],
+                });
                 drop(c);
                 reply(Response::ok(re, r));
             }
@@ -519,7 +584,6 @@ impl Host {
                     .core
                     .borrow()
                     .events()
-                    .iter()
                     .filter(|e| e.seq > after)
                     .cloned()
                     .collect();
@@ -579,15 +643,28 @@ impl Host {
                     Err(e) => return reply(Response::err(re, "bad_request", e.to_string())),
                 };
                 let timeout = Duration::from_millis(p["timeout_ms"].as_u64().unwrap_or(10_000));
-                s.core.borrow_mut().wait(re, cond, Instant::now());
+                let open = s.core.borrow_mut().wait(re, cond, Instant::now());
                 s.flush();
-                // The deadline is the wait's only timer; frames and events end it otherwise.
-                let sink = s.sink.clone();
-                cx.spawn(async move |cx| {
-                    cx.background_executor().timer(timeout).await;
-                    let _ = sink.unbounded_send(Msg::Expire(re));
-                })
-                .detach();
+                if !open {
+                    return;
+                }
+                // The deadline is the wait's only timer (cancelled when it is answered);
+                // frames and events end it otherwise.
+                s.deadline(re, timeout, cx);
+                if on(Mutation::RedrawPoll) {
+                    // A frame poller: redraw every 5 ms while a wait is open.
+                    let (s, window, sink) = (s.clone(), self.window, s.sink.clone());
+                    cx.spawn(async move |cx| {
+                        while s.core.borrow().waits_open() > 0 {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(5))
+                                .await;
+                            let _ = window.update(cx, |_, _, cx| cx.notify());
+                            let _ = sink.unbounded_send(Msg::Wake);
+                        }
+                    })
+                    .detach();
+                }
                 if on(Mutation::PollWait) {
                     let s = s.clone();
                     cx.spawn(async move |cx| {
@@ -606,6 +683,7 @@ impl Host {
                 if self.island.is_none() {
                     return reply(Response::err(re, "no_island", "the island is not up"));
                 }
+                let mut limit = ISLAND_CALL;
                 let (t, body, shift) = match req.m.as_str() {
                     "island.query" => ("drv.query", json!({"selector": str_of("selector")}), true),
                     "island.click" => ("drv.click", json!({"selector": str_of("selector")}), false),
@@ -614,37 +692,49 @@ impl Host {
                         json!({"selector": str_of("selector"), "text": str_of("text")}),
                         false,
                     ),
-                    _ => (
-                        "drv.wait",
-                        json!({
-                            "selector": str_of("selector"),
-                            "text": p.get("text").cloned().unwrap_or(Value::Null),
-                            "timeoutMs": p["timeout_ms"].as_u64().unwrap_or(10_000),
-                        }),
-                        false,
-                    ),
+                    _ => {
+                        let ms = p["timeout_ms"].as_u64().unwrap_or(10_000);
+                        // The page ends the wait at `ms`; the host's deadline is a little later.
+                        limit = Duration::from_millis(ms) + ISLAND_CALL_SLACK;
+                        (
+                            "drv.wait",
+                            json!({
+                                "selector": str_of("selector"),
+                                "text": p.get("text").cloned().unwrap_or(Value::Null),
+                                "timeoutMs": ms,
+                            }),
+                            false,
+                        )
+                    }
                 };
                 let env = self.session.request(t, Some(body));
                 s.core.borrow_mut().island_sent(
                     env.id.unwrap_or(0),
-                    IslandCall::Plain {
+                    IslandCall {
                         re,
                         shift_rects: shift,
                     },
                 );
+                s.deadline(re, limit, cx);
                 self.post(&env.to_page_script());
             }
             "island.eval" => {
                 if self.island.is_none() {
                     return reply(Response::err(re, "no_island", "the island is not up"));
                 }
-                let id = s.core.borrow_mut().eval_sent(re);
-                self.post(&eval_script(id, &str_of("js")));
+                // A fresh random nonce per call: a page cannot answer an eval it was not sent.
+                let n = nonce();
+                s.core.borrow_mut().eval_sent(re, n);
+                s.deadline(re, ISLAND_CALL, cx);
+                self.post(&eval_script(n, &str_of("js")));
             }
             "quit" => {
                 reply(Response::ok(re, json!({})));
                 if let Some(o) = s.outbox.borrow_mut().take() {
                     o.close();
+                }
+                if on(Mutation::QuitStays) {
+                    return;
                 }
                 // GPUI's quit on macOS always exits 0 and runs late (wqeph2 issue 6).
                 std::process::exit(0);
@@ -712,26 +802,35 @@ pub fn main() {
             std::process::exit(2);
         }
     };
-    #[cfg(feature = "automation")]
-    let automation = args.automation.clone();
-    #[cfg(feature = "automation")]
-    if let Some(t) = &automation
-        && let Err(e) = t01_driver::conn::check_home(&t.home)
-    {
-        eprintln!("faustian-t01: {e}");
-        std::process::exit(3);
-    }
-    #[cfg(not(feature = "automation"))]
-    let automation: Option<()> = None;
-    let is_auto = automation.is_some();
     let (sink, rx) = mpsc::unbounded::<Msg>();
     let shared = Rc::new(Shared {
+        #[cfg(feature = "automation")]
         core: RefCell::new(Core::new()),
         #[cfg(feature = "automation")]
         outbox: RefCell::new(None),
+        #[cfg(feature = "automation")]
+        deadlines: RefCell::new(HashMap::new()),
         sink: sink.clone(),
         started: Instant::now(),
     });
+    // The driver connection is made and both sides proven before any window or GUI library
+    // starts: a refused run never draws anything.
+    #[cfg(feature = "automation")]
+    let is_auto = match &args.automation {
+        Some(t) => match start_driver(t, &sink) {
+            Ok(o) => {
+                *shared.outbox.borrow_mut() = Some(o);
+                true
+            }
+            Err(e) => {
+                eprintln!("faustian-t01: {e}");
+                std::process::exit(3);
+            }
+        },
+        None => false,
+    };
+    #[cfg(not(feature = "automation"))]
+    let is_auto = false;
 
     #[cfg(target_os = "linux")]
     let app = gpui_platform::linux(gpui::WindowingModes::X11);
@@ -747,12 +846,22 @@ pub fn main() {
     let exit_after = args.exit_after;
     app.run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(900.), px(560.)), cx);
-        let options = WindowOptions {
+        #[cfg_attr(not(feature = "automation"), allow(unused_mut))]
+        let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             show: !hidden,
             focus: false,
             ..Default::default()
         };
+        // GPUI paces an inactive window (never active here: hidden, never focused) to one
+        // frame per 33.3 ms, and does the same in Low Power Mode or under heat. Under the
+        // driver every frame counts (waits wake on frames), so none of these apply.
+        #[cfg(feature = "automation")]
+        if is_auto {
+            options.inactive_frame_interval = None;
+            options.low_power_frame_interval = None;
+            options.thermal_frame_interval = None;
+        }
         let view_shared = shared.clone();
         let opened = cx.open_window(options, move |_, cx| {
             cx.new(|cx| Demo {
@@ -774,7 +883,7 @@ pub fn main() {
         })
         .detach();
         cx.spawn(async move |cx| match opened.await {
-            Ok(window) => run(window, shared, sink, rx, is_auto, automation, cx).await,
+            Ok(window) => run(window, shared, rx, is_auto, cx).await,
             Err(e) => {
                 eprintln!("faustian-t01: open window: {e}");
                 std::process::exit(5);
@@ -784,14 +893,51 @@ pub fn main() {
     });
 }
 
+/// Checks the scratch home, takes the runner's one-time token, connects and checks it.
+#[cfg(feature = "automation")]
+fn start_driver(
+    target: &t01_driver::conn::Target,
+    sink: &Sink,
+) -> Result<t01_driver::conn::Outbox, String> {
+    use t01_driver::conn;
+    let app_token = conn::check_home(&target.home, &conn::real_homes())?;
+    let runner_token = conn::take_runner_token(&target.home)?;
+    let (to_app, closed) = (sink.clone(), sink.clone());
+    conn::connect(
+        target,
+        &app_token,
+        &runner_token,
+        move |req| {
+            let _ = to_app.unbounded_send(Msg::Driver(req));
+        },
+        move || {
+            let _ = closed.unbounded_send(Msg::Closed);
+        },
+    )
+    .map_err(|e| format!("driver: {e}"))
+}
+
+/// The page-side fault named by `--mutate` (a `test-hooks` build), for the driver script.
+#[cfg(feature = "automation")]
+fn driver_fault() -> Option<&'static str> {
+    use t01_driver::mutate::{Mutation, on};
+    [Mutation::IslandPoll, Mutation::TypeNoEvents]
+        .into_iter()
+        .find(|m| on(*m))
+        .map(|m| m.name())
+}
+
+/// An island call's deadline in the app (a page that never answers fails the call by name).
+#[cfg(feature = "automation")]
+const ISLAND_CALL: Duration = Duration::from_secs(10);
+#[cfg(feature = "automation")]
+const ISLAND_CALL_SLACK: Duration = Duration::from_secs(2);
+
 async fn run(
     window: WindowHandle<Demo>,
     shared: Rc<Shared>,
-    #[cfg_attr(not(feature = "automation"), allow(unused_variables))] sink: Sink,
     mut rx: mpsc::UnboundedReceiver<Msg>,
     is_auto: bool,
-    #[cfg(feature = "automation")] automation: Option<t01_driver::conn::Target>,
-    #[cfg(not(feature = "automation"))] _automation: Option<()>,
     cx: &mut AsyncApp,
 ) {
     let any: AnyWindowHandle = window.into();
@@ -810,31 +956,12 @@ async fn run(
         window,
         session: Session::new(page::policy(is_auto), Platform::current()),
         island: None,
+        #[cfg(feature = "automation")]
         automation: is_auto,
         #[cfg(target_os = "macos")]
         pump: mac_pump::FramePump::new(raw),
     };
     host.frame();
-
-    #[cfg(feature = "automation")]
-    if let Some(target) = &automation {
-        let (to_app, closed) = (sink.clone(), sink.clone());
-        match t01_driver::conn::connect(
-            target,
-            move |req| {
-                let _ = to_app.unbounded_send(Msg::Driver(req));
-            },
-            move || {
-                let _ = closed.unbounded_send(Msg::Closed);
-            },
-        ) {
-            Ok(o) => *shared.outbox.borrow_mut() = Some(o),
-            Err(e) => {
-                eprintln!("faustian-t01: driver: {e}");
-                std::process::exit(3);
-            }
-        }
-    }
 
     while let Some(msg) = rx.next().await {
         match msg {
@@ -866,14 +993,15 @@ async fn run(
             Msg::Page { from, raw } => host.on_page(&from, &raw, cx),
             Msg::Denied(url) => shared.emit("island.denied", json!({"url": url})),
             Msg::Wake => {}
+            #[cfg(feature = "automation")]
             Msg::Expire(re) => {
+                shared.deadlines.borrow_mut().remove(&re);
                 shared.core.borrow_mut().expire(re, Instant::now());
                 shared.flush();
             }
             #[cfg(feature = "automation")]
             Msg::Driver(req) => host.on_driver(req, cx),
-            #[cfg(not(feature = "automation"))]
-            Msg::Driver(_) => {}
+            #[cfg(feature = "automation")]
             Msg::Closed => {
                 eprintln!("faustian-t01: the runner went away");
                 std::process::exit(1);

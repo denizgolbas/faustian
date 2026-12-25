@@ -37,6 +37,11 @@ pub const MARKER: &str = "faustian-driver-v0";
 
 /// Env var / file name the runner and the app share in the scratch home.
 pub const TOKEN_FILE: &str = "driver-token";
+/// The runner's one-time token for the app, when the runner starts the app itself.
+pub const AUTH_ENV: &str = "FAUSTIAN_DRIVER_AUTH";
+/// The same token in the scratch home (owner-only), when macOS `open` starts the app; the app
+/// deletes it on reading.
+pub const AUTH_FILE: &str = "runner-token";
 /// The app refuses `--automation` unless the scratch home holds this file.
 pub const SCRATCH_MARK: &str = ".faustian-scratch";
 
@@ -142,10 +147,15 @@ pub enum Cond {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WaitDone {
     /// How many times the condition was checked: once when the wait was made, then once per
-    /// wake-up (a drawn frame or an app event). A poller would check it on a clock instead.
+    /// thing that could change it (`relevant`). A poller checks it on a clock instead.
     pub evals: u32,
-    /// Wake-ups (frames drawn plus app events) while the wait was open.
-    pub wakes: u32,
+    /// What could change the condition while the wait was open: app events for an event
+    /// wait, drawn frames for an element wait. Without polling `evals == 1 + relevant`.
+    pub relevant: u32,
+    /// App events emitted while the wait was open.
+    pub events: u32,
+    /// Frames drawn while the wait was open (a redraw poller shows here).
+    pub frames: u32,
     pub waited_ms: f64,
     /// The frame that satisfied it (text and exists conditions).
     pub frame: u64,
@@ -154,10 +164,40 @@ pub struct WaitDone {
     pub event: Option<Event>,
 }
 
+/// True if `line` is the runner's auth line with exactly `token`.
+pub fn auth_ok(line: &str, token: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+        return false;
+    };
+    let Some(got) = v.get("auth").and_then(|a| a.as_str()) else {
+        return false;
+    };
+    // Compare every byte, so the time taken does not tell how much matched.
+    got.len() == token.len()
+        && got
+            .bytes()
+            .zip(token.bytes())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn auth_line_must_match_exactly() {
+        let t = "0123456789abcdef0123456789abcdef";
+        assert!(auth_ok(&format!("{{\"auth\":\"{t}\"}}"), t));
+        assert!(!auth_ok(
+            "{\"auth\":\"0123456789abcdef0123456789abcdeX\"}",
+            t
+        ));
+        assert!(!auth_ok("{\"auth\":\"0123\"}", t));
+        assert!(!auth_ok("{\"id\":1,\"m\":\"quit\"}", t));
+        assert!(!auth_ok("not json", t));
+    }
 
     #[test]
     fn cond_forms_parse() {

@@ -107,7 +107,15 @@ jobs:
             "${cmd[@]}"
           fi
 
-      - name: self-test (four planted faults)
+      # The app must refuse, before any window: a non-loopback address, a runner without its
+      # token, no token, a home that is not a scratch home, the real ~/.faustian.
+      - name: refusals
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          target/debug/t01-drive$ext --refusals --app "target/debug/faustian-t01$ext" --out out/refusals
+
+      - name: self-test (planted faults)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
@@ -123,13 +131,13 @@ jobs:
         run: |
           {
             echo "### ${{ matrix.target }} (${{ matrix.runner }})"
-            for f in out/run/report*.json; do
+            for f in out/run/report*.json out/refusals/refusals.json; do
               [ -f "$f" ] || continue
               python3 -c '
           import json, sys
           r = json.load(open(sys.argv[1]))
           ok = sum(c["pass"] for c in r["checks"])
-          print(f"- {sys.argv[1]}: {ok}/{len(r[\"checks\"])} checks; numbers: " + json.dumps(r["numbers"]))
+          print(f"- {sys.argv[1]}: {ok}/{len(r[\"checks\"])} checks; numbers: " + json.dumps(r.get("numbers")))
           ' "$f" || true
             done
           } >>"$GITHUB_STEP_SUMMARY"
@@ -160,18 +168,14 @@ jobs:
         run: cargo build --locked -p t01-driver --features "$FEATURES,runtime-shaders" --bins
       - name: scenario (hidden window)
         run: target/debug/t01-drive --app target/debug/faustian-t01 --app-arg --hidden --out out/run --repeat 3
-      - name: self-test (four planted faults)
+      - name: refusals
         if: ${{ !cancelled() }}
-        run: |
-          # The plain runner on a CI machine; ci/drive-macos.sh adds the LSUIElement wrapper locally.
-          for spec in "poll-wait|wait_for app event without polling" \
-                      "no-wake|wait_for app event without polling" \
-                      "click-off|native click" \
-                      "island-mute|island query"; do
-            m="${spec%%|*}"; c="${spec#*|}"
-            target/debug/t01-drive --app target/debug/faustian-t01 --app-arg --hidden \
-              --out "out/mutations/$m" --mutate "$m" --expect-red "$c"
-          done
+        run: target/debug/t01-drive --refusals --app target/debug/faustian-t01 --out out/refusals
+      - name: self-test (planted faults)
+        if: ${{ !cancelled() }}
+        # The plain runner on a CI machine (mutations.sh adds --hidden on macOS);
+        # ci/drive-macos.sh adds the LSUIElement wrapper on a desk machine.
+        run: crates/t01-driver/ci/mutations.sh target/debug/faustian-t01 target/debug/t01-drive out/mutations
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

@@ -40,6 +40,8 @@ raw-window-handle = "0.6"
 [target.'cfg(target_os = "macos")'.dependencies]
 wry = { version = "=0.58.2", default-features = false }
 objc2 = "0.6"
+# t01-drive: waits for an `open`ed app's exit with kqueue (already in the lock, MIT/Apache).
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 wry = { version = "=0.58.2", default-features = false }

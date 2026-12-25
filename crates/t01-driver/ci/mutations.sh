@@ -9,6 +9,7 @@ app="$1"; drive="$2"; out="$3"; mode="${4:-direct}"
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
 fail=0
+hidden=(); [ "$(uname -s)" = Darwin ] && hidden=(--app-arg --hidden)
 run() { # <fault> <expected red check>...
   local m="$1"; shift
   local args=(--mutate "$m")
@@ -17,12 +18,32 @@ run() { # <fault> <expected red check>...
   if [ "$mode" = macos ]; then
     "$here/drive-macos.sh" "$app" "$drive" "$out/$m" "${args[@]}" || { echo "FAIL: fault $m not caught"; fail=1; }
   else
-    "$drive" --app "$app" --out "$out/$m" "${args[@]}" || { echo "FAIL: fault $m not caught"; fail=1; }
+    "$drive" --app "$app" --out "$out/$m" ${hidden[@]+"${hidden[@]}"} "${args[@]}" || { echo "FAIL: fault $m not caught"; fail=1; }
   fi
 }
-run poll-wait "wait_for app event without polling"
+refuse() { # <fault> <expected red refusal check>... (the app exits before any window)
+  local m="$1"; shift
+  local args=(--refusals --mutate "$m")
+  for c in "$@"; do args+=(--expect-red "$c"); done
+  echo "== fault $m (refusals)"
+  "$drive" --app "$app" --out "$out/$m" "${args[@]}" || { echo "FAIL: fault $m not caught"; fail=1; }
+}
+run poll-wait "wait_for app event without polling" "wait_for does not block other calls"
 run no-wake "wait_for app event without polling" "wait_for does not block other calls"
 run click-off "native click"
 run island-mute "island query" "island type" "island eval"
+run redraw-poll "wait_for app event without polling" "wait_for does not block other calls"
+run island-poll "island wait_for without polling"
+run no-shift "island query"
+run type-no-events "island type"
+run quit-stays "quit"
+run eval-any "island eval cannot be forged"
+refuse loopback-off "non-loopback address refused"
+refuse real-home-off "real home refused"
+# With the token check off the app goes on to open its window: on macOS that start would not
+# go through `open -g -j` (RULES.md UPDATE 2), so this fault runs on Linux and Windows only.
+if [ "$mode" != macos ]; then
+  refuse auth-off "runner without the app's token refused"
+fi
 [ "$fail" = 0 ] && echo "self-test OK: every fault turned its check red"
 exit "$fail"

@@ -14,6 +14,20 @@ pub const START: &str = "/index.html";
 #[cfg(feature = "automation")]
 pub const DRIVER_JS: &str = include_str!("../assets/driver.js");
 
+/// The driver script as the host evaluates it: with a fault named only in a `test-hooks`
+/// build's self-test, else exactly [`DRIVER_JS`].
+#[cfg(feature = "automation")]
+pub fn driver_js(fault: Option<&str>) -> String {
+    match fault {
+        Some(f) => DRIVER_JS.replacen(
+            "/*FAULT*/ \"\"",
+            &format!("/*FAULT*/ {}", serde_json::to_string(f).expect("a string")),
+            1,
+        ),
+        None => DRIVER_JS.to_string(),
+    }
+}
+
 /// The demo page's own messages, and `drv` (the driver's replies and events) in automation
 /// builds. Without automation the page cannot send `drv.*` at all (`denied`).
 pub fn policy(automation: bool) -> Policy {
@@ -64,6 +78,16 @@ pub fn start_url() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "automation")]
+    #[test]
+    fn driver_fault_slot_is_there_once() {
+        assert_eq!(DRIVER_JS.matches("/*FAULT*/ \"\"").count(), 1);
+        assert_eq!(driver_js(None), DRIVER_JS);
+        assert!(
+            driver_js(Some("island-poll")).contains("const FAULT = /*FAULT*/ \"island-poll\";")
+        );
+    }
 
     #[test]
     fn serves_pages_and_bridge_not_driver() {

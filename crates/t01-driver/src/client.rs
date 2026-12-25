@@ -18,40 +18,75 @@ use std::{
 
 use serde_json::Value;
 
-use crate::proto::{Fail, Hello, Request, Response, SCRATCH_MARK, TOKEN_FILE};
+use crate::proto::{AUTH_FILE, Fail, Hello, Request, Response, SCRATCH_MARK, TOKEN_FILE};
 
 /// The hello the app must send. Spelled apart so this file is not the marker's only home.
 const MARKER: &str = concat!("faustian-", "driver-v0");
 
-/// A fresh scratch home: the mark file and a random token, owner-only where the OS has modes.
+/// A fresh scratch home: the mark file and two random tokens (the app's, which it sends in its
+/// hello, and the runner's, which the app checks on the runner's first line). On unix the
+/// folder is made 0700 and the files 0600 at creation, so nothing is ever readable by others;
+/// on Windows there are no modes: they inherit the access list of the parent folder (the
+/// runner's output folder), which this crate does not narrow.
 pub struct Scratch {
     pub dir: PathBuf,
     pub token: String,
+    pub auth: String,
+}
+
+fn create_private(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(path)?.write_all(text.as_bytes())
 }
 
 impl Scratch {
     pub fn new(parent: &Path) -> std::io::Result<Self> {
         let token = random_hex(32);
+        let auth = random_hex(32);
+        std::fs::create_dir_all(parent)?;
         let dir = parent.join(format!("home-{}", &token[..8]));
-        std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join(SCRATCH_MARK), "")?;
-        let file = dir.join(TOKEN_FILE);
-        std::fs::write(&file, &token)?;
+        let mut b = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))?;
+            use std::os::unix::fs::DirBuilderExt;
+            b.mode(0o700);
         }
-        Ok(Self { dir, token })
+        b.create(&dir)?;
+        create_private(&dir.join(SCRATCH_MARK), "")?;
+        create_private(&dir.join(TOKEN_FILE), &token)?;
+        Ok(Self { dir, token, auth })
+    }
+
+    /// For a launch that cannot pass the environment (macOS `open`): the runner's token in an
+    /// owner-only file the app deletes on reading.
+    pub fn write_auth_file(&self) -> std::io::Result<()> {
+        create_private(&self.dir.join(AUTH_FILE), &self.auth)
     }
 }
 
-/// Not for cryptography: enough to tell our app from a stray connection on loopback.
+/// Random hex from the OS (`/dev/urandom` on unix; elsewhere the std hasher's random keys,
+/// which the OS seeds), mixed with time and pid.
 fn random_hex(n: usize) -> String {
+    let mut seed = [0u8; 32];
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+            let _ = f.read_exact(&mut seed);
+        }
+    }
     let mut out = String::new();
+    let mut i = 0u64;
     while out.len() < n {
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write(&seed);
+        h.write_u64(i);
         h.write_u128(
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -59,6 +94,7 @@ fn random_hex(n: usize) -> String {
         );
         h.write_u32(std::process::id());
         out.push_str(&format!("{:016x}", h.finish()));
+        i += 1;
     }
     out.truncate(n);
     out
@@ -69,6 +105,41 @@ pub struct Listener {
     pub addr: SocketAddr,
 }
 
+/// Reads one hello from `stream` within `limit` and checks it.
+fn handshake(
+    stream: TcpStream,
+    scratch: &Scratch,
+    limit: Duration,
+) -> Result<(TcpStream, BufReader<TcpStream>, Hello), String> {
+    stream.set_nodelay(true).ok();
+    let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
+    // The timeout is set and cleared on the handle the reader thread keeps: on Windows a
+    // cloned socket handle does not see a timeout cleared on the original.
+    reader
+        .get_ref()
+        .set_read_timeout(Some(limit.max(Duration::from_millis(1))))
+        .map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    reader
+        .read_line(&mut line)
+        .map_err(|e| format!("hello: {e}"))?;
+    let hello: Hello = serde_json::from_str(&line).map_err(|e| format!("hello: {e}"))?;
+    if hello.hello != MARKER {
+        return Err(format!("not a driver hello: {:?}", hello.hello));
+    }
+    if hello.token != scratch.token {
+        return Err("wrong token".into());
+    }
+    reader
+        .get_ref()
+        .set_read_timeout(None)
+        .map_err(|e| e.to_string())?;
+    let mut s = stream;
+    let auth = serde_json::json!({ "auth": scratch.auth });
+    writeln!(s, "{auth}").map_err(|e| format!("auth: {e}"))?;
+    Ok((s, reader, hello))
+}
+
 impl Listener {
     pub fn bind() -> std::io::Result<Self> {
         let inner = TcpListener::bind("127.0.0.1:0")?;
@@ -76,41 +147,53 @@ impl Listener {
         Ok(Self { inner, addr })
     }
 
-    /// Waits up to `timeout` for the app to connect with the right hello.
-    pub fn accept(self, scratch: &Scratch, timeout: Duration) -> Result<(Client, Hello), String> {
+    /// Waits up to `timeout` for the app to connect with the right hello. A connection that
+    /// says something else (or nothing, within 5 s) is dropped and the wait goes on; the
+    /// listener is closed as soon as the app is in. The `Vec` lists what was skipped.
+    pub fn accept(
+        self,
+        scratch: &Scratch,
+        timeout: Duration,
+    ) -> Result<(Client, Hello, Vec<String>), String> {
+        let deadline = Instant::now() + timeout;
         let (tx, rx) = mpsc::channel();
+        let addr = self.addr;
         let inner = self.inner;
         thread::spawn(move || {
-            let _ = tx.send(inner.accept());
+            for s in inner.incoming() {
+                if tx.send(s).is_err() {
+                    break;
+                }
+            }
         });
-        let (stream, _) = match rx.recv_timeout(timeout) {
-            Ok(r) => r.map_err(|e| format!("accept: {e}"))?,
-            Err(_) => return Err(format!("the app did not connect in {timeout:?}")),
+        let mut skipped = vec![];
+        let found = loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let stream = match rx.recv_timeout(left) {
+                Ok(Ok(s)) => s,
+                Ok(Err(e)) => {
+                    skipped.push(format!("accept: {e}"));
+                    continue;
+                }
+                Err(_) => break None,
+            };
+            let left = deadline.saturating_duration_since(Instant::now());
+            match handshake(stream, scratch, left.min(Duration::from_secs(5))) {
+                Ok(ok) => break Some(ok),
+                Err(e) => skipped.push(e),
+            }
         };
-        stream.set_nodelay(true).ok();
-        let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
-        // The timeout is set and cleared on the handle the reader thread keeps: on Windows a
-        // cloned socket handle does not see a timeout cleared on the original.
-        reader
-            .get_ref()
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .map_err(|e| e.to_string())?;
-        let mut line = String::new();
-        reader
-            .read_line(&mut line)
-            .map_err(|e| format!("hello: {e}"))?;
-        let hello: Hello = serde_json::from_str(&line).map_err(|e| format!("hello: {e}"))?;
-        if hello.hello != MARKER {
-            return Err(format!("not a driver hello: {:?}", hello.hello));
+        // Close the listener: drop the receiver, then wake the accept thread so it sees it.
+        drop(rx);
+        let _ = TcpStream::connect_timeout(&addr, Duration::from_secs(1));
+        match found {
+            Some((stream, reader, hello)) => Ok((Client::start(stream, reader), hello, skipped)),
+            None if skipped.is_empty() => Err(format!("the app did not connect in {timeout:?}")),
+            None => Err(format!(
+                "no driver connection in {timeout:?}; skipped: {}",
+                skipped.join("; ")
+            )),
         }
-        if hello.token != scratch.token {
-            return Err("wrong token".into());
-        }
-        reader
-            .get_ref()
-            .set_read_timeout(None)
-            .map_err(|e| e.to_string())?;
-        Ok((Client::start(stream, reader), hello))
     }
 }
 
@@ -229,19 +312,40 @@ mod tests {
     use crate::proto::Response;
     use serde_json::json;
 
-    /// A fake app: connects, says hello, answers calls out of order.
+    fn hello(token: &str, marker: &str) -> String {
+        json!({"hello": marker, "token": token, "pid": 1, "os": "x", "arch": "y"}).to_string()
+    }
+
+    /// A fake app: connects, says hello, checks the runner's auth line, answers calls out of
+    /// order. Two stray connections come first and are skipped.
     #[test]
     fn calls_match_replies_by_id_in_any_order() {
         let parent = std::env::temp_dir().join(format!("t01-client-{}", std::process::id()));
         let scratch = Scratch::new(&parent).unwrap();
         assert!(scratch.dir.join(SCRATCH_MARK).is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&scratch.dir), 0o700);
+            assert_eq!(mode(&scratch.dir.join(TOKEN_FILE)), 0o600);
+            scratch.write_auth_file().unwrap();
+            assert_eq!(mode(&scratch.dir.join(AUTH_FILE)), 0o600);
+        }
         let listener = Listener::bind().unwrap();
-        let (addr, token) = (listener.addr, scratch.token.clone());
+        let (addr, token, auth) = (listener.addr, scratch.token.clone(), scratch.auth.clone());
         let app = thread::spawn(move || {
+            // A stray that sends garbage, and one with the wrong token: both skipped.
+            let mut stray = TcpStream::connect(addr).unwrap();
+            writeln!(stray, "GET / HTTP/1.0").unwrap();
+            let mut bad = TcpStream::connect(addr).unwrap();
+            writeln!(bad, "{}", hello("nope", MARKER)).unwrap();
             let mut s = TcpStream::connect(addr).unwrap();
-            let hello = json!({"hello": MARKER, "token": token, "pid": 1, "os": "x", "arch": "y"});
-            writeln!(s, "{hello}").unwrap();
+            writeln!(s, "{}", hello(&token, MARKER)).unwrap();
             let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut first = String::new();
+            r.read_line(&mut first).unwrap();
+            assert!(crate::proto::auth_ok(&first, &auth), "{first}");
             let mut reqs = vec![];
             for _ in 0..2 {
                 let mut line = String::new();
@@ -252,9 +356,11 @@ mod tests {
                 let r = Response::ok(q.id, json!({"m": q.m}));
                 writeln!(s, "{}", serde_json::to_string(&r).unwrap()).unwrap();
             }
+            drop((stray, bad));
         });
-        let (client, hello) = listener.accept(&scratch, Duration::from_secs(10)).unwrap();
+        let (client, hello, skipped) = listener.accept(&scratch, Duration::from_secs(10)).unwrap();
         assert_eq!(hello.pid, 1);
+        assert_eq!(skipped.len(), 2, "{skipped:?}");
         let a = client.send("a", json!({}));
         let b = client.send("b", json!({}));
         assert_eq!(b.wait(Duration::from_secs(5)).unwrap()["m"], "b");
@@ -267,26 +373,41 @@ mod tests {
             .unwrap_err();
         assert_eq!(e.code, "closed");
         assert!(t.elapsed() < Duration::from_secs(5));
+        // The listener is closed once the app is in.
+        assert!(TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_err());
         std::fs::remove_dir_all(&parent).unwrap();
     }
 
     #[test]
-    fn wrong_token_is_refused() {
-        let parent = std::env::temp_dir().join(format!("t01-client-tok-{}", std::process::id()));
-        let scratch = Scratch::new(&parent).unwrap();
-        let listener = Listener::bind().unwrap();
-        let addr = listener.addr;
-        let app = thread::spawn(move || {
-            let mut s = TcpStream::connect(addr).unwrap();
-            let hello = json!({"hello": MARKER, "token": "nope", "pid": 1, "os": "x", "arch": "y"});
-            writeln!(s, "{hello}").unwrap();
-        });
-        let err = listener
-            .accept(&scratch, Duration::from_secs(10))
-            .err()
-            .unwrap();
-        assert_eq!(err, "wrong token");
-        app.join().unwrap();
-        std::fs::remove_dir_all(&parent).unwrap();
+    fn wrong_token_or_marker_is_refused() {
+        for (n, (tok, marker, want)) in [
+            ("nope", MARKER, "wrong token"),
+            ("", "some-other-hello", "not a driver hello"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let parent =
+                std::env::temp_dir().join(format!("t01-client-tok{n}-{}", std::process::id()));
+            let scratch = Scratch::new(&parent).unwrap();
+            let tok = if tok.is_empty() {
+                scratch.token.clone()
+            } else {
+                tok.into()
+            };
+            let listener = Listener::bind().unwrap();
+            let addr = listener.addr;
+            let app = thread::spawn(move || {
+                let mut s = TcpStream::connect(addr).unwrap();
+                writeln!(s, "{}", hello(&tok, marker)).unwrap();
+            });
+            let err = listener
+                .accept(&scratch, Duration::from_millis(1500))
+                .err()
+                .unwrap();
+            assert!(err.contains(want), "{err}");
+            app.join().unwrap();
+            std::fs::remove_dir_all(&parent).unwrap();
+        }
     }
 }
