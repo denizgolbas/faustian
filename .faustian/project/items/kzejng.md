@@ -3,14 +3,14 @@ id: kzejng
 parent: sks0er
 order: zz
 title: İnceleme defteri v1 (hub yazar) ve changes.* işlemleri şemada
-status: running
+status: accepted
 flags: [p1, editor, hub, cli, fable]
 blockedBy: [mnn733]
 createdBy: agent
 owner: agent kzejng yazarı (Fable 5.2)
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T23:03:37Z
-rev: 5
+updated: 2026-12-25T03:56:39Z
+rev: 8
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -19,6 +19,7 @@ reviewAccount: claude-altay-ea-claude
 reviewModel: opus
 size: M
 tool: claude
+pr: https://github.com/denizgolbas/faustian/pull/159
 ---
 Ajan değişiklik kümeleri hub'daki ek-yalnız, sürümlü defterde durur; tek yazıcı hub'dır (plan/12 §4). Defter biçimi v1 şeması, Node yazıcı, Rust okuyucu, yırtık satır kurtarma. Editör ve inceleme işlemleri ops şemasında `changes.*` adıyla ve `changes` / `changesDecide` yetkileriyle (ajanlar varsayılan olarak karar veremez). Hub, CLI, MCP ve uygulama bunlara dayandığı için P1'de.
 
@@ -41,7 +42,17 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-ed
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
+## Notlar
+
+- PR: https://github.com/denizgolbas/faustian/pull/159 — baş `53b03fb`; kod başı `867ec64` (inceleme turunun düzeltmeleri; `v3`'ün `da24b60` başına yeniden tabanlı), üstünde yalnız rapor commit'i (`[skip ci]`). Rapor: `spikes/kzejng/RAPOR.md`.
+- İnceleme turu (Uşak 81, Opus 5.5, "needs fixes"): B1 (NFC yalnız eklemede denetlenir) ve B2 (salt okunur açılış hiçbir şey kurmaz) düzeltildi; N1–N9 notları işlendi ya da PR yorumuyla cevaplandı (https://github.com/denizgolbas/faustian/pull/159#issuecomment-8054716391). Aynı inceleyici fark turunu yapacak.
+- Koordinatör kararları (plan/13, "inceleme defteri v1 biçim seçimleri") uygulandı: gösterim enum'ları açık, `kind`/`state`/`mode`/`diffAlgo` kapalı; defterde `\` içeren yol geçerli, ret yalnız Windows'ta yol çözülürken; `attribution: "unknown"` yok sayılır, yazılmaz; `edit` şartı ve `editor.apply` bayt ofsetinin geçici olduğu şema belgelerinde.
+- CI, kod başı `867ec64`: `review-ledger` (51717400794), `crates` (51717400622), `oracle --hub=node` (51717400750) Ubuntu 24.04 ve Windows 2025'te yeşil; `schema` (51717400758) Ubuntu'da yeşil. macOS CI'da koşmadı.
+- ED-M1-29 kutusu: şema üretimi (sapma denetimi), altın defter (JS yazdı, Rust okur) ve canlı çapraz test, 90 durumluk yırtık satır derlemi, "daha yüksek `v` salt okunur" iki tarafta; hepsi CI'da iki sistemde yeşil.
+- ED-M1-39 kutusu bir kayıtla işaretli (koordinatör ve inceleme onayladı): satırlar ve yetkiler hub'ın tablosuna (`proto.js`) ve CLI ile `faustian-mcp`'nin kurulacağı Rust tablosuna (`faustian_proto::OPS`) üretiliyor. plan/12 §6'nın iki üreteci bu maddede değil: MCP araç listesi → `g19yb1`, CLI komutları → `egt6g1`.
+- Yerel mutasyon kaydı: 68/68 yakalandı (`spikes/kzejng/mutations.py`).
+
 ## Acceptance
 
-- [ ] ED-M1-29: `schema/review-ledger.json` is checked in and generated to JS and Rust. Golden records cross-test (JS writes, Rust reads). The torn-line corpus passes. A higher `v` opens read-only
-- [ ] ED-M1-39: The rows from §4.4 (as `changes.*`, plan/12 §6) are in the ops schema and generated to the hub, the CLI and MCP. A test proves agents lack `changesDecide` by default
+- [x] ED-M1-29: `schema/review-ledger.json` is checked in and generated to JS and Rust. Golden records cross-test (JS writes, Rust reads). The torn-line corpus passes. A higher `v` opens read-only
+- [x] ED-M1-39: The rows from §4.4 (as `changes.*`, plan/12 §6) are in the ops schema and generated to the hub, the CLI and MCP. A test proves agents lack `changesDecide` by default

@@ -1,0 +1,248 @@
+{
+ "$comment": "Input of hub/review-ledger/tools/fixtures.js: the batches the writer is given to make golden/ (v and seq are the writer's; t is the fixture clock's unless given). By hand; every record type, every optional field, and text that is easy to get wrong.",
+ "project": {
+  "root": "/work/project",
+  "gitDir": "/work/project/.git"
+ },
+ "segmentBytes": 1500,
+ "clock": {
+  "start": 1798142400000,
+  "step": 1000
+ },
+ "batches": [
+  [
+   {
+    "type": "cs.open",
+    "cs": "01jg7k00000000000000000001",
+    "chat": "chat-a",
+    "toolCall": "call-1",
+    "agentName": "Agent A",
+    "color": "#3366ff",
+    "source": "acp-diff",
+    "turn": "turn-1",
+    "said": "add a timeout setting"
+   },
+   {
+    "type": "file.observed",
+    "cs": "01jg7k00000000000000000001",
+    "file": 0,
+    "path": "src/config.rs",
+    "before": "abababababababababababababababababababababababababababababababab",
+    "after": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+    "kind": "modified",
+    "attribution": "exact",
+    "diffAlgo": "histogram-v1",
+    "eol": "lf",
+    "encoding": "utf-8"
+   },
+   {
+    "type": "file.observed",
+    "cs": "01jg7k00000000000000000001",
+    "file": 1,
+    "path": "docs/ayarlar şğıİöü.md",
+    "before": "absent",
+    "after": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+    "kind": "created",
+    "diffAlgo": "histogram-v1"
+   }
+  ],
+  [
+   {
+    "type": "cs.open",
+    "cs": "01jg7k00000000000000000002",
+    "chat": "",
+    "agentName": "",
+    "color": "#A0b1C2",
+    "source": "watcher",
+    "said": "line one\nline two\t\"quoted\" \\ back sep \u0001 ctl"
+   },
+   {
+    "type": "file.observed",
+    "cs": "01jg7k00000000000000000002",
+    "file": 0,
+    "path": "a b/c.d/...",
+    "before": "unknown",
+    "after": "absent",
+    "kind": "deleted",
+    "diffAlgo": "histogram-v1",
+    "eol": "crlf"
+   }
+  ],
+  [
+   {
+    "type": "hunk.decided",
+    "hunk": "01jg7k00000000000000000001:0:0",
+    "state": "accepted",
+    "by": {
+     "kind": "user"
+    },
+    "contentHash": "00000000000000ff"
+   }
+  ],
+  [
+   {
+    "type": "hunk.decided",
+    "hunk": "01jg7k00000000000000000001:0:1",
+    "state": "rejected",
+    "mode": "cascade",
+    "by": {
+     "kind": "cli",
+     "client": "faustian 3.0.0",
+     "machine": "studio"
+    },
+    "contentHash": "9f8e7d6c5b4a3921",
+    "writtenHash": "7777777777777777777777777777777777777777777777777777777777777777",
+    "t": 1798142399000
+   },
+   {
+    "type": "hunk.decided",
+    "hunk": "01jg7k00000000000000000001:1:65535",
+    "state": "reopened",
+    "by": {
+     "kind": "agent",
+     "chat": "chat-reviewer"
+    },
+    "contentHash": "ffffffffffffffff"
+   },
+   {
+    "type": "hunk.decided",
+    "hunk": "01jg7k00000000000000000002:65535:0",
+    "state": "superseded-final",
+    "mode": "keep-later",
+    "by": {
+     "kind": "policy",
+     "policy": "unattributed"
+    },
+    "contentHash": "0000000000000000"
+   },
+   {
+    "type": "hunk.decided",
+    "hunk": "01jg7k00000000000000000001:0:2",
+    "state": "rejected",
+    "mode": "refuse",
+    "by": {
+     "kind": "user"
+    },
+    "contentHash": "0123456789abcdef"
+   }
+  ],
+  [
+   {
+    "type": "ask.sent",
+    "hunk": "01jg7k00000000000000000001:0:0",
+    "chat": "chat-a",
+    "verb": "ask"
+   },
+   {
+    "type": "ask.sent",
+    "hunk": "01jg7k00000000000000000001:0:0",
+    "chat": "chat-a",
+    "verb": "fix"
+   },
+   {
+    "type": "ask.sent",
+    "hunk": "01jg7k00000000000000000001:0:0",
+    "chat": "chat-a",
+    "verb": "test"
+   },
+   {
+    "type": "ask.sent",
+    "hunk": "01jg7k00000000000000000001:0:0",
+    "chat": "chat-a",
+    "verb": "explain"
+   }
+  ],
+  [
+   {
+    "type": "path.moved",
+    "from": "src/config.rs",
+    "to": "src/settings/config.rs"
+   },
+   {
+    "type": "chain.folded",
+    "path": "src/settings/config.rs",
+    "newBase": "c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4"
+   },
+   {
+    "type": "stale.marked",
+    "hunks": [
+     "01jg7k00000000000000000002:0:0",
+     "01jg7k00000000000000000002:0:1",
+     "01jg7k00000000000000000001:1:0"
+    ],
+    "reason": "git-checkout"
+   },
+   {
+    "type": "stale.marked",
+    "hunks": [],
+    "reason": "deleted"
+   },
+   {
+    "type": "stale.marked",
+    "hunks": [
+     "01jg7k00000000000000000001:1:1"
+    ],
+    "reason": "base-gone"
+   },
+   {
+    "type": "cs.closed",
+    "cs": "01jg7k00000000000000000001"
+   }
+  ],
+  [
+   {
+    "type": "cs.open",
+    "cs": "01jg7k00000000000000000003",
+    "chat": "chat-b",
+    "toolCall": "call-9",
+    "machine": "laptop",
+    "agentName": "Ajan Ç 🤖",
+    "color": "#000000",
+    "source": "mcp-edit",
+    "said": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀"
+   },
+   {
+    "type": "file.observed",
+    "cs": "01jg7k00000000000000000003",
+    "file": 0,
+    "path": "assets/logo.png",
+    "before": "1111111111111111111111111111111111111111111111111111111111111111",
+    "after": "1212121212121212121212121212121212121212121212121212121212121212",
+    "kind": "binary",
+    "attribution": "probable",
+    "diffAlgo": "histogram-v1"
+   },
+   {
+    "type": "file.observed",
+    "cs": "01jg7k00000000000000000003",
+    "file": 65535,
+    "path": "data/big.csv",
+    "before": "1313131313131313131313131313131313131313131313131313131313131313",
+    "after": "1414141414141414141414141414141414141414141414141414141414141414",
+    "kind": "too-large",
+    "diffAlgo": "histogram-v1",
+    "eol": "mixed",
+    "encoding": "windows-1254"
+   }
+  ],
+  [
+   {
+    "type": "cs.open",
+    "cs": "01jg7k00000000000000000004",
+    "chat": "chat-c",
+    "agentName": "gen.sh",
+    "color": "#ffffff",
+    "source": "cli-record"
+   },
+   {
+    "type": "cs.open",
+    "cs": "7zzzzzzzzzzzzzzzzzzzzzzzzz",
+    "chat": "chat-c",
+    "agentName": "reconciler",
+    "color": "#123abc",
+    "source": "reconcile",
+    "t": 0
+   }
+  ]
+ ]
+}

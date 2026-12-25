@@ -13,6 +13,7 @@ impl ErrorCode {
             ErrorCode::Ambiguous => 4,
             ErrorCode::Refused => 5,
             ErrorCode::NotConnected => 5,
+            ErrorCode::Unauthenticated => 5,
             ErrorCode::NeedsConfirm => 5,
             ErrorCode::Managed => 5,
             ErrorCode::PermissionWaiting => 6,
@@ -27,6 +28,7 @@ impl ErrorCode {
             ErrorCode::RateLimited => 1,
             ErrorCode::Draining => 3,
             ErrorCode::TooLarge => 1,
+            ErrorCode::TooSlow => 3,
             ErrorCode::Internal => 1,
             ErrorCode::Failed => 1,
             ErrorCode::Unknown => 1,
@@ -40,8 +42,9 @@ impl ErrorCode {
             ErrorCode::UnknownOp => "unknown-op",
             ErrorCode::NotFound => "no-{what}",
             ErrorCode::Ambiguous => "ambiguous",
-            ErrorCode::Refused => "refused",
+            ErrorCode::Refused => "not-allowed",
             ErrorCode::NotConnected => "unauthenticated",
+            ErrorCode::Unauthenticated => "unauthenticated",
             ErrorCode::NeedsConfirm => "needs-confirmation",
             ErrorCode::Managed => "managed",
             ErrorCode::PermissionWaiting => "permission",
@@ -56,6 +59,7 @@ impl ErrorCode {
             ErrorCode::RateLimited => "rate-limited",
             ErrorCode::Draining => "draining",
             ErrorCode::TooLarge => "too-large",
+            ErrorCode::TooSlow => "disconnected",
             ErrorCode::Internal => "internal",
             ErrorCode::Failed => "failed",
             ErrorCode::Unknown => "failed",
@@ -74,8 +78,9 @@ pub const ERROR_CODES: &[(&str, &str, i32)] = &[
     ("UNKNOWN_OP", "unknown-op", 1),
     ("NOT_FOUND", "no-{what}", 4),
     ("AMBIGUOUS", "ambiguous", 4),
-    ("REFUSED", "refused", 5),
+    ("REFUSED", "not-allowed", 5),
     ("NOT_CONNECTED", "unauthenticated", 5),
+    ("UNAUTHENTICATED", "unauthenticated", 5),
     ("NEEDS_CONFIRM", "needs-confirmation", 5),
     ("MANAGED", "managed", 5),
     ("PERMISSION_WAITING", "permission", 6),
@@ -90,6 +95,67 @@ pub const ERROR_CODES: &[(&str, &str, i32)] = &[
     ("RATE_LIMITED", "rate-limited", 1),
     ("DRAINING", "draining", 3),
     ("TOO_LARGE", "too-large", 1),
+    ("TOO_SLOW", "disconnected", 3),
     ("INTERNAL", "internal", 1),
     ("FAILED", "failed", 1),
+];
+
+/// The codes a hub may close a connection with (`bye.code`; envelope x-byeCodes).
+pub const BYE_CODES: &[ErrorCode] = &[
+    // the local cookie's MAC was wrong or missing, or a message came before auth (CLI-0.5, plan/11 §6.1)
+    ErrorCode::Unauthenticated,
+    // hello.protocol is below x-minProtocol, or a role this hub no longer serves
+    ErrorCode::Protocol,
+    // an NDJSON line or a frame over x-wire maxLine / maxFrame
+    ErrorCode::TooLarge,
+    // over the outbound byte cap for 30 s (plan/05-deep §3.8.1); resume
+    ErrorCode::TooSlow,
+    // the hub is upgrading or stopping; retry after retryAfterMs
+    ErrorCode::Draining,
+    // a bug: logged with an id
+    ErrorCode::Internal,
+];
+
+/// A client-side state with a CLI word and exit but no hub error behind it (envelope
+/// x-clientCodes): no hub sent it, so it is not an [`ErrorCode`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClientCode {
+    /// no hub answers on the socket; not an ErrorCode, as no hub sent it. status writes {"v":1,"running":false} and exits 3
+    NotRunning,
+    /// the hub went away during a call and resume failed
+    Disconnected,
+    /// Windows: another user owns the hub's pipe; the client refuses it before sending anything (CLI-0.5)
+    WrongOwner,
+    /// Ctrl+C during a wait; the message was already sent
+    Interrupted,
+}
+
+impl ClientCode {
+    /// The `faustian` exit code.
+    pub fn exit(&self) -> i32 {
+        match self {
+            ClientCode::NotRunning => 3,
+            ClientCode::Disconnected => 3,
+            ClientCode::WrongOwner => 5,
+            ClientCode::Interrupted => 130,
+        }
+    }
+
+    /// The word in the CLI's `error.code`.
+    pub fn word(&self) -> &'static str {
+        match self {
+            ClientCode::NotRunning => "not-running",
+            ClientCode::Disconnected => "disconnected",
+            ClientCode::WrongOwner => "wrong-owner",
+            ClientCode::Interrupted => "interrupted",
+        }
+    }
+}
+
+/// (CLI word, exit) for every client code.
+pub const CLIENT_CODES: &[(&str, i32)] = &[
+    ("not-running", 3),
+    ("disconnected", 3),
+    ("wrong-owner", 5),
+    ("interrupted", 130),
 ];

@@ -1,0 +1,16 @@
+scenario	units	irefs_0	irefs_units	per_unit
+open_1mb	1	-	-	27391840.00
+open_10mb	1	-	-	273744600.00
+rope_insert_random_1mb	10000	-	-	67776.67
+buffer_insert_random_1mb	10000	-	-	150507.15
+buffer_insert_random_10mb	10000	-	-	168314.89
+multi_cursor_100_fresh	200	-	-	12217544.76
+multi_cursor_100_edited	200	-	-	14783577.98
+snapshot_clone_1mb	1000000	-	-	85.00
+snapshot_clone_edited	1000000	-	-	85.00
+edit_with_snapshot_held_1mb	10000	-	-	153713.28
+anchors_10k_sorted	10	-	-	2862340.30
+anchors_10k_mixed	10	-	-	5135957.10
+ts_full_parse_50kloc	1	-	-	2080377604.00
+ts_reparse_50kloc	20	-	-	26638108.70
+diff_10kloc_200hunks	1	-	-	28132632.00

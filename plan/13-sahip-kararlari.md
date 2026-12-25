@@ -374,3 +374,21 @@ Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit)
 
 - `0BSD` hiçbir yükümlülük getirmez (atıf şartı bile yok); copyleft değildir. Genel izin listesine girer. Şu an `interprocess` üzerinden gelen `doctest-file` ve `recvmsg` paketlerinde görülüyor (`spikes/cdm56e`).
 - GitHub `schedule` yalnız varsayılan dalda (`main`, v2) çalışır; `main`'e dokunulmaz. Bu yüzden T2 gibi gece işleri v3'te `workflow_dispatch` ile elle tetiklenir. "Her gece çalışıyor" kutuları v3 varsayılan dal olana kadar açık kalır.
+
+## Karar: Windows boru adının özeti (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: PR #155 (vymb19) ile PR #164 (vmsjzd) boru adını farklı türetiyordu; plan/05 §2.2 yalnız v2'nin `platform.js:23-29` kuralına atıf yapıyor.
+
+- Veri kökü değiştirilmemişse (varsayılan) ad, v2'nin `hubSocket()` kuralıyla bayt bayt aynıdır (özet ev klasöründen); böylece v2 istemcileri hub'ı bulmaya devam eder. Bunu v2'nin kendi çıktısıyla karşılaştıran bir test gösterir.
+- Veri kökü `FAUSTIAN_HOME` ile değiştirilmişse özet veri kökünden alınır; aynı kullanıcının iki ayrı veri kökü (testler, CI) Windows'ta çakışmaz.
+- Kuralın tek sahibi `faustian_link::discover`'dır; hub tarafı (`faustian-hub-life`) aynı işlevi kullanır, kendi kopyasını tutmaz. Preview ayrımı `-preview` ekiyle sürer.
+
+## Karar: inceleme defteri v1 biçim seçimleri (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: kzejng (PR #159), yazarın raporundaki dört yorum ve bağımsız incelemenin önerileri (Uşak 81, Opus 5.5).
+
+- **Enum'lar:** `kind`, `state`, `mode`, `diffAlgo` kapalıdır; yeni değer `v` 2 ister. Yalnız gösterim için kullanılan enum'lar (`source`, `eol`, `by.kind`, `verb`, `reason`, `attribution`) açıktır; bilinmeyen değer "other" olarak okunur, defter hasarlı sayılmaz. Böylece her yeni gösterim değeri biçim sürümünü zorlamaz.
+- **Yollar:** defterde `\` içeren yol reddedilmez (Unix'te geçerli bir dosya adı karakteridir). Ret yalnız Windows'ta yol çözülürken yapılır (`:` ve aygıt adları gibi).
+- **`edit` yetkisi** ajanlarda varsayılandır. Şart: hizmet, ajanın proje argümanını kendi projesiyle sınırlar ve hassas dosya listesini uygular. `changesDecide` ajanlarda varsayılan değildir.
+- **`editor.apply` aralıkları** şimdilik UTF-8 bayt ofsetidir (geçici). MCP aracı çıkmadan önce ajanlar için metne çapalı biçim (`oldText`/`newText`) eklenir.
+- **`attribution`:** alan yoksa "bilinmiyor" demektir. Okuyucu `"unknown"` değerini yok sayılmış gibi okur, yazıcı bu değeri yazmayı reddeder.

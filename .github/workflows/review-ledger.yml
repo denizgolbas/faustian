@@ -1,0 +1,99 @@
+name: review-ledger
+
+# Item kzejng: the review ledger v 1 (ED-M1-29) and the changes.* ops with their grants (ED-M1-39).
+#   - the fixtures (golden segments, torn-line corpus, newer versions) are what the Node writer
+#     makes today, and the writer's own tests pass (hub/review-ledger)
+#   - the Rust reader reads them: golden records (JS writes, Rust reads), the torn-line corpus,
+#     a higher v opens read-only (crates/faustian-review-ledger)
+#   - the same live: the writer writes, repairs and appends, the reader's binary reads; both give a
+#     project the same key; a reader beside a writing hub sees a whole prefix; on randomly broken
+#     bytes both say the same (hub/review-ledger/cross.test.js)
+#   - the changes.* and editor.* rows and the grants edit, changes and changesDecide are in the
+#     generated tables, and agents lack changesDecide by default (JavaScript, TypeScript, Rust)
+# Linux and Windows. fmt, clippy and cargo-deny for the new crate run in crates.yml; drift of the
+# generated files, v2 parity and the shared golden cases in schema.yml. macOS is left out: the
+# free macOS queue does not get a runner in time.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "hub/review-ledger/**"
+      - "crates/faustian-review-ledger/**"
+      - "crates/faustian-proto/**"
+      - "schema/**"
+      - "xtask/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".gitattributes"
+      - ".github/workflows/review-ledger.yml"
+  pull_request:
+    paths:
+      - "hub/review-ledger/**"
+      - "crates/faustian-review-ledger/**"
+      - "crates/faustian-proto/**"
+      - "schema/**"
+      - "xtask/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".gitattributes"
+      - ".github/workflows/review-ledger.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only a pull request's runs replace each other; every push to v3 runs to its end.
+concurrency:
+  group: review-ledger-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ledger:
+    name: writer, reader, cross-tests, grants ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: review-ledger
+      # schema.yml runs the same check, but not for a change to the reader crate alone, and
+      # generated.rs lives there. Linux only: a Windows checkout may hold these files with CRLF.
+      - name: generated files match schema/ (cargo xtask schema --check)
+        if: runner.os == 'Linux'
+        run: cargo xtask schema --check
+      - name: the fixtures are what the writer makes today
+        run: node hub/review-ledger/tools/fixtures.js --check
+      - name: the writer (hub/review-ledger)
+        run: node --test hub/review-ledger/ledger.test.js
+      - name: the reader on the fixtures (golden, torn-line corpus, higher v)
+        run: cargo test --locked -p faustian-review-ledger
+      - name: the reader's binary for the cross-tests
+        run: cargo build --locked -p faustian-review-ledger --example ledger_dump
+      - name: JS writes, Rust reads, live
+        run: node --test hub/review-ledger/cross.test.js
+      - name: changes.* rows and grants, generated JavaScript and TypeScript
+        run: node --test schema/tools/changes-ops.test.mjs
+      - name: changes.* rows and grants, Rust (agents lack changesDecide by default)
+        run: cargo test --locked -p faustian-proto --test changes

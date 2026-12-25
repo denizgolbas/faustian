@@ -1,0 +1,7 @@
+runner: ubuntu-24.04, instruction run 2
+commit: 9123f43dfbb7a4f4be9abdcd6b59e7528a5c778a
+rustc 1.100.1 (20ddd0171 2026-11-25)
+valgrind-3.22.0
+model name	: Intel(R) Xeon(R) 6975P-C
+4
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.14) 2.39

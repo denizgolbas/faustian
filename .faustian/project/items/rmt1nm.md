@@ -3,12 +3,13 @@ id: rmt1nm
 parent: sks0er
 order: w
 title: "Test T-1.1 + T-1.2: CI şeritleri ve ajanların test kuralları"
-status: running
+status: toReview
+pr: https://github.com/denizgolbas/faustian/pull/154
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T23:07:06Z
-rev: 6
+updated: 2026-12-25T03:10:59Z
+rev: 7
 account: claude-ravenbord
 effort: medium
 mode: auto
@@ -37,5 +38,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] Üç şerit süre bütçeleri içinde çalışıyor
-- [ ] sleep lint'i ve "testsiz birleştirme yok" denetimi bir PR'ı gerçekten durdurdu
-- [ ] Karantina dosyası ve kararsız test raporu çalışıyor
+- [x] sleep lint'i ve "testsiz birleştirme yok" denetimi bir PR'ı gerçekten durdurdu
+- [x] Karantina dosyası ve kararsız test raporu çalışıyor

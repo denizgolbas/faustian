@@ -1,0 +1,12 @@
+PASS native Wayland client, no X display
+PASS GPUI window opened
+PASS WPE view created
+PASS page reported ready
+PASS WPE exported a frame (shm)
+PASS GPUI drew 10 frames
+  last frame 1280x800, window 1280x800
+PASS frame size is the window size
+  exit code: 0
+PASS clean quit (exit 0)
+PASS no crash of the web process
+PASS no panic

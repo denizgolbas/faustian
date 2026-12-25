@@ -3,15 +3,15 @@ id: s0dggk
 parent: vbcdsh
 order: "n"
 title: "faustian-proto crate'i: zarf, hata kodları, NDJSON ve çerçeveli codec"
-status: toReview
+status: accepted
 pr: https://github.com/denizgolbas/faustian/pull/152
 owner: agent Uşak 65
 flags: [p1, hub, cli, opus]
 blockedBy: [vs799w]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T23:14:22Z
-rev: 8
+updated: 2026-12-25T01:06:44Z
+rev: 11
 account: claude-altay-ea-claude
 effort: high
 mode: auto

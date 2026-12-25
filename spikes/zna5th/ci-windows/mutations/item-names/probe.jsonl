@@ -1,0 +1,28 @@
+{"event":"window","name":"Faustian S2 erişilebilirlik","class":"Zed::Window","pid":8720}
+{"event":"tree_ready","ms":130}
+{"event":"uia_node","depth":0,"type":"ControlType.Text","name":"Ekran okuyucu denemesi","id":"heading","value":null,"focusable":false}
+{"event":"uia_node","depth":0,"type":"ControlType.List","name":"Ajanlar","id":"agent-list","value":null,"focusable":false}
+{"event":"uia_node","depth":1,"type":"ControlType.ListItem","name":"","id":"agent-0","value":null,"focusable":true}
+{"event":"uia_node","depth":1,"type":"ControlType.ListItem","name":"","id":"agent-1","value":null,"focusable":true}
+{"event":"uia_node","depth":1,"type":"ControlType.ListItem","name":"","id":"agent-2","value":null,"focusable":true}
+{"event":"uia_node","depth":0,"type":"ControlType.Edit","name":"Mesaj","id":"message","value":"","focusable":true}
+{"event":"uia_node","depth":0,"type":"ControlType.Button","name":"Gönder","id":"send","value":null,"focusable":true}
+{"event":"uia_node","depth":0,"type":"ControlType.Text","name":"Durum: hazır","id":"status","value":null,"focusable":false}
+{"event":"uia_node","depth":0,"type":"ControlType.Edit","name":"Editör: main.rs","id":"editor","value":null,"focusable":true}
+{"event":"uia_node","depth":0,"type":"ControlType.Text","name":"Satır 1, sütun 1: fn main() {","id":"caret","value":null,"focusable":false}
+{"event":"check","os":"windows","name":"element:heading","ok":true,"detail":"ControlType.Text \u0027Ekran okuyucu denemesi\u0027","element":true,"as_intended":false}
+{"event":"check","os":"windows","name":"element:agent-list","ok":true,"detail":"ControlType.List \u0027Ajanlar\u0027","element":true,"as_intended":true}
+{"event":"check","os":"windows","name":"element:agent-0","ok":false,"detail":"ControlType.ListItem \u0027\u0027","element":true,"as_intended":true}
+{"event":"check","os":"windows","name":"element:agent-1","ok":false,"detail":"ControlType.ListItem \u0027\u0027","element":true,"as_intended":true}
+{"event":"check","os":"windows","name":"element:agent-2","ok":false,"detail":"ControlType.ListItem \u0027\u0027","element":true,"as_intended":true}
+{"event":"check","os":"windows","name":"element:message","ok":true,"detail":"ControlType.Edit \u0027Mesaj\u0027","element":true,"as_intended":true}
+{"event":"check","os":"windows","name":"element:send","ok":true,"detail":"ControlType.Button \u0027Gönder\u0027","element":true,"as_intended":true}
+{"event":"check","os":"windows","name":"element:status","ok":true,"detail":"ControlType.Text \u0027Durum: hazır\u0027","element":true,"as_intended":true}
+{"event":"check","os":"windows","name":"element:editor","ok":true,"detail":"ControlType.Edit \u0027Editör: main.rs\u0027","element":true,"as_intended":true}
+{"event":"check","os":"windows","name":"element:caret","ok":true,"detail":"ControlType.Text \u0027Satır 1, sütun 1: fn main() {\u0027","element":true,"as_intended":true}
+{"event":"check","os":"windows","name":"field_echo","ok":true,"detail":"value=\u0027merhaba ğüş\u0027"}
+{"event":"check","os":"windows","name":"button_press","ok":true,"detail":"status=\u0027Gönderildi: merhaba ğüş\u0027"}
+{"event":"caret_line_before","text":"fn main() {\n"}
+{"event":"check","os":"windows","name":"editor_line","ok":true,"detail":"line=\u0027    println!(\"merhaba {ad}\");\u0027 caret_label=\u0027Satır 3, sütun 5: println!(\"merhaba {ad}\");\u0027"}
+{"event":"os_focus","id":"agent-1","name":""}
+{"event":"check","os":"windows","name":"focus_action","ok":false,"detail":"gpui_focus=\u0027\u0027 os_focus=\u0027agent-1\u0027"}
