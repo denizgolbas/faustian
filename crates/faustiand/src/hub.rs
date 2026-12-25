@@ -37,6 +37,10 @@
 //!   when the list changes ([`crate::events`]); `events.unsubscribe {sub}`
 //!
 //! A chat's `meta.state`: starting → idle ⇄ running; failed when the agent cannot start or exits.
+//! A failed chat says why in a notice, with what to do (sign in, install the adapter or
+//! Node.js), and its next message tries again. Starting has a time limit
+//! (`FAUSTIAN_AGENT_START_MS`, 120 s by default): an agent that does not answer fails the chat
+//! instead of leaving it starting.
 //!
 //! Chats are saved under the data root ([`crate::store`]) and come back when the hub starts
 //! again, idle with their items. The next message starts an agent that takes up the saved
@@ -133,7 +137,7 @@ fn sign_in_needed(root: &Path, account: &str) -> Option<String> {
     let dir = agent::account_dir(root, account);
     (!agent::signed_in(&dir)).then(|| {
         format!(
-            "The account \"{account}\" is not signed in to Claude Code yet. Sign in once in a terminal: {}. Then start a new chat.",
+            "The account \"{account}\" is not signed in to Claude Code yet. Sign in once in a terminal: {}. Then send your message again.",
             agent::sign_in_hint(&dir)
         )
     })
@@ -195,6 +199,38 @@ fn end_turn(e: &mut Entry) -> bool {
         e.chat.set_state("idle");
     }
     true
+}
+
+/// How long an agent may take to start (spawn, `initialize`, the session): 120 s, or
+/// `FAUSTIAN_AGENT_START_MS`.
+fn start_limit() -> Duration {
+    std::env::var("FAUSTIAN_AGENT_START_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map_or(Duration::from_secs(120), Duration::from_millis)
+}
+
+/// `text` as a sentence, then "Then send your message again."
+fn then_again(text: &str) -> String {
+    let t = text.trim_end();
+    let stop = if t.ends_with('.') { "" } else { "." };
+    format!("{t}{stop} Then send your message again.")
+}
+
+/// What to do when the agent itself would not start or answer.
+fn reinstall_hint(root: &Path) -> String {
+    format!(
+        "If it keeps happening, reinstall Claude Code's adapter: {}. Then send your message again.",
+        agent::install_hint(root)
+    )
+}
+
+/// What to do when the agent started but could not open a session (a sign-in that expired, say).
+fn session_hint(root: &Path, account: &str) -> String {
+    format!(
+        "If the account's sign-in expired, sign in again in a terminal: {}. Then send your message again.",
+        agent::sign_in_hint(&agent::account_dir(root, account))
+    )
 }
 
 /// A nickname argument: trimmed, `None` when absent or empty, refused over 200 characters.
@@ -440,7 +476,7 @@ impl Hub {
         let n = self.next_chat.fetch_add(1, Ordering::Relaxed) + 1;
         let key = format!("hub:{n}");
         let nickname = nickname.map_or_else(|| format!("Chat {n}"), str::to_string);
-        let chat = Chat::new(
+        let mut chat = Chat::new(
             key.clone(),
             nickname.clone(),
             account.into(),
@@ -448,7 +484,9 @@ impl Hub {
             self.epoch,
         );
         let mut queue = VecDeque::new();
+        // The first message is the chat's first user item (its title), as one sent later is.
         if let Some(p) = s("prompt").filter(|p| !p.is_empty()) {
+            chat.add("user", p);
             queue.push_back(p.to_string());
         }
         self.chats.lock().unwrap().insert(
@@ -488,7 +526,7 @@ impl Hub {
         };
         let spec = match agent::claude_spec(&opts) {
             Ok(spec) => spec,
-            Err(e) => return fail(&self, e.to_string()),
+            Err(e) => return fail(&self, then_again(&e.to_string())),
         };
         if let Some(p) = &spec.adapter_fallback {
             (self.say)(
@@ -501,11 +539,30 @@ impl Hub {
                 e.chat.add("notice", n);
             }
         });
-        // Every permission question waits for `permission.answer`.
-        let (agent, mut events) = match Agent::start(spec, PermissionPolicy::Ask).await {
-            Ok(started) => started,
-            Err(e) => return fail(&self, format!("the agent did not start: {e}")),
+        let limit = start_limit();
+        let too_slow = |what: &str| {
+            format!(
+                "The agent did not answer within {} s while {what}. {}",
+                limit.as_secs_f64().ceil(),
+                reinstall_hint(&self.root)
+            )
         };
+        // Every permission question waits for `permission.answer`. A start that takes too long
+        // is dropped, and its process with it.
+        let (agent, mut events) =
+            match tokio::time::timeout(limit, Agent::start(spec, PermissionPolicy::Ask)).await {
+                Ok(Ok(started)) => started,
+                Ok(Err(e)) => {
+                    return fail(
+                        &self,
+                        format!(
+                            "The agent did not start: {e}. {}",
+                            reinstall_hint(&self.root)
+                        ),
+                    );
+                }
+                Err(_) => return fail(&self, too_slow("starting")),
+            };
         let agent = Arc::new(agent);
         let kept = self.with_chat(&key, |e| {
             let open = Some(e.session.closes) == closes;
@@ -540,10 +597,17 @@ impl Hub {
         if let Some(old) = saved {
             let old = SessionId(old);
             let why = if agent.can_load_session() {
-                let loaded = agent.load_session(&old, Path::new(&folder)).await;
+                let loaded =
+                    tokio::time::timeout(limit, agent.load_session(&old, Path::new(&folder))).await;
                 if !self.is_current(&key, &agent) {
                     return;
                 }
+                let Ok(loaded) = loaded else {
+                    self.with_chat(&key, |e| e.session.agent = None);
+                    fail(&self, too_slow("taking up its session"));
+                    agent.shutdown_with(Duration::from_secs(1)).await;
+                    return;
+                };
                 match loaded {
                     Ok(()) => {
                         self.with_chat(&key, |e| {
@@ -566,18 +630,28 @@ impl Hub {
                 );
             });
         }
-        let opened = agent
-            .new_session(Path::new(&folder), &SessionOpts::default())
-            .await;
+        let opened = tokio::time::timeout(
+            limit,
+            agent.new_session(Path::new(&folder), &SessionOpts::default()),
+        )
+        .await;
         if !self.is_current(&key, &agent) {
             return;
         }
-        let sid = match opened {
+        let why = match opened {
+            Ok(Ok(sid)) => Ok(sid),
+            Ok(Err(e)) => Err(format!(
+                "The agent could not open a session: {e}. {}",
+                session_hint(&self.root, &account)
+            )),
+            Err(_) => Err(too_slow("opening a session")),
+        };
+        let sid = match why {
             Ok(sid) => sid,
-            Err(e) => {
+            Err(why) => {
                 // The process (and the Claude Code under it) must not outlive the failed chat.
                 self.with_chat(&key, |e| e.session.agent = None);
-                fail(&self, format!("the agent could not open a session: {e}"));
+                fail(&self, why);
                 agent.shutdown_with(Duration::from_secs(1)).await;
                 return;
             }
@@ -860,9 +934,9 @@ impl Hub {
                         None => "the agent process exited".to_string(),
                     };
                     let text = if tail.is_empty() {
-                        why
+                        format!("{why}. Send your message again to start it anew.")
                     } else {
-                        format!("{why}: {tail}")
+                        format!("{why}: {tail}. Send your message again to start it anew.")
                     };
                     e.chat.add("notice", &text);
                     e.chat.set_state("failed");
@@ -889,20 +963,17 @@ impl Hub {
             let mut chats = self.chats.lock().unwrap();
             let e = Self::find(&mut chats, name)
                 .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
-            if e.chat.state == "failed" {
-                return Err(HubError::new(
-                    ErrorCode::Failed,
-                    format!("chat {name:?} has failed; start a new one"),
-                ));
-            }
             // A message to a closed chat opens it again.
             self.reopen(e);
             e.chat.close_open();
             e.chat.add("user", text);
             e.session.queue.push_back(text.to_string());
-            // A chat loaded from disk (or closed) has no agent: one starts now, and takes up the
-            // saved session when it can.
-            if e.session.agent.is_none() && e.chat.state == "idle" {
+            // A chat loaded from disk, closed or failed has no agent: one starts now, and takes
+            // up the saved session when it can (a failed chat tries again so).
+            if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {
+                if let Some(sid) = e.session.session_id.take() {
+                    e.session.saved_session = Some(sid.0);
+                }
                 e.chat.set_state("starting");
                 let me = self.clone();
                 let (k, account, folder) = (

@@ -261,11 +261,7 @@ pub fn claude_spec_in(
         .node
         .clone()
         .or_else(|| which_in("node", &search))
-        .ok_or_else(|| {
-            AgentError::Missing(
-                "Node.js (`node`) was not found; Claude Code's adapter runs on it.".into(),
-            )
-        })?;
+        .ok_or_else(node_missing)?;
     let claude = o.claude.clone().or_else(|| which_in("claude", &search));
 
     let mut spec = AgentSpec::new(&node, &o.cwd);
@@ -308,6 +304,15 @@ pub fn claude_spec_in(
     }
     account_env(&mut spec);
     Ok(spec)
+}
+
+/// No `node` found: what is missing and how to get it.
+fn node_missing() -> AgentError {
+    AgentError::Missing(
+        "Node.js (`node`) was not found; Claude Code's adapter runs on it. Install Node.js \
+         (https://nodejs.org, or `brew install node` on a Mac)."
+            .into(),
+    )
 }
 
 /// `PATH`, then the folders programs are usually installed in.
@@ -371,6 +376,15 @@ fn is_program(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_node_says_how_to_get_it() {
+        let text = node_missing().to_string();
+        assert!(
+            text.contains("Node.js") && text.contains("https://nodejs.org"),
+            "{text}"
+        );
+    }
 
     #[test]
     fn the_sign_in_hint_names_the_folder_and_login() {

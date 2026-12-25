@@ -197,6 +197,8 @@ async fn ask(root: Root, opts: &AskOpts) -> Result<i32, String> {
         }
         return Err(format!("chat.send: {e}"));
     }
+    // What counts now is how this message goes (a chat that failed before tries again).
+    p.state.clear();
     let mut out = std::io::stdout();
     while !p.done() {
         match events.next().await {
