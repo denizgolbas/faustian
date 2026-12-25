@@ -61,7 +61,8 @@ fn main() {
                     next += 1;
                     send(
                         &json!({"jsonrpc": "2.0", "id": next, "method": "session/request_permission",
-                        "params": {"sessionId": sid, "toolCall": {"title": "touch a file"}, "options": [
+                        "params": {"sessionId": sid, "toolCall": {"title": "touch a file", "kind": "edit",
+                            "rawInput": {"description": "make it", "file_path": "/tmp/stub-file"}}, "options": [
                             {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
                             {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]}}),
                     );

@@ -73,6 +73,38 @@ pub struct Hub {
     conns: Mutex<HashMap<String, Conn>>,
 }
 
+/// The fields of a tool's input that say what it would do (a command, a path, a URL …), in
+/// the order v2 reads them (`extension/session.js`).
+const INPUT_KEYS: &[&str] = &[
+    "command",
+    "Command",
+    "CommandLine",
+    "file_path",
+    "filePath",
+    "path",
+    "Path",
+    "AbsolutePath",
+    "TargetFile",
+    "pattern",
+    "Pattern",
+    "query",
+    "Query",
+    "url",
+    "Url",
+    "prompt",
+    "Prompt",
+];
+
+/// A permission card's `detail`: the first of [`INPUT_KEYS`] in the tool's `rawInput` that is
+/// text, else empty.
+fn tool_detail(tool_call: &Value) -> String {
+    INPUT_KEYS
+        .iter()
+        .find_map(|k| tool_call["rawInput"][*k].as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
 /// Answers the open permission questions "cancelled" (the turn stopped or ended) and marks
 /// their items so.
 fn cancel_perms(e: &mut Entry) {
@@ -392,6 +424,7 @@ impl Hub {
                     title,
                     options,
                     answered: None,
+                    tool_call,
                     ..
                 } => {
                     e.chat.close_open();
@@ -407,6 +440,13 @@ impl Hub {
                     let mut item = Map::new();
                     item.insert("kind".into(), json!("permission"));
                     item.insert("title".into(), json!(title));
+                    item.insert("detail".into(), json!(tool_detail(&tool_call)));
+                    if let Some(k) = tool_call["kind"].as_str().filter(|k| !k.is_empty()) {
+                        item.insert(
+                            "toolKind".into(),
+                            json!(k.chars().take(20).collect::<String>()),
+                        );
+                    }
                     item.insert("options".into(), Value::Array(options));
                     item.insert("state".into(), json!("open"));
                     let (n, item_id) = e.chat.add_item(item);
@@ -698,5 +738,22 @@ impl Handler for Hub {
 impl Hub {
     fn arc(&self) -> Arc<Hub> {
         self.me.upgrade().expect("the hub is alive while it serves")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cards_detail_is_the_first_text_input_in_v2s_order() {
+        let call = json!({"rawInput": {"url": "https://example.com", "command": 3, "path": "/a"}});
+        assert_eq!(
+            tool_detail(&call),
+            "/a",
+            "path comes before url; a number is skipped"
+        );
+        assert_eq!(tool_detail(&json!({"rawInput": {"other": "x"}})), "");
+        assert_eq!(tool_detail(&json!({})), "");
     }
 }
