@@ -1896,6 +1896,7 @@ dependencies = [
  "fa-chat-live",
  "fa-chat-pane",
  "fa-island-proto",
+ "fa-islands",
  "faustian-hub-client",
  "faustian-hub-life",
  "faustian-link",

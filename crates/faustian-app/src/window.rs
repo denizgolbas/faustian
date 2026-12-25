@@ -15,6 +15,7 @@ use std::{
 
 use fa_chat_live::PageIn;
 use fa_island_proto::IslandBridge;
+use fa_islands::limits::FREEZE_GRACE;
 use faustian_app::hub::{self, FromHub, HubThread, ToHub};
 use faustian_app::seen::Seen;
 use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, shell};
@@ -90,7 +91,14 @@ impl Page {
 
 /// The chat island and the channels to its pane on the hub thread.
 struct ChatIsland {
-    page: Page,
+    /// None while the island is frozen (its web view gone, the pane still following the chat).
+    page: Option<Page>,
+    /// What the page saved when it was frozen (`sys.stateSave`: its draft), for the next
+    /// page's `sys.init.state`.
+    saved: Option<serde_json::Value>,
+    /// `sys.visibility {freezing}` went out then; the web view goes once the page saved or
+    /// [`FREEZE_GRACE`] passed.
+    freezing: Option<Instant>,
     chat: String,
     /// What the island said, to the pane (closing it ends the pane).
     to_pane: tmpsc::UnboundedSender<PageIn>,
@@ -98,6 +106,28 @@ struct ChatIsland {
     posts: tmpsc::UnboundedReceiver<Envelope>,
     /// What the page was sent.
     seen: Seen,
+}
+
+impl ChatIsland {
+    /// A freezing page that saved (or ran out of [`FREEZE_GRACE`]): its web view goes, what it
+    /// saved is kept, the pane is told the page is gone.
+    fn freeze_step(&mut self, started: Instant) {
+        let (Some(at), Some(page)) = (self.freezing, &self.page) else {
+            return;
+        };
+        let saved = page.bridge.state().cloned();
+        if saved.is_none() && at.elapsed() < FREEZE_GRACE {
+            return;
+        }
+        report(
+            "chat_frozen",
+            json!({"ms": ms(started), "saved": saved.is_some(), "wait_ms": at.elapsed().as_millis() as u64}),
+        );
+        self.saved = saved;
+        self.page = None;
+        self.freezing = None;
+        let _ = self.to_pane.send(PageIn::Gone);
+    }
 }
 
 pub struct AppWindow {
@@ -225,7 +255,8 @@ impl AppWindow {
             }
         }
         if let Some(c) = self.chat.as_mut() {
-            for inbound in c.page.take() {
+            let inbound = c.page.as_mut().map(Page::take).unwrap_or_default();
+            for inbound in inbound {
                 match inbound {
                     Inbound::Ready(_) => {
                         report(
@@ -244,8 +275,11 @@ impl AppWindow {
             }
             while let Ok(env) = c.posts.try_recv() {
                 c.seen.on_post(&env);
-                c.page.island.post(&env.to_page_script());
+                if let Some(page) = &c.page {
+                    page.island.post(&env.to_page_script());
+                }
             }
+            c.freeze_step(self.started);
             // Once the page has the chat: the smoke's message, as the page's composer sends it.
             if let Some(sc) = self.smoke_chat.as_mut()
                 && !sc.sent
@@ -287,20 +321,20 @@ impl AppWindow {
             self.close(window);
             return;
         }
-        if sc.ticks.is_multiple_of(15) {
+        // A frozen chat has no page to read.
+        if let (true, Some(page)) = (sc.ticks.is_multiple_of(15), &c.page) {
             // A permission card on the page: press its "allow once" button the way a click
             // would (the page's own handler sends `chat.decide`).
             if c.seen.permission_open() && !sc.allowed.load(Ordering::Relaxed) {
                 let (started, allowed) = (self.started, sc.allowed.clone());
-                c.page.island.read(ALLOW_JS, move |v| {
+                page.island.read(ALLOW_JS, move |v| {
                     if v.contains("clicked") && !allowed.swap(true, Ordering::Relaxed) {
                         report("permission_allowed", json!({"ms": ms(started)}));
                     }
                 });
             }
             let slot = sc.drawn.clone();
-            c.page
-                .island
+            page.island
                 .read("document.getElementById('log').innerText", move |v| {
                     *slot.lock().unwrap() = serde_json::from_str::<String>(&v).ok();
                 });
@@ -357,7 +391,8 @@ impl AppWindow {
     /// The island shown: the chat's once one is open, else the shell's.
     pub(crate) fn island(&self) -> Option<&Island> {
         match (&self.chat, &self.shell) {
-            (Some(c), _) => Some(&c.page.island),
+            // A frozen chat shows nothing (no web view) until it is thawed.
+            (Some(c), _) => c.page.as_ref().map(|p| &p.island),
             (None, Some(page)) => Some(&page.island),
             (None, None) => None,
         }
@@ -379,7 +414,13 @@ impl AppWindow {
         cx.notify();
     }
 
-    fn open_chat(&mut self, chat_key: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// A chat island's page, bound to `chat_key`, its `sys.init.state` `saved`.
+    fn chat_page(
+        chat_key: &str,
+        saved: Option<serde_json::Value>,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> Option<Page> {
         let spec = Spec {
             start: chat::start(Platform::Mac),
             serve: |url| chat::serve(url, Platform::Mac),
@@ -388,27 +429,76 @@ impl AppWindow {
         match Page::open(chat::KIND, spec, window, cx) {
             Ok(mut page) => {
                 page.bridge.set_bind(Some(chat_key), None);
-                let (to_pane, page_rx) = tmpsc::unbounded_channel();
-                let (post, posts) = tmpsc::unbounded_channel();
-                self.hub.ask(ToHub::Live {
-                    chat: chat_key.to_string(),
-                    page: page_rx,
-                    post,
-                });
-                self.chat = Some(ChatIsland {
-                    page,
-                    chat: chat_key.to_string(),
-                    to_pane,
-                    posts,
-                    seen: Seen::default(),
-                });
-                self.status = "sohbet".into();
+                page.bridge.set_state(saved);
+                Some(page)
             }
-            Err(e) => report(
-                "error",
-                json!({"stage": "chat island", "msg": e.to_string()}),
-            ),
+            Err(e) => {
+                report(
+                    "error",
+                    json!({"stage": "chat island", "msg": e.to_string()}),
+                );
+                None
+            }
         }
+    }
+
+    fn open_chat(&mut self, chat_key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(page) = Self::chat_page(chat_key, None, window, cx) {
+            let (to_pane, page_rx) = tmpsc::unbounded_channel();
+            let (post, posts) = tmpsc::unbounded_channel();
+            self.hub.ask(ToHub::Live {
+                chat: chat_key.to_string(),
+                page: page_rx,
+                post,
+            });
+            self.chat = Some(ChatIsland {
+                page: Some(page),
+                saved: None,
+                freezing: None,
+                chat: chat_key.to_string(),
+                to_pane,
+                posts,
+                seen: Seen::default(),
+            });
+            self.status = "sohbet".into();
+        }
+    }
+
+    /// Freezes the chat island (the test driver's `chat.freeze`; Ü0 has no other trigger): the
+    /// page is told it freezes and saves its draft, then its web view goes ([`ChatIsland::
+    /// freeze_step`]); the pane keeps following the chat. False when there is no live chat page.
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn freeze_chat(&mut self) -> bool {
+        let Some(c) = self.chat.as_mut() else {
+            return false;
+        };
+        let Some(page) = c.page.as_mut().filter(|_| c.freezing.is_none()) else {
+            return false;
+        };
+        // The state the page saves now, not one from before.
+        page.bridge.set_state(None);
+        let env = Envelope::event("sys.visibility", Some(json!({ "state": "freezing" })));
+        page.island.post(&env.to_page_script());
+        c.freezing = Some(Instant::now());
+        report("chat_freezing", json!({"ms": ms(self.started)}));
+        true
+    }
+
+    /// Makes a frozen chat island again (the driver's `chat.thaw`): a new page, bound to the
+    /// same chat and given what the old one saved; its `sys.ready` gets the whole chat from the
+    /// same pane. False when the chat is not frozen.
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn thaw_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(c) = self.chat.as_mut().filter(|c| c.page.is_none()) else {
+            return false;
+        };
+        let Some(page) = Self::chat_page(&c.chat, c.saved.take(), window, cx) else {
+            return false;
+        };
+        c.page = Some(page);
+        report("chat_thawed", json!({"ms": ms(self.started)}));
+        cx.notify();
+        true
     }
 
     /// The window is closing: asks the hub to stop if idle and closes the connection, waiting
