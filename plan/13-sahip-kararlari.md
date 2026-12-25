@@ -435,3 +435,15 @@ Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit)
 - **Şartlar:** her ada türünde `connect-src 'none'` (barındırıcının yakalayamadığı bir WebSocket 127.0.0.1:443'e gider). Adalar çerez yazmaz; `Domain=localhost` çerezinin türler arasında okunamadığı testle gösterilir ya da barındırıcı onu reddeder. DNS yakalama deneyi CI'da kalır ve bir ada adı sorgulanırsa kırmızı olur.
 - **Denenmeyen:** `CoreWebView2CustomSchemeRegistration` (planın asıl tasarımı) karardan önce denenmedi; sonraki bir deneme olarak durur.
 - **Uygulama:** ayrı PR (`fix/origin-localhost`): `s1-bridge` ile birlikte `s3-chats/src/safe_origin.rs` de değişir; denemedeki yama tek başına eki iki kez ekliyor.
+
+## Karar: hızlandırma kuralları (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Sahip "bu işi hızlandıracak bir yöntem bul" dedi. İlk günün ölçümü: beklemenin çoğu CI kuyruğu (130–150 koşu sırada) ve sıralı bağımlılıklardı; yazma süresi değil.
+
+1. **Bağlı iş, önceki iş birleşmeden başlar.** Bir madde `toReview` olduğunda ve ilk inceleme kararı geldiğinde (kabul ya da arayüzünü değiştirmeyen bulgular), ona bağlı maddeler o PR'ın dalından başlatılır. Önceki PR birleşince yazar `v3`'e yeniden temellenir. Risk bilerek alındı: inceleme önceki işin dış arayüzünü değiştirirse bağlı iş o kadarını yeniden yazar. Birleşme sırası değişmez: bağlı PR, önceki birleşmeden birleşmez.
+2. **İnceleme CI'ı beklemez.** İnceleyici, yazar itip `toReview` dediği anda başlar; CI sonucunu incelemenin sonunda kendisi doğrular. Birleştirme şartı aynıdır: kabul ve o başta Linux ile Windows yeşil.
+3. **PR'da yalnız dokunulan parçanın iş akışları koşar.** `Cargo.lock` değişti diye ilgisiz deneme iş akışları pull_request'te tetiklenmez; hepsi `v3`'e itmede koşar. Bir bağımlılık değişikliği başka bir parçayı bozarsa birleşmeden sonra `v3` koşusunda görülür ve o PR'ın yazarı düzeltir.
+4. **İnceleme derinliği riske göredir.** Güvenlik, veri kaybı ve protokol işleri tam saldırı incelemesi görür. Görüntü, rapor ve belge işleri tek tur kısa inceleme görür.
+5. **Koordinatör açık PR'ları kendisi izler;** yazarın raporunun ulaşmasını beklemez.
+
+Değişmeyenler: yazar ile inceleyici farklı hesap ve modeldedir; ajan kendi PR'ını birleştirmez; macOS dahil bütün iş akışları `v3`'te koşar.
