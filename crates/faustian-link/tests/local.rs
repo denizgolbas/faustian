@@ -127,19 +127,22 @@ async fn a_subscription_resumes_over_the_real_transport() {
     let (page, mut s) = link.subscribe(Subscription::chat("Recep")).await.unwrap();
     assert_eq!(page["seq"], 10);
     hub.change("Deli Recep", "a");
-    let Some(StreamItem::Event(e)) = s.next().await else {
+    let Some(StreamItem::Event(e)) = next(&mut s).await else {
         panic!()
     };
     assert_eq!(e.seq, Some(11));
 
     hub.drop_all();
-    assert!(matches!(s.next().await, Some(StreamItem::Disconnected(_))));
+    assert!(matches!(
+        next(&mut s).await,
+        Some(StreamItem::Disconnected(_))
+    ));
     hub.change("Deli Recep", "b");
     assert!(matches!(
-        s.next().await,
+        next(&mut s).await,
         Some(StreamItem::Resumed { exact: true, .. })
     ));
-    let Some(StreamItem::Event(e)) = s.next().await else {
+    let Some(StreamItem::Event(e)) = next(&mut s).await else {
         panic!()
     };
     assert_eq!(
@@ -181,4 +184,49 @@ async fn the_socket_owner_check_accepts_our_own_hub() {
         panic!()
     };
     faustian_link::transport::unix::connect(&p).await.unwrap();
+}
+
+/// The next stream item, or a failing test after 20 s (not a hang until the job's timeout).
+async fn next(s: &mut faustian_link::EventStream) -> Option<StreamItem> {
+    tokio::time::timeout(Duration::from_secs(20), s.next())
+        .await
+        .expect("a stream item within 20 s")
+}
+
+/// Review finding 2, over a real socket or pipe: the hub refuses the cookie and closes before
+/// the first call is written. The call's write fails, but the bye read before it decides:
+/// `unauthenticated`, exit 5, and no second connection, with or without reconnect.
+#[tokio::test]
+async fn a_refusal_that_arrives_before_the_first_call_is_unauthenticated() {
+    for round in 0..40 {
+        let dir = root();
+        let (hub, _task) = serve(dir.path());
+        let other = root();
+        let mut o = ConnectOpts::local(
+            &DataRoot::overridden(dir.path(), Channel::Preview),
+            "faustian-cli",
+        );
+        o.cookie = Some(auth::cookie_path(other.path()));
+        auth::write_cookie(o.cookie.as_ref().unwrap()).unwrap();
+        if round % 2 == 0 {
+            o.reconnect = Some(Backoff::default());
+        }
+        let link = Link::connect(o).await.unwrap();
+        // The hub has sent its bye and closed: the race the review found.
+        while hub.connections() > 0 {
+            tokio::task::yield_now().await;
+        }
+        let err = link
+            .call_raw("hub.status", Value::Null, None)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (err.word(), err.exit()),
+            ("unauthenticated".into(), 5),
+            "round {round}: {err}"
+        );
+        // Give a wrong reconnect the chance to show: one more call, then count.
+        let _ = link.call_raw("hub.status", Value::Null, None).await;
+        assert_eq!(hub.served(), 1, "round {round}: connected again");
+    }
 }

@@ -172,38 +172,62 @@ pub fn v2_root(home: &Path) -> PathBuf {
     home.join(Channel::Stable.dir_name())
 }
 
-/// Two paths name the same folder, as the pipe hash sees them.
+/// Two paths name the same folder: as `path.resolve` gives them, and ignoring letter case only on
+/// Windows (elsewhere `/tmp/H` and `/tmp/h` are two folders).
 fn same_path(a: &Path, b: &Path) -> bool {
-    hash_input(a) == hash_input(b)
+    if cfg!(windows) {
+        hash_input(a) == hash_input(b)
+    } else {
+        resolved(a) == resolved(b)
+    }
 }
 
-/// Node's `path.resolve(p).toLowerCase()`.
+/// Node's `path.resolve(p).toLowerCase()`. The lower-casing is Rust's Unicode tables, not Node's:
+/// they differ for about 20 scalar values (review of PR #164), so a home folder name holding one
+/// of them gets another pipe than v2 gives it. Matching that would mean carrying Node's tables.
 fn hash_input(path: &Path) -> String {
+    resolved(path).to_lowercase()
+}
+
+/// Node's `path.resolve(p)`.
+fn resolved(path: &Path) -> String {
     // On Windows std::path::absolute is GetFullPathNameW, which resolve imitates (no short-name
     // expansion, separators normalised).
     let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let abs = abs.to_string_lossy();
-    // path.resolve drops trailing separators (but keeps a root's: `C:\`, `/`).
+    // path.resolve drops trailing separators, but keeps a root's: `C:\`, `/`, and a UNC share's
+    // `\\server\share\`.
     let trimmed = abs.trim_end_matches(['/', '\\']);
-    let abs = if trimmed.is_empty() || trimmed.ends_with(':') {
-        &abs[..trimmed.len() + 1]
+    let keep = trimmed.is_empty() || trimmed.ends_with(':') || is_unc_share_root(trimmed);
+    if keep && trimmed.len() < abs.len() {
+        abs[..trimmed.len() + 1].to_string()
     } else {
-        trimmed
+        trimmed.to_string()
+    }
+}
+
+/// `\\server\share` with nothing after it (Windows only).
+fn is_unc_share_root(p: &str) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let Some(rest) = p.strip_prefix(r"\\").or_else(|| p.strip_prefix("//")) else {
+        return false;
     };
-    abs.to_lowercase()
+    let parts: Vec<&str> = rest.split(['/', '\\']).collect();
+    parts.len() == 2 && parts.iter().all(|s| !s.is_empty()) && !matches!(parts[0], "." | "?")
 }
 
 /// `\\.\pipe\<prefix>-hub-<user>-<hash8>`; `user` keeps `[A-Za-z0-9_.-]` and turns the rest into
 /// `_` (JavaScript's `/[^\w.-]/g`), `hash8` is over the lower-cased absolute path.
 fn pipe_name(prefix: &str, user: &str, path: &Path) -> String {
+    // JavaScript replaces per UTF-16 unit: a character outside the BMP becomes two `_`.
     let user: String = user
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') {
-                c
-            } else {
-                '_'
-            }
+        .flat_map(|c| {
+            let keep = c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-');
+            let n = if keep { 1 } else { c.len_utf16() };
+            std::iter::repeat_n(if keep { c } else { '_' }, n)
         })
         .collect();
     let user = if user.is_empty() {
@@ -245,8 +269,8 @@ mod tests {
     fn pipe_names_follow_v2() {
         let want = "1fc60e06"; // p = '/tmp/h'
         assert_eq!(
-            pipe_name("faustian", "deniz g", Path::new("/tmp/h")),
-            format!(r"\\.\pipe\faustian-hub-deniz_g-{want}")
+            pipe_name("faustian", "test user", Path::new("/tmp/h")),
+            format!(r"\\.\pipe\faustian-hub-test_user-{want}")
         );
         assert_eq!(
             pipe_name("faustian", "", Path::new("/tmp/h")),
@@ -256,6 +280,11 @@ mod tests {
             pipe_name("faustian", "ç", Path::new("/TMP/H")),
             format!(r"\\.\pipe\faustian-hub-_-{want}"),
             "case-folded path, non-word user characters become _"
+        );
+        assert_eq!(
+            pipe_name("faustian", "a\u{20BB7}b", Path::new("/tmp/h")),
+            format!(r"\\.\pipe\faustian-hub-a__b-{want}"),
+            "outside the BMP: two UTF-16 units, two _ (as JavaScript's replace)"
         );
     }
 
@@ -272,6 +301,21 @@ mod tests {
             format!(r"\\.\pipe\faustian-hub-runner-{want}"),
             "separators as path.resolve gives them"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_resolve_as_node_does() {
+        assert_eq!(resolved(Path::new(r"\\server\share\")), r"\\server\share\");
+        assert_eq!(
+            resolved(Path::new(r"\\server\share\dir\")),
+            r"\\server\share\dir"
+        );
+        assert_eq!(resolved(Path::new(r"C:\")), r"C:\");
+        assert!(same_path(
+            Path::new(r"C:\Users\X"),
+            Path::new(r"c:\users\x\")
+        ));
     }
 
     #[cfg(unix)]
@@ -307,6 +351,12 @@ mod tests {
             r(Some("/tmp/h/.faustian-preview/"), Some(h)).unwrap(),
             d,
             "an override naming the default root is the default"
+        );
+        assert!(
+            r(Some("/tmp/H/.faustian-preview"), Some(h))
+                .unwrap()
+                .is_overridden(),
+            "another letter case is another folder off Windows"
         );
         let o = r(Some("/tmp/other"), Some(h)).unwrap();
         assert!(o.is_overridden());

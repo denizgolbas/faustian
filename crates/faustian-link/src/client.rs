@@ -22,7 +22,7 @@ use crate::LinkError;
 use crate::auth;
 use crate::codec::{Incoming, MsgReader, MsgWriter, ReadError, WriteError};
 use crate::discover::{self, DataRoot};
-use crate::stream::{EventStream, StreamItem};
+use crate::stream::{EventStream, StreamItem, StreamTx};
 use crate::transport::{BoxIo, Target};
 use faustian_proto::frame::Frame;
 use faustian_proto::{
@@ -62,7 +62,7 @@ impl Default for Backoff {
 }
 
 /// How to connect.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ConnectOpts {
     pub target: Target,
     /// `hello.client.name` (also bound into the cookie's MAC).
@@ -84,6 +84,32 @@ pub struct ConnectOpts {
     pub reconnect: Option<Backoff>,
     /// `hello.features`: what this client understands.
     pub features: Vec<String>,
+    /// How many items a stream holds for a reader that does not keep up before the link ends it
+    /// with `too-slow` (and closes it at the hub). Not back-pressure: see the crate docs.
+    pub stream_queue: usize,
+}
+
+/// The default [`ConnectOpts::stream_queue`].
+pub const STREAM_QUEUE: usize = 1024;
+
+impl std::fmt::Debug for ConnectOpts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The token is a secret: shown only as present or not.
+        f.debug_struct("ConnectOpts")
+            .field("target", &self.target)
+            .field("name", &self.name)
+            .field("version", &self.version)
+            .field("role", &self.role)
+            .field("framing", &self.framing)
+            .field("token", &self.token.as_ref().map(|_| "<set>"))
+            .field("chat", &self.chat)
+            .field("cookie", &self.cookie)
+            .field("timeout", &self.timeout)
+            .field("reconnect", &self.reconnect)
+            .field("features", &self.features)
+            .field("stream_queue", &self.stream_queue)
+            .finish()
+    }
 }
 
 impl ConnectOpts {
@@ -107,6 +133,7 @@ impl ConnectOpts {
             timeout: Duration::from_secs(60),
             reconnect: None,
             features: vec!["page".into()],
+            stream_queue: STREAM_QUEUE,
         }
     }
 
@@ -192,6 +219,7 @@ struct Shared {
     dead: Mutex<Option<LinkError>>,
     ids: AtomicU64,
     timeout: Duration,
+    stream_queue: usize,
     stats: Mutex<Stats>,
 }
 
@@ -219,11 +247,26 @@ pub(crate) enum Cmd {
     Open {
         id: u64,
         spec: Spec,
-        tx: mpsc::UnboundedSender<StreamItem>,
+        tx: StreamTx,
         reply: oneshot::Sender<Result<Value, LinkError>>,
     },
     Drop(u64),
     Close(oneshot::Sender<()>),
+}
+
+/// Sends `Cancel(id)` when dropped while armed.
+struct CancelOnDrop<'a> {
+    cmd: &'a mpsc::UnboundedSender<Cmd>,
+    id: u64,
+    armed: bool,
+}
+
+impl Drop for CancelOnDrop<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = self.cmd.send(Cmd::Cancel(self.id));
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -242,6 +285,7 @@ impl Link {
             dead: Mutex::new(None),
             ids: AtomicU64::new(1),
             timeout: opts.timeout,
+            stream_queue: opts.stream_queue,
             stats: Mutex::new(Stats {
                 connections: 1,
                 ..Stats::default()
@@ -257,6 +301,7 @@ impl Link {
             orphans: Vec::new(),
             reopen_at: None,
             abandoned: HashMap::new(),
+            too_slow: Vec::new(),
         };
         tokio::spawn(actor.run(conn));
         Ok(Link {
@@ -314,12 +359,24 @@ impl Link {
                 reply,
             })
             .map_err(|_| self.ended())?;
+        // A caller that stops waiting (timeout, or its future dropped) cancels the call.
+        let mut guard = CancelOnDrop {
+            cmd: &self.cmd,
+            id,
+            armed: true,
+        };
         let deadline = timeout.unwrap_or(self.shared.timeout);
         match tokio::time::timeout(deadline, rx).await {
-            Ok(Ok(r)) => r,
-            Ok(Err(_)) => Err(self.ended()),
+            Ok(Ok(r)) => {
+                guard.armed = false;
+                r
+            }
+            Ok(Err(_)) => {
+                guard.armed = false;
+                Err(self.ended())
+            }
             Err(_) => {
-                let _ = self.cmd.send(Cmd::Cancel(id));
+                drop(guard);
                 Err(LinkError::Timeout(format!(
                     "{op}: no answer in {} ms",
                     deadline.as_millis()
@@ -361,7 +418,7 @@ impl Link {
 
     async fn open(&self, spec: Spec) -> Result<(Value, EventStream), LinkError> {
         let id = self.shared.ids.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx, queued) = StreamTx::new(self.shared.stream_queue);
         let (reply, answer) = oneshot::channel();
         self.cmd
             .send(Cmd::Open {
@@ -374,6 +431,7 @@ impl Link {
         let stream = EventStream {
             id,
             rx,
+            queued,
             cmd: self.cmd.clone(),
             ended: false,
         };
@@ -563,7 +621,7 @@ enum StreamState {
 
 struct StreamEntry {
     spec: Spec,
-    tx: mpsc::UnboundedSender<StreamItem>,
+    tx: StreamTx,
     state: StreamState,
     /// A follow's chat key (from its result).
     key: Option<String>,
@@ -606,9 +664,17 @@ struct Actor {
     /// Streams dropped while their (re-)open answer was on its way: closed at the hub once it
     /// comes.
     abandoned: HashMap<u64, Spec>,
+    /// Streams whose reader fell `stream_queue` items behind: ended and closed after this message.
+    too_slow: Vec<u64>,
 }
 
 const ORPHANS_MAX: usize = 10_000;
+
+/// How long a dropped connection's reader may take to hand over what it still has.
+const DRAIN_WAIT: Duration = Duration::from_millis(500);
+
+/// The shortest reconnect wait (a zero `Backoff.first` would dial in a tight loop).
+const MIN_WAIT: Duration = Duration::from_millis(10);
 
 #[allow(clippy::large_enum_variant)] // see codec::Incoming
 enum FromReader {
@@ -710,8 +776,41 @@ impl Actor {
                 }
             }
         };
+        // A failed write must not hide what the hub said before it closed: a `bye` already in
+        // the reader's queue decides the error (UNAUTHENTICATED, PROTOCOL: no reconnect).
+        let result = match result {
+            Lost::Dropped(e) => Lost::Dropped(self.drain(&mut in_rx, writer, e).await),
+            closed => closed,
+        };
         reading.abort();
         result
+    }
+
+    /// Reads what the reader still delivers, up to its end (or [`DRAIN_WAIT`]): answers and
+    /// events are taken, and a `bye` replaces `err`.
+    async fn drain(
+        &mut self,
+        in_rx: &mut mpsc::Receiver<FromReader>,
+        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
+        err: LinkError,
+    ) -> LinkError {
+        let deadline = Instant::now() + DRAIN_WAIT;
+        loop {
+            match tokio::time::timeout_at(deadline, in_rx.recv()).await {
+                Ok(Some(FromReader::Got(Incoming::Msg(m @ Msg::Bye(_))))) => {
+                    return match self.on_msg(m, writer).await {
+                        Err(bye) => bye,
+                        Ok(()) => err,
+                    };
+                }
+                Ok(Some(FromReader::Got(Incoming::Msg(m @ (Msg::Result(_) | Msg::Event(_)))))) => {
+                    // Writes it may cause fail on the dead connection; that changes nothing.
+                    let _ = self.on_msg(m, writer).await;
+                }
+                Ok(Some(FromReader::Got(_))) => {}
+                Ok(Some(FromReader::Ended(_)) | None) | Err(_) => return err,
+            }
+        }
     }
 
     /// A command. `Ok(false)`: close. `connected`: whether calls can go out now.
@@ -895,6 +994,30 @@ impl Actor {
             Msg::Bye(b) => return Err(LinkError::from_bye(b.code, b.error)),
             _ => {}
         }
+        self.end_too_slow(writer).await
+    }
+
+    /// Ends the streams whose reader fell behind, and closes them at the hub.
+    async fn end_too_slow(
+        &mut self,
+        writer: &mut MsgWriter<WriteHalf<BoxIo>>,
+    ) -> Result<(), LinkError> {
+        for id in std::mem::take(&mut self.too_slow) {
+            let Some(entry) = self.streams.get(&id) else {
+                continue;
+            };
+            entry.tx.send(StreamItem::End(LinkError::Hub {
+                code: Some(faustian_proto::ErrorCode::TooSlow),
+                message: format!(
+                    "the stream's reader fell {} items behind; the link ended the stream \
+                     (ConnectOpts::stream_queue)",
+                    entry.tx.cap()
+                ),
+                detail: None,
+                retry_after_ms: None,
+            }));
+            self.on_cmd(Cmd::Drop(id), writer, true).await?;
+        }
         Ok(())
     }
 
@@ -995,7 +1118,7 @@ impl Actor {
                                 }
                             }
                         };
-                        let _ = entry.tx.send(item);
+                        entry.tx.send(item);
                         self.flush_orphans();
                     }
                     Err(err) => {
@@ -1039,7 +1162,7 @@ impl Actor {
                             self.reopen_at = Some(self.reopen_at.map_or(at, |t| t.min(at)));
                         } else {
                             let entry = self.streams.remove(&stream).expect("present");
-                            let _ = entry.tx.send(StreamItem::End(err));
+                            entry.tx.send(StreamItem::End(err));
                         }
                     }
                 }
@@ -1054,9 +1177,11 @@ impl Actor {
                 s.state == StreamState::Open && s.sub.as_deref() == Some(sub.as_str())
             });
             match target {
-                Some((_, entry)) => {
+                Some((id, entry)) => {
                     if entry.take_event(&e) {
-                        let _ = entry.tx.send(StreamItem::Event(e));
+                        if !entry.tx.event(e) && !self.too_slow.contains(id) {
+                            self.too_slow.push(*id);
+                        }
                     } else {
                         self.shared.stats.lock().unwrap().duplicates += 1;
                     }
@@ -1084,15 +1209,17 @@ impl Actor {
                 && entry.state == StreamState::Open
                 && entry.key.as_deref() == Some(chat)
             {
-                let _ = entry.tx.send(StreamItem::Event(e.clone()));
                 if gone {
+                    entry.tx.send(StreamItem::Event(e.clone()));
                     ended.push(*id);
+                } else if !entry.tx.event(e.clone()) && !self.too_slow.contains(id) {
+                    self.too_slow.push(*id);
                 }
             }
         }
         for id in ended {
             let entry = self.streams.remove(&id).expect("present");
-            let _ = entry.tx.send(StreamItem::End(LinkError::Hub {
+            entry.tx.send(StreamItem::End(LinkError::Hub {
                 code: Some(faustian_proto::ErrorCode::NotFound),
                 message: format!("the chat {chat} closed"),
                 detail: Some(obj("what", "chat")),
@@ -1119,7 +1246,7 @@ impl Actor {
             }
             Pending::Reopen { stream, .. } => {
                 if let (Some(entry), Err(err)) = (self.streams.remove(&stream), res) {
-                    let _ = entry.tx.send(StreamItem::End(err));
+                    entry.tx.send(StreamItem::End(err));
                 }
             }
             Pending::Quiet => {}
@@ -1142,7 +1269,7 @@ impl Actor {
         }
         for entry in self.streams.values_mut().filter(|e| e.opened_once) {
             if entry.state == StreamState::Open {
-                let _ = entry.tx.send(StreamItem::Disconnected(err.clone()));
+                entry.tx.send(StreamItem::Disconnected(err.clone()));
             }
             entry.state = StreamState::Reopening;
         }
@@ -1160,7 +1287,7 @@ impl Actor {
             self.answer(w.pending, Err(err.clone()));
         }
         for (_, entry) in std::mem::take(&mut self.streams) {
-            let _ = entry.tx.send(StreamItem::End(err.clone()));
+            entry.tx.send(StreamItem::End(err.clone()));
         }
         // Commands sent from now on find a closed channel.
         self.cmd.close();
@@ -1180,7 +1307,7 @@ impl Actor {
     /// Dials again with back-off, serving commands meanwhile. `Ok(None)`: the link was closed.
     async fn reconnect(&mut self, backoff: Backoff) -> Result<Option<Conn>, LinkError> {
         let since = Instant::now();
-        let mut wait = backoff.first;
+        let mut wait = backoff.first.max(MIN_WAIT);
         let mut last = LinkError::Disconnected("not reconnected yet".into());
         loop {
             if let Some(limit) = backoff.give_up_after
@@ -1204,8 +1331,24 @@ impl Actor {
                     }
                 }
             }
-            match handshake(&self.opts).await {
+            // Commands are served during the handshake too, so `close()` does not wait for it.
+            let opts = self.opts.clone();
+            let shake = handshake(&opts);
+            tokio::pin!(shake);
+            let shaken = loop {
+                tokio::select! {
+                    r = &mut shake => break r,
+                    cmd = self.cmd.recv() => {
+                        let Some(cmd) = cmd else { return Ok(None) };
+                        if !self.on_cmd_offline(cmd) {
+                            return Ok(None);
+                        }
+                    }
+                }
+            };
+            match shaken {
                 Ok(conn) => return Ok(Some(conn)),
+                // UNAUTHENTICATED, wrong-owner, PROTOCOL: dialling again cannot help.
                 Err(e) if !e.may_retry() => return Err(e),
                 Err(e) => last = e,
             }
@@ -1265,7 +1408,11 @@ impl Actor {
                 });
             }
             Cmd::Drop(id) => {
+                // Not open at the hub (it forgot it with the connection); if its open is still
+                // queued, it must not go out after the reconnect.
                 self.streams.remove(&id);
+                self.waiting
+                    .retain(|w| !matches!(w.pending, Pending::Open(sid, _) if sid == id));
             }
             Cmd::Close(done) => {
                 let _ = done.send(());
@@ -1282,9 +1429,16 @@ impl Actor {
     ) -> Result<(), LinkError> {
         self.reopen_at = None;
         self.reopen_streams(writer).await?;
-        for w in std::mem::take(&mut self.waiting) {
-            self.send_call(w.id, w.op, w.args, w.pending, writer, true)
-                .await?;
+        let mut queue = std::mem::take(&mut self.waiting).into_iter();
+        while let Some(w) = queue.next() {
+            if let Err(e) = self
+                .send_call(w.id, w.op, w.args, w.pending, writer, true)
+                .await
+            {
+                // The ones never written wait for the next connection.
+                self.waiting.extend(queue);
+                return Err(e);
+            }
         }
         Ok(())
     }

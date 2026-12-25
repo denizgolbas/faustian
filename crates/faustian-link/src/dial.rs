@@ -29,6 +29,8 @@ pub struct DialOpts {
 /// One message's bytes, as they came, and what was read after them.
 struct Raw {
     bytes: Vec<u8>,
+    /// The JSON text inside `bytes`.
+    json: std::ops::Range<usize>,
     msg: Option<Msg>,
     rest: Vec<u8>,
 }
@@ -71,9 +73,12 @@ where
 
     let first = read_one(&mut hub_r, Vec::new(), framing, false).await?;
     let Some(first) = first else { return Ok(()) };
-    match first.msg {
-        Some(Msg::Welcome(mut w)) if w.nonce.is_some() => {
-            let nonce = w.nonce.take().expect("checked");
+    let nonce = match &first.msg {
+        Some(Msg::Welcome(w)) => w.nonce.clone(),
+        _ => None,
+    };
+    match nonce {
+        Some(nonce) => {
             match opts.cookie.as_ref().map(|p| auth::read_cookie(p)) {
                 Some(Ok(cookie)) => {
                     let mac = auth::mac(&cookie, &nonce, &name);
@@ -89,9 +94,9 @@ where
                     eprintln!("faustian dial-stdio: the hub asks for a cookie and none is known")
                 }
             }
-            output
-                .write_all(&encode(&Msg::Welcome(w), framing)?)
-                .await?;
+            // The welcome goes on as the hub wrote it, less its nonce: fields this build does not
+            // know reach the client too.
+            output.write_all(&without_nonce(&first, framing)?).await?;
         }
         _ => output.write_all(&first.bytes).await?,
     }
@@ -154,8 +159,11 @@ async fn read_one<R: AsyncRead + Unpin>(
                         continue;
                     }
                     let msg = serde_json::from_slice(line).ok();
+                    let at = line.as_ptr() as usize - buf.as_ptr() as usize;
+                    let json = at..at + line.len();
                     return Ok(Some(Raw {
                         bytes: buf,
+                        json,
                         msg,
                         rest,
                     }));
@@ -182,6 +190,7 @@ async fn read_one<R: AsyncRead + Unpin>(
                             .flatten();
                         return Ok(Some(Raw {
                             bytes: buf,
+                            json: start + FRAME_HEAD..end,
                             msg,
                             rest,
                         }));
@@ -193,6 +202,29 @@ async fn read_one<R: AsyncRead + Unpin>(
             return Ok(None);
         }
     }
+}
+
+/// `raw`'s message with its top-level `nonce` taken out, in `framing`; every other field (and its
+/// order) as the hub wrote it.
+fn without_nonce(raw: &Raw, framing: Framing) -> Result<Vec<u8>, LinkError> {
+    let mut v: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(&raw.bytes[raw.json.clone()])
+            .map_err(|e| LinkError::Io(std::io::Error::other(e.to_string())))?;
+    v.remove("nonce");
+    let json = serde_json::to_vec(&v).map_err(|e| LinkError::Io(std::io::Error::other(e)))?;
+    let mut out = Vec::with_capacity(json.len() + FRAME_HEAD);
+    match framing {
+        Framing::Ndjson => {
+            out.extend_from_slice(&json);
+            out.push(b'\n');
+        }
+        Framing::Framed => {
+            out.extend_from_slice(&(json.len() as u32).to_be_bytes());
+            out.push(0); // a message frame
+            out.extend_from_slice(&json);
+        }
+    }
+    Ok(out)
 }
 
 fn encode(msg: &Msg, framing: Framing) -> Result<Vec<u8>, LinkError> {

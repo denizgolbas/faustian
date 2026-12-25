@@ -55,6 +55,10 @@ struct State {
     /// The hub "is not running": dials fail.
     down: bool,
     dials: Vec<tokio::time::Instant>,
+    /// Framed: a ping frame before the welcome (a hub may ping at any time).
+    ping_first: bool,
+    /// Never answers a hello (a hub stuck before its welcome).
+    mute: bool,
 }
 
 /// The test hub. Clone to share.
@@ -103,6 +107,19 @@ impl TestHub {
         self
     }
 
+    pub fn mute(&self, on: bool) {
+        self.st.lock().unwrap().mute = on;
+    }
+
+    pub fn ping_first(&self, on: bool) {
+        self.st.lock().unwrap().ping_first = on;
+    }
+
+    /// The protocol the next welcomes carry.
+    pub fn set_protocol(&self, p: u64) {
+        self.st.lock().unwrap().protocol = p;
+    }
+
     pub fn overlap(&self, on: bool) {
         self.st.lock().unwrap().overlap = on;
     }
@@ -126,6 +143,11 @@ impl TestHub {
 
     pub fn dial_times(&self) -> Vec<tokio::time::Instant> {
         self.st.lock().unwrap().dials.clone()
+    }
+
+    /// Connections served so far (on every transport).
+    pub fn served(&self) -> u64 {
+        self.st.lock().unwrap().next_conn
     }
 
     pub fn connections(&self) -> usize {
@@ -326,7 +348,11 @@ impl TestHub {
                             let Msg::Hello(h) = msg else { break 'conn };
                             name = h.client.map(|c| c.name).unwrap_or_default();
                             if !authed { nonce = Some(auth::new_nonce().unwrap()); }
-                            let protocol = self.st.lock().unwrap().protocol;
+                            let (protocol, ping_first, mute) = { let st = self.st.lock().unwrap(); (st.protocol, st.ping_first, st.mute) };
+                            if mute { continue; }
+                            if ping_first && framing == Some(Framing::Framed) {
+                                let _ = out_tx.send(Msg::Unknown);
+                            }
                             let _ = out_tx.send(Msg::Welcome(Welcome {
                                 protocol, features: vec!["page".into()], client: format!("c{id}"), window: None, built: None, hub: None,
                                 grants: None, limits: None, schema: None, resume: None, nonce: nonce.clone(),

@@ -69,7 +69,7 @@ impl SshTarget {
                 .split_once(']')
                 .ok_or_else(|| format!("bad address in {url}"))?;
             let port = match after.strip_prefix(':') {
-                Some(p) => Some(p.parse::<u16>().map_err(|_| format!("bad port in {url}"))?),
+                Some(p) => Some(parse_port(p).ok_or_else(|| format!("bad port in {url}"))?),
                 None if after.is_empty() => None,
                 None => return Err(format!("bad address in {url}")),
             };
@@ -78,7 +78,7 @@ impl SshTarget {
             let (h, p) = hostport.split_once(':').expect("one colon");
             (
                 h,
-                Some(p.parse::<u16>().map_err(|_| format!("bad port in {url}"))?),
+                Some(parse_port(p).ok_or_else(|| format!("bad port in {url}"))?),
             )
         } else {
             (hostport, None)
@@ -93,9 +93,32 @@ impl SshTarget {
         if hostport.is_empty() {
             return Err(format!("no host in {url}"));
         }
+        check_destination(&host).map_err(|why| format!("{why} in {url}"))?;
         let mut t = SshTarget::new(host);
         t.port = port;
         Ok(t)
+    }
+
+    /// Refuses what ssh could read as an option or the far side's shell could split: see
+    /// [`check_destination`]; the command, options and program carry no control characters, and
+    /// the command is not empty. [`SshTarget::dial`] runs it, as the fields are public.
+    pub fn check(&self) -> Result<(), String> {
+        check_destination(&self.destination)?;
+        if self.command.is_empty() {
+            return Err("no command for the far side".into());
+        }
+        let program = self.program.to_string_lossy();
+        for (what, v) in std::iter::once(("program", program.as_ref()))
+            .chain(self.options.iter().map(|o| ("option", o.as_str())))
+            .chain(self.command.iter().map(|c| ("command word", c.as_str())))
+        {
+            if v.is_empty() || v.chars().any(char::is_control) {
+                return Err(format!(
+                    "the ssh {what} {v:?} is empty or has a control character"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// The host part, for messages.
@@ -114,6 +137,8 @@ impl SshTarget {
             a.push(p.to_string());
         }
         a.extend(self.options.iter().cloned());
+        // Whatever the destination is, ssh never reads it as an option.
+        a.push("--".into());
         a.push(self.destination.clone());
         // ssh joins the command with spaces for the far side's shell: quote what needs it.
         a.extend(self.command.iter().map(|c| shell_quote(c)));
@@ -121,6 +146,12 @@ impl SshTarget {
     }
 
     pub(crate) async fn dial(&self) -> Result<Dialed, LinkError> {
+        self.check().map_err(|why| LinkError::Hub {
+            code: Some(faustian_proto::ErrorCode::BadArgs),
+            message: format!("refusing the ssh target: {why}"),
+            detail: None,
+            retry_after_ms: None,
+        })?;
         let mut cmd = Command::new(&self.program);
         cmd.args(self.args())
             .envs(self.env.iter().map(|(k, v)| (k, v)))
@@ -266,6 +297,48 @@ impl AsyncWrite for SshIo {
     }
 }
 
+/// A port: 1 to 65535, ASCII digits only (no sign, no spaces).
+fn parse_port(p: &str) -> Option<u16> {
+    if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    p.parse::<u16>().ok().filter(|&n| n != 0)
+}
+
+/// `[user@]host` as this crate lets it reach ssh's command line:
+///
+/// - **user**: ASCII letters, digits, `.`, `_` and `-`, not starting with `-`;
+/// - **host**: ASCII letters, digits, `.`, `_`, `-`, and `:` and `%` for an IPv6 literal (with a
+///   zone), not starting with `-`.
+///
+/// So no word reaches ssh that begins with `-`, holds whitespace or a control character, or
+/// carries ssh's own syntax (`@` twice, `[`, `/`, `=`, quotes). `--` before the destination in
+/// [`SshTarget::args`] is the second guard.
+pub fn check_destination(dest: &str) -> Result<(), String> {
+    let (user, host) = match dest.rsplit_once('@') {
+        Some((u, h)) => (Some(u), h),
+        None => (None, dest),
+    };
+    let word = |w: &str, what: &str, extra: &[char]| -> Result<(), String> {
+        if w.is_empty() {
+            return Err(format!("no {what}"));
+        }
+        if w.starts_with('-') {
+            return Err(format!("the {what} starts with '-'"));
+        }
+        match w.chars().find(|c| {
+            !(c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') || extra.contains(c))
+        }) {
+            Some(c) => Err(format!("the {what} has {c:?}, which is not allowed")),
+            None => Ok(()),
+        }
+    };
+    if let Some(u) = user {
+        word(u, "user", &[])?;
+    }
+    word(host, "host", &[':', '%'])
+}
+
 /// Single-quotes a word for a POSIX shell when it has anything but `[A-Za-z0-9_./=:@%+,-]`.
 fn shell_quote(s: &str) -> String {
     if !s.is_empty()
@@ -296,6 +369,73 @@ mod tests {
         assert!(SshTarget::parse("ssh://").is_err());
         assert!(SshTarget::parse("ssh://me@").is_err());
         assert!(SshTarget::parse("ssh://x:notaport").is_err());
+        for port in ["0", "+22", " 22", "65536", "22 ", "-1"] {
+            assert!(
+                SshTarget::parse(&format!("ssh://x:{port}")).is_err(),
+                "port {port:?}"
+            );
+        }
+        let t = SshTarget::parse("ssh://ci_user.2@fe80::1%eth0").unwrap();
+        assert_eq!(t.destination, "ci_user.2@fe80::1%eth0");
+    }
+
+    /// Values that would put an option (or a second word) in front of ssh: every one is refused
+    /// by `parse`, and by `check` when set on the public field.
+    #[test]
+    fn hostile_targets_are_refused() {
+        for url in [
+            "ssh://-oProxyCommand=evil",
+            "ssh://-oProxyCommand=evil@host",
+            "ssh://-F@host",
+            "ssh://-J",
+            "ssh://-J:22",
+            "ssh://[-oProxyCommand=x]",
+            "ssh://me@-host",
+            "ssh://me@ho st",
+            "ssh://me@ho\tst",
+            "ssh://m e@host",
+            "ssh://me\n@host",
+            "ssh://me@host\u{0}",
+            "ssh://a@b@host",
+            "ssh://me@ho'st",
+            "ssh://me@host=1",
+            "ssh://me@[::1]x",
+        ] {
+            assert!(SshTarget::parse(url).is_err(), "parse took {url:?}");
+        }
+        for dest in [
+            "-oProxyCommand=evil",
+            "x@-F",
+            "-x@host",
+            "ho st",
+            "host\n",
+            "",
+        ] {
+            assert!(SshTarget::new(dest).check().is_err(), "check took {dest:?}");
+        }
+        let mut t = SshTarget::new("host");
+        t.command = vec!["faustian".into(), "x\ny".into()];
+        assert!(t.check().is_err(), "a control character in the command");
+        t.command.clear();
+        assert!(t.check().is_err(), "no command");
+    }
+
+    /// The final argv: after the options nothing begins with `-` until `--`, and the destination
+    /// comes right after `--`.
+    #[test]
+    fn the_destination_follows_a_double_dash() {
+        let mut t = SshTarget::parse("ssh://me@box:2022").unwrap();
+        t.options = vec![
+            "-o".into(),
+            "BatchMode=yes".into(),
+            "-i".into(),
+            "/k".into(),
+        ];
+        let a = t.args();
+        let dd = a.iter().position(|w| w == "--").expect("a --");
+        assert_eq!(a[dd + 1], "me@box");
+        assert!(a[dd + 1..].iter().all(|w| !w.starts_with('-')), "{a:?}");
+        assert_eq!(a.iter().filter(|w| *w == "--").count(), 1);
     }
 
     #[test]
@@ -317,6 +457,7 @@ mod tests {
                 "2022",
                 "-o",
                 "BatchMode=yes",
+                "--",
                 "me@box",
                 "'/opt/my tools/faustian'",
                 "daemon",

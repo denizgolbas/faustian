@@ -24,16 +24,27 @@ pub fn cookie_path(root: &Path) -> PathBuf {
     root.join("remote").join("local.cookie")
 }
 
-/// Reads the cookie file. A file of another length is refused (it is not a cookie this hub wrote).
+/// Reads the cookie file. A file of another length is refused (it is not a cookie this hub wrote);
+/// no more than one byte past a cookie is read, whatever the file holds. (Owner and mode checks on
+/// read are CLI-1.23's.)
 pub fn read_cookie(path: &Path) -> io::Result<Vec<u8>> {
-    let bytes = std::fs::read(path)?;
+    use std::io::Read;
+    let mut bytes = Vec::with_capacity(COOKIE_LEN + 1);
+    std::fs::File::open(path)?
+        .take(COOKIE_LEN as u64 + 1)
+        .read_to_end(&mut bytes)?;
     if bytes.len() != COOKIE_LEN {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!(
-                "{} has {} bytes, a cookie has {COOKIE_LEN}",
+                "{} has {}{} bytes, a cookie has {COOKIE_LEN}",
                 path.display(),
-                bytes.len()
+                if bytes.len() > COOKIE_LEN {
+                    "more than "
+                } else {
+                    ""
+                },
+                bytes.len().min(COOKIE_LEN)
             ),
         ));
     }
@@ -77,7 +88,10 @@ pub fn write_cookie(path: &Path) -> io::Result<Vec<u8>> {
     if let Some(dir) = path.parent() {
         create_private_dir(dir)?;
     }
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    // A random name: a stale temp file (a crash, a reused pid) never blocks the next start.
+    let mut tag = [0u8; 8];
+    getrandom::fill(&mut tag).map_err(|e| io::Error::other(e.to_string()))?;
+    let tmp = path.with_extension(format!("{}.tmp", hex(&tag)));
     {
         let mut opts = std::fs::OpenOptions::new();
         opts.write(true).create_new(true);

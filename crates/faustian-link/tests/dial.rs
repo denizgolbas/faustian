@@ -121,15 +121,18 @@ async fn resume_through_dial_stdio() {
     let link = Link::connect(o).await.unwrap();
     let (_, mut s) = link.subscribe(Subscription::chat("Recep")).await.unwrap();
     hub.change("Deli Recep", "a");
-    assert!(matches!(s.next().await, Some(StreamItem::Event(e)) if e.seq == Some(11)));
+    assert!(matches!(next(&mut s).await, Some(StreamItem::Event(e)) if e.seq == Some(11)));
     hub.drop_all();
-    assert!(matches!(s.next().await, Some(StreamItem::Disconnected(_))));
+    assert!(matches!(
+        next(&mut s).await,
+        Some(StreamItem::Disconnected(_))
+    ));
     hub.change("Deli Recep", "b");
     assert!(matches!(
-        s.next().await,
+        next(&mut s).await,
         Some(StreamItem::Resumed { exact: true, .. })
     ));
-    assert!(matches!(s.next().await, Some(StreamItem::Event(e)) if e.seq == Some(12)));
+    assert!(matches!(next(&mut s).await, Some(StreamItem::Event(e)) if e.seq == Some(12)));
     assert_eq!(
         link.call_raw("hub.status", Value::Null, None)
             .await
@@ -150,4 +153,107 @@ async fn without_the_cookie_the_far_side_cannot_get_in() {
         .await
         .unwrap_err();
     assert_eq!((err.word(), err.exit()), ("unauthenticated".into(), 5));
+}
+
+/// The next stream item, or a failing test after 20 s (not a hang until the job's timeout).
+async fn next(s: &mut faustian_link::EventStream) -> Option<StreamItem> {
+    tokio::time::timeout(Duration::from_secs(20), s.next())
+        .await
+        .expect("a stream item within 20 s")
+}
+
+/// Mutation gap: the far side holds at most the pre-auth cap of a client that never finishes
+/// its hello (NDJSON without a newline, or a framed hello that claims a huge length).
+#[tokio::test]
+async fn a_hello_flood_is_refused_before_dialling() {
+    let nowhere = DialOpts {
+        target: Target::Socket(PathBuf::from("/nonexistent/hub.sock")),
+        cookie: None,
+    };
+    let mut flood = b"{\"t\":\"hello\",\"x\":\"".to_vec();
+    flood.extend(std::iter::repeat_n(b'x', 1024 * 1024));
+    let mut out = Vec::new();
+    let err = dial_stdio(&nowhere, &flood[..], &mut out)
+        .await
+        .unwrap_err();
+    assert_eq!(err.word(), "protocol", "{err}");
+    assert!(err.to_string().contains("before the handshake"), "{err}");
+
+    let mut framed = faustian_proto::wire::MAGIC.to_vec();
+    framed.extend_from_slice(&(10_000_000u32).to_be_bytes());
+    framed.push(0);
+    let err = dial_stdio(&nowhere, &framed[..], &mut out)
+        .await
+        .unwrap_err();
+    assert_eq!(err.word(), "protocol", "{err}");
+    assert!(
+        err.to_string().contains("a first frame of 10000000 bytes"),
+        "{err}"
+    );
+    assert!(out.is_empty(), "nothing was written back");
+}
+
+/// A hub whose welcome carries a nonce and fields this build does not know.
+struct NewerHub;
+
+impl Dial for NewerHub {
+    fn dial(&self) -> DialFuture<'_> {
+        Box::pin(async move {
+            let (ours, theirs) = tokio::io::duplex(64 * 1024);
+            tokio::spawn(async move {
+                use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+                let (r, mut w) = tokio::io::split(theirs);
+                let mut lines = BufReader::new(r).lines();
+                let _hello = lines.next_line().await;
+                let nonce = "ab".repeat(32);
+                let welcome = format!(
+                    "{{\"t\":\"welcome\",\"protocol\":4,\"features\":[],\"client\":\"c1\",\
+                     \"nonce\":\"{nonce}\",\"newField\":[1,2],\"hub\":{{\"version\":\"9\",\"extra\":true}}}}\n"
+                );
+                w.write_all(welcome.as_bytes()).await.unwrap();
+                let _auth = lines.next_line().await;
+                // Hold the connection until the far side goes.
+                while let Ok(Some(_)) = lines.next_line().await {}
+            });
+            Ok(Dialed::plain(Box::new(ours)))
+        })
+    }
+}
+
+/// Review note 6: the far side takes only the nonce out of the welcome; every other field,
+/// known or not, reaches the client as the hub wrote it.
+#[tokio::test]
+async fn the_welcome_keeps_fields_this_build_does_not_know() {
+    let dir = root();
+    let cookie = auth::cookie_path(dir.path());
+    auth::write_cookie(&cookie).unwrap();
+    let opts = DialOpts {
+        target: Target::Custom(Arc::new(NewerHub)),
+        cookie: Some(cookie),
+    };
+    let (client, bridge) = tokio::io::duplex(64 * 1024);
+    let (r, w) = tokio::io::split(bridge);
+    let far = tokio::spawn(async move { dial_stdio(&opts, r, w).await });
+    let (cr, mut cw) = tokio::io::split(client);
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    cw.write_all(b"{\"t\":\"hello\",\"role\":\"client\",\"protocol\":4,\"client\":{\"name\":\"faustian-cli\",\"version\":\"1\"}}\n")
+        .await
+        .unwrap();
+    let line = tokio::time::timeout(
+        Duration::from_secs(20),
+        BufReader::new(cr).lines().next_line(),
+    )
+    .await
+    .expect("a welcome in time")
+    .unwrap()
+    .unwrap();
+    let v: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(
+        v,
+        json!({"t": "welcome", "protocol": 4, "features": [], "client": "c1",
+               "newField": [1, 2], "hub": {"version": "9", "extra": true}}),
+        "{line}"
+    );
+    drop(cw);
+    far.abort();
 }

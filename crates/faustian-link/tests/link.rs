@@ -9,8 +9,12 @@ use faustian_link::{
 };
 use faustian_proto::ErrorCode;
 use serde_json::{Value, json};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 use support::testhub::TestHub;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 fn opts(hub: &TestHub) -> ConnectOpts {
     let mut o = ConnectOpts::new(Target::Custom(hub.dialer()), "faustian-cli");
@@ -28,11 +32,19 @@ fn reconnecting(hub: &TestHub) -> ConnectOpts {
     o
 }
 
+/// The next stream item, or a failing test after a minute of the test clock: a regression fails
+/// here instead of hanging until the job's timeout (the paused clock jumps to the deadline).
+async fn next(s: &mut faustian_link::EventStream) -> Option<StreamItem> {
+    tokio::time::timeout(Duration::from_secs(60), s.next())
+        .await
+        .expect("a stream item within a minute (test clock)")
+}
+
 /// The next stream item that is not an event, after collecting the events before it.
 async fn events_until_other(s: &mut faustian_link::EventStream) -> (Vec<u64>, Option<StreamItem>) {
     let mut seqs = Vec::new();
     loop {
-        match s.next().await {
+        match next(s).await {
             Some(StreamItem::Event(e)) => seqs.push(e.seq.unwrap_or(0)),
             other => return (seqs, other),
         }
@@ -42,7 +54,7 @@ async fn events_until_other(s: &mut faustian_link::EventStream) -> (Vec<u64>, Op
 async fn next_events(s: &mut faustian_link::EventStream, n: usize) -> Vec<faustian_proto::Event> {
     let mut v = Vec::new();
     while v.len() < n {
-        match s.next().await {
+        match next(s).await {
             Some(StreamItem::Event(e)) => v.push(e),
             other => panic!("expected an event, got {other:?}"),
         }
@@ -103,17 +115,15 @@ async fn framed_connection_answers_pings() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_cookie_is_answered_and_a_wrong_one_is_refused_without_retry() {
+async fn a_cookie_is_never_sent_to_a_custom_target_and_is_not_retried() {
     let dir = tempfile::tempdir().unwrap();
     let path = faustian_link::auth::cookie_path(dir.path());
     let cookie = faustian_link::auth::write_cookie(&path).unwrap();
 
-    // Right cookie: auth goes first, then calls work.
+    // The hub asks for the cookie, but a custom target is not local: the link does not answer.
     let hub = TestHub::new().with_cookie(cookie.clone());
     let mut o = opts(&hub);
     o.cookie = Some(path.clone());
-    // Custom targets are not local; a cookie is read only for local targets, so pretend: the
-    // in-process hub stands for a local one here.
     let err = Link::connect(o.clone())
         .await
         .err()
@@ -175,10 +185,10 @@ async fn without_reconnect_a_drop_ends_everything() {
     let err = slow.await.unwrap().unwrap_err();
     assert_eq!((err.word(), err.exit()), ("disconnected".into(), 3));
     assert!(matches!(
-        stream.next().await,
+        next(&mut stream).await,
         Some(StreamItem::End(LinkError::Disconnected(_)))
     ));
-    assert!(stream.next().await.is_none());
+    assert!(next(&mut stream).await.is_none());
     let err = link
         .call_raw("hub.status", Value::Null, None)
         .await
@@ -212,12 +222,15 @@ async fn subscription_resumes_by_seq_after_a_drop() {
 
     // The connection drops; two changes happen while the client is away.
     hub.drop_all();
-    assert!(matches!(s.next().await, Some(StreamItem::Disconnected(_))));
+    assert!(matches!(
+        next(&mut s).await,
+        Some(StreamItem::Disconnected(_))
+    ));
     hub.change("Deli Recep", "d");
     hub.change("Deli Recep", "e");
 
     // Back: re-subscribed with since = the last seq seen, the hub replays exactly what was missed.
-    match s.next().await {
+    match next(&mut s).await {
         Some(StreamItem::Resumed { exact: true, data }) => assert_eq!(data["sub"], "s2"),
         other => panic!("{other:?}"),
     }
@@ -249,10 +262,13 @@ async fn a_replay_overlapping_what_arrived_has_no_duplicates() {
     hub.change("Deli Recep", "a");
     assert_eq!(next_events(&mut s, 1).await[0].seq, Some(11));
     hub.drop_all();
-    assert!(matches!(s.next().await, Some(StreamItem::Disconnected(_))));
+    assert!(matches!(
+        next(&mut s).await,
+        Some(StreamItem::Disconnected(_))
+    ));
     hub.change("Deli Recep", "b");
     assert!(matches!(
-        s.next().await,
+        next(&mut s).await,
         Some(StreamItem::Resumed { exact: true, .. })
     ));
     assert_eq!(
@@ -271,11 +287,14 @@ async fn a_lost_ring_is_a_reset() {
     hub.change("Deli Recep", "a");
     next_events(&mut s, 1).await;
     hub.drop_all();
-    assert!(matches!(s.next().await, Some(StreamItem::Disconnected(_))));
+    assert!(matches!(
+        next(&mut s).await,
+        Some(StreamItem::Disconnected(_))
+    ));
     hub.change("Deli Recep", "b");
     hub.change("Deli Recep", "c");
     hub.forget_ring("Deli Recep");
-    match s.next().await {
+    match next(&mut s).await {
         Some(StreamItem::Reset(data)) => {
             assert_eq!(
                 (data["reset"].as_bool(), data["seq"].as_u64()),
@@ -297,7 +316,7 @@ async fn a_new_epoch_is_a_reset() {
     hub.restart("w1", true);
     let (_, item) = events_until_other(&mut s).await;
     assert!(matches!(item, Some(StreamItem::Disconnected(_))));
-    match s.next().await {
+    match next(&mut s).await {
         Some(StreamItem::Reset(data)) => assert_eq!(data["epoch"], 2),
         other => panic!("{other:?}"),
     }
@@ -352,8 +371,15 @@ async fn back_off_doubles_up_to_its_limit_and_can_give_up() {
     hub.set_down(true);
     let dropped_at = tokio::time::Instant::now();
     hub.drop_all();
-    assert!(matches!(s.next().await, Some(StreamItem::Disconnected(_))));
-    match s.next().await {
+    assert!(matches!(
+        next(&mut s).await,
+        Some(StreamItem::Disconnected(_))
+    ));
+    // On the test clock: a link that never gives up fails here, not at the job's timeout.
+    match tokio::time::timeout(Duration::from_secs(60), s.next())
+        .await
+        .expect("gave up within a minute")
+    {
         Some(StreamItem::End(e)) => assert!(e.to_string().contains("gave up reconnecting"), "{e}"),
         other => panic!("{other:?}"),
     }
@@ -423,8 +449,11 @@ async fn follow_gets_updates_resumes_by_handle_and_ends_when_the_chat_closes() {
     // The hub restarts and the chat's key changes (v2: a new window id): the key is gone, so the
     // follow goes again by the handle it was opened with.
     hub.restart("w9", false);
-    assert!(matches!(s.next().await, Some(StreamItem::Disconnected(_))));
-    match s.next().await {
+    assert!(matches!(
+        next(&mut s).await,
+        Some(StreamItem::Disconnected(_))
+    ));
+    match next(&mut s).await {
         Some(StreamItem::Resumed { exact: false, data }) => assert_eq!(data["chat"], "w9:c1"),
         other => panic!("{other:?}"),
     }
@@ -439,11 +468,11 @@ async fn follow_gets_updates_resumes_by_handle_and_ends_when_the_chat_closes() {
 
     hub.gone("Deli Recep");
     assert_eq!(next_events(&mut s, 1).await[0].event, "chat.gone");
-    match s.next().await {
+    match next(&mut s).await {
         Some(StreamItem::End(e)) => assert_eq!((e.word(), e.exit()), ("no-chat".into(), 4)),
         other => panic!("{other:?}"),
     }
-    assert!(s.next().await.is_none());
+    assert!(next(&mut s).await.is_none());
 }
 
 #[tokio::test(start_paused = true)]
@@ -527,7 +556,7 @@ async fn close_ends_calls_and_streams() {
     let link = Link::connect(reconnecting(&hub)).await.unwrap();
     let (_, mut s) = link.follow("Recep").await.unwrap();
     link.close().await;
-    assert!(matches!(s.next().await, Some(StreamItem::End(_))));
+    assert!(matches!(next(&mut s).await, Some(StreamItem::End(_))));
     assert_eq!(
         link.call_raw("hub.status", Value::Null, None)
             .await
@@ -565,4 +594,429 @@ async fn not_a_hub_is_refused_before_it_can_fill_memory() {
         matches!(&err, LinkError::Protocol { why, .. } if why.contains("before its welcome")),
         "{err:?}"
     );
+}
+
+// ---------------------------------------------------------------- review fixes (PR #164)
+
+/// A hub connection that answers the hello with a welcome, then closes with `bye` as the client
+/// writes its first call: the bye is readable only once that write has failed. So the write's
+/// failure and the bye are both there when the link decides what happened, every time.
+struct ByeThenBrokenPipe {
+    st: Arc<Mutex<ByeState>>,
+}
+
+struct ByeState {
+    welcome: Vec<u8>,
+    bye: Vec<u8>,
+    welcomed: bool,
+    released: bool,
+    waker: Option<Waker>,
+}
+
+impl AsyncRead for ByeThenBrokenPipe {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let mut st = self.st.lock().unwrap();
+        if !st.welcomed {
+            st.welcomed = true;
+            let w = std::mem::take(&mut st.welcome);
+            buf.put_slice(&w);
+            return Poll::Ready(Ok(()));
+        }
+        if !st.released {
+            st.waker = Some(cx.waker().clone());
+            return Poll::Pending;
+        }
+        let b = std::mem::take(&mut st.bye);
+        buf.put_slice(&b); // then the end of the stream
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl AsyncWrite for ByeThenBrokenPipe {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        let mut st = self.st.lock().unwrap();
+        if !st.welcomed {
+            return Poll::Ready(Ok(buf.len())); // the hello
+        }
+        st.released = true;
+        if let Some(w) = st.waker.take() {
+            w.wake();
+        }
+        Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+    }
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+struct ByeDialer {
+    code: ErrorCode,
+    dials: Mutex<usize>,
+}
+
+impl faustian_link::Dial for ByeDialer {
+    fn dial(&self) -> faustian_link::transport::DialFuture<'_> {
+        *self.dials.lock().unwrap() += 1;
+        let line = |m: &faustian_proto::Msg| {
+            let mut v = Vec::new();
+            faustian_proto::ndjson::encode(m, &mut v).unwrap();
+            v
+        };
+        let welcome = line(&faustian_proto::Msg::Welcome(
+            serde_json::from_value(json!({"protocol": 4, "features": [], "client": "c1"})).unwrap(),
+        ));
+        let bye = line(&faustian_proto::Msg::Bye(faustian_proto::Bye {
+            code: self.code,
+            error: Some("refused".into()),
+        }));
+        let io = ByeThenBrokenPipe {
+            st: Arc::new(Mutex::new(ByeState {
+                welcome,
+                bye,
+                welcomed: false,
+                released: false,
+                waker: None,
+            })),
+        };
+        Box::pin(async move { Ok(faustian_link::Dialed::plain(Box::new(io))) })
+    }
+}
+
+/// Review finding 2: the hub's `bye` decides the error even when the next write fails first,
+/// and an UNAUTHENTICATED or PROTOCOL close is never dialled again.
+#[tokio::test(start_paused = true)]
+async fn a_bye_before_a_failed_write_decides_the_error_and_is_not_retried() {
+    for round in 0..40 {
+        let (code, word, exit) = if round % 2 == 0 {
+            (ErrorCode::Unauthenticated, "unauthenticated", 5)
+        } else {
+            (ErrorCode::Protocol, "protocol", 10)
+        };
+        let dialer = Arc::new(ByeDialer {
+            code,
+            dials: Mutex::new(0),
+        });
+        let mut o = ConnectOpts::new(Target::Custom(dialer.clone()), "faustian-cli");
+        if round % 4 < 2 {
+            o.reconnect = Some(Backoff::default());
+        }
+        let link = Link::connect(o).await.unwrap();
+        let err = link
+            .call_raw("hub.status", Value::Null, None)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (err.word(), err.exit()),
+            (word.into(), exit),
+            "round {round}: {err}"
+        );
+        let err = link
+            .call_raw("hub.status", Value::Null, None)
+            .await
+            .unwrap_err();
+        assert_eq!(err.word(), word, "round {round}: the link stays ended");
+        assert_eq!(
+            *dialer.dials.lock().unwrap(),
+            1,
+            "round {round}: dialled again"
+        );
+    }
+}
+
+/// Review finding 3: a stream opened and dropped while the link is offline never reaches the hub.
+#[tokio::test(start_paused = true)]
+async fn a_stream_given_up_while_offline_is_never_opened() {
+    let hub = TestHub::new();
+    let link = Link::connect(reconnecting(&hub)).await.unwrap();
+    hub.set_down(true);
+    hub.drop_all();
+    // On the test clock: the link sees the drop and goes offline.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    for open in [0, 1] {
+        let fut: Pin<Box<dyn Future<Output = _>>> = if open == 0 {
+            Box::pin(link.subscribe(Subscription::chat("Recep")))
+        } else {
+            Box::pin(link.follow("Temel"))
+        };
+        assert!(
+            tokio::time::timeout(Duration::from_millis(300), fut)
+                .await
+                .is_err(),
+            "offline: no answer"
+        );
+    }
+    hub.set_down(false);
+    for _ in 0..3 {
+        link.call_raw("hub.status", Value::Null, None)
+            .await
+            .unwrap();
+    }
+    for op in [
+        "chat.subscribe",
+        "chat.unsubscribe",
+        "chat.follow",
+        "chat.unfollow",
+    ] {
+        assert_eq!(hub.calls(op).len(), 0, "{op}: {:?}", hub.log());
+    }
+}
+
+/// Review note 1: a reader that falls `stream_queue` items behind gets `too-slow`, and the
+/// subscription is closed at the hub; nothing grows without bound.
+#[tokio::test(start_paused = true)]
+async fn a_slow_reader_gets_too_slow_and_the_stream_is_closed() {
+    let hub = TestHub::new();
+    let mut o = opts(&hub);
+    o.stream_queue = 4;
+    let link = Link::connect(o).await.unwrap();
+    let (_, mut s) = link.subscribe(Subscription::chat("Recep")).await.unwrap();
+    for i in 0..10 {
+        hub.change("Deli Recep", &format!("text {i}"));
+    }
+    link.call_raw("hub.status", Value::Null, None)
+        .await
+        .unwrap();
+    let (seqs, end) = events_until_other(&mut s).await;
+    assert_eq!(seqs, [11, 12, 13, 14]);
+    match end {
+        Some(StreamItem::End(e)) => {
+            // TOO_SLOW is `disconnected`, exit 3, in the CLI's table (schema/ops.json).
+            assert_eq!(e.code(), Some(ErrorCode::TooSlow), "{e}");
+            assert_eq!((e.word(), e.exit()), ("disconnected".into(), 3));
+            assert!(e.to_string().contains("4 items behind"), "{e}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(next(&mut s).await.is_none());
+    link.call_raw("hub.status", Value::Null, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        hub.calls("chat.unsubscribe")[0]["args"],
+        json!({"sub": "s1"})
+    );
+}
+
+/// Review note 2: a call whose future is dropped is cancelled at the hub.
+#[tokio::test(start_paused = true)]
+async fn a_dropped_call_is_cancelled() {
+    let hub = TestHub::new();
+    let link = Link::connect(opts(&hub)).await.unwrap();
+    let slow = link.call_raw("slow", Value::Null, None);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(10), slow)
+            .await
+            .is_err()
+    );
+    link.call_raw("hub.status", Value::Null, None)
+        .await
+        .unwrap();
+    let id = hub.calls("slow")[0]["id"].clone();
+    assert!(
+        hub.log().contains(&json!({"t": "cancel", "id": id})),
+        "{:?}",
+        hub.log()
+    );
+}
+
+/// Review note 3: `close()` does not wait for a reconnect stuck in its handshake.
+#[tokio::test(start_paused = true)]
+async fn close_does_not_wait_for_a_stuck_reconnect() {
+    let hub = TestHub::new();
+    let mut o = reconnecting(&hub);
+    o.timeout = Duration::from_secs(60);
+    let link = Link::connect(o).await.unwrap();
+    hub.mute(true);
+    hub.drop_all();
+    // Let it dial and hang in the handshake.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(hub.dial_times().len(), 2);
+    let at = tokio::time::Instant::now();
+    link.close().await;
+    assert!(
+        at.elapsed() < Duration::from_millis(100),
+        "{:?}",
+        at.elapsed()
+    );
+}
+
+/// Mutation gap: a ping before the welcome is skipped.
+#[tokio::test(start_paused = true)]
+async fn a_ping_before_the_welcome_is_skipped() {
+    let hub = TestHub::new();
+    hub.ping_first(true);
+    let mut o = opts(&hub);
+    o.framing = Framing::Framed;
+    let link = Link::connect(o).await.unwrap();
+    assert_eq!(link.hub().protocol, 4);
+    link.call_raw("hub.status", Value::Null, None)
+        .await
+        .unwrap();
+    assert!(hub.log().contains(&json!({"t": "pong", "ts": 7})));
+}
+
+/// Mutation gap: after the handshake the pre-auth cap is lifted, so a large answer is read.
+#[tokio::test(start_paused = true)]
+async fn an_answer_larger_than_the_pre_auth_cap_is_read() {
+    for framing in [Framing::Ndjson, Framing::Framed] {
+        let hub = TestHub::new();
+        let mut o = opts(&hub);
+        o.framing = framing;
+        let link = Link::connect(o).await.unwrap();
+        let blob = "x".repeat(300 * 1024);
+        let got = link
+            .call_raw("echo", json!({ "blob": blob }), None)
+            .await
+            .unwrap();
+        assert_eq!(got["blob"].as_str().map(str::len), Some(blob.len()));
+    }
+}
+
+/// Mutation gap: a reconnect that meets a hub it cannot talk to stops dialling.
+#[tokio::test(start_paused = true)]
+async fn a_reconnect_that_meets_an_old_hub_stops() {
+    let hub = TestHub::new();
+    let link = Link::connect(reconnecting(&hub)).await.unwrap();
+    let (_, mut s) = link.subscribe(Subscription::chat("Recep")).await.unwrap();
+    hub.set_protocol(2);
+    hub.drop_all();
+    assert!(matches!(
+        next(&mut s).await,
+        Some(StreamItem::Disconnected(_))
+    ));
+    match tokio::time::timeout(Duration::from_secs(60), s.next())
+        .await
+        .expect("ended")
+    {
+        Some(StreamItem::End(e)) => assert_eq!((e.word(), e.exit()), ("protocol".into(), 10)),
+        other => panic!("{other:?}"),
+    }
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(
+        hub.dial_times().len(),
+        2,
+        "no dialling after a protocol refusal"
+    );
+}
+
+/// A connection that sends a welcome, takes the hello and `ok_writes` more writes, then fails
+/// every write (and never says more).
+struct BreaksAfter {
+    welcome: Option<Vec<u8>>,
+    writes: usize,
+    ok_writes: usize,
+}
+
+impl AsyncRead for BreaksAfter {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match self.welcome.take() {
+            Some(w) => {
+                buf.put_slice(&w);
+                Poll::Ready(Ok(()))
+            }
+            None => Poll::Pending,
+        }
+    }
+}
+
+impl AsyncWrite for BreaksAfter {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        self.writes += 1;
+        if self.writes > 1 + self.ok_writes {
+            return Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()));
+        }
+        Poll::Ready(Ok(buf.len()))
+    }
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+/// The test hub, except that its second connection breaks after one call is written.
+struct SecondBreaks {
+    hub: TestHub,
+    dials: Mutex<usize>,
+}
+
+impl faustian_link::Dial for SecondBreaks {
+    fn dial(&self) -> faustian_link::transport::DialFuture<'_> {
+        let n = {
+            let mut d = self.dials.lock().unwrap();
+            *d += 1;
+            *d
+        };
+        if n != 2 {
+            return faustian_link::Dial::dial(&self.hub);
+        }
+        let mut welcome = Vec::new();
+        faustian_proto::ndjson::encode(
+            &faustian_proto::Msg::Welcome(
+                serde_json::from_value(json!({"protocol": 4, "features": [], "client": "c9"}))
+                    .unwrap(),
+            ),
+            &mut welcome,
+        )
+        .unwrap();
+        let io = BreaksAfter {
+            welcome: Some(welcome),
+            writes: 0,
+            ok_writes: 1,
+        };
+        Box::pin(async move { Ok(faustian_link::Dialed::plain(Box::new(io))) })
+    }
+}
+
+/// Review note 12: when the reconnected connection breaks while the queued calls go out, the
+/// calls never written stay queued for the next connection instead of failing.
+#[tokio::test(start_paused = true)]
+async fn calls_never_written_wait_for_the_next_connection() {
+    let hub = TestHub::new();
+    let dialer = Arc::new(SecondBreaks {
+        hub: hub.clone(),
+        dials: Mutex::new(0),
+    });
+    let mut o = ConnectOpts::new(Target::Custom(dialer.clone()), "faustian-cli");
+    o.reconnect = Some(Backoff {
+        first: Duration::from_millis(100),
+        max: Duration::from_secs(1),
+        give_up_after: None,
+    });
+    o.timeout = Duration::from_secs(30);
+    let link = Link::connect(o).await.unwrap();
+    hub.drop_all();
+    tokio::time::sleep(Duration::from_millis(10)).await; // the link is offline now
+    let (a, b, c) = tokio::join!(
+        link.call_raw("echo", json!({"n": 1}), None),
+        link.call_raw("echo", json!({"n": 2}), None),
+        link.call_raw("echo", json!({"n": 3}), None),
+    );
+    // On the broken connection: the first went out and the second's write failed, so both
+    // fail with it (they may have reached the hub). The third was never written: it is
+    // answered on the next connection.
+    assert_eq!(a.unwrap_err().word(), "disconnected");
+    assert_eq!(b.unwrap_err().word(), "disconnected");
+    assert_eq!(c.unwrap(), json!({"n": 3}));
+    assert_eq!(*dialer.dials.lock().unwrap(), 3);
 }
