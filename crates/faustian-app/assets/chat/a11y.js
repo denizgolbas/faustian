@@ -26,6 +26,10 @@
 //   its own words): a Tab stop with `aria-expanded`, Enter or Space opens the box, and focus
 //   stays on it though v2 draws the item anew.
 // - A button of the composer's bar keeps focus though v2 draws the bar anew.
+// - A change's lines differ by colour only. An added line gets "+" and a removed one "−" in
+//   its (empty) line number column, as generated content, so the line's own text stays as v2
+//   wrote it; a reader is told "eklendi" / "silindi" for the sign (the content's alternative
+//   text, where the engine knows it).
 // - A plan is a list whose steps say whether they are done, the queue a list; "Kopyalandı"
 //   is said in the polite region when a copy button copied.
 (() => {
@@ -33,8 +37,8 @@
   if (!log) return;
   const tr = !!(window.STR && window.STR.lang === "tr");
   const W = tr
-    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar" }
-    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages" };
+    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi" }
+    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed" };
   const TOGGLE = '.io[data-act="toggle"] > .row:first-child > .lab';
   const SUB = '#log > .step > .sub-head[data-act="show-sub"]';
   // The buttons of the composer's bar that open the menu.
@@ -58,6 +62,24 @@
     document.body.appendChild(el);
     return el;
   }
+  // The signs of a change's lines, and a copy button that has focus. A style sheet made in script: the island CSP allows no
+  // inline style, and the page's files are not this script's to change.
+  try {
+    const sheet = new CSSStyleSheet();
+    const sign = (cls, mark, said) => `.diff .l.${cls} > .ln::before { content: "${mark}"; content: "${mark}" / "${said}"; }`;
+    // v2 shows a copy button only under the pointer; one that has focus must be seen too. (By
+    // an attribute as well: WebKit matches :focus only in the window that has the keyboard.)
+    sheet.replaceSync(`${sign("a", "+", W.added)} ${sign("d", "−", W.removed)} button.copy:focus, button.copy[data-fa-focus] { opacity: 1; }`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  } catch (e) {
+    // An engine without such sheets: the lines stay as they were.
+  }
+  document.addEventListener("focusin", (e) => {
+    if (e.target.matches && e.target.matches("button.copy")) e.target.setAttribute("data-fa-focus", "");
+  });
+  document.addEventListener("focusout", (e) => {
+    if (e.target.removeAttribute) e.target.removeAttribute("data-fa-focus");
+  });
   const polite = region("fa-live", "status", "polite");
   const alert = region("fa-alert", "alert", "assertive");
 
