@@ -1,0 +1,200 @@
+name: s1-freeze
+
+# UI-S1.9 (item 8vqsp0): freeze. A native popup drawn above a web island must appear in its own
+# frame with no flash, and keyboard focus must come back to the island when it closes. The
+# test captures its own window and types through the window system; on Linux in five headless
+# sessions (X11 and XWayland, mutter and kwin), on Windows in the runner's desktop session.
+# No macOS job: the macOS check is a local hidden run (see spikes/8vqsp0/RAPOR.md).
+on:
+  push:
+    branches: [v3]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-freeze/**", "crates/s1-bridge/**", "crates/s1-island-linux/src/**", "plan/18-limitler-tr.md", ".github/workflows/s1-freeze.yml"]
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-freeze/**", "crates/s1-bridge/**", "crates/s1-island-linux/src/**", "plan/18-limitler-tr.md", ".github/workflows/s1-freeze.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to the same pull request cancels its older runs; pushes to v3 never cancel.
+  group: s1-freeze-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  linux:
+    name: linux ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu,  runner: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+
+      # Same list as crates/s1-island-linux/ci/Dockerfile.
+      - name: Linux packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
+            xvfb xwayland x11-apps x11-utils x11-xserver-utils xdotool imagemagick \
+            fonts-dejavu-core dbus dbus-x11 at-spi2-core \
+            mutter kwin-x11 kwin-wayland
+          dpkg-query -W mutter kwin-x11 kwin-wayland xwayland libwebkit2gtk-4.1-0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: freeze-${{ matrix.target }}
+
+      - name: fmt
+        run: cargo fmt --check -p s1-freeze
+
+      - name: clippy
+        run: |
+          cargo clippy --locked -p s1-freeze --all-targets -- -D warnings
+          cargo clippy --locked -p s1-freeze --all-targets --features test-hooks -- -D warnings
+
+      - name: test
+        run: |
+          cargo test --locked -p s1-freeze
+          cargo test --locked -p s1-freeze --features test-hooks
+
+      - name: build release
+        run: cargo build --locked --release -p s1-freeze
+
+      - name: freeze test (X11 and XWayland, mutter and kwin)
+        run: crates/s1-freeze/ci/sessions.sh target/release/faustian-freeze out
+
+      # The plan's literal order (draw the snapshot and the popup, then hide the web view), for
+      # the report's comparison. Recorded, not gated.
+      - name: plan order, for comparison (not gated)
+        if: ${{ !cancelled() }}
+        env:
+          FREEZE_ARGS: --order plan
+          FREEZE_GATE: "0"
+        run: crates/s1-freeze/ci/sessions.sh target/release/faustian-freeze out-plan x11-bare wayland-kwin
+
+      # Self-test: one run per deliberate fault (src/fault.rs), each must turn its check red.
+      - name: freeze test self-check (six faults on purpose, test-hooks build)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --locked --release -p s1-freeze --features test-hooks
+          crates/s1-freeze/ci/faults.sh target/release/faustian-freeze out-faults x11-bare
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### linux ${{ matrix.target }} (${{ matrix.runner }})"
+            for d in out/*/ out-plan/*/ out-faults/*/s/*/; do
+              [ -d "$d" ] || continue
+              echo "#### $d"
+              echo '```'; cat "$d/session.txt" "$d/checks.txt" "$d/numbers.txt" 2>/dev/null || echo "no results"; echo '```'
+            done
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: s1-freeze-${{ matrix.target }}
+          path: |
+            out/
+            out-plan/
+            out-faults/
+          if-no-files-found: warn
+
+  windows:
+    name: windows ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc,  runner: windows-2025 }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: freeze-${{ matrix.target }}
+
+      - name: clippy
+        run: |
+          cargo clippy --locked -p s1-freeze --all-targets -- -D warnings
+          cargo clippy --locked -p s1-freeze --all-targets --features test-hooks -- -D warnings
+
+      - name: test
+        run: cargo test --locked -p s1-freeze
+
+      - name: build release
+        id: build
+        run: cargo build --locked --release -p s1-freeze
+
+      - name: freeze test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p out
+          code=0
+          target/release/faustian-freeze.exe --out out --exit-after-ms 150000 >out/run.jsonl 2>out/stderr.txt || code=$?
+          cat out/report-checks.txt out/numbers.txt 2>/dev/null || tail -n 40 out/run.jsonl
+          echo "exit code: $code"
+          if [ "$code" -ne 0 ]; then tail -n 40 out/stderr.txt; exit 1; fi
+
+      - name: plan order, for comparison (not gated)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p out-plan
+          target/release/faustian-freeze.exe --order plan --out out-plan --exit-after-ms 150000 >out-plan/run.jsonl 2>out-plan/stderr.txt || true
+          cat out-plan/report-checks.txt out-plan/numbers.txt 2>/dev/null || tail -n 40 out-plan/run.jsonl
+
+      - name: freeze test self-check (six faults on purpose, test-hooks build)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo build --locked --release -p s1-freeze --features test-hooks
+          crates/s1-freeze/ci/faults.sh target/release/faustian-freeze.exe out-faults direct
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### windows ${{ matrix.target }} (${{ matrix.runner }})"
+            for d in out out-plan; do
+              echo "#### $d"
+              echo '```'; cat "$d/report-checks.txt" "$d/numbers.txt" 2>/dev/null || echo "no results"; echo '```'
+            done
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: s1-freeze-${{ matrix.target }}
+          path: |
+            out/
+            out-plan/
+            out-faults/
+          if-no-files-found: warn
