@@ -94,6 +94,8 @@ struct Session {
     closes: u64,
     /// The agent's tool calls: its `toolCallId` → the tool item's `n`.
     tools: HashMap<String, usize>,
+    /// The running turn's plan item (`n`); a turn's plan is one item, changed in place.
+    plan: Option<usize>,
 }
 
 impl Session {
@@ -107,6 +109,7 @@ impl Session {
             saved_session: None,
             closes: 0,
             tools: HashMap::new(),
+            plan: None,
         }
     }
 }
@@ -203,6 +206,22 @@ fn cancel_perms(e: &mut Entry) {
         e.chat
             .set_state(if e.session.busy { "running" } else { "idle" });
     }
+}
+
+/// An ACP `plan` update's entries as the plan item's: `{text, done}`.
+fn plan_entries(update: &Value) -> Value {
+    let entries: Vec<Value> = update["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            json!({
+                "text": e["content"].as_str().unwrap_or(""),
+                "done": e["status"] == "completed",
+            })
+        })
+        .collect();
+    Value::Array(entries)
 }
 
 /// A turn ended on `error` (or its agent's last words): on the usage limit, or cut off.
@@ -1004,6 +1023,8 @@ impl Hub {
             }
             let text = s.queue.pop_front()?;
             s.busy = true;
+            // A new turn: its plan is a new item.
+            s.plan = None;
             e.chat.close_open();
             e.chat.set_state("running");
             Some((s.agent.clone()?, s.session_id.clone()?, text))
@@ -1134,6 +1155,23 @@ impl Hub {
                     e.chat.add("notice", &text);
                     e.chat.set_options(Vec::new());
                     e.chat.set_state("failed");
+                    false
+                }
+                AgentEvent::Other { update, .. } if update["sessionUpdate"] == "plan" => {
+                    let entries = plan_entries(&update);
+                    match e.session.plan {
+                        Some(n) => e.chat.update_item(n, |item| {
+                            item.insert("entries".into(), entries);
+                        }),
+                        None => {
+                            e.chat.close_open();
+                            let mut item = Map::new();
+                            item.insert("kind".into(), json!("plan"));
+                            item.insert("entries".into(), entries);
+                            let (n, _) = e.chat.add_item(item);
+                            e.session.plan = Some(n);
+                        }
+                    }
                     false
                 }
                 AgentEvent::Other { update, .. }
