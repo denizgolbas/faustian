@@ -28,7 +28,7 @@ require "tmpdir"
 RULE = "github.event_name == 'pull_request' && github.ref || github.run_id"
 # The workspace-wide checks: the only workflows that may see every Cargo.lock change on a pull
 # request.
-WORKSPACE_WIDE = %w[crates ci-pr-fast ci-pr-full].freeze
+WORKSPACE_WIDE = %w[ci-pr-fast ci-pr-full].freeze
 # Files that almost every Rust pull request touches or that belong to the whole workspace. A
 # pull_request path pattern that matches one of them is a catch-all; so is one pattern that
 # matches files of two different crates.
@@ -302,7 +302,7 @@ def self_test
     failures << "the good workflow is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
 
     # The workspace-wide checks may list Cargo.lock; nothing else of theirs is relaxed.
-    wide = File.join(dir, "crates.yml")
+    wide = File.join(dir, "ci-pr-full.yml")
     File.write(wide, GOOD.sub(%q(paths: ["crates/good/**", ".github/workflows/good.yml"]),
                               %q(paths: ["Cargo.lock", "crates/**"])))
     found = check_file(wide)

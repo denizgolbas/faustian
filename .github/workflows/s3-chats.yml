@@ -10,7 +10,9 @@ on:
     branches: [v3]
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s3-chats/**", "crates/s1-bridge/**", ".github/workflows/s3-chats.yml"]
   pull_request:
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s3-chats/**", "crates/s1-bridge/**", ".github/workflows/s3-chats.yml"]
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
+    paths: ["crates/s3-chats/**", "crates/s1-bridge/**", ".github/workflows/s3-chats.yml"]
   workflow_dispatch:
 
 permissions:
