@@ -1,0 +1,255 @@
+//! End to end, headless: the shell pane (through [`fa_shell_live::run`]) against a real
+//! `faustiand` with a stand-in ACP agent. The page side is played by this test, as v2's shell
+//! page (through the host's compat script) would: it says `sys.ready`, opens the new agent
+//! dialog, starts an agent with a first message, and reads the `shell.state`s the island would
+//! get: the chat shows up in the list, shown, and its turn ends there.
+//!
+//! One binary, three parts (no harness): run by cargo it is the test; with
+//! `FA_SHELL_LIVE_ROLE=hub` (the hub client starts it so) it is the hub, `faustiand::daemon`;
+//! started by that hub as the agent (`FAUSTIAN_TEST_ACP`, which clears the environment and sets
+//! `CLAUDE_CONFIG_DIR` inside this test's folder) it is the stand-in agent.
+
+use std::io::{BufRead, Write};
+use std::time::Duration;
+
+use fa_island_proto::check_host;
+use fa_shell_live::{ShellIn, ToWindow, run};
+use fa_shell_pane::App;
+use faustian_hub_client::{AppHub, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use s1_bridge::envelope::Envelope;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+/// In the test folder's name: tells the stand-in agent from the test.
+const MARK: &str = "fashelllive";
+const ROLE: &str = "FA_SHELL_LIVE_ROLE";
+
+fn main() {
+    if std::env::var(ROLE).as_deref() == Ok("hub") {
+        let root = Root::from_env().expect("the client gives the hub its root");
+        let opts = faustiand::daemon::Opts {
+            idle: Duration::from_secs(30),
+        };
+        std::process::exit(faustiand::daemon::run(&root, &opts));
+    }
+    if std::env::var("CLAUDE_CONFIG_DIR").is_ok_and(|d| d.contains(MARK)) {
+        agent();
+        return;
+    }
+    a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown();
+    println!("test a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown ... ok");
+}
+
+fn say(v: &Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{v}");
+    let _ = out.flush();
+}
+
+/// The stand-in agent: ACP over stdio; a prompt is answered "echo: <text>" in four pieces.
+fn agent() {
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let Ok(m) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let (Some(method), Some(id)) = (m["method"].as_str(), m.get("id").cloned()) else {
+            continue;
+        };
+        let result = match method {
+            "initialize" => json!({ "protocolVersion": 1, "agentCapabilities": {} }),
+            "session/new" => json!({ "sessionId": "shell-1" }),
+            "session/prompt" => {
+                let sid = m["params"]["sessionId"].clone();
+                let text: String = m["params"]["prompt"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| p["text"].as_str())
+                    .collect();
+                let answer: Vec<char> = format!("echo: {text}").chars().collect();
+                for piece in answer.chunks(answer.len().div_ceil(4).max(1)) {
+                    let s: String = piece.iter().collect();
+                    say(
+                        &json!({ "jsonrpc": "2.0", "method": "session/update", "params": {
+                            "sessionId": sid,
+                            "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": s } }
+                        }}),
+                    );
+                }
+                json!({ "stopReason": "end_turn" })
+            }
+            _ => {
+                say(
+                    &json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "no" } }),
+                );
+                continue;
+            }
+        };
+        say(&json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+    }
+}
+
+fn scratch() -> tempfile::TempDir {
+    // Short: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix(MARK)
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::Builder::new().prefix(MARK).tempdir().unwrap();
+}
+
+/// The next thing for the window; a post is checked as the host's debug check would.
+async fn next(rx: &mut mpsc::UnboundedReceiver<ToWindow>) -> ToWindow {
+    let to = timeout(Duration::from_secs(60), rx.recv())
+        .await
+        .expect("the pane answered in time")
+        .expect("the pane runs");
+    if let ToWindow::Post(env) = &to {
+        assert!(check_host(env).is_ok(), "{} {:?}", env.t, check_host(env));
+    }
+    to
+}
+
+/// Waits for a `shell.state` whose data `ok` accepts; that data. What comes before it is
+/// given to `seen`.
+async fn state_until(
+    rx: &mut mpsc::UnboundedReceiver<ToWindow>,
+    seen: &mut Vec<ToWindow>,
+    ok: impl Fn(&Value) -> bool,
+) -> Value {
+    loop {
+        let to = next(rx).await;
+        if let ToWindow::Post(env) = &to
+            && env.t == "shell.state"
+        {
+            let data = env.b.as_ref().unwrap()["data"].clone();
+            if ok(&data) {
+                return data;
+            }
+        }
+        seen.push(to);
+    }
+}
+
+/// A v2 message from the page (`shell.pageMsg {page: "v2", msg}`) for the agents area.
+fn area(msg: Value) -> ShellIn {
+    ShellIn::App(Envelope::event(
+        "shell.pageMsg",
+        Some(json!({"page": "v2", "msg": {"type": "areaMsg", "area": "ajanlar", "msg": msg}})),
+    ))
+}
+
+fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
+    let dir = scratch();
+    let home = dir.path().join("h");
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = folder.display().to_string();
+    let me = std::env::current_exe().unwrap();
+    let mut opts = HubOpts::new(Root::from_flag(&home), "fa-shell-live-test").may_start(true);
+    opts.starter.program = Some(
+        HubProgram::new(&me)
+            .env(ROLE, "hub")
+            .env("FAUSTIAN_TEST_ACP", &me),
+    );
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async move {
+        let app = AppHub::open_with(opts).await.expect("the hub starts");
+        let (to_shell, shell_rx) = mpsc::unbounded_channel();
+        let (out_tx, mut out_rx) = mpsc::unbounded_channel();
+        let pane = tokio::spawn(run(
+            app.clone(),
+            folder.clone(),
+            "/v2/tools/".into(),
+            shell_rx,
+            out_tx,
+        ));
+        let mut seen = Vec::new();
+
+        // The page is ready: it is drawn, with no chat yet.
+        to_shell.send(ShellIn::Ready).unwrap();
+        let s = state_until(&mut out_rx, &mut seen, |_| true).await;
+        assert_eq!(s["area"], "ajanlar");
+        assert!(s["chats"].as_array().unwrap().is_empty(), "{s}");
+
+        // "+ New agent": the dialog gets the accounts and the app's folder.
+        to_shell
+            .send(ShellIn::App(Envelope::event("shell.newChat", Some(json!({})))))
+            .unwrap();
+        let dialog = loop {
+            match next(&mut out_rx).await {
+                ToWindow::Post(env) if env.t == "shell.pageMsg" => break env.b.unwrap(),
+                other => seen.push(other),
+            }
+        };
+        assert_eq!(dialog["msg"]["msg"]["op"], "newAgent");
+        assert_eq!(dialog["msg"]["msg"]["data"]["places"][0]["path"], folder.as_str());
+
+        // Started with a first message: the dialog is told, the window shows the chat.
+        to_shell
+            .send(area(json!({"op": "newStart", "account": "claude", "task": "hello shell", "nickname": "Ada"})))
+            .unwrap();
+        let mut done = None;
+        let mut started = None;
+        let chat = loop {
+            match next(&mut out_rx).await {
+                ToWindow::Post(env) if env.t == "shell.pageMsg" => done = env.b,
+                ToWindow::App(App::Started { chat, .. }) => started = Some(chat),
+                ToWindow::App(App::Show(chat)) => break chat,
+                other => seen.push(other),
+            }
+        };
+        assert_eq!(done.expect("newDone")["msg"]["msg"]["ok"], true);
+        assert_eq!(started.as_deref(), Some(chat.as_str()));
+
+        // The list (events.subscribe) has it, shown, named, and its turn ends: done.
+        let s = state_until(&mut out_rx, &mut seen, |s| {
+            s["chats"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["id"] == chat.as_str() && c["outcome"] == "done")
+        })
+        .await;
+        assert_eq!(s["areaData"]["chat"], chat.as_str());
+        let row = s["chats"].as_array().unwrap().iter().find(|c| c["id"] == chat.as_str()).unwrap().clone();
+        assert_eq!(row["name"], "Ada");
+        assert_eq!(row["state"], "idle");
+
+        // The island made again: the new page is drawn as it was.
+        to_shell.send(ShellIn::Gone).unwrap();
+        to_shell.send(ShellIn::Ready).unwrap();
+        let again = state_until(&mut out_rx, &mut seen, |_| true).await;
+        assert_eq!(again["areaData"]["chat"], chat.as_str());
+        assert_eq!(again["chats"].as_array().unwrap().len(), 1);
+
+        drop(to_shell);
+        let _ = timeout(Duration::from_secs(10), pane).await;
+        let hub = faustian_hub_life::hub_json::read(&Root::from_flag(&home).hub_json())
+            .ok()
+            .flatten()
+            .map(|j| j.pid);
+        let stop = app.hub().call_raw("hub.stop", json!({})).await.unwrap();
+        assert_eq!(stop["stopping"], true);
+        app.close().await;
+        // The hub saves its chats as it stops: it is gone before the folder is.
+        if let Some(pid) = hub {
+            let mut tick = tokio::time::interval(Duration::from_millis(50));
+            let gone = timeout(Duration::from_secs(10), async {
+                while faustian_hub_life::liveness::pid_alive(pid) {
+                    tick.tick().await;
+                }
+            })
+            .await;
+            assert!(gone.is_ok(), "the hub {pid} did not end");
+        }
+    });
+}

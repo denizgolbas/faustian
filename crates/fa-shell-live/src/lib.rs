@@ -1,0 +1,146 @@
+//! The shell pane against a live hub: [`run`] drives a [`fa_shell_pane::ShellPane`] on the
+//! caller's tokio runtime (never the UI thread). The chat list is `events.subscribe` as a
+//! stream; every other call is its own task, so neither the page nor the hub waits on another.
+//!
+//! The host wires it so:
+//!
+//! ```text
+//! let (to_shell, shell_rx) = mpsc::unbounded_channel();   // ShellIn
+//! let (out_tx, mut out_rx) = mpsc::unbounded_channel();   // ToWindow
+//! tokio::spawn(fa_shell_live::run(app.clone(), folder, LOGO_BASE.into(), shell_rx, out_tx));
+//! // the shell island's Inbound::Ready  → to_shell.send(ShellIn::Ready)
+//! // its Inbound::App(env)              → to_shell.send(ShellIn::App(env))
+//! // the island gone                    → to_shell.send(ShellIn::Gone)
+//! // the app shows or starts a chat     → ShellIn::Show(chat) / ShellIn::Start(start)
+//! // out_rx: ToWindow::Post(env)        → post it to the shell island (env.to_page_script())
+//! //         ToWindow::App(app)         → show the chat over the slot, keep the started one, …
+//! ```
+
+use fa_shell_pane::{App, Call, HubIn, Out, ShellPane, Start};
+use faustian_hub_client::AppHub;
+use faustian_link::{EventStream, StreamItem, Subscription};
+use s1_bridge::envelope::Envelope;
+use serde_json::{Map, Value};
+use tokio::sync::mpsc;
+
+/// What the window tells the shell pane.
+#[derive(Debug)]
+pub enum ShellIn {
+    /// The shell page's `sys.ready`.
+    Ready,
+    /// A shell message from the page (`Inbound::App`).
+    App(Envelope),
+    /// The shell island is gone.
+    Gone,
+    /// The app shows this chat (one it reopened).
+    Show(String),
+    /// The app starts an agent (its own buttons).
+    Start(Start),
+}
+
+/// What the shell pane asks of the window.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ToWindow {
+    /// Post to the shell island.
+    Post(Envelope),
+    App(App),
+}
+
+enum Done {
+    Opened(Result<(Value, EventStream), String>),
+    Hub(HubIn),
+}
+
+/// The `list` of an `events.subscribe` answer or of a `chat.list` event.
+fn list(v: &Value) -> Vec<Value> {
+    v["list"].as_array().cloned().unwrap_or_default()
+}
+
+/// Runs the shell pane until `input` closes (or the window's side of `out` does).
+pub async fn run(
+    app: AppHub,
+    folder: String,
+    logo_base: String,
+    mut input: mpsc::UnboundedReceiver<ShellIn>,
+    out: mpsc::UnboundedSender<ToWindow>,
+) {
+    let mut pane = ShellPane::new(&folder, &logo_base);
+    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
+    let mut events: Option<EventStream> = None;
+    let mut outs = pane.start();
+    loop {
+        for o in outs.drain(..) {
+            let to = match o {
+                Out::Page(env) => ToWindow::Post(env),
+                Out::App(a) => ToWindow::App(a),
+                Out::Hub(call) => {
+                    if call.op == "events.subscribe" {
+                        events = None;
+                    }
+                    tokio::spawn(carry(app.clone(), call, done_tx.clone()));
+                    continue;
+                }
+            };
+            if out.send(to).is_err() {
+                return;
+            }
+        }
+        tokio::select! {
+            got = input.recv() => match got {
+                Some(ShellIn::Ready) => outs = pane.on_page_ready(),
+                Some(ShellIn::App(env)) => outs = pane.on_page(&env),
+                Some(ShellIn::Gone) => pane.on_page_gone(),
+                Some(ShellIn::Show(chat)) => outs = pane.show(&chat),
+                Some(ShellIn::Start(s)) => outs = pane.start_agent(s),
+                None => return,
+            },
+            Some(done) = done_rx.recv() => match done {
+                Done::Opened(Ok((first, stream))) => {
+                    events = Some(stream);
+                    outs = pane.on_hub(HubIn::List(list(&first)));
+                }
+                // No list (the hub refused): the page shows none; nothing to retry here.
+                Done::Opened(Err(_)) => {}
+                Done::Hub(h) => outs = pane.on_hub(h),
+            },
+            Some(item) = next(&mut events) => match item {
+                StreamItem::Event(ev) if ev.event == "chat.list" => {
+                    outs = pane.on_hub(HubIn::List(list(&Value::Object(ev.data))));
+                }
+                // A new hub, or missed changes: its answer is the list from the start.
+                StreamItem::Reset(data) | StreamItem::Resumed { exact: false, data } => {
+                    outs = pane.on_hub(HubIn::List(list(&data)));
+                }
+                StreamItem::End(_) => events = None,
+                _ => {}
+            },
+        }
+    }
+}
+
+async fn next(events: &mut Option<EventStream>) -> Option<StreamItem> {
+    match events {
+        Some(s) => s.next().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// One hub call, as its own task.
+async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
+    let Call { op, args, tag } = call;
+    if op == "events.subscribe" {
+        let args: Map<String, Value> = args.as_object().cloned().unwrap_or_default();
+        let opened = app
+            .hub()
+            .subscribe(Subscription::events(args))
+            .await
+            .map_err(|e| e.to_string());
+        let _ = done.send(Done::Opened(opened));
+        return;
+    }
+    let got = app.hub().call_raw(op, args).await;
+    if let Some(tag) = tag {
+        let result = got.map_err(|e| e.to_string());
+        let _ = done.send(Done::Hub(HubIn::Reply { tag, result }));
+    }
+}
