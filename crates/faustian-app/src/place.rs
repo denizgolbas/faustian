@@ -74,7 +74,13 @@ mod tests {
     const RIGHT: Display = (1440.0, 0.0, 1920.0, 1080.0);
 
     fn at(x: f32, y: f32, w: f32, h: f32) -> Place {
-        Place { x, y, w, h, maximized: false }
+        Place {
+            x,
+            y,
+            w,
+            h,
+            maximized: false,
+        }
     }
 
     #[test]
@@ -103,7 +109,10 @@ mod tests {
     fn a_kept_place_is_read_back_and_one_that_does_not_fit_is_not() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(load(dir.path(), &[SCREEN]), None, "none kept yet");
-        let place = Place { maximized: true, ..at(120.0, 60.0, 1100.0, 700.0) };
+        let place = Place {
+            maximized: true,
+            ..at(120.0, 60.0, 1100.0, 700.0)
+        };
         save(dir.path(), &place).unwrap();
         assert_eq!(load(dir.path(), &[SCREEN]), Some(place));
         assert_eq!(load(dir.path(), &[RIGHT]), None, "its display is gone");

@@ -919,10 +919,8 @@ pub fn opening_bounds(cx: &gpui::App) -> gpui::WindowBounds {
         .collect();
     match data_root().and_then(|root| place::load(&root, &displays)) {
         Some(p) => {
-            let bounds = gpui::Bounds::new(
-                gpui::point(px(p.x), px(p.y)),
-                gpui::size(px(p.w), px(p.h)),
-            );
+            let bounds =
+                gpui::Bounds::new(gpui::point(px(p.x), px(p.y)), gpui::size(px(p.w), px(p.h)));
             if p.maximized {
                 gpui::WindowBounds::Maximized(bounds)
             } else {

@@ -2261,7 +2261,12 @@ fn the_window_opens_where_it_was_when_it_closed() {
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let file = s.home().join("app").join("window.json");
     let kept = || -> Value { serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap() };
-    let size = |v: &Value| (v["w"].as_f64().unwrap_or(0.0), v["h"].as_f64().unwrap_or(0.0));
+    let size = |v: &Value| {
+        (
+            v["w"].as_f64().unwrap_or(0.0),
+            v["h"].as_f64().unwrap_or(0.0),
+        )
+    };
 
     // First run: the default size; closing keeps it.
     let r = Run::start(&s, &drv);
