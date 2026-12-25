@@ -5,7 +5,8 @@
 //! reject once), waits for the answer and adds it to the echo ("(allowed)", "(rejected)",
 //! "(cancelled)"); one containing "exit" ends the process; one containing "refuse" ends its turn
 //! with `stopReason` "refusal". `session/new` writes the stub's pid to `stub.pid` in the session's
-//! folder; in a folder whose name contains "no-session" it then fails.
+//! folder; in a folder whose name contains "no-session" it then fails. `session/load` replays a
+//! line of history and writes the session id to `loaded` in the folder ("no-load": it fails).
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -29,7 +30,7 @@ fn main() {
         };
         match method {
             "initialize" => send(
-                &json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": 1, "agentCapabilities": {}}}),
+                &json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": true}}}),
             ),
             "session/new" => {
                 let cwd = m["params"]["cwd"].as_str().unwrap_or("");
@@ -44,6 +45,28 @@ fn main() {
                 } else {
                     send(&json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "stub-1"}}))
                 }
+            }
+            // Replays a line of history, writes the session it took up to `loaded` in the
+            // session's folder, then answers; in a folder whose name contains "no-load" it fails.
+            "session/load" => {
+                let p = &m["params"];
+                let sid = p["sessionId"].clone();
+                let cwd = p["cwd"].as_str().unwrap_or("");
+                if cwd.contains("no-load") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32002, "message": "no such session"}}),
+                    );
+                    continue;
+                }
+                send(
+                    &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                    "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "replayed"}}}}),
+                );
+                let _ = std::fs::write(
+                    std::path::Path::new(cwd).join("loaded"),
+                    sid.as_str().unwrap_or(""),
+                );
+                send(&json!({"jsonrpc": "2.0", "id": id, "result": {}}));
             }
             "session/prompt" => {
                 let sid = m["params"]["sessionId"].clone();

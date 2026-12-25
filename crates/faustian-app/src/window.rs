@@ -28,7 +28,10 @@ use serde_json::json;
 use tokio::sync::mpsc as tmpsc;
 
 #[cfg(target_os = "macos")]
-use crate::mac::host::{Inbox, Incoming, Island, Spec};
+use crate::mac::{
+    drive,
+    host::{Inbox, Incoming, Island, Spec},
+};
 
 const ISLAND_BG: u32 = 0x0e0e11;
 const TICK: Duration = Duration::from_millis(16);
@@ -51,7 +54,7 @@ impl Page {
         let inbox: Inbox = Rc::default();
         let island = Island::create(spec, inbox.clone(), window, cx)?;
         island.view.set_background(rgb(ISLAND_BG), cx);
-        let bridge = IslandBridge::new(kind, Platform::Mac, false)
+        let bridge = IslandBridge::new(kind, Platform::Mac, drive::active())
             .ok_or_else(|| anyhow::anyhow!("the schema has no island kind {kind}"))?;
         Ok(Page {
             island,
@@ -134,6 +137,7 @@ const ALLOW_JS: &str = "(() => { const b = document.querySelector('button[data-a
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
 fn report(event: &str, fields: serde_json::Value) {
+    drive::emit(event, &fields);
     println!("{}", event_line(event, fields));
 }
 
@@ -169,6 +173,7 @@ impl AppWindow {
                 {
                     break;
                 }
+                drive::tick(&this, cx);
             }
         })
         .detach();
@@ -229,6 +234,7 @@ impl AppWindow {
                         );
                         let _ = c.to_pane.send(PageIn::Ready);
                     }
+                    Inbound::App(env) if drive::on_page(&env) => {}
                     Inbound::App(env) => {
                         let _ = c.to_pane.send(PageIn::App(env));
                     }
@@ -348,6 +354,15 @@ impl AppWindow {
         cx.notify();
     }
 
+    /// The island shown: the chat's once one is open, else the shell's.
+    pub(crate) fn island(&self) -> Option<&Island> {
+        match (&self.chat, &self.shell) {
+            (Some(c), _) => Some(&c.page.island),
+            (None, Some(page)) => Some(&page.island),
+            (None, None) => None,
+        }
+    }
+
     fn start_chat(&mut self, account: String, cx: &mut Context<Self>) {
         if self.starting {
             return;
@@ -457,13 +472,15 @@ impl Render for AppWindow {
         let buttons = if self.chat.is_none() {
             ids.into_iter()
                 .map(|(id, label)| {
-                    div()
+                    let text = format!("＋ {label}");
+                    let test_id = format!("app.button.account-{id}");
+                    drive::tag(div(), test_id, &text)
                         .px_2()
                         .py_1()
                         .rounded_md()
                         .bg(rgb(0x3a3d47))
                         .cursor_pointer()
-                        .child(format!("＋ {label}"))
+                        .child(text)
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| this.start_chat(id.clone(), cx)),
@@ -473,11 +490,7 @@ impl Render for AppWindow {
         } else {
             Vec::new()
         };
-        let island = match (&self.chat, &self.shell) {
-            (Some(c), _) => Some(c.page.island.view.clone()),
-            (None, Some(page)) => Some(page.island.view.clone()),
-            (None, None) => None,
-        };
+        let island = self.island().map(|i| i.view.clone());
         div()
             .size_full()
             .flex()
@@ -519,5 +532,6 @@ impl Render for AppWindow {
                     .bg(rgb(ISLAND_BG))
                     .children(island),
             )
+            .children(drive::frame_end())
     }
 }

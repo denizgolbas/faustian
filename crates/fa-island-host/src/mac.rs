@@ -16,7 +16,7 @@
 
 use std::ptr::NonNull;
 
-use gpui::{App, NativeView, Window};
+use gpui::{AnyElement, AnyWindowHandle, App, AsyncApp, IntoElement, NativeView, Window};
 use objc2::{msg_send, rc::Retained, runtime::AnyObject};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use s1_bridge::origin::SCHEME;
@@ -35,6 +35,26 @@ pub struct Island {
 }
 
 impl Island {
+    /// Creates the island in `window`, from a task (outside any window update). The same
+    /// call on every OS.
+    pub fn open(
+        spec: Spec,
+        inbox: Inbox,
+        window: AnyWindowHandle,
+        cx: &mut AsyncApp,
+    ) -> anyhow::Result<Self> {
+        window.update(cx, |_, window, cx| Self::create(spec, inbox, window, cx))?
+    }
+
+    /// The island as an element: it is shown where this is laid out.
+    pub fn element(&self) -> AnyElement {
+        self.view.clone().into_any_element()
+    }
+
+    /// Nothing to do on macOS: a `NativeView` that is not in the layout is not shown. The
+    /// other hosts need the call, so shared code makes it.
+    pub fn set_visible(&self, _visible: bool) {}
+
     /// Creates the web view and loads `spec.start`. Call inside a window update on the main
     /// thread. The web view is never focused here: wry would activate the app.
     pub fn create(
