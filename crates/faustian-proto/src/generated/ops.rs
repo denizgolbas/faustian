@@ -716,6 +716,51 @@ pub struct ChatUnqueueData {
     pub queued: Vec<String>,
 }
 
+/// `chat.steer` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatSteerArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// Its place in queued.
+    pub index: u64,
+    /// The message, as queued says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// `chat.steer` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatSteerData {
+    pub chat: String,
+    /// injected: the agent took it into the turn; queued: it waits again.
+    pub outcome: ChatSteerDataOutcome,
+    /// The messages waiting now.
+    pub queued: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatSteerDataOutcome {
+    #[serde(rename = "injected")]
+    Injected,
+    #[serde(rename = "queued")]
+    Queued,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChatSteerDataOutcome {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChatSteerDataOutcome::Injected => "injected",
+            ChatSteerDataOutcome::Queued => "queued",
+            ChatSteerDataOutcome::Unknown => "",
+        }
+    }
+}
+
 /// `chat.restart` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatRestartArgs {
@@ -3129,6 +3174,29 @@ pub const OPS: &[OpInfo] = &[
         feature: None,
         cli: Cli::None("the chat page's queue box only"),
         description: "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent. With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },
+            ArgInfo { name: "text", kind: "string", required: false, cli: false, description: "The message, as queued says it." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.steer",
+        area: "chats",
+        grant: "message",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's queue box only"),
+        description: "Sends a message waiting for the running turn (its place in the chat's meta queued, oldest first 0) into that turn now, when the chat's agent can take one in (ACP _session/steering); its user item is there since it was sent. outcome injected: the agent took it; queued: it did not (the turn ended meanwhile), and the message waits again in its place. With text, only if that message is still the one there; else NOT_FOUND. No turn running: BAD_ARGS; an agent that cannot: REFUSED.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },
