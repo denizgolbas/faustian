@@ -917,6 +917,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ci-paths-probe"
+version = "0.0.0"
+
+[[package]]
 name = "ciborium"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
