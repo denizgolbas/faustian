@@ -8,11 +8,21 @@ pub struct Args {
     pub backend: BackendSetting,
     /// Quit after this long even if nothing else happened.
     pub exit_after: Option<Duration>,
-    /// Test only: hold the island thread back this long after it acknowledges close.
+    /// Run the scripted bridge test (s1-bridge) instead of the probe page, then quit with
+    /// its verdict as the exit code.
+    pub bridge_test: bool,
+    /// Test only (cargo feature `test-hooks`): hold the island thread back this long after
+    /// it acknowledges close.
+    #[cfg(feature = "test-hooks")]
     pub close_stall: Option<Duration>,
+    /// Test only (cargo feature `test-hooks`): break one bridge guarantee on purpose, to show
+    /// the bridge test catches it (`s1_bridge::mutate`, `ci/mutations.sh`).
+    #[cfg(feature = "test-hooks")]
+    pub mutate: Option<s1_bridge::mutate::Mutation>,
 }
 
-pub const USAGE: &str = "usage: faustian-island-linux [--backend auto|x11|wayland] [--exit-after-ms N] [--close-stall-ms N]";
+pub const USAGE: &str =
+    "usage: faustian-island-linux [--backend auto|x11|wayland] [--exit-after-ms N] [--bridge-test]";
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut out = Args::default();
@@ -24,7 +34,16 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
                 out.backend = value.parse()?;
             }
             "--exit-after-ms" => out.exit_after = Some(millis(&arg, it.next())?),
+            "--bridge-test" => out.bridge_test = true,
+            #[cfg(feature = "test-hooks")]
             "--close-stall-ms" => out.close_stall = Some(millis(&arg, it.next())?),
+            #[cfg(feature = "test-hooks")]
+            "--mutate" => {
+                let name = it.next().ok_or("--mutate needs a fault name")?;
+                let m = s1_bridge::mutate::Mutation::parse(&name)
+                    .ok_or_else(|| format!("unknown fault: {name}"))?;
+                out.mutate = Some(m);
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -58,13 +77,37 @@ mod tests {
             "x11",
             "--exit-after-ms",
             "1500",
-            "--close-stall-ms",
-            "10",
+            "--bridge-test",
         ]))
         .unwrap();
         assert_eq!(a.backend, BackendSetting::X11);
         assert_eq!(a.exit_after, Some(Duration::from_millis(1500)));
-        assert_eq!(a.close_stall, Some(Duration::from_millis(10)));
+        assert!(a.bridge_test);
+    }
+
+    /// The quit-race hook exists only in a `test-hooks` build; a normal build refuses it.
+    #[test]
+    fn close_stall_only_with_test_hooks() {
+        let got = parse_args(s(&["--close-stall-ms", "10"]));
+        #[cfg(feature = "test-hooks")]
+        assert_eq!(got.unwrap().close_stall, Some(Duration::from_millis(10)));
+        #[cfg(not(feature = "test-hooks"))]
+        assert_eq!(got, Err("unknown argument: --close-stall-ms".into()));
+    }
+
+    /// The fault switch exists only in a `test-hooks` build too.
+    #[test]
+    fn mutate_only_with_test_hooks() {
+        let got = parse_args(s(&["--mutate", "no-csp-header"]));
+        #[cfg(feature = "test-hooks")]
+        {
+            use s1_bridge::mutate::Mutation;
+            assert_eq!(got.unwrap().mutate, Some(Mutation::NoCspHeader));
+            assert!(parse_args(s(&["--mutate", "nope"])).is_err());
+            assert!(parse_args(s(&["--mutate"])).is_err());
+        }
+        #[cfg(not(feature = "test-hooks"))]
+        assert_eq!(got, Err("unknown argument: --mutate".into()));
     }
 
     #[test]

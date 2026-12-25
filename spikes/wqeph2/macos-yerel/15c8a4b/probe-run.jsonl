@@ -1,0 +1,12 @@
+{"event":"window_open","gpui":"0.3.0","os":"macos","ms":94}
+{"event":"island_created","gpui":"0.3.0","os":"macos","ms":157}
+{"event":"hello","gpui":"0.3.0","os":"macos","ms":296.4}
+{"event":"ready","gpui":"0.3.0","os":"macos","ms":298.9,"painted_ms":13.000000000000002}
+{"event":"state","gpui":"0.3.0","os":"macos","page":{"inlineRan":false,"cspViolations":1,"visibility":"hidden","origin":"faustian-island://probe","href":"faustian-island://probe/index.html","top":true}}
+{"event":"navigation_denied","gpui":"0.3.0","os":"macos","url":"https://example.com/"}
+{"event":"bridge_ping","gpui":"0.3.0","os":"macos","stats_ms":{"n":50,"p50":0.311458,"p95":0.7772089999999999,"max":2.344042}}
+{"event":"heartbeat","gpui":"0.3.0","os":"macos","renders":22,"phase":"Sweeping { step: 60 }","pings":50,"page_reports":19}
+{"event":"heartbeat","gpui":"0.3.0","os":"macos","renders":63,"phase":"Sweeping { step: 185 }","pings":50,"page_reports":46}
+{"event":"resize_lag","gpui":"0.3.0","os":"macos","frames":96,"frame_period_ms":33.35487499999999,"native_lag_frames":{"n":80,"p50":0.0,"p95":0.0,"max":0.0},"native_missed":0,"page_resize_ms":{"n":54,"p50":17.634667000000036,"p95":18.753541999999925,"max":19.451416999999992},"page_raf_ms":null,"page_raf_frames":null,"sizes_never_reported":12,"page_reports":55}
+{"event":"island_state","gpui":"0.3.0","os":"macos","frame_in_window":[0.0,40.0,644.0,423.0],"top_bar_h":40,"navigations_denied":1,"bad_messages":0,"bridge":{"received":108,"foreign_origin":0,"too_large":0,"rate_limited":0,"bad_json":0,"bad_version":0,"bad_type":0,"bad_shape":0,"denied":0,"unknown_type":0,"bad_body":0,"stray_replies":0}}
+{"event":"done","gpui":"0.3.0","os":"macos","ms":3952}

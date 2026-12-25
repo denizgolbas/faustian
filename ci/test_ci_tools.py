@@ -80,6 +80,7 @@ class SleepLintScan(unittest.TestCase):
         self.assertEqual(self.hits("crates/a/src/lib.rs", src), [3])
         src = "fn run() { std::thread::sleep(d); }\n#[cfg(all(test, unix))]\nmod t { fn x() { thread::sleep(d); } }\n"
         self.assertEqual(self.hits("crates/a/src/lib.rs", src), [3])
+        self.assertEqual(self.hits("crates/a/src/lib.rs", '#[cfg(feature = "test-hooks")]\nfn x() { thread::sleep(d); }'), [])
         self.assertEqual(self.hits("crates/a/src/lib.rs", "#[cfg(not(test))]\nfn x() { thread::sleep(d); }"), [])
         self.assertEqual(self.hits("crates/a/src/test_util.rs", "fn w() { thread::sleep(d); }"), [1])
 

@@ -10,8 +10,8 @@ flags: [p1, release, cli, opus]
 blockedBy: [wbs1te]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-25T01:07:58Z
-rev: 11
+updated: 2026-12-25T13:14:38Z
+rev: 12
 account: claude-ravenboard
 effort: high
 mode: acceptEdits

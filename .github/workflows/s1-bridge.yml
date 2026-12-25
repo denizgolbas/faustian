@@ -1,0 +1,57 @@
+name: s1-bridge
+
+# UI-S1.6: bridge v0, shared by the three island hosts. The Rust side (envelope, origin rule,
+# sys messages, session checks, golden wire strings, the scripted test against a fake page)
+# and the page side (bridge.js under Node's own test runner, no npm packages).
+on:
+  push:
+    branches: [v3]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-bridge/**", ".github/workflows/s1-bridge.yml"]
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-bridge/**", ".github/workflows/s1-bridge.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to the same pull request cancels its older runs; pushes to v3 never cancel.
+  group: s1-bridge-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: fmt
+        run: cargo fmt --check -p s1-bridge
+
+      - name: clippy
+        run: |
+          cargo clippy --locked -p s1-bridge --all-targets -- -D warnings
+          cargo clippy --locked -p s1-bridge --all-targets --features test-hooks -- -D warnings
+
+      - name: test (Rust)
+        run: |
+          cargo test --locked -p s1-bridge
+          cargo test --locked -p s1-bridge --features test-hooks
+
+      # The runner's preinstalled Node; node:test and node:vm need nothing from npm.
+      - name: test (bridge.js under Node)
+        run: |
+          node --version
+          node --test crates/s1-bridge/js/bridge.test.mjs
