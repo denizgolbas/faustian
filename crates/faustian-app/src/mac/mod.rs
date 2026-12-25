@@ -43,6 +43,8 @@ pub fn run(args: Args) -> i32 {
         .detach();
         // 1280 × 800: v2's pages keep their third column (the history's card, a chat's
         // panel) beside the others from 1120 px up.
+        // The menu bar (macOS's; GPUI keeps it on the others for their keys).
+        crate::window::menus::install(cx);
         let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
         let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),

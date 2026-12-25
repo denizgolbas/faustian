@@ -1,0 +1,236 @@
+//! The native menu bar: Faustian (Hakkında, Çık), Dosya (Yeni ajan, Pencereyi kapat), Düzen
+//! (Kes, Kopyala, Yapıştır, Tümünü seç) and Pencere (Küçült, Yakınlaştır).
+//!
+//! The app's own items carry the chords of the key table (`s1_focus::keymap`, `agent.new`,
+//! `pane.close`, `app.quit`) and run what the table's action runs ([`AppWindow::focus_run`]),
+//! so a chord pressed in a page and the menu item do the same thing. Düzen's items are
+//! AppKit's `cut:` / `copy:` / `paste:` / `selectAll:` to the first responder: the web view of
+//! the page being typed in (the composer, a dialog's field). The table has no chords for them
+//! or for the window's; those are the system's.
+
+use gpui::{
+    App, Context, KeyBinding, Menu, MenuItem, OsAction, OwnedMenuItem,
+    PromptLevel, SharedString, Window, actions,
+};
+use s1_bridge::origin::Platform;
+use s1_focus::keymap::{DEFAULT, KeyTable};
+use serde_json::{Value, json};
+
+use super::{AppWindow, report};
+
+actions!(
+    faustian_menu,
+    [
+        About,
+        Quit,
+        NewAgent,
+        CloseWindow,
+        Cut,
+        Copy,
+        Paste,
+        SelectAll,
+        Minimize,
+        Zoom
+    ]
+);
+
+/// The key table's action behind each app item, for its chord and what it does.
+const QUIT: &str = "app.quit";
+const NEW_AGENT: &str = "agent.new";
+const CLOSE: &str = "pane.close";
+
+/// Sets the menu bar, its chords and what its items do (once, before the window opens).
+pub fn install(cx: &mut App) {
+    let table = KeyTable::builtin(DEFAULT).expect("the default key table is built in");
+    let platform = Platform::current();
+    // `KeyBinding::new` wants a 'static str; the table is read once per process.
+    let chord = |action: &str| -> Option<&'static str> {
+        table
+            .chord_for(platform, action)
+            .map(|c| &*Box::leak(c.to_string().into_boxed_str()))
+    };
+    let mut bindings = Vec::new();
+    if let Some(c) = chord(QUIT) {
+        bindings.push(KeyBinding::new(c, Quit, None));
+    }
+    if let Some(c) = chord(NEW_AGENT) {
+        bindings.push(KeyBinding::new(c, NewAgent, None));
+    }
+    if let Some(c) = chord(CLOSE) {
+        bindings.push(KeyBinding::new(c, CloseWindow, None));
+    }
+    if cfg!(target_os = "macos") {
+        bindings.extend([
+            KeyBinding::new("cmd-x", Cut, None),
+            KeyBinding::new("cmd-c", Copy, None),
+            KeyBinding::new("cmd-v", Paste, None),
+            KeyBinding::new("cmd-a", SelectAll, None),
+            KeyBinding::new("cmd-m", Minimize, None),
+        ]);
+    }
+    cx.bind_keys(bindings);
+
+    cx.on_action(|_: &About, cx| on_window(cx, |w, window, cx| w.about(window, cx)));
+    cx.on_action(|_: &Quit, cx| on_window(cx, |w, window, _| w.menu_run(QUIT, window)));
+    cx.on_action(|_: &NewAgent, cx| on_window(cx, |w, window, _| w.menu_run(NEW_AGENT, window)));
+    cx.on_action(|_: &CloseWindow, cx| on_window(cx, |w, window, _| w.menu_run(CLOSE, window)));
+    cx.on_action(|_: &Minimize, cx| on_window(cx, |_, window, _| window.minimize_window()));
+    cx.on_action(|_: &Zoom, cx| on_window(cx, |_, window, _| window.zoom_window()));
+
+    cx.set_menus(menus());
+}
+
+/// The menu bar, in order.
+fn menus() -> Vec<Menu> {
+    let menu = |name: &str, items: Vec<MenuItem>| Menu {
+        name: SharedString::from(name.to_string()),
+        items,
+        disabled: false,
+    };
+    vec![
+        menu(
+            "Faustian",
+            vec![
+                MenuItem::action("Faustian Hakkında", About),
+                MenuItem::separator(),
+                MenuItem::action("Faustian'dan Çık", Quit),
+            ],
+        ),
+        menu(
+            "Dosya",
+            vec![
+                MenuItem::action("Yeni ajan", NewAgent),
+                MenuItem::separator(),
+                MenuItem::action("Pencereyi kapat", CloseWindow),
+            ],
+        ),
+        menu(
+            "Düzen",
+            vec![
+                MenuItem::os_action("Kes", Cut, OsAction::Cut),
+                MenuItem::os_action("Kopyala", Copy, OsAction::Copy),
+                MenuItem::os_action("Yapıştır", Paste, OsAction::Paste),
+                MenuItem::os_action("Tümünü seç", SelectAll, OsAction::SelectAll),
+            ],
+        ),
+        menu(
+            "Pencere",
+            vec![
+                MenuItem::action("Küçült", Minimize),
+                MenuItem::action("Yakınlaştır", Zoom),
+            ],
+        ),
+    ]
+}
+
+/// Runs `f` on the app's window (there is one).
+fn on_window(cx: &mut App, f: impl FnOnce(&mut AppWindow, &mut Window, &mut Context<AppWindow>)) {
+    let Some(w) = cx.windows().into_iter().find_map(|w| w.downcast::<AppWindow>()) else {
+        return;
+    };
+    let _ = w.update(cx, |this, window, cx| f(this, window, cx));
+}
+
+/// The menu bar as set, for the test driver's `menu.items`: each menu's items with their
+/// chords (`cmd-n`, none) and, for Düzen's, the system action they send.
+#[cfg_attr(not(feature = "automation"), allow(dead_code))]
+pub(crate) fn items(cx: &App) -> Value {
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let menus = cx.get_menus().unwrap_or_default();
+    Value::Array(
+        menus
+            .iter()
+            .map(|m| {
+                let items: Vec<Value> = m
+                    .items
+                    .iter()
+                    .filter_map(|i| match i {
+                        OwnedMenuItem::Action {
+                            name,
+                            action,
+                            os_action,
+                            ..
+                        } => {
+                            let chord = keymap
+                                .bindings_for_action(action.as_ref())
+                                .next()
+                                .map(|b| {
+                                    b.keystrokes()
+                                        .iter()
+                                        .map(|k| k.unparse(gpui::OperatingSystem::Mac))
+                                        .collect::<Vec<_>>()
+                                        .join(" ")
+                                });
+                            Some(json!({
+                                "name": name.to_string(),
+                                "chord": chord,
+                                "system": os_action.map(|o| match o {
+                                    OsAction::Cut => "cut",
+                                    OsAction::Copy => "copy",
+                                    OsAction::Paste => "paste",
+                                    OsAction::SelectAll => "selectAll",
+                                    OsAction::Undo => "undo",
+                                    OsAction::Redo => "redo",
+                                }),
+                            }))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                json!({"name": m.name.to_string(), "items": items})
+            })
+            .collect(),
+    )
+}
+
+/// Runs the menu item named `name` as choosing it does (the test driver's `menu.run`); false
+/// when there is none. Düzen's items go to the first responder, which only a real event
+/// reaches: they are not run here.
+#[cfg_attr(not(feature = "automation"), allow(dead_code))]
+pub(crate) fn run(name: &str, cx: &mut App) -> bool {
+    let action = cx.get_menus().unwrap_or_default().iter().find_map(|m| {
+        m.items.iter().find_map(|i| match i {
+            OwnedMenuItem::Action {
+                name: n,
+                action,
+                os_action: None,
+                ..
+            } if n.as_str() == name => Some(action.boxed_clone()),
+            _ => None,
+        })
+    });
+    match action {
+        // After the update the driver runs this in (the item updates the window itself).
+        Some(action) => {
+            cx.defer(move |cx| cx.dispatch_action(action.as_ref()));
+            true
+        }
+        None => false,
+    }
+}
+
+impl AppWindow {
+    /// A menu item of the app's: what the key table's `action` does when its chord is pressed.
+    fn menu_run(&mut self, action: &str, window: &mut Window) {
+        report("menu", json!({"action": action}));
+        self.focus_run(action, None, window);
+    }
+
+    /// "Faustian Hakkında": the app's name and version in the system's alert (only reported
+    /// under the test driver, so nothing comes up).
+    fn about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let version = env!("CARGO_PKG_VERSION");
+        report("menu", json!({"action": "about", "version": version}));
+        if crate::drive::active() {
+            return;
+        }
+        let detail = format!("Sürüm {version}");
+        let answer = window.prompt(PromptLevel::Info, "Faustian", Some(&detail), &["Tamam"], cx);
+        cx.background_executor()
+            .spawn(async move {
+                let _ = answer.await;
+            })
+            .detach();
+    }
+}
