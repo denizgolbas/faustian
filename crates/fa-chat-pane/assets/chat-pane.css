@@ -63,3 +63,11 @@
 .md a.path[data-act="file"] {
   color: inherit !important;
 }
+
+/* A subagent's box: v2's shell showed a clicked one in the preview panel beside the chat and
+   kept only its head line in the transcript. There is no such panel here, so the clicked one
+   (v2 marks it `shown`, from its box or the bar's subagent list) opens under its head: its
+   task, its last tool calls while it runs, its report. */
+#log > .step.shown > .sub {
+  display: block !important;
+}

@@ -482,6 +482,99 @@ fn a_changes_card_shows_no_button_that_does_nothing() {
     r.end(steps, "quit");
 }
 
+/// A subagent is one box with its head line ("Alt ajan · Find the start", its type, how it
+/// ended); clicked, it opens in the chat with its task and its report (v2 showed it in a
+/// preview panel). The bar counts the chat's subagents. One still running when its agent
+/// exits is drawn as stopped.
+#[test]
+fn a_subagent_is_one_box_that_opens_in_the_chat() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "run-subagent")?;
+        drawn(&r, "echo: run-subagent")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.ok > .sub-head", "timeout_ms": 20000}),
+        )?;
+        let look = |r: &Run| -> Result<Value, String> {
+            let page = r.call(
+                "island.eval",
+                json!({"js": "const boxes = [...document.querySelectorAll('#log > .step')] \
+                    .filter((n) => n.querySelector(':scope > .sub-head')); \
+                  const pill = document.querySelector('#bar [data-act=\"subs\"]'); \
+                  return JSON.stringify({ boxes: boxes.map((n) => { const sub = n.querySelector(':scope > .sub'); \
+                    return { cls: n.className, head: n.querySelector('.sub-head').textContent, \
+                      open: getComputedStyle(sub).display !== 'none', body: sub.textContent }; }), \
+                    pill: pill && getComputedStyle(pill).display !== 'none' ? pill.textContent : null, \
+                    reads: [...document.querySelectorAll('#log > .step > .head .path')].map((p) => p.textContent) });"}),
+            )?;
+            serde_json::from_str(page.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {page}"))
+        };
+        let page = look(&r)?;
+        let boxes = page["boxes"].as_array().cloned().unwrap_or_default();
+        assert_eq!(boxes.len(), 1, "{page}");
+        let head = boxes[0]["head"].as_str().unwrap_or("");
+        assert!(
+            head.contains("Alt ajan") && head.contains("Find the start"),
+            "{page}"
+        );
+        assert!(head.contains("Explore"), "{page}");
+        assert_eq!(boxes[0]["open"], false, "{page}");
+        // Its own tool call is inside it, not a card of the chat's.
+        assert!(!page["reads"].to_string().contains("main.rs"), "{page}");
+        let pill = page["pill"].as_str().unwrap_or("");
+        assert!(
+            pill.contains("1 alt ajan") && pill.contains("bitti"),
+            "{page}"
+        );
+
+        r.call(
+            "island.click",
+            json!({"selector": "#log > .step.ok > .sub-head"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.shown > .sub", "timeout_ms": 10000}),
+        )?;
+        let page = look(&r)?;
+        let b = &page["boxes"][0];
+        assert_eq!(b["open"], true, "{page}");
+        let body = b["body"].as_str().unwrap_or("");
+        assert!(
+            body.contains("Görev") && body.contains("Find where the hub starts"),
+            "{page}"
+        );
+        assert!(
+            body.contains("Sonuç") && body.contains("It starts in main.rs"),
+            "{page}"
+        );
+
+        // Left running, then its agent exits: stopped.
+        send(&r, "run-subagent leave-running")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.run > .sub-head", "timeout_ms": 20000}),
+        )?;
+        send(&r, "exit")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.bad > .sub-head", "timeout_ms": 20000}),
+        )?;
+        let page = look(&r)?;
+        assert_eq!(page["boxes"].as_array().map(Vec::len), Some(2), "{page}");
+        let pill = page["pill"].as_str().unwrap_or("");
+        assert!(
+            pill.contains("2 alt ajan") && pill.contains("bitti"),
+            "{page}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An agent that dies in the middle of a turn: the page says why as the error box (the
 /// chat's last notice), the turn's working line goes, and the next message starts the agent
 /// again and is answered.
@@ -821,11 +914,17 @@ fn the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended() {
     r.end(steps, "quit");
 }
 
-/// The new agent dialog's "Klasör seç…" reaches the window (the shell pane's
-/// `App::PickFolder`, reported as `pick_folder`): the folder picker hangs there.
+/// The new agent dialog's "Klasör seç…" (shown) reaches the window (the shell pane's
+/// `App::PickFolder`, reported as `pick_folder`), which opens the system's folder picker; under
+/// the driver no panel opens and `folder.pick` gives the folder instead. The dialog lists it,
+/// picks it, and the chat "Başlat" starts works there (`agent.start`'s folder).
 #[test]
 fn the_dialogs_pick_folder_reaches_the_window() {
     let s = Scratch::new();
+    s.sign_in("claude");
+    let picked = s.work().join("proje");
+    std::fs::create_dir_all(&picked).unwrap();
+    let picked = picked.display().to_string();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let steps = (|| {
@@ -844,10 +943,31 @@ fn the_dialogs_pick_folder_reaches_the_window() {
         let pressed = shell(
             "const b = [...document.querySelectorAll('.na-modal button')]\
                .find(b => b.textContent.includes('Klasör seç')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
+             if (!b) return 'none'; if (b.offsetParent === null) return 'hidden'; \
+             b.click(); return 'pressed';",
         )?;
         assert_eq!(pressed, "pressed");
         r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": picked}))?;
+        let chosen = r.event("folder_picked", after)?;
+        assert_eq!(chosen["path"], picked);
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+                "text": "proje", "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'merhaba'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        let chat = r.event("chat_started", after)?;
+        assert_eq!(chat["folder"], picked, "{chat}");
         Ok(())
     })();
     r.end(steps, "quit");
