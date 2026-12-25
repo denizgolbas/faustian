@@ -39,6 +39,15 @@
 //! own session, naming the Task as its parent) with its own text, plan and usage (not the chat's),
 //! the tool call's end (without the parent), its report, its end, and the Task's end. With
 //! "leave-running" in the prompt it is session "sub-2" and stops after its tool call, running.
+//!
+//! More of what Claude's adapter sends: a prompt containing "think" first sends its reasoning in
+//! two `agent_thought_chunk`s ("Let me look" and " at the code."). One containing "tool-error"
+//! runs a command that fails (`toolu_fail`: pending, in progress, then failed with the compiler's
+//! error in a console fence); one containing "long-output" runs one whose output is 25 000
+//! characters (`toolu_long`, completed). One containing "fail-midway" streams "Working on it",
+//! starts a tool call (`toolu_mid`, in progress) and then fails its turn ("API Error: Connection
+//! error."); one containing "die-midway" does the same (its tool call `toolu_die`), then the
+//! process exits (code 3).
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -190,6 +199,40 @@ fn main() {
                     std::process::exit(3);
                 }
                 let mut answer = String::new();
+                let up = |u: Value| {
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}}),
+                    )
+                };
+                if text.contains("think") {
+                    for t in ["Let me look", " at the code."] {
+                        up(
+                            json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": t}}),
+                        );
+                    }
+                }
+                if text.contains("fail-midway") || text.contains("die-midway") {
+                    up(
+                        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Working on it"}}),
+                    );
+                    let tool = if text.contains("die-midway") {
+                        "toolu_die"
+                    } else {
+                        "toolu_mid"
+                    };
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": tool, "title": "`cargo test`",
+                        "kind": "execute", "status": "in_progress", "rawInput": {"command": "cargo test"},
+                        "_meta": {"claudeCode": {"toolName": "Bash"}}}),
+                    );
+                    if text.contains("die-midway") {
+                        std::process::exit(3);
+                    }
+                    send(
+                        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "API Error: Connection error."}}),
+                    );
+                    continue;
+                }
                 if text.contains("switch") {
                     mode = "plan".into();
                     send(
@@ -298,11 +341,6 @@ fn main() {
                     }
                 }
                 if text.contains("run-tools") {
-                    let up = |u: Value| {
-                        send(
-                            &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}}),
-                        )
-                    };
                     up(
                         json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_ls", "title": "`ls -la`",
                         "kind": "execute", "status": "pending",
@@ -322,6 +360,29 @@ fn main() {
                         "rawInput": {"file_path": "/work/notes.md", "old_string": "old", "new_string": "new"},
                         "locations": [{"path": "/work/notes.md", "line": 2}],
                         "content": [{"type": "diff", "path": "/work/notes.md", "oldText": "old", "newText": "new"}]}),
+                    );
+                }
+                if text.contains("tool-error") {
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_fail", "title": "`cargo build`",
+                        "kind": "execute", "status": "pending", "rawInput": {"command": "cargo build"},
+                        "_meta": {"claudeCode": {"toolName": "Bash"}}}),
+                    );
+                    up(
+                        json!({"sessionUpdate": "tool_call_update", "toolCallId": "toolu_fail", "status": "in_progress"}),
+                    );
+                    up(
+                        json!({"sessionUpdate": "tool_call_update", "toolCallId": "toolu_fail", "status": "failed",
+                        "content": [{"type": "content", "content": {"type": "text",
+                            "text": "```console\nerror[E0425]: cannot find value `x` in this scope\n```"}}]}),
+                    );
+                }
+                if text.contains("long-output") {
+                    let long = "0123456789".repeat(2500);
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_long", "title": "`cat big.log`",
+                        "kind": "execute", "status": "completed", "rawInput": {"command": "cat big.log"},
+                        "content": [{"type": "content", "content": {"type": "text", "text": format!("```console\n{long}\n```")}}]}),
                     );
                 }
                 if text.contains("options?") {
