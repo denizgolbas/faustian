@@ -663,6 +663,10 @@ fn the_panes_wiring_works_in_the_window() {
             foot["select"], "none",
             "the command can be selected: {foot}"
         );
+        assert_eq!(
+            foot["ws"], "pre-line",
+            "the command stays on a line of its own: {foot}"
+        );
         shell(
             "[...document.querySelectorAll('button')]\
                .find(b => b.textContent.trim() === 'Vazgeç').click(); return 'ok';",
