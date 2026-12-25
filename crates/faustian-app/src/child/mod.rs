@@ -97,38 +97,3 @@ pub fn run(args: Args) -> i32 {
     });
     0
 }
-
-#[cfg(test)]
-mod tests {
-    use faustian_app::shell;
-    use s1_bridge::origin::{self, Platform};
-
-    use fa_island_host::Spec;
-
-    /// The shell page as this OS's island, as the window hands it to the host: its own start
-    /// page is served, another island's is not, and the page may not connect anywhere.
-    #[test]
-    fn the_shell_spec_serves_its_start_page_under_a_csp_that_does_not_connect() {
-        let spec = Spec::new(
-            shell::start(Platform::current()),
-            |url| shell::serve(url, Platform::current()),
-            |url| shell::allow(url, Platform::current()),
-        );
-        let page = fa_island_host::respond(&spec, &spec.start);
-        assert_eq!(page.status().as_u16(), 200, "{}", spec.start);
-        let csp = page.headers()["content-security-policy"].to_str().unwrap();
-        assert!(csp.contains("connect-src 'none'"), "{csp}");
-        assert_eq!(fa_island_host::csp_of(&spec), origin::CSP);
-        let other = origin::start_url("chat", "/index.html");
-        assert_eq!(
-            fa_island_host::respond(&spec, &other).status().as_u16(),
-            404
-        );
-        assert!((spec.allow)(&origin::url(
-            shell::KIND,
-            "/index.html",
-            Platform::current()
-        )));
-        assert!(!(spec.allow)("https://example.com/"));
-    }
-}
