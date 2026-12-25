@@ -19,14 +19,12 @@ on:
       - "rust-toolchain.toml"
       - ".github/workflows/update.yml"
   pull_request:
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
     paths:
       - "crates/faustian-update/**"
       - "xtask/**"
       - "schema/update-*.json"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "deny.toml"
-      - "rust-toolchain.toml"
       - ".github/workflows/update.yml"
   workflow_dispatch:
 

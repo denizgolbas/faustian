@@ -10,7 +10,9 @@ on:
     branches: [v3]
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-freeze/**", "crates/s1-bridge/**", "crates/s1-island-linux/src/**", "plan/18-limitler-tr.md", ".github/workflows/s1-freeze.yml"]
   pull_request:
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-freeze/**", "crates/s1-bridge/**", "crates/s1-island-linux/src/**", "plan/18-limitler-tr.md", ".github/workflows/s1-freeze.yml"]
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
+    paths: ["crates/s1-freeze/**", "crates/s1-bridge/**", "crates/s1-island-linux/src/**", "plan/18-limitler-tr.md", ".github/workflows/s1-freeze.yml"]
   workflow_dispatch:
 
 permissions:

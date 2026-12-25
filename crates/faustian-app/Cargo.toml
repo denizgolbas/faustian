@@ -1,0 +1,41 @@
+[package]
+name = "faustian-app"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Ü0 (ydm9g7, 6ywhky): the Faustian app. A GPUI window with a native top bar and the shell as a web island (bridge v1), connected to faustiand (AppHub)."
+
+# On by default so that a plain `cargo run -p faustian-app` builds on a Mac without Xcode's
+# Metal Toolchain component (the shaders are compiled when the app starts). It changes nothing
+# on Linux and Windows.
+[features]
+default = ["runtime-shaders"]
+runtime-shaders = ["gpui_platform/runtime_shaders"]
+
+[[bin]]
+name = "faustian-app"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+fa-island-proto = { path = "../fa-island-proto" }
+faustian-hub-client = { path = "../faustian-hub-client" }
+faustian-hub-life = { path = "../faustian-hub-life" }
+faustian-link = { path = "../faustian-link" }
+faustiand = { path = "../faustiand" }
+gpui.workspace = true
+gpui_platform.workspace = true
+s1-bridge = { path = "../s1-bridge" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "macros"] }
+
+# The island host is macOS first (Ü0, plan/13); the Linux and Windows hosts come from S3's
+# (WebKitGTK, WebView2). Until then the binary says that its host is pending there.
+[target.'cfg(target_os = "macos")'.dependencies]
+wry = { version = "=0.58.2", default-features = false }
+objc2 = "0.6"
+raw-window-handle = "0.6"
+
+[dev-dependencies]
+tempfile = "3"

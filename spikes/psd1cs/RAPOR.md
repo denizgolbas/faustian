@@ -2,6 +2,8 @@
 
 Madde: psd1cs (üst: 37fmyg, P0 denemeleri). Alt işler UI-S3.1 … UI-S3.6. Kod: `crates/s3-chats` (köprü v0, `crates/s1-bridge`, üzerine). CI: `.github/workflows/s3-chats.yml`. PR: denizgolbas/faustian #169. Ek: [`v2-sayfa-notlari.md`](v2-sayfa-notlari.md) (v2 sayfalarının tek başına ne okuduğu, ne yolladığı). Windows kökeni kararı sonradan ayrı PR'la (`fix/origin-localhost`) uygulandı; #169'daki yama dosyası (`origin-localhost.patch`) o PR'da kaldırıldı (§1, "Karar ve uygulama").
 
+**macOS sonradan ölçüldü: [`RAPOR-macos.md`](RAPOR-macos.md)** (ikinci adım, PR #173; bir GitHub macOS koşucusunda). Aşağıda "macOS ölçülmedi" diyen her yer bu raporun yazıldığı anı anlatır.
+
 Bütün sayılar tek bir CI koşusundan: `s3-chats` koşusu 51790580213, commit c6f1388 (GitHub'ın barındırdığı koşucular: `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm`). **macOS'ta hiçbir şey ölçülmedi ve koşulmadı**: bu denemenin macOS barındırıcısı yok (aşağıda "Ölçülmeyenler"). Bu Mac'te yalnız derleme, birim testleri ve ekransız Linux kapsayıcısında işlev denemesi yapıldı; oradan hiçbir sayı bu rapora girmedi.
 
 **Düzeltmeler (#169'un bağımsız incelemesinden; `fix/origin-localhost` PR'ında yapıldı, sayılar yine 51790580213 koşusunun kayıtlarından):**

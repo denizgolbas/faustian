@@ -1863,6 +1863,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "faustian-agent"
+version = "0.0.0"
+dependencies = [
+ "faustian-link",
+ "libc",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "faustian-app"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "fa-island-proto",
+ "faustian-hub-client",
+ "faustian-hub-life",
+ "faustian-link",
+ "faustiand",
+ "gpui",
+ "gpui_platform",
+ "objc2 0.6.5",
+ "raw-window-handle",
+ "s1-bridge",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "wry",
+]
+
+[[package]]
 name = "faustian-bench"
 version = "0.1.0"
 dependencies = [
@@ -6048,6 +6080,8 @@ dependencies = [
  "gpui_platform",
  "gtk",
  "http",
+ "libc",
+ "objc2 0.6.5",
  "raw-window-handle",
  "s1-bridge",
  "serde",
