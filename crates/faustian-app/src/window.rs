@@ -441,8 +441,9 @@ impl AppWindow {
         report("closed", json!({"ms": ms(self.started)}));
     }
 
-    /// Closes the window as its close button would (a smoke run that is done).
-    fn close(&mut self, window: &mut Window) {
+    /// Closes the window as its close button would (a smoke run that is done, the driver's
+    /// `close`).
+    pub(crate) fn close(&mut self, window: &mut Window) {
         self.closing();
         window.remove_window();
     }
