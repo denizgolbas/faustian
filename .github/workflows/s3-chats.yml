@@ -1,0 +1,217 @@
+name: s3-chats
+
+# Spike S3 (psd1cs): today's shell page and six chat pages, one web view per pane, on bridge v0.
+# v2's pages are taken from a pinned commit of this repository's main branch (not copied),
+# fed synthetic chats by a fake hub, and measured: console errors, streaming, first paint and
+# frozen-to-live, scrolling 5,000 items, memory per island. On Windows it also runs the origin
+# experiment: which host names WebView2 looks up for each candidate island origin.
+on:
+  push:
+    branches: [v3]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s3-chats/**", "crates/s1-bridge/**", ".github/workflows/s3-chats.yml"]
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s3-chats/**", "crates/s1-bridge/**", ".github/workflows/s3-chats.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to the same pull request cancels its older runs; pushes to v3 never cancel.
+  group: s3-chats-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # v2 (branch main) as of 24 Dec 2026: the pages under extension/media and the strings.
+  V2_COMMIT: 824d0c72e2be5b9f705423630369596fed6bf4ba
+
+jobs:
+  linux:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu,  runner: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: v2 pages (pinned commit of main, only the page files and the strings)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.V2_COMMIT }}
+          path: v2
+          sparse-checkout: |
+            extension/media
+            extension/i18n.js
+            extension/i18n-browser.js
+            extension/i18n-machines.js
+          sparse-checkout-cone-mode: false
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+
+      - name: Linux packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
+            xvfb x11-utils fonts-dejavu-core dbus dbus-x11 at-spi2-core
+          dpkg-query -W libwebkit2gtk-4.1-0 xvfb
+          nproc; free -m | head -2
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+
+      - name: fmt
+        run: cargo fmt --check -p s3-chats
+
+      - name: clippy
+        run: |
+          cargo clippy --locked -p s3-chats --all-targets -- -D warnings
+          cargo clippy --locked -p s3-chats --all-targets --features test-hooks -- -D warnings
+
+      - name: test
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked -p s3-chats
+          cargo test --locked -p s3-chats --features test-hooks
+
+      - name: build release
+        id: build
+        if: ${{ !cancelled() }}
+        run: cargo build --locked --release -p s3-chats
+
+      - name: v2 strings
+        if: ${{ !cancelled() }}
+        run: crates/s3-chats/ci/prepare.sh v2/extension out/strings.json
+
+      # One process per scenario, headless (Xvfb, no window manager). The runs named -nocomp
+      # repeat a scenario with WebKitGTK's accelerated compositing off (see run-linux.sh).
+      - name: scenarios
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          crates/s3-chats/ci/run-linux.sh target/release/faustian-s3-chats v2/extension/media \
+            out/strings.json out/runs
+
+      # Self-test of the checks, with a test-hooks build: one run per deliberate fault
+      # (src/mutate.rs). A fault the checks miss fails this step.
+      - name: self-check (five faults on purpose, six runs, test-hooks build)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo build --locked --release -p s3-chats --features test-hooks
+          mkdir -p out/faults
+          set -o pipefail
+          crates/s3-chats/ci/mutations.sh target/release/faustian-s3-chats v2/extension/media \
+            out/strings.json out/faults | tee out/faults/result.txt
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.target }} (${{ matrix.runner }})"
+            python3 crates/s3-chats/ci/summary.py out/runs || echo "no summary"
+            echo "#### self-check"
+            echo '```'; cat out/faults/result.txt 2>/dev/null || echo "no result"; echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: s3-chats-${{ matrix.target }}
+          path: out/
+          if-no-files-found: warn
+
+  windows:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc,  runner: windows-2025 }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: v2 pages (pinned commit of main, only the page files and the strings)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.V2_COMMIT }}
+          path: v2
+          sparse-checkout: |
+            extension/media
+            extension/i18n.js
+            extension/i18n-browser.js
+            extension/i18n-machines.js
+          sparse-checkout-cone-mode: false
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+
+      - name: clippy
+        run: cargo clippy --locked -p s3-chats --all-targets -- -D warnings
+
+      - name: test
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p s3-chats
+
+      - name: build release
+        id: build
+        if: ${{ !cancelled() }}
+        run: cargo build --locked --release -p s3-chats
+
+      - name: v2 strings
+        if: ${{ !cancelled() }}
+        run: crates/s3-chats/ci/prepare.sh v2/extension out/strings.json
+
+      # First question of the item: which host names does WebView2 look up for each
+      # candidate island origin? Packets on port 53 and the DNS Client log are the witnesses.
+      - name: origin experiment (DNS capture)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: >
+          crates/s3-chats/ci/origin-dns.ps1 -Exe target/release/faustian-s3-chats.exe
+          -Media v2/extension/media -Strings out/strings.json -Out out/origin
+
+      - name: scenarios
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: >
+          crates/s3-chats/ci/run-win.ps1 -Exe target/release/faustian-s3-chats.exe
+          -Media v2/extension/media -Strings out/strings.json -Out out/runs
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.target }} (${{ matrix.runner }})"
+            python crates/s3-chats/ci/summary.py out/runs out/origin || echo "no summary"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: s3-chats-${{ matrix.target }}
+          path: out/
+          if-no-files-found: warn

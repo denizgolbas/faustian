@@ -1,0 +1,10 @@
+# Flaky tests that run nightly but do not block PRs (plan/10 §7.3 rule 8). Checked by ci/quarantine.py.
+# Limits: at most 10 entries, 7 days each (then fix, or delete with a human's approval), and a
+# quarantined test must not prove a parity row or gate item. Changes to this file need a human review.
+# An entry is a table; `name` is the test as `cargo nextest list` prints it:
+#
+# [[test]]
+# name = "faustian-buffer::undo redo_after_hunk_reject"   # "binary_id test", as cargo nextest list prints it
+# owner = "name of the person or agent who fixes it"
+# since = "2026-12-25"
+# reason = "one line: how it fails"
