@@ -89,6 +89,22 @@
         },
         "important": {
           "type": "boolean"
+        },
+        "permission": {
+          "type": "object",
+          "description": "The permission question the chat waits on (state permission): its title (at most 120 characters) and its item id (permission.answer's item); absent when none is open.",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "item": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "item"
+          ]
         }
       },
       "required": [

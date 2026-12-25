@@ -206,6 +206,14 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "outcome": "limit", "resetsAt": 1767225600000u64, "subagents": 2,
         "first": "Plan the move:\nthen ship it"});
     same::<ChatSummary>(&row, "a limit row");
+    // A chat waiting on a permission question says which.
+    let asking = serde_json::json!({"key": "hub:2", "nickname": "Docs", "state": "permission",
+        "waitingPermission": true, "permission": {"title": "Run ls", "item": "i-7"}});
+    same::<ChatSummary>(&asking, "a row that asks");
+    assert_eq!(
+        check_data("chats.list", Some(&serde_json::json!([asking]))),
+        ""
+    );
     let mut bad = row.clone();
     bad["subagents"] = serde_json::json!(-1);
     assert_ne!(

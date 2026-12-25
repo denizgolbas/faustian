@@ -1723,6 +1723,15 @@ pub struct ChatSummary {
     pub starred: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub important: Option<bool>,
+    /// The permission question the chat waits on (state permission): its title (at most 120 characters) and its item id (permission.answer's item); absent when none is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<ChatSummaryPermission>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatSummaryPermission {
+    pub title: String,
+    pub item: String,
 }
 
 /// A chat item in short text (v2 link/transcript.js compact()).

@@ -835,7 +835,7 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
             list["Chat 2"]["line"]
                 .as_str()
                 .unwrap_or("")
-                .starts_with("İzin: onayını bekliyor"),
+                .starts_with("İzin: touch a file"),
             "{list}"
         );
         assert_eq!(list["Chat 3"]["line"], "✓ Bitti", "{list}");
@@ -889,7 +889,7 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
             list["Chat 2"]["line"]
                 .as_str()
                 .unwrap_or("")
-                .starts_with("İzin: onayını bekliyor"),
+                .starts_with("İzin: touch a file"),
             "{list}"
         );
         // The shown chat stayed Chat 3.

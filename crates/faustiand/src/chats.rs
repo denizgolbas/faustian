@@ -267,7 +267,30 @@ impl Chat {
         if let Some(t) = self.title() {
             row["title"] = json!(t);
         }
+        if let Some(p) = self.open_permission() {
+            row["permission"] = p;
+        }
         row
+    }
+
+    /// The permission question the chat waits on (its latest open one): `{title, item}`, the
+    /// title at most [`TITLE_MAX`] characters. Looked for only while the chat asks.
+    fn open_permission(&self) -> Option<Value> {
+        if self.state != "permission" {
+            return None;
+        }
+        let p = self
+            .items
+            .iter()
+            .rev()
+            .find(|i| i["kind"] == "permission" && i["state"] == "open")?;
+        let title: String = p["title"]
+            .as_str()
+            .unwrap_or("")
+            .chars()
+            .take(TITLE_MAX)
+            .collect();
+        Some(json!({"title": title, "item": p["id"]}))
     }
 
     /// The chat's title: the first line of its first user message, at most [`TITLE_MAX`]
@@ -670,6 +693,29 @@ mod tests {
         let typed: faustian_proto::generated::types::ChatSummary =
             serde_json::from_value(c.summary()).unwrap();
         assert_eq!(typed.waiting_permission, Some(false));
+    }
+
+    #[test]
+    fn a_row_says_the_permission_question_it_waits_on() {
+        let mut c = chat();
+        let obj = |v: Value| v.as_object().unwrap().clone();
+        let (_, id) = c.add_item(obj(
+            json!({"kind": "permission", "title": "Run ls", "state": "open"}),
+        ));
+        assert!(
+            c.summary().get("permission").is_none(),
+            "only while it asks"
+        );
+        c.state = "permission".into();
+        assert_eq!(
+            c.summary()["permission"],
+            json!({"title": "Run ls", "item": id})
+        );
+        let typed: faustian_proto::generated::types::ChatSummary =
+            serde_json::from_value(c.summary()).unwrap();
+        assert_eq!(typed.permission.unwrap().title, "Run ls");
+        c.items[0]["state"] = json!("decided");
+        assert!(c.summary().get("permission").is_none(), "answered");
     }
 
     #[test]
