@@ -395,7 +395,7 @@ test('a decision is on disk before append returns; observations within 100 ms', 
   let syncs = 0;
   let segmentFd = null;
   const counting = wrapFs({
-    openSync: (file, ...rest) => { const fd = fs.openSync(file, ...rest); if (String(file).endsWith('.jsonl') && rest[0] === 'a') { segmentFd = fd; } return fd; },
+    openSync: (file, ...rest) => { const fd = fs.openSync(file, ...rest); if (String(file).endsWith('.jsonl') && typeof rest[0] === 'number') { segmentFd = fd; } return fd; },
     fsyncSync: (fd) => { if (fd === segmentFd) { syncs++; } return fs.fsyncSync(fd); },
   });
   const ledger = open(reviewRoot, { fs: counting });
@@ -430,8 +430,8 @@ test('a write that fails half way leaves no half line behind', (t) => {
       if (fail && Buffer.isBuffer(buffer)) {
         const mode = fail;
         fail = null;
-        if (mode === 'short') { return fs.writeSync(fd, buffer, offset, Math.floor(length / 2)); }
-        fs.writeSync(fd, buffer, offset, Math.floor(length / 2));
+        if (mode === 'short') { return fs.writeSync(fd, buffer, offset, Math.floor(length / 2), ...rest); }
+        fs.writeSync(fd, buffer, offset, Math.floor(length / 2), ...rest);
         throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
       }
       return fs.writeSync(fd, buffer, offset, length, ...rest);
@@ -445,10 +445,15 @@ test('a write that fails half way leaves no half line behind', (t) => {
   ledger.append([closed(), closed()]);
   assert.deepEqual(linesOf(segmentFile(reviewRoot)).map((r) => r.seq), [1, 2, 3]);
   const three = fs.readFileSync(segmentFile(reviewRoot));
-  // The disk is full half way through a batch.
+  // The disk is full half way through a batch: half of it reaches the file, then the write fails.
+  let longest = 0;
+  const watching = failing.ftruncateSync;
+  failing.ftruncateSync = (fd, len) => { longest = Math.max(longest, fs.fstatSync(fd).size); return fs.ftruncateSync(fd, len); };
   fail = 'throw';
   assert.throws(() => ledger.append([decided(), closed()]), (e) => e.code === 'io' && e.detail.cause === 'ENOSPC');
   assert.deepEqual(fs.readFileSync(segmentFile(reviewRoot)), three, 'the half batch is taken back');
+  assert.ok(longest > three.length, 'and it had reached the file');
+  failing.ftruncateSync = watching;
   assert.equal(ledger.lastSeq, 3);
   assert.deepEqual(ledger.append(closed()).map((r) => r.seq), [4], 'and the ledger goes on');
   ledger.close();

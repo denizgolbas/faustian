@@ -47,6 +47,11 @@ const SYNC_WITHIN_MS = 100;
 const START_SLACK_MS = 5000;
 /** A lock file that cannot be read is someone's half-written lock for this long, then stale. */
 const UNREADABLE_LOCK_MS = 10000;
+/**
+ * How a segment is opened: for writing, made when missing, never emptied. Not in append mode:
+ * Windows cannot shorten a file opened so, and a batch that fails half way must be taken back.
+ */
+const SEGMENT_FLAGS = nodeFs.constants.O_WRONLY | nodeFs.constants.O_CREAT;
 /** serde_json (the Rust reader) refuses JSON nested deeper than this. */
 const MAX_DEPTH = 127;
 
@@ -442,7 +447,8 @@ class Ledger {
     const fs = this._fs;
     let done = 0;
     try {
-      while (done < bytes.length) { done += fs.writeSync(this._fd, bytes, done, bytes.length - done); }
+      // At a position of our own: the one writer knows where the segment ends.
+      while (done < bytes.length) { done += fs.writeSync(this._fd, bytes, done, bytes.length - done, this._segmentBytes + done); }
     } catch (e) {
       // Undo a part of a batch, so that the next record does not follow half a line.
       try { fs.ftruncateSync(this._fd, this._segmentBytes); } catch { this._broken = true; }
@@ -457,8 +463,8 @@ class Ledger {
     this.flush();
     fs.closeSync(this._fd);
     this.segment += 1;
-    // 'ax': a segment is never opened over a file that is already there.
-    this._fd = fs.openSync(path.join(this.dir, 'ledger', segmentName(this.segment)), 'ax', 0o600);
+    // Exclusive: a segment is never opened over a file that is already there.
+    this._fd = fs.openSync(path.join(this.dir, 'ledger', segmentName(this.segment)), SEGMENT_FLAGS | nodeFs.constants.O_EXCL, 0o600);
     this._segmentBytes = 0;
     syncDir(fs, path.join(this.dir, 'ledger'));
   }
@@ -587,7 +593,7 @@ function openLedger(o) {
         repaired = { segment, offset: bytes, bytes: size - bytes };
       }
     }
-    fd = fs.openSync(file, 'a', 0o600);
+    fd = fs.openSync(file, SEGMENT_FLAGS, 0o600);
     if (!s.scan) { syncDir(fs, ledgerDir); }
     return new Ledger({ ...base, lastSeq: s.lastSeq, segment, repaired, _fd: fd, _token: token, _segmentBytes: bytes });
   } catch (e) {
