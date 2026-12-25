@@ -77,7 +77,13 @@ pub fn asset(path: &str) -> Option<Asset> {
         // The focus handover (crate::focus): the page's parts and its list's keys; Escape
         // stays v2's own key (it closes its menus, dialogs and panels).
         "/focus.js" => (JS, crate::focus::PAGE_JS),
-        "/shell/focus-start.js" => (JS, crate::focus::SHELL_START_JS),
+        // (Made once: it begins with the page's language, from `crate::lang`.)
+        "/shell/focus-start.js" => (JS, {
+            static START: std::sync::OnceLock<&'static [u8]> = std::sync::OnceLock::new();
+            START.get_or_init(|| {
+                Box::leak(crate::focus::shell_start_js().into_boxed_str()).as_bytes()
+            })
+        }),
         // The theme variables a VS Code web view gave v2's pages: the chat page's.
         "/shell/theme.css" => (CSS, include_bytes!("../assets/chat/theme.css")),
         p => match p
