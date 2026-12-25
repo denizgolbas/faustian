@@ -9,10 +9,10 @@ flags: [p1, hub, opus]
 blockedBy: [s0dggk, vymb19]
 createdBy: agent
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-25T18:23:51Z
-rev: 10
+updated: 2026-12-25T19:42:04Z
+rev: 11
 pr: https://github.com/denizgolbas/faustian/pull/179
-account: claude-altay-ea-claude
+account: claude-retrocket
 effort: high
 mode: auto
 model: opus
@@ -32,7 +32,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-ag
 ## Atama
 
 - Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
-- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Hesap: `claude-retrocket`
 - Gözden geçiren: `fable` (Fable 5.2) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — hub çekirdek zinciri

@@ -5,3 +5,6 @@
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","reviewAccount","description"]}
 {"at":"2026-12-25T18:21:17Z","by":"agent Uşak 101","kind":"edit","fields":["status","draft","owner","account"],"note":"başladı (Ü0, koordinatör); bağdaştırıcı ayrı crate, sahte kaynakla"}
 {"at":"2026-12-25T18:33:27Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #186: fa-chat-pane (model, pane, replay, v1 shim); app wiring next"}
+{"at":"2026-12-25T18:42:26Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #194: refetch, permission.answer, draft survives freezing (#186 merged at 0c404bd6)"}
+{"at":"2026-12-25T19:39:10Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #197: fa-chat-live, pane against faustiand (e2e with stand-in agent); #194 merged at e9f56cd1"}
+{"at":"2026-12-25T19:40:40Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #199: faustiand meta filled in for v2 page (#197 merged)"}

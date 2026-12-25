@@ -9,10 +9,10 @@ flags: [p1, hub, fable]
 blockedBy: [zzweap]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-25T18:33:10Z
-pr: https://github.com/denizgolbas/faustian/pull/185
-rev: 7
-account: claude-altay-ea-claude
+updated: 2026-12-25T19:42:04Z
+pr: https://github.com/denizgolbas/faustian/pull/198
+rev: 10
+account: claude-retrocket
 effort: high
 mode: auto
 model: fable
@@ -31,7 +31,7 @@ Kaynak: üst madde (b353bx); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 ## Atama
 
 - Araç ve model: `tool: claude` · `model: fable` (Fable 5.2) · `effort: high` · `mode: auto`
-- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Hesap: `claude-retrocket`
 - Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — faustiand alt işleri

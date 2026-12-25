@@ -7,7 +7,9 @@ on:
     branches: [v3]
     paths: ["crates/faustian-watchdog/**", "Cargo.lock", "rust-toolchain.toml", ".github/workflows/watchdog.yml"]
   pull_request:
-    paths: ["crates/faustian-watchdog/**", "Cargo.lock", "rust-toolchain.toml", ".github/workflows/watchdog.yml"]
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
+    paths: ["crates/faustian-watchdog/**", ".github/workflows/watchdog.yml"]
   workflow_dispatch:
 
 permissions:
