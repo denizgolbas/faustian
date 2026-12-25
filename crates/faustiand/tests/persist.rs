@@ -145,6 +145,10 @@ async fn a_chat_comes_back_when_the_hub_starts_again() {
         (Some(chat.as_str()), Some("idle"))
     );
     assert_eq!(row["nickname"], before["meta"]["nickname"]);
+    assert_eq!(
+        row["sleeping"], true,
+        "no agent behind it until the next message"
+    );
     let (page, mut events) = b.subscribe_chat(&chat).await.unwrap();
     assert_eq!(
         texts(&page),
