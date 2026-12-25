@@ -2237,8 +2237,10 @@ fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
 
         let after = r.seq()?;
         r.call("menu.run", json!({"name": "Yeni ajan"}))?;
-        let ran = r.event("menu", after)?;
-        assert_eq!(ran["action"], "agent.new", "{ran}");
+        // The key table's `action` line, as a chord's, from the menu.
+        let ran = r.event("action", after)?;
+        assert_eq!(ran["id"], "agent.new", "{ran}");
+        assert_eq!(ran["source"], "menu", "{ran}");
         r.event("new_agent_dialog", after)?;
 
         let after = r.seq()?;

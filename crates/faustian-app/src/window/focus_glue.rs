@@ -274,7 +274,6 @@ impl AppWindow {
 
     /// Runs an action of the key table that came from a menu item, not from a key: the same
     /// `action` event line as a key's (source "menu", no chord), then what the app does for it.
-    #[allow(dead_code)] // for the menu bar (6ywhky), not built yet
     pub(crate) fn focus_menu_action(
         &mut self,
         action: &str,
