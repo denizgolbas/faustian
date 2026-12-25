@@ -7,6 +7,7 @@ publish.workspace = true
 description = "g3y7t7: the chat pane's adapter between the hub's chat.* ops and v2's chat page on bridge v1"
 
 [dependencies]
+jiff = "0.2"
 fa-island-proto = { path = "../fa-island-proto" }
 s1-bridge = { path = "../s1-bridge" }
 serde_json = "1"

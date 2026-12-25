@@ -32,6 +32,7 @@
 //!   v1, and the page skeleton.
 
 pub mod model;
+pub mod outcome;
 pub mod page;
 pub mod pane;
 pub mod replay;
