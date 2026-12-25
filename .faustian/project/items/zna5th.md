@@ -3,13 +3,13 @@ id: zna5th
 parent: 37fmyg
 order: fo
 title: "Deneme S2: GPUI ile ekran okuyucu"
-status: toReview
+status: done
 flags: [p0, ui, opus]
 blockedBy: [gnqk3g]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-25T01:28:28Z
-rev: 10
+updated: 2026-12-25T03:04:22Z
+rev: 12
 owner: agent Maraba Faik
 pr: https://github.com/denizgolbas/faustian/pull/151
 account: claude-altay-ea-claude
