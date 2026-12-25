@@ -41,6 +41,8 @@ Komutlar (`design/tools` içinde, bir kez `npm ci`):
 | `node gallery.mjs` | `index.html` |
 | `node check.mjs [--screen a,b] [--quick]` | denetim (tuşlar dahil: aşağıda); hata varsa çıkış 1. CI: `.github/workflows/design.yml` |
 | `node selftest.mjs` | denetimin sınanması: bilinen 29 bozukluğun her biri kırmızı vermeli; CI'da da koşar |
+| `node frame.mjs` → `python3 pack-screenshots.py` | cbs19b: beta ekran görüntüleri: `screenshots.txt`'teki ekranlar, koyu·TR ve açık·EN, macOS / Windows / Linux pencere çerçevesiyle (çerçeve HTML/CSS/SVG, kendi çizimimiz), ≥ 2560 px, `design/screenshots/<ekran>.<tema>.<dil>.<os>.webp` |
+| `node check-screenshots.mjs [--selftest]` | listedeki ekranın görüntüsü yok / 2560 px'ten dar / ad eşleşmiyor ise kırmızı; `--selftest` bilerek bozar |
 | `node icons.mjs <lucide-static/icons>` | `icons/kaynak.json` → `icons.css` |
 
 Hiçbir araç pencere açmaz ve öne gelmez (Playwright headless).

@@ -1,0 +1,10 @@
+# cbs19b: beta ekran görüntüsü listesi (bir satır = bir ekran kimliği; kimlikler tasarım kataloğundan olmalı).
+# Her biri için ekran.tema.dil.os.webp: koyu·TR ve açık·EN × mac, win, linux.
+pano
+ajanlar
+odak
+yeni-ajan
+inceleme
+bekleyenler
+komut-paleti
+onizleme-telefon
