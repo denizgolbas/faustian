@@ -75,8 +75,8 @@ jobs:
       - name: tests (nextest, 2 retries, quarantined tests left out)
         run: |
           # Linux on a PR: only the integration tests (unit tests ran in ci-pr-fast). Else every target.
-          if [ "$RUNNER_OS" = Linux ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then targets="--test *"; else targets="--all-targets"; fi
-          cargo nextest run --locked --workspace --all-features $targets --profile ci \
+          if [ "$RUNNER_OS" = Linux ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then targets=(--test '*'); else targets=(--all-targets); fi
+          cargo nextest run --locked --workspace --all-features "${targets[@]}" --profile ci \
             --no-tests=pass -E "$(python3 ci/quarantine.py skip)"
       - name: harness=false test binaries (cargo test)
         run: cargo test --locked -p t02-headless --all-features --test render_image
