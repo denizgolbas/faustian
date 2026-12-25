@@ -100,7 +100,7 @@ class Document extends Target {
   }
 }
 
-function page(reserved = ["ctrl-k", "f6"]) {
+function page(reserved = ["ctrl-k", "f6"], options = undefined) {
   const sent = [];
   const win = new Target();
   const doc = new Document(win);
@@ -130,7 +130,7 @@ function page(reserved = ["ctrl-k", "f6"]) {
   doc.body.firstChild = one;
   doc.body.insertBefore = (el) => doc.children.unshift(el);
   doc.body.appendChild = (el) => doc.children.push(el);
-  ctx.faustianFocus.start({ reserved });
+  ctx.faustianFocus.start({ reserved }, options);
   const [before] = doc.children;
   const after = doc.children.at(-1);
   const flush = () => {
@@ -312,6 +312,19 @@ test("Escape leaves only when no handler of the page used it", () => {
   p.press({ key: "Escape", code: "Escape" });
   p.press({ key: "Escape", code: "Escape", shiftKey: true });
   assert.equal(p.of("focus.leave").length, 1);
+});
+
+test("a page that keeps Escape for itself: start with escape false", () => {
+  const p = page(["f6"], { escape: false });
+  p.field.focus();
+  p.press({ key: "Escape", code: "Escape" });
+  assert.deepEqual(p.of("focus.leave"), []);
+  // The rest is unchanged: reserved chords and Tab past the end still work.
+  p.press({ key: "F6", code: "F6" });
+  assert.deepEqual(p.of("key.chord"), [{ chord: "f6", repeat: false }]);
+  p.two.focus();
+  p.after.focus();
+  assert.deepEqual(p.of("focus.leave"), [{ dir: "next" }]);
 });
 
 test("focus.changed: sent when it changes, with role, label and editable", () => {
