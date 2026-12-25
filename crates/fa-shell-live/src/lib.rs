@@ -80,7 +80,9 @@ pub async fn run(
     mut input: mpsc::UnboundedReceiver<ShellIn>,
     out: mpsc::UnboundedSender<ToWindow>,
 ) {
-    let mut pane = ShellPane::new(&folder, &logo_base);
+    // The sign-in command on screen says the home folder as `$HOME`.
+    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok();
+    let mut pane = ShellPane::new(&folder, &logo_base).with_home(home);
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
     let mut events: Option<EventStream> = None;
     let mut outs = pane.start();
