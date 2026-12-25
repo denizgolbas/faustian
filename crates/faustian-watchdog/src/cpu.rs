@@ -45,3 +45,30 @@ pub fn thread_cpu_time() -> Option<Duration> {
 pub fn thread_cpu_time() -> Option<Duration> {
     None
 }
+
+/// Context switches of the calling thread so far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switches {
+    /// The thread gave up the CPU itself: it blocked (sleep, I/O, a lock, a socket).
+    pub voluntary: u64,
+    /// The scheduler took the CPU away from a thread that was still runnable.
+    pub involuntary: u64,
+}
+
+/// Context switch counts of the calling thread, where the platform gives them cheaply: Linux only
+/// (`getrusage(RUSAGE_THREAD)`). macOS and Windows return `None`.
+#[cfg(target_os = "linux")]
+pub fn thread_switches() -> Option<Switches> {
+    // SAFETY: an all-zero rusage is a valid value, and `ru` is a valid out pointer.
+    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::getrusage(libc::RUSAGE_THREAD, &mut ru) };
+    (rc == 0).then(|| Switches {
+        voluntary: ru.ru_nvcsw as u64,
+        involuntary: ru.ru_nivcsw as u64,
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn thread_switches() -> Option<Switches> {
+    None
+}

@@ -12,27 +12,34 @@
 //! // ... handle the event ...
 //! ```
 //!
-//! # Wall time and CPU time
+//! # Wall time, CPU time and why a turn was slow
 //!
-//! A stall is reported in **wall time**, because that is what the user feels. Each span also records
-//! the **CPU time** of the UI thread. When the wall time is over the limit, the stall is classed:
+//! A stall is reported in **wall time**, because that is what the user feels. Each span also
+//! records the **CPU time** of the UI thread, and where the platform allows it the thread's context
+//! switches. When the wall time is over the limit, the stall is classed:
 //!
-//! - [`Kind::Busy`]: the thread used at least the limit in CPU time. It did the work itself. This
-//!   is the class that fails a gate ([`Watchdog::assert_no_stalls`]).
-//! - [`Kind::Starved`]: the thread used less than the limit in CPU time, so most of the wall time it
-//!   was not running. On a loaded CI runner this is the scheduler keeping a 2 ms turn off the CPU.
-//!   It is reported ([`Watchdog::starved`]) but does not fail the gate.
+//! - [`Kind::Busy`]: the thread used at least the limit in CPU time. It did the work itself.
+//! - [`Kind::Blocked`]: it used less CPU than the limit **and** gave up the CPU itself during the
+//!   span (a voluntary context switch): it waited on a sleep, disk, keychain, socket or lock. This
+//!   is the B17 violation the rule is about.
+//! - [`Kind::Starved`]: it used less CPU than the limit and never blocked: the scheduler kept a
+//!   runnable thread off the CPU (a loaded CI runner). Reported, not a failure on its own.
 //!
-//! Limits of this split, stated plainly:
+//! `Busy` and `Blocked` fail the gate ([`Watchdog::assert_no_stalls`]). Which signal each platform has:
 //!
-//! - A thread **blocked** in a wait (keychain, disk, socket, `sleep`) also uses no CPU, so by CPU
-//!   time alone it looks like a starved one. Such a stall is still recorded, with its wall time
-//!   and label, but it is classed `Starved`. Code review and the architecture rule cover blocking;
-//!   this crate reliably catches work done on the UI thread.
-//! - Where thread CPU time is not available ([`cpu::thread_cpu_time`] returns `None`; no supported
-//!   platform does today) every over-limit turn is classed `Busy`: the limit is then wall time.
-//! - Windows adds CPU time in scheduler ticks of about 15.6 ms, so a turn shorter than a tick
-//!   reads as 0 ms of CPU and a busy turn can read up to one tick low.
+//! | platform | CPU time | blocked vs starved |
+//! |---|---|---|
+//! | Linux | `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` | direct: `getrusage(RUSAGE_THREAD)` voluntary switches |
+//! | macOS | `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` | none: an over-limit turn with little CPU is `Starved` |
+//! | Windows | `GetThreadTimes`, in scheduler ticks of about 15.6 ms (a busy turn can read up to one tick low, a short turn reads 0) | none: as macOS |
+//!
+//! Where there is no direct signal (macOS, Windows) a blocking call looks like a starved turn, so
+//! one run cannot fail it. The portable rule is [`RepeatGate`]: run the scenario several times; a
+//! span that is over the limit in **every** repeat fails whatever its class (scheduler noise hits a
+//! few turns, a blocking call is there every time). The runner that repeats scenarios does not
+//! exist yet: `RepeatGate` is the tested building block for it, and nothing calls it yet.
+//! Where thread CPU time is missing ([`cpu::thread_cpu_time`] returns `None`) every over-limit
+//! turn is classed `Busy`: the limit is then plain wall time.
 //!
 //! # How a stall is found
 //!
@@ -61,8 +68,11 @@ pub const LIMIT: Duration = Duration::from_millis(50);
 pub enum Kind {
     /// The UI thread used at least the limit in CPU time: it worked too long. Fails a gate.
     Busy,
-    /// The UI thread used less CPU time than the limit: it was descheduled or blocked.
-    /// Reported, does not fail a gate (see the crate docs for what this cannot tell apart).
+    /// The UI thread used less CPU than the limit and waited on something (a voluntary context
+    /// switch, Linux only): sleep, disk, keychain, socket. Fails a gate.
+    Blocked,
+    /// The UI thread used less CPU than the limit and did not block, or the platform cannot say
+    /// (macOS, Windows). Reported; fails a gate only through [`RepeatGate`].
     Starved,
 }
 
@@ -85,7 +95,6 @@ struct Open {
     id: u64,
     label: &'static str,
     since: Instant,
-    cpu0: Option<Duration>,
     /// Index into `stalls` once the watcher has reported this span.
     reported: Option<usize>,
 }
@@ -160,12 +169,15 @@ impl Watchdog {
             id,
             label,
             since: Instant::now(),
-            cpu0: cpu::thread_cpu_time(),
             reported: None,
         });
+        drop(st);
+        // Read the thread's clocks only now: waiting for the lock above is not part of the turn.
         Span {
             shared: Arc::clone(&self.shared),
             id,
+            cpu0: cpu::thread_cpu_time(),
+            switches0: cpu::thread_switches(),
             _not_send: PhantomData,
         }
     }
@@ -175,23 +187,23 @@ impl Watchdog {
         self.shared.lock().stalls.clone()
     }
 
-    /// The stalls where the UI thread itself worked too long, plus hangs that have not ended.
-    /// These are the ones that fail a gate.
+    /// The stalls that fail a single run: `Busy`, `Blocked`, and hangs that have not ended.
     pub fn failing(&self) -> Vec<Stall> {
         let mut v = self.stalls();
         v.retain(|s| s.kind != Some(Kind::Starved));
         v
     }
 
-    /// The stalls where the thread was kept off the CPU (reported, not a failure).
+    /// The stalls where the thread was kept off the CPU (reported; they fail only through [`RepeatGate`]).
     pub fn starved(&self) -> Vec<Stall> {
         let mut v = self.stalls();
         v.retain(|s| s.kind == Some(Kind::Starved));
         v
     }
 
-    /// Panics, listing the stalls, if any is [`Kind::Busy`] or still open. For tests that must fail
-    /// on a UI stall. Starved turns are not a failure here; read them with [`Watchdog::starved`].
+    /// Panics, listing the stalls, if any is [`Kind::Busy`], [`Kind::Blocked`] or still open. For
+    /// tests that must fail on a UI stall. Starved turns are not a failure here; read them with
+    /// [`Watchdog::starved`], and use [`RepeatGate`] where there is no `Blocked` signal.
     pub fn assert_no_stalls(&self) {
         let failing = self.failing();
         assert!(
@@ -216,6 +228,8 @@ impl Drop for Watchdog {
 pub struct Span {
     shared: Arc<Shared>,
     id: u64,
+    cpu0: Option<Duration>,
+    switches0: Option<cpu::Switches>,
     _not_send: PhantomData<*const ()>,
 }
 
@@ -223,6 +237,7 @@ impl Drop for Span {
     fn drop(&mut self) {
         // Read the clocks first: the lock wait below is not part of the turn.
         let cpu1 = cpu::thread_cpu_time();
+        let switches1 = cpu::thread_switches();
         let now = Instant::now();
         let mut st = self.shared.lock();
         let Some(pos) = st.open.iter().rposition(|o| o.id == self.id) else {
@@ -230,12 +245,17 @@ impl Drop for Span {
         };
         let open = st.open.remove(pos);
         let wall = now.duration_since(open.since);
-        let cpu = match (open.cpu0, cpu1) {
+        let cpu = match (self.cpu0, cpu1) {
             (Some(a), Some(b)) => Some(b.saturating_sub(a)),
             _ => None,
         };
         let limit = self.shared.limit;
+        let blocked = match (self.switches0, switches1) {
+            (Some(a), Some(b)) => b.voluntary > a.voluntary,
+            _ => false,
+        };
         let kind = match cpu {
+            Some(c) if c < limit && blocked => Kind::Blocked,
             Some(c) if c < limit => Kind::Starved,
             _ => Kind::Busy,
         };
@@ -253,6 +273,73 @@ impl Drop for Span {
             }),
             None => {}
         }
+    }
+}
+
+/// The portable gate: the same scenario run several times, each run's stalls added with
+/// [`RepeatGate::add_run`]. A span (by label) fails when
+///
+/// - any run classed it `Busy` or `Blocked`, or
+/// - it was over the limit in **every** repeat, whatever its class (a blocking call is there every
+///   time; scheduler noise hits a few turns in a few runs).
+///
+/// A span over the limit and `Starved` in only some repeats is reported, not failed.
+#[derive(Debug)]
+pub struct RepeatGate {
+    repeats: usize,
+    runs: Vec<Vec<Stall>>,
+}
+
+/// What [`RepeatGate::verdict`] found, as sorted, de-duplicated span labels.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Verdict {
+    pub failing: Vec<&'static str>,
+    pub reported: Vec<&'static str>,
+}
+
+impl RepeatGate {
+    /// A gate for `repeats` runs of one scenario (3 is the plan).
+    pub fn new(repeats: usize) -> RepeatGate {
+        assert!(repeats >= 1);
+        RepeatGate {
+            repeats,
+            runs: Vec::new(),
+        }
+    }
+
+    /// Adds the stalls of one finished run.
+    pub fn add_run(&mut self, stalls: Vec<Stall>) {
+        self.runs.push(stalls);
+    }
+
+    /// The verdict over the runs added so far. The "every repeat" rule applies only once all
+    /// `repeats` runs are in; before that only `Busy`/`Blocked` can fail.
+    pub fn verdict(&self) -> Verdict {
+        let mut failing = Vec::new();
+        let mut reported = Vec::new();
+        let labels: std::collections::BTreeSet<&'static str> =
+            self.runs.iter().flatten().map(|s| s.label).collect();
+        for label in labels {
+            let hard = self
+                .runs
+                .iter()
+                .flatten()
+                .any(|s| s.label == label && s.kind != Some(Kind::Starved));
+            let every = self.runs.len() >= self.repeats
+                && self.runs.iter().all(|r| r.iter().any(|s| s.label == label));
+            if hard || every {
+                failing.push(label);
+            } else {
+                reported.push(label);
+            }
+        }
+        Verdict { failing, reported }
+    }
+
+    /// Panics, listing the failing spans, if the verdict has any.
+    pub fn assert_passes(&self) {
+        let v = self.verdict();
+        assert!(v.failing.is_empty(), "UI thread stalled: {v:?}");
     }
 }
 
@@ -336,9 +423,77 @@ mod tests {
         assert_eq!(s.kind, Some(Kind::Busy), "{s:?}");
     }
 
+    const DIRECT: bool = cfg!(target_os = "linux");
+
+    /// One run of a scenario at the real 50 ms limit with `turn` as the planted UI turn, among
+    /// ordinary 1 ms turns. Returns that run's stalls.
+    fn planted_run(turn: impl Fn()) -> Vec<Stall> {
+        let dog = Watchdog::new(LIMIT);
+        for _ in 0..5 {
+            let _t = dog.span("ordinary");
+            sleep(Duration::from_millis(1));
+        }
+        {
+            let _t = dog.span("planted");
+            turn();
+        }
+        dog.stalls()
+    }
+
+    fn sleep_120() {
+        sleep(Duration::from_millis(120));
+    }
+
+    /// A blocking read on the UI thread: a loopback socket whose peer answers after 120 ms stands
+    /// in for a slow disk or a keychain call.
+    fn blocking_read_120() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let peer = std::thread::spawn(move || {
+            let (mut c, _) = listener.accept().unwrap();
+            sleep(Duration::from_millis(120));
+            c.write_all(b"x").unwrap();
+        });
+        let mut c = std::net::TcpStream::connect(addr).unwrap();
+        let mut b = [0u8; 1];
+        c.read_exact(&mut b).unwrap();
+        peer.join().unwrap();
+    }
+
+    fn three_repeats_fail(turn: fn()) {
+        let mut gate = RepeatGate::new(3);
+        for _ in 0..3 {
+            gate.add_run(planted_run(turn));
+        }
+        let v = gate.verdict();
+        assert_eq!(v.failing, vec!["planted"], "{v:?}");
+    }
+
     #[test]
-    fn a_blocked_turn_is_a_starved_stall() {
-        if cpu::thread_cpu_time().is_none() {
+    fn a_planted_sleep_fails_the_gate() {
+        three_repeats_fail(sleep_120);
+        if DIRECT {
+            // Linux: one run is enough, the voluntary context switch says "blocked".
+            let stalls = planted_run(sleep_120);
+            assert_eq!(stalls.len(), 1, "{stalls:?}");
+            assert_eq!(stalls[0].kind, Some(Kind::Blocked), "{stalls:?}");
+        }
+    }
+
+    #[test]
+    fn a_planted_blocking_read_fails_the_gate() {
+        three_repeats_fail(blocking_read_120);
+        if DIRECT {
+            let stalls = planted_run(blocking_read_120);
+            assert_eq!(stalls.len(), 1, "{stalls:?}");
+            assert_eq!(stalls[0].kind, Some(Kind::Blocked), "{stalls:?}");
+        }
+    }
+
+    #[test]
+    fn a_blocked_turn_fails_assert_no_stalls_where_the_platform_can_tell() {
+        if !DIRECT {
             return;
         }
         let dog = Watchdog::new(LIMIT_T);
@@ -346,11 +501,54 @@ mod tests {
             let _turn = dog.span("blocked");
             sleep(Duration::from_millis(150));
         }
-        let stalls = dog.stalls();
-        assert_eq!(stalls.len(), 1, "{stalls:?}");
-        assert_eq!(stalls[0].kind, Some(Kind::Starved));
-        assert_eq!(dog.starved().len(), 1);
-        dog.assert_no_stalls(); // reported, but not a gate failure
+        assert_eq!(dog.failing().len(), 1);
+        assert!(dog.starved().is_empty());
+    }
+
+    fn stall(label: &'static str, kind: Kind) -> Stall {
+        Stall {
+            label,
+            wall: Duration::from_millis(80),
+            cpu: None,
+            kind: Some(kind),
+            finished: true,
+        }
+    }
+
+    #[test]
+    fn the_repeat_gate_reports_noise_and_fails_what_repeats() {
+        let mut g = RepeatGate::new(3);
+        g.add_run(vec![
+            stall("noise", Kind::Starved),
+            stall("always", Kind::Starved),
+        ]);
+        g.add_run(vec![stall("always", Kind::Starved)]);
+        g.add_run(vec![
+            stall("always", Kind::Starved),
+            stall("noise2", Kind::Starved),
+        ]);
+        let v = g.verdict();
+        assert_eq!(v.failing, vec!["always"]);
+        assert_eq!(v.reported, vec!["noise", "noise2"]);
+    }
+
+    #[test]
+    fn the_repeat_gate_fails_busy_and_blocked_in_a_single_run() {
+        let mut g = RepeatGate::new(3);
+        g.add_run(vec![stall("cpu", Kind::Busy), stall("wait", Kind::Blocked)]);
+        g.add_run(vec![]);
+        g.add_run(vec![]);
+        assert_eq!(g.verdict().failing, vec!["cpu", "wait"]);
+    }
+
+    #[test]
+    fn the_repeat_gate_needs_all_repeats_before_the_every_run_rule() {
+        let mut g = RepeatGate::new(3);
+        g.add_run(vec![stall("a", Kind::Starved)]);
+        g.add_run(vec![stall("a", Kind::Starved)]);
+        assert!(g.verdict().failing.is_empty());
+        g.add_run(vec![stall("a", Kind::Starved)]);
+        assert_eq!(g.verdict().failing, vec!["a"]);
     }
 
     #[test]
