@@ -173,11 +173,11 @@ jobs:
         run: cargo build --locked --release -p s1-focus
 
       # Keys are SendInput events: they go to the foreground window, so the test window must be
-      # able to become it. The windows-11-arm image starts with a "Microsoft account" system
-      # dialog in front that keeps the foreground (runs 51791313415, 51800059918); this closes
-      # such a dialog and prints what was in front. On an image with nothing in the way it
-      # changes nothing.
-      - name: close a system dialog that keeps the foreground, if there is one
+      # able to become it. The windows-11-arm image starts with system UI in front that keeps
+      # the foreground: a "Microsoft account" dialog and, behind it, the Search panel (runs
+      # 51791313415, 51800059918, 51808926818). This clears such windows away and prints what
+      # was in front. On an image with nothing in the way it changes nothing.
+      - name: clear away system UI that keeps the foreground, if there is any
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: crates/s1-focus/ci/clear-front.ps1

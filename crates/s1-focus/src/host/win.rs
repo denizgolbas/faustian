@@ -28,7 +28,7 @@ use s1_focus::{
 };
 use serde_json::json;
 use windows_sys::Win32::{
-    Foundation::HWND,
+    Foundation::{HWND, POINT, RECT},
     System::{
         StationsAndDesktops::{
             CloseDesktop, GetUserObjectInformationW, OpenInputDesktop, UOI_NAME,
@@ -37,13 +37,15 @@ use windows_sys::Win32::{
     },
     UI::{
         Input::KeyboardAndMouse::{
-            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_BACK,
-            VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT, VK_LWIN,
-            VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+            INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+            MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VK_BACK, VK_CONTROL,
+            VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT, VK_LWIN, VK_MENU,
+            VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
         },
         WindowsAndMessaging::{
-            BringWindowToTop, GetClassNameW, GetForegroundWindow, GetWindowTextW,
-            GetWindowThreadProcessId, SetForegroundWindow,
+            BringWindowToTop, GA_ROOT, GetAncestor, GetClassNameW, GetForegroundWindow,
+            GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, SetCursorPos,
+            SetForegroundWindow, WindowFromPoint,
         },
     },
 };
@@ -232,7 +234,7 @@ impl Island {
         // SAFETY: plain Win32 calls on this thread with this window's live handle.
         let (before, how, foreground, desktop) = unsafe {
             let before = describe_window(GetForegroundWindow());
-            let how = take_foreground(hwnd);
+            let how = take_foreground(hwnd, attempt);
             (before, how, GetForegroundWindow(), input_desktop())
         };
         let _ = self.webview.focus_parent();
@@ -308,21 +310,25 @@ unsafe fn describe_window(hwnd: HWND) -> String {
     )
 }
 
-/// Asks Windows to make `hwnd` the foreground window: `SetForegroundWindow` while attached to
-/// the input of the thread that has the foreground, which is the documented way for a process
-/// that did not get the last input.
+/// Asks Windows to make `hwnd` the foreground window and says how.
 ///
-/// It does not always work, and nothing else tried here did where it failed: on the
-/// windows-11-arm runner a system dialog ("Microsoft account", a `Windows.UI.Core.CoreWindow`)
-/// kept the foreground against this, against an input event from this process first, against
-/// Alt held during the call, against minimize and restore, and against `SwitchToThisWindow`
-/// (run 51800059918). CI closes that dialog before the test (`ci/clear-front.ps1`).
+/// First `SetForegroundWindow` while attached to the input of the thread that has the
+/// foreground, the documented way for a process that did not get the last input. From the
+/// second attempt on, also what a person would do: a click on this window's own title bar,
+/// and only if that point really shows this window.
+///
+/// The first way does not always work. On the windows-11-arm runner system UI (a "Microsoft
+/// account" dialog, then the Search panel, both `Windows.UI.Core.CoreWindow`) kept the
+/// foreground against it, and also against an input event from this process first, Alt held
+/// during the call, minimize and restore, and `SwitchToThisWindow` (run 51800059918). CI
+/// clears that UI away before the test (`ci/clear-front.ps1`).
 ///
 /// # Safety
 ///
 /// `hwnd` is this thread's live top-level window.
-unsafe fn take_foreground(hwnd: HWND) -> &'static str {
-    // SAFETY: plain Win32 calls with a live window handle.
+unsafe fn take_foreground(hwnd: HWND, attempt: u32) -> &'static str {
+    // SAFETY: plain Win32 calls with a live window handle and local out-structures; the
+    // INPUT array is live and sized as passed.
     unsafe {
         let front = GetForegroundWindow();
         if front == hwnd {
@@ -336,7 +342,43 @@ unsafe fn take_foreground(hwnd: HWND) -> &'static str {
         if attached {
             AttachThreadInput(this, other, 0);
         }
-        "SetForegroundWindow, attached to the foreground thread's input"
+        if attempt < 2 || GetForegroundWindow() == hwnd {
+            return "SetForegroundWindow, attached to the foreground thread's input";
+        }
+        // The middle of the title bar. Never a click on something else: the point must
+        // show this window.
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetWindowRect(hwnd, &mut rect) == 0 {
+            return "SetForegroundWindow refused; the window has no rectangle to click";
+        }
+        let point = POINT {
+            x: (rect.left + rect.right) / 2,
+            y: rect.top + 14,
+        };
+        if GetAncestor(WindowFromPoint(point), GA_ROOT) != hwnd {
+            return "SetForegroundWindow refused; another window covers this one's title bar";
+        }
+        SetCursorPos(point.x, point.y);
+        let click = [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP].map(|flags| INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx: 0,
+                    dy: 0,
+                    mouseData: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        });
+        SendInput(2, click.as_ptr(), size_of::<INPUT>() as i32);
+        "SetForegroundWindow refused; clicked this window's title bar"
     }
 }
 
