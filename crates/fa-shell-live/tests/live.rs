@@ -231,6 +231,73 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         assert_eq!(again["areaData"]["chat"], chat.as_str());
         assert_eq!(again["chats"].as_array().unwrap().len(), 1);
 
+        // Then the list's calls on it: renamed, closed, found in the history, opened again,
+        // deleted.
+        let rows = |s: &Value, k: &str| s[k].as_array().cloned().unwrap_or_default();
+        to_shell
+            .send(ShellIn::Rename { chat: chat.clone(), nickname: "Bea".into() })
+            .unwrap();
+        state_until(&mut out_rx, &mut seen, |s| rows(s, "chats").iter().any(|c| c["name"] == "Bea")).await;
+
+        to_shell.send(area(json!({"op": "close", "chat": chat}))).unwrap();
+        let hidden = loop {
+            match next(&mut out_rx).await {
+                ToWindow::App(App::Hide(c)) => break c,
+                ToWindow::App(App::Failed { why, .. }) => panic!("close failed: {why}"),
+                other => seen.push(other),
+            }
+        };
+        assert_eq!(hidden, chat);
+        state_until(&mut out_rx, &mut seen, |s| rows(s, "chats").is_empty() && s["areaData"]["chat"].is_null()).await;
+
+        to_shell.send(area(json!({"op": "route", "route": "history"}))).unwrap();
+        let h = state_until(&mut out_rx, &mut seen, |s| {
+            s["areaData"]["route"] == "history" && !rows(&s["areaData"]["history"], "chats").is_empty()
+        })
+        .await;
+        let old = rows(&h["areaData"]["history"], "chats")[0].clone();
+        assert_eq!(old["id"], chat.as_str());
+        assert_eq!(old["name"], "Bea");
+
+        to_shell.send(area(json!({"op": "historyPick", "id": chat}))).unwrap();
+        let p = state_until(&mut out_rx, &mut seen, |s| !s["areaData"]["history"]["pick"].is_null()).await;
+        assert_eq!(p["areaData"]["history"]["pick"]["cwd"], folder.as_str());
+        assert_eq!(p["areaData"]["history"]["pick"]["stop"], "end_turn");
+
+        // Opened again: shown, back in the list (its list event and the answer come in either
+        // order), the view back on the chats.
+        to_shell.send(area(json!({"op": "resume", "id": chat}))).unwrap();
+        let (mut shown, mut listed) = (false, false);
+        while !(shown && listed) {
+            match next(&mut out_rx).await {
+                ToWindow::App(App::Show(c)) => {
+                    assert_eq!(c, chat);
+                    shown = true;
+                }
+                ToWindow::App(App::Failed { why, .. }) => panic!("resume failed: {why}"),
+                ToWindow::Post(env) if env.t == "shell.state" => {
+                    let s = &env.b.as_ref().unwrap()["data"];
+                    listed = rows(s, "chats").iter().any(|c| c["id"] == chat.as_str())
+                        && s["areaData"]["route"] == "chat"
+                        && s["areaData"]["chat"] == chat.as_str();
+                }
+                other => seen.push(other),
+            }
+        }
+
+        to_shell.send(ShellIn::Forget(chat.clone())).unwrap();
+        let hidden = loop {
+            match next(&mut out_rx).await {
+                ToWindow::App(App::Hide(c)) => break c,
+                ToWindow::App(App::Failed { why, .. }) => panic!("forget failed: {why}"),
+                other => seen.push(other),
+            }
+        };
+        assert_eq!(hidden, chat);
+        state_until(&mut out_rx, &mut seen, |s| rows(s, "chats").is_empty()).await;
+        let history = app.hub().call_raw("chats.history", json!({})).await.unwrap();
+        assert_eq!(history, json!([]), "a deleted chat is not in the history");
+
         drop(to_shell);
         let _ = timeout(Duration::from_secs(10), pane).await;
         let hub = faustian_hub_life::hub_json::read(&Root::from_flag(&home).hub_json())
