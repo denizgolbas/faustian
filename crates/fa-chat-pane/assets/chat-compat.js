@@ -182,9 +182,40 @@
       if (n.classList.contains("fa-failed") !== on) n.classList.toggle("fa-failed", on);
     });
   };
+  // A folded box (a thought, the MCP line, a compaction's summary: v2's `.thought`) opens on a
+  // click anywhere on it, which a keyboard cannot reach. Its label becomes a button: Enter or
+  // Space clicks it, the click goes on to v2's own handler (the box's `data-act`), and
+  // `aria-expanded` follows the box's `open`.
+  let heads = 0;
+  const headFolds = () => {
+    const log = document.getElementById("log");
+    if (!log) return;
+    for (const box of log.querySelectorAll('.thought[data-act="toggle-thought"]')) {
+      let head = box.firstElementChild && box.firstElementChild.classList.contains("fa-fold-head") ? box.firstElementChild : null;
+      if (!head) {
+        const label = box.firstChild;
+        if (!label || label.nodeType !== Node.TEXT_NODE) continue;
+        head = document.createElement("button");
+        head.type = "button";
+        head.className = "fa-fold-head";
+        head.textContent = label.textContent;
+        const body = box.querySelector(":scope > .body");
+        if (body) {
+          if (!body.id) body.id = `fa-fold-${++heads}`;
+          head.setAttribute("aria-controls", body.id);
+        }
+        box.replaceChild(head, label);
+      }
+      const open = box.classList.contains("open") ? "true" : "false";
+      if (head.getAttribute("aria-expanded") !== open) head.setAttribute("aria-expanded", open);
+    }
+  };
   const logEl = document.getElementById("log");
   if (logEl) {
-    new MutationObserver(markFailed).observe(logEl, {
+    new MutationObserver(() => {
+      markFailed();
+      headFolds();
+    }).observe(logEl, {
       childList: true,
       subtree: true,
       attributes: true,
@@ -214,6 +245,7 @@
     }
     deliver({ type: "update", ...env.b });
     markFailed();
+    headFolds();
   });
   B.on("chat.insert", (env) => deliver({ type: "insert", ...env.b }));
   B.on("chat.draft", (env) => deliver({ type: "draft", ...env.b }));

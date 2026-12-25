@@ -571,6 +571,77 @@ fn the_panes_wiring_works_in_the_window() {
     r.end(steps, "quit");
 }
 
+/// A folded box (v2's thought, MCP line, compaction summary) opens from the keyboard: its label
+/// is a button (Tab reaches it, Enter and Space click it) that says whether the box is open, and
+/// its click opens and closes the box through v2's own handler. The stand-in has no thoughts
+/// yet, so v2's thought markup is put into the log as v2's `paint` draws it.
+#[test]
+fn a_thought_box_opens_from_the_keyboard() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        r.call(
+            "island.eval",
+            json!({"js": "const n = document.createElement('div'); n.className = 'step'; \
+                n.dataset.id = 'fa-test-thought'; \
+                n.innerHTML = '<div class=\"thought \" data-act=\"toggle-thought\" data-key=\"fa-test-thought\">Düşünce<div class=\"body\">gizli düşünce</div></div>'; \
+                document.getElementById('log').append(n); return 'ok';"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .thought > button.fa-fold-head", "text": "Düşünce", "timeout_ms": 10000}),
+        )?;
+        let look = "const b = document.querySelector('#log .thought > button.fa-fold-head'); \
+            const body = document.getElementById(b.getAttribute('aria-controls')); \
+            return JSON.stringify({ tag: b.tagName, type: b.type, tab: b.tabIndex, expanded: b.getAttribute('aria-expanded'), \
+              shown: !!body && getComputedStyle(body).display !== 'none', body: body ? body.textContent : null, \
+              label: b.textContent });";
+        let seen = |js: &str| -> Result<Value, String> {
+            let v = r.call("island.eval", json!({ "js": js }))?;
+            serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
+        };
+        let closed = seen(look)?;
+        assert_eq!(
+            (
+                closed["tag"].as_str(),
+                closed["type"].as_str(),
+                closed["tab"].as_i64()
+            ),
+            (Some("BUTTON"), Some("button"), Some(0)),
+            "a button the keyboard reaches: {closed}"
+        );
+        assert_eq!(closed["label"], "Düşünce", "{closed}");
+        assert_eq!(closed["body"], "gizli düşünce", "{closed}");
+        assert_eq!(
+            (closed["expanded"].as_str(), closed["shown"].as_bool()),
+            (Some("false"), Some(false)),
+            "{closed}"
+        );
+        r.call(
+            "island.click",
+            json!({"selector": "#log .thought > button.fa-fold-head"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .thought.open > button.fa-fold-head[aria-expanded=\"true\"]", "timeout_ms": 10000}),
+        )?;
+        let open = seen(look)?;
+        assert_eq!(open["shown"], true, "{open}");
+        r.call(
+            "island.click",
+            json!({"selector": "#log .thought > button.fa-fold-head"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .thought:not(.open) > button.fa-fold-head[aria-expanded=\"false\"]", "timeout_ms": 10000}),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A frozen chat island keeps the half-written message: the page saves it when told it
 /// freezes, its web view goes, and the island made again has the draft back in the composer
 /// and the chat drawn again (from the same pane, which kept following the chat).
