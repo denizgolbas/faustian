@@ -4,13 +4,14 @@ version = "0.0.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "S1.3 spike: a WebView2 island below a native GPUI top bar on Windows"
+description = "S1.3 spike: a WebView2 island below a native GPUI top bar on Windows (bridge v0 since S1.6)"
 
 [[bin]]
 name = "faustian-island-win"
 path = "src/main.rs"
 
 [dependencies]
+s1-bridge = { path = "../s1-bridge" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

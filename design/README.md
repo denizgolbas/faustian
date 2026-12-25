@@ -15,7 +15,8 @@
 ```
 design/
   tokens/tokens.json   tek belirteç kaynağı (renk, yazı, boşluk, köşe, boy, hareket, yoğunluk, kontrast çiftleri)
-  tokens.css           üretilir: node design/tools/tokens.mjs
+  tokens.css           üretilir: node design/tools/tokens.mjs (aynı komut crates/faustian-tokens/src/generated.rs ve catalogue/components.data.js'i de üretir)
+  catalogue/           bileşen tanımı (components.json: rol, ad, test_id, altı durum) · components.md: kural
   ui.css, icons.css    bileşen sınıfları ve ikonlar (maket katmanı; ikonlar Lucide'den üretilir, icons/KAYNAK.md)
   icons/               ikon kaynak eşlemesi (kaynak.json), lisans (LICENSE-lucide.txt), KAYNAK.md
   view.html            tek çizici; app/render.js istenen ekranı çizer
@@ -33,7 +34,8 @@ Komutlar (`design/tools` içinde, bir kez `npm ci`):
 
 | Komut | Ne yapar |
 |---|---|
-| `node tokens.mjs` | tokens.json → tokens.css |
+| `node tokens.mjs [--check]` | tokens.json → tokens.css, Rust `generated.rs`; components.json → components.data.js ve Rust bileşen tablosu |
+| `node lint-components.mjs` | bileşen tanımı kuralları (test_id, rol, ad, durumlar, zna5th) |
 | `node shoot.mjs [--screen a,b] [--state …] [--theme …] [--lang …]` | görünmez Chromium'da çizer, `shots-raw/` altına PNG (git dışı) |
 | `python3 pack.py` | `shots-raw` → `shots/*.webp` |
 | `node gallery.mjs` | `index.html` |
@@ -100,7 +102,7 @@ Hiçbir araç pencere açmaz ve öne gelmez (Playwright headless).
 
 Tek kaynak `tokens/tokens.json`. Ekranlar ham renk yazmaz. Kontrast çiftleri aynı dosyada (`contrastPairs`): düz metin, kod, yumuşak zemin üstünde metin (rozet, fark satırı), ajan rengi kendi tonunda, dolu zemin üstünde metin, metin dışı öğe (odak halkası, durum noktası). Hepsi iki temada (ve varyant B'de) WCAG 2.2 AA'yı geçer; sonuç [denetim/OZET.md](denetim/OZET.md).
 
-Rust'a üretim, yüksek kontrast takımı ve bileşen kataloğu 0mf43w'nin işi: [DEVIR.md](DEVIR.md).
+**0mf43w:** belirteçler aynı kaynaktan Rust'a da üretilir (`crates/faustian-tokens`, bağımlılıksız; `generated.rs`'in güncelliğini CI denetler), bileşen kataloğu ve test_id/rol kuralı [components.md](components.md)'de. Açık kalanlar: yüksek kontrast takımı (0mf43w'nin kutularına gerekmedi; plan/13 ve taslağın 5. sorusu), `hljs-theme.css`, ekranlardaki mevcut denetimlere `test_id` verilmesi, Ayarlar'daki kilitli onay kutusunun (ikonlu) devre dışı görünümünün katalogdakiyle birleştirilmesi. Ekranların görünüşü değişmedi (yeniden çizilen görüntüler kayıtlılarla aynı; bilinen üç yumuşatma oynaması dışında).
 
 ## Lisanslar
 

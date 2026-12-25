@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="tr" data-page="meta">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: faustian-file:; font-src 'self'; media-src 'self' blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Köprü v0 denemesi (CSP meta etiketinde)</title>
+<link rel="stylesheet" href="/test.css">
+</head>
+<body>
+<h1>Köprü v0</h1>
+<p>CSP: meta etiketinde, başlık yok. <span id="state">başlıyor…</span></p>
+<div id="styled" style="width: 123px">satır içi stil</div>
+<p><a id="away" href="https://example.com/">dışarı bağlantı</a></p>
+<script>window.__inlineRan = true;</script>
+<script src="/bridge.js"></script>
+<script src="/test.js"></script>
+</body>
+</html>

@@ -58,6 +58,7 @@
   --bg-4: #27272d;
   --bg-sel: #2c2c34;
   --overlay: #000000a6;
+  --press: #00000066;
   --line-1: #ffffff0f;
   --line-2: #ffffff1a;
   --line-3: #ffffff2b;
@@ -114,6 +115,7 @@
   --bg-4: #ebeae5;
   --bg-sel: #e5e3dc;
   --overlay: #1a181438;
+  --press: #1a18142e;
   --line-1: #1a181412;
   --line-2: #1a181421;
   --line-3: #1a181436;
@@ -170,6 +172,7 @@
   --bg-4: #2b2723;
   --bg-sel: #322d28;
   --overlay: #000000a6;
+  --press: #00000066;
   --line-1: #fff4e80f;
   --line-2: #fff4e81c;
   --line-3: #fff4e82d;

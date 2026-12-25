@@ -1,0 +1,72 @@
+{
+  "_comment": "Wire texts both halves must produce and accept. Checked by src/golden.rs (Rust) and js/bridge.test.mjs (Node, running assets/bridge.js).",
+  "page_to_host": [
+    {
+      "call": [
+        "send",
+        "sys.ready",
+        {
+          "paintedMs": 12.5
+        }
+      ],
+      "wire": "{\"v\":1,\"t\":\"sys.ready\",\"b\":{\"paintedMs\":12.5}}"
+    },
+    {
+      "call": [
+        "send",
+        "probe.tick"
+      ],
+      "wire": "{\"v\":1,\"t\":\"probe.tick\"}"
+    },
+    {
+      "call": [
+        "request",
+        "probe.echo",
+        {
+          "s": "ç𝄞 </script>\"'\\"
+        }
+      ],
+      "wire": "{\"v\":1,\"t\":\"probe.echo\",\"id\":1,\"b\":{\"s\":\"ç𝄞 </script>\\\"'\\\\\"}}"
+    },
+    {
+      "call": [
+        "hello",
+        {
+          "kind": "bridge",
+          "page": "0.1.0",
+          "caps": [
+            "probe"
+          ]
+        }
+      ],
+      "wire": "{\"v\":1,\"t\":\"sys.hello\",\"id\":2,\"b\":{\"proto\":1,\"kind\":\"bridge\",\"page\":\"0.1.0\",\"caps\":[\"probe\"]}}"
+    }
+  ],
+  "host_to_page": [
+    {
+      "name": "ping is answered with pong",
+      "script": "window.__faustian&&window.__faustian.receive({\"v\":1,\"t\":\"sys.ping\",\"b\":{\"n\":7}});",
+      "replies": [
+        "{\"v\":1,\"t\":\"sys.pong\",\"b\":{\"n\":7}}"
+      ]
+    },
+    {
+      "name": "an unhandled request gets unknown_type",
+      "script": "window.__faustian&&window.__faustian.receive({\"v\":1,\"t\":\"probe.nope\",\"id\":3,\"b\":{}});",
+      "replies": [
+        "{\"v\":1,\"t\":\"probe.nope\",\"re\":3,\"ok\":false,\"err\":{\"code\":\"unknown_type\"}}"
+      ]
+    },
+    {
+      "name": "an unhandled event is ignored",
+      "script": "window.__faustian&&window.__faustian.receive({\"v\":1,\"t\":\"probe.nope\",\"b\":{}});",
+      "replies": []
+    },
+    {
+      "name": "another major version is ignored",
+      "script": "window.__faustian&&window.__faustian.receive({\"v\":2,\"t\":\"sys.ping\",\"b\":{\"n\":1}});",
+      "replies": []
+    }
+  ],
+  "init_reply": "window.__faustian&&window.__faustian.receive({\"v\":1,\"t\":\"sys.init\",\"re\":2,\"ok\":true,\"b\":{\"theme\":{\"name\":\"koyu\",\"mode\":\"dark\",\"hc\":false,\"scale\":1.0},\"locale\":\"tr\",\"strings\":{},\"platform\":\"linux\",\"reserved\":[],\"test\":true,\"bind\":{}}});"
+}

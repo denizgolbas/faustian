@@ -2,7 +2,10 @@
 //! Every event is one JSON object per line on stdout; `ci/matrix.sh` reads them.
 
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicI32, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -13,23 +16,36 @@ use gpui::{
     TitlebarOptions, Window, WindowBounds, WindowOptions, WindowingModes, canvas, div, px, rgb,
     size,
 };
+use s1_bridge::{
+    assets::{self, TEST_KIND},
+    origin::Platform,
+    session::{Inbound, Policy, Session as BridgeSession},
+    test_run::{self, Action, BridgeTest, Input},
+};
 use s1_island_linux::{
     TOP_BAR_HEIGHT, WINDOW_TITLE,
     args::{USAGE, parse_args},
     backend::{Backend, Decision, Session, decide},
     geometry::{PhysRect, page_matches, to_physical},
-    host::IslandHost,
+    host::{HostAction, HostEvent, IslandHost, IslandSpec},
+    page,
 };
 use serde_json::{Value, json};
 use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+/// The process exit code; `--bridge-test` sets 1 when a check failed.
+static EXIT_CODE: AtomicI32 = AtomicI32::new(0);
 
 /// State both threads touch: the GPUI thread writes what it asked for, the island thread
 /// stamps the answer the moment the page's message arrives.
 struct Shared {
     started: Instant,
-    /// The last bounds sent and not yet confirmed by a `resize` from the page.
+    /// The last bounds sent and not yet confirmed by a `probe.resize` from the page.
     pending_bounds: Mutex<Option<(u64, PhysRect, Instant)>>,
-    ping_sent: Mutex<Option<Instant>>,
+    /// Bridge v0 with the probe page: the same s1-bridge session as on macOS and Windows.
+    bridge: Mutex<BridgeSession>,
+    /// `--bridge-test`: the scripted bridge test runs instead of the probe page.
+    test: Option<Mutex<BridgeTest>>,
 }
 
 impl Shared {
@@ -43,17 +59,47 @@ impl Shared {
         println!("{fields}");
     }
 
-    /// Runs on the island thread for every message from the page.
-    fn on_page_message(&self, body: &str) {
+    /// Runs on the island thread for every message and refusal the engine reports.
+    fn on_event(&self, event: HostEvent) -> Vec<HostAction> {
         let now = Instant::now();
-        let msg: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+        if let Some(test) = &self.test {
+            let input = match event {
+                HostEvent::Message { from, body } => Input::Message { from, raw: body },
+                HostEvent::NavigationDenied(url) => Input::NavigationDenied(url),
+                HostEvent::NewWindowDenied(url) => Input::NewWindowDenied(url),
+            };
+            return test
+                .lock()
+                .unwrap()
+                .input(input, now)
+                .into_iter()
+                .map(host_action)
+                .collect();
+        }
+        let (from, body) = match event {
+            HostEvent::Message { from, body } => (from, body),
+            HostEvent::NavigationDenied(url) => {
+                self.report("navigation_denied", json!({ "url": url }));
+                return vec![];
+            }
+            HostEvent::NewWindowDenied(url) => {
+                self.report("new_window_denied", json!({ "url": url }));
+                return vec![];
+            }
+        };
+        let got = self.bridge.lock().unwrap().receive(&from, &body, now);
+        let msg: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
         self.report("island_msg", json!({ "msg": msg }));
-        match msg["t"].as_str() {
-            Some("ready" | "resize") => {
+        match &got.inbound {
+            Inbound::Pong { rtt, .. } => {
+                self.report("ping_rtt", json!({ "us": rtt.as_micros() as u64 }));
+            }
+            Inbound::App(env) if env.t == "probe.state" || env.t == "probe.resize" => {
+                let b = env.b.clone().unwrap_or(Value::Null);
                 let (w, h, dpr) = (
-                    msg["w"].as_f64().unwrap_or(0.0),
-                    msg["h"].as_f64().unwrap_or(0.0),
-                    msg["dpr"].as_f64().unwrap_or(1.0),
+                    b["w"].as_f64().unwrap_or(0.0),
+                    b["h"].as_f64().unwrap_or(0.0),
+                    b["dpr"].as_f64().unwrap_or(1.0),
                 );
                 let mut pending = self.pending_bounds.lock().unwrap();
                 if let Some((seq, rect, sent)) = *pending
@@ -66,13 +112,20 @@ impl Shared {
                     );
                 }
             }
-            Some("pong") => {
-                if let Some(sent) = self.ping_sent.lock().unwrap().take() {
-                    self.report("ping_rtt", json!({ "us": (now - sent).as_micros() as u64 }));
-                }
-            }
+            Inbound::Dropped(why) => self.report("bridge_refused", json!({ "why": why })),
             _ => {}
         }
+        got.reply
+            .map(|r| HostAction::Script(r.to_page_script()))
+            .into_iter()
+            .collect()
+    }
+}
+
+fn host_action(action: Action) -> HostAction {
+    match action {
+        Action::Post(script) => HostAction::Script(script),
+        Action::Load(url) => HostAction::Load(url),
     }
 }
 
@@ -83,6 +136,7 @@ struct IslandView {
     host: Option<IslandHost>,
     host_failed: bool,
     /// Test only, `--close-stall-ms` (see `IslandHost::set_close_stall`).
+    #[cfg(feature = "test-hooks")]
     close_stall: Option<Duration>,
     last_rect: Option<PhysRect>,
     seq: u64,
@@ -132,12 +186,31 @@ impl IslandView {
         };
         let t = Instant::now();
         let (shared, to_view) = (self.shared.clone(), self.to_view.clone());
-        let spawned = IslandHost::spawn(xid, rect, move |body| {
-            shared.on_page_message(&body);
-            let _ = to_view.unbounded_send(body);
+        let spec = if self.shared.test.is_some() {
+            IslandSpec {
+                kind: TEST_KIND,
+                start: "/index.html",
+                serve: assets::serve_bridge_test,
+                allow: |url| test_run::navigation_allowed(url, Platform::Linux),
+            }
+        } else {
+            IslandSpec {
+                kind: page::KIND,
+                start: page::START,
+                serve: page::serve,
+                allow: page::allow,
+            }
+        };
+        let spawned = IslandHost::spawn(xid, rect, spec, move |event| {
+            if let HostEvent::Message { body, .. } = &event {
+                let _ = to_view.unbounded_send(body.clone());
+            }
+            shared.on_event(event)
         });
         match spawned {
+            #[cfg_attr(not(feature = "test-hooks"), allow(unused_mut))]
             Ok(mut host) => {
+                #[cfg(feature = "test-hooks")]
                 host.set_close_stall(self.close_stall);
                 self.host = Some(host);
                 let mut fields = fields;
@@ -156,14 +229,15 @@ impl IslandView {
     fn on_page_message(&mut self, body: &str, cx: &mut Context<Self>) {
         let msg: Value = serde_json::from_str(body).unwrap_or(Value::Null);
         self.page_messages += 1;
-        if let (Some(w), Some(h)) = (msg["w"].as_f64(), msg["h"].as_f64()) {
+        if let (Some(w), Some(h)) = (msg["b"]["w"].as_f64(), msg["b"]["h"].as_f64()) {
             self.page_size = format!("{w}×{h}").into();
         }
-        if msg["t"] == "ready"
+        if msg["t"] == "sys.ready"
+            && self.shared.test.is_none()
             && let Some(host) = &self.host
         {
-            *self.shared.ping_sent.lock().unwrap() = Some(Instant::now());
-            host.post(json!({ "t": "ping", "n": 1 }).to_string());
+            let ping = self.shared.bridge.lock().unwrap().ping(Instant::now());
+            host.post(ping.to_page_script());
         }
         cx.notify();
     }
@@ -257,10 +331,21 @@ pub fn main() {
             std::process::exit(2);
         }
     };
+    #[cfg(feature = "test-hooks")]
+    if let Some(m) = args.mutate {
+        s1_bridge::mutate::set(m);
+        eprintln!("faustian-island-linux: fault on purpose: {}", m.name());
+    }
     let shared = Arc::new(Shared {
         started,
         pending_bounds: Mutex::new(None),
-        ping_sent: Mutex::new(None),
+        bridge: Mutex::new(BridgeSession::new(
+            Policy::new(page::KIND, &["probe"], false),
+            Platform::Linux,
+        )),
+        test: args
+            .bridge_test
+            .then(|| Mutex::new(BridgeTest::new(Platform::Linux, started))),
     });
     let session = Session::from_env(|name| std::env::var(name).ok());
     let decision = match decide(args.backend, session) {
@@ -304,6 +389,7 @@ pub fn main() {
         };
         let (to_view, mut from_island) = mpsc::unbounded::<String>();
         let view_shared = shared.clone();
+        #[cfg(feature = "test-hooks")]
         let close_stall = args.close_stall;
         let opened = cx.open_window(options, move |window: &mut Window, cx: &mut App| {
             view_shared.report("window_open", json!({}));
@@ -327,6 +413,7 @@ pub fn main() {
                     to_view,
                     host: None,
                     host_failed: false,
+                    #[cfg(feature = "test-hooks")]
                     close_stall,
                     last_rect: None,
                     seq: 0,
@@ -350,6 +437,11 @@ pub fn main() {
                     return;
                 }
             };
+            if shared.test.is_some() {
+                let deadline = exit_after.map(|after| started + after);
+                drive_bridge_test(&shared, window, deadline, cx).await;
+                return;
+            }
             if let Some(after) = exit_after {
                 cx.background_executor().timer(after).await;
                 shared.report("timeout_quit", json!({}));
@@ -358,4 +450,49 @@ pub fn main() {
         })
         .detach();
     });
+    std::process::exit(EXIT_CODE.load(Ordering::SeqCst));
+}
+
+/// `--bridge-test`: ticks the test, runs what it asks for, and quits with its verdict.
+async fn drive_bridge_test(
+    shared: &Shared,
+    window: gpui::WindowHandle<IslandView>,
+    deadline: Option<Instant>,
+    cx: &mut gpui::AsyncApp,
+) {
+    let test = shared.test.as_ref().expect("bridge test mode");
+    loop {
+        cx.background_executor()
+            .timer(Duration::from_millis(20))
+            .await;
+        let now = Instant::now();
+        let (actions, report) = {
+            let mut test = test.lock().unwrap();
+            let actions = test.tick(now);
+            (actions, test.finished().cloned())
+        };
+        let timed_out = report.is_none() && deadline.is_some_and(|d| now >= d);
+        let _ = window.update(cx, |view, _, cx| {
+            if let Some(host) = &view.host {
+                for action in actions {
+                    match action {
+                        Action::Post(script) => host.post(script),
+                        Action::Load(url) => host.load_url(url),
+                    }
+                }
+            }
+            if let Some(report) = &report {
+                shared.report("bridge_test", json!(report));
+                EXIT_CODE.store(if report.pass { 0 } else { 1 }, Ordering::SeqCst);
+                view.quit(cx);
+            } else if timed_out {
+                shared.report("bridge_test_timeout", json!({}));
+                EXIT_CODE.store(1, Ordering::SeqCst);
+                view.quit(cx);
+            }
+        });
+        if report.is_some() || timed_out {
+            return;
+        }
+    }
 }
