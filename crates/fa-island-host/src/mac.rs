@@ -148,8 +148,11 @@ impl Island {
             // it is nil-checked before it is used, and the bytes are copied out at once.
             let png = unsafe {
                 let tiff: *mut AnyObject = msg_send![image, TIFFRepresentation];
-                let rep: *mut AnyObject =
-                    msg_send![class!(NSBitmapImageRep), imageRepWithData: tiff];
+                let rep: *mut AnyObject = if tiff.is_null() {
+                    std::ptr::null_mut()
+                } else {
+                    msg_send![class!(NSBitmapImageRep), imageRepWithData: tiff]
+                };
                 let props: *mut AnyObject = msg_send![class!(NSDictionary), dictionary];
                 // NSBitmapImageFileTypePNG
                 let data: *mut AnyObject = if rep.is_null() {
@@ -162,7 +165,7 @@ impl Island {
                 } else {
                     let len: usize = msg_send![data, length];
                     let bytes: *const u8 = msg_send![data, bytes];
-                    Some(std::slice::from_raw_parts(bytes, len).to_vec())
+                    copied(bytes, len)
                 }
             };
             done(png.ok_or_else(|| "the picture could not be made a PNG".into()));
@@ -205,6 +208,36 @@ impl Pump {
                 let _: () = msg_send![layer, setNeedsDisplay];
                 let _: () = msg_send![layer, displayIfNeeded];
             }
+        }
+    }
+}
+
+/// `len` bytes at `bytes` (an NSData's), copied out; none for an empty or nil buffer (an empty
+/// NSData may give a nil `bytes`, which `slice::from_raw_parts` must not get).
+///
+/// # Safety
+/// A non-nil `bytes` must point at `len` readable bytes.
+unsafe fn copied(bytes: *const u8, len: usize) -> Option<Vec<u8>> {
+    if bytes.is_null() || len == 0 {
+        return None;
+    }
+    // SAFETY: non-nil, and the caller's `len` bytes are readable.
+    Some(unsafe { std::slice::from_raw_parts(bytes, len) }.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copied;
+
+    #[test]
+    fn a_snapshots_bytes_are_copied_and_an_empty_or_nil_buffer_is_no_picture() {
+        let png = [0x89u8, b'P', b'N', b'G'];
+        // SAFETY: `png` has 4 readable bytes; the others are nil or empty.
+        unsafe {
+            assert_eq!(copied(png.as_ptr(), png.len()), Some(png.to_vec()));
+            assert_eq!(copied(std::ptr::null(), 0), None);
+            assert_eq!(copied(std::ptr::null(), 4), None);
+            assert_eq!(copied(png.as_ptr(), 0), None);
         }
     }
 }
