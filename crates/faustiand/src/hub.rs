@@ -22,6 +22,9 @@
 //!
 //! A chat's `meta.state`: starting → idle ⇄ running; failed when the agent cannot start or exits.
 //!
+//! Chats are saved under the data root ([`crate::store`]) and come back when the hub starts
+//! again, idle with their items; the next message starts an agent with a new session.
+//!
 //! With `FAUSTIAN_TEST_OPS=1` (hub-client's suite runs against this hub so), also:
 //! - `test.emit {chat, n?, text?}` → `{seq, live}`: `n` deltas, each a text op on item 0 adding
 //!   `"<text> <seq>"`; `live` = deltas handed to subscribers
@@ -53,6 +56,21 @@ struct Session {
     queue: VecDeque<String>,
     /// Open permission questions: item id → the agent's request and the item's `n`.
     perms: HashMap<String, (PermissionId, usize)>,
+    /// The session saved with the chat (a chat loaded from disk, until its agent starts).
+    saved_session: Option<String>,
+}
+
+impl Session {
+    fn new(queue: VecDeque<String>) -> Self {
+        Session {
+            agent: None,
+            session_id: None,
+            busy: false,
+            queue,
+            perms: HashMap::new(),
+            saved_session: None,
+        }
+    }
 }
 
 struct Entry {
@@ -72,6 +90,8 @@ pub struct Hub {
     test_ops: bool,
     /// A line in the hub's log.
     say: Say,
+    /// Where chats are saved.
+    store: crate::store::Store,
     /// The server, for how many clients are connected (set once it exists).
     server: std::sync::OnceLock<faustian_hub_wire::Server>,
     /// The connections that made a call, by `welcome.client` (only with `test_ops`).
@@ -173,6 +193,7 @@ impl Hub {
             me: me.clone(),
             test_ops,
             say,
+            store: crate::store::Store::new(root),
             server: std::sync::OnceLock::new(),
             conns: Mutex::new(HashMap::new()),
         })
@@ -195,13 +216,7 @@ impl Hub {
             name.into(),
             Entry {
                 chat,
-                session: Session {
-                    agent: None,
-                    session_id: None,
-                    busy: false,
-                    queue: VecDeque::new(),
-                    perms: HashMap::new(),
-                },
+                session: Session::new(VecDeque::new()),
             },
         );
     }
@@ -241,6 +256,56 @@ impl Hub {
                 }
             }
             None => conn.reply(id, Ok(json!({"dropped": false}))),
+        }
+    }
+
+    /// Brings the saved chats back (at start, before serving); how many.
+    pub fn load(&self) -> usize {
+        let (saved, skipped) = self.store.load_all();
+        if !skipped.is_empty() {
+            (self.say)("chats.skipped", json!({"files": skipped.len()}));
+        }
+        let mut chats = self.chats.lock().unwrap();
+        let mut top = 0;
+        for s in saved {
+            top = top.max(crate::store::number_of(&s.key).unwrap_or(0));
+            let mut session = Session::new(VecDeque::new());
+            session.saved_session = s.session_id.clone();
+            let chat = Chat::from_saved(s, self.epoch);
+            chats.insert(chat.key.clone(), Entry { chat, session });
+        }
+        self.next_chat.fetch_max(top, Ordering::Relaxed);
+        chats.len()
+    }
+
+    /// Writes the chats that changed since they were last saved.
+    pub fn save_dirty(&self) {
+        let todo: Vec<crate::store::Saved> = self
+            .chats
+            .lock()
+            .unwrap()
+            .values_mut()
+            .filter(|e| e.chat.dirty)
+            .map(|e| {
+                e.chat.dirty = false;
+                let sid = e
+                    .session
+                    .session_id
+                    .as_ref()
+                    .map(|s| s.0.clone())
+                    .or_else(|| e.session.saved_session.clone());
+                e.chat.to_saved(sid)
+            })
+            .collect();
+        for s in todo {
+            if let Err(e) = self.store.save(&s) {
+                // Tried again with the next change. The error names no content.
+                (self.say)(
+                    "chats.save_failed",
+                    json!({"chat": s.key, "error": e.to_string()}),
+                );
+                self.with_chat(&s.key, |e| e.chat.dirty = true);
+            }
         }
     }
 
@@ -341,13 +406,7 @@ impl Hub {
             key.clone(),
             Entry {
                 chat,
-                session: Session {
-                    agent: None,
-                    session_id: None,
-                    busy: false,
-                    queue,
-                    perms: HashMap::new(),
-                },
+                session: Session::new(queue),
             },
         );
         let me = self.clone();
@@ -573,6 +632,17 @@ impl Hub {
             e.chat.close_open();
             e.chat.add("user", text);
             e.session.queue.push_back(text.to_string());
+            // A chat loaded from disk has no agent yet: it starts now, with a new session.
+            if e.session.agent.is_none() && e.chat.state == "idle" {
+                e.chat.set_state("starting");
+                let me = self.clone();
+                let (k, account, folder) = (
+                    e.chat.key.clone(),
+                    e.chat.account.clone(),
+                    e.chat.folder.clone(),
+                );
+                tokio::spawn(async move { me.open_session(k, account, folder).await });
+            }
             e.chat.key.clone()
         };
         let queued = self

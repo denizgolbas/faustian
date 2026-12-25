@@ -86,11 +86,16 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         serve.features = vec!["page".into()];
         let server = Server::new(serve, ops.clone());
         ops.set_server(server.clone());
+        let loaded = ops.load();
+        if loaded > 0 {
+            (say)("chats.loaded", json!({"chats": loaded}));
+        }
         hub.ready()?;
         let srv = server.clone();
         let serving = tokio::spawn(async move { srv.serve(listener).await });
         let why = wait_for_stop(&server, &ops, &mut stop_rx, opts.idle).await;
         ops.stop_agents().await;
+        ops.save_dirty();
         serving.abort();
         Ok::<_, io::Error>(why)
     });
@@ -131,6 +136,7 @@ async fn wait_for_stop(
             }
             _ = terminated() => return "signal",
             _ = tick.tick() => {
+                ops.save_dirty();
                 // No client and no agent at work: idle (the window closed, say). Idle chats do not
                 // keep the hub; their agents end with it.
                 if !server.conns().is_empty() || ops.working_count() > 0 {
