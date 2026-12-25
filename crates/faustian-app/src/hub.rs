@@ -8,11 +8,12 @@
 //! `FAUSTIAN_HOME`, else `~/.faustian-preview`; v2's `~/.faustian` is refused
 //! (`AppHub::opts`).
 
+use crate::last;
 use fa_chat_pane::{Call, HubIn};
 use faustian_hub_client::{Account, AppHub, ConnectError, HubOpts, HubProgram};
 use faustian_link::{StreamItem, Subscription};
-use serde_json::Value;
-use std::path::PathBuf;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use tokio::sync::mpsc as tmpsc;
 
@@ -32,6 +33,10 @@ pub enum FromHub {
     StartFailed { why: String },
     /// For the chat pane ([`fa_chat_pane::ChatPane::on_hub`]).
     Pane(HubIn),
+    /// [`ToHub::Reopen`]: the hub no longer has the last chat (or none was kept).
+    NothingToReopen,
+    /// [`ToHub::Close`] is done: the hub was asked to stop if idle, the connection closed.
+    Closed,
 }
 
 /// What the window asks of the hub thread.
@@ -41,6 +46,12 @@ pub enum ToHub {
     StartChat { account: String, folder: PathBuf },
     /// A chat pane's call ([`fa_chat_pane::Out::Hub`]); its answers come as [`FromHub::Pane`].
     Pane(Call),
+    /// The last chat ([`crate::last`]) if the hub still has it: [`FromHub::Chat`], else
+    /// [`FromHub::NothingToReopen`].
+    Reopen,
+    /// The window is closing: `hub.stop {ifIdle}` (the hub ends now unless an agent is at work
+    /// or another client is connected), then close; answered with [`FromHub::Closed`].
+    Close,
 }
 
 pub struct HubThread {
@@ -109,6 +120,7 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                     Ok(o) => o,
                     Err(e) => return drop(tx.send(failed(&e))),
                 };
+                let root = opts.root.path().to_path_buf();
                 let app = match AppHub::open_with(opts).await {
                     Ok(a) => a,
                     Err(e) => return drop(tx.send(failed(&e))),
@@ -122,8 +134,17 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                 }
                 // Each request on its own task: a slow call never holds up the next one.
                 while let Some(what) = asks.recv().await {
-                    let (app, tx) = (app.clone(), tx.clone());
-                    tokio::spawn(async move { carry_out(&app, what, &tx).await });
+                    if let ToHub::Close = what {
+                        let _ = app
+                            .hub()
+                            .call_raw("hub.stop", json!({"ifIdle": true}))
+                            .await;
+                        app.close().await;
+                        let _ = tx.send(FromHub::Closed);
+                        return;
+                    }
+                    let (app, tx, root) = (app.clone(), tx.clone(), root.clone());
+                    tokio::spawn(async move { carry_out(&app, &root, what, &tx).await });
                 }
             });
         })
@@ -153,17 +174,43 @@ pub(crate) fn chat_subscription(args: &Value) -> Subscription {
 /// One request: `agent.start`, or a chat pane's call as `fa_chat_pane`'s table says
 /// (`chat.subscribe` → `open_chat_with(full)` and its deltas; `chat.send`; `chat.stop`;
 /// `chat.page`, `permission.answer` → `call_raw`).
-async fn carry_out(app: &AppHub, what: ToHub, tx: &mpsc::Sender<FromHub>) {
+async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<FromHub>) {
     let call = match what {
         ToHub::StartChat { account, folder } => {
             let msg = match app.start_chat(&account, &folder, None).await {
-                Ok(c) => FromHub::Chat { chat: c.chat },
+                Ok(c) => {
+                    let kept = last::Last {
+                        chat: c.chat.clone(),
+                        account,
+                        folder: folder.display().to_string(),
+                    };
+                    if let Err(e) = last::save(root, &kept) {
+                        eprintln!("faustian-app: the last chat was not kept: {e}");
+                    }
+                    FromHub::Chat { chat: c.chat }
+                }
                 Err(e) => FromHub::StartFailed { why: e.to_string() },
             };
             let _ = tx.send(msg);
             return;
         }
         ToHub::Pane(call) => call,
+        ToHub::Reopen => {
+            let found = match last::load(root) {
+                Some(kept) => match app.hub().call_raw("chats.list", json!({})).await {
+                    Ok(chats) if kept.find(&chats) => Some(kept.chat),
+                    _ => None,
+                },
+                None => None,
+            };
+            let _ = tx.send(match found {
+                Some(chat) => FromHub::Chat { chat },
+                None => FromHub::NothingToReopen,
+            });
+            return;
+        }
+        // The ask loop handles it.
+        ToHub::Close => return,
     };
     let pane = |h: HubIn| tx.send(FromHub::Pane(h)).is_ok();
     let fail = |msg: String| {
