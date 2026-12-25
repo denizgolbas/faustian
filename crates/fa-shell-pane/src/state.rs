@@ -1,0 +1,462 @@
+//! What v2's shell page draws, built from the hub's data, and what it asks for, read back
+//! (moved from faustian-app's `shell_state`).
+//!
+//! The page (v2's `shell.js` and its areas, through the host's shell compat script) draws one
+//! `state` message with every top-level key it reads (v2's `extension/shell/window.js`
+//! `refresh` and `shellSummary`); here only the agents area (`ajanlar`) has data. Its rows are
+//! faustiand's `chats.list` / `chat.list` summaries; its accounts `accounts.list`'s rows.
+//!
+//! What the page asks comes as v2 messages (`shell.pageMsg {page: "v2", msg}`): the agents area's
+//! `areaMsg {area: "ajanlar", msg: {op, …}}` and the pano's `openChat` / `newChat` (bridge rows
+//! of their own). [`ask`] reads the ones carried out. v2's page has no rename or delete; `rename
+//! {chat, nickname}` and `forget {chat}` are read too, for a host that adds them.
+
+use serde_json::{Value, json};
+
+/// The agents area: the only area drawn so far.
+pub const AREA: &str = "ajanlar";
+
+/// The colour of a chat or account row that has none of its own (v2's claude colour).
+const CLAUDE_COLOR: &str = "#d97757";
+
+/// An account as `accounts.list` gives it: its id (what `agent.start {account}` takes), the
+/// name the user gave it, its sign-in when the hub says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    pub id: String,
+    pub label: Option<String>,
+    pub signed_in: Option<bool>,
+}
+
+impl Account {
+    /// An `accounts.list` row (`{id, label?, signedIn?, …}`); a row with neither an id nor a
+    /// label is none.
+    pub fn of(row: &Value) -> Option<Account> {
+        let s = |k: &str| row[k].as_str().map(str::to_string);
+        let label = s("label");
+        Some(Account {
+            id: s("id").or_else(|| label.clone())?,
+            label,
+            signed_in: row["signedIn"].as_bool(),
+        })
+    }
+
+    /// The rows of an `accounts.list` answer (`{accounts: [...]}` or the array itself).
+    pub fn list(answer: &Value) -> Vec<Account> {
+        answer
+            .get("accounts")
+            .and_then(Value::as_array)
+            .or_else(|| answer.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(Account::of)
+            .collect()
+    }
+}
+
+/// The shell's data: the hub's chats and accounts, and the chat shown.
+#[derive(Debug, Clone)]
+pub struct Shell {
+    /// `chats.list` / `chat.list` rows (faustiand's ChatSummary).
+    pub chats: Vec<Value>,
+    pub accounts: Vec<Account>,
+    /// The chat shown in the agents area's middle column.
+    pub shown: Option<String>,
+    /// Where the page finds the tools' logos (v2's state `logoBase`; the host serves them).
+    pub logo_base: String,
+    /// The agents area's view (v2's `areaData.route`): the chats, or the closed ones.
+    pub route: Route,
+    /// `chats.history` rows (closed chats, newest first), as last fetched.
+    pub history: Vec<Value>,
+    /// The closed chat picked in the history (its key).
+    pub pick: Option<String>,
+    /// The history's period in days (v2's 1, 7 or 30).
+    pub days: u32,
+}
+
+impl Default for Shell {
+    fn default() -> Self {
+        Shell {
+            chats: Vec::new(),
+            accounts: Vec::new(),
+            shown: None,
+            logo_base: String::new(),
+            route: Route::Chat,
+            history: Vec::new(),
+            pick: None,
+            days: 7,
+        }
+    }
+}
+
+/// A chat's mark (the hub's `chat.flag {flag}`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flag {
+    /// "Takip et".
+    Starred,
+    /// "Önemli".
+    Important,
+}
+
+impl Flag {
+    /// Its name, as v2 and the hub write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Flag::Starred => "starred",
+            Flag::Important => "important",
+        }
+    }
+}
+
+/// The agents area's view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// The open chats, one shown (v2's `chat`).
+    Chat,
+    /// The closed chats (v2's `history`, 12-gecmis.html).
+    History,
+}
+
+/// One closed chat as v2's history list reads it (its `history.chats` entries).
+pub fn history_row(c: &Value) -> Value {
+    let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
+    json!({
+        "id": s("key"),
+        // The first message's first line; none before a message (v2's empty-chat words).
+        "title": c["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Henüz mesaj yok"),
+        "name": s("nickname"),
+        "account": s("account"),
+        "accountName": s("account"),
+        "project": s("project"),
+        "color": CLAUDE_COLOR,
+        "at": c["lastActivity"].as_u64().unwrap_or(0),
+        "ms": 0,
+        "open": false,
+    })
+}
+
+/// The picked closed chat as v2's history's right column reads it (`history.pick`).
+fn history_pick(c: &Value) -> Value {
+    let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
+    // v2 reads the last turn's stop reason; the hub says where the work stood.
+    let stop = match s("outcome").as_str() {
+        "done" => json!("end_turn"),
+        "interrupted" => json!("error"),
+        _ => Value::Null,
+    };
+    let mut row = history_row(c);
+    let more = json!({
+        "tool": if c["tool"].is_string() { s("tool") } else { "claude".into() },
+        "models": [],
+        "cwd": s("folder"),
+        "cost": 0,
+        "stop": stop,
+        "first": "",
+        "turns": 0,
+        "tokens": 0,
+    });
+    if let (Some(r), Some(m)) = (row.as_object_mut(), more.as_object()) {
+        r.extend(m.clone());
+    }
+    row
+}
+
+/// One chat row as v2's shell reads it (its `state.chats` entries).
+pub fn chat_row(c: &Value) -> Value {
+    let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
+    let last = c["lastActivity"].as_u64().unwrap_or(0);
+    let tool = if c["tool"].is_string() {
+        s("tool")
+    } else {
+        "claude".into()
+    };
+    json!({
+        "id": s("key"),
+        "name": s("nickname"),
+        "title": s("title"),
+        // A chat kept from an earlier run and not running now: v2 draws it as "Uyuyor".
+        "state": if c["sleeping"] == true { "sleeping".to_string() } else { s("state") },
+        "tool": tool,
+        "logo": tool,
+        "toolName": s("toolName"),
+        "account": s("account"),
+        "accountId": s("account"),
+        "color": CLAUDE_COLOR,
+        "project": s("project"),
+        "since": last,
+        "last": last,
+        "outcome": s("outcome"),
+        "outcomeText": "",
+        "resumable": c["sleeping"] == true,
+        "starred": c["starred"] == true,
+        "important": c["important"] == true,
+        "trail": [],
+        "subagents": [],
+        "live": null,
+        "ask": null,
+        "under": "",
+        "orphan": false,
+        "kids": 0,
+        "kidsWaiting": 0,
+        "kidsRunning": 0,
+    })
+}
+
+/// The accounts the page offers: the hub's, or `claude` on a new root (the folder agent.start
+/// makes; sign it in with `CLAUDE_CONFIG_DIR=<root>/accounts/claude claude`).
+fn accounts_or_claude(accounts: &[Account]) -> Vec<(String, String, Option<bool>)> {
+    let mut out: Vec<_> = accounts
+        .iter()
+        .map(|a| {
+            (
+                a.id.clone(),
+                a.label.clone().unwrap_or_else(|| a.id.clone()),
+                a.signed_in,
+            )
+        })
+        .collect();
+    if out.is_empty() {
+        out.push(("claude".into(), "claude".into(), None));
+    }
+    out
+}
+
+impl Shell {
+    /// The `state` message the page draws (v2's every top-level key; the agents area drawn).
+    pub fn state(&self) -> Value {
+        let accounts: Vec<Value> = accounts_or_claude(&self.accounts)
+            .into_iter()
+            .map(|(id, label, signed)| {
+                json!({
+                    "id": id, "tool": "claude", "label": label, "plan": "", "used": 0,
+                    "color": CLAUDE_COLOR, "h5": null, "week": null, "opens": [],
+                    "signedIn": signed.unwrap_or(true), "expired": false, "noCredit": false,
+                    "group": "", "groupKey": "",
+                })
+            })
+            .collect();
+        json!({
+            "area": AREA,
+            "drawn": ["pano", AREA],
+            "logoBase": self.logo_base,
+            "areaData": {
+                "route": match self.route { Route::Chat => "chat", Route::History => "history" },
+                "chat": self.shown,
+                "held": [],
+                "detail": null,
+                "history": match self.route {
+                    Route::Chat => Value::Null,
+                    Route::History => self.history_data(),
+                },
+            },
+            "panel": null,
+            "panelData": null,
+            "panelBadges": {},
+            "page": null,
+            "pageData": null,
+            "chats": self.chats.iter().map(chat_row).collect::<Vec<_>>(),
+            "accounts": accounts,
+            "questions": [],
+            "badges": {},
+            "stats": {"turns": 0, "tokens": 0, "hours": [0, 0, 0, 0, 0, 0, 0, 0]},
+            "machines": {"here": "", "others": []},
+            "later": [],
+            "phones": false,
+            "memory": {"total": 1, "free": 1, "parts": {}},
+            "jobs": [],
+        })
+    }
+
+    /// The history view's data (v2's `areaData.history`): the closed chats and the picked one;
+    /// the hub keeps no spending or turn counts yet, so the period's figures are empty.
+    pub fn history_data(&self) -> Value {
+        let mut accounts: Vec<(String, u64)> = Vec::new();
+        for c in &self.history {
+            let a = c["account"].as_str().unwrap_or("").to_string();
+            match accounts.iter_mut().find(|(id, _)| *id == a) {
+                Some((_, n)) => *n += 1,
+                None => accounts.push((a, 1)),
+            }
+        }
+        let accounts: Vec<Value> = accounts
+            .into_iter()
+            .filter(|(id, _)| !id.is_empty())
+            .map(|(id, n)| json!({"id": id, "name": id, "color": CLAUDE_COLOR, "n": n}))
+            .collect();
+        let pick = self
+            .pick
+            .as_deref()
+            .and_then(|k| self.history.iter().find(|c| c["key"] == k))
+            .map_or(Value::Null, history_pick);
+        json!({
+            "chats": self.history.iter().map(history_row).collect::<Vec<_>>(),
+            "accounts": accounts,
+            "legend": [],
+            "pick": pick,
+            "days": self.days,
+            "here": "",
+            "money": false,
+            "total": 0,
+            "before": 0,
+            "top": null,
+            "ms": 0,
+            "most": 0,
+            "accepted": null,
+            "reopened": 0,
+            "chatsInPeriod": self.history.len(),
+            "turns": 0,
+            "tokens": 0,
+            "bars": [],
+            "bucket": 0,
+            "projects": [],
+            "topChats": [],
+        })
+    }
+
+    /// The new agent dialog's data (`areaMsg {op: "newAgent", data}`): the accounts, and the
+    /// folder the app works in as the one place. A sign-in the hub does not report is not
+    /// read (`read: false`), so the dialog does not refuse to start.
+    pub fn new_agent(&self, folder: &str) -> Value {
+        let accounts: Vec<Value> = accounts_or_claude(&self.accounts)
+            .into_iter()
+            .map(|(id, label, signed)| {
+                json!({
+                    "id": id, "tool": "claude", "label": label, "plan": "",
+                    "signedIn": signed.unwrap_or(true), "read": signed.is_some(),
+                    "color": CLAUDE_COLOR, "running": 0, "models": [], "levels": [],
+                })
+            })
+            .collect();
+        let path = folder.to_string();
+        let name = folder
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|n| !n.is_empty())
+            .unwrap_or(folder)
+            .to_string();
+        json!({
+            "accounts": accounts,
+            "best": null,
+            "places": [{"path": path, "name": name, "shown": path, "branch": "", "agents": 0}],
+            "nickname": "",
+            "machines": [],
+            "here": "",
+            "team": {"agents": true, "mayStart": true},
+        })
+    }
+}
+
+/// A message for the agents area, as the host sends it (`shell.pageMsg {page: "v2", msg}`).
+pub fn area_msg(msg: Value) -> Value {
+    json!({"type": "areaMsg", "area": AREA, "msg": msg})
+}
+
+/// `agent.start` from the new agent dialog (v2's `newStart`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Start {
+    pub account: String,
+    /// v2's `cwd`.
+    pub folder: Option<String>,
+    /// v2's `task`: the first message.
+    pub prompt: Option<String>,
+    pub nickname: Option<String>,
+}
+
+/// What the page asks that Ü0 carries out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    /// Show this chat (a row clicked; the pano's "go to chat").
+    Show(String),
+    /// Open the new agent dialog.
+    NewAgent,
+    /// Start an agent.
+    Start(Start),
+    /// Close this chat (v2's row menu or X); `stop`: the owner agreed to stop its work.
+    Close { chat: String, stop: bool },
+    /// Delete this chat (the hub's `chat.forget`).
+    Forget(String),
+    /// Give this chat another nickname.
+    Rename { chat: String, nickname: String },
+    /// Set or clear a mark (`starred` or `important`) on this chat.
+    Flag { chat: String, flag: Flag, on: bool },
+    /// Change the view (v2's `route`).
+    Route(Route),
+    /// Pick a closed chat in the history.
+    HistoryPick(String),
+    /// The history's period.
+    HistoryDays(u32),
+    /// Open a closed chat again and show it ("Kaldığı yerden devam et"), or show an open one.
+    Resume(String),
+    /// Anything else: nothing to do yet.
+    Nothing,
+}
+
+/// Reads a v2 message from the page (the `msg` of `shell.pageMsg {page: "v2"}`).
+pub fn ask(m: &Value) -> Ask {
+    let text = |v: &Value| {
+        v.as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+    };
+    match m["type"].as_str() {
+        Some("areaMsg") if m["area"] == AREA => {
+            let a = &m["msg"];
+            match a["op"].as_str() {
+                Some("show") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Show),
+                Some("newAgent") => Ask::NewAgent,
+                Some("close") => text(&a["chat"]).map_or(Ask::Nothing, |chat| Ask::Close {
+                    chat,
+                    stop: a["stop"] == true,
+                }),
+                Some("forget") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Forget),
+                Some("rename") => match (text(&a["chat"]), text(&a["nickname"])) {
+                    (Some(chat), Some(nickname)) => Ask::Rename { chat, nickname },
+                    _ => Ask::Nothing,
+                },
+                Some("flag") => {
+                    let flag = match a["flag"].as_str() {
+                        Some("starred") => Some(Flag::Starred),
+                        Some("important") => Some(Flag::Important),
+                        _ => None,
+                    };
+                    match (text(&a["chat"]), flag, a["on"].as_bool()) {
+                        (Some(chat), Some(flag), Some(on)) => Ask::Flag { chat, flag, on },
+                        _ => Ask::Nothing,
+                    }
+                }
+                Some("route") => match a["route"].as_str() {
+                    Some("chat") => Ask::Route(Route::Chat),
+                    Some("history") => Ask::Route(Route::History),
+                    _ => Ask::Nothing,
+                },
+                Some("historyPick") => text(&a["id"]).map_or(Ask::Nothing, Ask::HistoryPick),
+                Some("historyDays") => match a["days"].as_u64() {
+                    Some(d @ (1 | 7 | 30)) => Ask::HistoryDays(d as u32),
+                    _ => Ask::Nothing,
+                },
+                Some("resume") => text(&a["id"]).map_or(Ask::Nothing, Ask::Resume),
+                Some("newStart") => match text(&a["account"]) {
+                    Some(account) => Ask::Start(Start {
+                        account,
+                        folder: text(&a["cwd"]),
+                        prompt: text(&a["task"]),
+                        nickname: text(&a["nickname"]),
+                    }),
+                    None => Ask::Nothing,
+                },
+                _ => Ask::Nothing,
+            }
+        }
+        _ => Ask::Nothing,
+    }
+}
+
+/// The new agent dialog's answer: started, or why not (`areaMsg {op: "newDone"}`).
+pub fn new_done(error: Option<&str>) -> Value {
+    match error {
+        None => area_msg(json!({"op": "newDone", "ok": true})),
+        Some(e) => area_msg(json!({"op": "newDone", "ok": false, "error": e})),
+    }
+}

@@ -148,31 +148,24 @@ fn main() {
             println!("pump: {}", pump.is_some());
             let swap = std::env::args().any(|a| a == "--swap");
             for round in 0..if swap { 2 } else { 1 } {
-                let spec = Spec {
-                    start: origin::start_url(KIND, "/index.html"),
-                    serve,
-                    allow,
-                };
+                let spec = Spec::new(origin::start_url(KIND, "/index.html"), serve, allow);
                 let inbox = Inbox::default();
-                // Outside any update: WebView2 pumps window messages while it starts.
-                let island = match Island::open(spec, inbox.clone(), window.into(), cx) {
-                    Ok(island) => island,
-                    Err(e) => fail(format!("no island: {e}")),
-                };
-                println!("island created");
-                let page = Page {
-                    island,
-                    inbox,
-                    session: Session::new(Policy::new(KIND, &[], false), Platform::current()),
-                };
-                if window
-                    .update(cx, |smoke, _, cx| {
-                        smoke.pages.push(page);
-                        cx.notify();
-                    })
-                    .is_err()
-                {
-                    fail("the window is gone");
+                // Inside a window update, as a window creates its islands. On Windows and
+                // Linux the web view itself comes a moment later.
+                let made = window.update(cx, |smoke, window, cx| {
+                    let island = Island::create(spec, inbox.clone(), window, cx)?;
+                    smoke.pages.push(Page {
+                        island,
+                        inbox,
+                        session: Session::new(Policy::new(KIND, &[], false), Platform::current()),
+                    });
+                    cx.notify();
+                    anyhow::Ok(())
+                });
+                match made {
+                    Ok(Ok(())) => println!("island created"),
+                    Ok(Err(e)) => fail(format!("no island: {e}")),
+                    Err(_) => fail("the window is gone"),
                 }
                 loop {
                     cx.background_executor()

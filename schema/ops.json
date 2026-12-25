@@ -573,6 +573,38 @@
     },
     {
       "area": "chats",
+      "name": "chats.history",
+      "grant": "read",
+      "agents": true,
+      "since": "v3",
+      "cli": {
+        "path": [
+          "history"
+        ]
+      },
+      "description": "The closed chats, newest first (by lastActivity): the rows chats.list has for open ones. chat.resume opens one again.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "At most this many (all by default).",
+            "minimum": 1,
+            "maximum": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "array",
+        "items": {
+          "$ref": "hub/ops/chats.json#/$defs/ChatSummary"
+        }
+      }
+    },
+    {
+      "area": "chats",
       "name": "chat.read",
       "grant": "read",
       "tool": "read_chat",
@@ -1421,7 +1453,53 @@
           "close"
         ]
       },
-      "description": "Closes a chat as its tab's close button does: its agent ends. It stays in the Chats list, and agent.start with its sessionId continues it.",
+      "description": "Closes a chat as its tab's close button does: its agent ends and the chat leaves the open list (chat.gone to events subscribers). It stays saved: chats.history lists it and chat.resume (or a message to it) opens it again, its session taken up. A chat at work (starting, in a turn, waiting for permission or with messages waiting) needs stop: true, else NEEDS_CONFIRM.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "Close it also when it is at work (its turn is stopped, waiting messages dropped)."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat",
+          "closed"
+        ]
+      }
+    },
+    {
+      "area": "chats",
+      "name": "chat.resume",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "path": [
+          "resume"
+        ]
+      },
+      "description": "Opens a closed chat again: it is back in the open list, asleep, and its next message starts an agent that takes up its session.",
       "args": {
         "type": "object",
         "properties": {
@@ -1435,6 +1513,24 @@
           "chat"
         ],
         "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "sleeping": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat",
+          "state"
+        ]
       }
     },
     {
@@ -1482,6 +1578,66 @@
         "required": [
           "chat",
           "nickname"
+        ]
+      }
+    },
+    {
+      "area": "chats",
+      "name": "chat.flag",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "path": [
+          "flag"
+        ]
+      },
+      "description": "Sets or clears one of a chat's marks: starred (followed) or important. Saved with the chat; its row (ChatSummary starred, important) says so.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "flag": {
+            "type": "string",
+            "description": "The mark.",
+            "enum": [
+              "starred",
+              "important"
+            ]
+          },
+          "on": {
+            "type": "boolean",
+            "description": "Set (true) or clear (false)."
+          }
+        },
+        "required": [
+          "chat",
+          "flag",
+          "on"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "flag": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat",
+          "flag",
+          "on"
         ]
       }
     },

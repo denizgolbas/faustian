@@ -12,9 +12,220 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use gpui::{AnyElement, IntoElement, Styled, WindowId, canvas};
+use gpui::{
+    AnyElement, AnyWindowHandle, App, AsyncApp, Hsla, IntoElement, Styled, Window, WindowId,
+    canvas, div,
+};
 
-use crate::PhysRect;
+#[cfg(target_os = "linux")]
+use crate::linux::Web;
+#[cfg(windows)]
+use crate::win::Web;
+use crate::{Inbox, PhysRect, Spec};
+
+type Done = Box<dyn Fn(String) + Send + 'static>;
+
+/// What a window asked of an island whose web view is not there yet.
+enum Call {
+    Post(String),
+    Read(String, Done),
+    Load(String),
+}
+
+/// The calls made before the web view exists, oldest first, and the last wish for its
+/// visibility.
+#[derive(Default)]
+struct Waiting {
+    calls: Vec<Call>,
+    hidden: bool,
+}
+
+impl Waiting {
+    /// Hands every kept call over, in the order it was made.
+    fn hand_over(self, mut each: impl FnMut(Call)) {
+        for call in self.calls {
+            each(call);
+        }
+    }
+}
+
+enum State {
+    Starting(Waiting),
+    Live(Web),
+    /// The engine could not make the web view (said once on stderr).
+    Failed,
+}
+
+/// The island's place in the layout: clone it into `render`, as a `NativeView` on macOS.
+#[derive(Clone)]
+pub struct View(Rc<RefCell<State>>);
+
+impl View {
+    /// A child window paints its own background; kept so that a window's code is the same
+    /// on every OS.
+    pub fn set_background(&self, _color: impl Into<Hsla>, _cx: &mut App) {}
+}
+
+impl IntoElement for View {
+    type Element = AnyElement;
+
+    fn into_element(self) -> AnyElement {
+        match &*self.0.borrow() {
+            State::Live(web) => web.element(),
+            // Nothing to place yet; the window is drawn again when the web view exists.
+            State::Starting(_) | State::Failed => div().into_any_element(),
+        }
+    }
+}
+
+/// One island on Windows or Linux: a web view that is a child window of the GPUI window.
+pub struct Island {
+    state: Rc<RefCell<State>>,
+    /// Put this in the window's layout where the island belongs. The child window follows
+    /// it, and is hidden after a draw that leaves it out.
+    pub view: View,
+}
+
+impl Island {
+    /// Starts the island in `window` and loads `spec.start`; call it inside a window update,
+    /// as on macOS. The web view itself appears a moment later: WebView2 runs the window's
+    /// message loop while it starts, which must not happen inside a GPUI update, so a task
+    /// opens it between updates. What is posted, read or loaded before that is kept and
+    /// handed over in order. An engine that cannot make a web view says so on stderr, and
+    /// the island then stays empty.
+    pub fn create(
+        spec: Spec,
+        inbox: Inbox,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> anyhow::Result<Self> {
+        let state = Rc::new(RefCell::new(State::Starting(Waiting::default())));
+        let handle = window.window_handle();
+        let weak = Rc::downgrade(&state);
+        // The engine reports straight into the window's inbox, from whatever thread it has.
+        let reports = (*inbox).clone();
+        cx.spawn(async move |cx| {
+            let opened = Web::open(spec, reports, handle, cx);
+            // The island was dropped while its web view started: the web view goes with it.
+            let Some(state) = weak.upgrade() else {
+                return;
+            };
+            match opened {
+                Ok(web) => {
+                    let waiting = match std::mem::replace(&mut *state.borrow_mut(), State::Failed) {
+                        State::Starting(waiting) => waiting,
+                        State::Live(_) | State::Failed => Waiting::default(),
+                    };
+                    if waiting.hidden {
+                        web.set_visible(false);
+                    }
+                    waiting.hand_over(|call| match call {
+                        Call::Post(script) => web.post(&script),
+                        Call::Read(js, done) => web.read(&js, done),
+                        Call::Load(url) => {
+                            web.load(&url);
+                        }
+                    });
+                    *state.borrow_mut() = State::Live(web);
+                    // The view has something to place now.
+                    let _ = handle.update(cx, |_, window, _| window.refresh());
+                }
+                Err(e) => {
+                    eprintln!("fa-island-host: the island could not be created: {e}");
+                    *state.borrow_mut() = State::Failed;
+                }
+            }
+        })
+        .detach();
+        Ok(Self {
+            view: View(state.clone()),
+            state,
+        })
+    }
+
+    /// The same from a task, outside any window update: the web view exists when this
+    /// returns, or the error says why not.
+    pub fn open(
+        spec: Spec,
+        inbox: Inbox,
+        window: AnyWindowHandle,
+        cx: &mut AsyncApp,
+    ) -> anyhow::Result<Self> {
+        let web = Web::open(spec, (*inbox).clone(), window, cx)?;
+        let state = Rc::new(RefCell::new(State::Live(web)));
+        Ok(Self {
+            view: View(state.clone()),
+            state,
+        })
+    }
+
+    /// The island as an element ([`Island::view`], cloned).
+    pub fn element(&self) -> AnyElement {
+        self.view.clone().into_any_element()
+    }
+
+    /// Hides an island that is still in the layout, or lets it be shown again.
+    pub fn set_visible(&self, visible: bool) {
+        match &mut *self.state.borrow_mut() {
+            State::Starting(waiting) => waiting.hidden = !visible,
+            State::Live(web) => web.set_visible(visible),
+            State::Failed => {}
+        }
+    }
+
+    /// The warm state of plan/03 §4.8 (WebView2's low memory level). True when the engine
+    /// has such a level and took it.
+    pub fn set_memory_low(&self, low: bool) -> bool {
+        match &*self.state.borrow() {
+            State::Live(web) => web.set_memory_low(low),
+            State::Starting(_) | State::Failed => false,
+        }
+    }
+
+    /// Hands the page one script (a bridge envelope's `to_page_script`). False when there
+    /// is no web view to take it; a call made while the web view starts is kept.
+    pub fn try_post(&self, script: &str) -> bool {
+        match &mut *self.state.borrow_mut() {
+            State::Starting(waiting) => {
+                waiting.calls.push(Call::Post(script.to_string()));
+                true
+            }
+            State::Live(web) => web.try_post(script),
+            State::Failed => false,
+        }
+    }
+
+    /// [`Island::try_post`], with a refusal written to stderr.
+    pub fn post(&self, script: &str) {
+        if !self.try_post(script) {
+            eprintln!("fa-island-host: island call failed");
+        }
+    }
+
+    /// Runs `js` in the page and hands its result, as JSON, to `done` (on Linux `done` is
+    /// called on the engine's thread).
+    pub fn read(&self, js: &str, done: impl Fn(String) + Send + 'static) {
+        match &mut *self.state.borrow_mut() {
+            State::Starting(waiting) => waiting
+                .calls
+                .push(Call::Read(js.to_string(), Box::new(done))),
+            State::Live(web) => web.read(js, done),
+            State::Failed => {}
+        }
+    }
+
+    /// Loads another URL of the island's origin (the navigation rule still applies).
+    pub fn load(&self, url: &str) -> bool {
+        match &mut *self.state.borrow_mut() {
+            State::Starting(waiting) => {
+                waiting.calls.push(Call::Load(url.to_string()));
+                true
+            }
+            State::Live(web) => web.load(url),
+            State::Failed => false,
+        }
+    }
+}
 
 /// What the engine's child window is told.
 pub(crate) enum Change {
@@ -213,6 +424,44 @@ mod tests {
         assert!(took(&log).is_empty());
         island.set_visible(true);
         assert_eq!(took(&log), ["island shown"]);
+    }
+
+    /// A window posts and reads right after `create`, before the web view exists: nothing
+    /// may be lost or reordered.
+    #[test]
+    fn calls_made_before_the_web_view_exists_are_handed_over_in_order() {
+        let mut waiting = Waiting::default();
+        let results: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+        waiting.calls.push(Call::Post("one()".into()));
+        let into = results.clone();
+        waiting.calls.push(Call::Read(
+            "document.title".into(),
+            Box::new(move |v| into.lock().unwrap().push(v)),
+        ));
+        waiting
+            .calls
+            .push(Call::Load("faustian-island://probe/b.html".into()));
+        waiting.calls.push(Call::Post("two()".into()));
+        let mut log = Vec::new();
+        waiting.hand_over(|call| match call {
+            Call::Post(script) => log.push(format!("post {script}")),
+            Call::Read(js, done) => {
+                log.push(format!("read {js}"));
+                done("\"a title\"".into());
+            }
+            Call::Load(url) => log.push(format!("load {url}")),
+        });
+        assert_eq!(
+            log,
+            [
+                "post one()",
+                "read document.title",
+                "load faustian-island://probe/b.html",
+                "post two()"
+            ]
+        );
+        assert_eq!(*results.lock().unwrap(), ["\"a title\""]);
+        Waiting::default().hand_over(|_| panic!("nothing waited"));
     }
 
     #[test]

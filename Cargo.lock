@@ -1862,6 +1862,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "fa-shell-live"
+version = "0.0.0"
+dependencies = [
+ "fa-island-proto",
+ "fa-shell-pane",
+ "faustian-hub-client",
+ "faustian-hub-life",
+ "faustian-link",
+ "faustiand",
+ "s1-bridge",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "fa-shell-pane"
+version = "0.0.0"
+dependencies = [
+ "fa-island-proto",
+ "s1-bridge",
+ "serde_json",
+]
+
+[[package]]
 name = "fa-ui"
 version = "0.0.0"
 dependencies = [

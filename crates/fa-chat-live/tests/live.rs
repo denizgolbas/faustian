@@ -208,8 +208,24 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
 
         drop(page_tx);
         let _ = timeout(Duration::from_secs(10), pane).await;
+        let hub = faustian_hub_life::hub_json::read(&Root::from_flag(&home).hub_json())
+            .ok()
+            .flatten()
+            .map(|j| j.pid);
         let stop = app.hub().call_raw("hub.stop", json!({})).await.unwrap();
         assert_eq!(stop["stopping"], true);
         app.close().await;
+        // The hub saves its chats as it stops (#226): it is gone before the folder is, or the
+        // folder is left behind.
+        if let Some(pid) = hub {
+            let mut tick = tokio::time::interval(Duration::from_millis(50));
+            let gone = timeout(Duration::from_secs(10), async {
+                while faustian_hub_life::liveness::pid_alive(pid) {
+                    tick.tick().await;
+                }
+            })
+            .await;
+            assert!(gone.is_ok(), "the hub {pid} did not end");
+        }
     });
 }

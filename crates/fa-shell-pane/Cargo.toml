@@ -1,0 +1,14 @@
+[package]
+name = "fa-shell-pane"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "g3y7t7: the shell pane's adapter between the hub's chat list and v2's shell page on bridge v1"
+
+[dependencies]
+s1-bridge = { path = "../s1-bridge" }
+serde_json = "1"
+
+[dev-dependencies]
+fa-island-proto = { path = "../fa-island-proto" }

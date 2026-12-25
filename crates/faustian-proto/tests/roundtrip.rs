@@ -181,6 +181,40 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     same::<ChatForgetArgs>(&args, "chat.forget args");
     same::<ChatForgetData>(&args, "chat.forget");
     assert_eq!(check_data("chat.forget", Some(&args)), "");
+
+    // Closing to the history, the history, and opening again.
+    let close = serde_json::json!({"chat": "hub:1", "stop": true});
+    same::<ChatCloseArgs>(&close, "chat.close args");
+    assert_eq!(check_args("chat.close", Some(&close)), "");
+    let closed = serde_json::json!({"chat": "hub:1", "closed": true});
+    same::<ChatCloseData>(&closed, "chat.close");
+    assert_eq!(check_data("chat.close", Some(&closed)), "");
+    let history = op("chats.history").unwrap();
+    assert_eq!((history.grant, history.agents), ("read", true));
+    assert_eq!(
+        check_args("chats.history", Some(&serde_json::json!({"limit": 5}))),
+        ""
+    );
+    assert_ne!(
+        check_args("chats.history", Some(&serde_json::json!({"limit": 0}))),
+        ""
+    );
+    let rows = serde_json::json!([{"key": "hub:1", "nickname": "Notes", "state": "idle", "sleeping": true}]);
+    assert_eq!(check_data("chats.history", Some(&rows)), "");
+    let resumed = serde_json::json!({"chat": "hub:1", "state": "idle", "sleeping": true});
+    same::<ChatResumeData>(&resumed, "chat.resume");
+    let flag = serde_json::json!({"chat": "hub:1", "flag": "important", "on": true});
+    same::<ChatFlagData>(&flag, "chat.flag");
+    assert_eq!(check_args("chat.flag", Some(&flag)), "");
+    assert_ne!(
+        check_args(
+            "chat.flag",
+            Some(&serde_json::json!({"chat": "hub:1", "flag": "pinned", "on": true}))
+        ),
+        "",
+        "starred or important only"
+    );
+    assert_eq!(check_data("chat.resume", Some(&resumed)), "");
     assert_eq!(
         check_args(
             "agent.start",
