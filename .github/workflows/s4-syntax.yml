@@ -16,6 +16,14 @@ on:
       - ".github/workflows/s4-syntax.yml"
   workflow_dispatch:
 
+# Pull requests: a newer push to the PR replaces the run that is still going for it.
+# Pushes to v3 and manual runs are never cancelled: each such run is alone in its group, so two
+# merges close together both get their full run (and the macOS legs of a push are not thrown
+# away by the next push).
+concurrency:
+  group: s4-syntax-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

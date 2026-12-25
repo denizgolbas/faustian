@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: wbs1te-delta-${{ github.ref }}
+  group: wbs1te-delta-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 defaults:

@@ -1,0 +1,5 @@
+html, body { margin: 0; background: #14151a; color: #f2f2f2; font: 14px/1.4 system-ui, sans-serif; }
+body { padding: 12px 20px; }
+h1 { font-size: 20px; margin: 0 0 8px; }
+#styled { width: 40px; overflow: hidden; white-space: nowrap; }
+a { color: #8fb3ff; }

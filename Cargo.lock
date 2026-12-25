@@ -1822,6 +1822,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "faustian-tokens"
+version = "0.0.0"
+
+[[package]]
 name = "faustian-v2home"
 version = "0.1.0"
 dependencies = [
@@ -5479,6 +5483,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
+name = "s1-bridge"
+version = "0.0.0"
+dependencies = [
+ "http",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "s1-hello"
 version = "0.0.0"
 dependencies = [
@@ -5497,6 +5510,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-core-foundation",
  "raw-window-handle",
+ "s1-bridge",
  "serde",
  "serde_json",
  "wry",
@@ -5510,6 +5524,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "gtk",
+ "s1-bridge",
  "serde_json",
  "wry",
 ]
@@ -5521,6 +5536,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "raw-window-handle",
+ "s1-bridge",
  "serde",
  "serde_json",
  "wry",

@@ -9,6 +9,14 @@ on:
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-hello/**", ".github/workflows/s1-hello.yml"]
   workflow_dispatch:
 
+# Pull requests: a newer push to the PR replaces the run that is still going for it.
+# Pushes to v3 and manual runs are never cancelled: each such run is alone in its group, so two
+# merges close together both get their full run (and the macOS legs of a push are not thrown
+# away by the next push).
+concurrency:
+  group: s1-hello-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -24,13 +32,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: aarch64-apple-darwin,      runner: macos-15 }
-          - { target: x86_64-apple-darwin,       runner: macos-15-intel }
-          - { target: x86_64-pc-windows-msvc,    runner: windows-2025 }
-          - { target: aarch64-pc-windows-msvc,   runner: windows-11-arm }
-          - { target: x86_64-unknown-linux-gnu,  runner: ubuntu-24.04 }
-          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
+        # No macOS job on pull requests (the free macOS queue takes about a day and blocks the PR);
+        # the two Apple targets still run on push to v3 and on manual runs. The list is the same
+        # six entries as before, with the first two left out for pull_request.
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          github.event_name != 'pull_request' && '{"target":"aarch64-apple-darwin","runner":"macos-15"},{"target":"x86_64-apple-darwin","runner":"macos-15-intel"},' || '',
+          '{"target":"x86_64-pc-windows-msvc","runner":"windows-2025"},{"target":"aarch64-pc-windows-msvc","runner":"windows-11-arm"},{"target":"x86_64-unknown-linux-gnu","runner":"ubuntu-24.04"},{"target":"aarch64-unknown-linux-gnu","runner":"ubuntu-24.04-arm"}')) }}
     defaults:
       run:
         shell: bash
