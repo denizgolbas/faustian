@@ -1,19 +1,26 @@
 # S3 raporu: bugünkü kabuk ve altı sohbet, bölme başına ayrı web görünümünde (psd1cs)
 
-Madde: psd1cs (üst: 37fmyg, P0 denemeleri). Alt işler UI-S3.1 … UI-S3.6. Kod: `crates/s3-chats` (köprü v0, `crates/s1-bridge`, üzerine). CI: `.github/workflows/s3-chats.yml`. PR: denizgolbas/faustian #169. Ek: [`v2-sayfa-notlari.md`](v2-sayfa-notlari.md) (v2 sayfalarının tek başına ne okuduğu, ne yolladığı), [`origin-localhost.patch`](origin-localhost.patch) (köprüye önerilen değişiklik, uygulanmadı).
+Madde: psd1cs (üst: 37fmyg, P0 denemeleri). Alt işler UI-S3.1 … UI-S3.6. Kod: `crates/s3-chats` (köprü v0, `crates/s1-bridge`, üzerine). CI: `.github/workflows/s3-chats.yml`. PR: denizgolbas/faustian #169. Ek: [`v2-sayfa-notlari.md`](v2-sayfa-notlari.md) (v2 sayfalarının tek başına ne okuduğu, ne yolladığı). Windows kökeni kararı sonradan ayrı PR'la (`fix/origin-localhost`) uygulandı; #169'daki yama dosyası (`origin-localhost.patch`) o PR'da kaldırıldı (§1, "Karar ve uygulama").
 
 Bütün sayılar tek bir CI koşusundan: `s3-chats` koşusu 51790580213, commit c6f1388 (GitHub'ın barındırdığı koşucular: `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2025`, `windows-11-arm`). **macOS'ta hiçbir şey ölçülmedi ve koşulmadı**: bu denemenin macOS barındırıcısı yok (aşağıda "Ölçülmeyenler"). Bu Mac'te yalnız derleme, birim testleri ve ekransız Linux kapsayıcısında işlev denemesi yapıldı; oradan hiçbir sayı bu rapora girmedi.
+
+**Düzeltmeler (#169'un bağımsız incelemesinden; `fix/origin-localhost` PR'ında yapıldı, sayılar yine 51790580213 koşusunun kayıtlarından):**
+
+1. §7: kaydırmanın ilk 20 s'lik geçişinde sayfanın "200 öğe daha çiz" yolu **hiç çalışmadı** (kayıtlarda `turns 0`, çizili öğe 200'de kaldı); rapor çalıştığını söylüyordu. O yol yalnız ikinci adımda, topluca çalıştı. §7 buna göre yeniden yazıldı.
+2. Donuktan canlıya Windows aralığı **229–255 ms** (236–255 değil): 236,0 arm64'ün ortancasıydı, en küçük değer 229,4 ms.
+3. §5 özet tablosundaki "2.–6. ada" sütunu **toplamın** artışıdır (uygulama dahil), yalnız yeni adanın süreçlerinin belleği değil; başlık düzeltildi ve bir not eklendi.
+4. §11 "Sınırlar": sahte hub'ın hız denetimi kendi sabitlerine karşı ölçüyordu; sınır olarak yazıldı ve bir birim testiyle kapatıldı.
 
 Koşucular referans makine değil: GPU'ları yok (WebKitGTK ve GPUI Mesa'nın yazılım sürücüsüyle, WebView2 yazılım GPU süreciyle çiziyor), 4 sanal çekirdekliler, her değer tek koşudan ve koşudan koşuya oynar. Bütçelerle (R-mac) karşılaştırma bu yüzden yön gösterir, kapı ölçümü değildir.
 
 ## Kısa yanıt
 
-1. **Windows kökeni (ilk iş): `https://faustian-island.<tür>.localhost` olmalı.** Köprü v0'ın bugünkü yazımı (`https://faustian-island.chat/`) CI'da ölçüldü: ada sayfası, adanın kendi sıkı CSP'siyle yalnız yüklenirken bile WebView2 `faustian-island.chat` adını DNS sunucusuna soruyor (paket yakalamada görüldü, iki mimaride). `.invalid`, `.test` ve `.example` son ekleri de DNS'e gidiyor. Hiçbir kipte DNS'e gitmeyen tek aday `.localhost`. Bu deneme `.localhost` üzerinde koştu; `s1-bridge` değiştirilmedi, önerilen değişiklik yama olarak ekte. **Köprüyü değiştirdiği için karar koordinatörün** (§1).
+1. **Windows kökeni (ilk iş): `https://faustian-island.<tür>.localhost` olmalı.** Köprü v0'ın bugünkü yazımı (`https://faustian-island.chat/`) CI'da ölçüldü: ada sayfası, adanın kendi sıkı CSP'siyle yalnız yüklenirken bile WebView2 `faustian-island.chat` adını DNS sunucusuna soruyor (paket yakalamada görüldü, iki mimaride). `.invalid`, `.test` ve `.example` son ekleri de DNS'e gidiyor. Hiçbir kipte DNS'e gitmeyen tek aday `.localhost`. Bu deneme `.localhost` üzerinde koştu; #169'da `s1-bridge` değiştirilmedi. **Karar verildi (plan/13, 25 Aralık 2026): `.localhost` benimsendi** ve `fix/origin-localhost` PR'ıyla köprüye uygulandı (§1).
 2. **UI-S3.1: v2'nin kabuk ve sohbet sayfaları, tek satırı değişmeden, ada olarak çiziliyor.** Dört koşucuda betik hatası, yüklenemeyen kaynak ya da reddedilme yok. Planın CSP'si yalnız bir şeyi durduruyor: `style="…"` öznitelikleri (sohbet sayfasında 2 yer, kabukta 6 yer; liste §3). CSP'ye `style-src-attr 'unsafe-inline'` eklenince konsolda gösterilecek hiçbir şey kalmıyor.
 3. **UI-S3.2: altı sohbet aynı anda akarken WebView2 rahat yetişiyor; WebKitGTK CI koşucularında yalnız yazılım bileşikleştirme kapalıyken yetişiyor.** Windows'ta 6/6 sohbet yetişti (en kötü p95 gecikme 10 ms'nin altında, düşen kare yok). Linux'ta yazılım bileşikleştirme açıkken hiçbir kipte yetişmiyor (p95 gecikme 1,9–6,9 s). Kapalıyken ada başına web süreciyle iki koşucuda da 6/6; tek web süreciyle x64'te 6/6, arm64'te 0/6 (altı sayfa tek ana iş parçacığını paylaşıyor) (§4).
 4. **UI-S3.3 ve `chats-5`: ada bütçesi (195 MB) ölçülen hiçbir kipte tutmuyor.** WebView2'de her sohbet adası kendi işleyici sürecinde; 300 öğelik sohbetle ada başına 56–66 MB, neredeyse boş sohbetle 22–29 MB. `chats-5`'te adalar 386–397 MB, uygulamayla birlikte 409–418 MB (hub ve `faustian-mcp` hariç). WebKitGTK'da koşucunun GPU'su olmadığı için yazılım GL belleği sayıları kat kat şişiriyor; o kapalıyken ortak süreçte ada başına 14–23 MB (§5).
-5. **UI-S3.4: donuktan canlıya (web görünümü yeniden yaratılıp sohbet çizilip yazı kutusu girdi alana kadar) Windows koşucularında 236–255 ms**; Linux koşucularında 0,4–1,4 s. B2 (≤ 500 ms) R-mac için tanımlı; macOS ölçülmedi (§6).
-6. **UI-S3.5: son 200 öğe çiziliyken kaydırmada Windows'ta düşen kare yok; 5.000 öğenin hepsi çizilince (108 bin düğüm) var.** v2 sayfası çizilen öğe sayısını sınırlamıyor; planın "en çok ~2.000 öğe düğümü" sınırı gerekli (§7).
+5. **UI-S3.4: donuktan canlıya (web görünümü yeniden yaratılıp sohbet çizilip yazı kutusu girdi alana kadar) Windows koşucularında 229–255 ms**; Linux koşucularında 0,4–1,4 s. B2 (≤ 500 ms) R-mac için tanımlı; macOS ölçülmedi (§6).
+6. **UI-S3.5: son 200 öğe çiziliyken (belge değişmeden) kaydırmada Windows'ta düşen kare yok; 5.000 öğenin hepsi çizilince (108 bin düğüm) var.** Okurun yukarı kaydırırken yaşadığı "200 öğe daha çiz" adımının kare maliyeti ölçülmedi. v2 sayfası çizilen öğe sayısını sınırlamıyor; planın "en çok ~2.000 öğe düğümü" sınırı gerekli (§7).
 7. **G0 için öneri (UI-S3.6, §8):** bölme başına ada işlev olarak çalışıyor; ama bellek bütçesi WebView2'de tutmuyor ve macOS'ta (kapının asıl ölçütü, ada başına ≤ 35 MB) hiç ölçülmedi. Bu deneme yedeğe geçişi ne tetikliyor ne eliyor; G0 macOS ölçümünü beklemeli. Karar sahibin.
 
 ## 1. İlk iş: Windows'ta ada kökeni
@@ -44,7 +51,9 @@ Köprü v0 (wqeph2) WebView2'de `faustian-island://<tür>/` kökenini `https://f
 
 Kaynaklar: RFC 6761 (rfc-editor.org/rfc/rfc6761.txt); IANA (iana.org/domains/root/db/chat.html, shell.html, web.html; data.iana.org/TLD/tlds-alpha-by-domain.txt); Chromium `net/dns/host_resolver_manager.cc`, `net/base/url_util.cc`; W3C Secure Contexts §3.1; Microsoft Learn `ICoreWebView2_3::SetVirtualHostNameToFolderMapping` ("You should typically choose virtual host names that are never used by real sites", "using `.local` as the top-level domain name will work but can cause a delay during navigations") ve `ICoreWebView2CustomSchemeRegistration`; Tauri yapılandırma başvurusu (`useHttpsScheme`); wry 0.58.2 kaynağı.
 
-### Deney (CI, Windows, `ci/origin-dns.ps1`)
+### Deney (CI, Windows, koşu 51790580213, `ci/origin-dns.ps1`'in o günkü hâli)
+
+Bu başlık kararın dayandığı deneyi olduğu gibi anlatır. Betik kararla birlikte bir CI denetimine çevrildi: artık adayları karşılaştırmıyor, benimsenen kökende hiçbir ada adının sorulmadığını denetliyor ("Karar ve uygulama").
 
 Her aday için uygulama tek bir ada açıyor: `https://faustian-island.chat<son ek>/` üzerinde küçük bir sonda sayfası. Sayfa nerede olduğunu bildiriyor, sonra şema işleyicisinin cevaplayamayacağı tek isteği deniyor: kendi ana makinesine WebSocket. İki kip: adanın kendi CSP'siyle (`connect-src 'none'`) ve `connect-src` açıkken. Bu sırada iki bağımsız tanık DNS trafiğini kaydediyor: `pktmon` (53 numaralı kapıdaki her paket; Chromium'un kendi çözümleyicisi de sistem çözümleyicisi de) ve DNS İstemcisi olay günlüğü. Adlar yakalamadan DNS tel biçiminde okunuyor.
 
@@ -97,19 +106,31 @@ Okuma:
 - Sıkı kipte motorun denetim adı beklenmez (CSP sayfanın getirmesini durduruyor; tabloda "motor: hayır"); sistemin denetim adı iki kipte de paketlerde.
 - Linux'ta ve macOS'ta ana makine adı yok (`faustian-island://chat`), DNS'e gidecek bir şey yok; Linux koşusu kayıt için: sayfa kendi kökeninde çalışıyor.
 
-### Karar için
+### Öneri (#169'daki hâliyle)
 
 **Öneri: WebView2'de ana makine `<tür>.localhost` olsun** (köken `https://faustian-island.<tür>.localhost`). Türler ayrı köken ve ayrı "site" kalır (`chat.localhost` ≠ `shell.localhost`).
 
-- Köprüde değişen yer `crates/s1-bridge/src/origin.rs`: `origin()`'in Windows kolu, `start_url()` ve `request_path()` (wry'ye verilen başlangıç adresi `faustian-island://<tür>.localhost/…` olur; şema işleyicisi de bu ana makineyi görür). Yama: [`origin-localhost.patch`](origin-localhost.patch); `s1-bridge`'in testleri yamayla geçiyor (bu Mac'te, `cargo test -p s1-bridge`, özellikli ve özelliksiz). **Yama uygulanmadı.**
-- Yamanın kapsamadığı, Windows'ta kırılacak sabit dizgiler: `s1-bridge/src/assets.rs` ve `golden.rs` testleri, `s1-island-win/src/lib.rs` testleri (`https://faustian-island.probe/…`), `s1-island/src/page.rs` ve `s1-island-linux/src/page.rs` testleri (`request_path` artık işletim sistemine bakıyor), `s1-island-linux/ci/matrix.sh` (yalnız Linux yazımı, değişmez). Aynı tabanda üç madde daha çalıştığı için bunlara dokunmadım.
-- Bu denemede köprüye dokunmadan nasıl koştu: `crates/s3-chats/src/safe_origin.rs` motorun verdiği gerçek adresi son ekli kökenle karşılaştırıyor, sonra köprü oturumuna onun bildiği yazımla veriyor. Yama uygulanınca bu modül gereksizleşir.
-- **Asıl tasarım hâlâ açık**: plan/03 §4.2 Windows için `CoreWebView2CustomSchemeRegistration` diyor (gerçek özel şema; köken üç işletim sisteminde aynı, ana makine adı ve DNS yok). wry bunu kullanmıyor; ortamı kendimiz kurup wry'ye `with_environment` ile vermek ve kaynak isteklerini kendimiz cevaplamak gerekir. Denenmedi. `.localhost` bugünkü wry ile en küçük güvenli adım.
+- #169'da köprüye dokunulmadı; deneme `crates/s3-chats/src/safe_origin.rs` adlı bir uyarlayıcıyla koştu (motorun verdiği gerçek adresi son ekli kökenle karşılaştırıp köprü oturumuna onun bildiği yazımla veriyordu) ve köprü değişikliği yama olarak eklendi. İnceleme yamanın eksik olduğunu gösterdi: yama uygulanıp uyarlayıcı yerinde kalınca son ek iki kez ekleniyordu (`…chat.localhost.localhost`), 5 birim testi düşüyordu ve Windows'ta her sayfa iletisi reddedilecekti.
+- **Asıl tasarım hâlâ açık**: plan/03 §4.2 Windows için `CoreWebView2CustomSchemeRegistration` diyor (gerçek özel şema; köken üç işletim sisteminde aynı, ana makine adı ve DNS yok). wry bunu kullanmıyor; ortamı kendimiz kurup wry'ye `with_environment` ile vermek ve kaynak isteklerini kendimiz cevaplamak gerekir. Denenmedi; karar bunu sonraki bir denemeye bıraktı.
 - Android'de wry aynı geçici çözümü kullanıyor; orada da aynı kural geçerli olmalı (denenmedi).
+
+### Karar ve uygulama (`fix/origin-localhost`)
+
+Karar (plan/13, "ada kaynak adresi `.localhost` altına taşınır", 25 Aralık 2026): WebView2'de köken `https://faustian-island.<tür>.localhost`. Şartları: her ada türünde `connect-src 'none'` (barındırıcının yakalayamadığı bir WebSocket 127.0.0.1:443'e gider); adalar çerez koymaz ve bir türün `Domain=localhost` çerezini öbür türün okuyamadığı (ya da motorun onu reddettiği) testle gösterilir; DNS yakalama CI'da kalır ve bir ada adı sorulursa kırmızı olur.
+
+Ne değişti:
+
+- **Köprü** (`crates/s1-bridge/src/origin.rs`): `WIN_HOST_SUFFIX = ".localhost"`; `origin()`'in Windows kolu; `start_url()` (wry'ye verilen başlangıç adresi Windows'ta `faustian-island://<tür>.localhost/…`); `request_path()` (şema işleyicisi Windows'ta bu ana makineyi görür, çıplak türü reddeder). Son ikisinin işletim sistemini parametre alan biçimleri eklendi (`start_url_on`, `request_path_on`): testler üç yazımı her koşucuda sınayabilsin diye. CSP ve gezinme kuralı değişmedi.
+- **Sabit dizgiler**: `s1-bridge` `session.rs` ve `assets.rs` testleri, `s1-island-win/src/lib.rs` testleri ve belge yorumu, `s1-island-win/src/host.rs` yorumu. `s1-island/src/page.rs` ve `s1-island-linux/src/page.rs` kendi işletim sistemlerinin yazımını açıkça istiyor (`request_path_on(…, Platform::Mac)` / `Platform::Linux`); yoksa bu iki crate'in birim testleri Windows'ta başka yazımı beklerdi. `golden.rs` ve `s1-island-linux/ci/matrix.sh` yalnız Linux yazımını kullanıyor, değişmedi. Bu PR hazırlanırken `v3`'e giren üç crate de köprünün kökenini kullanıyordu: `s1-freeze/src/page.rs` ve `t01-driver/src/page.rs` testleri istek adresini elle Linux yazımıyla kuruyordu (Windows'ta düşerdi; artık `origin::start_url` ile kuruyorlar), `fa-islands-e2e/src/app.rs` ise `s3-chats` denetleyicisini boş son ekle çağırıyordu (iki satır; yeni bir test başlangıç adresi ile denetleyicinin aynı kökeni kastettiğini üç yazımda sınıyor). Çıplak tür (`https://faustian-island.probe/…`; Windows'ta `faustian-island://chat/…`) artık yalnız "reddedilmeli" testlerinde geçiyor.
+- **`s3-chats`**: `safe_origin.rs` silindi; denetleyici, sayfa sunucusu ve senaryolar köprünün işlevlerini kullanıyor (`--suffix` argümanı kalktı). Böylece son ek tek yerde.
+- **Şartların testleri**:
+  - `connect-src 'none'`: `pages.rs` birim testi sunulan her dosyayı (iki tür, üç sunum kipi) dolaşıp başlıkta `connect-src 'none'` arıyor. Tek istisna köken senaryosunun ağa çıkabilen iki sonda sayfası; onlar yalnız `--scenario origin` koşarken sunuluyor, öbür senaryolarda 404 (aynı test). Windows'ta köken senaryosu ayrıca sayfanın kendi ana makinesine açmayı denediği WebSocket'i CSP'nin durdurduğunu denetliyor.
+  - Çerez: hiçbir yanıt `Set-Cookie` taşımıyor (birim testi); `render` senaryosunda yedi sayfanın her birinin `document.cookie`'si boş olmalı (yeni denetim). Köken senaryosu üç adayı birlikte açık tutuyor (sohbet, kabuk, ikinci sohbet); her sonda sayfası önce bulduğu çerezleri bildiriyor, sonra kendi ana makinesi ve her üst alan adı için (`<tür>.localhost`, `localhost`) birer çerez koymayı deniyor. Denetimler: kabuk adası sohbetin koyduğu hiçbir çerezi görmemeli, ikinci sohbet adası kabuğunkini görmemeli; Windows'ta ayrıca ikinci sohbet adası birincinin çerezini **görmeli** (yoksa "görmedi" yalnız hiçbir çerezin tutulmadığını gösterirdi). Motorun `Domain=localhost` çerezini tutup tutmadığı veri olarak yazılıyor.
+- **DNS denetimi** (`ci/origin-dns.ps1`, Windows işinde): kural "ilk etiketi `faustian-island` olan bir ad paketlerde ya da DNS İstemcisi günlüğünde görülürse kırmızı". Dört geçiş: `strict` (sonda sayfaları ada CSP'siyle), `open` (`connect-src` açık; sayfa kendi ana makinesine WebSocket deniyor), `pages` (`render` senaryosu: v2'nin gerçek sohbet ve kabuk sayfaları) ve `planted`. `planted` kasıtlı hata: sayfa ada adı gibi başlayan bir adı (`faustian-island.s3-planted.example.com`, IANA'nın örnek alanı altında) getirmeye çalışıyor; bu geçişte ad **görülmezse** betik düşer, çünkü o zaman denetim hiç kırmızı olamazdı. Sistem ve motor denetim adları eskisi gibi aranıyor.
 
 ## 2. Ne yapıldı
 
-`crates/s3-chats` (yeni, kendi crate'i; `s1-bridge`'e ve üç S1 barındırıcısına dokunulmadı):
+`crates/s3-chats` (yeni, kendi crate'i; #169'da `s1-bridge`'e ve üç S1 barındırıcısına dokunulmadı, köken kararı sonradan ayrı PR'la uygulandı: §1):
 
 - **v2 sayfaları kopyalanmadı.** CI, aynı deponun `main` dalının 824d0c7 commit'inden yalnız `extension/media` ile dizgi dosyalarını `v2/` altına alıyor (bu Mac'teki v2 kopyasıyla aynı commit). İkili bu dosyaları açılışta okuyup belleğe alıyor (`--pages`, 75 dosya, ~1,08 MB) ve ada kökeninde `/v2/…` altında, köprünün `assets::response` işleviyle (CSP başlığıyla) sunuyor. Hiçbir v2 dosyası değiştirilmedi.
 - **VS Code web görünümünün verip adanın vermediği şeyler** ada kökeninde ayrı dosya olarak eklendi:
@@ -199,7 +220,7 @@ Senaryo `memory` (her kip ayrı süreçte): pencere açılır (örnek), sonra so
 
 Özet (ayrıntılı adım tabloları aşağıda):
 
-| Koşucu | Paylaşım | Öğe | İlk ada MB (motor) | 2.–6. ada, ada başına artış MB (en az–en çok) | Yeni web süreci olan ada | chats-5 sakin: uygulama / adalar / toplam MB | 6 sohbet + kabuk MB | 3'ü ılık MB (düşük bellek düzeyi) | 3'ü donuk MB |
+| Koşucu | Paylaşım | Öğe | İlk ada MB (motor) | 2.–6. ada eklenince **toplamın** artışı MB (uygulama dahil; en az–en çok) | Yeni web süreci olan ada | chats-5 sakin: uygulama / adalar / toplam MB | 6 sohbet + kabuk MB | 3'ü ılık MB (düşük bellek düzeyi) | 3'ü donuk MB |
 |---|---|---|---|---|---|---|---|---|---|
 | Linux x64 | ortak | 300 | 274,8 | 35,6–113,5 | 1 / 6 | 193,9 / 907,9 / 1102 | 1262 | 1265 (0) | 1175 |
 | Linux x64 | ayrı | 300 | 272,8 | 166,2–181,2 | 6 / 6 | 168,5 / 1301 / 1470 | 1829 | 1826 (0) | 1190 |
@@ -219,6 +240,8 @@ Senaryo `memory` (her kip ayrı süreçte): pencere açılır (örnek), sonra so
 | Windows arm64 | ortak | 300 | 103,5 | 56,3–65,7 | 6 / 6 | 21,6 / 396,6 / 418,2 | 505,5 | 304,5 (3) | 300,2 |
 | Windows arm64 | ayrı | 300 | 104,4 | 97,7–109,0 | 6 / 6 | 21,6 / 578,1 / 599,7 | 763,6 | 555,9 (3) | 418,5 |
 | Windows arm64 | ortak | 4 | 69,1 | 24,5–28,9 | 6 / 6 | 17,4 / 258,1 / 275,5 | 325,6 | 213,1 (3) | 211,9 |
+
+"2.–6. ada" sütunu ne ölçüyor: ada eklenmeden önceki ve eklendikten sonraki iki örneğin **toplamlarının** farkı (uygulama süreci + motorun bütün süreçleri). Yani yalnız yeni adanın süreçlerinin belleği değil; uygulamanın kendi değişimi de içinde. Aşağıda "ada başına" diye geçen sayılar (56–66, 22–29, 14–23 MB …) bu sütundandır. Uygulamanın payı adım tablolarındaki "Uygulama MB" sütununun farkıdır: Windows'ta ada başına +0,1…+1,2 MB; Linux'ta ortak süreçte +0,1…+2,8 MB, ada başına süreçte −11,6…+2,0 MB (PSS: her yeni süreç paylaşılan sayfaların bir payını uygulamadan devralıyor, uygulamanın sayısı düşüyor).
 
 "Ortak": Linux'ta bütün adalar tek web sürecinde, Windows'ta tek tarayıcı ortamında. "Ayrı": Linux'ta ada başına web süreci, Windows'ta ada başına kullanıcı veri klasörü (ada başına tarayıcı süreci de). "Yeni web süreci olan ada": ada yaratılırken tam bir yeni web süreci beliren ada sayısı.
 
@@ -331,7 +354,7 @@ Senaryo `switch`: altı sohbet adası birer birer yaratılır; her biri için ad
 | Windows x64 | 584,1 / 778,4 / 818,4 | 71,5 / 209,7 / 258,5 | 103 | 241,9 / 255,4 / 255,4 | 29,3 / 31,3 / 31,3 |
 | Windows arm64 | 278,7 / 424,0 / 468,2 | 72,0 / 189,1 / 231,7 | 87 | 236,0 / 237,1 / 237,1 | 29,4 / 30,3 / 30,3 |
 
-- **Donuktan canlıya, Windows: 236–255 ms** (iki mimari, 5'er tur). Bu, anlık görüntü çizimi olmadan, sıfırdan web görünümüyle. B2 bütçesi (≤ 500 ms) R-mac için; macOS ölçülmedi, kutu açık.
+- **Donuktan canlıya, Windows: 229–255 ms** (iki mimari, 5'er tur; x64 236,9–255,4, arm64 229,4–237,1). Bu, anlık görüntü çizimi olmadan, sıfırdan web görünümüyle. B2 bütçesi (≤ 500 ms) R-mac için; macOS ölçülmedi, kutu açık.
 - Linux koşucularında ortanca 0,4–1,3 s: ada başına süreçle ve bileşikleştirme kapalıyken en kısa (x64: 418 ms, arm64: 635 ms). Ortak süreçte yeni sayfa, öbür beş sayfayla aynı iş parçacığında kuruluyor.
 - Süreçteki ilk ada motoru da başlatıyor (Windows'ta 0,5–0,8 s'de ekranda; S1'in gördüğü gibi WebView2'nin ilk açılışı koşudan koşuya saniyelerce oynuyor, bkz. §1'deki 7–8 s'lik iki soğuk açılış).
 - Gizliden görünüre (ılık) ~30 ms (Windows), ~18 ms (Linux): bir-iki kare.
@@ -340,7 +363,7 @@ Senaryo `switch`: altı sohbet adası birer birer yaratılır; her biri için ad
 
 | Ölçü | v2 | Bu deneme (CI koşucuları) |
 |---|---|---|
-| Görünür sohbet canlı (B2: süreç başından, sohbet çizilip yazı kutusu girdi alana kadar; hub çalışıyor) | ~1,3–1,9 s (plan/09 B2, "bugün"; Apple M5) | donuktan canlıya 236–255 ms (Windows), 0,4–1,4 s (Linux); süreçteki ilk ada ekranda 0,5–0,8 s (Windows), 0,4–0,8 s (Linux) |
+| Görünür sohbet canlı (B2: süreç başından, sohbet çizilip yazı kutusu girdi alana kadar; hub çalışıyor) | ~1,3–1,9 s (plan/09 B2, "bugün"; Apple M5) | donuktan canlıya 229–255 ms (Windows), 0,4–1,4 s (Linux); süreçteki ilk ada ekranda 0,5–0,8 s (Windows), 0,4–0,8 s (Linux) |
 | Sayfanın sohbeti çizme süresi (v2'nin kendi `rendered.ms` ölçüsü, son 200 öğe) | 3.000 öğelik sohbet: ilk seferde 24 ms, sekme yeniden gösterilince 13–15 ms (v2 `docs/plans/memory.md`, uygulamada); 5.000 öğe, ekransız Chrome: 16 ms | 300 öğe: ortanca 87–103 ms (Windows), 124–367 ms (Linux); 5.000 öğe: 81–104 ms (Windows) |
 | Akan güncelleme başına sayfa süresi | 0,3–0,4 ms (aynı belge, ekransız Chrome, son 200 öğe çizili) | ortanca 2,1–2,2 ms (Windows), 4–10 ms (Linux, ortak süreç) |
 | Sohbet sekmesinin belleği | sekme başına ~130 MB (sahibin Mac'i, `retainContextWhenHidden`); 6 sohbette editörün işleyicileri 561–663 MB (aynı belge) | ada başına 56–66 MB (WebView2), 14–23 MB (WebKitGTK ortak süreç, yazılım GL'siz) |
@@ -349,7 +372,12 @@ Aynı ölçü, farklı makine ve farklı içerik: v2 sayıları Apple silikonund
 
 ## 7. UI-S3.5: 5.000 öğelik sohbette kaydırma
 
-Senaryo `scroll`: bir bölmede 5.000 öğelik sohbet (yanında beş sıradan sohbet canlı). Sayfa v2'deki gibi son 200 öğeyi çizer. Sonda üç şey yapar: (1) sondan yukarı 20 s boyunca saniyede 3.000 px hızla, her animasyon karesinde bir adım kaydırır (v2 sayfası üste yaklaştıkça 200'er öğe daha çizer); (2) en üstte bekleyip sayfanın 5.000 öğenin hepsini çizmesini sağlar; (3) bütün sohbet belgedeyken 20 s daha kaydırır. Kare aralıkları `requestAnimationFrame` zaman damgalarından; "düşen": ortanca aralığın 1,5 katını aşan aralıkların yuttuğu kare sayısı.
+Senaryo `scroll`: bir bölmede 5.000 öğelik sohbet (yanında beş sıradan sohbet canlı). Sayfa v2'deki gibi son 200 öğeyi çizer. Sonda üç şey yapar: (1) sondan yukarı 20 s boyunca saniyede 3.000 px hızla, her animasyon karesinde bir adım kaydırır; (2) günlüğü en üstte tutup sayfanın 5.000 öğenin hepsini çizmesini sağlar (v2 sayfası üste varılınca 200 öğe daha çizer; bu adım onu art arda 24 kez tetikler); (3) bütün sohbet belgedeyken 20 s daha kaydırır.
+
+**Birinci geçiş ne yaptı, ne yapmadı (düzeltme).** Bu raporun ilk hâli birinci geçişte sayfanın "üste yaklaştıkça 200'er öğe daha çizdiğini" söylüyordu. Kayıtlar öyle demiyor: altı koşunun altısında birinci geçiş 60,0–60,1 bin px yol aldı (20 s × 3.000 px), hiç dönmedi (`turns 0`) ve geçişin sonunda çizili öğe sayısı hâlâ 200'dü. Yani geçiş, son 200 öğenin oluşturduğu günlüğün üstüne 20 s'de varamadı ve "200 öğe daha çiz" yolu bu geçişte **hiç çalışmadı**. (200 öğeli günlüğün yüksekliği kaydedilmedi; 5.000 öğeli günlük 1,58–2,15 milyon px olduğuna göre orantıyla 63–86 bin px eder, 60 bin px'lik yoldan uzun. Bu bir tahmin, ölçüm değil.) O yol yalnız ikinci adımda çalıştı, topluca: 4.800 öğe 46 karede, 3,4–15,4 s'de çizildi; o adımın kare aralıkları ayrıca kaydedilmedi.
+
+- Birinci geçişin gösterdiği: belge değişmezken (200 öğe çizili) betikle kaydırmada ana iş parçacığının kare üretimi.
+- Göstermediği: geçmişe doğru kaydıran okurun yaşadığı şey, yani kaydırma sürerken 200 öğenin belgeye eklenmesinin kareye maliyeti. Bunu bu denemede hiçbir sayı ölçmüyor. İkinci adım (46 kare, 3,4–15,4 s) o eklemelerin pahalı olduğunu düşündürür ama kaydırma sırasındaki tek bir eklemeyi ölçmez. Kare aralıkları `requestAnimationFrame` zaman damgalarından; "düşen": ortanca aralığın 1,5 katını aşan aralıkların yuttuğu kare sayısı.
 
 | Koşucu | Tam güncelleme (bayt) | Sohbet çizildi ms (sayfanın kendi süresi) | En üste gidince 5.000 öğe çizildi (ms) | Belgedeki düğüm | Son 200 öğe çiziliyken: kare, ortanca aralık / p95 / en çok ms, düşen | 5.000 öğe çiziliyken: kare, ortanca aralık / p95 / en çok ms, düşen |
 |---|---|---|---|---|---|---|
@@ -361,7 +389,7 @@ Senaryo `scroll`: bir bölmede 5.000 öğelik sohbet (yanında beş sıradan soh
 | Windows arm64 | 4638305 | 472,4 (81) | 5000 öğe, 3358 ms | 108401 | 1281; 15,6 / 15,7 / 15,8; 0 | 1264; 15,6 / 15,7 / 249,9; 17 |
 
 - 5.000 öğelik tam güncelleme 4,6 MB'lık tek ileti; sayfa yine yalnız son 200'ü çizdiği için ilk çizim 300 öğelik sohbetle aynı büyüklükte.
-- **Son öğeler çiziliyken**: Windows'ta 20 s'de düşen kare yok (64 Hz; koşucunun sanal ekranı). Linux'ta bileşikleştirme kapalıyken de yok; yazılım bileşikleştirmeyle var (19 ve 55).
+- **Son 200 öğe çiziliyken, belge değişmeden**: Windows'ta 20 s'de düşen kare yok (64 Hz; koşucunun sanal ekranı). Linux'ta bileşikleştirme kapalıyken de yok; yazılım bileşikleştirmeyle var (19 ve 55).
 - **5.000 öğenin hepsi çiziliyken** (108.401 düğüm, 1,6–2,2 milyon px yüksekliğinde günlük): Windows'ta 20 s'de 16–17 kare düşüyor, en uzun aralık 0,2–0,25 s; Linux'ta bileşikleştirme kapalıyken 1 ve 12 kare düşüyor, kare aralığı 16'dan 20–21 ms'ye çıkıyor; yazılım bileşikleştirmeyle saniyede 3–5 kare.
 - **Yazılı açık (B8):** B8 "R-mac'te 120 Hz'de düşen kare yok" diyor. Burada 120 Hz ekran yok, R-mac yok, macOS koşusu yok; ölçülen, koşucuların 60–64 Hz sanal ekranında ana iş parçacığının kare üretimi. Kaydırma betikle (`scrollTop`) yapıldı; gerçek tekerlek ya da dokunmatik yüzey kaydırması motorun bileşikleştirici iş parçacığında yürür ve burada ölçülmedi. Sonuç B8'i ne doğrular ne çürütür; gösterdiği şu: v2 sayfası çizilen öğe sayısını sınırlamıyor ve bütün sohbet belgeye girince WebView2'de bile kare düşüyor. Plan/03 §4.8'in sınırı (en çok ~2.000 öğe düğümü, `content-visibility: auto`) v3 sohbet adasında uygulanmalı ve B8 onunla, gerçek ekranda ölçülmeli.
 
@@ -422,7 +450,7 @@ CAUGHT short-chat in scroll: "every item was drawn" is red (1 check(s)), exit 1
 CAUGHT blind-sampler in memory-shared: "the sampler sees the engine's processes" is red (1 check(s)), exit 1
 ```
 
-Köken deneyinin dedektörü ayrıca kendi denetim adlarıyla sınanıyor (§1): ilk CI koşusunda betiğin kendisi hatalıydı (paketlerde görülen adları "görülmedi" sayıyordu) ve adım bu yüzden düştü; düzeltildi.
+Köken deneyinin dedektörü ayrıca kendi denetim adlarıyla sınanıyor (§1): ilk CI koşusunda betiğin kendisi hatalıydı (paketlerde görülen adları "görülmedi" sayıyordu) ve adım bu yüzden düştü; düzeltildi. Kararla birlikte denetime çevrilen betikte bir de kasıtlı hata geçişi var (`planted`, §1 "Karar ve uygulama"): ada adı gibi başlayan bir ad bilerek sorduruluyor ve görülmezse adım düşüyor.
 
 Öz sınama yalnız Linux'ta koşuyor; Windows'ta aynı ikili ve aynı denetimler var ama kasıtlı hatalar orada koşulmadı.
 
@@ -450,6 +478,8 @@ Aynı PR `Cargo.lock`'a dokunduğu için 15 iş akışı daha tetikleniyor (`cra
 - Bölmeler dar (318 × 359 ve 233 × 339 px): metin daha çok satıra bölünüyor, sayfa daha uzun.
 - Sentetik sohbet gerçek sohbetten farklı: araç çıktıları kısa (en çok 40 satır), görsel yok.
 - Linux'ta PSS, Windows'ta özel çalışma kümesi: iki işletim sistemi arasında sayı sayıya karşılaştırma yapılmamalı.
+- **Sahte hub'ın hız denetimi kendine karşı ölçüyordu.** `stream` senaryosunun "the hub kept v2's rate (one update per 40 ms when text arrives)" denetimi ve `hub.rs`'in birim testi, akışı `hub.rs`'teki iki sabite (`CADENCE`, `CHARS_PER_SECOND`) göre kuruyor ve yine o sabitlere göre ölçüyordu. İnceleme bunu sabitleri değiştirerek gösterdi: 40 ms yerine başka bir aralık ve saniyede 240 yerine başka bir karakter hızı birim testlerinden de CI denetiminden de geçiyordu. Yani #169'un akış sayıları "40 ms'de bir, saniyede ~240 karakter" varsayımına dayanıyor ama o koşuda bunu sabitlerden bağımsız doğrulayan bir şey yoktu (sabitler o commit'te 40 ms ve 240'tı; kaynakta okunabilir). `fix/origin-localhost` PR'ında bir birim testi iki sayıyı yazıyla sabitliyor (40 ms, 240) ve akışın bir güncellemede 40 ms'lik payın izin verdiğinden (9,6; en çok 10 karakter) fazla metin eklemediğini sabitlerden bağımsız sayıyor. Senaryodaki denetim hâlâ sabitlere göre ölçüyor: o, koşucunun zamanlayıcısının planı tutup tutmadığını gösterir, planın doğru olduğunu değil.
+- Bellek ölçüsünün adı da sabitlenmemişti: Linux'ta `smaps_rollup` okunamazsa süreç sessizce RSS ile ölçülürdü (toplamı şişirir). Bu koşunun kayıtlarında her örnek `pss` (Linux) ve `private_ws` (Windows); `fix/origin-localhost` PR'ında `memory` senaryosu bunu denetime çevirdi.
 
 **Başka maddelere notlar**
 
@@ -464,6 +494,7 @@ Aynı PR `Cargo.lock`'a dokunduğu için 15 iş akışı daha tetikleniyor (`cra
 - Bu Mac: `cargo test -p s3-chats` (28 test; barındırıcı ve sürücü macOS'ta derlenmez), `cargo clippy` macOS için ve, GPUI'nin derleme betiği için boş çıktı üreten bir `llvm-rc` vekiliyle, Windows hedefi için (depoda yok).
 - Bu Mac'te ekransız Linux kapsayıcısı (S1'in `ci/Dockerfile` imajı, arm64, Xvfb): senaryoların işlev denemesi ve öz sınama (6/6 yakalandı). Makine başka işlerle doluydu; süreler anlamsızdı. Yazılım GL'nin bellekteki payı ilk burada görüldü, sonra CI'da ölçüldü.
 - v2 sayfa betikleri jsdom'da sahte barındırıcıyla (şim ve sonda dahil): akış doğru, 40 öğe ve 35 kabuk durumu çizildi. Tarayıcı açılmadı.
+- `fix/origin-localhost` için (25 Aralık 2026), yine yalnız işlev denemesi: bu Mac'te değişen beş crate'in birim testleri (`s1-bridge` 30, `s1-island` 9, `s1-island-linux` 18, `s1-island-win` 21, `s3-chats` 33) ve `clippy` (macOS; Windows hedefi için aynı `llvm-rc` vekiliyle). Aynı ekransız Linux kapsayıcısında `s3-chats` için fmt, clippy (özellikli ve özelliksiz), testler (35), `origin`, `render`, `render-style-attr` ve `memory-small-nocomp` senaryoları ile öz sınama (6/6 yakalandı). Orada WebKitGTK özel şemalı sayfaya hiç çerez tutmadı (`document.cookie` koyduktan sonra da boş); bu yerel bir gözlem, CI sonucu §1'de. **Windows'ta hiçbir şey yerelde koşmadı**: yeni kökenin WebView2'deki davranışı (çerezler, DNS) yalnız CI'dan biliniyor; `origin-dns.ps1` yerelde yalnız sözdizimi için ayrıştırıldı.
 - Hiçbir pencere bu Mac'te gösterilmedi; macOS uygulaması hiç çalıştırılmadı.
 
 ## Kabul kutuları
@@ -475,6 +506,6 @@ Aynı PR `Cargo.lock`'a dokunduğu için 15 iş akışı daha tetikleniyor (`cra
 | UI-S3.1: sayfalar konsol hatası olmadan çiziliyor | **açık** | Betik hatası yok; planın CSP'siyle stil özniteliği raporları var (8 yer). `style-src-attr 'unsafe-inline'` ile dört koşucuda sıfır. Planın CSP'siyle sıfır olması için v2 dosyalarında 8 küçük düzeltme ya da kabuk için borç kararı gerekiyor |
 | UI-S3.2: 6 sohbet gerçekçi hızda akıyor | **açık** | Windows'ta evet (6/6). Linux CI'da yalnız yazılım GL'siz kiplerde (ada başına süreçle iki koşucuda, tek süreçle birinde); macOS ölçülmedi |
 | UI-S3.3: R-mac/R-win/R-linux rakamları; ada başına bellek ölçme yöntemi seçildi | **açık** | Windows ve Linux CI rakamları ve yöntem var (§5). R-mac rakamı yok |
-| UI-S3.4: R-mac'te donuktan B2 ≤ 500 ms | **açık** | macOS ölçülmedi. Windows CI'da 236–255 ms, Linux CI'da 0,4–1,4 s |
+| UI-S3.4: R-mac'te donuktan B2 ≤ 500 ms | **açık** | macOS ölçülmedi. Windows CI'da 229–255 ms, Linux CI'da 0,4–1,4 s |
 | UI-S3.5: B8: R-mac'te 120 Hz'de düşen kare yok, ya da yazılı açık | işaretli | yazılı açık, §7 |
 | UI-S3.6: G0 için karar yazıldı; sahip okudu | **açık** | öneri yazıldı (§8); sahibin okuması bekleniyor |

@@ -185,7 +185,8 @@ impl Hub {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
         let account = s("account").ok_or_else(|| bad("agent.start needs account"))?;
         agent::check_account(account).map_err(bad)?;
-        // The account folder exists from now on (accounts.list shows it at once).
+        // Made before the answer, so an accounts.list right after it lists the account
+        // (claude_command makes it too, for a session opened later).
         let dir = agent::account_dir(&self.root, account);
         faustian_hub_life::paths::ensure_private_dir(&dir).map_err(|e| {
             HubError::new(

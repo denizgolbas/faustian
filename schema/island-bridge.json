@@ -67,7 +67,7 @@
     { "t": "attach.begin", "dir": "p2h", "req": true, "body": "AttachBegin", "replyBody": "AttachToken" },
     { "t": "attach.chunk", "dir": "p2h", "req": true, "body": "AttachChunk", "replyBody": "Empty" },
     { "t": "attach.end", "dir": "p2h", "req": true, "body": "AttachToken", "replyBody": "AttachPath" },
-    { "t": "link.open", "dir": "p2h", "body": "LinkOpen", "description": "http, https and mailto only." },
+    { "t": "link.open", "dir": "p2h", "body": "LinkOpen", "description": "http and https only; the host refuses any other scheme (javascript:, file:, mailto:)." },
     { "t": "file.open", "dir": "p2h", "body": "FileOpen", "description": "The host canonicalizes the path: inside the project root or the attachments folder." },
     { "t": "diff.open", "dir": "p2h", "body": "DiffOpen" },
     { "t": "ui.action", "dir": "p2h", "body": "UiAction", "description": "Only actions with the ISLAND surface." },

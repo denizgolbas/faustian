@@ -62,9 +62,10 @@ impl Host {
             .with_incognito(true)
             // Creating an island must not move keyboard focus.
             .with_focused(false)
-            // Serve faustian-island://<kind>/ as https://faustian-island.<kind>/ (a secure
-            // context). wry converts the start URL; the navigation and IPC handlers see the
-            // https spelling, the scheme handler the canonical one (s1_bridge::origin).
+            // Serve the island at https://faustian-island.<kind>.localhost/ (a secure context;
+            // a reserved name that is never looked up in the DNS). wry converts the start URL
+            // faustian-island://<kind>.localhost/…; the navigation and IPC handlers see the
+            // https spelling, the scheme handler the start URL's (s1_bridge::origin).
             .with_https_scheme(true)
             .with_custom_protocol(SCHEME.into(), move |_id, request| {
                 assets::response(serve_with(&request.uri().to_string()))

@@ -12,13 +12,13 @@ use std::{
 
 use s1_bridge::{
     envelope::Envelope,
-    origin::Platform,
+    origin::{self, Platform},
     session::{Inbound, Policy, Session},
     test_run::Action,
 };
 use serde_json::{Value, json};
 
-use crate::{hub::Feed, safe_origin};
+use crate::hub::Feed;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -80,7 +80,6 @@ pub struct Island {
 
 pub struct Controller {
     pub platform: Platform,
-    pub suffix: String,
     pub islands: HashMap<usize, Island>,
     /// One JSON line per bridge message on stdout.
     pub verbose: bool,
@@ -88,14 +87,9 @@ pub struct Controller {
 }
 
 impl Controller {
-    pub fn new(platform: Platform, suffix: &str) -> Self {
-        assert!(
-            safe_origin::valid_suffix(suffix),
-            "bad origin suffix {suffix:?}"
-        );
+    pub fn new(platform: Platform) -> Self {
         Self {
             platform,
-            suffix: suffix.into(),
             islands: HashMap::new(),
             verbose: false,
             began: Instant::now(),
@@ -136,15 +130,21 @@ impl Controller {
         self.islands.remove(&id)
     }
 
+    /// The URL to give wry's builder for `path` on `kind`'s origin.
     pub fn start_url(&self, kind: Kind, path: &str) -> String {
-        safe_origin::start_url(kind.name(), path, self.platform, &self.suffix)
+        origin::start_url_on(kind.name(), path, self.platform)
+    }
+
+    /// `kind`'s origin as the engine reports it (`location.origin`).
+    pub fn origin(&self, kind: Kind) -> String {
+        origin::origin(kind.name(), self.platform)
     }
 
     /// The navigation rule: only the island's own origin.
     pub fn navigation_allowed(&self, id: usize, url: &str) -> bool {
-        self.islands.get(&id).is_some_and(|i| {
-            safe_origin::same_origin(url, i.kind.name(), self.platform, &self.suffix)
-        })
+        self.islands
+            .get(&id)
+            .is_some_and(|i| origin::navigation_allowed(url, i.kind.name(), self.platform))
     }
 
     pub fn navigation_denied(&mut self, id: usize, url: String) {
@@ -156,18 +156,14 @@ impl Controller {
     /// One page → host message. `from` is the URL the engine gives with it.
     pub fn on_message(&mut self, id: usize, from: &str, raw: &str, now: Instant) -> Vec<Action> {
         let (platform, verbose, began) = (self.platform, self.verbose, self.began);
-        let suffix = self.suffix.clone();
         let Some(island) = self.islands.get_mut(&id) else {
             return vec![];
         };
-        // The real origin check is here, against the suffixed origin; the session then sees
-        // the spelling it knows. A foreign URL goes in unchanged so that it refuses it.
-        let bridge_from = safe_origin::to_bridge_url(from, island.kind.name(), platform, &suffix)
-            .unwrap_or_else(|| {
-                island.foreign += 1;
-                format!("foreign:{from}")
-            });
-        let got = island.session.receive(&bridge_from, raw, now);
+        // The bridge session checks the sender's origin itself; this only counts it.
+        if !origin::same_origin(from, island.kind.name(), platform) {
+            island.foreign += 1;
+        }
+        let got = island.session.receive(from, raw, now);
         let since = now.saturating_duration_since(island.created);
         let mut out: Vec<Envelope> = got.reply.into_iter().collect();
         match got.inbound {
@@ -267,7 +263,6 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::safe_origin::CHOSEN;
 
     fn hello(kind: &str) -> String {
         json!({ "v": 1, "t": "sys.hello", "id": 1, "b": { "proto": 1, "kind": kind, "page": "t", "caps": [] } })
@@ -291,7 +286,7 @@ mod tests {
     #[test]
     fn a_chat_page_on_the_suffixed_origin_gets_init_and_its_chat() {
         let from = "https://faustian-island.chat.localhost/index.html";
-        let mut c = Controller::new(Platform::Win, CHOSEN);
+        let mut c = Controller::new(Platform::Win);
         let t0 = Instant::now();
         let feed = Feed::new(json!({ "state": "idle" }), 1, "c", 12);
         c.add(0, Kind::Chat, Some(feed), vec![], t0);
@@ -339,10 +334,10 @@ mod tests {
 
     #[test]
     fn other_origins_are_refused_before_any_work() {
-        let mut c = Controller::new(Platform::Win, CHOSEN);
+        let mut c = Controller::new(Platform::Win);
         c.add(0, Kind::Chat, None, vec![], Instant::now());
         for from in [
-            // Bridge v0's own spelling is foreign once the suffix is in use.
+            // The kind as a bare top-level domain (bridge v0 before the suffix) is foreign.
             "https://faustian-island.chat/index.html",
             "https://faustian-island.shell.localhost/index.html",
             "https://faustian-island.chat.localhost.example/index.html",
@@ -366,7 +361,7 @@ mod tests {
     #[test]
     fn the_shell_gets_its_state_when_it_asks() {
         let from = "faustian-island://shell/index.html";
-        let mut c = Controller::new(Platform::Linux, CHOSEN);
+        let mut c = Controller::new(Platform::Linux);
         c.add(
             3,
             Kind::Shell,
@@ -398,7 +393,7 @@ mod tests {
     #[test]
     fn streamed_updates_are_timed_per_island() {
         let from = "faustian-island://chat/index.html";
-        let mut c = Controller::new(Platform::Linux, CHOSEN);
+        let mut c = Controller::new(Platform::Linux);
         let t0 = Instant::now();
         for id in 0..2 {
             let feed = Feed::new(json!({ "state": "idle" }), id as u64, "c", 4)

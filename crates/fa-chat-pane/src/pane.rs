@@ -2,7 +2,7 @@
 //!
 //! Page side (bridge v1, chat kind): the page's `sys.ready` asks for the whole chat
 //! (`chat.update {full: true}`); `chat.send` becomes the hub's `chat.send`, `chat.cancel` its
-//! `chat.stop`, `chat.fetchEarlier` its `chat.page {before}` (the page asks when it scrolls up
+//! `chat.stop`, `chat.decide` its `permission.answer`, `chat.fetchEarlier` its `chat.page {before}` (the page asks when it scrolls up
 //! to a [`crate::model::placeholder`]). Hub side: `chat.subscribe`'s
 //! `ChatPage` loads the model, each `chat.delta` becomes a partial `chat.update` with the items
 //! it touched.
@@ -26,7 +26,7 @@ pub enum HubIn {
     /// One `chat.delta` event's body.
     Delta(Value),
     /// `chat.page`'s reply (`ChatPage`) to the call [`Out::Hub`] marked with `tag`.
-    Earlier { tag: u32, page: Value },
+    Paged { tag: u32, page: Value },
     /// A call failed. `tag` is the call's, when it had one.
     Failed {
         op: String,
@@ -35,7 +35,7 @@ pub enum HubIn {
     },
 }
 
-/// A hub call to make. `tag` comes back in [`HubIn::Earlier`] / [`HubIn::Failed`].
+/// A hub call to make. `tag` comes back in [`HubIn::Paged`] / [`HubIn::Failed`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Call {
     pub op: &'static str,
@@ -51,6 +51,15 @@ pub enum Out {
     Hub(Call),
 }
 
+/// What a `chat.page` call is for.
+#[derive(Debug)]
+enum Paging {
+    /// The page's `chat.fetchEarlier` request.
+    Earlier(Envelope),
+    /// Item `n` fell out of step.
+    Refetch(u64),
+}
+
 #[derive(Debug)]
 pub struct ChatPane {
     chat: String,
@@ -58,8 +67,8 @@ pub struct ChatPane {
     /// The page said `sys.ready` and has not been sent the whole chat yet.
     page_waiting: bool,
     page_ready: bool,
-    /// The page's `chat.fetchEarlier` requests waiting on `chat.page`: tag → request.
-    earlier: Vec<(u32, Envelope)>,
+    /// `chat.page` calls out, by tag.
+    paging: Vec<(u32, Paging)>,
     next_tag: u32,
 }
 
@@ -80,7 +89,7 @@ impl ChatPane {
             model: None,
             page_waiting: false,
             page_ready: false,
-            earlier: Vec::new(),
+            paging: Vec::new(),
             next_tag: 1,
         }
     }
@@ -176,6 +185,14 @@ impl ChatPane {
                 tag: None,
             })],
             "chat.fetchEarlier" if env.is_request() => self.fetch_earlier(env, b),
+            "chat.decide" => match (b["item"].as_str(), b["option"].as_str()) {
+                (Some(item), Some(option)) => vec![Out::Hub(Call {
+                    op: "permission.answer",
+                    args: json!({ "chat": self.chat, "item": item, "option": option }),
+                    tag: None,
+                })],
+                _ => vec![],
+            },
             // chat.rendered, chat.view, chat.draft: nothing for the hub in Ü0.
             _ => vec![],
         }
@@ -193,20 +210,41 @@ impl ChatPane {
                 Some(json!({ "items": [], "earlier": 0 })),
             ))];
         };
-        let tag = self.next_tag;
-        self.next_tag += 1;
-        self.earlier.push((tag, env.clone()));
         let limit = b["count"].as_u64().unwrap_or(50).clamp(1, 200);
-        vec![Out::Hub(Call {
-            op: "chat.page",
-            args: json!({ "chat": self.chat, "before": before, "limit": limit, "form": "full" }),
-            tag: Some(tag),
-        })]
+        let args = json!({ "chat": self.chat, "before": before, "limit": limit, "form": "full" });
+        vec![self.page_call(args, Paging::Earlier(env.clone()))]
     }
 
-    fn take_request(&mut self, tag: u32) -> Option<Envelope> {
-        let at = self.earlier.iter().position(|(t, _)| *t == tag)?;
-        Some(self.earlier.remove(at).1)
+    fn page_call(&mut self, args: Value, why: Paging) -> Out {
+        let tag = self.next_tag;
+        self.next_tag += 1;
+        self.paging.push((tag, why));
+        Out::Hub(Call {
+            op: "chat.page",
+            args,
+            tag: Some(tag),
+        })
+    }
+
+    fn take_paging(&mut self, tag: u32) -> Option<Paging> {
+        let at = self.paging.iter().position(|(t, _)| *t == tag)?;
+        Some(self.paging.remove(at).1)
+    }
+
+    /// `chat.page {around: n}` for each item out of step, unless one is out already.
+    fn refetch(&mut self, ns: Vec<u64>) -> Vec<Out> {
+        let mut out = Vec::new();
+        for n in ns {
+            let asked = self
+                .paging
+                .iter()
+                .any(|(_, p)| matches!(p, Paging::Refetch(m) if *m == n));
+            if !asked {
+                let args = json!({ "chat": self.chat, "around": n, "limit": 1, "form": "full" });
+                out.push(self.page_call(args, Paging::Refetch(n)));
+            }
+        }
+        out
     }
 
     pub fn on_hub(&mut self, input: HubIn) -> Vec<Out> {
@@ -225,50 +263,68 @@ impl ChatPane {
                     return vec![];
                 };
                 match m.apply(&delta) {
-                    Applied::Changed(ids) if ids.is_empty() && delta.get("meta").is_none() => {
-                        vec![]
+                    Applied::Changed { ids, refetch } => {
+                        let mut out = self.refetch(refetch);
+                        if !ids.is_empty() || delta.get("meta").is_some() {
+                            out.extend(self.partial(&ids));
+                        }
+                        out
                     }
-                    Applied::Changed(ids) => self.partial(&ids).into_iter().collect(),
                     Applied::Resubscribe(_) => {
                         self.model = None;
+                        self.paging.retain(|(_, p)| matches!(p, Paging::Earlier(_)));
                         vec![self.subscribe()]
                     }
                 }
             }
-            HubIn::Earlier { tag, page } => {
-                let Some(req) = self.take_request(tag) else {
-                    return vec![];
-                };
-                let ids = match self.model.as_mut().map(|m| m.prepend(&page)) {
-                    Some(Ok(ids)) => ids,
-                    _ => {
-                        return vec![post(Envelope::reply_err(
-                            &req,
-                            ErrorCode::Failed,
-                            Some("the chat changed"),
-                        ))];
+            HubIn::Paged { tag, page } => match self.take_paging(tag) {
+                Some(Paging::Earlier(req)) => self.earlier_came(req, &page),
+                Some(Paging::Refetch(_)) => {
+                    match self.model.as_mut().map(|m| m.refresh(&page)) {
+                        Some(Ok(ids)) => self.partial(&ids).into_iter().collect(),
+                        // Another epoch: the deltas say so too and resubscribe.
+                        _ => vec![],
                     }
-                };
-                let m = self.model.as_ref().expect("prepend needed the model");
-                let items: Vec<&Value> = ids.iter().filter_map(|id| m.by_id(id)).collect();
-                // The new order first (their placeholders become their ids), then the reply.
-                let reply = json!({ "items": items, "earlier": m.above() });
-                let mut out: Vec<Out> = self.partial(&ids).into_iter().collect();
-                out.push(post(Envelope::reply_ok(
-                    &req,
-                    "chat.fetchEarlier",
-                    Some(reply),
-                )));
-                out
-            }
-            HubIn::Failed { tag, msg, .. } => match tag.and_then(|t| self.take_request(t)) {
-                Some(req) => vec![post(Envelope::reply_err(
+                }
+                None => vec![],
+            },
+            HubIn::Failed { tag, msg, .. } => match tag.and_then(|t| self.take_paging(t)) {
+                Some(Paging::Earlier(req)) => vec![post(Envelope::reply_err(
                     &req,
                     ErrorCode::Failed,
                     Some(&msg),
                 ))],
+                // An item that cannot be fetched again: the whole chat then.
+                Some(Paging::Refetch(_)) => {
+                    self.model = None;
+                    vec![self.subscribe()]
+                }
                 None => vec![],
             },
         }
+    }
+
+    fn earlier_came(&mut self, req: Envelope, page: &Value) -> Vec<Out> {
+        let ids = match self.model.as_mut().map(|m| m.prepend(page)) {
+            Some(Ok(ids)) => ids,
+            _ => {
+                return vec![post(Envelope::reply_err(
+                    &req,
+                    ErrorCode::Failed,
+                    Some("the chat changed"),
+                ))];
+            }
+        };
+        let m = self.model.as_ref().expect("prepend needed the model");
+        let items: Vec<&Value> = ids.iter().filter_map(|id| m.by_id(id)).collect();
+        // The new order first (their placeholders become their ids), then the reply.
+        let reply = json!({ "items": items, "earlier": m.above() });
+        let mut out: Vec<Out> = self.partial(&ids).into_iter().collect();
+        out.push(post(Envelope::reply_ok(
+            &req,
+            "chat.fetchEarlier",
+            Some(reply),
+        )));
+        out
     }
 }

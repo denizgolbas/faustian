@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::limits::{LimitSource, Limits, MemLimits, Platform};
+use crate::limits::{FREEZE_GRACE, LimitSource, Limits, MemLimits, Platform, WARM_FOR};
 
 const MB: u64 = 1024;
 
@@ -151,10 +151,17 @@ fn lowering_the_registry_limits_freezes_the_extra_islands() {
     assert_eq!(m.status().paused, 3);
     for n in 0..3 {
         assert_eq!(m.state(id(n)), Some(State::Frozen), "island {n}");
-        assert!(cmds.contains(&Cmd::Destroy(id(n))));
+        assert!(cmds.contains(&Cmd::Visibility(id(n), Visibility::Freezing)));
         assert!(cmds.contains(&Cmd::ShowSnapshot(id(n), true)));
+        assert!(!cmds.contains(&Cmd::Destroy(id(n))), "the page saves first");
     }
     m.check().unwrap();
+    // Their pages did not say they saved: the web views go after the grace.
+    m.tick(t1 + FREEZE_GRACE);
+    let cmds = m.take_cmds();
+    for n in 0..3 {
+        assert!(cmds.contains(&Cmd::Destroy(id(n))), "island {n}");
+    }
 
     // The budget lowered under what is measured: the warm island goes first.
     reg.set("ui.islandMemoryBudget", 128).unwrap();
@@ -226,9 +233,16 @@ fn showing_a_frozen_island_near_the_budget_freezes_a_warm_one_first() {
     // Island 5 is shown: 380 + 60 > 400, so the warm island goes before it is created.
     m.show(id(5), t0 + Duration::from_secs(1));
     let cmds = m.take_cmds();
-    let destroy = cmds.iter().position(|c| *c == Cmd::Destroy(id(0))).unwrap();
+    let freezing = cmds
+        .iter()
+        .position(|c| *c == Cmd::Visibility(id(0), Visibility::Freezing))
+        .unwrap();
     let create = cmds.iter().position(|c| *c == Cmd::Create(id(5))).unwrap();
-    assert!(destroy < create, "{cmds:?}");
+    assert!(freezing < create, "{cmds:?}");
+    assert_eq!(m.state(id(0)), Some(State::Frozen));
+    // Its page saved: the web view goes at once.
+    m.saved(id(0), t0 + Duration::from_secs(1));
+    assert_eq!(m.take_cmds(), vec![Cmd::Destroy(id(0))]);
 }
 
 #[test]
@@ -268,7 +282,76 @@ fn closing_destroys_and_frees_the_slot() {
     assert_eq!(m.state(id(0)), Some(State::Frozen));
     m.take_cmds();
     m.close(id(1), t0);
+    // Island 0 was still saving: its web view comes back rather than a new one.
+    assert_eq!(
+        m.take_cmds(),
+        vec![
+            Cmd::Destroy(id(1)),
+            Cmd::HideSnapshot(id(0)),
+            Cmd::SetMemoryLow(id(0), false),
+            Cmd::SetVisible(id(0), true),
+            Cmd::Visibility(id(0), Visibility::Live),
+        ]
+    );
+    // Once destroyed, it is created again.
+    m.open(id(1), Kind::Chat, true, t0 + Duration::from_millis(2));
+    m.tick(t0 + Duration::from_millis(2) + FREEZE_GRACE);
+    assert!(m.take_cmds().contains(&Cmd::Destroy(id(0))));
+    m.close(id(1), t0 + Duration::from_secs(1));
     assert_eq!(m.take_cmds(), vec![Cmd::Destroy(id(1)), Cmd::Create(id(0))]);
+}
+
+#[test]
+fn a_freezing_page_is_told_first_and_destroyed_after_it_saved() {
+    let t0 = Instant::now();
+    let mut m = IslandManager::new(limits(6, 4096), 60 * MB);
+    m.open(id(0), Kind::Chat, true, t0);
+    m.hide(id(0), t0);
+    m.take_cmds();
+    m.tick(t0 + WARM_FOR);
+    assert_eq!(
+        m.take_cmds(),
+        vec![Cmd::Visibility(id(0), Visibility::Freezing)],
+        "no Destroy before the page saved"
+    );
+    m.tick(t0 + WARM_FOR + FREEZE_GRACE / 2);
+    assert!(m.take_cmds().is_empty());
+    assert_eq!(m.freezing(), 1);
+    m.saved(id(0), t0 + WARM_FOR + FREEZE_GRACE / 2);
+    assert_eq!(m.take_cmds(), vec![Cmd::Destroy(id(0))]);
+    assert_eq!(m.freezing(), 0);
+    // Saying it twice destroys nothing twice.
+    m.saved(id(0), t0 + WARM_FOR + FREEZE_GRACE);
+    m.tick(t0 + WARM_FOR + FREEZE_GRACE * 2);
+    assert!(m.take_cmds().is_empty());
+}
+
+#[test]
+fn a_paused_chat_that_was_clicked_stays_live_when_focus_moves_to_native_ui() {
+    // Five chats shown, three may be live: 0 and 1 are paused (shown first).
+    let t0 = Instant::now();
+    let mut m = IslandManager::new(limits(3, 4096), 60 * MB);
+    for n in 0..5 {
+        m.open(
+            id(n),
+            Kind::Chat,
+            true,
+            t0 + Duration::from_millis(n as u64),
+        );
+    }
+    assert_eq!(m.state(id(0)), Some(State::Frozen));
+    // A click on paused chat 0, then on a native element (focus leaves the islands).
+    let t1 = t0 + Duration::from_secs(1);
+    m.focus(Some(id(0)), t1);
+    assert_eq!(m.state(id(0)), Some(State::Live));
+    m.focus(None, t1 + Duration::from_millis(10));
+    assert_eq!(
+        m.state(id(0)),
+        Some(State::Live),
+        "the chat just used stays"
+    );
+    assert_eq!(m.status().live_chats, 3);
+    m.check().unwrap();
 }
 
 /// The check can fail: planted breaches are caught.

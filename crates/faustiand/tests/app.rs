@@ -1,14 +1,35 @@
-//! The app's way in, end to end: faustian-hub-client's `AppHub` starts this faustiand (as the app
-//! does, with `may_start`), lists accounts, starts a chat, opens it, sends, and reads the streamed
-//! answer as `chat.delta`; then stops a turn and closes. The agent is the stand-in
-//! (`faustian-acp-stub`, through `FAUSTIAN_TEST_ACP`).
+//! Ü0 end to end through the app's API (`faustian_hub_client::AppHub`, what faustian-app calls)
+//! against this faustiand and its stand-in agent (`faustian-acp-stub`): the hub is started on
+//! demand, an account is picked, a chat started and opened, a message sent, and the answer read
+//! as it streams; a refused permission shows as a notice; `chat.stop` answers; `hub.stop` ends it.
 
-use faustian_hub_client::app::{APP_NAME, AppHub};
-use faustian_hub_client::{HubOpts, HubProgram};
+use faustian_hub_client::{AppHub, HubOpts, HubProgram, OpenChat};
 use faustian_hub_life::Root;
 use faustian_link::StreamItem;
-use faustiand::ask::Printer;
+use faustian_proto::generated::ops::ChatSubscribeArgsForm;
 use serde_json::{Value, json};
+use std::time::Duration;
+
+/// Kills the hub `hub.json` names when the test ends early (a panic), so a failed run leaves no
+/// faustiand behind; its agent ends with it (its stdin closes).
+struct KillOnDrop(Root);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        if let Ok(Some(j)) = faustian_hub_life::hub_json::read(&self.0.hub_json())
+            && faustian_hub_life::liveness::same_process(j.pid, j.pid_start)
+        {
+            #[cfg(unix)]
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &j.pid.to_string()])
+                .status();
+            #[cfg(windows)]
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/PID", &j.pid.to_string()])
+                .status();
+        }
+    }
+}
 
 fn scratch() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
@@ -21,84 +42,124 @@ fn scratch() -> tempfile::TempDir {
     return tempfile::tempdir().unwrap();
 }
 
-/// Reads the chat's deltas until the turn that is running ends; the agent's text.
-async fn answer(events: &mut faustian_link::EventStream) -> (String, Printer) {
-    let mut p = Printer::default();
-    let mut out = Vec::new();
-    while !p.done() {
-        match events.next().await.expect("the stream goes on") {
-            StreamItem::Event(ev) if ev.event == "chat.delta" => {
-                p.delta(&Value::Object(ev.data), &mut out)
+/// Reads the chat's deltas until a turn is over (`idle` after the answer began), within 60 s.
+/// Returns the agent's text, the kinds of the items that came, and how many deltas carried it.
+async fn one_turn(open: &mut OpenChat) -> (String, Vec<String>, usize) {
+    let (mut text, mut kinds, mut pieces) = (String::new(), Vec::new(), 0);
+    let turn = async {
+        loop {
+            let item = open.events.next().await.expect("the stream has not ended");
+            let StreamItem::Event(e) = item else {
+                panic!("expected a delta, got {item:?}")
+            };
+            assert_eq!(e.event, "chat.delta");
+            for op in e
+                .data
+                .get("ops")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                match op["op"].as_str() {
+                    Some("upsert") => {
+                        let kind = op["item"]["kind"].as_str().unwrap_or_default();
+                        kinds.push(kind.to_string());
+                        if kind == "agent" {
+                            text.push_str(op["item"]["text"].as_str().unwrap_or_default());
+                            pieces += 1;
+                        }
+                    }
+                    Some("text") => {
+                        text.push_str(op["add"].as_str().unwrap_or_default());
+                        pieces += 1;
+                    }
+                    _ => {}
+                }
             }
-            StreamItem::Event(_) => {}
-            other => panic!("unexpected {other:?}"),
+            let state = e.data.get("meta").and_then(|m| m.get("state"));
+            if !text.is_empty() && state.and_then(Value::as_str) == Some("idle") {
+                break;
+            }
         }
-    }
-    (String::from_utf8(out).unwrap(), p)
+    };
+    tokio::time::timeout(Duration::from_secs(60), turn)
+        .await
+        .expect("a whole turn within 60 s");
+    (text, kinds, pieces)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_app_starts_faustiand_opens_a_chat_and_reads_the_streamed_answer() {
+async fn the_app_talks_to_an_agent_through_faustiand() {
     let dir = scratch();
     let home = dir.path().join("h");
     let folder = dir.path().join("work");
     std::fs::create_dir_all(&folder).unwrap();
+    let _guard = KillOnDrop(Root::new(&home));
 
-    let mut opts = HubOpts::new(Root::from_flag(&home), APP_NAME).may_start(true);
+    let mut opts =
+        HubOpts::new(Root::new(&home), faustian_hub_client::app::APP_NAME).may_start(true);
     opts.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
-    let app = tokio::time::timeout(std::time::Duration::from_secs(30), AppHub::open_with(opts))
-        .await
-        .expect("started in time")
-        .expect("AppHub opens, starting faustiand");
-    assert!(app.hub().welcome().protocol >= 4);
+    let app = AppHub::open_with(opts).await.expect("faustiand starts");
+    assert!(app.no_hub().is_none());
 
-    // No account folder yet; agent.start makes the one it is given.
+    // No account folder yet: the list is empty, and agent.start makes one.
     assert!(app.accounts().await.unwrap().is_empty());
-    let chat = app.start_chat("claude", &folder, None).await.unwrap().chat;
-    assert_eq!(chat, "hub:1");
-    let ids: Vec<String> = app
-        .accounts()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|a| a.id)
-        .collect();
-    assert_eq!(ids, ["claude"]);
+    let started = app.start_chat("test", &folder, None).await.unwrap();
+    let chat = started.chat;
+    assert_eq!(
+        app.accounts()
+            .await
+            .unwrap()
+            .iter()
+            .map(|a| a.id.as_str())
+            .collect::<Vec<_>>(),
+        ["test"],
+        "the account agent.start made is listed"
+    );
 
-    let mut open = app.open_chat(&chat).await.unwrap();
-    assert_eq!(open.page.chat, chat);
-    assert_eq!(open.page.sub.as_deref().map(|s| !s.is_empty()), Some(true));
-
-    let sent = app.send(&chat, "hello from the app").await.unwrap();
-    assert_eq!(sent.chat.as_deref(), Some(chat.as_str()));
-    let (text, p) = answer(&mut open.events).await;
-    assert_eq!(text, "echo: hello from the app");
-    assert_eq!(p.state, "idle");
-
-    // A second message in the same chat, then chat.stop on an idle chat answers its state.
-    app.send(&chat, "again").await.unwrap();
-    let (text, _) = answer(&mut open.events).await;
-    assert_eq!(text, "echo: again");
-    let stopped = app.stop(&chat).await.unwrap();
-    assert_eq!(stopped.state.as_deref(), Some("idle"));
-
-    // The whole chat reads back as a page: user, agent, user, agent.
-    let page = app
-        .hub()
-        .call_raw("chat.page", json!({"chat": chat}))
+    let mut open = app
+        .open_chat_with(&chat, Some(50), Some(ChatSubscribeArgsForm::Full))
         .await
         .unwrap();
-    let kinds: Vec<&str> = page["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|i| i["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(kinds, ["user", "agent", "user", "agent"]);
+    assert_eq!(open.page.chat, chat);
+    assert!(open.page.sub.is_some());
 
-    app.hub().call_raw("hub.stop", json!({})).await.unwrap();
-    app.close().await;
+    app.send(&chat, "hello there").await.unwrap();
+    let (text, kinds, pieces) = one_turn(&mut open).await;
+    assert_eq!(text, "echo: hello there");
+    assert!(pieces > 1, "the answer streamed in pieces, not at once");
+    assert!(
+        kinds.iter().any(|k| k == "user"),
+        "the message itself is an item: {kinds:?}"
+    );
+
+    // A permission the hub cannot ask anyone about (Ü0) is refused and shown as a notice.
+    app.send(&chat, "please permission").await.unwrap();
+    let (text, kinds, _) = one_turn(&mut open).await;
+    assert_eq!(text, "echo: please permission");
+    assert!(kinds.iter().any(|k| k == "notice"), "{kinds:?}");
+
+    let stopped = app.stop(&chat).await.unwrap();
+    assert_eq!(stopped.chat, chat);
+
+    let pid = faustian_hub_life::hub_json::read(&Root::new(&home).hub_json())
+        .unwrap()
+        .expect("a running hub has hub.json")
+        .pid;
+    let bye = app.hub().call_raw("hub.stop", json!({})).await.unwrap();
+    assert_eq!(bye["stopping"], true);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let gone = tokio::time::timeout(Duration::from_secs(10), async {
+        while faustian_hub_life::liveness::pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await;
+    assert!(
+        gone.is_ok(),
+        "faustiand {pid} still runs 10 s after hub.stop"
+    );
 }

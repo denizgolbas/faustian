@@ -1,8 +1,9 @@
 //! The items a pane holds: a `ChatPage` from `chat.subscribe`, kept in step by `chat.delta`.
 //!
 //! Items are keyed by `n` (their place in the chat, never reused within an epoch); v2's page
-//! keys them by `id`. A delta that does not fit what the pane holds (another epoch, text at an
-//! offset other than the field's length, a `reset`) makes the pane subscribe again.
+//! keys them by `id`. Text at an offset other than the field's length (or for an item the pane
+//! should hold and does not) makes the pane fetch that item again (`chat.page {around: n}`);
+//! another epoch or a `reset` makes it subscribe again.
 
 use std::collections::BTreeMap;
 
@@ -10,8 +11,9 @@ use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Applied {
-    /// These items (by id) changed or are new; `meta` may have changed too.
-    Changed(Vec<String>),
+    /// `ids`: these items changed or are new; `meta` may have changed too. `refetch`: these
+    /// items (by `n`) are out of step; fetch them again and [`ChatModel::refresh`] them.
+    Changed { ids: Vec<String>, refetch: Vec<u64> },
     /// What the pane holds no longer matches the chat: subscribe again.
     Resubscribe(String),
 }
@@ -87,10 +89,28 @@ impl ChatModel {
         self.take_items(page)
     }
 
+    /// Items fetched again (`chat.page {around}`'s answer). Returns their ids.
+    pub fn refresh(&mut self, page: &Value) -> Result<Vec<String>, String> {
+        if u(page, "epoch") != Some(self.epoch) {
+            return Err("chat.page from another epoch".into());
+        }
+        self.take_items(page)
+    }
+
+    /// Whether item `n` is where the pane holds items (not above the lowest one held).
+    fn in_window(&self, n: u64) -> bool {
+        self.items
+            .first_key_value()
+            .is_none_or(|(&low, _)| n >= low)
+    }
+
     /// One `chat.delta` event's body.
     pub fn apply(&mut self, delta: &Value) -> Applied {
         if delta["chat"].as_str() != Some(self.chat.as_str()) {
-            return Applied::Changed(vec![]);
+            return Applied::Changed {
+                ids: vec![],
+                refetch: vec![],
+            };
         }
         if u(delta, "epoch") != Some(self.epoch) {
             return Applied::Resubscribe("another epoch".into());
@@ -102,6 +122,7 @@ impl ChatModel {
             self.meta = meta.clone();
         }
         let mut changed = Vec::new();
+        let mut refetch = Vec::new();
         for op in delta["ops"]
             .as_array()
             .map(Vec::as_slice)
@@ -134,12 +155,17 @@ impl ChatModel {
                     ) else {
                         return Applied::Resubscribe("bad text op".into());
                     };
+                    let in_window = self.in_window(n);
                     let Some(item) = self.items.get_mut(&n) else {
-                        return Applied::Resubscribe(format!("text for item {n} not held"));
+                        if in_window {
+                            refetch.push(n);
+                        }
+                        continue;
                     };
                     let had = item[field].as_str().unwrap_or("");
                     if utf16_len(had) != at {
-                        return Applied::Resubscribe(format!("item {n} {field}: offset {at}"));
+                        refetch.push(n);
+                        continue;
                     }
                     item[field] = Value::String(format!("{had}{add}"));
                     if let Some(id) = item["id"].as_str() {
@@ -147,8 +173,15 @@ impl ChatModel {
                     }
                 }
                 Some("nested") => {
-                    let Some(item) = u(op, "n").and_then(|n| self.items.get_mut(&n)) else {
-                        return Applied::Resubscribe("nested for an item not held".into());
+                    let Some(n) = u(op, "n") else {
+                        return Applied::Resubscribe("nested without n".into());
+                    };
+                    let in_window = self.in_window(n);
+                    let Some(item) = self.items.get_mut(&n) else {
+                        if in_window {
+                            refetch.push(n);
+                        }
+                        continue;
                     };
                     let tool = op["tool"].clone();
                     let list = item
@@ -175,7 +208,11 @@ impl ChatModel {
             }
         }
         changed.dedup();
-        Applied::Changed(changed)
+        refetch.dedup();
+        Applied::Changed {
+            ids: changed,
+            refetch,
+        }
     }
 
     /// v2's `order`: one id per item in the chat, oldest first. Items not held yet are
