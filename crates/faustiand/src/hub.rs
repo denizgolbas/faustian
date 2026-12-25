@@ -287,6 +287,29 @@ fn count_subagents(e: &mut Entry) {
         .count();
 }
 
+/// Its tool calls still pending or in progress are over (a failed turn, an ended agent, a closed
+/// chat): failed, as v2 ends them.
+fn end_tools(e: &mut Entry) {
+    let mut open: Vec<usize> = e
+        .session
+        .tools
+        .values()
+        .copied()
+        .filter(|&n| {
+            e.chat
+                .items
+                .get(n)
+                .is_some_and(|i| i["status"] == "pending" || i["status"] == "in_progress")
+        })
+        .collect();
+    open.sort_unstable();
+    for n in open {
+        e.chat.update_item(n, |i| {
+            i.insert("status".into(), json!("failed"));
+        });
+    }
+}
+
 /// The agent's process ended: its subagents that still ran ended with it.
 fn end_subagents(e: &mut Entry) {
     let running: Vec<usize> = e
@@ -1076,6 +1099,7 @@ impl Hub {
             s.saved_session = Some(sid.0);
         }
         e.chat.close_open();
+        end_tools(e);
         end_subagents(e);
         e.chat.options.clear();
         e.chat.commands.clear();
@@ -1284,6 +1308,7 @@ impl Hub {
                         cancel_perms(e);
                         e.chat.close_open();
                         stopped_by(e, &error);
+                        end_tools(e);
                         e.chat.add("notice", &format!("the turn failed: {error}"));
                         end_turn(e)
                     }
@@ -1297,6 +1322,7 @@ impl Hub {
                         e.session.agent = None;
                         e.session.busy = false;
                         e.chat.close_open();
+                        end_tools(e);
                         end_subagents(e);
                         let tail = stderr_tail.trim();
                         let why = match code {
