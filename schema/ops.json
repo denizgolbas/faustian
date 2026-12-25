@@ -1438,6 +1438,54 @@
       }
     },
     {
+      "area": "chats",
+      "name": "chat.rename",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "path": [
+          "rename"
+        ]
+      },
+      "description": "Gives a chat another nickname (it is how the chat is named in lists and may be used for it). A nickname another chat has is refused (CONFLICT).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "nickname": {
+            "type": "string",
+            "description": "The new nickname (trimmed; not empty).",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "chat",
+          "nickname"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat",
+          "nickname"
+        ]
+      }
+    },
+    {
       "area": "accounts",
       "name": "accounts.list",
       "grant": "read",

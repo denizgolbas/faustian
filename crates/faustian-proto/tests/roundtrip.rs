@@ -140,3 +140,47 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
     });
     same::<HubMetricsData>(&sample, "hub.metrics");
 }
+
+#[test]
+fn events_subscribe_and_chat_rename_are_typed_and_checked() {
+    let sub = op("events.subscribe").unwrap();
+    assert_eq!((sub.grant, sub.since), ("read", "v3"));
+    assert!(sub.has_data);
+    let answer = serde_json::json!({
+        "sub": "s1", "seq": 1700000000001u64, "reset": true,
+        "list": [{"key": "hub:1", "nickname": "Notes", "state": "idle", "sleeping": true}]
+    });
+    same::<EventsSubscribeData>(&answer, "events.subscribe");
+    assert_eq!(check_data("events.subscribe", Some(&answer)), "");
+    let args = serde_json::json!({"kinds": ["chat.list"], "since": 3});
+    same::<EventsSubscribeArgs>(&args, "events.subscribe args");
+    assert_eq!(check_args("events.subscribe", Some(&args)), "");
+    assert_ne!(
+        check_args("events.subscribe", Some(&serde_json::json!({"since": "3"}))),
+        "",
+        "since is a number"
+    );
+
+    let rename = op("chat.rename").unwrap();
+    assert_eq!(
+        (rename.grant, rename.since, rename.agents),
+        ("control", "v3", false)
+    );
+    let args = serde_json::json!({"chat": "hub:1", "nickname": "Notes"});
+    same::<ChatRenameArgs>(&args, "chat.rename args");
+    assert_eq!(check_args("chat.rename", Some(&args)), "");
+    assert_ne!(
+        check_args("chat.rename", Some(&serde_json::json!({"chat": "hub:1"}))),
+        "",
+        "the nickname is required"
+    );
+    same::<ChatRenameData>(&args, "chat.rename");
+    assert_eq!(
+        check_args(
+            "agent.start",
+            Some(&serde_json::json!({"account": "claude", "folder": "/w", "nickname": "Docs"}))
+        ),
+        "",
+        "agent.start takes a nickname"
+    );
+}
