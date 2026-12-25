@@ -634,11 +634,14 @@ impl Agent {
                     "protocolVersion": PROTOCOL_VERSION,
                     // `subagents`: Claude's adapter reports a subagent as its own updates
                     // (`subagent_update`, `session_message`, its session's tool calls), not as
-                    // one opaque tool call.
+                    // one opaque tool call. `session.compaction`: a compaction reports its start
+                    // and its end as its own updates (`compaction_update`), not as a tool call that
+                    // never ends when the compaction is cut short.
                     "clientCapabilities": {
                         "fs": {"readTextFile": false, "writeTextFile": false},
                         "terminal": false,
-                        "subagents": {}
+                        "subagents": {},
+                        "session": {"compaction": {}}
                     },
                     "clientInfo": {"name": "faustian", "title": "Faustian", "version": env!("CARGO_PKG_VERSION")}
                 }),

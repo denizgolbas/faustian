@@ -453,6 +453,10 @@ async fn the_handshake_and_the_environment() {
     assert_eq!(init["clientCapabilities"]["fs"]["readTextFile"], false);
     assert_eq!(init["clientCapabilities"]["terminal"], false);
     assert_eq!(init["clientCapabilities"]["subagents"], json!({}));
+    assert_eq!(
+        init["clientCapabilities"]["session"]["compaction"],
+        json!({})
+    );
     assert_eq!(init["clientInfo"]["name"], "faustian");
     assert_eq!(seen["new"]["cwd"], "/w");
     assert_eq!(seen["new"]["mcpServers"], json!([]));

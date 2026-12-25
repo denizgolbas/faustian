@@ -48,6 +48,11 @@
 //! starts a tool call (`toolu_mid`, in progress) and then fails its turn ("API Error: Connection
 //! error."); one containing "die-midway" does the same (its tool call `toolu_die`), then the
 //! process exits (code 3).
+//!
+//! Compaction: a prompt containing "compact-now" sends a compaction of the context as Claude's
+//! adapter reports it when asked to (`compaction_update` "cmp-1": in progress, then completed
+//! with a summary of two lines); one containing "compact-fail" sends one that fails ("cmp-2",
+//! in progress, then failed with an error).
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -210,6 +215,25 @@ fn main() {
                             json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": t}}),
                         );
                     }
+                }
+                if text.contains("compact-now") {
+                    up(
+                        json!({"sessionUpdate": "compaction_update", "compactionId": "cmp-1", "status": "in_progress"}),
+                    );
+                    up(
+                        json!({"sessionUpdate": "compaction_update", "compactionId": "cmp-1", "status": "completed",
+                        "summary": [{"type": "text", "text": "The user asked for a plan."},
+                            {"type": "text", "text": "Two steps are done."}]}),
+                    );
+                }
+                if text.contains("compact-fail") {
+                    up(
+                        json!({"sessionUpdate": "compaction_update", "compactionId": "cmp-2", "status": "in_progress"}),
+                    );
+                    up(
+                        json!({"sessionUpdate": "compaction_update", "compactionId": "cmp-2", "status": "failed",
+                        "error": "The context could not be summarized"}),
+                    );
                 }
                 if text.contains("fail-midway") || text.contains("die-midway") {
                     up(
