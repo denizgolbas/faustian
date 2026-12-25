@@ -1,6 +1,8 @@
 //! macOS: the app's run loop. The window itself is `crate::window`, shared with Linux and
 //! Windows; its islands are `fa-island-host`'s WKWebViews.
 
+pub mod identity;
+
 use std::time::Instant;
 
 use crate::drive;
@@ -22,6 +24,8 @@ pub fn run(args: Args) -> i32 {
         );
         return 3;
     }
+    // "Faustian" in the Dock and the menu bar, not the binary's name (`identity`).
+    identity::name();
     let app = gpui_platform::application();
     // Hidden: the Accessory policy before launch finishes and a window never shown or
     // focused (S1.1's hidden mode), so nothing comes to the front.
@@ -34,6 +38,7 @@ pub fn run(args: Args) -> i32 {
     let smoke =
         args.smoke || args.smoke_chat.is_some() || args.smoke_reopen || args.smoke_shell.is_some();
     app.run(move |cx: &mut App| {
+        identity::icon();
         // The last window closed: the app ends (the window has told the hub by then).
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

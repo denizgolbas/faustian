@@ -20,3 +20,6 @@ Copied the same way, unchanged, at the same commit, for the shell island: `shell
 logo a chat row shows). Their order is v2's (`extension/shell/window.js` `html()`). The page
 runs on bridge v1 through `assets/shell/compat.js` (this crate's own, not v2's); the state the
 page draws is built by the `fa-shell-pane` crate.
+
+`icon-512.png` is v2's app icon (`assets/icon-512.png`, the same file at `main` f99859e). With no
+`.app` around the binary (`cargo run`), macOS shows it in the Dock (`src/mac/identity.rs`).
