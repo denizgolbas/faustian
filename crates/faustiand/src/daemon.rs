@@ -13,15 +13,17 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 pub struct Opts {
-    /// Exit after this long with no connection and no chat; zero: never.
+    /// Exit after this long with no client connected and no agent at work; zero: never.
     pub idle: Duration,
 }
 
+/// The default idle time: short, so the hub and its agents end soon after the window closes,
+/// yet long enough to outlast a reconnect or the app being started again.
+pub const IDLE: Duration = Duration::from_secs(30);
+
 impl Default for Opts {
     fn default() -> Self {
-        Opts {
-            idle: Duration::from_secs(600),
-        }
+        Opts { idle: IDLE }
     }
 }
 
@@ -157,4 +159,19 @@ async fn terminated() {
 #[cfg(not(unix))]
 async fn terminated() {
     let _ = tokio::signal::ctrl_c().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hub_waits_briefly_after_its_last_client() {
+        let idle = Opts::default().idle;
+        assert!(idle >= Duration::from_secs(10), "a reconnect fits in it");
+        assert!(
+            idle <= Duration::from_secs(60),
+            "the window closed: end soon"
+        );
+    }
 }
