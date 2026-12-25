@@ -139,6 +139,8 @@ All files are under the data root `R`:
 | `R/remote/hub.log` | as today, plus rotation at 10 MB × 3 | faustiand |
 | `R/remote/{key.json, devices.json, machines.json, clients.json}` | unchanged (round 1 §7) | faustiand |
 
+The pipe's `<hash8>` (decision in plan/13, "Windows boru adının özeti", 25 Dec 2026): over the home for the default root, so the Stable name is v2's `hubSocket()` byte for byte; over the data root when `FAUSTIAN_HOME` overrides it. `faustian_link::discover` owns the rule and the hub calls it.
+
 ### 2.3 Single instance and start on demand
 
 **Rule:** whoever holds `faustiand.lock` is the hub. The socket is only a meeting point. This replaces v2's "probe the socket, then delete it" (`hub.js:1058-1064`), which can race when two starters arrive together.
