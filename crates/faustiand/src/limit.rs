@@ -1,0 +1,212 @@
+//! A turn stopped by the account's usage limit, and when the limit opens again, from the agent's
+//! own words: Claude says it as an ordinary answer ("You've hit your limit · resets 7pm
+//! (Europe/Istanbul)", "Claude AI usage limit reached|1767225600") or in a turn's error (a 429,
+//! "rate limit", "quota"). Running out of balance or credit is not a limit that opens again.
+//!
+//! The hub reads no account's usage from the service (that needs its sign-in token), so the
+//! time comes from these words only, and is left out when they give none.
+
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ToSpan};
+use regex::Regex;
+use std::sync::LazyLock;
+
+/// A usage limit in an error's words.
+static LIMIT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)usage limit|rate.?limit|limit reached|reached (your|the) (usage )?limit|hit (your|the) limit|limit (will )?resets?|\bquota\b|\b429\b|too many requests",
+    )
+    .unwrap()
+});
+
+/// Out of balance or credit (a 402, OpenAI's insufficient_quota): not a limit.
+static BALANCE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)insufficient[\s_]+(?:account[\s_]+)?(?:balance|credits?|funds|quota)|credit balance (?:is )?too low|out of credits?|no (?:remaining )?credits?\b|not enough (?:credits?|balance)|balance (?:is )?(?:insufficient|exhausted|too low|empty|used up|zero)|zero balance|payment required|\b402\b|exceeded your current quota|billing (?:hard limit|details)|top ?up your (?:balance|account|credits?)",
+    )
+    .unwrap()
+});
+
+/// An answer that is only the limit's words.
+static REPLY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)usage limit reached|you'?ve (hit|reached) your (usage )?limit|limit reached\s*[|·∙]|limit (will )?resets? (at|in)\b",
+    )
+    .unwrap()
+});
+
+/// "|1767225600" (seconds) or 13 digits (ms) after the limit's words.
+static EPOCH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\|\s*(\d{10}|\d{13})\b").unwrap());
+
+/// "resets 7pm", "resets at 7:30 pm (Europe/Istanbul)", "resets Oct 9, 10am", "resets 19:00".
+static RESETS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\bresets?\s+(?:at\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*\(([A-Za-z_]+(?:/[A-Za-z0-9_+\-]+)*)\))?",
+    )
+    .unwrap()
+});
+
+const MONTHS: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+];
+
+/// Whether a turn's error is the usage limit (its last line: what comes before is often
+/// retries that later passed).
+pub fn is_limit_error(text: &str) -> bool {
+    let last = text
+        .lines()
+        .map(str::trim)
+        .rfind(|l| !l.is_empty())
+        .unwrap_or("");
+    !BALANCE.is_match(last) && LIMIT.is_match(last)
+}
+
+/// Whether a turn's answer is the limit's words (a short answer saying so).
+pub fn is_limit_reply(text: &str) -> bool {
+    let t = text.trim();
+    t.chars().count() < 300 && REPLY.is_match(t) && !BALANCE.is_match(t)
+}
+
+/// When the limit opens again (ms since 1970), as `text` says it; the next such time after
+/// `now`. A time of day without a zone is in this computer's zone.
+pub fn resets_at(text: &str, now: Timestamp) -> Option<i64> {
+    if let Some(c) = EPOCH.captures(text) {
+        let n: i64 = c[1].parse().ok()?;
+        return Some(if c[1].len() == 10 { n * 1000 } else { n });
+    }
+    let c = RESETS.captures(text)?;
+    let minute: i8 = c.get(4).map_or(Some(0), |m| m.as_str().parse().ok())?;
+    let ampm = c.get(5).map(|m| m.as_str().to_lowercase());
+    if ampm.is_none() && c.get(4).is_none() {
+        // "resets 5 times": no time of day.
+        return None;
+    }
+    let hour: i8 = c[3].parse().ok()?;
+    let hour = match ampm.as_deref() {
+        Some(_) if !(1..=12).contains(&hour) => return None,
+        Some("am") => hour % 12,
+        Some(_) => hour % 12 + 12,
+        None => hour,
+    };
+    let tz = c
+        .get(6)
+        .and_then(|z| TimeZone::get(z.as_str()).ok())
+        .unwrap_or_else(TimeZone::system);
+    let today = now.to_zoned(tz.clone()).date();
+    let at = |d: Date| d.at(hour, minute, 0, 0).to_zoned(tz.clone()).ok();
+    let when = match (c.get(1), c.get(2)) {
+        (Some(m), Some(d)) => {
+            let month = MONTHS
+                .iter()
+                .position(|x| m.as_str().eq_ignore_ascii_case(x))? as i8
+                + 1;
+            let day: i8 = d.as_str().parse().ok()?;
+            let this_year = at(Date::new(today.year(), month, day).ok()?)?;
+            // A date just gone (a day or more) is next year's.
+            if this_year.timestamp() < now - 24.hours() {
+                at(Date::new(today.year() + 1, month, day).ok()?)?
+            } else {
+                this_year
+            }
+        }
+        _ => {
+            let z = at(today)?;
+            if z.timestamp() <= now {
+                at(today.tomorrow().ok()?)?
+            } else {
+                z
+            }
+        }
+    };
+    Some(when.timestamp().as_millisecond())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ts(s: &str) -> Timestamp {
+        s.parse().unwrap()
+    }
+
+    fn ms(s: &str) -> i64 {
+        ts(s).as_millisecond()
+    }
+
+    #[test]
+    fn limits_are_told_from_other_errors_and_answers() {
+        assert!(is_limit_error("429 Too Many Requests"));
+        assert!(is_limit_error(
+            "retrying…\nClaude AI usage limit reached|1767225600"
+        ));
+        assert!(is_limit_error("rate_limit_error: slow down"));
+        assert!(
+            !is_limit_error("429 earlier\nconnection reset"),
+            "last line"
+        );
+        assert!(!is_limit_error("Credit balance is too low"));
+        assert!(
+            !is_limit_error("insufficient_quota: add funds"),
+            "a balance"
+        );
+        assert!(!is_limit_error("the agent process exited"));
+
+        assert!(is_limit_reply(
+            "You've hit your limit · resets 7pm (Europe/Istanbul)"
+        ));
+        assert!(is_limit_reply("5-hour limit reached ∙ resets 3pm"));
+        assert!(is_limit_reply("Claude AI usage limit reached|1767225600"));
+        assert!(!is_limit_reply("Here is the rate limiter you asked for."));
+        assert!(
+            !is_limit_reply(&format!(
+                "{} usage limit reached",
+                "long answer ".repeat(40)
+            )),
+            "a long answer is the answer"
+        );
+    }
+
+    #[test]
+    fn the_reset_time_is_read_from_the_words() {
+        let now = ts("2026-12-25T12:00:00Z");
+        assert_eq!(
+            resets_at("Claude AI usage limit reached|1767225600", now),
+            Some(1_767_225_600_000)
+        );
+        // 7pm in Istanbul (UTC+3) is 16:00 UTC, still today.
+        assert_eq!(
+            resets_at("You've hit your limit · resets 7pm (Europe/Istanbul)", now),
+            Some(ms("2026-12-25T16:00:00Z"))
+        );
+        // 2:30 pm there has gone: tomorrow.
+        assert_eq!(
+            resets_at("limit reached · resets at 2:30 pm (Europe/Istanbul)", now),
+            Some(ms("2026-12-26T11:30:00Z"))
+        );
+        assert_eq!(
+            resets_at("resets 12am (UTC)", now),
+            Some(ms("2026-12-26T00:00:00Z"))
+        );
+        assert_eq!(
+            resets_at("Weekly limit reached ∙ resets Jan 2, 10am (UTC)", now),
+            Some(ms("2027-01-02T10:00:00Z")),
+            "a date gone this year is next year's"
+        );
+        assert_eq!(
+            resets_at("Weekly limit reached ∙ resets Dec 31, 10am (UTC)", now),
+            Some(ms("2026-12-31T10:00:00Z"))
+        );
+        assert_eq!(
+            resets_at("resets 19:00 (UTC)", now),
+            Some(ms("2026-12-25T19:00:00Z"))
+        );
+        assert!(
+            resets_at("resets 3pm", now).is_some(),
+            "this computer's zone"
+        );
+        assert_eq!(resets_at("usage limit reached", now), None);
+        assert_eq!(resets_at("it resets 5 times", now), None);
+        assert_eq!(resets_at("resets 13pm (UTC)", now), None);
+    }
+}

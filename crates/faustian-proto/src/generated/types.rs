@@ -1644,8 +1644,13 @@ pub struct ChatSummary {
     #[serde(rename = "lastActivity")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_activity: Option<u64>,
+    /// Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens) or ready (no turn yet).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
+    /// With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say.
+    #[serde(rename = "resetsAt")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// Its agent's settings, as the agent offers them (ACP configOptions): {id, name, category, current, currentName, choices: [{value, name}]}; none while no agent runs. chat.option sets one.

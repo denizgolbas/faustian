@@ -46,6 +46,14 @@ thread_local! {
     static VIEWS: RefCell<HashMap<usize, WebView>> = RefCell::new(HashMap::new());
 }
 
+/// Where a web view is while the layout has no place for it: far outside the window.
+const OFF_SCREEN: PhysRect = PhysRect {
+    x: -30000,
+    y: -30000,
+    w: 1,
+    h: 1,
+};
+
 /// How long a call waits for the island thread.
 const ANSWER: Duration = Duration::from_secs(30);
 
@@ -70,6 +78,17 @@ fn x_window(window: &Window) -> anyhow::Result<u32> {
     }
 }
 
+/// The GPUI window can be destroyed while its islands still exist (the app quits, the window
+/// is closed): the X server then destroys the child windows with it, and the next request
+/// this thread makes for one of them is answered with `BadWindow`. GDK ends the process on
+/// an X error (`_exit(1)`), which would turn every clean quit into a failure. The islands are
+/// gone with their window either way, so X errors on this thread's connection are trapped
+/// for as long as it runs.
+fn trap_x_errors() {
+    #[allow(deprecated)]
+    gtk::gdk::error_trap_push();
+}
+
 /// Starts the island thread once.
 fn gtk_thread() -> Result<(), String> {
     GTK.get_or_init(|| {
@@ -82,6 +101,7 @@ fn gtk_thread() -> Result<(), String> {
                 gtk::gdk::set_allowed_backends("x11");
                 match gtk::init() {
                     Ok(()) => {
+                        trap_x_errors();
                         let _ = tx.send(Ok(()));
                         gtk::main();
                     }
@@ -131,14 +151,11 @@ fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<(), Strin
     let (files, rule) = (spec.clone(), spec);
     let (nav, popups, messages) = (inbox.clone(), inbox.clone(), inbox);
     let mut builder = WebViewBuilder::new()
-        // Out of sight until the layout places it.
-        .with_bounds(to_wry(PhysRect {
-            x: 0,
-            y: 0,
-            w: 1,
-            h: 1,
-        }))
-        .with_visible(false)
+        // Out of sight until the layout places it, but not hidden: a WebKitGTK view that is
+        // created hidden and shown later never gets an animation frame (its GDK frame clock
+        // is missing), and a page that waits for one before it says it is ready waits for
+        // ever.
+        .with_bounds(to_wry(OFF_SCREEN))
         .with_incognito(true)
         .with_devtools(false)
         .with_custom_protocol(SCHEME.into(), move |_id, request| {
