@@ -388,6 +388,10 @@ async fn hub_metrics_lists_per_client_queue_bytes() {
         .call_raw("hub.metrics", Value::Null, None)
         .await
         .unwrap();
+    // The answer reads as the schema's `hub.metrics` data type.
+    let typed: faustian_proto::generated::ops::HubMetricsData = serde_json::from_value(m.clone())
+        .expect("hub.metrics data matches schema/hub/ops/hub.json");
+    assert_eq!(typed.clients.len(), m["clients"].as_array().unwrap().len());
     let clients = m["clients"].as_array().unwrap();
     let by = |name: &str| clients.iter().find(|c| c["name"] == name).unwrap().clone();
 

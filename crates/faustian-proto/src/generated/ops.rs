@@ -44,6 +44,126 @@ pub struct HubStatusDataWindows {
     pub chats: Option<u64>,
 }
 
+/// `hub.metrics` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HubMetricsArgs {
+}
+
+/// `hub.metrics` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HubMetricsData {
+    pub v: u64,
+    pub clients: Vec<HubMetricsDataClients>,
+    pub totals: HubMetricsDataTotals,
+    pub closed: Vec<HubMetricsDataClosed>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HubMetricsDataClientsFraming {
+    #[serde(rename = "ndjson")]
+    Ndjson,
+    #[serde(rename = "framed")]
+    Framed,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl HubMetricsDataClientsFraming {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            HubMetricsDataClientsFraming::Ndjson => "ndjson",
+            HubMetricsDataClientsFraming::Framed => "framed",
+            HubMetricsDataClientsFraming::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HubMetricsDataClientsLanes {
+    pub control: u64,
+    pub chat: u64,
+    pub bodies: u64,
+    pub bulk: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HubMetricsDataClients {
+    pub id: String,
+    pub role: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub protocol: u64,
+    pub framing: HubMetricsDataClientsFraming,
+    #[serde(rename = "connectedMs")]
+    pub connected_ms: u64,
+    #[serde(rename = "queueBytes")]
+    pub queue_bytes: u64,
+    #[serde(rename = "inFlightBytes")]
+    pub in_flight_bytes: u64,
+    pub lanes: HubMetricsDataClientsLanes,
+    #[serde(rename = "capBytes")]
+    pub cap_bytes: u64,
+    #[serde(rename = "hardLimitBytes")]
+    pub hard_limit_bytes: u64,
+    #[serde(rename = "overCapMs")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over_cap_ms: Option<u64>,
+    #[serde(rename = "peakQueueBytes")]
+    pub peak_queue_bytes: u64,
+    #[serde(rename = "bytesIn")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_in: Option<u64>,
+    #[serde(rename = "msgsIn")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub msgs_in: Option<u64>,
+    #[serde(rename = "droppedIn")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped_in: Option<u64>,
+    #[serde(rename = "bytesOut")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_out: Option<u64>,
+    #[serde(rename = "piecesOut")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pieces_out: Option<u64>,
+    #[serde(rename = "msgsOut")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub msgs_out: Option<u64>,
+    #[serde(rename = "chunkedOut")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chunked_out: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HubMetricsDataTotals {
+    pub clients: u64,
+    #[serde(rename = "queueBytes")]
+    pub queue_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HubMetricsDataClosed {
+    pub id: String,
+    pub role: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(rename = "connectedMs")]
+    pub connected_ms: u64,
+    #[serde(rename = "bytesIn")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_in: Option<u64>,
+    #[serde(rename = "bytesOut")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_out: Option<u64>,
+    #[serde(rename = "peakQueueBytes")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_queue_bytes: Option<u64>,
+}
+
 /// `chats.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatsListArgs {
@@ -2233,6 +2353,25 @@ pub const OPS: &[OpInfo] = &[
         feature: None,
         cli: Cli::Path(&["status"]),
         description: "Whether Faustian runs: its windows, and whether phone access is on.",
+        args: &[],
+        has_data: true,
+    },
+    OpInfo {
+        name: "hub.metrics",
+        area: "hub",
+        grant: "read",
+        tool: None,
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("read by faustian hub doctor and the app's diagnostics; no command of its own"),
+        description: "What each connected client has queued (bytes per lane, against its byte cap), its traffic counters, and the last connections that closed with their code.",
         args: &[],
         has_data: true,
     },
