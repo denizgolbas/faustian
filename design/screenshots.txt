@@ -1,0 +1,23 @@
+# cbs19b: beta ekran görüntüsü listesi. Bir satır = bir ekran kimliği.
+# "id": görüntüsü alınır (koyu·TR ve açık·EN × mac, win, linux → ekran.tema.dil.os.webp).
+# "-id": bilerek dışarıda (depo boyu). Tasarım kataloğundaki her ekran ikisinden birinde olmalı; yoksa denetim kırmızı.
+pano
+ajanlar
+odak
+yeni-ajan
+inceleme
+bekleyenler
+komut-paleti
+onizleme-telefon
+-ilk-acilis
+-ice-aktarma
+-kod
+-fark
+-projeler
+-isler
+-hesaplar
+-onizleme-tarayici
+-terminal
+-eslestirme
+-ayarlar
+-bildirimler

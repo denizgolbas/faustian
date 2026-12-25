@@ -1,0 +1,32 @@
+[package]
+name = "faustian-hub-life"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "HUB-12 (vymb19): faustiand's life cycle. Single-instance lock, hub.json, idle policy, log rotation and `hub status`."
+
+# Stand-in until faustian-cli exists: only `faustian hub status [--json] [--home DIR]`.
+# The CLI crate takes the command over (calling faustian_hub_life::status) and this target goes.
+[[bin]]
+name = "faustian"
+path = "src/bin/faustian.rs"
+
+[dependencies]
+# The socket/pipe address rule has one owner: faustian_link::discover (plan/13, "Windows boru
+# adının özeti"). The protocol number comes from faustian-proto.
+faustian-link = { path = "../faustian-link" }
+faustian-proto = { path = "../faustian-proto" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"
+# Only for the test that a faustian-link client reaches the hub's address.
+tokio = { version = "1", features = ["rt", "net", "io-util", "macros"] }

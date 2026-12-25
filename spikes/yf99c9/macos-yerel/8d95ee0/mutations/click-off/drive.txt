@@ -1,0 +1,24 @@
+PASS connect (0.0 ms): pid 43271 macos/aarch64 after 722 ms
+PASS island attached (515.5 ms): 1243 ms after start
+PASS query native by test_id (96.4 ms): bounds [12.0, 8.5, 56.0, 30.5]
+PASS query native by role (0.1 ms): ["top.start"]
+FAIL native click (10500.2 ms): timeout: Text { test_id: "top.count", text: "1" } not met in 10499 ms (1 checks, 0 events, 0 frames)
+FAIL wait_for app event without polling (10504.0 ms): timeout: Event { event: "job.done", after: 4 } not met in 10502 ms (1 checks, 0 events, 0 frames)
+FAIL wait_for does not block other calls (10503.5 ms): timeout: Text { test_id: "top.status", text: "done 2" } not met in 10499 ms (1 checks, 0 events, 0 frames)
+FAIL native type (10511.5 ms): timeout: Text { test_id: "top.input", text: "Merhaba ş1" } not met in 10500 ms (1 checks, 0 events, 0 frames)
+FAIL native key (10501.5 ms): timeout: Text { test_id: "top.input", text: "Merhaba ş" } not met in 10499 ms (1 checks, 0 events, 0 frames)
+PASS island query (56.3 ms): #go at [242.25, 97.0] in the window = page [242.25, 49.0] + island origin [0.0, 48.0]
+PASS island type (5.1 ms): value and the page's input listener
+PASS island click reaches host over bridge (15.6 ms): demo.greet {"text":"Merhaba, Dünya"} → native label
+PASS wait right after input answers at once (44.1 ms): 5 rounds, slowest 7.9 ms
+PASS island wait_for without polling (312.8 ms): waited 306.0 ms, 2 checks for 1 DOM changes
+PASS island eval (5.5 ms): "T-0.1 ada:3:object"
+PASS island eval error (2.8 ms): boom
+PASS island call without an answer fails by name (315.2 ms): after 315 ms: the page did not answer in time
+PASS island eval ignores blind answers (7.2 ms): 67 blind answers ignored; the driver object cannot be swapped
+PASS bridge rate limit surfaces as error (48.5 ms): 700 calls at once: 356 answered, 344 rate_limited, 0 other
+PASS wait_for timeout (313.5 ms): after 314 ms: Event { event: "never", after: 0 } not met in 312 ms (1 checks, 0 events, 0 frames)
+PASS unknown element refused (0.3 ms): no element top.nope in the last frame
+PASS quit (17.9 ms): connection closed; the process ended (an `open`ed app is not our child: no exit code)
+run 1/1: 17/22 checks passed
+expect red "native click": red (caught)

@@ -1,0 +1,39 @@
+name: deny
+
+# What only this job does: every stand-alone workspace under crates/ (any depth) must carry a
+# deny.toml that is not looser than the root one (deny_policy.py), nested workspaces such as
+# crates/x/fuzz are run through cargo-deny, and planted faults prove the guard goes red. The root
+# workspace and crates/<name> cargo-deny run in ci-pr-fast, not here. Linux only, small.
+on:
+  push:
+    branches: [v3]
+    paths: ["crates/**/Cargo.toml", "crates/**/Cargo.lock", "crates/**/deny.toml", "deny.toml", "spikes/**/Cargo.lock", ".github/scripts/**", ".github/workflows/deny.yml"]
+  pull_request:
+    paths: ["crates/**/Cargo.toml", "crates/**/Cargo.lock", "crates/**/deny.toml", "deny.toml", "spikes/**/Cargo.lock", ".github/scripts/**", ".github/workflows/deny.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deny-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  deny:
+    name: cargo-deny, stand-alone workspaces
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: the guard goes red on planted cases (nested workspace, looser deny.toml)
+        run: .github/scripts/test_deny_guard.sh
+      - name: every stand-alone workspace has a deny.toml and passes
+        run: .github/scripts/deny-all.sh

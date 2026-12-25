@@ -1,0 +1,149 @@
+name: ci-pr-fast
+
+# Lane "PR fast" (plan/10 §6; budget 8 min): fmt, clippy, sleep lint, "no test, no merge",
+# quarantine check, unit tests on Linux, Node tests of the hub folders the PR touches.
+# Pull requests only, Linux only. No label triggers: the no-test job reads the current labels from the
+# API when it runs, so after a human sets `no-test-needed`, re-run the "rules" job.
+# With ci-pr-full this lane replaces the `crates` workflow (PR body names the jobs that become redundant).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "deny.toml"
+      - "crates/**"
+      - "xtask/**"
+      - "hub/**"
+      - "ci/**"
+      - "quarantine.toml"
+      - ".config/nextest.toml"
+      - ".github/actions/rust-setup/**"
+      - ".github/workflows/ci-pr-fast.yml"
+  workflow_dispatch:
+    inputs:
+      cold:
+        description: "Use a cache key that cannot match an existing cache (cold-build timing)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-pr-fast-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rules:
+    name: test rules (sleep lint, no test no merge, quarantine)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Self-tests of the CI tools
+        run: python3 -m unittest discover -s ci
+      - name: Sleep lint
+        run: python3 ci/sleep_lint.py ${{ github.event_name == 'pull_request' && format('--base origin/{0}', github.base_ref) || '' }}
+      - name: Quarantine file (7-day limit enforced here, on every PR)
+        run: python3 ci/quarantine.py check --expire
+      - name: No test, no merge
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          flag=""
+          if gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name' | grep -qx 'no-test-needed'; then
+            who=$(gh api "repos/$REPO/issues/$PR/events" --paginate \
+              --jq '[.[] | select(.event=="labeled" and .label.name=="no-test-needed")] | last | .actor.type')
+            echo "label no-test-needed set by actor type: $who"
+            [ "$who" = "User" ] && flag="--label-by-human"
+          fi
+          python3 ci/no_test_check.py --base "origin/${{ github.base_ref }}" --head HEAD $flag
+      - name: Hub Node tests (folders this PR touches)
+        if: github.event_name == 'pull_request'
+        run: |
+          for d in $(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- hub | cut -d/ -f1-2 | sort -u); do
+            if [ -d "$d" ] && ls "$d"/*.test.* >/dev/null 2>&1; then
+              echo "== node --test $d"
+              (cd "$d" && node --test)
+            fi
+          done
+
+  rust:
+    name: fmt + clippy + unit tests (linux)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: ${{ inputs.cold && format('ci-fast-cold-{0}', github.run_id) || 'ci-fast' }}
+      - name: fmt (root workspace and stand-alone crates)
+        run: |
+          cargo fmt --all --check
+          for manifest in crates/*/Cargo.toml; do
+            if grep -q '^\[workspace\]' "$manifest"; then
+              cargo fmt --manifest-path "$manifest" --check
+            fi
+          done
+      - name: clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: unit tests (nextest, quarantined tests left out)
+        run: |
+          cargo nextest run --locked --workspace --all-features --lib --bins --profile ci \
+            --no-tests=pass -E "$(python3 ci/quarantine.py skip)"
+      - name: Flaky-test report
+        if: always()
+        env:
+          FLAKE_LABEL: pr-fast
+        run: python3 ci/flake_report.py flake-report target/nextest/ci/junit.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pr-fast-junit
+          path: |
+            target/nextest/ci/junit.xml
+            flake-report/
+          if-no-files-found: ignore
+
+  deny:
+    name: cargo-deny (licences, bans, sources, advisories)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (root workspace)
+        run: cargo deny --locked check licenses bans sources advisories
+      - name: cargo deny (stand-alone crates with their own deny.toml)
+        run: |
+          for manifest in crates/*/Cargo.toml; do
+            dir=$(dirname "$manifest")
+            [ -f "$dir/deny.toml" ] || continue
+            echo "== $dir"
+            cargo deny --manifest-path "$manifest" --locked check licenses bans sources advisories
+          done

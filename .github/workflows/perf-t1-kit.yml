@@ -1,0 +1,109 @@
+name: perf-t1-kit
+
+# T1 micro (plan/09 §4, T-1.8) on the jb9f44 measurement kit (spikes/s4/crates/kod_bench, PR #150):
+# instruction counts of the PR head against its base, counted by valgrind on one Linux runner
+# (fails at +5 %), and a coarse criterion wall-clock check (fails at +50 %). It uses the kit's own
+# scripts and does not bring a second harness. Until the kit is on `v3` the job finds no
+# scripts at the base and says so (a notice, green): there is nothing to compare yet.
+# Label `perf-accepted` on the PR turns a failure into a warning; say why in a PR comment.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - "spikes/s4/crates/**"
+      - "spikes/s4/Cargo.lock"
+      - "spikes/s4/scripts/instr-kit.sh"
+      - "spikes/s4/scripts/instr-compare.py"
+      - "spikes/s4/scripts/bench-table.py"
+      - "perf/**"
+      - ".github/workflows/perf-t1-kit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-t1-kit-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  kit:
+    name: instruction counts +5 %, time +50 %
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'perf-accepted') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: is the kit at the base and at the head?
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
+          kit=spikes/s4/scripts/instr-kit.sh
+          if [ -f "$kit" ] && [ -f "$RUNNER_TEMP/base/$kit" ]; then
+            echo "kit=yes" >>"$GITHUB_ENV"
+          else
+            echo "kit=no" >>"$GITHUB_ENV"
+            echo "::notice::the measurement kit ($kit) is not on the base commit yet (PR #150 pending); nothing to compare"
+            echo "T1 kit lane: no kit at the base commit, so no comparison." >>"$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Rust toolchain (from rust-toolchain.toml)
+        if: env.kit == 'yes'
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.kit == 'yes'
+        with:
+          workspaces: spikes/s4
+          key: perf-t1-kit
+      - name: valgrind
+        if: env.kit == 'yes'
+        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
+      - name: instructions per unit, base and head
+        if: env.kit == 'yes'
+        run: |
+          mkdir -p "$RUNNER_TEMP/kit"
+          { rustc --version; valgrind --version; grep -m1 'model name' /proc/cpuinfo; nproc; } | tee "$RUNNER_TEMP/kit/machine.txt"
+          "$RUNNER_TEMP/base/spikes/s4/scripts/instr-kit.sh" "$RUNNER_TEMP/kit/base.tsv"
+          spikes/s4/scripts/instr-kit.sh "$RUNNER_TEMP/kit/head.tsv"
+      - name: gate +5 % instructions
+        if: env.kit == 'yes'
+        continue-on-error: ${{ env.ACCEPTED == 'true' }}
+        run: |
+          rc=0
+          python3 spikes/s4/scripts/instr-compare.py "$RUNNER_TEMP/kit/head.tsv" --baseline "$RUNNER_TEMP/kit/base.tsv" --gate 5 >"$RUNNER_TEMP/kit/instr.md" || rc=$?
+          { echo "### T1 micro: instructions per unit, head vs base"; echo; cat "$RUNNER_TEMP/kit/instr.md"; } >>"$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/kit/instr.md"
+          exit "$rc"
+      - name: criterion, base then head
+        if: env.kit == 'yes'
+        run: |
+          (cd "$RUNNER_TEMP/base/spikes/s4" && cargo bench --locked -p kod_bench --bench s4 && cp -r target/criterion/s4 "$RUNNER_TEMP/kit/crit-base")
+          (cd spikes/s4 && cargo bench --locked -p kod_bench --bench s4 && cp -r target/criterion/s4 "$RUNNER_TEMP/kit/crit-head")
+      - name: gate +50 % time (coarse)
+        if: env.kit == 'yes'
+        continue-on-error: ${{ env.ACCEPTED == 'true' }}
+        run: |
+          rc=0
+          python3 perf/kit_time_gate.py "$RUNNER_TEMP/kit/crit-base" "$RUNNER_TEMP/kit/crit-head" --pct 50 >"$RUNNER_TEMP/kit/time.md" || rc=$?
+          { echo "### T1 micro: criterion batch medians, head vs base (hosted runner, coarse)"; echo; cat "$RUNNER_TEMP/kit/time.md"; } >>"$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/kit/time.md"
+          exit "$rc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && env.kit == 'yes'
+        with:
+          name: t1-kit
+          path: ${{ runner.temp }}/kit/
+          if-no-files-found: warn

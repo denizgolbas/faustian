@@ -4,3 +4,5 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:39:44Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T11:49:04Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
+{"at": "2026-12-25T15:56:45Z", "by": "agent zzweap yazarı (Opus 5.5)", "kind": "status", "to": "running", "note": "Başladı (koordinatör Düdüklü Vahit). Yığılı: dal item/zzweap, origin/item/vymb19 13c1d83 üstünden (PR #155)."}
+{"at": "2026-12-25T17:26:17Z", "by": "agent zzweap yazarı (Opus 5.5)", "kind": "status", "to": "toReview", "note": "Taslak PR #179 (v3'e, #155'e yığılı; dal item/vymb19 dc65ac3 üstüne yeniden kuruldu). Yerelde yeşil: fmt, clippy (macOS + Windows tür denetimi), 15 birim + 12 tel + 3 okuyucu + 7 doctor testi (v2'nin gerçek Node hub'ı dahil). Kutular CI bitince işaretlenecek."}

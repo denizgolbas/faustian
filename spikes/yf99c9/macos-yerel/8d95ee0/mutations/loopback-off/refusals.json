@@ -1,0 +1,37 @@
+{
+  "os": "macos",
+  "arch": "aarch64",
+  "mutate": "loopback-off",
+  "checks": [
+    {
+      "name": "non-loopback address refused",
+      "pass": false,
+      "ms": 10058.917540999999,
+      "detail": "want exit 2 saying \"only a loopback address\"; got Some(3): faustian-t01: fault on purpose: loopback-off\nfaustian-t01: driver: runner auth: Resource temporarily unavailable (os error 35)"
+    },
+    {
+      "name": "runner without the app's token refused",
+      "pass": true,
+      "ms": 25.941917,
+      "detail": "exit 3: faustian-t01: fault on purpose: loopback-off\nfaustian-t01: driver: the runner did not prove itself (wrong or missing auth line); the call got `closed`"
+    },
+    {
+      "name": "no runner token refused",
+      "pass": true,
+      "ms": 41.226667,
+      "detail": "exit 3: faustian-t01: fault on purpose: loopback-off\nfaustian-t01: no runner token (runner-token): token: No such file or directory (os error 2)"
+    },
+    {
+      "name": "not a scratch home refused",
+      "pass": true,
+      "ms": 53.437791,
+      "detail": "exit 3: faustian-t01: fault on purpose: loopback-off\nfaustian-t01: <out>/mutations/loopback-off/not-scratch is not a scratch home (no .faustian-scratch); refusing automation"
+    },
+    {
+      "name": "real home refused",
+      "pass": true,
+      "ms": 59.111708,
+      "detail": "exit 3: faustian-t01: fault on purpose: loopback-off\nfaustian-t01: refusing automation in the real ~/.faustian"
+    }
+  ]
+}

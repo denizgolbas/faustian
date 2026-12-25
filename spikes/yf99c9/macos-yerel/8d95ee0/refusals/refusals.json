@@ -1,0 +1,37 @@
+{
+  "os": "macos",
+  "arch": "aarch64",
+  "mutate": null,
+  "checks": [
+    {
+      "name": "non-loopback address refused",
+      "pass": true,
+      "ms": 1694.126458,
+      "detail": "exit 2: faustian-t01: --automation 0.0.0.0:63127: only a loopback address is allowed"
+    },
+    {
+      "name": "runner without the app's token refused",
+      "pass": true,
+      "ms": 24.120708,
+      "detail": "exit 3: faustian-t01: driver: the runner did not prove itself (wrong or missing auth line); the call got `closed`"
+    },
+    {
+      "name": "no runner token refused",
+      "pass": true,
+      "ms": 12.045625000000001,
+      "detail": "exit 3: faustian-t01: no runner token (runner-token): token: No such file or directory (os error 2)"
+    },
+    {
+      "name": "not a scratch home refused",
+      "pass": true,
+      "ms": 7.8132909999999995,
+      "detail": "exit 3: faustian-t01: <out>/refusals/not-scratch is not a scratch home (no .faustian-scratch); refusing automation"
+    },
+    {
+      "name": "real home refused",
+      "pass": true,
+      "ms": 18.096542,
+      "detail": "exit 3: faustian-t01: refusing automation in the real ~/.faustian"
+    }
+  ]
+}

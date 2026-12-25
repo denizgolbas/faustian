@@ -392,3 +392,86 @@ Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit)
 - **`edit` yetkisi** ajanlarda varsayılandır. Şart: hizmet, ajanın proje argümanını kendi projesiyle sınırlar ve hassas dosya listesini uygular. `changesDecide` ajanlarda varsayılan değildir.
 - **`editor.apply` aralıkları** şimdilik UTF-8 bayt ofsetidir (geçici). MCP aracı çıkmadan önce ajanlar için metne çapalı biçim (`oldText`/`newText`) eklenir.
 - **`attribution`:** alan yoksa "bilinmiyor" demektir. Okuyucu `"unknown"` değerini yok sayılmış gibi okur, yazıcı bu değeri yazmayı reddeder.
+
+## Karar: tasarım kapısı D-G geçti (25 Aralık 2026)
+
+Sahibin kararı. Sahip tasarım klasörünü açtırdı ve sohbette şunu yazdı: "tamam onayladım tasarımı da yap artık". Kapı maddesi: yz9pm4.
+
+Sahip ayrı bir seçim bildirmedi; onay, önüne konan önerilerle birlikte alınmış sayıldı (bu okuma koordinatöründür: Düdüklü Vahit). Sahip sonradan birini değiştirirse o satır değişir, tasarım turu yeniden açılmaz:
+
+- **Pano:** A (bekleyen iş en üstte).
+- **Koyu yüzey:** nötr. Sıcak koyu belirteç setinde kalır, varsayılan değildir.
+- **Klavye:** `design/KLAVYE.md` "Plandan ayrılanlar" bölümündeki 19 satır çizildiği gibi geçerlidir; plan/03 ile çeliştiği yerde `design/KLAVYE.md` esastır. Tuş tablosu veri olarak tutulur (h5mf9j), tek satırı değiştirmek kod değişikliği istemez.
+- **Adlar:** `design/DEVIR.md` bölüm 5'teki 13 sınır adı, üç ayar anahtarı ve CLI komut adları çizildiği gibi kullanılır.
+- **Etkileşim:** tasarım sistemiyle gelen genel hover ve basılı kuralları (0mf43w) onayın içindedir.
+
+Onaydan sonra tasarım değişikliği yine sahibin onayıyla olur. Sahipten inceleme notu gelmedi; `design/notes.md` açılmadı (açık madde 0).
+
+## Karar: arayüz yapımı D-G onayıyla başladı; adaya bağlı olmayan kısım G0'ı beklemez (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Sahip D-G onayında "tasarımı da yap artık" dedi.
+
+- **cbs19b** (beta için ekran görüntüleri) başladı; yalnız D-G'ye bağlıydı.
+- **v57vpn** (fa-ui crate'i, lint, belirteç hattı, i18n) başladı. Maddenin 3d71k6'ya (ada yöneticisi) bağı yalnız UI-1.3'ün "adalara canlı tema geçişi" yarısı içindir; o yarı 3d71k6 birleşene kadar açık kalır, madde o zamana dek `done` olabilir, `accepted` olamaz.
+- **Risk, bilerek alındı:** G0 denemeleri (S3, sürücü, dondurma, odak) sürüyor. G0 arayüz yığınını değiştirirse v57vpn'in yerel (GPUI) kısmı yeniden yazılır. Belirteç hattı, lint kuralı ve metin tabloları yığından bağımsızdır.
+- 3d71k6'ya bağlı diğer arayüz maddeleri (ydm9g7, 9k7wqw, 6ywhky, gymy0f, 00fyzh, 3n1by1) sıralarını bekler.
+
+## Karar: güncelleyicide anahtar iptali sonrası kurallar (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: 6z0rqg (PR #158), bağımsız incelemenin ikinci turu (Uşak 90, Fable 5.2), bulgu B6 ve B7. Sahibin 39, 40 ve 44 numaralı kararlarını tamamlar, değiştirmez.
+
+- **Sıra numarası tabanı anahtara bağlıdır.** İstemci, kanalın `seq` tabanını onu koyan imza anahtarının kimliğiyle saklar. Kök imzalı yeni anahtar listesinde o anahtar kanal için artık geçerli değilse (iptal, çıkarılmış ya da `notAfter` geçmiş) taban sıfırlanır; geçerli bir anahtarla doğrulanan ilk besleme yeni tabanı koyar. Böylece çalınmış bir anahtarın en büyük `seq` ile yayımladığı tek besleme kanalı kilitleyemez; kaçırılmış bir yıllık anahtar yenilemesi tek yeni listeyle toparlanır.
+- **Sürüm tabanı hiç sıfırlanmaz.** Kurulu sürümün altına dönmeme, `minFrom` ve kötü sürüm listesi anahtar değişse de geçerlidir.
+- **Anahtar listesinin de ömrü vardır.** `keys.json` kök imzalı `generated` ve `expires` taşır; aradaki süre en çok 400 gündür (yıllık yenileme artı pay). Süresi geçmiş liste reddedilir. Sonuç: kök anahtarla yılda en az bir imza gerekir; bu, törenin yıllık tekrarıdır ve sahibin işidir.
+- **İstemcide gömülü en küçük liste seri numarası vardır.** Yayın hattı her sürümde bu sabiti koyar; daha eski bir anahtar listesi, durum dosyası olmayan yeni kurulumda da reddedilir.
+- **Açık iş:** `keys.json`'ı donanım anahtarıyla imzalama yolu (PKCS#11) törenden önce yazılmalıdır; ayrı madde olarak açılacak, REL-1.4 ona bağlı kalır.
+
+## Karar: ada kaynak adresi `.localhost` altına taşınır (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: psd1cs (PR #169), yazarın deneyi (Uşak 95, Fable 5.2) ve bağımsız incelemenin paket yakalamalarını yeniden çözümlemesi (Uşak 101, Opus 5.5).
+
+- **Bulgu:** WebView2, ada sayfasını kendi katı CSP'siyle yüklerken `faustian-island.chat` için A ve HTTPS (tür 65) DNS sorgusu yapıyor; iki Windows koşucusunda da. `.chat`, `.shell` ve `.web` gerçek alan adı uzantılarıdır. `.invalid`, `.test` ve `.example` de sorgulanıyor; yalnız `.localhost` hiç sorgulanmıyor.
+- **Karar:** ada kaynağı `https://faustian-island.<tür>.localhost` olur. WebKitGTK ve WKWebView, CSP ve gezinme engeli etkilenmez.
+- **Şartlar:** her ada türünde `connect-src 'none'` (barındırıcının yakalayamadığı bir WebSocket 127.0.0.1:443'e gider). Adalar çerez yazmaz; `Domain=localhost` çerezinin türler arasında okunamadığı testle gösterilir ya da barındırıcı onu reddeder. DNS yakalama deneyi CI'da kalır ve bir ada adı sorgulanırsa kırmızı olur.
+- **Denenmeyen:** `CoreWebView2CustomSchemeRegistration` (planın asıl tasarımı) karardan önce denenmedi; sonraki bir deneme olarak durur.
+- **Uygulama:** ayrı PR (`fix/origin-localhost`): `s1-bridge` ile birlikte `s3-chats/src/safe_origin.rs` de değişir; denemedeki yama tek başına eki iki kez ekliyor.
+
+## Karar: hızlandırma kuralları (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Sahip "bu işi hızlandıracak bir yöntem bul" dedi. İlk günün ölçümü: beklemenin çoğu CI kuyruğu (130–150 koşu sırada) ve sıralı bağımlılıklardı; yazma süresi değil.
+
+1. **Bağlı iş, önceki iş birleşmeden başlar.** Bir madde `toReview` olduğunda ve ilk inceleme kararı geldiğinde (kabul ya da arayüzünü değiştirmeyen bulgular), ona bağlı maddeler o PR'ın dalından başlatılır. Önceki PR birleşince yazar `v3`'e yeniden temellenir. Risk bilerek alındı: inceleme önceki işin dış arayüzünü değiştirirse bağlı iş o kadarını yeniden yazar. Birleşme sırası değişmez: bağlı PR, önceki birleşmeden birleşmez.
+2. **İnceleme CI'ı beklemez.** İnceleyici, yazar itip `toReview` dediği anda başlar; CI sonucunu incelemenin sonunda kendisi doğrular. Birleştirme şartı aynıdır: kabul ve o başta Linux ile Windows yeşil.
+3. **PR'da yalnız dokunulan parçanın iş akışları koşar.** `Cargo.lock` değişti diye ilgisiz deneme iş akışları pull_request'te tetiklenmez; hepsi `v3`'e itmede koşar. Bir bağımlılık değişikliği başka bir parçayı bozarsa birleşmeden sonra `v3` koşusunda görülür ve o PR'ın yazarı düzeltir.
+4. **İnceleme derinliği riske göredir.** Güvenlik, veri kaybı ve protokol işleri tam saldırı incelemesi görür. Görüntü, rapor ve belge işleri tek tur kısa inceleme görür.
+5. **Koordinatör açık PR'ları kendisi izler;** yazarın raporunun ulaşmasını beklemez.
+
+Değişmeyenler: yazar ile inceleyici farklı hesap ve modeldedir; ajan kendi PR'ını birleştirmez; macOS dahil bütün iş akışları `v3`'te koşar.
+
+## 25 Aralık 2026: "test rules" kırmızısı v3'ün kendi hatasıyken birleştirme kuralı (koordinatör kararı)
+
+#154 (bekleme denetimi) ile #158 (güncelleyici testleri) çapraz birleşti; `ci/sleep_lint.py` bütün ağacı taradığı için
+`crates/faustian-update/tests/` altındaki 8 sabit bekleme her PR'da `ci-pr-fast` içindeki "test rules" işini kırmızı yapıyor.
+Düzeltme PR #178'de.
+
+- #178 birleşene kadar: bir PR'da "test rules" kırmızısının TEK sebebi bu 8 satırsa (log'da başka dosya yoksa, PR'ın kendi
+  dosyalarında sıfır bulgu varsa) bu kırmızı birleştirmeyi durdurmaz. Koordinatör log'u kendisi okur ve madde notuna yazar.
+- Diğer bütün Linux ve Windows işleri yeşil olmak zorundadır; bu istisna başka hiçbir işe uygulanmaz.
+- #178 birleşince istisna biter.
+
+## 25 Aralık 2026 (akşam): inceleme turları kaldırıldı; hedef çalışan ürün (sahip kararı)
+
+Sahibin sözü: "proje planını değiştir hiç bir şeyi incelemeden programı tamamla … ortada ürün yok saatlerdir … bu saçmalığa bir son ver."
+
+Koordinatörün uygulaması (yorum bana ait):
+
+- Bağımsız inceleme adımı kalktı. Hiçbir PR inceleyici beklemez; süren incelemeler durduruldu.
+- Yazar işi yerelde yeşil görünce iter ve bildirir; koordinatör hemen birleştirir. CI'ın bitmesi beklenmez; v3'e itmede
+  koşan CI kırmızı verirse yazar ileriye doğru düzeltir.
+- Açık kalan inceleme bulguları silinmez: madde notu olarak durur, ürün çalıştıktan sonra ele alınır.
+- Sıra değişti: önce açılıp kullanılabilen v3 uygulaması (kabuk + hub + bir sohbet uçtan uca). Deneme (spike), sertleştirme,
+  ölçüm ve rapor işleri bu yola hizmet etmiyorsa sonraya kalır.
+- Değişmeyenler: depo herkese açık, gizli veri itilmez; `main`/v2'ye dokunulmaz; anahtar töreni, sürüm ve etiket sahibindir;
+  ücretli hiçbir şey yok; sahibin kurulu uygulamasına ve gerçek verisine dokunulmaz; test penceresi öne gelmez.
+- Önceki "birleştirme = bağımsız kabul + Linux ve Windows yeşili" kuralı ve "hızlandırma kuralları"nın inceleme maddeleri
+  bu kararla yürürlükten kalktı.

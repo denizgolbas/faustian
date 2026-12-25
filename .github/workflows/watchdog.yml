@@ -1,0 +1,38 @@
+name: watchdog
+
+# faustian-watchdog (B17) in release mode too: crates.yml runs the tests in debug only, so the
+# "off in release builds" rule would otherwise never be checked. Linux and Windows, no macOS.
+on:
+  push:
+    branches: [v3]
+    paths: ["crates/faustian-watchdog/**", "Cargo.lock", "rust-toolchain.toml", ".github/workflows/watchdog.yml"]
+  pull_request:
+    paths: ["crates/faustian-watchdog/**", "Cargo.lock", "rust-toolchain.toml", ".github/workflows/watchdog.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watchdog-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: release-mode tests ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: watchdog
+      - run: cargo test --locked --release -p faustian-watchdog

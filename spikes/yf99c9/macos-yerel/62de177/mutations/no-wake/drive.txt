@@ -1,0 +1,21 @@
+PASS connect (0.0 ms): pid 91044 macos/aarch64 after 705 ms
+FAIL island attached (10431.5 ms): timeout: Event { event: "island.attached", after: 0 } not met in 10349 ms (1 checks, 0 wake-ups)
+PASS query native by test_id (6.2 ms): bounds [12.0, 8.5, 56.0, 30.5]
+PASS query native by role (0.2 ms): ["top.start"]
+PASS native click (11.1 ms): clicked at (40.0, 23.75); count 1 at frame 2
+FAIL wait_for app event without polling (10508.3 ms): timeout: Event { event: "job.done", after: 4 } not met in 10501 ms (1 checks, 0 wake-ups)
+FAIL wait_for does not block other calls (10444.2 ms): timeout: Event { event: "job.done", after: 5 } not met in 10432 ms (1 checks, 0 wake-ups)
+PASS native type (36.5 ms): "Merhaba ş1" at frame 17, focused
+PASS native key (25.5 ms): handled true
+PASS island query (998.5 ms): #go at [242.25,97.0,55.625,22] (window coords)
+PASS island type (2.5 ms)
+FAIL island click reaches host over bridge (10502.4 ms): timeout: Text { test_id: "top.island", text: "Merhaba, Dünya" } not met in 10499 ms (1 checks, 0 wake-ups)
+PASS island wait_for without polling (304.8 ms): waited 298.0 ms, 2 checks
+PASS island eval (0.9 ms): "T-0.1 ada:3:object"
+PASS island eval error (1.3 ms): boom
+PASS wait_for timeout (314.5 ms): after 315 ms: Event { event: "never", after: 0 } not met in 314 ms (1 checks, 0 wake-ups)
+PASS unknown element refused (0.2 ms): no element top.nope in the last frame
+PASS quit (0.1 ms): connection closed
+run 1/1: 14/18 checks passed
+expect red "wait_for app event without polling": red (caught)
+expect red "wait_for does not block other calls": red (caught)
