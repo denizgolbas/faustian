@@ -162,10 +162,12 @@ fn send(r: &Run, text: &str) -> Result<(), String> {
 
 /// Waits until the chat page's transcript holds `text`; the transcript.
 fn drawn(r: &Run, text: &str) -> Result<String, String> {
-    let drawn = r.call(
-        "island.wait_for",
-        json!({"selector": "#log", "text": text, "timeout_ms": 20000}),
-    )?;
+    let drawn = r
+        .call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": text, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("#log {text:?}: {e}"))?;
     Ok(drawn["text"].as_str().unwrap_or_default().to_string())
 }
 
@@ -189,7 +191,7 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 
 /// The chat page as the user sees it: the agent's mark before its answer (its initials and
 /// Claude's logo, drawn from the chat's header), the composer's buttons no hub op answers
-/// hidden ("+", "/"; the work mode is shown, wired) and v2's strings in Turkish for a Turkish
+/// hidden ("+"; "/" while the agent named no commands; the work mode is shown, wired) and v2's strings in Turkish for a Turkish
 /// user.
 #[test]
 fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turkish() {
@@ -694,6 +696,169 @@ fn a_turns_plan_is_drawn_once_with_its_done_step_struck_through() {
                 .contains("line-through"),
             "{seen}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// What the chat's header (faustiand's meta, #300) says, where v2's page shows it: how full the
+/// context is in the bar, a message waiting for the running turn above the composer (no ✕ yet;
+/// gone with the turn's stop),
+/// a turn the agent died in as "Yarım kaldı" with "Devam et" on the last line, and a usage
+/// limit as "Limit doldu · …'de açılır" there, with no "Başka hesapla".
+#[test]
+fn the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let wait = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{selector} {text:?}: {e}"))
+        };
+        chat(&r, "merhaba")?;
+        // The context: 52 000 of 200 000 tokens.
+        send(&r, "usage?")?;
+        drawn(&r, "echo: usage?")?;
+        wait("#bar .ctx", "Bağlam %26")?;
+
+        // A message sent while a turn runs waits above the composer, then goes.
+        send(&r, "slow")?;
+        drawn(&r, "slow line 1")?;
+        send(&r, "sonraki")?;
+        wait("#queue .q", "sonraki")?;
+        let x = r.call(
+            "island.eval",
+            json!({"js": "const b = document.querySelector('#queue .q button[data-act=\"unqueue\"]'); \
+                return b ? (b.offsetParent === null ? 'hidden' : 'shown') : 'none';"}),
+        )?;
+        assert_eq!(x, "hidden", "no op takes it off the queue yet");
+        // Stopped: faustiand drops what waited (`chat.stop`), and the queue goes from the page.
+        r.call(
+            "island.click",
+            json!({"selector": "#go[data-act=\"cancel\"]"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#queue:empty", "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the queue left: {e}"))?;
+
+        // The agent dies mid-turn: the last line says so, and its "Devam et" goes on.
+        send(&r, "exit")?;
+        wait("#log > .tail.outcome.interrupted", "Yarım kaldı")?;
+        r.call(
+            "island.click",
+            json!({"selector": "#log > .tail.outcome.interrupted button[data-act=\"continueTurn\"]"}),
+        )?;
+        drawn(&r, "echo: Devam et")?;
+
+        // The usage limit: when it opens, and no other account offered.
+        send(&r, "hit-limit")?;
+        let tail = wait("#log > .tail.outcome.limit", "Limit doldu")?;
+        let tail = tail["text"].as_str().unwrap_or_default().to_string();
+        assert!(tail.contains("'de açılır"), "{tail}");
+        let other = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#log > .tail button[data-act=\"balanceOtherAccount\"]').length;"}),
+        )?;
+        assert_eq!(other, 0, "no \"Başka hesapla\"");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The new agent dialog's "Klasör seç…" reaches the window (the shell pane's
+/// `App::PickFolder`, reported as `pick_folder`): the folder picker hangs there.
+#[test]
+fn the_dialogs_pick_folder_reaches_the_window() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_folder", after)?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The agent's commands (faustiand's meta `commands`): "/" shows only once the agent named some;
+/// its menu lists them with their descriptions (not login or logout), and a picked one goes into
+/// the composer, then to the agent as the message.
+#[test]
+fn the_agents_commands_are_offered_behind_the_slash_button() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shown = |r: &Run| -> Result<Value, String> {
+            r.call(
+                "island.eval",
+                json!({"js": "const b = document.querySelector('#bar [data-act=\"commands\"]'); \
+                    return b ? getComputedStyle(b).display !== 'none' : null;"}),
+            )
+        };
+        chat(&r, "merhaba")?;
+        assert_eq!(shown(&r)?, false, "no commands named yet");
+        send(&r, "commands?")?;
+        drawn(&r, "echo: commands?")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "html:not(.fa-no-commands) #bar [data-act=\"commands\"]", "timeout_ms": 20000}),
+        )?;
+        assert_eq!(shown(&r)?, true);
+        r.call(
+            "island.click",
+            json!({"selector": "#bar [data-act=\"commands\"]"}),
+        )?;
+        let menu = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify([...document.querySelectorAll('#menu .it')].map((e) => e.textContent.trim()));"}),
+        )?;
+        let menu: Vec<String> = serde_json::from_str(menu.as_str().unwrap_or("[]"))
+            .map_err(|e| format!("{e}: {menu}"))?;
+        assert_eq!(menu.len(), 2, "{menu:?}");
+        assert!(
+            menu[0].starts_with("/review") && menu[0].contains("Review the changes"),
+            "{menu:?}"
+        );
+        assert!(menu[1].starts_with("/compact"), "{menu:?}");
+        r.call(
+            "island.eval",
+            json!({"js": "[...document.querySelectorAll('#menu .it')].find((e) => e.textContent.trim().startsWith('/review')).click(); return 'ok';"}),
+        )?;
+        let value = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('input').value;"}),
+        )?;
+        assert_eq!(value, "/review ");
+        r.call("island.click", json!({"selector": "#go"}))?;
+        drawn(&r, "echo: /review")?;
         Ok(())
     })();
     r.end(steps, "quit");

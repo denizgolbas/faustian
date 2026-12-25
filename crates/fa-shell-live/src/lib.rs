@@ -52,6 +52,9 @@ pub enum ShellIn {
     Continue(String),
     /// A sign-in was done (after `App::SignIn`): the accounts are read again.
     Accounts,
+    /// The folder the picker gave after `App::PickFolder` (none when the user gave up): the
+    /// new agent dialog lists it first and picks it.
+    Folder(Option<String>),
 }
 
 /// What the shell pane asks of the window.
@@ -117,6 +120,7 @@ pub async fn run(
                 Some(ShellIn::Flag { chat, flag, on }) => outs = pane.flag(&chat, flag, on),
                 Some(ShellIn::Continue(chat)) => outs = pane.go_on(&chat),
                 Some(ShellIn::Accounts) => outs = pane.read_accounts(),
+                Some(ShellIn::Folder(path)) => outs = pane.folder_picked(path),
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {
