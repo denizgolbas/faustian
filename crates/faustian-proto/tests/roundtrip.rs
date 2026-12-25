@@ -265,6 +265,19 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "a place is not below 0"
     );
+    // The new agent dialog's folders: a repository with its branch, a plain folder without.
+    let places = serde_json::json!({"places": [
+        {"path": "/w/app", "name": "app", "shown": "~/app", "branch": "main", "agents": 1,
+            "lastUsed": 1767225600000u64},
+        {"path": "/w/notes", "name": "notes", "shown": "~/notes", "agents": 0, "lastUsed": 0}
+    ]});
+    same::<faustian_proto::generated::ops::PlacesListData>(&places, "places.list");
+    assert_eq!(check_data("places.list", Some(&places)), "");
+    assert_ne!(
+        check_args("places.list", Some(&serde_json::json!({"limit": 0}))),
+        "",
+        "at least one"
+    );
     // A waiting message sent into the running turn.
     let steered = serde_json::json!({"chat": "hub:1", "outcome": "injected", "queued": []});
     same::<faustian_proto::generated::ops::ChatSteerData>(&steered, "chat.steer");

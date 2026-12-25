@@ -1,0 +1,140 @@
+//! `places.list`: the folders the new agent dialog offers, with their branches and open chats.
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fm")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+/// The hub with `home` as the user's home.
+fn opts(root: &Root, home: &Path) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+            .env("HOME", home)
+            .env("USERPROFILE", home),
+    );
+    o
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+/// Reads the chat's meta until `want` holds for it.
+async fn meta_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat}))
+                .await
+                .unwrap();
+            if want(&p["meta"]) {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("in time")
+}
+
+fn repo(dir: &Path, branch: &str) {
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::write(dir.join(".git/HEAD"), format!("ref: refs/heads/{branch}\n")).unwrap();
+}
+
+#[tokio::test]
+async fn the_places_are_the_folders_used_newest_first_then_the_repositories_found() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    let (app, notes, found) = (
+        home.join("app"),
+        home.join("notes"),
+        home.join("Projects").join("found"),
+    );
+    repo(&app, "feature");
+    std::fs::create_dir_all(&notes).unwrap();
+    repo(&found, "main");
+    let c = HubClient::connect(opts(&root, &home)).await.unwrap();
+    let mut chats = Vec::new();
+    for folder in [&app, &notes] {
+        let r = c
+            .call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": folder.to_string_lossy()}),
+            )
+            .await
+            .unwrap();
+        let chat = r["chat"].as_str().unwrap().to_string();
+        meta_until(&c, &chat, |m| m["state"] == "idle").await;
+        chats.push(chat);
+    }
+
+    let r = c.call_raw("places.list", json!({})).await.unwrap();
+    serde_json::from_value::<faustian_proto::generated::ops::PlacesListData>(r.clone()).unwrap();
+    let rows = r["places"].as_array().unwrap();
+    let paths: Vec<&str> = rows.iter().map(|p| p["path"].as_str().unwrap()).collect();
+    let s = |p: &Path| p.to_string_lossy().into_owned();
+    assert_eq!(paths, [s(&notes), s(&app), s(&found)], "newest first");
+    let sep = std::path::MAIN_SEPARATOR;
+    assert_eq!(rows[0]["name"], "notes");
+    assert_eq!(rows[0]["shown"], format!("~{sep}notes"));
+    assert!(rows[0].get("branch").is_none(), "not a repository");
+    assert_eq!(rows[0]["agents"], 1);
+    assert_eq!(rows[1]["branch"], "feature");
+    assert_eq!(rows[2]["branch"], "main");
+    assert_eq!(rows[2]["agents"], 0);
+    assert_eq!(rows[2]["lastUsed"], 0);
+    assert!(rows[1]["lastUsed"].as_u64().unwrap() > 0);
+
+    // A closed chat's folder is still offered, with no open chat in it.
+    c.call_raw("chat.close", json!({"chat": chats[0]}))
+        .await
+        .unwrap();
+    let r = c.call_raw("places.list", json!({})).await.unwrap();
+    let row = r["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["path"] == s(&app))
+        .cloned()
+        .expect("the closed chat's folder");
+    assert_eq!(row["agents"], 0);
+
+    let r = c
+        .call_raw("places.list", json!({"limit": 1}))
+        .await
+        .unwrap();
+    assert_eq!(r["places"].as_array().unwrap().len(), 1);
+    stop(c, &root).await;
+}
