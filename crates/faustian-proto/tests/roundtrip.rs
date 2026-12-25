@@ -201,6 +201,20 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     );
     let rows = serde_json::json!([{"key": "hub:1", "nickname": "Notes", "state": "idle", "sleeping": true}]);
     assert_eq!(check_data("chats.history", Some(&rows)), "");
+    // A chat stopped by the usage limit says when it opens again.
+    let row = serde_json::json!({"key": "hub:1", "nickname": "Notes", "state": "idle",
+        "outcome": "limit", "resetsAt": 1767225600000u64});
+    same::<ChatSummary>(&row, "a limit row");
+    assert_eq!(
+        check_data("chats.list", Some(&serde_json::json!([row]))),
+        ""
+    );
+    let bad = serde_json::json!([{"key": "hub:1", "nickname": "Notes", "state": "idle", "resetsAt": "7pm"}]);
+    assert_ne!(
+        check_data("chats.list", Some(&bad)),
+        "",
+        "resetsAt is a time in ms"
+    );
     let resumed = serde_json::json!({"chat": "hub:1", "state": "idle", "sleeping": true});
     same::<ChatResumeData>(&resumed, "chat.resume");
     let flag = serde_json::json!({"chat": "hub:1", "flag": "important", "on": true});

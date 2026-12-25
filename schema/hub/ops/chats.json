@@ -53,7 +53,13 @@
           "minimum": 0
         },
         "outcome": {
-          "type": "string"
+          "type": "string",
+          "description": "Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens) or ready (no turn yet)."
+        },
+        "resetsAt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say."
         },
         "title": {
           "type": "string"

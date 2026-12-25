@@ -80,6 +80,10 @@ pub struct Chat {
     pub important: bool,
     /// Its agent's settings ([`crate::options`] rows); none while no agent runs.
     pub options: Vec<Value>,
+    /// How its last turn ended: "done", "interrupted" or "limit" (none before one, or when it
+    /// came back from disk); with "limit", when the limit opens again (ms), if the agent said.
+    pub stop: Option<&'static str>,
+    pub resets_at: Option<i64>,
 }
 
 impl Chat {
@@ -104,6 +108,8 @@ impl Chat {
             starred: false,
             important: false,
             options: Vec::new(),
+            stop: None,
+            resets_at: None,
         }
     }
 
@@ -167,6 +173,9 @@ impl Chat {
             "outcome": self.outcome(),
             "lastActivity": self.last_activity,
         });
+        if let Some(at) = self.resets_at.filter(|_| self.outcome() == "limit") {
+            row["resetsAt"] = json!(at);
+        }
         if let Some(t) = self.title() {
             row["title"] = json!(t);
         }
@@ -193,13 +202,35 @@ impl Chat {
     /// a permission answer), interrupted when the chat failed, done after an answer, ready before
     /// one.
     pub fn outcome(&self) -> &'static str {
-        match self.state.as_str() {
-            "running" | "starting" => "working",
-            "permission" => "waiting",
-            "failed" => "interrupted",
+        match (self.state.as_str(), self.stop) {
+            ("running" | "starting", _) => "working",
+            ("permission", _) => "waiting",
+            (_, Some("limit")) => "limit",
+            ("failed", _) => "interrupted",
+            (_, Some(stop)) => stop,
             _ if self.items.iter().any(|i| i["kind"] == "agent") => "done",
             _ => "ready",
         }
+    }
+
+    /// How its last turn ended (see [`Chat::stop`]).
+    pub fn set_stop(&mut self, stop: &'static str, resets_at: Option<i64>) {
+        self.stop = Some(stop);
+        self.resets_at = resets_at.filter(|_| stop == "limit");
+    }
+
+    /// The agent's answer in the last turn (its text after the last user item).
+    pub fn last_reply(&self) -> String {
+        let from = self
+            .items
+            .iter()
+            .rposition(|i| i["kind"] == "user")
+            .map_or(0, |k| k + 1);
+        self.items[from..]
+            .iter()
+            .filter(|i| i["kind"] == "agent")
+            .filter_map(|i| i["text"].as_str())
+            .collect()
     }
 
     /// The last `tail` items as a page (`ChatPage`).

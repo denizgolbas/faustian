@@ -20,6 +20,10 @@
 //! and the mode cannot be set). A prompt containing "options?" adds "[mode=… model=…]" to its
 //! echo; one containing "switch" first sends its own `config_option_update` (mode plan), then
 //! a subagent's (mode acceptEdits, to be ignored).
+//!
+//! The usage limit: a prompt containing "hit-limit" is answered (as an ordinary end of turn)
+//! "You've hit your limit · resets 7pm (Europe/Istanbul)"; one containing "quota-error" fails its
+//! turn with "Claude AI usage limit reached|1767225600".
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -161,6 +165,12 @@ fn main() {
                     .flatten()
                     .filter_map(|p| p["text"].as_str())
                     .collect();
+                if text.contains("quota-error") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Claude AI usage limit reached|1767225600"}}),
+                    );
+                    continue;
+                }
                 if text.contains("exit") {
                     std::process::exit(3);
                 }
@@ -211,7 +221,11 @@ fn main() {
                     send(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": stop}}));
                     continue;
                 }
-                let reply = format!("echo: {text}{answer}");
+                let reply = if text.contains("hit-limit") {
+                    "You've hit your limit · resets 7pm (Europe/Istanbul)".to_string()
+                } else {
+                    format!("echo: {text}{answer}")
+                };
                 let third = reply.len().div_ceil(3);
                 let chars: Vec<char> = reply.chars().collect();
                 for part in chars.chunks(third.max(1)) {

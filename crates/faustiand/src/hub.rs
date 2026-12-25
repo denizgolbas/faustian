@@ -58,6 +58,7 @@
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
 use crate::chats::{Chat, Sub, TAIL, delta};
+use crate::limit;
 use crate::options;
 use faustian_agent::{
     self as agent, Agent, AgentEvent, ClaudeOpts, PermAnswer, PermissionId, PermissionPolicy,
@@ -65,6 +66,7 @@ use faustian_agent::{
 };
 use faustian_hub_wire::{Conn, Handler, HubError, Lane};
 use faustian_proto::{Call, ErrorCode};
+use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -195,6 +197,16 @@ fn cancel_perms(e: &mut Entry) {
     if e.chat.state == "permission" {
         e.chat
             .set_state(if e.session.busy { "running" } else { "idle" });
+    }
+}
+
+/// A turn ended on `error` (or its agent's last words): on the usage limit, or cut off.
+fn stopped_by(e: &mut Entry, error: &str) {
+    if limit::is_limit_error(error) {
+        e.chat
+            .set_stop("limit", limit::resets_at(error, Timestamp::now()));
+    } else {
+        e.chat.set_stop("interrupted", None);
     }
 }
 
@@ -1055,6 +1067,19 @@ impl Hub {
                 AgentEvent::TurnEnded { stop, .. } => {
                     cancel_perms(e);
                     e.chat.close_open();
+                    // Claude says the usage limit as an ordinary answer.
+                    match stop {
+                        StopReason::EndTurn | StopReason::Refusal => {
+                            let reply = e.chat.last_reply();
+                            if limit::is_limit_reply(&reply) {
+                                e.chat
+                                    .set_stop("limit", limit::resets_at(&reply, Timestamp::now()));
+                            } else {
+                                e.chat.set_stop("done", None);
+                            }
+                        }
+                        _ => e.chat.set_stop("interrupted", None),
+                    }
                     if !matches!(stop, StopReason::EndTurn | StopReason::Cancelled) {
                         let why = match stop.as_str() {
                             "" => "the turn ended with no reason given".to_string(),
@@ -1067,12 +1092,16 @@ impl Hub {
                 AgentEvent::TurnFailed { error, .. } => {
                     cancel_perms(e);
                     e.chat.close_open();
+                    stopped_by(e, &error);
                     e.chat.add("notice", &format!("the turn failed: {error}"));
                     end_turn(e)
                 }
                 // Ended by the hub (it is stopping, or the session never opened): nothing to say.
                 AgentEvent::Exited { .. } if e.session.agent.is_none() => false,
                 AgentEvent::Exited { code, stderr_tail } => {
+                    if e.session.busy || limit::is_limit_error(&stderr_tail) {
+                        stopped_by(e, &stderr_tail);
+                    }
                     cancel_perms(e);
                     e.session.agent = None;
                     e.session.busy = false;
