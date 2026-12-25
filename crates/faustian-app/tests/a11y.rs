@@ -369,3 +369,51 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         Ok(())
     });
 }
+
+/// The history view: its columns, its list and a chat's card, the day as a group, the period
+/// and the account filter as groups of choices and the search box have roles and names.
+#[test]
+fn the_history_view_says_what_a_screen_reader_needs() {
+    driven(|d| {
+        d.open_history()?;
+        let tree = d.shell(AX_JS)?;
+        sound(&tree, "the history");
+        node(&tree, "complementary", "Geçmiş sohbetler");
+        node(&tree, "region", "Geçmiş ve istatistik");
+        node(&tree, "complementary", "Seçili sohbet");
+        let search = node(&tree, "textbox", "Eski sohbetlerde ara");
+        assert_eq!(search["name"], "Eski sohbetlerde ara", "{search}");
+        node(&tree, "listbox", "Eski sohbetler");
+        // The card: the chat's first words, its name, the time; under the day it was closed.
+        let card = node(&tree, "option", "merhaba gecmis, Chat 1");
+        assert_eq!(card["focusable"], true, "{card}");
+        let day = with_role(&tree, "group")
+            .into_iter()
+            .find(|g| {
+                g["owns"]
+                    .as_array()
+                    .is_some_and(|o| o.contains(&card["name"]))
+            })
+            .unwrap_or_else(|| panic!("no day owns the card: {:?}", names(&tree, "group")));
+        assert_eq!(day["name"], "Bugün", "{day}");
+        // The period and the account filter.
+        node(&tree, "radiogroup", "Dönem");
+        node(&tree, "radiogroup", "Hesap");
+        let radios = with_role(&tree, "radio");
+        assert!(radios.len() >= 5, "{:?}", names(&tree, "radio"));
+        assert!(radios.iter().all(|r| r["focusable"] == true), "{radios:?}");
+        node(&tree, "button", "Sohbetlere dön");
+
+        // Picked: the way to open it again is a named button.
+        d.shell("document.querySelector('#root .hs-list .items > .hc').click(); return true;")?;
+        d.there("shell", "#root .hs-rp .acts button.primary")?;
+        let tree = d.shell(AX_JS)?;
+        sound(&tree, "the history with a chat picked");
+        node(&tree, "button", "Kaldığı yerden devam et");
+        assert_eq!(
+            node(&tree, "option", "merhaba gecmis, Chat 1")["st"]["selected"],
+            "true"
+        );
+        Ok(())
+    });
+}

@@ -721,3 +721,83 @@ fn a_permission_is_answered_from_the_keyboard() {
         Ok(())
     });
 }
+
+/// The history view without a mouse: opened from the list's clock button, focus is on its
+/// list; Escape (v2's key) closes it and focus is back on the button. Enter on a chat's card
+/// picks it and focus stays on the card; the period and the account filter are picked with
+/// Enter and keep focus though v2 draws the view anew; "Kaldığı yerden devam et" opens the
+/// chat again.
+#[test]
+fn the_history_is_walked_with_the_keyboard() {
+    /// The focused element of the shell page, and what the history shows.
+    const HIST_JS: &str = "const a = document.activeElement; \
+         return { tag: a.tagName, cls: a.className, role: a.getAttribute('role'), \
+           text: a.textContent.trim(), title: a.title, stop: a.tabIndex, \
+           checked: a.getAttribute('aria-checked'), selected: a.getAttribute('aria-selected'), \
+           card: a.matches('#root .hs-list .items > .hc'), \
+           history: !!document.querySelector('#root > .hs'), \
+           picked: !!document.querySelector('#root .hs-rp .acts button.primary') };";
+    driven(|d| {
+        d.open_history()?;
+        // Focus went into the view, to its list's card.
+        let a = d.shell(HIST_JS)?;
+        assert!(
+            a["card"] == true && a["role"] == "option" && a["stop"] == 0,
+            "focus is not on the history's list: {a}"
+        );
+        // Escape: back to the chats, focus on the button that opened the history.
+        d.shell(&press("Escape", "Escape", ""))?;
+        d.there("shell", "#root > .ajan")?;
+        let a = d.shell(HIST_JS)?;
+        assert!(
+            a["tag"] == "BUTTON" && a["title"] == "Geçmiş ve istatistik",
+            "focus is not back on the clock button: {a}"
+        );
+        // Again (a click is the browser's Enter on a focused button).
+        d.shell("document.activeElement.click(); return true;")?;
+        d.there("shell", "#root .hs .hs-list .items > .hc")?;
+        assert_eq!(d.shell(HIST_JS)?["card"], true);
+
+        // Enter on the card picks the chat: its details are shown, focus is still on the card.
+        assert_eq!(d.shell(&press("Enter", "Enter", ""))?, true);
+        d.there("shell", "#root .hs-rp .acts button.primary")?;
+        let a = d.shell(HIST_JS)?;
+        assert!(
+            a["card"] == true && a["selected"] == "true",
+            "focus left the picked card: {a}"
+        );
+
+        // The period: a choice picked with Enter; the view is drawn anew, focus stays on it.
+        d.shell(
+            "[...document.querySelectorAll('#root .hs .seg > a')]\
+             .find((x) => x.textContent === '30 gün').focus(); return true;",
+        )?;
+        assert_eq!(d.shell(&press("Enter", "Enter", ""))?, true);
+        d.there("shell", "#root .hs .seg > a.on:last-child")?;
+        let a = d.shell(HIST_JS)?;
+        assert!(
+            a["text"] == "30 gün" && a["role"] == "radio" && a["checked"] == "true",
+            "the period was not picked or focus was lost: {a}"
+        );
+        // The account filter, the same way.
+        d.shell("document.querySelector('#root .hs-list .flt > span:nth-child(2)').focus(); return true;")?;
+        assert_eq!(d.shell(&press(" ", "Space", ""))?, true);
+        let a = d.shell(HIST_JS)?;
+        assert!(
+            a["role"] == "radio" && a["checked"] == "true" && a["cls"] == "on",
+            "the filter was not picked or focus was lost: {a}"
+        );
+
+        // "Kaldığı yerden devam et" (the browser's Enter on a focused button): the chat is
+        // open again and has the keyboard.
+        let t = d.last_seq()?;
+        d.shell(
+            "const b = document.querySelector('#root .hs-rp .acts button.primary'); \
+             b.focus(); b.click(); return true;",
+        )?;
+        d.event("chat_ready", t)?;
+        d.owner(t, "chat")?;
+        d.there("shell", "#root > .ajan")?;
+        Ok(())
+    });
+}

@@ -105,6 +105,37 @@ impl Driven<'_> {
     }
 }
 
+impl Driven<'_> {
+    /// A chat that said something and was closed, then the history view opened from the
+    /// list's clock button (a click is the browser's Enter on a focused button): the view
+    /// shows that chat's card.
+    pub fn open_history(&self) -> Result<(), String> {
+        self.start_chat()?;
+        self.call(
+            "island.type",
+            json!({"selector": "#input", "text": "merhaba gecmis"}),
+        )?;
+        self.call("island.click", json!({"selector": "#go"}))?;
+        self.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "echo: merhaba", "timeout_ms": 20000}),
+        )?;
+        // Its turn is over in the list too: closing it asks nothing.
+        self.there("shell", "#root .inbox .list > .it.on .l3:not(:has(.dot))")?;
+        self.shell(
+            "const b = document.querySelector('#root .inbox .list > .it button.x'); \
+             b.focus(); b.click(); return true;",
+        )?;
+        self.there("shell", "#root .inbox .list:not(:has(.it))")?;
+        self.shell(
+            "const b = document.querySelector('#root .inbox .searchrow .iconbtn'); \
+             b.focus(); b.click(); return true;",
+        )?;
+        self.there("shell", "#root .hs .hs-list .items > .hc")?;
+        Ok(())
+    }
+}
+
 /// Opens the app hidden against the real hub and the stand-in agent, runs `run` with the
 /// driver, then quits it.
 pub fn driven(run: impl FnOnce(&Driven) -> Result<(), String>) {
