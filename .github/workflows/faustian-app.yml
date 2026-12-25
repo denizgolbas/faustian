@@ -1,0 +1,72 @@
+name: faustian-app
+
+# The app on macOS (Ü0): every faustian-app test with all features, including tests/drive.rs, the
+# end-to-end scenarios through the test driver (hidden window, real hub, stand-in agent: a
+# message and its answer, stopping a long answer, a permission question, closing and reopening).
+# ci-pr-full runs the same tests on macOS, but on every crate change to v3 a newer push cancels
+# that whole-workspace run; this one starts only when the app or a crate it builds from changes,
+# and builds one package. macOS only, so: push to v3 and by hand, never on a pull request.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "schema/**"
+      - "crates/faustian-app/**"
+      - "crates/fa-chat-pane/**"
+      - "crates/fa-island-proto/**"
+      - "crates/faustian-agent/**"
+      - "crates/faustian-hub-client/**"
+      - "crates/faustian-hub-life/**"
+      - "crates/faustian-hub-wire/**"
+      - "crates/faustian-link/**"
+      - "crates/faustian-proto/**"
+      - "crates/faustiand/**"
+      - "crates/s1-bridge/**"
+      - "crates/t01-driver/**"
+      - ".github/workflows/faustian-app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One group per pull request and one for v3: a newer push replaces the run that is still going,
+# so only the newest head is tested, with everything (macOS too on v3). Manual and scheduled
+# runs are alone in their group and are never cancelled.
+concurrency:
+  group: faustian-app-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  macos:
+    name: faustian-app macos-15
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-app-macos
+      - name: build the tests
+        run: cargo test --locked -p faustian-app --all-features --no-run
+      - name: tests (tests/drive.rs among them; the window stays hidden)
+        run: cargo test --locked -p faustian-app --all-features -- --nocapture
+      - name: the driver's scenarios by name (none may be missing)
+        run: |
+          cargo test --locked -p faustian-app --all-features --test drive -- --list --format terse \
+            | tee "$RUNNER_TEMP/drive.list"
+          test "$(grep -c ': test$' "$RUNNER_TEMP/drive.list")" -ge 4

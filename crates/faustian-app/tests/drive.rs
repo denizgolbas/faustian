@@ -252,3 +252,50 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
     })();
     r.end(steps, "quit");
 }
+
+/// Stopping a long answer from the page: while the agent writes, the composer's button is the
+/// stop button; pressing it ends the turn (`chat.stop`, ACP `session/cancel`), the answer stops
+/// growing, the button is send again, and the next message gets its answer.
+#[test]
+fn the_stop_button_ends_a_long_answer_and_the_next_message_is_answered() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let lines = |r: &Run| -> Result<u64, String> {
+        let n = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('log').textContent.split('slow line').length - 1;"}),
+        )?;
+        n.as_u64().ok_or_else(|| format!("not a count: {n}"))
+    };
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "slow please")?;
+        // The agent is writing, and the button is the stop button.
+        drawn(&r, "slow line 3")?;
+        const STOP: &str = "#go[data-act=\"cancel\"]";
+        r.call(
+            "island.wait_for",
+            json!({"selector": STOP, "timeout_ms": 10000}),
+        )?;
+        r.call("island.click", json!({"selector": STOP}))?;
+        // The turn is over: the button is send again and the composer takes text.
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+        )?;
+        let open = r.call(
+            "island.eval",
+            json!({"js": "return !document.getElementById('input').disabled;"}),
+        )?;
+        assert_eq!(open, true, "the composer is still closed");
+        let stopped_at = lines(&r)?;
+        assert!((3..400).contains(&stopped_at), "{stopped_at} lines");
+        // The next message is answered, and the long answer did not go on meanwhile.
+        send(&r, "merhaba")?;
+        drawn(&r, "echo: merhaba")?;
+        assert_eq!(lines(&r)?, stopped_at, "the stopped answer went on");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}

@@ -483,7 +483,7 @@ mod on {
                        const o = new MutationObserver(() => {{ const h = check(); if (h === null) return; \
                          o.disconnect(); window.ipc.postMessage(JSON.stringify({{v: 1, t: 'test.event', \
                            b: {{wait: {re}, text: h, evals, waited_ms: performance.now() - t0}}}})); }}); \
-                       o.observe(document.documentElement, {{subtree: true, childList: true, characterData: true}}); \
+                       o.observe(document.documentElement, {{subtree: true, childList: true, characterData: true, attributes: true}}); \
                        return JSON.stringify({{pending: true}}); }})()"
                 );
             }
