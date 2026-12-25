@@ -1,0 +1,133 @@
+name: s2-a11y
+
+# zna5th / T-0.8: the probe window's accessibility tree, read by script through the OS API a
+# screen reader uses: UI Automation on Windows, AT-SPI on Linux (Xvfb). macOS: the in-process
+# NSAccessibility self-probe, plus a cross-process AX read when the runner's process happens to
+# hold the Accessibility permission (the script never requests or changes it).
+# Each probe also runs once per deliberate tree defect (ci/mutations.sh) and must go red each
+# time. macOS runners are scarce in this repo's queue, so the macOS job runs on push to v3 and
+# on manual runs only, not on pull requests.
+on:
+  push:
+    branches: [v3]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s2-a11y/**", ".github/workflows/s2-a11y.yml"]
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s2-a11y/**", ".github/workflows/s2-a11y.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s2-a11y-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025", "ubuntu-24.04"]' || '["windows-2025", "ubuntu-24.04", "macos-15"]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libvulkan1 mesa-vulkan-drivers \
+            xvfb x11-utils xdotool fonts-dejavu-core \
+            dbus dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0 libglib2.0-bin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: s2-a11y
+
+      # macOS: compile Metal shaders at start-up, so the job does not depend on the Metal
+      # Toolchain download.
+      - name: features
+        run: echo "FEATURES=$([ "$RUNNER_OS" = macOS ] && echo runtime-shaders)" >>"$GITHUB_ENV"
+
+      - name: clippy
+        run: cargo clippy --locked -p s2-a11y --features "$FEATURES" --all-targets -- -D warnings
+
+      - name: test (headless tree, accesskit_consumer)
+        run: cargo test --locked -p s2-a11y --features "$FEATURES"
+
+      - name: build
+        run: cargo build --locked -p s2-a11y --features "$FEATURES"
+
+      - name: UIA probe (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File crates/s2-a11y/ci/probe-windows.ps1 target/debug/faustian-a11y-probe.exe out
+
+      - name: AT-SPI probe (Linux, Xvfb)
+        if: runner.os == 'Linux'
+        run: crates/s2-a11y/ci/probe-linux.sh target/debug/faustian-a11y-probe out
+
+      - name: NSAccessibility self-probe (macOS, hidden window)
+        if: runner.os == 'macOS'
+        run: crates/s2-a11y/ci/self-probe-macos.sh target/debug/faustian-a11y-probe out
+
+      - name: cross-process AX probe (macOS, only if the runner is trusted)
+        if: runner.os == 'macOS'
+        run: swift crates/s2-a11y/ci/probe-macos.swift target/debug/faustian-a11y-probe out
+
+      # Probe self-test: one run per S2_A11Y_BREAK defect; every one must fail the probe.
+      - name: mutations (Windows UIA probe)
+        if: runner.os == 'Windows'
+        run: |
+          crates/s2-a11y/ci/mutations.sh out/mutations powershell -NoProfile -ExecutionPolicy Bypass \
+            -File crates/s2-a11y/ci/probe-windows.ps1 target/debug/faustian-a11y-probe.exe '{out}'
+
+      - name: mutations (Linux AT-SPI probe)
+        if: runner.os == 'Linux'
+        run: crates/s2-a11y/ci/mutations.sh out/mutations crates/s2-a11y/ci/probe-linux.sh target/debug/faustian-a11y-probe '{out}'
+
+      - name: mutations (macOS self-probe)
+        if: runner.os == 'macOS'
+        run: crates/s2-a11y/ci/mutations.sh out/mutations crates/s2-a11y/ci/self-probe-macos.sh target/debug/faustian-a11y-probe '{out}'
+
+      - name: mutations (macOS cross-process probe, only if the runner is trusted)
+        if: runner.os == 'macOS'
+        run: |
+          if grep -q '"trusted":true' out/ax-external.jsonl; then
+            crates/s2-a11y/ci/mutations.sh out/mutations-ax swift crates/s2-a11y/ci/probe-macos.swift target/debug/faustian-a11y-probe '{out}'
+          else
+            echo "not trusted: no cross-process probe, nothing to self-test"
+          fi
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.os }}"
+            echo '```'
+            cat out/probe.jsonl out/self-probe.jsonl out/ax-external.jsonl 2>/dev/null \
+              | grep -E '"event": ?"(check|ax_trusted)"' || echo "no probe log"
+            cat out/mutations/mutations.jsonl out/mutations-ax/mutations.jsonl 2>/dev/null || echo "no mutation log"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: s2-a11y-${{ matrix.os }}
+          path: out/
+          if-no-files-found: warn

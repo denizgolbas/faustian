@@ -1,0 +1,32 @@
+ubuntu-24.04	2026-12-25T02:19:00.0943238Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+ubuntu-24.04	2026-12-25T02:19:00.0950031Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+ubuntu-24.04	2026-12-25T02:19:00.1435121Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+ubuntu-24.04	2026-12-25T02:19:00.1981082Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+ubuntu-24.04	2026-12-25T02:19:51.6162322Z failed checks: 0
+ubuntu-24.04	2026-12-25T02:19:56.2929640Z list-label         red   failed checks: "element:agent-list" 
+ubuntu-24.04	2026-12-25T02:20:00.9781871Z list-as-group      red   failed checks: "element:agent-list" 
+ubuntu-24.04	2026-12-25T02:20:05.6771620Z item-names         red   failed checks: "element:agent-0" "element:agent-1" "element:agent-2" 
+ubuntu-24.04	2026-12-25T02:20:10.3712485Z items-as-group     red   failed checks: "element:agent-0" "element:agent-1" "element:agent-2" 
+ubuntu-24.04	2026-12-25T02:20:15.0157030Z button-role        red   failed checks: "element:send" "button_press" 
+ubuntu-24.04	2026-12-25T02:20:19.7123912Z button-password    red   failed checks: "element:send" 
+ubuntu-24.04	2026-12-25T02:20:24.3887952Z status-as-label    red   failed checks: "element:status" "button_press" 
+ubuntu-24.04	2026-12-25T02:20:29.0804647Z editor-label       red   failed checks: "element:editor" 
+ubuntu-24.04	2026-12-25T02:20:32.7594068Z caret-node         red   failed checks: "editor_line_keys" "editor_line_set_caret" 
+ubuntu-24.04	2026-12-25T02:20:37.4424280Z heading-label      red   failed checks: "element:heading" 
+ubuntu-24.04	2026-12-25T02:20:37.4445473Z mutations not caught: 0 of 10
+windows-2025	2026-12-25T02:37:19.0045278Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+windows-2025	2026-12-25T02:37:19.0135848Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+windows-2025	2026-12-25T02:37:19.1533930Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+windows-2025	2026-12-25T02:37:19.2676014Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+windows-2025	2026-12-25T02:38:04.1064573Z failed checks: 0
+windows-2025	2026-12-25T02:38:07.5718648Z list-label         red   failed checks: "element:agent-list" 
+windows-2025	2026-12-25T02:38:10.6623416Z list-as-group      red   failed checks: "element:agent-list" 
+windows-2025	2026-12-25T02:38:13.8870976Z item-names         red   failed checks: "element:agent-0" "element:agent-1" "element:agent-2" "focus_action" 
+windows-2025	2026-12-25T02:38:16.9336206Z items-as-group     red   failed checks: "element:agent-0" "element:agent-1" "element:agent-2" 
+windows-2025	2026-12-25T02:38:19.4991672Z button-role        red   failed checks: "element:send" "button_press" 
+windows-2025	2026-12-25T02:38:22.1687433Z button-password    red   failed checks: "element:send" "button_press" 
+windows-2025	2026-12-25T02:38:25.2757122Z status-as-label    red   failed checks: "element:status" "button_press" 
+windows-2025	2026-12-25T02:38:28.3574354Z editor-label       red   failed checks: "element:editor" 
+windows-2025	2026-12-25T02:38:30.9859050Z caret-node         red   failed checks: "editor_line" 
+windows-2025	2026-12-25T02:38:34.0331114Z heading-label      red   failed checks: "element:heading" 
+windows-2025	2026-12-25T02:38:34.0686817Z mutations not caught: 0 of 10

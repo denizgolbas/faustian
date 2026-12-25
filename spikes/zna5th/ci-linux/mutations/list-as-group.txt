@@ -1,0 +1,51 @@
+at-spi bus launcher: /usr/libexec/at-spi-bus-launcher
+()
+(<true>,)
+starting probe window
+
+(process:13627): dbind-WARNING **: 02:19:56.903: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:13627): dbind-WARNING **: 02:19:56.903: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:13627): dbind-WARNING **: 02:19:56.903: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:13627): dbind-WARNING **: 02:19:56.903: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:13627): dbind-WARNING **: 02:19:56.903: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:13627): dbind-WARNING **: 02:19:56.903: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:13627): dbind-WARNING **: 02:19:56.903: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:13627): dbind-WARNING **: 02:19:56.903: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:13627): dbind-WARNING **: 02:19:56.903: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+
+(process:13627): dbind-WARNING **: 02:19:56.903: AT-SPI: AddAccessible with unknown signature (so)(so)(so)iiassusau
+
+element:heading              ok  ('heading', 'Ekran okuyucu denemesi')
+element:agent-list           FAIL  ('panel', 'Ajanlar')
+element:agent-0              ok  ('list item', 'Test onarımı')
+element:agent-1              ok  ('list item', 'Belge yazımı')
+element:agent-2              ok  ('list item', 'Kod incelemesi')
+element:message              ok  ('entry', 'Mesaj')
+element:send                 ok  ('push button', 'Gönder')
+element:status               ok  ('label', 'Durum: hazır')
+element:editor               ok  ('entry', 'Editör: main.rs', 'multi-line')
+element:caret                ok  ('label', 'Satır 1, sütun 1: fn main() {')
+field_echo                   ok  grab_focus=True text='merhaba'
+/home/runner/work/faustian/faustian/crates/s2-a11y/ci/probe-linux.py:192: DeprecationWarning: Atspi.Action.get_action_name is deprecated
+  names = [Atspi.Action.get_action_name(send, i) for i in range(Atspi.Action.get_n_actions(send))] if has else []
+button_press                 ok  actions=['click'] done=True status='Gönderildi: merhaba'
+editor_line_keys             ok  offset=41 line='    println!("merhaba {ad}");\n' caret_label='Satır 3, sütun 5: println!("merhaba {ad}");'
+editor_line_set_caret        ok  offset=14 line='    let ad = "Faustian";\n' caret_label='Satır 2, sütun 3: let ad = "Faustian";'
+failed checks: 1
