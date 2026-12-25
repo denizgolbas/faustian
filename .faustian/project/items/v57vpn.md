@@ -3,15 +3,15 @@ id: v57vpn
 parent: sks0er
 order: zzn
 title: "Belirteç hattı, zorunlu a11y/test_id'li bileşenler, tema ve i18n"
-status: toReview
+status: done
 flags: [p1, ui, sonnet]
 blockedBy: [yz9pm4, 3d71k6]
 createdBy: agent
 owner: agent Sonnet yazar
 pr: https://github.com/denizgolbas/faustian/pull/170
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-25T18:20:09Z
-rev: 12
+updated: 2026-12-25T18:24:49Z
+rev: 13
 account: claude-ravenboard
 effort: high
 mode: auto
