@@ -143,3 +143,51 @@ async fn an_account_says_its_plan_its_agents_at_work_and_what_a_new_one_can_run_
     assert_eq!(w["levels"], a["levels"]);
     stop(c, &root).await;
 }
+
+#[tokio::test]
+async fn an_account_whose_last_turn_hit_its_limit_says_so_until_a_turn_ends_well() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(root.path().join("accounts/other")).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "hit-limit"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    let meta = meta_until(&c, &chat, |m| m["outcome"] == "limit").await;
+    let a = account(&c, "claude").await;
+    assert_eq!(a["limit"], true);
+    assert_eq!(
+        a["resetsAt"], meta["resetsAt"],
+        "when the agent said it opens"
+    );
+    assert!(a["resetsAt"].as_i64().unwrap() > 0);
+    let o = account(&c, "other").await;
+    assert!(
+        o.get("limit").is_none(),
+        "another account is not at its limit"
+    );
+
+    // A later turn of the account that ends well: no longer at its limit.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "hello"}))
+        .await
+        .unwrap();
+    meta_until(&c, &chat, |m| m["outcome"] == "done").await;
+    let a = account(&c, "claude").await;
+    assert!(a.get("limit").is_none(), "{a}");
+    assert!(a.get("resetsAt").is_none(), "{a}");
+
+    // A limit that has already opened again (the agent said a time now past) is none.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "quota-error"}))
+        .await
+        .unwrap();
+    meta_until(&c, &chat, |m| m["outcome"] == "limit").await;
+    assert!(account(&c, "claude").await.get("limit").is_none());
+    stop(c, &root).await;
+}
