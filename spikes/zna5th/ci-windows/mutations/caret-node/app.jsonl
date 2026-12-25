@@ -1,0 +1,3 @@
+{"event":"break","os":"windows","pid":7808,"name":"caret-node"}
+{"event":"first_frame","os":"windows","pid":7808,"ms":126}
+{"event":"a11y_active","os":"windows","pid":7808,"active":true,"ms":282}

@@ -1,0 +1,2 @@
+{"v":1,"seq":7,"t":1798142400007,"type":"cs.open","cs":"01jg7k00000000000000000001","chat":"chat-a","agentName":"Agent A","color":"#3366ff","source":"acp-diff","said":"işaret ş 😀 son"}
+{"v":1,"seq":8,"t":1798142400008,"type":"file.observed","cs":"01jg7k00000000000000000001","file":0,"path":"src/a.rs","before":"absent","after":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kind":"created","diffAlgo":"histogram-v1"}

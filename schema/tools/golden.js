@@ -139,14 +139,25 @@ const SAMPLES = {
   Msg: [
     { t: 'hello', role: 'cli', protocol: 4, client: { name: 'faustian', version: '3.0.0', build: 'abc' }, features: ['page', 'text-delta'], token: 'tok', resume: 'r1' },
     { t: 'hello', role: 'client' },
+    // v2's Link hello, as link/client.js writes it (with and without an agent's token and chat).
+    { t: 'hello', role: 'client', client: { name: 'faustian-cli', version: '' } },
+    { t: 'hello', role: 'client', token: 'chat-token', chat: 'w:c', client: { name: 'faustian-mcp', version: '2.2.0' } },
+    // v2's hub welcome to a Link client (remote/hub.js join()).
+    { t: 'welcome', protocol: 3, features: ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'], client: 'a1b2c3d4' },
+    { t: 'welcome', protocol: 4, features: ['page'], client: 'c2', nonce: '7f'.repeat(32) },
+    { t: 'auth', mac: '0e'.repeat(32) },
     { t: 'welcome', protocol: 4, features: ['page'], client: 'c1', built: 1766600000000, hub: { version: '3.0.0', build: 'b', pid: 42, started: 1, safeMode: false, root: '/r' }, grants: ['read'], limits: { maxFrame: 16777216, maxInflight: 64, defaultWindow: 32, maxSubs: 64 }, schema: gen.SCHEMA_HASH, resume: 'r2' },
     { t: 'call', id: 1, op: 'chat.subscribe', args: { chat: 'w:c', tail: 50 } },
     { t: 'result', id: 1, ok: true, data: { anything: [1, 2] } },
     { t: 'result', id: 2, ok: false, error: 'no such chat', code: 'NOT_FOUND', detail: { what: 'chat' } },
     { t: 'event', event: 'chat.delta', sub: 's1', seq: 7, chat: 'w:c', epoch: 1, total: 10, ops: [] },
+    // Numbers that a reader without correct rounding misreads by one ULP (PR #152 review).
+    { t: 'event', event: 'x', v: 0.21360247783178374, w: 1234.5678000000001, epoch: 5.555555555555556e110, tiny: 5e-324, big: 1.7976931348623157e308 },
     { t: 'cancel', id: 3 },
     { t: 'ack', sub: 's1', seq: 7, window: 32 },
     { t: 'bye', code: 'DRAINING', error: 'upgrading' },
+    { t: 'bye', code: 'UNAUTHENTICATED', error: 'unauthenticated: the local cookie did not match' },
+    { t: 'bye', code: 'TOO_SLOW' },
     { t: 'chunk', id: 4, n: 0, of: 2, data: 'AAAA' },
   ],
   Item: [
@@ -185,6 +196,30 @@ const DATA = {
   'chat.page': SAMPLES.ChatPage[1],
   'chat.body': { text: 'whole output', total: 12, truncated: false },
 };
+
+// The review ledger and the change-set ops (ED-M1-29, ED-M1-39). The ledger samples are records
+// the hub's writer wrote (schema/tests/review-ledger/golden): the first of each type.
+{
+  const records = JSON.parse(fs.readFileSync(path.join(OUT, 'review-ledger', 'golden', 'expect.json'), 'utf8')).records;
+  const cs = records[0].cs;
+  const set = { id: cs, chat: 'w:c', agent: 'Recep', color: '#a78bfa', toolCall: 'call-1', source: 'acp-diff', said: 'fix the login test', createdMs: 1766600000000,
+    files: [{ index: 2, path: 'src/a.rs', kind: 'modified', hunks: [{ id: `${cs}:2:3`, state: 'pending', before: { start: 40, lines: 3 }, after: { start: 40, lines: 13 }, added: 12, removed: 2, contentHash: '9f8e7d6c5b4a3921', beforeText: 'a\n', afterText: 'b\n' }] }] };
+  SAMPLES.LedgerRecord = [...new Map(records.map((r) => [r.type, r]).reverse()).values()].reverse();
+  SAMPLES.LedgerFormat = [{ format: 'faustian-review', v: 1, created: '2026-12-24T20:00:00.000Z' }];
+  SAMPLES.LedgerProject = [{ v: 1, root: '/work/project', gitDir: '/work/project/.git' }];
+  SAMPLES.ChangeSets = [{ v: 1, project: '/work/project', changeSets: [set], totals: { pending: 14, conflicted: 1, stale: 0 } }];
+  SAMPLES.DecisionReport = [{ decided: [{ hunk: `${cs}:2:3`, state: 'rejected' }], conflicts: [{ hunk: `${cs}:2:4`, kind: 'depends-on-later', dependsOn: [`${cs}:2:5`] }], filesWritten: ['src/a.rs'], noticesQueued: ['w:c'], dryRun: false }];
+  SAMPLES.ChangesUpdated = [{ project: '/work/project', records: records.slice(0, 3) }];
+  DATA['changes.list'] = SAMPLES.ChangeSets[0];
+  DATA['changes.get'] = SAMPLES.ChangeSets[0];
+  DATA['changes.diff'] = { format: 'json', files: set.files };
+  DATA['changes.watch'] = { sub: 's1', seq: 25 };
+  DATA['changes.decide'] = SAMPLES.DecisionReport[0];
+  DATA['changes.lease'] = { lease: 'l1', ttl: 10, chain: records.slice(1, 3), blobs: { [records[1].after]: 'text\n' } };
+  DATA['changes.observe'] = { cs, seq: 26, duplicate: false };
+  DATA['changes.record.end'] = { cs, files: 2 };
+  DATA['editor.apply'] = { applied: 1, conflicts: [{ index: 1, kind: 'overlaps-unsaved-edit' }], cs };
+}
 
 /** Changes one spot of a sample at a time: another type, null, or removed. */
 function mutations(value, max) {

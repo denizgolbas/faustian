@@ -1,0 +1,32 @@
+PASS native Wayland client, no X display
+PASS GPUI window opened
+PASS WPE view created
+PASS page reported ready
+PASS WPE exported a frame (shm)
+PASS GPUI drew 10 frames
+  last frame 1280x800, window 1280x800
+PASS frame size is the window size
+monitor Meta-0, PipeWire node 43
+grab /__w/faustian/faustian/out/run/wayland-mutter/shot.png: exit 0 
+injected click at 640,500 and 7 keysyms
+grab /__w/faustian/faustian/out/run/wayland-mutter/shot-after.png: exit 0 
+PASS screenshot taken
+  pixel (640,50) = 229 72 77, want 229 72 77
+PASS shot: red band at the top
+  pixel (640,150) = 48 164 108, want 48 164 108
+PASS shot: green page background
+  pixel (640,500) = 62 99 221, want 62 99 221
+PASS shot: blue input field
+PASS GPUI got the click
+PASS GPUI click is at 640,500
+PASS page got the click
+  GPUI click (640,500), page click (640,500)
+PASS page click is where GPUI saw it
+PASS click landed on the input field
+PASS input field took focus
+PASS GPUI got 7 key presses
+PASS typing reached the page
+  exit code: 0
+PASS clean quit (exit 0)
+PASS no crash of the web process
+PASS no panic

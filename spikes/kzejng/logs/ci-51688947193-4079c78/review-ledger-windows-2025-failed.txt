@@ -1,0 +1,45 @@
+✔ the fixtures are what the writer makes today (154.8017ms)
+✔ a new ledger: format.json, project.json, the first segment, the lock (42.5618ms)
+✔ records are written in schema order, absent fields left out, t given or the clock's (30.3109ms)
+✔ seq goes on after the ledger is opened again (51.413ms)
+✔ what the schema does not know is refused, and then nothing of the batch is written (31.9395ms)
+✔ the string shapes agree with the format cases (5.2416ms)
+✔ a segment is closed when the next batch would take it past the limit (88.7889ms)
+✔ the torn-line corpus: the torn end is cut off when the ledger is opened, damage is not touched (1138.5273ms)
+✔ every prefix of a golden segment opens as its whole lines (18194.7611ms)
+✔ a higher v opens read-only: nothing is made, locked, cut off or appended (47.3312ms)
+✔ a format.json or project.json that is not this ledger's is refused (19.625ms)
+✔ one writer: the lock is held, given up, and taken over only when its process is gone (55.5742ms)
+✔ one writer, with real processes: a live one holds the lock, a dead one and a reused pid do not (3394.1927ms)
+✔ a decision is on disk before append returns; observations within 100 ms (353.4011ms)
+✖ a write that fails half way leaves no half line behind (34.8862ms)
+✔ said is cut between characters (0.2261ms)
+✔ the project key is the start of the sha256 of the canonical root (23.565ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 16
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23798.7789
+✖ failing tests:
+test at hub\review-ledger\ledger.test.js:425:1
+✖ a write that fails half way leaves no half line behind (34.8862ms)
+  AssertionError [ERR_ASSERTION]: the half batch is taken back
+  + actual - expected
+  ... Skipped lines
+  + Buffer(389) [Uint8Array] [
+  - Buffer(261) [Uint8Array] [
+      123,
+      34,
+      118,
+      34,
+      58,
+  ...
+      10,
+  +   123,
+  +   34,
+  +   118,
+  +   34,
+  +   58,

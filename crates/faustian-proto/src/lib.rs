@@ -4,13 +4,28 @@
 //! differs (`cargo xtask schema --check`). This file and `validate.rs` are written by hand: the
 //! checker reads the generated tables and gives the same messages as the generated JavaScript and
 //! TypeScript checkers (and, for op arguments, as v2's `link/ops.js` `check()`).
+//!
+//! The codecs (HUB-10) are hand-written too: [`ndjson`] for v2 Link clients and scripts, [`frame`]
+//! for protocol 4 clients, [`detect`] to tell them apart on a new connection, and [`negotiate`] /
+//! [`check_welcome`] for the protocol. They are sans-IO: bytes in with `push`, messages out with
+//! `next_*`, so the hub, `faustian-link` and the fuzz targets drive them the same way.
 
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation, clippy::doc_overindented_list_items)]
 pub mod generated;
+pub mod error;
+pub mod frame;
+pub mod hello;
+pub mod ndjson;
 pub mod validate;
 
+pub use error::CodecError;
+pub use frame::{Frame, FrameDecoder};
+pub use generated::exit::{BYE_CODES, CLIENT_CODES, ClientCode, ERROR_CODES};
 pub use generated::ops::{ArgInfo, Cli, OPS, OpInfo, op};
 pub use generated::types::*;
+pub use generated::wire;
 pub use generated::{ITEMS_UI, MIN_PROTOCOL, PROTOCOL, SCHEMA_HASH};
+pub use hello::{Framing, V2_PROTOCOL, check_welcome, common_features, detect, negotiate};
+pub use ndjson::NdjsonDecoder;
 pub use validate::{check_args, check_data, validate};

@@ -1,0 +1,26 @@
+{"event":"first_frame","os":"macos","pid":44570,"ms":140}
+{"event":"ax_touch","os":"macos","pid":44570,"nodes_before_activation":1}
+{"event":"a11y_active","os":"macos","pid":44570,"active":true,"ms":605}
+{"event":"ax_node","os":"macos","pid":44570,"depth":0,"role":"AXGroup","title":"","label":"","id":"","value":""}
+{"event":"ax_node","os":"macos","pid":44570,"depth":1,"role":"Heading","title":"Ekran okuyucu denemesi","label":"","id":"","value":""}
+{"event":"ax_node","os":"macos","pid":44570,"depth":1,"role":"AXList","title":"Ajanlar","label":"","id":"agent-list","value":""}
+{"event":"ax_node","os":"macos","pid":44570,"depth":2,"role":"AXGroup","title":"Test onarımı","label":"","id":"agent-0","value":""}
+{"event":"ax_node","os":"macos","pid":44570,"depth":2,"role":"AXGroup","title":"Belge yazımı","label":"","id":"agent-1","value":""}
+{"event":"ax_node","os":"macos","pid":44570,"depth":2,"role":"AXGroup","title":"Kod incelemesi","label":"","id":"agent-2","value":""}
+{"event":"ax_node","os":"macos","pid":44570,"depth":1,"role":"AXTextField","title":"Mesaj","label":"","id":"message","value":""}
+{"event":"ax_node","os":"macos","pid":44570,"depth":1,"role":"AXButton","title":"Gönder","label":"","id":"send","value":""}
+{"event":"ax_node","os":"macos","pid":44570,"depth":1,"role":"AXStaticText","title":"","label":"","id":"status","value":"Durum: hazır"}
+{"event":"ax_node","os":"macos","pid":44570,"depth":1,"role":"AXTextArea","title":"Editör: main.rs","label":"","id":"editor","value":""}
+{"event":"ax_node","os":"macos","pid":44570,"depth":1,"role":"AXStaticText","title":"","label":"","id":"caret","value":"Satır 1, sütun 1: fn main() {"}
+{"event":"check","os":"macos","pid":44570,"name":"role_and_name:agent-list","ok":true,"detail":"Some(AxNode { depth: 1, role: Some(\"AXList\"), title: Some(\"Ajanlar\"), label: None, id: Some(\"agent-list\"), value: None })"}
+{"event":"check","os":"macos","pid":44570,"name":"role_and_name:send","ok":true,"detail":"Some(AxNode { depth: 1, role: Some(\"AXButton\"), title: Some(\"Gönder\"), label: None, id: Some(\"send\"), value: None })"}
+{"event":"check","os":"macos","pid":44570,"name":"role_and_name:message","ok":true,"detail":"Some(AxNode { depth: 1, role: Some(\"AXTextField\"), title: Some(\"Mesaj\"), label: None, id: Some(\"message\"), value: Some(\"\") })"}
+{"event":"check","os":"macos","pid":44570,"name":"role_and_name:editor","ok":true,"detail":"Some(AxNode { depth: 1, role: Some(\"AXTextArea\"), title: Some(\"Editör: main.rs\"), label: None, id: Some(\"editor\"), value: None })"}
+{"event":"check","os":"macos","pid":44570,"name":"list_items","ok":true,"detail":"3 items"}
+{"event":"ax_tree","os":"macos","pid":44570,"nodes":11}
+{"event":"check","os":"macos","pid":44570,"name":"field_echo","ok":true,"detail":"Some(\"merhaba ğüş\")"}
+{"event":"ax_press","os":"macos","pid":44570,"returned":true}
+{"event":"check","os":"macos","pid":44570,"name":"button_press","ok":true,"detail":"Some(AxNode { depth: 1, role: Some(\"AXStaticText\"), title: None, label: None, id: Some(\"status\"), value: Some(\"Gönderildi: merhaba ğüş\") })"}
+{"event":"ax_caret","os":"macos","pid":44570,"line":0}
+{"event":"check","os":"macos","pid":44570,"name":"editor_line","ok":true,"detail":"line=2 range=NSRange { location: 37, length: 30 } text=Some(\"    println!(\\\"merhaba {ad}\\\");\\n\") caret_label=Some(\"Satır 3, sütun 5: println!(\\\"merhaba {ad}\\\");\")"}
+{"event":"self_probe_done","os":"macos","pid":44570}

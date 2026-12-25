@@ -1,0 +1,251 @@
+name: s4-bench
+
+# ED-S4-11 (item jb9f44): the S4 measurement kit for the plan/04 round-1 §8 list.
+#   - instruction counts of every kit scenario under valgrind, three jobs on three runners
+#     (Linux); then the spread across the three (acceptance: ≤ 1 %) and the +5 % gate against the
+#     committed baseline (plan/09 T1)
+#   - criterion wall clock of the same scenarios, and file open time + process memory (Linux,
+#     Windows)
+#   - search in a generated 2 GB tree: a plain Rust scan vs ripgrep (Linux, Windows)
+# The wall-clock and search jobs gate nothing; they run on pushes to v3 and by hand only, not on
+# every pull request.
+# Every result goes to the job summary and an artifact. macOS is left out on purpose: the free
+# macOS queue does not start in useful time (plan/13: no reference machines).
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "spikes/s4/crates/**"
+      - "spikes/s4/Cargo.lock"
+      - "spikes/s4/Cargo.toml"
+      - "spikes/s4/rust-toolchain.toml"
+      - "spikes/s4/scripts/instr-kit.sh"
+      - "spikes/s4/scripts/instr-compare.py"
+      - "spikes/s4/scripts/instr-compare-selftest.py"
+      - "spikes/s4/scripts/bench-table.py"
+      - "spikes/s4/scripts/search-2g.sh"
+      - ".github/workflows/s4-bench.yml"
+  pull_request:
+    paths:
+      - "spikes/s4/crates/**"
+      - "spikes/s4/Cargo.lock"
+      - "spikes/s4/Cargo.toml"
+      - "spikes/s4/rust-toolchain.toml"
+      - "spikes/s4/scripts/instr-kit.sh"
+      - "spikes/s4/scripts/instr-compare.py"
+      - "spikes/s4/scripts/instr-compare-selftest.py"
+      - "spikes/s4/scripts/bench-table.py"
+      - "spikes/s4/scripts/search-2g.sh"
+      - ".github/workflows/s4-bench.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the older run of that pull request. Every push to v3
+# gets its own group (run id), so no merge's gate result is cancelled by the next merge.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/s4
+
+jobs:
+  instructions:
+    name: instruction counts, run ${{ matrix.run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+          key: instr
+      - name: valgrind
+        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind && valgrind --version
+      - name: machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/kit"
+          {
+            echo "runner: ubuntu-24.04, instruction run ${{ matrix.run }}"
+            echo "commit: $GITHUB_SHA"
+            rustc --version
+            valgrind --version
+            grep -m1 'model name' /proc/cpuinfo
+            nproc
+            ldd --version | head -1
+          } | tee "$RUNNER_TEMP/kit/machine-instr-${{ matrix.run }}.txt"
+      - name: instructions per unit
+        run: scripts/instr-kit.sh "$RUNNER_TEMP/kit/instr-run${{ matrix.run }}.tsv"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: kit-instr-${{ matrix.run }}
+          path: ${{ runner.temp }}/kit/
+          if-no-files-found: error
+
+  spread:
+    name: instruction spread (≤ 1 %) and +5 % gate
+    needs: instructions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: kit-instr-*
+          path: ${{ runner.temp }}/kit
+          merge-multiple: true
+      - name: the comparison script goes red when it should (self-test)
+        run: |
+          mkdir -p "$RUNNER_TEMP/kit"
+          python3 scripts/instr-compare-selftest.py crates/kod_bench/instr-baseline.tsv \
+            | tee "$RUNNER_TEMP/kit/instr-compare-selftest.md"
+          { echo "### comparison self-test"; echo; cat "$RUNNER_TEMP/kit/instr-compare-selftest.md"; echo; } >> "$GITHUB_STEP_SUMMARY"
+      - name: toolchain of the runs vs the baseline's stamp
+        run: |
+          # The baseline belongs to one rustc, valgrind and glibc. A different one is reported, not
+          # failed: the counts of a new toolchain are checked by the gate below anyway.
+          for f in "$RUNNER_TEMP"/kit/machine-instr-*.txt; do
+            got=$(grep -E '^(rustc |valgrind-|ldd )' "$f")
+            want=$(grep -E '^(rustc |valgrind-|ldd )' crates/kod_bench/instr-baseline.env)
+            if [ "$got" != "$want" ]; then
+              echo "::warning::$(basename "$f"): toolchain differs from the baseline's stamp; if the gate fails, re-baseline in the same change"
+              diff <(echo "$want") <(echo "$got") || true
+            fi
+          done
+      - name: compare the three runs and the baseline (the gate)
+        run: |
+          set +e
+          python3 scripts/instr-compare.py "$RUNNER_TEMP"/kit/instr-run{1,2,3}.tsv \
+            --baseline crates/kod_bench/instr-baseline.tsv | tee "$RUNNER_TEMP/kit/instr-compare.md"
+          rc=${PIPESTATUS[0]}
+          set -e
+          cat "$RUNNER_TEMP/kit/instr-compare.md" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: kit-instr-compare
+          path: ${{ runner.temp }}/kit/
+          if-no-files-found: error
+
+  wall:
+    name: wall clock + open memory ${{ matrix.os }}
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+          key: wall
+      - name: machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/kit"
+          {
+            echo "runner: ${{ matrix.os }} ($RUNNER_OS $RUNNER_ARCH)"
+            echo "commit: $GITHUB_SHA"
+            rustc --version
+            case "$RUNNER_OS" in
+              Linux) grep -m1 'model name' /proc/cpuinfo; nproc; grep MemTotal /proc/meminfo; uptime ;;
+              Windows) powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name; (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors; (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory" ;;
+            esac
+          } | tee "$RUNNER_TEMP/kit/machine-${{ matrix.os }}.txt"
+      - name: criterion, every scenario
+        run: |
+          cargo build --locked --release -p kod_bench --bin kod_bench_instr
+          cargo bench --locked -p kod_bench --bench s4 2>&1 | tee "$RUNNER_TEMP/kit/criterion-${{ matrix.os }}.txt"
+          py=python3; [ "$RUNNER_OS" = Windows ] && py=python
+          {
+            echo "### criterion, ${{ matrix.os }}"
+            echo
+            "$py" scripts/bench-table.py
+          } | tee "$RUNNER_TEMP/kit/wall-${{ matrix.os }}.md"
+          cat "$RUNNER_TEMP/kit/wall-${{ matrix.os }}.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: open 1 MB / 100 MB from disk, time and process memory
+        run: |
+          cargo run --locked --release -p kod_bench --example open_mem -- "$RUNNER_TEMP/open" 1,100 \
+            | tee "$RUNNER_TEMP/kit/open-mem-${{ matrix.os }}.jsonl"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: kit-wall-${{ matrix.os }}
+          path: ${{ runner.temp }}/kit/
+          if-no-files-found: error
+
+  search:
+    name: 2 GB tree search vs rg ${{ matrix.os }}
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+          key: search
+      - name: ripgrep
+        run: |
+          case "$RUNNER_OS" in
+            Linux) command -v rg || { sudo apt-get update -q && sudo apt-get install -y -q ripgrep; } ;;
+            Windows) command -v rg || choco install ripgrep -y --no-progress ;;
+          esac
+          rg --version
+      - name: machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/kit"
+          {
+            echo "runner: ${{ matrix.os }} ($RUNNER_OS $RUNNER_ARCH)"
+            echo "commit: $GITHUB_SHA"
+            rg --version | head -1
+            case "$RUNNER_OS" in
+              Linux) grep -m1 'model name' /proc/cpuinfo; nproc; df -h "$RUNNER_TEMP" | tail -1 ;;
+              Windows) powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name; (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors" ;;
+            esac
+          } | tee "$RUNNER_TEMP/kit/machine-search-${{ matrix.os }}.txt"
+      - name: generate 2 GiB, search with both
+        run: |
+          mode=warm; [ "$RUNNER_OS" = Linux ] && mode=cold
+          scripts/search-2g.sh "$RUNNER_TEMP/mono" 2147483648 "$mode" | tee "$RUNNER_TEMP/kit/search-${{ matrix.os }}.jsonl"
+          { echo "### 2 GiB tree search, ${{ matrix.os }}"; echo; echo '```'; cat "$RUNNER_TEMP/kit/search-${{ matrix.os }}.jsonl"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: kit-search-${{ matrix.os }}
+          path: ${{ runner.temp }}/kit/
+          if-no-files-found: error

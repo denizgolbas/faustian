@@ -1,0 +1,53 @@
+### libwpewebkit-2.0-1 2.48.3-1: License: lines in /usr/share/doc/libwpewebkit-2.0-1/copyright (count, name)
+      1 License: AFL-2.0
+      1 License: AFL-2.0 or LGPL-2+
+      2 License: Apache-2.0
+      2 License: BSD-2-Clause-Patent
+      3 License: BSD-2-clause
+      1 License: BSD-2-clause or BSL-1.0
+      1 License: BSD-2-clause or Expat
+      2 License: BSD-3-clause-adam-barth
+      2 License: BSD-3-clause-apple
+      2 License: BSD-3-clause-canon
+      2 License: BSD-3-clause-code-aurora
+      2 License: BSD-3-clause-copyright-holder
+      2 License: BSD-3-clause-ericsson
+      2 License: BSD-3-clause-google
+      2 License: BSD-3-clause-jochen-kalmbach
+      2 License: BSD-3-clause-microsoft
+      2 License: BSD-3-clause-motorola
+      2 License: BSD-3-clause-opera
+      2 License: BSD-4-clause-valgrind
+      2 License: BSL-1.0
+      3 License: Expat
+      1 License: GPL-2+
+      2 License: GPL-2+ or LGPL-2.1+ or MPL-1.1
+      2 License: GPL-2+ with Bison exception
+      2 License: GPL-3+
+      2 License: GPL-3+ with Bison exception
+      2 License: ISC
+      2 License: LGPL-2
+      2 License: LGPL-2+
+      1 License: LGPL-2+ or MPL-1.1
+      2 License: LGPL-2.1
+      2 License: LGPL-2.1+
+      2 License: LGPL-2.1+ or MPL-1.1
+      1 License: MPL-1.1
+      2 License: MPL-2.0
+
+### libwpe-1.0-1 1.16.2-1: License: lines in /usr/share/doc/libwpe-1.0-1/copyright (count, name)
+      1 License: BSD-2-clause
+      1 License: LGPL-2+
+
+### libwpebackend-fdo-1.0-1 1.16.0-1: License: lines in /usr/share/doc/libwpebackend-fdo-1.0-1/copyright (count, name)
+      3 License: BSD-2-clause
+      2 License: Expat
+      2 License: NTP
+
+### linked by faustian-wpe-probe (pkg-config --libs)
+-lWPEWebKit-2.0 -lsoup-3.0 -lgmodule-2.0 -pthread -lglib-2.0 -lgio-2.0 -lgobject-2.0 -lglib-2.0 -lWPEBackend-fdo-1.0 -lwpe-1.0 -lwayland-server 
+GPL-2+ or LGPL-2.1+ or MPL-1.1 :: Source/JavaScriptCore/runtime/JSDateMath.h Source/WTF/wtf/DateMath.h
+GPL-2+ or LGPL-2.1+ or MPL-1.1 :: Source/WebCore/platform/image-decoders/gif/GIFImageReader.cpp Source/WebCore/platform/image-decoders/gif/GIFImageReader.h
+GPL-2+ with Bison exception :: Source/WebCore/xml/XPathGrammar.cpp Source/WebCore/xml/XPathGrammar.h
+GPL-3+ :: Source/ThirdParty/ANGLE/tools/flex-bison/third_party/skeletons/*
+GPL-3+ with Bison exception :: Source/ThirdParty/ANGLE/src/compiler/preprocessor/preprocessor_tab_autogen.cpp Source/ThirdParty/ANGLE/src/compiler/translator/*

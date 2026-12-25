@@ -1,0 +1,27 @@
+{"event": "app", "name": "faustian-a11y-probe", "toolkit": "AccessKit", "ms": 415}
+{"event": "atspi_node", "depth": 0, "role": "frame", "name": "Faustian S2 erişilebilirlik", "id": "", "text": null}
+{"event": "atspi_node", "depth": 1, "role": "heading", "name": "Ekran okuyucu denemesi", "id": "heading", "text": null}
+{"event": "atspi_node", "depth": 1, "role": "list", "name": "Ajanlar", "id": "agent-list", "text": null}
+{"event": "atspi_node", "depth": 2, "role": "list item", "name": "", "id": "agent-0", "text": null}
+{"event": "atspi_node", "depth": 2, "role": "list item", "name": "", "id": "agent-1", "text": null}
+{"event": "atspi_node", "depth": 2, "role": "list item", "name": "", "id": "agent-2", "text": null}
+{"event": "atspi_node", "depth": 1, "role": "entry", "name": "Mesaj", "id": "message", "text": ""}
+{"event": "atspi_node", "depth": 1, "role": "push button", "name": "Gönder", "id": "send", "text": null}
+{"event": "atspi_node", "depth": 1, "role": "label", "name": "Durum: hazır", "id": "status", "text": null}
+{"event": "atspi_node", "depth": 1, "role": "entry", "name": "Editör: main.rs", "id": "editor", "text": "fn main() {\n    let ad = \"Faustian\";\n    println!(\"merhaba {ad}\");\n}"}
+{"event": "atspi_node", "depth": 1, "role": "label", "name": "Satır 1, sütun 1: fn main() {", "id": "caret", "text": null}
+{"event": "check", "os": "linux", "name": "element:heading", "ok": true, "element": true, "as_intended": true, "detail": "('heading', 'Ekran okuyucu denemesi')"}
+{"event": "check", "os": "linux", "name": "element:agent-list", "ok": true, "element": true, "as_intended": true, "detail": "('list', 'Ajanlar')"}
+{"event": "check", "os": "linux", "name": "element:agent-0", "ok": false, "element": true, "as_intended": true, "detail": "('list item', '')"}
+{"event": "check", "os": "linux", "name": "element:agent-1", "ok": false, "element": true, "as_intended": true, "detail": "('list item', '')"}
+{"event": "check", "os": "linux", "name": "element:agent-2", "ok": false, "element": true, "as_intended": true, "detail": "('list item', '')"}
+{"event": "check", "os": "linux", "name": "element:message", "ok": true, "element": true, "as_intended": true, "detail": "('entry', 'Mesaj')"}
+{"event": "check", "os": "linux", "name": "element:send", "ok": true, "element": true, "as_intended": true, "detail": "('push button', 'Gönder')"}
+{"event": "check", "os": "linux", "name": "element:status", "ok": true, "element": true, "as_intended": true, "detail": "('label', 'Durum: hazır')"}
+{"event": "check", "os": "linux", "name": "element:editor", "ok": true, "element": true, "as_intended": true, "detail": "('entry', 'Editör: main.rs', 'multi-line')"}
+{"event": "check", "os": "linux", "name": "element:caret", "ok": true, "element": true, "as_intended": true, "detail": "('label', 'Satır 1, sütun 1: fn main() {')"}
+{"event": "check", "os": "linux", "name": "field_echo", "ok": true, "detail": "grab_focus=True text='merhaba'"}
+{"event": "check", "os": "linux", "name": "button_press", "ok": true, "detail": "actions=['click'] done=True status='Gönderildi: merhaba'"}
+{"event": "caret_line_before", "offset": 0, "line": "fn main() {\n"}
+{"event": "check", "os": "linux", "name": "editor_line_keys", "ok": true, "detail": "offset=41 line='    println!(\"merhaba {ad}\");\\n' caret_label='Satır 3, sütun 5: println!(\"merhaba {ad}\");'"}
+{"event": "check", "os": "linux", "name": "editor_line_set_caret", "ok": true, "detail": "offset=14 line='    let ad = \"Faustian\";\\n' caret_label='Satır 2, sütun 3: let ad = \"Faustian\";'"}

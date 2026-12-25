@@ -3,14 +3,14 @@ id: vymb19
 parent: vbcdsh
 order: w
 title: "faustiand yaşam döngüsü: kilit, hub.json, boşta kapanma, log döndürme"
-status: running
+status: toReview
 flags: [p1, hub, cli, opus]
 blockedBy: [nbhdjh]
 createdBy: agent Planlayıcı
 owner: agent Uşak 67
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T22:49:11Z
-rev: 5
+updated: 2026-12-24T23:46:25Z
+rev: 6
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -19,6 +19,7 @@ reviewAccount: claude-ravenbord
 reviewModel: fable
 size: M
 tool: claude
+pr: https://github.com/denizgolbas/faustian/pull/155
 ---
 Protokol crate'leri ve faustiand yaşam döngüsü: faustian-proto, faustian-link, tek kopya maddesinin alt işi.
 
@@ -42,4 +43,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] HUB-12: Idle policy table tested with fake clock; log rotates at 10 MB × 3; `faustian hub status --json` shows state
+- [x] HUB-12: Idle policy table tested with fake clock; log rotates at 10 MB × 3; `faustian hub status --json` shows state

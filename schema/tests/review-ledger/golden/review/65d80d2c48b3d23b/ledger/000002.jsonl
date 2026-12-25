@@ -1,0 +1,8 @@
+{"v":1,"seq":7,"t":1798142399000,"type":"hunk.decided","hunk":"01jg7k00000000000000000001:0:1","state":"rejected","mode":"cascade","by":{"kind":"cli","client":"faustian 3.0.0","machine":"studio"},"contentHash":"9f8e7d6c5b4a3921","writtenHash":"7777777777777777777777777777777777777777777777777777777777777777"}
+{"v":1,"seq":8,"t":1798142404000,"type":"hunk.decided","hunk":"01jg7k00000000000000000001:1:65535","state":"reopened","by":{"kind":"agent","chat":"chat-reviewer"},"contentHash":"ffffffffffffffff"}
+{"v":1,"seq":9,"t":1798142404000,"type":"hunk.decided","hunk":"01jg7k00000000000000000002:65535:0","state":"superseded-final","mode":"keep-later","by":{"kind":"policy","policy":"unattributed"},"contentHash":"0000000000000000"}
+{"v":1,"seq":10,"t":1798142404000,"type":"hunk.decided","hunk":"01jg7k00000000000000000001:0:2","state":"rejected","mode":"refuse","by":{"kind":"user"},"contentHash":"0123456789abcdef"}
+{"v":1,"seq":11,"t":1798142405000,"type":"ask.sent","hunk":"01jg7k00000000000000000001:0:0","chat":"chat-a","verb":"ask"}
+{"v":1,"seq":12,"t":1798142405000,"type":"ask.sent","hunk":"01jg7k00000000000000000001:0:0","chat":"chat-a","verb":"fix"}
+{"v":1,"seq":13,"t":1798142405000,"type":"ask.sent","hunk":"01jg7k00000000000000000001:0:0","chat":"chat-a","verb":"test"}
+{"v":1,"seq":14,"t":1798142405000,"type":"ask.sent","hunk":"01jg7k00000000000000000001:0:0","chat":"chat-a","verb":"explain"}

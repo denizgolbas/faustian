@@ -1,0 +1,17 @@
+{
+  "name": "faustian-design-tools",
+  "private": true,
+  "description": "Tasarım maketlerini görünmez tarayıcıda çizer ve denetler (k4asqg).",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "tokens": "node tokens.mjs",
+    "shoot": "node shoot.mjs",
+    "check": "node check.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.66.0",
+    "pngjs": "7.0.0"
+  }
+}
