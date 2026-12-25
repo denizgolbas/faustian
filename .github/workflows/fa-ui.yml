@@ -26,6 +26,8 @@ on:
       - "rust-toolchain.toml"
       - ".github/workflows/fa-ui.yml"
   pull_request:
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
     paths:
       - "crates/fa-ui/**"
       - "crates/faustian-tokens/**"
@@ -35,9 +37,6 @@ on:
       - "design/i18n/**"
       - "design/tools/tokens.mjs"
       - "design/tokens.css"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
       - ".github/workflows/fa-ui.yml"
   workflow_dispatch:
 

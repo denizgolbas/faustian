@@ -14,9 +14,19 @@ on:
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock change or a change to another crate does not start it; the push to v3 does (list
-    # above). The crate that brings the `faustiand` binary (2mwct1) adds its own directory, and
-    # those of the crates it depends on, to this list.
-    paths: ["testing/oracle/**", "crates/faustian-oracle/**", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
+    # above). The Rust hub is crates/faustiand; it and the crates it depends on (cargo metadata)
+    # are listed. A new crate that faustiand depends on is added here.
+    paths:
+      - "testing/oracle/**"
+      - "crates/faustian-oracle/**"
+      - "crates/faustiand/**"
+      - "crates/faustian-hub-client/**"
+      - "crates/faustian-hub-life/**"
+      - "crates/faustian-hub-wire/**"
+      - "crates/faustian-link/**"
+      - "crates/faustian-proto/**"
+      - "spikes/nbhdjh/sea/**"
+      - ".github/workflows/oracle.yml"
 
 # Pull requests: a newer push to the PR replaces the run that is still going for it.
 # Pushes to v3 and manual runs are never cancelled: each such run is alone in its group, so two

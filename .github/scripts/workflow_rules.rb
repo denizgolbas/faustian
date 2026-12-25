@@ -17,8 +17,8 @@
 #                 the branch of an expression that pull_request does not take (the event test
 #                 may name pull_request or another event), or in a job whose `if:` is false on
 #                 pull_request
-# permissions     top-level permissions are exactly `contents: read`; a workflow with a
-#                 pull_request trigger grants no write permission in any job
+# permissions     top-level permissions give `contents: read` and nothing but read; a workflow
+#                 with a pull_request trigger grants no write permission in any job
 # pr-paths        a pull_request trigger has `paths`, and outside the workspace-wide checks it
 #                 lists no catch-all (Cargo.lock, root Cargo.toml, rust-toolchain.toml, …): a
 #                 pull request starts only the workflows of the parts it touches
@@ -28,8 +28,12 @@ require "tmpdir"
 
 RULE = "github.event_name == 'pull_request' && github.ref || github.run_id"
 # The workspace-wide checks: the only workflows that may see every Cargo.lock change on a pull
-# request.
-WORKSPACE_WIDE = %w[ci-pr-fast ci-pr-full].freeze
+# request: the two CI lanes, and the start-time smoke that compares the PR's head with its base
+# (plan/09, T-1.8) and so has to see every crate.
+WORKSPACE_WIDE = %w[ci-pr-fast ci-pr-full perf-t1-smoke].freeze
+# A catch-all file that is one workflow's own source: deny.yml compares every stand-alone
+# workspace's deny.toml with the root one.
+OWN_FILE = { "deny" => %w[deny.toml] }.freeze
 # Files that almost every Rust pull request touches or that belong to the whole workspace. A
 # pull_request path pattern that matches one of them is a catch-all; so is one pattern that
 # matches files of two different crates.
@@ -168,8 +172,9 @@ def check_file(path)
   end
 
   # permissions
-  unless doc["permissions"] == { "contents" => "read" }
-    add.call("permissions", "top-level permissions are #{doc['permissions'].inspect}, not {contents: read}")
+  top = doc["permissions"]
+  unless top.is_a?(Hash) && top["contents"] == "read" && top.values.all? { |v| %w[read none].include?(v.to_s) }
+    add.call("permissions", "top-level permissions are #{top.inspect}: they must give contents: read and no write")
   end
   jobs = doc["jobs"].is_a?(Hash) ? doc["jobs"] : {}
   if pr
@@ -205,6 +210,8 @@ def check_file(path)
   elsif !WORKSPACE_WIDE.include?(name)
     paths.map(&:to_s).each do |entry|
       what = catch_all(entry) or next
+      next if OWN_FILE.fetch(name, []).include?(what)
+
       add.call("pr-paths", "pull_request path '#{entry}' matches #{what}; only the workspace-wide " \
                            "checks (#{WORKSPACE_WIDE.join(', ')}) may")
     end
@@ -290,6 +297,12 @@ FAULTS = [
    "    runs-on: ${{ matrix.os }}\n", "    runs-on: macos-${{ matrix.os }}\n"],
   ["top-level write permission", "permissions",
    "permissions:\n  contents: read\nconcurrency", "permissions:\n  contents: write\nconcurrency"],
+  ["top-level write next to contents: read", "permissions",
+   "permissions:\n  contents: read\nconcurrency", "permissions:\n  contents: read\n  actions: write\nconcurrency"],
+  ["top-level permissions without contents", "permissions",
+   "permissions:\n  contents: read\nconcurrency", "permissions:\n  actions: read\nconcurrency"],
+  ["top-level write-all", "permissions",
+   "permissions:\n  contents: read\nconcurrency", "permissions: write-all\nconcurrency"],
   ["no top-level permissions", "permissions",
    "permissions:\n  contents: read\nconcurrency", "concurrency"],
   ["a job that grants write", "permissions",
@@ -344,6 +357,21 @@ def self_test
       failures << "the other-event fixture was not built"
     end
 
+    # An extra read scope at the top level is still read-only.
+    reads = File.join(dir, "reads.yml")
+    File.write(reads, GOOD.sub("permissions:\n  contents: read\nconcurrency", "permissions:\n  contents: read\n  actions: read\nconcurrency"))
+    found = check_file(reads)
+    failures << "a second read scope is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
+
+    # deny.yml may list the root deny.toml (its own source), and nothing else of that kind.
+    deny = File.join(dir, "deny.yml")
+    File.write(deny, GOOD.sub(%q(paths: ["crates/good/**", ".github/workflows/good.yml"]), %q(paths: ["deny.toml", "crates/**/deny.toml"])))
+    found = check_file(deny)
+    failures << "deny.yml with deny.toml is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
+    File.write(deny, GOOD.sub(%q(paths: ["crates/good/**", ".github/workflows/good.yml"]), %q(paths: ["deny.toml", "Cargo.lock"])))
+    rules = check_file(deny).map(&:rule)
+    failures << "deny.yml with Cargo.lock: expected one pr-paths finding, got #{rules.inspect}" unless rules == ["pr-paths"]
+
     # A release workflow (no pull_request) may grant write in a job and needs no group.
     release = File.join(dir, "release.yml")
     File.write(release, "on:\n  push:\n    tags: ['v*']\npermissions:\n  contents: read\njobs:\n  publish:\n" \
@@ -363,7 +391,7 @@ def self_test
     end
   end
   if failures.empty?
-    puts "self-test: #{FAULTS.size} planted faults found, each under its own rule; 6 good files clean"
+    puts "self-test: #{FAULTS.size} planted faults found, each under its own rule; 8 good files clean"
     return true
   end
   failures.each { |f| warn "self-test FAILED: #{f}" }
