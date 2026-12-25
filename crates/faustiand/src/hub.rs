@@ -12,7 +12,9 @@
 //! - `chat.subscribe {chat, tail?, since?}` → `ChatPage` (answered in the chat lane), then
 //!   `chat.delta` events; `chat.unsubscribe {sub}`
 //! - `chat.page {chat, before?|after?|around?, limit?}` → `ChatPage`
-//! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn, drops waiting messages
+//! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn; the next waiting message
+//!   goes once it has ended (as v2)
+//! - `chat.unqueue {chat, index, text?}` → `{chat, queued}`: takes a waiting message back
 //! - `chat.close {chat, stop?}` → `{chat, closed}`: as a tab's close button: the agent ends and
 //!   the chat leaves the open list (`chat.gone`) for the history; a chat at work needs
 //!   `stop: true` (its turn ends, waiting messages are dropped), else `NEEDS_CONFIRM`
@@ -1065,6 +1067,48 @@ impl Hub {
         Ok(json!({"chat": key}))
     }
 
+    /// `chat.unqueue`: the waiting message at `index` (the meta's `queued`, oldest first) is taken
+    /// back, not sent. With `text`, only if that message is still the one there (it may have been
+    /// sent meanwhile); the messages waiting after it.
+    fn unqueue(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.unqueue needs chat"))?;
+        let index = args
+            .get("index")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| bad("chat.unqueue needs index"))? as usize;
+        let mut chats = self.chats.lock().unwrap();
+        let Some(e) = Self::find(&mut chats, name) else {
+            return Err(HubError::new(
+                ErrorCode::NotFound,
+                format!("no chat {name:?}"),
+            ));
+        };
+        let there = e.session.queue.get(index).cloned();
+        let wanted = args.get("text").and_then(Value::as_str);
+        match (there, wanted) {
+            (Some(t), Some(w)) if t != w => {
+                return Err(HubError::new(
+                    ErrorCode::NotFound,
+                    "that message is no longer waiting (it may have been sent)",
+                ));
+            }
+            (None, _) => {
+                return Err(HubError::new(
+                    ErrorCode::NotFound,
+                    format!("no waiting message {index}: {} wait", e.session.queue.len()),
+                ));
+            }
+            _ => {}
+        }
+        e.session.queue.remove(index);
+        let waiting: Vec<String> = e.session.queue.iter().cloned().collect();
+        e.chat.set_queued(waiting.clone());
+        Ok(json!({"chat": e.chat.key, "queued": waiting}))
+    }
+
     /// `chat.flag`: a mark set or cleared; the list says so at once.
     fn flag_chat(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let name = args
@@ -1584,8 +1628,9 @@ impl Hub {
         Ok(e.chat.page_at(n("before"), n("after"), n("around"), limit))
     }
 
-    /// `chat.stop`: cancels the running turn (ACP `session/cancel`) and drops the messages
-    /// waiting for their turn. The turn ends when the agent answers the prompt.
+    /// `chat.stop`: cancels the running turn (ACP `session/cancel`). The turn ends when the agent
+    /// answers the prompt; then the next waiting message goes, as v2 sends it (the person who
+    /// wrote "stop, do this instead" and stopped does not lose it).
     fn stop_turn(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let name = args
             .get("chat")
@@ -1594,8 +1639,6 @@ impl Hub {
         let mut chats = self.chats.lock().unwrap();
         let e = Self::find(&mut chats, name)
             .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
-        e.session.queue.clear();
-        e.chat.set_queued(Vec::new());
         // ACP: a cancelled turn's open permission questions are answered "cancelled".
         cancel_perms(e);
         if e.session.busy
@@ -1716,6 +1759,7 @@ impl Handler for Hub {
             "chats.history" => Ok(self.history(&args)),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
+            "chat.unqueue" => self.unqueue(&args),
             "chat.option" => return me.set_option(conn, call.id, &args),
             "chat.forget" => self.forget_chat(&args),
             "permission.answer" => self.answer_permission(&args),

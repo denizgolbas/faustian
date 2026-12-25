@@ -447,7 +447,7 @@
           "stop"
         ]
       },
-      "description": "Stops the turn a chat is running.",
+      "description": "Stops the turn a chat is running. The messages waiting for it stay: the next one goes once the stopped turn has ended.",
       "args": {
         "type": "object",
         "properties": {
@@ -1269,6 +1269,61 @@
           "chat",
           "flag",
           "on"
+        ]
+      }
+    },
+    {
+      "name": "chat.unqueue",
+      "grant": "message",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the chat page's queue box only"
+      },
+      "description": "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent. With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "Its place in queued."
+          },
+          "text": {
+            "type": "string",
+            "description": "The message, as queued says it.",
+            "maxLength": 100000
+          }
+        },
+        "required": [
+          "chat",
+          "index"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "queued": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The messages waiting now."
+          }
+        },
+        "required": [
+          "chat",
+          "queued"
         ]
       }
     },
