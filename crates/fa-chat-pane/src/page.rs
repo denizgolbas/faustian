@@ -1,0 +1,70 @@
+//! The chat island's page: v2's chat files with the shim that runs them on bridge v1.
+//!
+//! v2's files are not in this repository; the app serves them from a checkout of v2's
+//! `extension/media` (as `crates/s3-chats` does) under a prefix it picks. This module gives
+//! the page skeleton and the shim, [`COMPAT_JS`] (`assets/chat-compat.js`).
+
+/// The shim between v2's `chat.js` and bridge v1.
+pub const COMPAT_JS: &str = include_str!("../assets/chat-compat.js");
+
+/// v2's chat stylesheets, in the order v2's shell gives them to a chat frame.
+pub const CHAT_CSS: [&str; 4] = [
+    "shared/tokens.css",
+    "steps.css",
+    "chat.css",
+    "shell/chat-skin.css",
+];
+/// v2's chat scripts, in that order.
+pub const CHAT_JS: [&str; 5] = [
+    "md.js",
+    "steps.js",
+    "chat.js",
+    "shell/chat-skin.js",
+    "shell/chat-clip.js",
+];
+
+/// Where the page's parts are served on the island's origin.
+#[derive(Debug, Clone)]
+pub struct Urls<'a> {
+    /// Prefix of v2's `extension/media` files, e.g. `/v2/`.
+    pub v2: &'a str,
+    /// [`COMPAT_JS`], e.g. `/chat/compat.js`.
+    pub compat: &'a str,
+    /// Scripts that run before v2's (after the shim): `window.STR` (v2's strings) and the like.
+    pub boot: &'a [&'a str],
+    /// Stylesheets before v2's (the theme's variables).
+    pub css: &'a [&'a str],
+}
+
+fn attr(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+}
+
+/// The chat page: v2's markup, every script a file (the island CSP allows no inline script).
+pub fn chat_html(urls: &Urls) -> String {
+    let css = urls
+        .css
+        .iter()
+        .map(|s| s.to_string())
+        .chain(CHAT_CSS.iter().map(|f| format!("{}{f}", urls.v2)));
+    let js = ["/bridge.js", urls.compat]
+        .into_iter()
+        .chain(urls.boot.iter().copied())
+        .map(str::to_string)
+        .chain(CHAT_JS.iter().map(|f| format!("{}{f}", urls.v2)));
+    let links: String = css
+        .map(|h| format!("  <link rel=\"stylesheet\" href=\"{}\">\n", attr(&h)))
+        .collect();
+    let scripts: String = js
+        .map(|s| format!("  <script src=\"{}\"></script>\n", attr(&s)))
+        .collect();
+    format!(
+        "<!DOCTYPE html>\n<html data-kind=\"chat\">\n<head>\n  <meta charset=\"utf-8\">\n  \
+         <title>Chat</title>\n{links}</head>\n<body>\n  <div id=\"log\"></div>\n  \
+         <div id=\"dock\">\n    <div id=\"queue\"></div>\n    <div id=\"composer\">\n      \
+         <textarea id=\"input\" rows=\"1\"></textarea>\n      <div id=\"bar\"></div>\n    </div>\n  </div>\n  \
+         <div id=\"menu\" hidden></div>\n{scripts}</body>\n</html>\n"
+    )
+}
