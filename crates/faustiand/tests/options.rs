@@ -129,6 +129,17 @@ async fn a_chat_lists_its_agents_settings_and_sets_them() {
     assert_eq!(current(options, "mode"), "default");
     assert_eq!(options[1]["choices"].as_array().unwrap().len(), 3);
     assert_eq!(options[0]["currentName"], "Default");
+    // The row marks the choices that act without asking (the page offers them with a confirm).
+    let mode_choices = options[0]["choices"].as_array().unwrap();
+    let automatic: Vec<&Value> = mode_choices
+        .iter()
+        .filter(|c| c["automatic"] == true)
+        .map(|c| &c["value"])
+        .collect();
+    assert_eq!(
+        automatic,
+        [&json!("acceptEdits"), &json!("bypassPermissions")]
+    );
     let rows = c.call_raw("chats.list", json!({})).await.unwrap();
     assert_eq!(&rows[0]["options"], options, "the row has them too");
 

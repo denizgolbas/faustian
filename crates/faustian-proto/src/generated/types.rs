@@ -1653,7 +1653,7 @@ pub struct ChatSummary {
     pub resets_at: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// Its agent's settings, as the agent offers them (ACP configOptions): {id, name, category, current, currentName, choices: [{value, name}]}; none while no agent runs. chat.option sets one.
+    /// Its agent's settings, as the agent offers them (ACP configOptions): {id, name, category, current, currentName, choices: [{value, name, automatic?}]}; automatic: true marks a choice that lets the agent act without asking (chat.option sets it only when confirmed). None while no agent runs. chat.option sets one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<serde_json::Value>>,
     #[serde(rename = "startedBy")]
