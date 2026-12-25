@@ -19,7 +19,7 @@
 //!
 //! [`Island`] is the host of this OS: WKWebView shown as a GPUI `NativeView` ([`mac`]),
 //! WebView2 as a child window (`win`), WebKitGTK as an X11 child window on its own GTK
-//! thread (`linux`). The same five calls work on all three:
+//! thread (`linux`). The same calls work on all three:
 //!
 //! ```ignore
 //! // From a task, outside any window update (WebView2 pumps window messages while it starts):
@@ -28,9 +28,13 @@
 //! div().flex_1().relative().child(island.element())
 //! // From a timer: what the page said, and the answers.
 //! for incoming in inbox.take() { … island.post(&envelope.to_page_script()); }
-//! // An island that is left out of the layout is also told so:
-//! island.set_visible(false);
+//! // What the page drew, for a check:
+//! island.read("document.title", |json| …);
 //! ```
+//!
+//! An island whose element is left out of a draw is hidden (on macOS by GPUI, on the other
+//! two by this crate after every draw), so a window swaps islands by laying out one or the
+//! other. `island.set_visible(false)` hides one that is still in the layout.
 //!
 //! Dropping an [`Island`] destroys its web view.
 
@@ -42,6 +46,8 @@ use std::{
 
 use s1_bridge::assets::{self, Asset};
 
+#[cfg(any(target_os = "linux", windows))]
+mod child;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "macos")]
