@@ -434,6 +434,40 @@ fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
     r.end(steps, "quit");
 }
 
+/// An agent that dies in the middle of a turn: the page says why as the error box (the
+/// chat's last notice), the turn's working line goes, and the next message starts the agent
+/// again and is answered.
+#[test]
+fn an_agent_that_dies_mid_turn_is_shown_as_an_error_and_the_next_message_is_answered() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        send(&r, "exit")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .notice.fa-failed", "timeout_ms": 20000}),
+        )?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const f = document.querySelectorAll('#log > .notice.fa-failed'); \
+                const t = document.querySelector('#log > .tail'); \
+                return JSON.stringify({ failed: f.length, text: f.length ? f[f.length - 1].textContent : '', \
+                  working: !!(t && t.classList.contains('working')) });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(seen["failed"], 1, "{seen}");
+        assert!(!seen["text"].as_str().unwrap_or("").is_empty(), "{seen}");
+        assert_eq!(seen["working"], false, "the turn is over: {seen}");
+        send(&r, "tekrar")?;
+        drawn(&r, "echo: tekrar")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A frozen chat island keeps the half-written message: the page saves it when told it
 /// freezes, its web view goes, and the island made again has the draft back in the composer
 /// and the chat drawn again (from the same pane, which kept following the chat).
