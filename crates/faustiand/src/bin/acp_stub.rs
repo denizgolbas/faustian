@@ -28,6 +28,8 @@
 //! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
 //! output in a console fence) and an edit (one `tool_call`, completed, with a diff and where).
+//! One containing "make-plan" sends a plan of three steps, then the same plan with the first
+//! done (each turn the same: a turn's plan is one item).
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -191,6 +193,19 @@ fn main() {
                         "update": {"sessionUpdate": "config_option_update", "configOptions": sub,
                             "_meta": {"claudeCode": {"parentToolUseId": "toolu_1"}}}}}),
                     );
+                }
+                if text.contains("make-plan") {
+                    let plan = |first: &str| {
+                        json!({"sessionUpdate": "plan", "entries": [
+                            {"content": "Read the code", "priority": "high", "status": first},
+                            {"content": "Change it", "priority": "medium", "status": "pending"},
+                            {"content": "Test it", "priority": "low", "status": "pending"}]})
+                    };
+                    for first in ["in_progress", "completed"] {
+                        send(
+                            &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": plan(first)}}),
+                        );
+                    }
                 }
                 if text.contains("run-tools") {
                     let up = |u: Value| {
