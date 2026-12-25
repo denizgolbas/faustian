@@ -471,3 +471,16 @@ fn a_permission_decision_becomes_permission_answer() {
         }]
     );
 }
+
+/// fa-chat-live passes these arguments to the hub as they are: the full form (v2's page cannot
+/// fetch the rest of a cut text) and the tail.
+#[test]
+fn the_subscribe_call_asks_for_the_full_form_and_a_tail() {
+    let mut pane = ChatPane::new(CHAT);
+    let out = pane.start();
+    let call = calls(&out)[0];
+    assert_eq!(call.op, "chat.subscribe");
+    assert_eq!(call.args["form"], "full");
+    assert_eq!(call.args["tail"], fa_chat_pane::pane::TAIL);
+    assert_eq!(call.tag, None);
+}

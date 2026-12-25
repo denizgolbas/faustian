@@ -1771,6 +1771,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "fa-chat-live"
+version = "0.0.0"
+dependencies = [
+ "fa-chat-pane",
+ "fa-island-proto",
+ "faustian-hub-client",
+ "faustian-hub-life",
+ "faustian-link",
+ "faustiand",
+ "s1-bridge",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "fa-chat-pane"
 version = "0.0.0"
 dependencies = [
