@@ -8,46 +8,80 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::mpsc;
 
-/// The link's end of a stream. Events are capped: a reader that falls `cap` items behind gets
-/// its stream ended ([`StreamTx::event`] says so) rather than the link holding them without bound
-/// (plan/05 §3.8.1 rule 1). Other items always go; there are a handful per reconnect.
+/// The link's end of a stream. Events are capped in count and in bytes (their size on the wire):
+/// a reader that falls behind by either gets its stream ended ([`StreamTx::event`] says so)
+/// rather than the link holding events without bound (plan/05 §3.8.1 rule 1). Other items always
+/// go; there are a handful per reconnect.
 pub(crate) struct StreamTx {
-    tx: mpsc::UnboundedSender<StreamItem>,
-    queued: Arc<AtomicUsize>,
-    cap: usize,
+    tx: mpsc::UnboundedSender<(StreamItem, usize)>,
+    held: Arc<Held>,
+    cap_items: usize,
+    cap_bytes: usize,
+}
+
+/// What a stream holds for its reader.
+#[derive(Default)]
+pub(crate) struct Held {
+    items: AtomicUsize,
+    bytes: AtomicUsize,
 }
 
 impl StreamTx {
-    pub(crate) fn new(cap: usize) -> (Self, mpsc::UnboundedReceiver<StreamItem>, Arc<AtomicUsize>) {
+    pub(crate) fn new(
+        cap_items: usize,
+        cap_bytes: usize,
+    ) -> (
+        Self,
+        mpsc::UnboundedReceiver<(StreamItem, usize)>,
+        Arc<Held>,
+    ) {
         let (tx, rx) = mpsc::unbounded_channel();
-        let queued = Arc::new(AtomicUsize::new(0));
+        let held = Arc::new(Held::default());
         let me = StreamTx {
             tx,
-            queued: queued.clone(),
-            cap: cap.max(1),
+            held: held.clone(),
+            cap_items: cap_items.max(1),
+            cap_bytes: cap_bytes.max(1),
         };
-        (me, rx, queued)
+        (me, rx, held)
     }
 
-    /// Queues an event; `false` (and nothing queued) when the reader is `cap` items behind.
-    pub(crate) fn event(&self, e: Event) -> bool {
-        if self.queued.load(Ordering::Acquire) >= self.cap {
+    /// Queues an event of `bytes` on the wire; `false` (and nothing queued) when the reader
+    /// would then be more than the caps behind.
+    pub(crate) fn event(&self, e: Event, bytes: usize) -> bool {
+        let items = self.held.items.load(Ordering::Acquire);
+        let held = self.held.bytes.load(Ordering::Acquire);
+        if items >= self.cap_items || held.saturating_add(bytes) > self.cap_bytes {
             return false;
         }
-        self.send(StreamItem::Event(e));
+        self.put(StreamItem::Event(e), bytes);
         true
     }
 
+    /// Queues an item that always goes (not counted against the byte cap).
     pub(crate) fn send(&self, item: StreamItem) {
+        self.put(item, 0);
+    }
+
+    fn put(&self, item: StreamItem, bytes: usize) {
         // Counted before it can be taken, so the reader's decrement never goes below zero.
-        self.queued.fetch_add(1, Ordering::AcqRel);
-        if self.tx.send(item).is_err() {
-            self.queued.fetch_sub(1, Ordering::AcqRel);
+        self.held.items.fetch_add(1, Ordering::AcqRel);
+        self.held.bytes.fetch_add(bytes, Ordering::AcqRel);
+        if self.tx.send((item, bytes)).is_err() {
+            self.held.items.fetch_sub(1, Ordering::AcqRel);
+            self.held.bytes.fetch_sub(bytes, Ordering::AcqRel);
         }
     }
 
-    pub(crate) fn cap(&self) -> usize {
-        self.cap
+    /// Why the stream is over its caps, for the error text.
+    pub(crate) fn why_full(&self) -> String {
+        let items = self.held.items.load(Ordering::Acquire);
+        let bytes = self.held.bytes.load(Ordering::Acquire);
+        format!(
+            "{items} unread items of {bytes} bytes, and the next would pass the cap of {} items \
+             or {} bytes",
+            self.cap_items, self.cap_bytes
+        )
     }
 }
 
@@ -74,9 +108,9 @@ pub enum StreamItem {
 /// A stream of events. Dropping it ends the follow or subscription at the hub.
 pub struct EventStream {
     pub(crate) id: u64,
-    pub(crate) rx: mpsc::UnboundedReceiver<StreamItem>,
-    /// Items queued and not yet taken (shared with [`StreamTx`]).
-    pub(crate) queued: Arc<AtomicUsize>,
+    pub(crate) rx: mpsc::UnboundedReceiver<(StreamItem, usize)>,
+    /// What is queued and not yet taken (shared with [`StreamTx`]).
+    pub(crate) held: Arc<Held>,
     pub(crate) cmd: mpsc::UnboundedSender<Cmd>,
     pub(crate) ended: bool,
 }
@@ -88,7 +122,7 @@ impl EventStream {
             return None;
         }
         let item = self.rx.recv().await;
-        self.took(&item);
+        let item = self.took(item);
         match &item {
             Some(StreamItem::End(_)) | None => self.ended = true,
             _ => {}
@@ -102,7 +136,7 @@ impl EventStream {
             return None;
         }
         let item = self.rx.try_recv().ok();
-        self.took(&item);
+        let item = self.took(item);
         if let Some(StreamItem::End(_)) = &item {
             self.ended = true;
         }
@@ -111,10 +145,11 @@ impl EventStream {
 }
 
 impl EventStream {
-    fn took(&self, item: &Option<StreamItem>) {
-        if item.is_some() {
-            self.queued.fetch_sub(1, Ordering::AcqRel);
-        }
+    fn took(&self, item: Option<(StreamItem, usize)>) -> Option<StreamItem> {
+        let (item, bytes) = item?;
+        self.held.items.fetch_sub(1, Ordering::AcqRel);
+        self.held.bytes.fetch_sub(bytes, Ordering::AcqRel);
+        Some(item)
     }
 }
 

@@ -230,3 +230,45 @@ async fn a_refusal_that_arrives_before_the_first_call_is_unauthenticated() {
         assert_eq!(hub.served(), 1, "round {round}: connected again");
     }
 }
+
+/// Delta review, blocking, over a real socket or pipe: the link holds 400 subscriptions, the
+/// cookie file changes and the connection drops. The re-dialled connection is refused after its
+/// welcome while the link writes the re-opens: every stream ends `unauthenticated`, and the hub
+/// serves exactly one more connection (it served about 130 in 3 s before the fix).
+#[tokio::test]
+async fn a_refused_redial_with_many_streams_ends_them_all_once() {
+    let dir = root();
+    let (hub, _task) = serve(dir.path());
+    let mut o = ConnectOpts::local(
+        &DataRoot::overridden(dir.path(), Channel::Preview),
+        "faustian-cli",
+    );
+    o.reconnect = Some(Backoff {
+        first: Duration::from_millis(20),
+        max: Duration::from_millis(200),
+        give_up_after: None,
+    });
+    let cookie = o.cookie.clone().unwrap();
+    let link = Link::connect(o).await.unwrap();
+    let mut streams = Vec::new();
+    for _ in 0..400 {
+        streams.push(link.subscribe(Subscription::chat("Recep")).await.unwrap().1);
+    }
+    auth::write_cookie(&cookie).unwrap(); // the hub keeps its own: ours is wrong now
+    hub.drop_all();
+    for (i, s) in streams.iter_mut().enumerate() {
+        let end = loop {
+            match next(s).await {
+                Some(StreamItem::End(e)) => break e,
+                Some(StreamItem::Disconnected(_)) => {}
+                other => panic!("stream {i}: {other:?}"),
+            }
+        };
+        assert_eq!(
+            (end.word(), end.exit()),
+            ("unauthenticated".into(), 5),
+            "stream {i}: {end}"
+        );
+    }
+    assert_eq!(hub.served(), 2, "one re-dial, then no more");
+}

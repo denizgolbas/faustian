@@ -78,6 +78,8 @@ pub struct MsgReader<R> {
     buf: Box<[u8]>,
     dropped: u64,
     repaired: u64,
+    /// The bytes the last item took on the wire.
+    last_len: usize,
 }
 
 impl<R: AsyncRead + Unpin> MsgReader<R> {
@@ -94,6 +96,7 @@ impl<R: AsyncRead + Unpin> MsgReader<R> {
             buf: vec![0; READ_CHUNK].into_boxed_slice(),
             dropped: 0,
             repaired: 0,
+            last_len: 0,
         }
     }
 
@@ -113,6 +116,19 @@ impl<R: AsyncRead + Unpin> MsgReader<R> {
         self.dropped
     }
 
+    /// The bytes the item [`MsgReader::next`] gave last took on the wire (with any lines or frames
+    /// skipped before it).
+    pub fn last_len(&self) -> usize {
+        self.last_len
+    }
+
+    fn held(&self) -> usize {
+        match &self.dec {
+            Decoder::Ndjson(d) => d.buffered(),
+            Decoder::Framed(d) => d.buffered(),
+        }
+    }
+
     /// NDJSON lines read only after [`lossy::repair`].
     pub fn repaired(&self) -> u64 {
         self.repaired
@@ -121,7 +137,9 @@ impl<R: AsyncRead + Unpin> MsgReader<R> {
     /// The next message, ping or binary frame; `Ok(None)` at the end of the stream.
     pub async fn next(&mut self) -> Result<Option<Incoming>, ReadError> {
         loop {
+            let before = self.held();
             if let Some(item) = self.decoded()? {
+                self.last_len = before.saturating_sub(self.held());
                 return Ok(Some(item));
             }
             let n = self

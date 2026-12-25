@@ -208,7 +208,8 @@ impl Dial for NewerHub {
                 let nonce = "ab".repeat(32);
                 let welcome = format!(
                     "{{\"t\":\"welcome\",\"protocol\":4,\"features\":[],\"client\":\"c1\",\
-                     \"nonce\":\"{nonce}\",\"newField\":[1,2],\"hub\":{{\"version\":\"9\",\"extra\":true}}}}\n"
+                     \"nonce\":\"{nonce}\",\"newField\":[1,2.50,1e3],\"hub\":{{\"version\":\"9\",\"extra\":true}},\
+                     \"odd\":\"\\ud83d\"}}\n"
                 );
                 w.write_all(welcome.as_bytes()).await.unwrap();
                 let _auth = lines.next_line().await;
@@ -247,12 +248,10 @@ async fn the_welcome_keeps_fields_this_build_does_not_know() {
     .expect("a welcome in time")
     .unwrap()
     .unwrap();
-    let v: Value = serde_json::from_str(&line).unwrap();
+    // Byte for byte, less the nonce: number spellings and a lone surrogate escape included.
     assert_eq!(
-        v,
-        json!({"t": "welcome", "protocol": 4, "features": [], "client": "c1",
-               "newField": [1, 2], "hub": {"version": "9", "extra": true}}),
-        "{line}"
+        line,
+        r#"{"t":"welcome","protocol":4,"features":[],"client":"c1","newField":[1,2.50,1e3],"hub":{"version":"9","extra":true},"odd":"\ud83d"}"#
     );
     drop(cw);
     far.abort();

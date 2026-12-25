@@ -665,31 +665,43 @@ struct ByeDialer {
     dials: Mutex<usize>,
 }
 
+fn ndjson_line(m: &faustian_proto::Msg) -> Vec<u8> {
+    let mut v = Vec::new();
+    faustian_proto::ndjson::encode(m, &mut v).unwrap();
+    v
+}
+
+fn welcome_line() -> Vec<u8> {
+    ndjson_line(&faustian_proto::Msg::Welcome(
+        serde_json::from_value(json!({"protocol": 4, "features": [], "client": "c1"})).unwrap(),
+    ))
+}
+
+fn bye_line(code: ErrorCode) -> Vec<u8> {
+    ndjson_line(&faustian_proto::Msg::Bye(faustian_proto::Bye {
+        code,
+        error: Some("refused".into()),
+    }))
+}
+
+/// A welcome, then `bye{code}` readable only once a write has failed.
+fn bye_on_write(code: ErrorCode) -> faustian_link::transport::DialFuture<'static> {
+    let io = ByeThenBrokenPipe {
+        st: Arc::new(Mutex::new(ByeState {
+            welcome: welcome_line(),
+            bye: bye_line(code),
+            welcomed: false,
+            released: false,
+            waker: None,
+        })),
+    };
+    Box::pin(async move { Ok(faustian_link::Dialed::plain(Box::new(io))) })
+}
+
 impl faustian_link::Dial for ByeDialer {
     fn dial(&self) -> faustian_link::transport::DialFuture<'_> {
         *self.dials.lock().unwrap() += 1;
-        let line = |m: &faustian_proto::Msg| {
-            let mut v = Vec::new();
-            faustian_proto::ndjson::encode(m, &mut v).unwrap();
-            v
-        };
-        let welcome = line(&faustian_proto::Msg::Welcome(
-            serde_json::from_value(json!({"protocol": 4, "features": [], "client": "c1"})).unwrap(),
-        ));
-        let bye = line(&faustian_proto::Msg::Bye(faustian_proto::Bye {
-            code: self.code,
-            error: Some("refused".into()),
-        }));
-        let io = ByeThenBrokenPipe {
-            st: Arc::new(Mutex::new(ByeState {
-                welcome,
-                bye,
-                welcomed: false,
-                released: false,
-                waker: None,
-            })),
-        };
-        Box::pin(async move { Ok(faustian_link::Dialed::plain(Box::new(io))) })
+        bye_on_write(self.code)
     }
 }
 
@@ -794,7 +806,8 @@ async fn a_slow_reader_gets_too_slow_and_the_stream_is_closed() {
             // TOO_SLOW is `disconnected`, exit 3, in the CLI's table (schema/ops.json).
             assert_eq!(e.code(), Some(ErrorCode::TooSlow), "{e}");
             assert_eq!((e.word(), e.exit()), ("disconnected".into(), 3));
-            assert!(e.to_string().contains("4 items behind"), "{e}");
+            assert!(e.to_string().contains("4 unread items"), "{e}");
+            assert!(e.to_string().contains("cap of 4 items"), "{e}");
         }
         other => panic!("{other:?}"),
     }
@@ -1019,4 +1032,256 @@ async fn calls_never_written_wait_for_the_next_connection() {
     assert_eq!(b.unwrap_err().word(), "disconnected");
     assert_eq!(c.unwrap(), json!({"n": 3}));
     assert_eq!(*dialer.dials.lock().unwrap(), 3);
+}
+
+// ---------------------------------------------------------------- delta review (PR #164)
+
+/// A welcome and then `bye{code}`, both readable at once; then the end. Writes succeed.
+struct WelcomeThenBye {
+    data: Vec<u8>,
+    at: usize,
+}
+
+impl AsyncRead for WelcomeThenBye {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let n = (self.data.len() - self.at).min(buf.remaining());
+        let at = self.at;
+        buf.put_slice(&self.data[at..at + n]);
+        self.at += n;
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl AsyncWrite for WelcomeThenBye {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Poll::Ready(Ok(buf.len()))
+    }
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+/// The test hub's first connection; every later dial is taken and refused.
+struct ThenRefuse {
+    hub: TestHub,
+    code: ErrorCode,
+    /// The bye is readable at once (a flapping hub) instead of after a failed write.
+    at_once: bool,
+    dials: Mutex<Vec<tokio::time::Instant>>,
+}
+
+impl faustian_link::Dial for ThenRefuse {
+    fn dial(&self) -> faustian_link::transport::DialFuture<'_> {
+        let n = {
+            let mut d = self.dials.lock().unwrap();
+            d.push(tokio::time::Instant::now());
+            d.len()
+        };
+        if n == 1 {
+            return faustian_link::Dial::dial(&self.hub);
+        }
+        if !self.at_once {
+            return bye_on_write(self.code);
+        }
+        let mut data = welcome_line();
+        data.extend(bye_line(self.code));
+        let io = WelcomeThenBye { data, at: 0 };
+        Box::pin(async move { Ok(faustian_link::Dialed::plain(Box::new(io))) })
+    }
+}
+
+fn then_refuse(hub: &TestHub, code: ErrorCode, at_once: bool) -> Arc<ThenRefuse> {
+    Arc::new(ThenRefuse {
+        hub: hub.clone(),
+        code,
+        at_once,
+        dials: Mutex::new(Vec::new()),
+    })
+}
+
+/// Delta review, blocking: the re-dialled connection's first write (400 re-opens) fails, and
+/// the hub's bye still decides: every stream gets `End` with its word, and there is no third
+/// dial.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_on_a_redialled_connection_ends_every_stream_without_more_dials() {
+    for (code, word, exit) in [
+        (ErrorCode::Unauthenticated, "unauthenticated", 5),
+        (ErrorCode::Protocol, "protocol", 10),
+    ] {
+        let hub = TestHub::new();
+        let dialer = then_refuse(&hub, code, false);
+        let mut o = ConnectOpts::new(Target::Custom(dialer.clone()), "faustian-cli");
+        o.reconnect = Some(Backoff {
+            first: Duration::from_millis(100),
+            max: Duration::from_secs(1),
+            give_up_after: Some(Duration::from_secs(20)),
+        });
+        let link = Link::connect(o).await.unwrap();
+        let mut streams = Vec::new();
+        for _ in 0..400 {
+            streams.push(link.subscribe(Subscription::chat("Recep")).await.unwrap().1);
+        }
+        hub.drop_all();
+        for s in &mut streams {
+            assert!(matches!(next(s).await, Some(StreamItem::Disconnected(_))));
+            match next(s).await {
+                Some(StreamItem::End(e)) => {
+                    assert_eq!((e.word(), e.exit()), (word.into(), exit), "{e}")
+                }
+                other => panic!("{word}: {other:?}"),
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(
+            dialer.dials.lock().unwrap().len(),
+            2,
+            "{word}: dialled again"
+        );
+        let err = link
+            .call_raw("hub.status", Value::Null, None)
+            .await
+            .unwrap_err();
+        assert_eq!(err.word(), word);
+    }
+}
+
+/// Delta review, blocking: a call made while offline gets the refusal's word, not
+/// `disconnected`, when its write is what fails.
+#[tokio::test(start_paused = true)]
+async fn a_queued_call_gets_the_refusal_of_the_redialled_connection() {
+    let hub = TestHub::new();
+    let dialer = then_refuse(&hub, ErrorCode::Unauthenticated, false);
+    let mut o = ConnectOpts::new(Target::Custom(dialer.clone()), "faustian-cli");
+    o.reconnect = Some(Backoff::default());
+    let link = Link::connect(o).await.unwrap();
+    hub.drop_all();
+    tokio::time::sleep(Duration::from_millis(10)).await; // offline now
+    let err = link
+        .call_raw("hub.status", Value::Null, None)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (err.word(), err.exit()),
+        ("unauthenticated".into(), 5),
+        "{err}"
+    );
+    assert_eq!(dialer.dials.lock().unwrap().len(), 2);
+}
+
+/// Delta review, the floor: a hub that takes every dial and drops it at once (a retryable
+/// DRAINING bye) is dialled ever more slowly, and `give_up_after` counts from the first drop, so
+/// even a retryable close cannot make a dial loop; every stream gets `End`.
+#[tokio::test(start_paused = true)]
+async fn a_flapping_hub_is_dialled_with_back_off_and_given_up_on() {
+    let hub = TestHub::new();
+    let dialer = then_refuse(&hub, ErrorCode::Draining, true);
+    let mut o = ConnectOpts::new(Target::Custom(dialer.clone()), "faustian-cli");
+    o.reconnect = Some(Backoff {
+        first: Duration::from_millis(100),
+        max: Duration::from_secs(1),
+        give_up_after: None,
+    });
+    let link = Link::connect(o).await.unwrap();
+    let start = tokio::time::Instant::now();
+    hub.drop_all();
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    let dials = dialer.dials.lock().unwrap().len();
+    // 100, 200, 400, 800 ms, then 1 s each: about 60 in 60 s (it was one per 100 ms).
+    assert!(
+        (50..=70).contains(&dials),
+        "{dials} dials in 60 s: {:?}",
+        dialer
+            .dials
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|t| (*t - start).as_millis())
+            .collect::<Vec<_>>()
+    );
+    drop(link);
+
+    let hub = TestHub::new();
+    let dialer = then_refuse(&hub, ErrorCode::Draining, true);
+    let mut o = ConnectOpts::new(Target::Custom(dialer.clone()), "faustian-cli");
+    o.reconnect = Some(Backoff {
+        first: Duration::from_millis(100),
+        max: Duration::from_secs(1),
+        give_up_after: Some(Duration::from_secs(20)),
+    });
+    let link = Link::connect(o).await.unwrap();
+    let mut streams = Vec::new();
+    for _ in 0..400 {
+        streams.push(link.subscribe(Subscription::chat("Recep")).await.unwrap().1);
+    }
+    hub.drop_all();
+    for s in &mut streams {
+        let end = loop {
+            match next(s).await {
+                Some(StreamItem::End(e)) => break e,
+                Some(StreamItem::Disconnected(_)) => {}
+                other => panic!("{other:?}"),
+            }
+        };
+        assert!(end.to_string().contains("gave up reconnecting"), "{end}");
+    }
+    let dials = dialer.dials.lock().unwrap().len();
+    assert!(dials <= 25, "{dials} dials before giving up after 20 s");
+}
+
+/// Delta review note 1: the stream cap holds in bytes too. Events of 1 MiB against the default
+/// 8 MiB: the reader that does not read gets fewer than 8 of them, then `End(TOO_SLOW)`.
+#[tokio::test(start_paused = true)]
+async fn large_events_meet_the_byte_cap() {
+    let hub = TestHub::new();
+    let link = Link::connect(opts(&hub)).await.unwrap();
+    let (_, mut s) = link.subscribe(Subscription::chat("Recep")).await.unwrap();
+    let big = "y".repeat(1024 * 1024);
+    for _ in 0..12 {
+        hub.change("Deli Recep", &big);
+    }
+    link.call_raw("hub.status", Value::Null, None)
+        .await
+        .unwrap();
+    let (seqs, end) = events_until_other(&mut s).await;
+    assert!(
+        (1..8).contains(&seqs.len()),
+        "{} events of 1 MiB held",
+        seqs.len()
+    );
+    match end {
+        Some(StreamItem::End(e)) => {
+            assert_eq!(e.code(), Some(ErrorCode::TooSlow), "{e}");
+            assert!(e.to_string().contains("8388608 bytes"), "{e}");
+        }
+        other => panic!("{other:?}"),
+    }
+    link.call_raw("hub.status", Value::Null, None)
+        .await
+        .unwrap();
+    assert_eq!(hub.calls("chat.unsubscribe").len(), 1);
+}
+
+/// Delta review note 2: a hostile target set on the public field is refused before ssh starts
+/// (the program here does not exist: starting it would be `not-running`).
+#[tokio::test]
+async fn an_ssh_target_is_checked_before_ssh_starts() {
+    let mut t = faustian_link::SshTarget::new("-oProxyCommand=evil");
+    t.program = "/nonexistent/ssh-must-not-start".into();
+    let err = Link::connect(ConnectOpts::new(Target::Ssh(t), "faustian-cli"))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(err.code(), Some(ErrorCode::BadArgs), "{err}");
+    assert_eq!(err.exit(), 2, "{err}");
 }

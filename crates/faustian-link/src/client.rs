@@ -87,7 +87,13 @@ pub struct ConnectOpts {
     /// How many items a stream holds for a reader that does not keep up before the link ends it
     /// with `too-slow` (and closes it at the hub). Not back-pressure: see the crate docs.
     pub stream_queue: usize,
+    /// The same, in bytes on the wire: whichever is reached first ends the stream.
+    pub stream_bytes: usize,
 }
+
+/// The default [`ConnectOpts::stream_bytes`]: plan/05 §3.8.1's outbound cap for a `cli`
+/// connection (8 MB), applied per stream on the client side.
+pub const STREAM_BYTES: usize = 8 * 1024 * 1024;
 
 /// The default [`ConnectOpts::stream_queue`].
 pub const STREAM_QUEUE: usize = 1024;
@@ -108,6 +114,7 @@ impl std::fmt::Debug for ConnectOpts {
             .field("reconnect", &self.reconnect)
             .field("features", &self.features)
             .field("stream_queue", &self.stream_queue)
+            .field("stream_bytes", &self.stream_bytes)
             .finish()
     }
 }
@@ -134,6 +141,7 @@ impl ConnectOpts {
             reconnect: None,
             features: vec!["page".into()],
             stream_queue: STREAM_QUEUE,
+            stream_bytes: STREAM_BYTES,
         }
     }
 
@@ -220,6 +228,7 @@ struct Shared {
     ids: AtomicU64,
     timeout: Duration,
     stream_queue: usize,
+    stream_bytes: usize,
     stats: Mutex<Stats>,
 }
 
@@ -286,6 +295,7 @@ impl Link {
             ids: AtomicU64::new(1),
             timeout: opts.timeout,
             stream_queue: opts.stream_queue,
+            stream_bytes: opts.stream_bytes,
             stats: Mutex::new(Stats {
                 connections: 1,
                 ..Stats::default()
@@ -302,6 +312,9 @@ impl Link {
             reopen_at: None,
             abandoned: HashMap::new(),
             too_slow: Vec::new(),
+            size: 0,
+            next_wait: Duration::ZERO,
+            trouble_since: None,
         };
         tokio::spawn(actor.run(conn));
         Ok(Link {
@@ -418,7 +431,7 @@ impl Link {
 
     async fn open(&self, spec: Spec) -> Result<(Value, EventStream), LinkError> {
         let id = self.shared.ids.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx, queued) = StreamTx::new(self.shared.stream_queue);
+        let (tx, rx, held) = StreamTx::new(self.shared.stream_queue, self.shared.stream_bytes);
         let (reply, answer) = oneshot::channel();
         self.cmd
             .send(Cmd::Open {
@@ -431,7 +444,7 @@ impl Link {
         let stream = EventStream {
             id,
             rx,
-            queued,
+            held,
             cmd: self.cmd.clone(),
             ended: false,
         };
@@ -658,14 +671,22 @@ struct Actor {
     waiting: Vec<Waiting>,
     streams: HashMap<u64, StreamEntry>,
     /// Events for a subscription whose re-open answer (with its new `sub`) is still to come.
-    orphans: Vec<Event>,
+    orphans: Vec<(Event, usize)>,
     /// When to try re-opening streams whose re-open failed.
     reopen_at: Option<Instant>,
     /// Streams dropped while their (re-)open answer was on its way: closed at the hub once it
     /// comes.
     abandoned: HashMap<u64, Spec>,
-    /// Streams whose reader fell `stream_queue` items behind: ended and closed after this message.
+    /// Streams whose reader fell behind by `stream_queue` items or `stream_bytes`: ended and
+    /// closed after this message.
     too_slow: Vec<u64>,
+    /// The wire size of the message being handled.
+    size: usize,
+    /// The reconnect floor: the wait before the next dial, kept across connections that did not
+    /// last [`STABLE`] (so a hub that takes every connection and drops it at once cannot make the
+    /// link dial in a loop), and since when the link has had no stable connection.
+    next_wait: Duration,
+    trouble_since: Option<Instant>,
 }
 
 const ORPHANS_MAX: usize = 10_000;
@@ -676,9 +697,13 @@ const DRAIN_WAIT: Duration = Duration::from_millis(500);
 /// The shortest reconnect wait (a zero `Backoff.first` would dial in a tight loop).
 const MIN_WAIT: Duration = Duration::from_millis(10);
 
+/// A connection that lasted this long was healthy: the next drop starts the back-off afresh.
+const STABLE: Duration = Duration::from_secs(10);
+
 #[allow(clippy::large_enum_variant)] // see codec::Incoming
 enum FromReader {
-    Got(Incoming),
+    /// An item and its size on the wire.
+    Got(Incoming, usize),
     Ended(LinkError),
 }
 
@@ -690,14 +715,15 @@ impl Actor {
         let mut reader = Some(reader);
         let mut reopen = false;
         loop {
-            let lost = match (reopen, reader.take()) {
-                (true, Some(r)) => match self.after_reconnect(&mut writer).await {
-                    Ok(()) => self.connected(&mut writer, r).await,
-                    Err(e) => Lost::Dropped(e),
-                },
-                (_, Some(r)) => self.connected(&mut writer, r).await,
-                (_, None) => Lost::Dropped(LinkError::Disconnected("no reader".into())),
+            let since = Instant::now();
+            let lost = match reader.take() {
+                Some(r) => self.connected(&mut writer, r, reopen).await,
+                None => Lost::Dropped(LinkError::Disconnected("no reader".into())),
             };
+            if since.elapsed() >= STABLE {
+                self.next_wait = Duration::ZERO;
+                self.trouble_since = None;
+            }
             let err = match lost {
                 Lost::Closed => {
                     let _ = writer.shutdown().await;
@@ -737,41 +763,54 @@ impl Actor {
         &mut self,
         writer: &mut MsgWriter<WriteHalf<BoxIo>>,
         reader: MsgReader<ReadHalf<BoxIo>>,
+        reopen: bool,
     ) -> Lost {
         // The reader runs in its own task: reading is then never cancelled half-way, and a busy
-        // writer does not stop reading.
+        // writer does not stop reading. It starts before anything is written, so every write on
+        // this connection (re-opens and queued calls after a reconnect, calls, pongs, timed
+        // re-opens) fails into the one place below that reads what the hub said first.
         let (in_tx, mut in_rx) = mpsc::channel::<FromReader>(64);
         let shared = self.shared.clone();
         let reading = tokio::spawn(read_loop(reader, in_tx, shared));
-        let result = loop {
-            tokio::select! {
-                cmd = self.cmd.recv() => {
-                    let Some(cmd) = cmd else { break Lost::Closed };
-                    match self.on_cmd(cmd, writer, true).await {
-                        Ok(true) => {}
-                        Ok(false) => break Lost::Closed,
-                        Err(e) => break Lost::Dropped(e),
+        let first = if reopen {
+            self.after_reconnect(writer).await.err()
+        } else {
+            None
+        };
+        let result = if let Some(e) = first {
+            Lost::Dropped(e)
+        } else {
+            loop {
+                tokio::select! {
+                    cmd = self.cmd.recv() => {
+                        let Some(cmd) = cmd else { break Lost::Closed };
+                        match self.on_cmd(cmd, writer, true).await {
+                            Ok(true) => {}
+                            Ok(false) => break Lost::Closed,
+                            Err(e) => break Lost::Dropped(e),
+                        }
                     }
-                }
-                got = in_rx.recv() => match got {
-                    Some(FromReader::Got(Incoming::Msg(m))) => {
-                        if let Err(e) = self.on_msg(m, writer).await {
+                    got = in_rx.recv() => match got {
+                        Some(FromReader::Got(Incoming::Msg(m), size)) => {
+                            self.size = size;
+                            if let Err(e) = self.on_msg(m, writer).await {
+                                break Lost::Dropped(e);
+                            }
+                        }
+                        Some(FromReader::Got(Incoming::Ping(t), _)) => {
+                            if let Err(e) = writer.send_frame(&Frame::Pong(t)).await {
+                                break Lost::Dropped(write_error(e));
+                            }
+                        }
+                        Some(FromReader::Got(..)) => {}
+                        Some(FromReader::Ended(e)) => break Lost::Dropped(e),
+                        None => break Lost::Dropped(LinkError::Disconnected("the reader stopped".into())),
+                    },
+                    _ = until(self.reopen_at) => {
+                        self.reopen_at = None;
+                        if let Err(e) = self.reopen_streams(writer).await {
                             break Lost::Dropped(e);
                         }
-                    }
-                    Some(FromReader::Got(Incoming::Ping(t))) => {
-                        if let Err(e) = writer.send_frame(&Frame::Pong(t)).await {
-                            break Lost::Dropped(write_error(e));
-                        }
-                    }
-                    Some(FromReader::Got(_)) => {}
-                    Some(FromReader::Ended(e)) => break Lost::Dropped(e),
-                    None => break Lost::Dropped(LinkError::Disconnected("the reader stopped".into())),
-                },
-                _ = until(self.reopen_at) => {
-                    self.reopen_at = None;
-                    if let Err(e) = self.reopen_streams(writer).await {
-                        break Lost::Dropped(e);
                     }
                 }
             }
@@ -797,17 +836,21 @@ impl Actor {
         let deadline = Instant::now() + DRAIN_WAIT;
         loop {
             match tokio::time::timeout_at(deadline, in_rx.recv()).await {
-                Ok(Some(FromReader::Got(Incoming::Msg(m @ Msg::Bye(_))))) => {
+                Ok(Some(FromReader::Got(Incoming::Msg(m @ Msg::Bye(_)), _))) => {
                     return match self.on_msg(m, writer).await {
                         Err(bye) => bye,
                         Ok(()) => err,
                     };
                 }
-                Ok(Some(FromReader::Got(Incoming::Msg(m @ (Msg::Result(_) | Msg::Event(_)))))) => {
+                Ok(Some(FromReader::Got(
+                    Incoming::Msg(m @ (Msg::Result(_) | Msg::Event(_))),
+                    size,
+                ))) => {
+                    self.size = size;
                     // Writes it may cause fail on the dead connection; that changes nothing.
                     let _ = self.on_msg(m, writer).await;
                 }
-                Ok(Some(FromReader::Got(_))) => {}
+                Ok(Some(FromReader::Got(..))) => {}
                 Ok(Some(FromReader::Ended(_)) | None) | Err(_) => return err,
             }
         }
@@ -1009,9 +1052,9 @@ impl Actor {
             entry.tx.send(StreamItem::End(LinkError::Hub {
                 code: Some(faustian_proto::ErrorCode::TooSlow),
                 message: format!(
-                    "the stream's reader fell {} items behind; the link ended the stream \
-                     (ConnectOpts::stream_queue)",
-                    entry.tx.cap()
+                    "the stream's reader fell behind ({}); the link ended the stream \
+                     (ConnectOpts::stream_queue, stream_bytes)",
+                    entry.tx.why_full()
                 ),
                 detail: None,
                 retry_after_ms: None,
@@ -1179,7 +1222,7 @@ impl Actor {
             match target {
                 Some((id, entry)) => {
                     if entry.take_event(&e) {
-                        if !entry.tx.event(e) && !self.too_slow.contains(id) {
+                        if !entry.tx.event(e, self.size) && !self.too_slow.contains(id) {
                             self.too_slow.push(*id);
                         }
                     } else {
@@ -1192,7 +1235,7 @@ impl Actor {
                         .values()
                         .any(|s| matches!(s.spec, Spec::Sub(_)) && s.state != StreamState::Open);
                     if waiting && self.orphans.len() < ORPHANS_MAX {
-                        self.orphans.push(e);
+                        self.orphans.push((e, self.size));
                     }
                 }
             }
@@ -1212,7 +1255,7 @@ impl Actor {
                 if gone {
                     entry.tx.send(StreamItem::Event(e.clone()));
                     ended.push(*id);
-                } else if !entry.tx.event(e.clone()) && !self.too_slow.contains(id) {
+                } else if !entry.tx.event(e.clone(), self.size) && !self.too_slow.contains(id) {
                     self.too_slow.push(*id);
                 }
             }
@@ -1234,9 +1277,12 @@ impl Actor {
             return;
         }
         let orphans = std::mem::take(&mut self.orphans);
-        for e in orphans {
+        let size = self.size;
+        for (e, n) in orphans {
+            self.size = n;
             self.on_event(e);
         }
+        self.size = size;
     }
 
     fn answer(&mut self, p: Pending, res: Result<Value, LinkError>) {
@@ -1306,8 +1352,16 @@ impl Actor {
 
     /// Dials again with back-off, serving commands meanwhile. `Ok(None)`: the link was closed.
     async fn reconnect(&mut self, backoff: Backoff) -> Result<Option<Conn>, LinkError> {
-        let since = Instant::now();
-        let mut wait = backoff.first.max(MIN_WAIT);
+        // Since the last stable connection, and from the wait the last short one left: a hub
+        // that answers every dial and drops it at once is dialled ever more slowly, and
+        // `give_up_after` counts from the first of those drops.
+        let since = *self.trouble_since.get_or_insert_with(Instant::now);
+        let mut wait = if self.next_wait.is_zero() {
+            backoff.first
+        } else {
+            self.next_wait
+        }
+        .max(MIN_WAIT);
         let mut last = LinkError::Disconnected("not reconnected yet".into());
         loop {
             if let Some(limit) = backoff.give_up_after
@@ -1347,7 +1401,10 @@ impl Actor {
                 }
             };
             match shaken {
-                Ok(conn) => return Ok(Some(conn)),
+                Ok(conn) => {
+                    self.next_wait = (wait * 2).min(backoff.max.max(MIN_WAIT));
+                    return Ok(Some(conn));
+                }
                 // UNAUTHENTICATED, wrong-owner, PROTOCOL: dialling again cannot help.
                 Err(e) if !e.may_retry() => return Err(e),
                 Err(e) => last = e,
@@ -1556,7 +1613,7 @@ async fn read_loop(
             (dropped, repaired) = (reader.dropped(), reader.repaired());
         }
         let msg = match item {
-            Ok(Some(i)) => FromReader::Got(i),
+            Ok(Some(i)) => FromReader::Got(i, reader.last_len()),
             Ok(None) => FromReader::Ended(LinkError::Disconnected(
                 "the hub closed the connection".into(),
             )),

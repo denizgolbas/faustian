@@ -96,7 +96,9 @@ where
             }
             // The welcome goes on as the hub wrote it, less its nonce: fields this build does not
             // know reach the client too.
-            output.write_all(&without_nonce(&first, framing)?).await?;
+            output
+                .write_all(&without_nonce(&first, framing, &nonce)?)
+                .await?;
         }
         _ => output.write_all(&first.bytes).await?,
     }
@@ -158,7 +160,7 @@ async fn read_one<R: AsyncRead + Unpin>(
                         buf = rest; // a blank line is skipped, as the codec does
                         continue;
                     }
-                    let msg = serde_json::from_slice(line).ok();
+                    let msg = parse(line);
                     let at = line.as_ptr() as usize - buf.as_ptr() as usize;
                     let json = at..at + line.len();
                     return Ok(Some(Raw {
@@ -186,7 +188,7 @@ async fn read_one<R: AsyncRead + Unpin>(
                         let rest = buf.split_off(end);
                         let kind = buf[start + 4];
                         let msg = (kind == 0)
-                            .then(|| serde_json::from_slice(&buf[start + FRAME_HEAD..]).ok())
+                            .then(|| parse(&buf[start + FRAME_HEAD..]))
                             .flatten();
                         return Ok(Some(Raw {
                             bytes: buf,
@@ -204,14 +206,21 @@ async fn read_one<R: AsyncRead + Unpin>(
     }
 }
 
-/// `raw`'s message with its top-level `nonce` taken out, in `framing`; every other field (and its
-/// order) as the hub wrote it.
-fn without_nonce(raw: &Raw, framing: Framing) -> Result<Vec<u8>, LinkError> {
-    let mut v: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_slice(&raw.bytes[raw.json.clone()])
-            .map_err(|e| LinkError::Io(std::io::Error::other(e.to_string())))?;
-    v.remove("nonce");
-    let json = serde_json::to_vec(&v).map_err(|e| LinkError::Io(std::io::Error::other(e)))?;
+/// `raw`'s message with its top-level `nonce` taken out, in `framing`; every other byte as the
+/// hub wrote it.
+fn without_nonce(raw: &Raw, framing: Framing, nonce: &str) -> Result<Vec<u8>, LinkError> {
+    let text = &raw.bytes[raw.json.clone()];
+    let json = match cut_member(text, nonce) {
+        Some(j) => j,
+        // Not written the compact way: parse and write again (other fields kept, numbers may
+        // be spelt differently).
+        None => {
+            let mut v: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(text)
+                .map_err(|e| LinkError::Io(std::io::Error::other(e.to_string())))?;
+            v.remove("nonce");
+            serde_json::to_vec(&v).map_err(|e| LinkError::Io(std::io::Error::other(e)))?
+        }
+    };
     let mut out = Vec::with_capacity(json.len() + FRAME_HEAD);
     match framing {
         Framing::Ndjson => {
@@ -225,6 +234,34 @@ fn without_nonce(raw: &Raw, framing: Framing) -> Result<Vec<u8>, LinkError> {
         }
     }
     Ok(out)
+}
+
+/// Cuts `"nonce":"<nonce>"` and one comma beside it out of a compact JSON object, byte for byte.
+/// The nonce is 64 hex digits, so its text cannot occur inside another string. `None` when it is
+/// not there in that form.
+fn cut_member(text: &[u8], nonce: &str) -> Option<Vec<u8>> {
+    let member = format!("\"nonce\":\"{nonce}\"");
+    let at = text
+        .windows(member.len())
+        .position(|w| w == member.as_bytes())?;
+    let end = at + member.len();
+    let (from, to) = if text.get(end) == Some(&b',') {
+        (at, end + 1)
+    } else if at > 0 && text[at - 1] == b',' {
+        (at - 1, end)
+    } else {
+        (at, end)
+    };
+    let mut out = text[..from].to_vec();
+    out.extend_from_slice(&text[to..]);
+    Some(out)
+}
+
+/// A message, read as the client's codec reads it (a lone surrogate repaired), only to look at.
+fn parse(json: &[u8]) -> Option<Msg> {
+    serde_json::from_slice(json).ok().or_else(|| {
+        crate::lossy::repair(json).and_then(|fixed| serde_json::from_slice(&fixed).ok())
+    })
 }
 
 fn encode(msg: &Msg, framing: Framing) -> Result<Vec<u8>, LinkError> {

@@ -104,6 +104,9 @@ impl SshTarget {
     /// the command is not empty. [`SshTarget::dial`] runs it, as the fields are public.
     pub fn check(&self) -> Result<(), String> {
         check_destination(&self.destination)?;
+        if self.port == Some(0) {
+            return Err("port 0".into());
+        }
         if self.command.is_empty() {
             return Err("no command for the far side".into());
         }
@@ -323,6 +326,10 @@ pub fn check_destination(dest: &str) -> Result<(), String> {
         if w.is_empty() {
             return Err(format!("no {what}"));
         }
+        // A DNS name is at most 253 characters; a user name is no longer than that either.
+        if w.len() > 253 {
+            return Err(format!("the {what} is longer than 253 characters"));
+        }
         if w.starts_with('-') {
             return Err(format!("the {what} starts with '-'"));
         }
@@ -413,7 +420,11 @@ mod tests {
         ] {
             assert!(SshTarget::new(dest).check().is_err(), "check took {dest:?}");
         }
+        assert!(SshTarget::parse(&format!("ssh://{}", "h".repeat(300))).is_err());
         let mut t = SshTarget::new("host");
+        t.port = Some(0);
+        assert!(t.check().is_err(), "port 0 on the field");
+        t.port = None;
         t.command = vec!["faustian".into(), "x\ny".into()];
         assert!(t.check().is_err(), "a control character in the command");
         t.command.clear();
