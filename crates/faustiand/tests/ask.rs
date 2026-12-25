@@ -54,6 +54,12 @@ fn ask_starts_the_hub_sends_and_prints_the_streamed_answer() {
         "the refused permission is reported: {err:?}"
     );
 
+    // A turn that ends for another reason than the end of the answer says so.
+    let (code, out, err) = ask(&home, &folder, "please refuse");
+    assert_eq!(code, 0, "stderr {err:?}");
+    assert_eq!(out.trim(), "echo: please refuse");
+    assert!(err.contains("the turn ended: refusal"), "{err:?}");
+
     let (code, _, err) = ask(&home, &folder, "exit now");
     assert_eq!(code, 1, "an agent that exits fails the chat");
     assert!(err.contains("exited"), "{err:?}");
@@ -74,7 +80,7 @@ fn ask_starts_the_hub_sends_and_prints_the_streamed_answer() {
             .await
             .expect("the hub is still running");
         let chats = client.call_raw("chats.list", json!({})).await.unwrap();
-        assert_eq!(chats.as_array().unwrap().len(), 3, "{chats}");
+        assert_eq!(chats.as_array().unwrap().len(), 4, "{chats}");
         let stop = client.call_raw("hub.stop", json!({})).await.unwrap();
         assert_eq!(stop["stopping"], true);
     });
