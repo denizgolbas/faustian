@@ -562,7 +562,7 @@ export interface ChatSummary {
   /** With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say. */
   resetsAt?: number;
   title?: string;
-  /** Its agent's settings, as the agent offers them (ACP configOptions): {id, name, category, current, currentName, choices: [{value, name}]}; none while no agent runs. chat.option sets one. */
+  /** Its agent's settings, as the agent offers them (ACP configOptions): {id, name, category, current, currentName, choices: [{value, name, automatic?}]}; automatic: true marks a choice that lets the agent act without asking (chat.option sets it only when confirmed). None while no agent runs. chat.option sets one. */
   options?: unknown[];
   startedBy?: Record<string, unknown>;
   you?: boolean;
