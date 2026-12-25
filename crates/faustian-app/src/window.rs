@@ -4,9 +4,11 @@
 //! frames).
 
 use std::{
-    path::PathBuf,
     rc::Rc,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -22,7 +24,8 @@ use gpui::{
 use s1_bridge::{origin::Platform, session::Inbound};
 use serde_json::json;
 
-use super::host::{Inbox, Incoming, Island, Spec};
+#[cfg(target_os = "macos")]
+use crate::mac::host::{Inbox, Incoming, Island, Spec};
 
 const ISLAND_BG: u32 = 0x0e0e11;
 const TICK: Duration = Duration::from_millis(16);
@@ -101,19 +104,16 @@ struct SmokeChat {
     state: String,
     drawn: Arc<Mutex<Option<String>>>,
     ticks: u32,
+    /// A permission card's "allow once" was pressed.
+    allowed: Arc<AtomicBool>,
 }
+
+/// Presses the first open permission card's "allow once" button (`--smoke-chat`).
+const ALLOW_JS: &str = "(() => { const b = document.querySelector('button[data-act=\"decide\"].pri'); \
+     if (!b) return 'none'; b.click(); return 'clicked'; })()";
 
 fn report(event: &str, fields: serde_json::Value) {
     println!("{}", event_line(event, fields));
-}
-
-/// Where a new chat's agent works: the folder the app was started in, else the home folder.
-fn chat_folder() -> PathBuf {
-    std::env::current_dir()
-        .ok()
-        .filter(|d| d.parent().is_some())
-        .or_else(faustian_link::discover::home_from_env)
-        .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 impl AppWindow {
@@ -166,6 +166,7 @@ impl AppWindow {
                 state: String::new(),
                 drawn: Arc::default(),
                 ticks: 0,
+                allowed: Arc::default(),
             }),
         }
     }
@@ -251,6 +252,20 @@ impl AppWindow {
             return;
         }
         if sc.ticks.is_multiple_of(15) {
+            // A permission card on the page: press its "allow once" button the way a click
+            // would (the page's own handler sends `chat.decide`).
+            if pane.model().is_some_and(|m| {
+                m.items()
+                    .any(|i| i["kind"] == "permission" && i["state"] == "open")
+            }) && !sc.allowed.load(Ordering::Relaxed)
+            {
+                let (started, allowed) = (self.started, sc.allowed.clone());
+                page.island.read(ALLOW_JS, move |v| {
+                    if v.contains("clicked") && !allowed.swap(true, Ordering::Relaxed) {
+                        report("permission_allowed", json!({"ms": ms(started)}));
+                    }
+                });
+            }
             let slot = sc.drawn.clone();
             page.island
                 .read("document.getElementById('log').innerText", move |v| {
@@ -335,7 +350,10 @@ impl AppWindow {
         self.status = format!("{account} ile sohbet başlıyor");
         self.hub.ask(ToHub::StartChat {
             account,
-            folder: chat_folder(),
+            folder: faustian_app::chat_folder(
+                std::env::current_dir().ok(),
+                faustian_link::discover::home_from_env(),
+            ),
         });
         cx.notify();
     }

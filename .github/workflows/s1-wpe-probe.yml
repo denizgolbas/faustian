@@ -17,11 +17,12 @@ on:
 permissions:
   contents: read
 
+# One group per pull request and one for v3: a newer push replaces the run that is still going,
+# so only the newest head is tested, with everything (macOS too on v3). Manual and scheduled
+# runs are alone in their group and are never cancelled.
 concurrency:
-  # Only pull-request runs share a group (and cancel each other); every push or dispatch run
-  # on v3 gets its own group, so merges never wait for or cancel one another.
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always

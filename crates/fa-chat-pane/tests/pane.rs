@@ -417,6 +417,8 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
         "chat.fetchEarlier",
         "chat.update",
         "acquireVsCodeApi",
+        // Ready without a frame: hidden at hello, or hidden before the frame came.
+        "visibilitychange",
     ] {
         assert!(COMPAT_JS.contains(t), "{t}");
     }

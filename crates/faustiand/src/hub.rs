@@ -1,6 +1,9 @@
 //! The ops faustiand answers (Ü0 scope) and the agent sessions behind them.
 //!
-//! - `hub.status`, `hub.stop`
+//! - `hub.status` (with `clients` connected and chats whose agent is `working`)
+//! - `hub.stop {ifIdle?}` → `{stopping}`: stops the hub (its agents are shut down). With
+//!   `ifIdle: true` (the app's window closing) only when no other client is connected and no
+//!   agent is at work; else `{stopping: false, clients, working}` and the idle rule ends it later
 //! - `agent.start {account, folder, prompt?}` → `{chat, nickname, state}`: a new chat; the agent
 //!   starts in the background (ACP `initialize`, `session/new`), then the prompt is sent
 //! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
@@ -18,6 +21,9 @@
 //! - `chats.list` → `ChatSummary` rows
 //!
 //! A chat's `meta.state`: starting → idle ⇄ running; failed when the agent cannot start or exits.
+//!
+//! Chats are saved under the data root ([`crate::store`]) and come back when the hub starts
+//! again, idle with their items; the next message starts an agent with a new session.
 //!
 //! With `FAUSTIAN_TEST_OPS=1` (hub-client's suite runs against this hub so), also:
 //! - `test.emit {chat, n?, text?}` → `{seq, live}`: `n` deltas, each a text op on item 0 adding
@@ -50,6 +56,21 @@ struct Session {
     queue: VecDeque<String>,
     /// Open permission questions: item id → the agent's request and the item's `n`.
     perms: HashMap<String, (PermissionId, usize)>,
+    /// The session saved with the chat (a chat loaded from disk, until its agent starts).
+    saved_session: Option<String>,
+}
+
+impl Session {
+    fn new(queue: VecDeque<String>) -> Self {
+        Session {
+            agent: None,
+            session_id: None,
+            busy: false,
+            queue,
+            perms: HashMap::new(),
+            saved_session: None,
+        }
+    }
 }
 
 struct Entry {
@@ -69,8 +90,27 @@ pub struct Hub {
     test_ops: bool,
     /// A line in the hub's log.
     say: Say,
+    /// Where chats are saved.
+    store: crate::store::Store,
+    /// The server, for how many clients are connected (set once it exists).
+    server: std::sync::OnceLock<faustian_hub_wire::Server>,
     /// The connections that made a call, by `welcome.client` (only with `test_ops`).
     conns: Mutex<HashMap<String, Conn>>,
+}
+
+/// Why a chat with `account` cannot start: Claude Code was never signed in with its folder (the
+/// agent would fail later with a less clear error). The stand-in agent (tests) needs no sign-in.
+fn sign_in_needed(root: &Path, account: &str) -> Option<String> {
+    if std::env::var_os(agent::TEST_ACP_ENV).is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
+    let dir = agent::account_dir(root, account);
+    (!agent::signed_in(&dir)).then(|| {
+        format!(
+            "The account \"{account}\" is not signed in to Claude Code yet. Sign in once in a terminal: {}. Then start a new chat.",
+            agent::sign_in_hint(&dir)
+        )
+    })
 }
 
 /// The fields of a tool's input that say what it would do (a command, a path, a URL …), in
@@ -153,6 +193,8 @@ impl Hub {
             me: me.clone(),
             test_ops,
             say,
+            store: crate::store::Store::new(root),
+            server: std::sync::OnceLock::new(),
             conns: Mutex::new(HashMap::new()),
         })
     }
@@ -174,13 +216,7 @@ impl Hub {
             name.into(),
             Entry {
                 chat,
-                session: Session {
-                    agent: None,
-                    session_id: None,
-                    busy: false,
-                    queue: VecDeque::new(),
-                    perms: HashMap::new(),
-                },
+                session: Session::new(VecDeque::new()),
             },
         );
     }
@@ -223,9 +259,85 @@ impl Hub {
         }
     }
 
-    /// Chats that exist (an idle hub with none may exit).
+    /// Brings the saved chats back (at start, before serving); how many.
+    pub fn load(&self) -> usize {
+        let (saved, skipped) = self.store.load_all();
+        if !skipped.is_empty() {
+            (self.say)("chats.skipped", json!({"files": skipped.len()}));
+        }
+        let mut chats = self.chats.lock().unwrap();
+        let mut top = 0;
+        for s in saved {
+            top = top.max(crate::store::number_of(&s.key).unwrap_or(0));
+            let mut session = Session::new(VecDeque::new());
+            session.saved_session = s.session_id.clone();
+            let chat = Chat::from_saved(s, self.epoch);
+            chats.insert(chat.key.clone(), Entry { chat, session });
+        }
+        self.next_chat.fetch_max(top, Ordering::Relaxed);
+        chats.len()
+    }
+
+    /// Writes the chats that changed since they were last saved.
+    pub fn save_dirty(&self) {
+        let todo: Vec<crate::store::Saved> = self
+            .chats
+            .lock()
+            .unwrap()
+            .values_mut()
+            .filter(|e| e.chat.dirty)
+            .map(|e| {
+                e.chat.dirty = false;
+                let sid = e
+                    .session
+                    .session_id
+                    .as_ref()
+                    .map(|s| s.0.clone())
+                    .or_else(|| e.session.saved_session.clone());
+                e.chat.to_saved(sid)
+            })
+            .collect();
+        for s in todo {
+            if let Err(e) = self.store.save(&s) {
+                // Tried again with the next change. The error names no content.
+                (self.say)(
+                    "chats.save_failed",
+                    json!({"chat": s.key, "error": e.to_string()}),
+                );
+                self.with_chat(&s.key, |e| e.chat.dirty = true);
+            }
+        }
+    }
+
+    /// Tells the hub its server (for [`Hub::clients`]).
+    pub fn set_server(&self, server: faustian_hub_wire::Server) {
+        let _ = self.server.set(server);
+    }
+
+    /// Clients connected now.
+    pub fn clients(&self) -> usize {
+        self.server.get().map_or(0, |s| s.conns().len())
+    }
+
+    /// Chats that exist.
     pub fn chat_count(&self) -> usize {
         self.chats.lock().unwrap().len()
+    }
+
+    /// Chats whose agent is at work: starting, in a turn, or with messages waiting. A hub with
+    /// no client and none of these may exit (its idle chats and their agents end with it: they
+    /// are not kept across a restart yet).
+    pub fn working_count(&self) -> usize {
+        self.chats
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|e| {
+                let s = &e.session;
+                e.chat.state != "failed"
+                    && (s.busy || e.chat.state == "starting" || !s.queue.is_empty())
+            })
+            .count()
     }
 
     /// Ends every agent process (the hub is stopping): stdin is closed, and what has not ended
@@ -294,13 +406,7 @@ impl Hub {
             key.clone(),
             Entry {
                 chat,
-                session: Session {
-                    agent: None,
-                    session_id: None,
-                    busy: false,
-                    queue,
-                    perms: HashMap::new(),
-                },
+                session: Session::new(queue),
             },
         );
         let me = self.clone();
@@ -317,6 +423,9 @@ impl Hub {
                 e.chat.set_state("failed");
             });
         };
+        if let Some(why) = sign_in_needed(&self.root, &account) {
+            return fail(&self, why);
+        }
         let opts = ClaudeOpts {
             data_root: self.root.clone(),
             account_dir: Some(agent::account_dir(&self.root, &account)),
@@ -523,6 +632,17 @@ impl Hub {
             e.chat.close_open();
             e.chat.add("user", text);
             e.session.queue.push_back(text.to_string());
+            // A chat loaded from disk has no agent yet: it starts now, with a new session.
+            if e.session.agent.is_none() && e.chat.state == "idle" {
+                e.chat.set_state("starting");
+                let me = self.clone();
+                let (k, account, folder) = (
+                    e.chat.key.clone(),
+                    e.chat.account.clone(),
+                    e.chat.folder.clone(),
+                );
+                tokio::spawn(async move { me.open_session(k, account, folder).await });
+            }
             e.chat.key.clone()
         };
         let queued = self
@@ -694,10 +814,20 @@ impl Handler for Hub {
                 "state": "ready",
                 "epoch": self.epoch,
                 "chats": self.chat_count(),
+                "clients": self.clients(),
+                "working": self.working_count(),
             })),
             "hub.stop" => {
-                let _ = self.stop.send(true);
-                Ok(json!({"stopping": true}))
+                let if_idle = args.get("ifIdle").and_then(Value::as_bool) == Some(true);
+                // The caller is one of the clients.
+                let others = self.clients().saturating_sub(1);
+                let working = self.working_count();
+                if if_idle && (others > 0 || working > 0) {
+                    Ok(json!({"stopping": false, "clients": others, "working": working}))
+                } else {
+                    let _ = self.stop.send(true);
+                    Ok(json!({"stopping": true}))
+                }
             }
             "agent.start" => me.agent_start(&args),
             "chat.send" => me.chat_send(&args),

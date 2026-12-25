@@ -5983,6 +5983,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "s1-focus"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "gdkx11",
+ "gpui",
+ "gpui_platform",
+ "gtk",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "s1-bridge",
+ "s1-island-linux",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "wry",
+ "x11-dl",
+]
+
+[[package]]
 name = "s1-freeze"
 version = "0.0.0"
 dependencies = [
