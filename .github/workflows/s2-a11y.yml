@@ -1,8 +1,9 @@
 name: s2-a11y
 
 # zna5th / T-0.8: the probe window's accessibility tree, read by script through the OS API a
-# screen reader uses: UI Automation on Windows, AT-SPI on Linux (Xvfb). macOS is checked by the
-# in-process NSAccessibility self-probe on a local machine (no macOS runner for this project).
+# screen reader uses: UI Automation on Windows, AT-SPI on Linux (Xvfb). macOS: the in-process
+# NSAccessibility self-probe, plus a cross-process AX read when the runner's process happens to
+# hold the Accessibility permission (the script never requests or changes it).
 on:
   push:
     branches: [v3]
@@ -26,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04]
+        os: [windows-2025, ubuntu-24.04, macos-15]
     defaults:
       run:
         shell: bash
@@ -50,14 +51,19 @@ jobs:
         with:
           key: s2-a11y
 
+      # macOS: compile Metal shaders at start-up, so the job does not depend on the Metal
+      # Toolchain download.
+      - name: features
+        run: echo "FEATURES=$([ "$RUNNER_OS" = macOS ] && echo runtime-shaders)" >>"$GITHUB_ENV"
+
       - name: clippy
-        run: cargo clippy --locked -p s2-a11y --all-targets -- -D warnings
+        run: cargo clippy --locked -p s2-a11y --features "$FEATURES" --all-targets -- -D warnings
 
       - name: test (headless tree, accesskit_consumer)
-        run: cargo test --locked -p s2-a11y
+        run: cargo test --locked -p s2-a11y --features "$FEATURES"
 
       - name: build
-        run: cargo build --locked -p s2-a11y
+        run: cargo build --locked -p s2-a11y --features "$FEATURES"
 
       - name: UIA probe (Windows)
         if: runner.os == 'Windows'
@@ -68,13 +74,22 @@ jobs:
         if: runner.os == 'Linux'
         run: crates/s2-a11y/ci/probe-linux.sh target/debug/faustian-a11y-probe out
 
+      - name: NSAccessibility self-probe (macOS, hidden window)
+        if: runner.os == 'macOS'
+        run: crates/s2-a11y/ci/self-probe-macos.sh target/debug/faustian-a11y-probe out
+
+      - name: cross-process AX probe (macOS, only if the runner is trusted)
+        if: runner.os == 'macOS'
+        run: swift crates/s2-a11y/ci/probe-macos.swift target/debug/faustian-a11y-probe out
+
       - name: summary
         if: always()
         run: |
           {
             echo "### ${{ matrix.os }}"
             echo '```'
-            grep '"event":"check"' out/probe.jsonl 2>/dev/null || echo "no probe log"
+            cat out/probe.jsonl out/self-probe.jsonl out/ax-external.jsonl 2>/dev/null \
+              | grep -E '"event": ?"(check|ax_trusted)"' || echo "no probe log"
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
 
