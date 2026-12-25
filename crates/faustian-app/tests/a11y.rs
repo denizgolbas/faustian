@@ -54,7 +54,7 @@ function textOf(e) {
   }
   return out.replace(/\s+/g, ' ').trim();
 }
-const FROM_CONTENT = new Set(['button', 'link', 'option', 'radio', 'menuitem', 'tab', 'switch', 'checkbox', 'heading']);
+const FROM_CONTENT = new Set(['button', 'link', 'option', 'radio', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'tab', 'switch', 'checkbox', 'heading']);
 function nameOf(e, role) {
   const by = e.getAttribute('aria-labelledby');
   if (by) { const t = by.split(/\s+/).map((id) => document.getElementById(id)).filter(Boolean).map(textOf).join(' ').trim(); if (t) return [t, 'labelledby']; }
@@ -68,7 +68,7 @@ function nameOf(e, role) {
   const ph = (e.getAttribute('placeholder') || '').trim(); if (ph) return [ph, 'placeholder'];
   return ['', ''];
 }
-const WIDGET = new Set(['button', 'link', 'option', 'radio', 'menuitem', 'tab', 'switch', 'checkbox', 'textbox', 'searchbox', 'combobox']);
+const WIDGET = new Set(['button', 'link', 'option', 'radio', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'tab', 'switch', 'checkbox', 'textbox', 'searchbox', 'combobox']);
 const nodes = [];
 (function walk(e, depth) {
   if (e !== document.body && hidden(e)) return;
@@ -460,6 +460,115 @@ fn the_history_view_says_what_a_screen_reader_needs() {
             node(&tree, "option", "merhaba gecmis, Chat 1")["st"]["selected"],
             "true"
         );
+        Ok(())
+    });
+}
+
+/// The chat page's newer parts: a plan and the queue are lists, a sub-agent's head is the
+/// button that opens its box, the buttons that open a menu say so,
+/// the menu and its rows have roles, names and their state, and "Kopyalandı" is said.
+#[test]
+fn the_chat_pages_newer_parts_say_what_a_screen_reader_needs() {
+    driven(|d| {
+        d.start_chat()?;
+        hear(d, "chat")?;
+        let tr = d.chat("return window.STR.lang;")? == "tr";
+        let word = |tr_word: &'static str, en: &'static str| if tr { tr_word } else { en };
+        let ask = |text: &str| -> Result<(), String> {
+            d.call("island.type", json!({"selector": "#input", "text": text}))?;
+            d.call("island.click", json!({"selector": "#go"}))?;
+            d.call(
+                "island.wait_for",
+                json!({"selector": "#log", "text": format!("echo: {text}"), "timeout_ms": WAIT_MS}),
+            )?;
+            d.there("chat", "#go[data-act=\"send\"]")?;
+            Ok(())
+        };
+        ask("commands? usage?")?;
+        ask("make-plan")?;
+        ask("run-tools")?;
+        ask("run-subagent")?;
+        let tree = d.chat(AX_JS)?;
+        sound(&tree, "a chat with a plan, tools and a sub-agent");
+        // The plan: a list whose steps say whether they are done.
+        node(&tree, "list", "Plan");
+        let steps = names(&tree, "listitem");
+        assert!(
+            steps.contains(&format!("Read the code, {}", word("tamamlandı", "done")))
+                && steps.contains(&format!("Change it, {}", word("bekliyor", "to do"))),
+            "{steps:?}"
+        );
+        // A sub-agent's head line is the button that opens its box.
+        let sub = node(&tree, "button", "Alt ajan, Find the start");
+        assert!(
+            sub["focusable"] == true && sub["st"]["expanded"] == "false",
+            "{sub}"
+        );
+        // The buttons that open a menu say so; the model's says what it is.
+        for name in ["Komutlar", "Çalışma şekli", word("Ayarlar: ", "Settings: ")] {
+            let b = node(&tree, "button", name);
+            assert!(
+                b["st"]["haspopup"] == "menu" && b["st"]["expanded"] == "false",
+                "{b}"
+            );
+        }
+
+        // The model's menu: a named menu of choices, the one that is set says so.
+        d.chat("const b = document.querySelector('button[data-act=\"settings\"]'); b.focus(); b.click(); return true;")?;
+        let tree = d.chat(AX_JS)?;
+        sound(&tree, "the chat with a menu open");
+        node(&tree, "menu", word("Ayarlar: ", "Settings: "));
+        let choices = with_role(&tree, "menuitemradio");
+        assert!(choices.len() >= 2, "{:?}", names(&tree, "menuitemradio"));
+        assert_eq!(
+            choices
+                .iter()
+                .filter(|c| c["st"]["checked"] == "true")
+                .count(),
+            1,
+            "{choices:?}"
+        );
+        assert_eq!(
+            node(&tree, "button", word("Ayarlar: ", "Settings: "))["st"]["expanded"],
+            "true"
+        );
+        d.chat(&press("Escape", "Escape", ""))?;
+        // The commands' menu: plain menu items, each with what it does.
+        d.chat("const b = document.querySelector('button[data-act=\"commands\"]'); b.focus(); b.click(); return true;")?;
+        let tree = d.chat(AX_JS)?;
+        sound(&tree, "the chat with the commands open");
+        node(&tree, "menuitem", "/review, Review the changes");
+        d.chat(&press("Escape", "Escape", ""))?;
+
+        // A copy button (a click is the browser's Enter on a focused button).
+        d.chat("const b = document.querySelector('#log .step button.copy'); b.focus(); b.click(); return true;")?;
+        said(d, "chat", word("Kopyalandı", "Copied"))?;
+
+        // A message sent while the agent works waits in the queue, a list.
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "slow please"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "slow line 3", "timeout_ms": WAIT_MS}),
+        )?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "sirada bekle"}),
+        )?;
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        assert_eq!(d.chat(&press("Enter", "Enter", ""))?, true);
+        d.call(
+            "island.wait_for",
+            json!({"selector": "#queue", "text": "sirada bekle", "timeout_ms": WAIT_MS}),
+        )?;
+        let tree = d.chat(AX_JS)?;
+        sound(&tree, "a chat with a queued message");
+        node(&tree, "list", word("Sıradaki mesajlar", "Queued messages"));
+        // The turn is stopped so the app can close.
+        d.call("island.click", json!({"selector": "#go"}))?;
         Ok(())
     });
 }
