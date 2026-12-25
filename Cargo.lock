@@ -1850,12 +1850,18 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "fa-island-proto",
+ "faustian-hub-client",
+ "faustian-hub-life",
+ "faustian-link",
+ "faustiand",
  "gpui",
  "gpui_platform",
  "objc2 0.6.5",
  "raw-window-handle",
  "s1-bridge",
  "serde_json",
+ "tempfile",
+ "tokio",
  "wry",
 ]
 
