@@ -13,6 +13,9 @@
 #![cfg(target_os = "macos")]
 
 mod common;
+#[path = "keys/driven.rs"]
+#[allow(dead_code)] // `press` is the keyboard tests'
+mod driven;
 
 use std::{
     io::{BufRead, BufReader},
@@ -100,6 +103,19 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             )
         };
 
+        // `chat_hidden` after `after`; if it does not come, what the shell shows then (a
+        // question v2 asked instead, the row's state).
+        let hidden_after = |after: u64| {
+            event("chat_hidden", after).map_err(|e| {
+                let page = in_shell(
+                    "const d = document.querySelector('.st-dialog'); \
+                     const l = document.querySelector('#root .ajan .list'); \
+                     return { dialog: d ? d.textContent : null, list: l ? l.textContent : null };"
+                        .into(),
+                );
+                format!("{e}; the shell then: {page:?}")
+            })
+        };
         let ready = event("hub_ready", 0)?;
         event("ready", 0)?;
         let account = ready["event"]["data"]["accounts"][0]
@@ -120,6 +136,11 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             .ok_or("chat_ready names no chat")?
             .to_string();
         listed("Chat 1")?;
+        // With a chat open the top bar keeps the app's name and the account's new chat button.
+        for id in ["app.label.title", button.as_str()] {
+            let found = call("query", json!({"test_id": id}))?;
+            assert_eq!(found.as_array().map(Vec::len), Some(1), "{id}: {found}");
+        }
 
         // Chat 2 from the shell's dialog; it is shown when it starts.
         let before = last_seq()?;
@@ -195,7 +216,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             row("Chat 1")
         ))?;
         assert_eq!(closed, "closed");
-        let hidden = event("chat_hidden", before)?;
+        let hidden = hidden_after(before)?;
         assert_eq!(hidden["event"]["data"]["chat"], first.as_str(), "{hidden}");
         let gone = call("island.eval", json!({"island": "chat", "js": "return 1;"}));
         assert!(gone.is_err(), "the closed chat's island is still there");
@@ -312,7 +333,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             )?;
             assert_eq!(yes, "yes", "no question before deleting {name}");
             if name == "Chat 1" {
-                let hidden = event("chat_hidden", before)?;
+                let hidden = hidden_after(before)?;
                 assert_eq!(hidden["event"]["data"]["chat"], first.as_str(), "{hidden}");
             }
         }
@@ -333,4 +354,40 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
     let lines = lines.join().unwrap();
     result.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
     assert!(status.success(), "exit {status:?}; app said {lines:#?}");
+}
+
+/// With a chat open, the top bar's account button starts another chat, which is shown.
+#[test]
+fn the_top_bar_starts_a_chat_while_one_is_open() {
+    driven::driven(|d| {
+        d.start_chat()?;
+        let title = d.call("query", json!({"test_id": "app.label.title"}))?;
+        assert_eq!(title.as_array().map(Vec::len), Some(1), "{title}");
+        let tree = d.call("tree", json!({}))?;
+        let button = tree["nodes"]
+            .as_array()
+            .and_then(|n| {
+                n.iter().find_map(|n| {
+                    n["test_id"]
+                        .as_str()
+                        .filter(|id| id.starts_with("app.button.account-"))
+                        .map(str::to_string)
+                })
+            })
+            .ok_or(format!("no account button with a chat open: {tree}"))?;
+        let t = d.last_seq()?;
+        d.call("click", json!({"test_id": button}))?;
+        d.event("chat_started", t)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list", "text": "Chat 2",
+                "timeout_ms": 20000}),
+        )?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm", "text": "Chat 2",
+                "timeout_ms": 20000}),
+        )?;
+        Ok(())
+    });
 }

@@ -177,9 +177,6 @@ impl AppWindow {
 
     /// The account buttons the top bar draws now, as `render` decides them.
     fn focus_accounts(&self) -> Vec<String> {
-        if self.chat.is_some() {
-            return Vec::new();
-        }
         let mut ids: Vec<String> = self.accounts.iter().map(|a| a.id.clone()).collect();
         if ids.is_empty() && matches!(self.hub_state, Some(FromHub::Ready { .. })) {
             ids.push("claude".into());
