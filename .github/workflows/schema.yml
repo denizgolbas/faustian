@@ -22,16 +22,24 @@ on:
       - "Cargo.lock"
       - ".github/workflows/schema.yml"
   pull_request:
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
     paths:
       - "schema/**"
       - "xtask/**"
       - "crates/faustian-proto/**"
       - "crates/faustian-review-ledger/**"
       - "spikes/vs799w/**"
-      - ".cargo/config.toml"
-      - "Cargo.lock"
       - ".github/workflows/schema.yml"
   workflow_dispatch:
+
+# Pull requests: a newer push to the PR replaces the run that is still going for it.
+# Pushes to v3 and manual runs are never cancelled: each such run is alone in its group, so two
+# merges close together both get their full run (and the macOS legs of a push are not thrown
+# away by the next push).
+concurrency:
+  group: schema-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

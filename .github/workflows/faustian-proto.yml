@@ -21,12 +21,12 @@ on:
       - "rust-toolchain.toml"
       - ".github/workflows/faustian-proto.yml"
   pull_request:
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
     paths:
       - "crates/faustian-proto/**"
       - "schema/**"
       - "xtask/**"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
       - ".github/workflows/faustian-proto.yml"
   workflow_dispatch:
 
@@ -34,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: faustian-proto-${{ github.ref }}
+  group: faustian-proto-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:

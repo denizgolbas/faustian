@@ -1,0 +1,5 @@
+{
+ "$comment": "Tabandan bilerek ve sahibin onayıyla farklı olan sayfalar (ekran/durum/tema/dil[/ek]) ve pseudo-known.json'a onayla eklenen kayıtlar. Boş olmalı; her satır bir tasarım onayına bağlanır.",
+ "pages": [],
+ "pseudoKnown": []
+}

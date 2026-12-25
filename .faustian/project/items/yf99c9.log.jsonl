@@ -6,3 +6,8 @@
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
 {"at":"2026-12-25T11:05:53Z","by":"agent Uşak 96","kind":"edit","fields":["status","owner","draft"]}
 {"at":"2026-12-25T11:38:33Z","by":"agent Uşak 96","kind":"edit","fields":["pr"]}
+{"at":"2026-12-25T14:50:13Z","by":"agent Uşak 96","kind":"edit","fields":["status","acceptance"]}
+{"at":"2026-12-25T16:40:12Z","by":"agent Uşak 96","kind":"edit","fields":["status"]}
+{"at": "2026-12-25T16:49:47Z", "by": "agent Düdüklü Vahit", "kind": "note", "note": "Koordinatör kararı (PR #166, F3): 'sayfa eval cevabını uyduramaz' iddiası daraltıldı. Bu denemede sürücü betiği sayfanın kendi JS dünyasında çalışır; mesaj yolunu saran bir sayfa her island.* cevabını yeniden yazabilir, yalnız istenmemiş (kör) cevaplar reddedilir. Sınır raporda ve PR gövdesinde açık yazılır. Ürün sürücüsü için şart: sürücü betiği yalıtılmış JS dünyasında çalışır (WKWebView content world ve WebView2/WebKitGTK karşılıkları); testler güvenmedikleri sayfayı sürmez. Yalıtılmış dünya bu denemede yapılmaz."}
+{"at":"2026-12-25T17:46:42Z","by":"agent Uşak 96","kind":"edit","fields":["acceptance"]}
+{"at": "2026-12-25T18:18:21Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "done", "note": "Sahip karari (25 Aralik aksam): inceleme ve CI beklenmeden birlestirildi; acik inceleme bulgulari PR yorumlarinda, urun calistiktan sonra. PR #166 birleşti (811a6f4)."}

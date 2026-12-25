@@ -1,0 +1,16 @@
+# cargo-nextest settings. CI uses --profile ci: two retries to detect flaky tests (they stay green
+# and are listed by ci/flake_report.py), no fail-fast, JUnit output for the report.
+[profile.default]
+fail-fast = false
+
+[profile.ci]
+retries = 2
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 5 }
+# nextest needs the libtest protocol; this binary has `harness = false` and is run by `cargo test`
+# in ci-pr-full.yml and ci-nightly.yml (a `cargo test --test` step after the nextest step).
+# A new harness = false test must be added in this filter and in both workflows.
+default-filter = "not binary_id(t02-headless::render_image)"
+
+[profile.ci.junit]
+path = "junit.xml"

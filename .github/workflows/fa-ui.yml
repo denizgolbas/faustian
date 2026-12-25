@@ -1,0 +1,111 @@
+name: fa-ui
+
+# v57vpn (UI-1.1, UI-1.2, UI-1.3, UI-1.29): the native UI crate and the token pipeline.
+# - tokens: `cargo xtask tokens --check` (generated files are what tokens.json makes, and every
+#   WCAG pair of every theme, light/dark/warm/high contrast, is over its minimum, recomputed in
+#   Rust), the xtask contrast tests, and the stack-independent core of fa-ui built WITHOUT GPUI.
+# - mutations: the full fa-ui test suite (components, lint over specs and over GPUI's own tree
+#   dump, one-render theme switch, text tables) and crates/fa-ui/ci/mutations.sh, which plants one
+#   fault at a time and requires the matching check to go red.
+# clippy, the test suite on macOS/Windows/Linux and cargo-deny for fa-ui run in crates.yml (the
+# whole root workspace). No macOS job here.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "crates/fa-ui/**"
+      - "crates/faustian-tokens/**"
+      - "xtask/**"
+      - "design/tokens/**"
+      - "design/catalogue/**"
+      - "design/i18n/**"
+      - "design/tools/tokens.mjs"
+      - "design/tokens.css"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/fa-ui.yml"
+  pull_request:
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
+    paths:
+      - "crates/fa-ui/**"
+      - "crates/faustian-tokens/**"
+      - "xtask/**"
+      - "design/tokens/**"
+      - "design/catalogue/**"
+      - "design/i18n/**"
+      - "design/tools/tokens.mjs"
+      - "design/tokens.css"
+      - ".github/workflows/fa-ui.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fa-ui-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tokens:
+    name: tokens + core (no GPUI)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fa-ui-tokens
+      - name: cargo xtask tokens --check
+        run: cargo run --locked -q -p xtask -- tokens --check
+      - name: xtask contrast tests (planted faults)
+        run: cargo test --locked -p xtask tokens
+      - name: faustian-tokens tests
+        run: cargo test --locked -p faustian-tokens
+      - name: fa-ui core without GPUI (a11y rules, lint, theme state, text tables)
+        run: |
+          cargo clippy --locked -p fa-ui --no-default-features --all-targets -- -D warnings
+          cargo test --locked -p fa-ui --no-default-features --lib
+
+  mutations:
+    name: fa-ui tests + mutations (ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Linux packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fa-ui-mutations
+      - name: fa-ui tests (headless GPUI test platform; nothing opens a window)
+        run: cargo test --locked -p fa-ui
+      - name: mutations (each planted fault must turn its check red)
+        run: crates/fa-ui/ci/mutations.sh

@@ -1,0 +1,96 @@
+name: faustian-hub-wire
+
+# HUB-13 + HUB-39 (item zzweap): faustiand's wire layer, hub.metrics and hub doctor.
+#   - the tests over a real Unix socket / named pipe, the doctor against v2's own Node hub
+#     (extension/remote/hub.js at the commit schema/ was exported from) in a scratch home;
+#   - HUB-13's measured box in release: a 50 MB line read in O(n), a 5 MB body never delaying an
+#     ask by more than 50 ms (the MEASURE lines go to the step summary);
+#   - the mutation self-test: every planted fault must turn a test red (Linux, Windows).
+# fmt, clippy and the debug tests also run in crates.yml. macOS runs only on push to v3 or by hand.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "crates/faustian-hub-wire/**"
+      - "crates/faustian-hub-life/**"
+      - "crates/faustian-link/**"
+      - "crates/faustian-proto/**"
+      - ".github/workflows/faustian-hub-wire.yml"
+  pull_request:
+    paths:
+      - "crates/faustian-hub-wire/**"
+      - "crates/faustian-hub-life/**"
+      - "crates/faustian-link/**"
+      - "crates/faustian-proto/**"
+      - ".github/workflows/faustian-hub-wire.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: faustian-hub-wire-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  # v2 (main of this repository) at the commit schema/hub/ops/*.json was exported from; the same
+  # as in schema.yml, faustian-proto.yml and faustian-link.yml.
+  V2_COMMIT: 824d0c72e2be5b9f705423630369596fed6bf4ba
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: wire ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS only on pushes to v3 (its free queue is slow): not on PRs or runs by hand.
+        os: ${{ github.event_name != 'push' && fromJSON('["ubuntu-24.04", "windows-2025"]') || fromJSON('["ubuntu-24.04", "windows-2025", "macos-15"]') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: v2 at the exported commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.V2_COMMIT }}
+          path: v2
+          sparse-checkout: extension
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-hub-wire
+      - name: tests (real socket or pipe; the doctor against v2's Node hub)
+        env:
+          FAUSTIAN_V2: ${{ github.workspace }}/v2/extension
+          FAUSTIAN_LINK_REQUIRE_NODE: "1"
+        run: |
+          set -o pipefail
+          cargo test --locked -p faustian-hub-wire -- --nocapture 2>&1 | tee "$RUNNER_TEMP/test.log"
+          { echo "### faustian-hub-wire on ${{ runner.os }}"; grep -E "^test |test result|SKIPPED" "$RUNNER_TEMP/test.log"; } >> "$GITHUB_STEP_SUMMARY"
+          if grep -q "SKIPPED" "$RUNNER_TEMP/test.log"; then echo "::error::a test was skipped"; exit 1; fi
+      - name: HUB-13 measured (release)
+        run: |
+          set -o pipefail
+          cargo test --locked --release -p faustian-hub-wire --test acceptance -- --include-ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/measure.log"
+          { echo "### HUB-13 measured on ${{ runner.os }}"; echo '```'; grep -E "MEASURE|^test |test result" "$RUNNER_TEMP/measure.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: mutation self-test (release)
+        if: runner.os != 'macOS'
+        env:
+          FAUSTIAN_V2: ${{ github.workspace }}/v2/extension
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} crates/faustian-hub-wire/mutants.py
+      - name: the mutants left no change behind
+        if: always() && runner.os != 'macOS'
+        run: git diff --exit-code -- crates/

@@ -20,6 +20,9 @@ plan/12 §6: one source, in the repository, with code generated from it. Hand-wr
 | `../crates/faustian-proto/src/generated/` | Rust types, op table, exit table (`ErrorCode`, `ClientCode`, `BYE_CODES`), wire constants (`wire.rs`), validator tables | `cargo xtask schema` |
 | `gen/review-ledger.js`, `../crates/faustian-review-ledger/src/generated.rs` | the ledger's constants, string shapes and field order, for the hub's writer (`../hub/review-ledger`) and the Rust reader | `cargo xtask schema` |
 | `tests/golden.json`, `tests/samples.json` | cases every validator must answer the same way | `tools/golden.js` |
+| `update-feed.v1.json`, `update-keys.v1.json`, `update-progress.v1.json` | the signed update feed, `keys.json` and the `faustian update apply --json` lines (6z0rqg). Not part of the hub protocol: `cargo xtask schema` does not read them; `crates/faustian-update` is the reader and `cargo xtask feed` the writer; checked in `.github/workflows/update.yml` | hand |
+| `island-bridge.json`, `tests/island-bridge.golden.json` | the island bridge v1 (3d71k6, plan/03 §4.4): envelope constants (`x-bridge`), each kind's allowed areas (`x-kinds`), the automation-only areas, and one row per message type (`x-messages`: direction, request/reply, body, size cap, whether v0 had it). Not part of the hub protocol: `cargo xtask schema` does not read it | hand |
+| `gen/island-bridge.md`, `../islands/shared/bridge-catalogue.js`, `../islands/shared/bridge.d.ts`, `../crates/fa-island-proto/src/generated.rs` | the bridge's table for people, the page-side catalogue and checker, its types, and the Rust catalogue and body types | `cargo xtask bridge` |
 | `tests/review-ledger/` | ledger fixtures: golden segments, the torn-line corpus, newer versions (see its README) | `../hub/review-ledger/tools/fixtures.js` |
 
 ## Commands
@@ -27,6 +30,8 @@ plan/12 §6: one source, in the repository, with code generated from it. Hand-wr
 ```sh
 cargo xtask schema            # regenerate after editing a schema file
 cargo xtask schema --check    # CI: fails when a generated file differs (drift)
+cargo xtask bridge [--check]  # the same for island-bridge.json
+node --test schema/tools/island-bridge.test.mjs                 # bridge golden cases in JS, and a v0 page reading v1
 node schema/tools/golden.js [--check] <v2 extension dir>        # golden cases; args answered by v2's own check()
 FAUSTIAN_V2=<v2 extension dir> node --test schema/tools/ops-parity.test.js   # the table is still v2's
 node --test schema/tools/golden-ts.test.mjs                     # golden cases against gen/proto.js and gen/protocol.ts

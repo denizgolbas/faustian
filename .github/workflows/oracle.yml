@@ -4,14 +4,37 @@ name: oracle
 # macOS, Windows and Linux (must be green), and against the Rust hub (failures go to the transit
 # table, not red). There is no nightly run: schedule and workflow_dispatch only fire for workflow
 # files on the default branch (main), and this file lives on v3 only. The Rust lane runs on every
-# push and PR to v3 instead; while no crate builds a `faustiand` binary it is skipped, visibly. v2 is checked out at the commit testing/oracle/manifest.json pins;
+# push to v3 instead, and on a PR that touches the paths below; while no crate builds a `faustiand`
+# binary it is skipped, visibly. v2 is checked out at the commit testing/oracle/manifest.json pins;
 # `oracle run` first checks those files are unchanged (any edit or quarantine is red).
 on:
   push:
     branches: [v3]
     paths: ["testing/oracle/**", "crates/**", "Cargo.lock", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
   pull_request:
-    paths: ["testing/oracle/**", "crates/**", "Cargo.lock", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock change or a change to another crate does not start it; the push to v3 does (list
+    # above). The Rust hub is crates/faustiand; it and the crates it depends on (cargo metadata)
+    # are listed. A new crate that faustiand depends on is added here.
+    paths:
+      - "testing/oracle/**"
+      - "crates/faustian-oracle/**"
+      - "crates/faustiand/**"
+      - "crates/faustian-hub-client/**"
+      - "crates/faustian-hub-life/**"
+      - "crates/faustian-hub-wire/**"
+      - "crates/faustian-link/**"
+      - "crates/faustian-proto/**"
+      - "spikes/nbhdjh/sea/**"
+      - ".github/workflows/oracle.yml"
+
+# Pull requests: a newer push to the PR replaces the run that is still going for it.
+# Pushes to v3 and manual runs are never cancelled: each such run is alone in its group, so two
+# merges close together both get their full run (and the macOS legs of a push are not thrown
+# away by the next push).
+concurrency:
+  group: oracle-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -32,7 +55,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025, ubuntu-24.04]
+        # No macOS job on pull requests (the free macOS queue takes about a day and blocks the PR);
+        # macOS still runs on push to v3 and on manual runs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025", "ubuntu-24.04"]' || '["macos-15", "windows-2025", "ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Pinned v2 commit
@@ -173,8 +198,14 @@ jobs:
       - name: oracle report --json
         run: |
           cargo build --locked -p faustian-oracle
-          shopt -s nullglob
-          files=(results/oracle-*.json)
+          # The node jobs upload two paths (the result file and the logs), so the artifact keeps
+          # the result file below their common ancestor and it is not at the top of results/.
+          # A top-level glob found nothing and the report said "node: no result".
+          # Only run results are taken: on a re-run of this job the download also brings back
+          # the oracle-report.json of the earlier attempt, which is not a run result.
+          files=()
+          while IFS= read -r file; do files+=("$file"); done \
+            < <(find results \( -name 'oracle-node-*.json' -o -name 'oracle-rust-*.json' \) | sort)
           skipped=()
           [ -z "${{ needs.rust-hub.outputs.crate }}" ] && [ "${{ needs.rust-hub.result }}" = success ] && skipped=(--rust-skipped)
           target/debug/oracle report "${skipped[@]}" "${files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

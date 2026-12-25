@@ -123,6 +123,8 @@ pub struct Session {
     next_id: u32,
     requests_out: HashSet<u32>,
     recent: VecDeque<Instant>,
+    /// `sys` types beyond v0's own that pass through as [`Inbound::App`] (bridge v1, 3d71k6).
+    sys_pass: Vec<String>,
 }
 
 impl Session {
@@ -139,7 +141,15 @@ impl Session {
             next_id: 0,
             requests_out: HashSet::new(),
             recent: VecDeque::new(),
+            sys_pass: Vec::new(),
         }
+    }
+
+    /// Lets these `sys` page → host types through as [`Inbound::App`] instead of refusing them
+    /// as unknown. Bridge v1 (`fa-island-proto`) adds `sys.painted`, `sys.stateSave`,
+    /// `sys.log` and `sys.error`; v0's own three stay handled here.
+    pub fn pass_sys_types(&mut self, types: impl IntoIterator<Item = String>) {
+        self.sys_pass.extend(types);
     }
 
     pub fn kind(&self) -> &str {
@@ -247,6 +257,10 @@ impl Session {
             sys::HELLO | sys::READY | sys::PONG => {
                 self.refuse(&env, Refusal::BadShape, ErrorCode::BadBody)
             }
+            t if self.sys_pass.iter().any(|x| x == t) => Received {
+                inbound: Inbound::App(env),
+                reply: None,
+            },
             _ => self.refuse(&env, Refusal::UnknownType, ErrorCode::UnknownType),
         }
     }
@@ -406,6 +420,28 @@ mod tests {
             );
         }
         assert_eq!((s.counts.bad_body, s.hellos), (3, 0));
+    }
+
+    #[test]
+    fn passed_sys_types_reach_the_host_and_others_stay_unknown() {
+        let painted = r#"{"v":1,"t":"sys.painted","b":{"ms":12}}"#;
+        let nope = r#"{"v":1,"t":"sys.nope","id":7}"#;
+        let mut s = session();
+        let r = s.receive(FROM, painted, Instant::now());
+        assert_eq!(r.inbound, Inbound::Dropped(Refusal::UnknownType));
+        s.pass_sys_types(["sys.painted".to_string()]);
+        let r = s.receive(FROM, painted, Instant::now());
+        assert!(
+            matches!(r.inbound, Inbound::App(ref e) if e.t == "sys.painted"),
+            "{r:?}"
+        );
+        assert!(r.reply.is_none());
+        let r = s.receive(FROM, nope, Instant::now());
+        assert_eq!(r.inbound, Inbound::Dropped(Refusal::UnknownType));
+        assert_eq!(r.reply.unwrap().err.unwrap().code, ErrorCode::UnknownType);
+        // v0's own sys types are still handled by the session.
+        let r = s.receive(FROM, &hello(2), Instant::now());
+        assert!(matches!(r.inbound, Inbound::Hello(_)));
     }
 
     #[test]
@@ -614,12 +650,19 @@ mod tests {
     fn windows_spelling_of_the_origin() {
         let mut s = Session::new(Policy::new("bridge", &[], false), Platform::Win);
         let r = s.receive(
-            "https://faustian-island.bridge/index.html",
+            "https://faustian-island.bridge.localhost/index.html",
             &hello(1),
             Instant::now(),
         );
         assert!(matches!(r.inbound, Inbound::Hello(_)));
-        let r = s.receive(FROM, &hello(2), Instant::now());
-        assert_eq!(r.inbound, Inbound::Dropped(Refusal::ForeignOrigin));
+        // The other platforms' spelling, and the kind as a bare top-level domain.
+        for from in [FROM, "https://faustian-island.bridge/index.html"] {
+            let r = s.receive(from, &hello(2), Instant::now());
+            assert_eq!(
+                r.inbound,
+                Inbound::Dropped(Refusal::ForeignOrigin),
+                "{from}"
+            );
+        }
     }
 }

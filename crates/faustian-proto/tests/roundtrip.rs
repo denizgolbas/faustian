@@ -118,3 +118,25 @@ fn the_op_table_is_complete() {
     // Every op has a cli block (ops_coverage).
     assert!(OPS.iter().all(|o| !matches!(o.cli, Cli::None(""))));
 }
+
+#[test]
+fn hub_metrics_is_a_local_read_op_with_typed_data() {
+    let m = op("hub.metrics").unwrap();
+    assert_eq!((m.grant, m.since, m.routable), ("read", "v3", false));
+    assert!(m.has_data);
+    let sample = serde_json::json!({
+        "v": 1,
+        "clients": [{
+            "id": "c3", "role": "cli", "name": "faustian-cli", "protocol": 4,
+            "framing": "framed", "connectedMs": 1200, "queueBytes": 1048576,
+            "inFlightBytes": 262144,
+            "lanes": {"control": 0, "chat": 0, "bodies": 786432, "bulk": 0},
+            "capBytes": 8388608, "hardLimitBytes": 16777216, "peakQueueBytes": 1048576,
+            "bytesIn": 210, "msgsIn": 3, "droppedIn": 0, "bytesOut": 5242880,
+            "piecesOut": 21, "msgsOut": 4, "chunkedOut": 1
+        }],
+        "totals": {"clients": 1, "queueBytes": 1048576},
+        "closed": [{"id": "c2", "role": "cli", "name": "x", "code": "TOO_SLOW", "connectedMs": 31000}]
+    });
+    same::<HubMetricsData>(&sample, "hub.metrics");
+}

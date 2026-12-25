@@ -1,0 +1,156 @@
+//! The hub's life: begin (lock, `hub.json` starting), cookie, listen, `ready`, serve until
+//! `hub.stop`, a signal, or idle (no connection and no chat for the idle time), then stop.
+
+use crate::hub::{Hub, Say};
+use faustian_hub_life::{Begin, HubInfo, Root, SystemClock};
+use faustian_hub_wire::{Listener, ServeOpts, Server};
+use serde_json::json;
+use std::io;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::watch;
+
+pub struct Opts {
+    /// Exit after this long with no connection and no chat; zero: never.
+    pub idle: Duration,
+}
+
+impl Default for Opts {
+    fn default() -> Self {
+        Opts {
+            idle: Duration::from_secs(600),
+        }
+    }
+}
+
+/// Runs the hub of `root` until it stops; the process exit code.
+pub fn run(root: &Root, opts: &Opts) -> i32 {
+    let info = HubInfo {
+        version: env!("CARGO_PKG_VERSION").into(),
+        build: "dev".into(),
+    };
+    let mut hub = match faustian_hub_life::Hub::begin(root, &info, &SystemClock) {
+        Ok(Begin::Owner(h)) => h,
+        Ok(Begin::AlreadyRunning { pid, state }) => {
+            eprintln!("faustiand: already running (pid {pid:?}, {state:?})");
+            return 0;
+        }
+        Err(e) => {
+            eprintln!("faustiand: cannot start: {e}");
+            return 1;
+        }
+    };
+    let log = Mutex::new(hub.open_log().ok());
+    let say: Say = Arc::new(move |what: &str, data: serde_json::Value| {
+        if let Some(l) = log.lock().unwrap().as_mut() {
+            let _ = l.event(crate::chats::now_ms(), what, Some(&data));
+            let _ = l.flush();
+        }
+    });
+    say("start", json!({"pid": std::process::id()}));
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("faustiand: {e}");
+            return 1;
+        }
+    };
+    let served = rt.block_on(async {
+        let cookie = faustian_link::auth::write_cookie(&root.data_root().cookie())?;
+        let listener = Listener::bind(&root.address())?;
+        let (stop_tx, mut stop_rx) = watch::channel(false);
+        let test_ops = std::env::var("FAUSTIAN_TEST_OPS").is_ok_and(|v| v == "1");
+        let ops = Hub::new(
+            root.path(),
+            crate::chats::now_ms(),
+            stop_tx,
+            test_ops,
+            say.clone(),
+        );
+        let mut serve = ServeOpts::new(faustian_proto::HubInfo {
+            version: info.version.clone(),
+            build: Some(info.build.clone()),
+            pid: Some(std::process::id() as u64),
+            started: Some(crate::chats::now_ms()),
+            safe_mode: Some(false),
+            root: None,
+        });
+        serve.cookie = Some(cookie);
+        serve.features = vec!["page".into()];
+        let server = Server::new(serve, ops.clone());
+        hub.ready()?;
+        let srv = server.clone();
+        let serving = tokio::spawn(async move { srv.serve(listener).await });
+        let why = wait_for_stop(&server, &ops, &mut stop_rx, opts.idle).await;
+        ops.stop_agents();
+        serving.abort();
+        Ok::<_, io::Error>(why)
+    });
+    rt.shutdown_timeout(Duration::from_millis(500));
+    match served {
+        Ok(why) => {
+            say("stop", json!({"why": why}));
+            match hub.stop() {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("faustiand: stopping: {e}");
+                    1
+                }
+            }
+        }
+        Err(e) => {
+            say("failed", json!({"error": e.to_string()}));
+            eprintln!("faustiand: {e}");
+            1
+        }
+    }
+}
+
+async fn wait_for_stop(
+    server: &Server,
+    ops: &Arc<Hub>,
+    stop: &mut watch::Receiver<bool>,
+    idle: Duration,
+) -> &'static str {
+    let mut tick = tokio::time::interval(Duration::from_millis(500));
+    let mut quiet_since = tokio::time::Instant::now();
+    loop {
+        tokio::select! {
+            _ = stop.changed() => {
+                // Let the answer to hub.stop leave first.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                return "hub.stop";
+            }
+            _ = terminated() => return "signal",
+            _ = tick.tick() => {
+                if !server.conns().is_empty() || ops.chat_count() > 0 {
+                    quiet_since = tokio::time::Instant::now();
+                } else if !idle.is_zero() && quiet_since.elapsed() >= idle {
+                    return "idle";
+                }
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+async fn terminated() {
+    use tokio::signal::unix::{SignalKind, signal};
+    match (
+        signal(SignalKind::terminate()),
+        signal(SignalKind::interrupt()),
+    ) {
+        (Ok(mut t), Ok(mut i)) => {
+            tokio::select! { _ = t.recv() => {}, _ = i.recv() => {} }
+        }
+        _ => std::future::pending().await,
+    }
+}
+
+#[cfg(not(unix))]
+async fn terminated() {
+    let _ = tokio::signal::ctrl_c().await;
+}

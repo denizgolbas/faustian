@@ -1,0 +1,20 @@
+PASS connect (0.0 ms): pid 86565 macos/aarch64 after 690 ms
+PASS island attached (209.7 ms): 900 ms after start
+PASS query native by test_id (9.9 ms): bounds [12.0, 8.5, 56.0, 30.5]
+PASS query native by role (0.1 ms): ["top.start"]
+PASS native click (6.1 ms): clicked at (40.0, 23.75); count 1 at frame 2
+FAIL wait_for app event without polling (302.6 ms): waited 302.3 ms, 54 checks for 1 wake-ups: checked without a wake-up (polling)
+PASS wait_for does not block other calls (306.2 ms): query answered in 0.2 ms; the wait ended after 301.7 ms
+PASS native type (24.7 ms): "Merhaba ş1" at frame 15, focused
+PASS native key (24.1 ms): handled true
+PASS island query (989.1 ms): #go at [242.25,97.0,55.625,22] (window coords)
+PASS island type (1.9 ms)
+PASS island click reaches host over bridge (8210.7 ms): demo.greet {"text":"Merhaba, Dünya"} → native label
+PASS island wait_for without polling (314.7 ms): waited 295.0 ms, 2 checks
+PASS island eval (1.2 ms): "T-0.1 ada:3:object"
+PASS island eval error (0.9 ms): boom
+PASS wait_for timeout (304.7 ms): after 305 ms: Event { event: "never", after: 0 } not met in 304 ms (55 checks, 0 wake-ups)
+PASS unknown element refused (0.6 ms): no element top.nope in the last frame
+PASS quit (0.1 ms): connection closed
+run 1/1: 17/18 checks passed
+expect red "wait_for app event without polling": red (caught)

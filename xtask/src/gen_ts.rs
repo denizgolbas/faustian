@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
 
 /// The checker. `«…»` holds TypeScript-only text.
-const CHECKER: &str = r#"
+pub(crate) const CHECKER: &str = r#"
 const hasOwn = (o«: object», k«: string»)«: boolean» => Object.prototype.hasOwnProperty.call(o, k);
 const isObject = (v«: unknown»)«: v is Record<string, unknown>» => v !== null && typeof v === 'object' && !Array.isArray(v);
 const join = (path«: string», name«: string»)«: string» => (path.endsWith(':') ? `${path} ${name}` : `${path}.${name}`);
@@ -113,7 +113,7 @@ function checkNode(node«: Node», v«: unknown», path«: string»)«: string»
 }
 "#;
 
-fn strip(template: &str, ts: bool) -> String {
+pub(crate) fn strip(template: &str, ts: bool) -> String {
     let mut out = String::new();
     let mut rest = template;
     while let Some(a) = rest.find('«') {
@@ -296,7 +296,7 @@ fn ident(name: &str) -> String {
     }
 }
 
-fn ts_ty(n: &Node, indent: &str) -> Result<String, String> {
+pub(crate) fn ts_ty(n: &Node, indent: &str) -> Result<String, String> {
     Ok(match n {
         Node::Any => "unknown".into(),
         Node::Bool => "boolean".into(),
@@ -340,7 +340,7 @@ fn ts_ty(n: &Node, indent: &str) -> Result<String, String> {
     })
 }
 
-fn ts_props(props: &[Prop], indent: &str, skip: Option<&str>) -> Result<String, String> {
+pub(crate) fn ts_props(props: &[Prop], indent: &str, skip: Option<&str>) -> Result<String, String> {
     let mut t = String::new();
     for p in props {
         if Some(p.name.as_str()) == skip {

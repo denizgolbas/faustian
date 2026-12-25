@@ -78,12 +78,18 @@ mod tests {
             assert!(asset(path).is_some_and(|a| a.csp_header), "{path}");
         }
         assert_eq!(asset("/bridge.js").unwrap().body, assets::BRIDGE_JS);
-        assert!(serve("faustian-island://focus/focus.js?x").is_some());
-        assert!(serve("faustian-island://bridge/focus.js").is_none());
+        // The scheme handler sees this OS's spelling of the origin (s1_bridge::origin).
+        assert!(serve(&origin::start_url(KIND, "/focus.js?x")).is_some());
+        assert!(serve(&origin::start_url("bridge", "/focus.js")).is_none());
         assert!(asset("/../Cargo.toml").is_none());
-        assert!(allow("faustian-island://focus/index.html", Platform::Linux));
-        assert!(allow("https://faustian-island.focus/", Platform::Win));
-        assert!(!allow("https://example.com/", Platform::Mac));
+        for platform in [Platform::Linux, Platform::Win, Platform::Mac] {
+            assert!(allow(&origin::url(KIND, "/index.html", platform), platform));
+            assert!(!allow(
+                &origin::url("bridge", "/index.html", platform),
+                platform
+            ));
+            assert!(!allow("https://example.com/", platform));
+        }
         let p = policy(vec!["f6".into()]);
         assert_eq!(p.areas, ["sys", "focus", "key", "probe"]);
         assert_eq!(

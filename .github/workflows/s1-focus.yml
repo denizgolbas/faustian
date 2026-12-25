@@ -10,7 +10,10 @@ on:
     branches: [v3]
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-focus/**", "crates/s1-bridge/**", "crates/s1-island-linux/**", ".github/workflows/s1-focus.yml"]
   pull_request:
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-focus/**", "crates/s1-bridge/**", "crates/s1-island-linux/**", ".github/workflows/s1-focus.yml"]
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
+    # The bridge and the Linux island host are sources too: the focus hosts are built on them.
+    paths: ["crates/s1-focus/**", "crates/s1-bridge/**", "crates/s1-island-linux/**", ".github/workflows/s1-focus.yml"]
   workflow_dispatch:
 
 permissions:

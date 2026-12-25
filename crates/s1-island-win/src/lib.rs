@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// This host's page kind. Its origin is `faustian-island://probe`, which wry serves as
-/// `https://faustian-island.probe` on WebView2. The bridge test pages use
+/// `https://faustian-island.probe.localhost` on WebView2 (`s1_bridge::origin`). The bridge test pages use
 /// [`assets::TEST_KIND`].
 pub const KIND: &str = "probe";
 pub const START: &str = "/index.html";
@@ -981,15 +981,23 @@ mod tests {
             assert!(asset(path).is_some_and(|a| a.csp_header), "{path}");
         }
         assert!(asset("/../secret").is_none());
-        // wry hands the scheme handler the canonical spelling.
-        assert!(serve_probe("faustian-island://probe/index.html").is_some());
-        assert!(serve_probe("faustian-island://bridge/index.html").is_none());
+        // wry hands the scheme handler the URL it was started with (on Windows the host is
+        // `probe.localhost`; this test runs on every OS, so it asks the bridge for it).
+        let start = origin::start_url(KIND, START);
+        assert!(serve_probe(&start).is_some());
+        assert!(serve_probe(&origin::start_url(assets::TEST_KIND, START)).is_none());
         let shared = Shared::default();
-        assert_eq!(shared.start_url(), "faustian-island://probe/index.html");
+        assert_eq!(shared.start_url(), start);
+        assert_eq!(
+            origin::start_url_on(KIND, START, PLATFORM),
+            "faustian-island://probe.localhost/index.html"
+        );
         // The engine reports wry's https spelling to the navigation handler.
-        assert!(shared.navigation_allowed("https://faustian-island.probe/index.html"));
-        assert!(!shared.navigation_allowed("https://faustian-island.probe.example.com/"));
-        assert!(!shared.navigation_allowed("https://faustian-island.bridge/"));
+        assert!(shared.navigation_allowed("https://faustian-island.probe.localhost/index.html"));
+        assert!(!shared.navigation_allowed("https://faustian-island.probe.localhost.example.com/"));
+        assert!(!shared.navigation_allowed("https://faustian-island.bridge.localhost/"));
+        // The kind as a bare top-level domain (bridge v0 before the suffix) is nobody's origin.
+        assert!(!shared.navigation_allowed("https://faustian-island.probe/index.html"));
         assert!(!shared.navigation_allowed("https://example.com/"));
         assert!(!shared.navigation_allowed("file:///C:/Windows/win.ini"));
         assert_eq!(
@@ -1003,18 +1011,19 @@ mod tests {
     fn bridge_test_mode_serves_the_shared_test_pages() {
         let shared = Shared::new(true);
         assert_eq!(shared.kind(), "bridge");
-        assert_eq!(shared.start_url(), "faustian-island://bridge/index.html");
-        assert!(shared.server()("faustian-island://bridge/meta.html").is_some());
-        assert!(shared.server()("faustian-island://probe/index.html").is_none());
-        assert!(shared.navigation_allowed("https://faustian-island.bridge/meta.html"));
+        assert_eq!(shared.start_url(), test_run::start_url());
+        assert!(shared.server()(&origin::start_url("bridge", "/meta.html")).is_some());
+        assert!(shared.server()(&origin::start_url(KIND, "/index.html")).is_none());
+        assert!(shared.navigation_allowed("https://faustian-island.bridge.localhost/meta.html"));
         // The last step loads a page on another kind's origin; its messages must be refused.
-        assert!(shared.server()("faustian-island://stranger/index.html").is_some());
-        assert!(shared.navigation_allowed("https://faustian-island.stranger/index.html"));
-        assert!(!shared.navigation_allowed("https://faustian-island.probe/index.html"));
+        assert!(shared.server()(&origin::start_url("stranger", "/index.html")).is_some());
+        assert!(shared.navigation_allowed("https://faustian-island.stranger.localhost/index.html"));
+        assert!(!shared.navigation_allowed("https://faustian-island.probe.localhost/index.html"));
+        assert!(!shared.navigation_allowed("https://faustian-island.bridge/meta.html"));
         assert!(!shared.navigation_allowed("https://example.com/"));
     }
 
-    const FROM: &str = "https://faustian-island.probe/index.html";
+    const FROM: &str = "https://faustian-island.probe.localhost/index.html";
 
     fn hello(shared: &Shared) -> Vec<Action> {
         shared.on_page_message(

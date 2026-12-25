@@ -3,3 +3,5 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"edit","fields":["tool","model","effort","mode","account","reviewModel","reviewAccount","description","criteria"]}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
+{"at": "2026-12-25T14:40:00Z", "by": "agent Sonnet 5.5", "kind": "edit", "fields": ["status", "pr", "criteria"]}
+{"at": "2026-12-25T17:19:18Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "accepted", "note": "Bagimsiz inceleme Usak 100 (Opus 5.5, retrocket), uc tur, kabul; design CI yesil (6ede0fbc). Engelleyici olmayan: regen 4 kosudan 1'inde sayfa zaman asimi olmadan takildi; kesilen regen yetim frame.mjs ve .regen-* klasoru birakiyor (sonraki tasarim isine). PR #168 birleşti (18891cf)."}

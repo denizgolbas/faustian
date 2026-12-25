@@ -3,15 +3,14 @@ id: ydm9g7
 parent: pwfs1v
 order: "n"
 title: "Uygulama, pencere, Workspace varlıkları; state.json ve geri yükleme"
-status: todo
+status: running
 flags: [p1, ui, opus]
 blockedBy: [v57vpn, yz9pm4]
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T11:51:23Z
-rev: 5
-account: claude-altay-ea-claude
+updated: 2026-12-25T18:44:09Z
+rev: 6
+account: claude-retrocket
 effort: high
 mode: auto
 model: opus

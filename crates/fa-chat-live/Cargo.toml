@@ -1,0 +1,27 @@
+[package]
+name = "fa-chat-live"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "g3y7t7: runs the chat pane (fa-chat-pane) against the hub through AppHub"
+
+[dependencies]
+fa-chat-pane = { path = "../fa-chat-pane" }
+faustian-hub-client = { path = "../faustian-hub-client" }
+faustian-link = { path = "../faustian-link" }
+s1-bridge = { path = "../s1-bridge" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "sync", "macros"] }
+
+[dev-dependencies]
+fa-island-proto = { path = "../fa-island-proto" }
+faustiand = { path = "../faustiand" }
+faustian-hub-life = { path = "../faustian-hub-life" }
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+
+# One binary plays three parts (the test, the hub, the stand-in agent): see the file.
+[[test]]
+name = "live"
+harness = false

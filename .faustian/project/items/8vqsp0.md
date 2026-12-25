@@ -3,14 +3,15 @@ id: 8vqsp0
 parent: p62aa8
 order: "y"
 title: "Dondurma: anlık görüntü önbelleği, ada üstünde yerel açılır pencere"
-status: running
+status: done
 flags: [p0, ui, sonnet]
 blockedBy: [wqeph2]
 createdBy: agent Planlayıcı
 owner: agent Uşak 94
+pr: https://github.com/denizgolbas/faustian/pull/172
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-25T11:09:08Z
-rev: 5
+updated: 2026-12-25T18:22:53Z
+rev: 7
 account: claude-altay-ea-claude
 effort: high
 mode: auto

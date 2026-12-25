@@ -7,7 +7,9 @@ on:
     branches: [v3]
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-linux/**", "crates/s1-bridge/**", ".github/workflows/s1-island-linux.yml"]
   pull_request:
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-linux/**", "crates/s1-bridge/**", ".github/workflows/s1-island-linux.yml"]
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
+    paths: ["crates/s1-island-linux/**", "crates/s1-bridge/**", ".github/workflows/s1-island-linux.yml"]
   workflow_dispatch:
 
 permissions:

@@ -3,14 +3,15 @@ id: v57vpn
 parent: sks0er
 order: zzn
 title: "Belirteç hattı, zorunlu a11y/test_id'li bileşenler, tema ve i18n"
-status: todo
+status: done
 flags: [p1, ui, sonnet]
 blockedBy: [yz9pm4, 3d71k6]
 createdBy: agent
-draft: true
+owner: agent Sonnet yazar
+pr: https://github.com/denizgolbas/faustian/pull/170
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T11:51:23Z
-rev: 7
+updated: 2026-12-25T18:24:49Z
+rev: 13
 account: claude-ravenboard
 effort: high
 mode: auto
@@ -43,9 +44,13 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/03-ui
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
+## Yazar notu (PR #170, son tur)
+
+Sahip kararıyla inceleme turları kalktı; yapılanlar: onaylı TR/EN ekranlarını değiştiren taşma kuralları geri alındı ve `design/i18n/PSEUDO-KIRPMALAR.md`'ye "önerilen düzeltme, sahip kararı bekliyor" diye yazıldı; `fa-ui` yerelde derleniyor ve testleri yeşil. Yapılmayanlar/açık: `same-as-base` yerelde tam kapsamla (8 birleşim) sonuna kadar koşturulmadı (hızlı kip ve selftest yeşil); `accessibility_id` GPUI ağaç dökümünde görünmediği için denetlenemiyor (README'de de yazılı); sistemin yüksek karşıtlık bayrağı işletim sisteminden okunmuyor; adalara canlı tema/locale geçişi 3d71k6'yı bekliyor.
+
 ## Acceptance
 
-- [ ] UI-1.1: a11y/test_id'siz bileşende lint kırılıyor
-- [ ] UI-1.2: `xtask tokens --check` CI'da; bütün çiftler WCAG AA'yı geçiyor
-- [ ] UI-1.3: geçiş yerelde 1 karede, adalarda 1 mesajda
-- [ ] UI-1.29: sözde dil ekran görüntülerinde kesilen metin yok
+- [x] UI-1.1: a11y/test_id'siz bileşende lint kırılıyor (PR #170: tür sistemi + spec lint + GPUI ağaç dökümü lint, mutasyon sınaması CI'da)
+- [x] UI-1.2: `xtask tokens --check` CI'da; bütün çiftler WCAG AA'yı geçiyor (1435 çift, 5 tema)
+- [ ] UI-1.3: geçiş yerelde 1 karede (ölçüldü, testte), adalarda 1 mesajda — AÇIK: adaya canlı geçiş 3d71k6'yı bekliyor; sistemin yüksek karşıtlık bayrağı işletim sisteminden okunmuyor (GPUI 0.3.0'da API yok)
+- [ ] UI-1.29: sözde dil ekran görüntülerinde kesilen metin yok — AÇIK: onaylı TR/EN tasarımı değiştirilmedi; 208 kırpma (çoğu ray satırı) design/i18n/PSEUDO-KIRPMALAR.md'de sahibe listelendi

@@ -1,0 +1,553 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "faustian:island-bridge:1",
+  "description": "The web-island bridge, version 1 (plan/03-ui-stack-deep.md §4.3–4.4). One envelope {v, t, id?, re?, ok?, err?, b?}; the body b is chosen by t (x-messages). Inside v 1 changes are additive only: new types, new optional fields. A receiver drops an unknown t and answers unknown_type if it was a request. Bridge v0 (crates/s1-bridge, wqeph2) already speaks this envelope with v 1; every v0 message is a v1 message (schema/tests/island-bridge.golden.json, v0 cases).",
+  "x-bridge": {
+    "v": 1,
+    "proto": 1,
+    "maxMessage": 1048576,
+    "maxChatUpdate": 4194304,
+    "chatUpdateChunkItems": 256,
+    "ratePerSecond": 500,
+    "maxType": 48,
+    "maxErrMsg": 500,
+    "logPerSecond": 20
+  },
+  "x-kinds": {
+    "description": "The per-kind allow-list (plan §4.4 end): the areas a page of that kind may send. The host checks it before the body is read. web has no handler at all: nothing it sends reaches the host.",
+    "chat": ["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "chat", "test"],
+    "shell": ["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "shell", "test"],
+    "viewer": ["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "viewer", "test"],
+    "web": []
+  },
+  "x-automationAreas": {
+    "description": "Areas that exist only when sys.init.test is true (automation builds). In any other build the host denies them, whatever the kind's list says.",
+    "test": "plan §4.1: the test probe is injected only in automation builds"
+  },
+  "type": "object",
+  "required": ["v", "t"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1, "description": "The major version." },
+    "t": { "type": "string", "pattern": "^[a-z]+\\.[a-zA-Z]+$", "maxLength": 48 },
+    "id": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "A request's id, scoped to its sender." },
+    "re": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "The id of the request this replies to." },
+    "ok": { "type": "boolean" },
+    "err": {
+      "type": "object",
+      "required": ["code"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "enum": ["unknown_type", "bad_body", "denied", "not_found", "too_large", "rate", "failed"] },
+        "msg": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "b": { "description": "The body; its schema is chosen by t (x-messages)." }
+  },
+  "x-messages": [
+    { "t": "sys.hello", "dir": "p2h", "req": true, "reply": "sys.init", "body": "Hello", "v0": true, "description": "The first message; the reply is sys.init." },
+    { "t": "sys.init", "dir": "h2p", "body": "Init", "v0": true, "description": "The reply to sys.hello. bind fixes what the island may address." },
+    { "t": "sys.ready", "dir": "p2h", "body": "Ready", "v0": true, "description": "First paint done; ends the snapshot placeholder." },
+    { "t": "sys.painted", "dir": "p2h", "body": "Painted", "description": "Debounced 250 ms after a visual change; refreshes the freeze cache." },
+    { "t": "sys.ping", "dir": "h2p", "body": "Ping", "v0": true, "description": "Every 5 s while the island is live; no pong in 3 s means Unresponsive." },
+    { "t": "sys.pong", "dir": "p2h", "body": "Ping", "v0": true },
+    { "t": "sys.visibility", "dir": "h2p", "body": "Visibility", "description": "The island manager's state for this island; the page pauses timers and animations when not live. A v0 page drops it (no handler, not a request)." },
+    { "t": "sys.stateSave", "dir": "p2h", "body": "StateSave", "description": "Replaces vscode.setState; returned in sys.init.state." },
+    { "t": "sys.log", "dir": "p2h", "body": "Log", "description": "Rate-limited to 20 per second; written to the app log." },
+    { "t": "sys.error", "dir": "p2h", "body": "PageError", "description": "An uncaught page error." },
+    { "t": "focus.enter", "dir": "h2p", "body": "FocusEnter", "description": "Sent after the native web view became first responder." },
+    { "t": "focus.leave", "dir": "p2h", "body": "FocusLeave" },
+    { "t": "focus.changed", "dir": "p2h", "body": "FocusChanged" },
+    { "t": "key.chord", "dir": "p2h", "body": "KeyChord", "description": "Only chords in sys.init.reserved, never while composing." },
+    { "t": "key.mod", "dir": "p2h", "body": "KeyMod" },
+    { "t": "key.hints", "dir": "h2p", "body": "KeyHints" },
+    { "t": "key.reserved", "dir": "h2p", "body": "KeyReserved" },
+    { "t": "clip.write", "dir": "p2h", "body": "ClipWrite", "description": "The host drops it unless a user click or key in that island happened in the last 1 s." },
+    { "t": "clip.readFiles", "dir": "p2h", "req": true, "body": "Empty", "replyBody": "ClipFiles" },
+    { "t": "attach.begin", "dir": "p2h", "req": true, "body": "AttachBegin", "replyBody": "AttachToken" },
+    { "t": "attach.chunk", "dir": "p2h", "req": true, "body": "AttachChunk", "replyBody": "Empty" },
+    { "t": "attach.end", "dir": "p2h", "req": true, "body": "AttachToken", "replyBody": "AttachPath" },
+    { "t": "link.open", "dir": "p2h", "body": "LinkOpen", "description": "http and https only; the host refuses any other scheme (javascript:, file:, mailto:)." },
+    { "t": "file.open", "dir": "p2h", "body": "FileOpen", "description": "The host canonicalizes the path: inside the project root or the attachments folder." },
+    { "t": "diff.open", "dir": "p2h", "body": "DiffOpen" },
+    { "t": "ui.action", "dir": "p2h", "body": "UiAction", "description": "Only actions with the ISLAND surface." },
+    { "t": "ui.toast", "dir": "p2h", "body": "UiToast" },
+    { "t": "ui.menu", "dir": "p2h", "req": true, "body": "UiMenu", "replyBody": "UiMenuChoice" },
+    { "t": "theme.set", "dir": "h2p", "body": "Theme" },
+    { "t": "locale.set", "dir": "h2p", "body": "LocaleSet" },
+    { "t": "chat.update", "dir": "h2p", "body": "ChatUpdate", "maxBytes": 4194304, "description": "Up to 4 MiB; the host splits larger updates into chunks of 256 items." },
+    { "t": "chat.insert", "dir": "h2p", "body": "ChatText" },
+    { "t": "chat.draft", "dir": "both", "body": "ChatDraft", "description": "The page also sends it (debounced 1 s and on blur), so a crash loses no typing." },
+    { "t": "chat.skin", "dir": "h2p", "body": "ChatSkin" },
+    { "t": "chat.send", "dir": "p2h", "body": "ChatSend" },
+    { "t": "chat.cancel", "dir": "p2h", "body": "Empty" },
+    { "t": "chat.decide", "dir": "p2h", "body": "ChatDecide" },
+    { "t": "chat.option", "dir": "p2h", "body": "ChatOption" },
+    { "t": "chat.unqueue", "dir": "p2h", "body": "ChatIndex" },
+    { "t": "chat.steerQueued", "dir": "p2h", "body": "ChatIndex" },
+    { "t": "chat.autoApprove", "dir": "p2h", "body": "ChatOn" },
+    { "t": "chat.signin", "dir": "p2h", "body": "Empty" },
+    { "t": "chat.mcpRefresh", "dir": "p2h", "body": "Empty" },
+    { "t": "chat.restart", "dir": "p2h", "body": "Empty" },
+    { "t": "chat.handover", "dir": "p2h", "body": "ChatHandover" },
+    { "t": "chat.showSubagent", "dir": "p2h", "body": "ChatItemRef" },
+    { "t": "chat.revert", "dir": "p2h", "body": "ChatItemRef" },
+    { "t": "chat.openAt", "dir": "p2h", "body": "ChatItemRef" },
+    { "t": "chat.link", "dir": "p2h", "body": "Any", "description": "Kept as in v2." },
+    { "t": "chat.view", "dir": "p2h", "body": "ChatView" },
+    { "t": "chat.rendered", "dir": "p2h", "body": "ChatRendered" },
+    { "t": "chat.fetchEarlier", "dir": "p2h", "req": true, "body": "ChatFetchEarlier", "replyBody": "ChatEarlier" },
+    { "t": "shell.state", "dir": "h2p", "body": "ShellState" },
+    { "t": "shell.pageMsg", "dir": "both", "body": "ShellPageMsg" },
+    { "t": "shell.openChat", "dir": "p2h", "body": "ShellChat" },
+    { "t": "shell.newChat", "dir": "p2h", "body": "ShellNewChat" },
+    { "t": "shell.answer", "dir": "p2h", "body": "ShellAnswer" },
+    { "t": "shell.decide", "dir": "p2h", "body": "ShellDecide" },
+    { "t": "shell.fix", "dir": "p2h", "body": "ShellFix" },
+    { "t": "shell.openPage", "dir": "p2h", "body": "ShellPage" },
+    { "t": "shell.closePage", "dir": "p2h", "body": "Empty" },
+    { "t": "viewer.load", "dir": "h2p", "body": "ViewerLoad" },
+    { "t": "viewer.find", "dir": "h2p", "body": "ViewerFind" },
+    { "t": "viewer.page", "dir": "h2p", "body": "ViewerPage" },
+    { "t": "test.query", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
+    { "t": "test.click", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
+    { "t": "test.type", "dir": "h2p", "req": true, "body": "TestType", "replyBody": "Any" },
+    { "t": "test.eval", "dir": "h2p", "req": true, "body": "TestEval", "replyBody": "Any" },
+    { "t": "test.event", "dir": "p2h", "body": "Any" }
+  ],
+  "$defs": {
+    "Any": { "description": "Any JSON value." },
+    "Empty": { "type": "object", "description": "No fields (unknown ones are ignored)." },
+    "Hello": {
+      "type": "object",
+      "required": ["proto", "kind", "page"],
+      "properties": {
+        "proto": { "type": "integer", "minimum": 1, "maximum": 255, "description": "The protocol major version the page speaks." },
+        "kind": { "type": "string", "maxLength": 16 },
+        "page": { "type": "string", "maxLength": 64, "description": "The page's own version (semver), for logs." },
+        "caps": { "type": "array", "items": { "type": "string", "maxLength": 48 }, "maxItems": 64 }
+      }
+    },
+    "Theme": {
+      "type": "object",
+      "required": ["name", "mode", "hc", "scale"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 64 },
+        "mode": { "type": "string", "enum": ["light", "dark"], "x-open-enum": true },
+        "hc": { "type": "boolean" },
+        "scale": { "type": "number", "minimum": 0.25, "maximum": 8 }
+      }
+    },
+    "Bind": {
+      "type": "object",
+      "properties": {
+        "chat": { "type": "string", "maxLength": 128, "description": "The one chat a chat island may address." },
+        "page": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "Init": {
+      "type": "object",
+      "required": ["theme", "locale", "strings", "platform", "reserved", "test", "bind"],
+      "properties": {
+        "theme": { "$ref": "#/$defs/Theme" },
+        "locale": { "type": "string", "maxLength": 35 },
+        "strings": { "type": "object" },
+        "platform": { "type": "string", "enum": ["mac", "win", "linux"] },
+        "reserved": { "type": "array", "items": { "type": "string", "maxLength": 48 }, "maxItems": 256 },
+        "state": { "description": "What the page last saved with sys.stateSave." },
+        "test": { "type": "boolean", "description": "True only in automation builds." },
+        "bind": { "$ref": "#/$defs/Bind" },
+        "visibility": { "type": "string", "enum": ["live", "warm", "freezing"], "x-open-enum": true, "description": "New in v1, optional: the state the island starts in (live when absent)." }
+      }
+    },
+    "Ready": {
+      "type": "object",
+      "required": ["paintedMs"],
+      "properties": { "paintedMs": { "type": "number", "minimum": 0 } }
+    },
+    "Painted": {
+      "type": "object",
+      "required": ["seq"],
+      "properties": { "seq": { "type": "integer", "minimum": 0, "maximum": 4294967295 } }
+    },
+    "Ping": {
+      "type": "object",
+      "required": ["n"],
+      "properties": { "n": { "type": "integer", "minimum": 0, "maximum": 4294967295 } }
+    },
+    "Visibility": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": { "type": "string", "enum": ["live", "warm", "freezing"], "x-open-enum": true, "description": "live: shown, full speed. warm: hidden, kept; pause timers. freezing: the web view is about to be destroyed; save what must survive (chat.draft, sys.stateSave) now." }
+      }
+    },
+    "StateSave": {
+      "type": "object",
+      "required": ["data"],
+      "x-maxJson": 65536,
+      "properties": { "data": { "description": "At most 64 KB as JSON." } }
+    },
+    "Log": {
+      "type": "object",
+      "required": ["level", "msg"],
+      "x-maxJson": 16384,
+      "properties": {
+        "level": { "type": "string", "enum": ["debug", "info", "warn", "error"] },
+        "msg": { "type": "string", "maxLength": 2000 },
+        "data": {}
+      }
+    },
+    "PageError": {
+      "type": "object",
+      "required": ["message"],
+      "properties": {
+        "message": { "type": "string", "maxLength": 2000 },
+        "stack": { "type": "string", "maxLength": 16000 },
+        "source": { "type": "string", "maxLength": 2000 }
+      }
+    },
+    "FocusEnter": {
+      "type": "object",
+      "required": ["entry"],
+      "properties": { "entry": { "type": "string", "enum": ["first", "last", "restore", "composer"] } }
+    },
+    "FocusLeave": {
+      "type": "object",
+      "required": ["dir"],
+      "properties": { "dir": { "type": "string", "enum": ["next", "prev", "escape"] } }
+    },
+    "FocusChanged": {
+      "type": "object",
+      "required": ["has", "editable"],
+      "properties": {
+        "has": { "type": "boolean" },
+        "editable": { "type": "boolean" },
+        "role": { "type": "string", "maxLength": 64 },
+        "label": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "KeyChord": {
+      "type": "object",
+      "required": ["chord", "repeat"],
+      "properties": { "chord": { "type": "string", "maxLength": 48 }, "repeat": { "type": "boolean" } }
+    },
+    "KeyMod": {
+      "type": "object",
+      "required": ["meta", "ctrl"],
+      "properties": { "meta": { "type": "boolean" }, "ctrl": { "type": "boolean" } }
+    },
+    "KeyHints": {
+      "type": "object",
+      "required": ["on"],
+      "properties": { "on": { "type": "boolean" } }
+    },
+    "KeyReserved": {
+      "type": "object",
+      "required": ["chords"],
+      "properties": { "chords": { "type": "array", "items": { "type": "string", "maxLength": 48 }, "maxItems": 256 } }
+    },
+    "ClipWrite": {
+      "type": "object",
+      "required": ["text", "gesture"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 1048576 },
+        "html": { "type": "string", "maxLength": 1048576 },
+        "gesture": { "type": "boolean" }
+      }
+    },
+    "ClipFile": {
+      "type": "object",
+      "required": ["name", "mime", "size", "token"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 255 },
+        "mime": { "type": "string", "maxLength": 127 },
+        "size": { "type": "integer", "minimum": 0 },
+        "token": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ClipFiles": {
+      "type": "object",
+      "required": ["files"],
+      "properties": { "files": { "type": "array", "items": { "$ref": "#/$defs/ClipFile" }, "maxItems": 64 } }
+    },
+    "AttachBegin": {
+      "type": "object",
+      "required": ["name", "mime", "size"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 255 },
+        "mime": { "type": "string", "maxLength": 127 },
+        "size": { "type": "integer", "minimum": 0, "maximum": 52428800, "description": "At most 50 MB (v2's MAX_DROP; the chat.dropMax limit)." }
+      }
+    },
+    "AttachToken": {
+      "type": "object",
+      "required": ["token"],
+      "properties": { "token": { "type": "string", "maxLength": 64 } }
+    },
+    "AttachChunk": {
+      "type": "object",
+      "required": ["token", "seq", "data"],
+      "properties": {
+        "token": { "type": "string", "maxLength": 64 },
+        "seq": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "data": { "type": "string", "maxLength": 699052, "description": "Base64 of at most 512 KiB." }
+      }
+    },
+    "AttachPath": {
+      "type": "object",
+      "required": ["path"],
+      "properties": { "path": { "type": "string", "maxLength": 4096 } }
+    },
+    "LinkOpen": {
+      "type": "object",
+      "required": ["url", "where"],
+      "properties": {
+        "url": { "type": "string", "maxLength": 8192 },
+        "where": { "type": "string", "enum": ["ask", "browser", "preview"] }
+      }
+    },
+    "FileOpen": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 4096 },
+        "line": { "type": "integer", "minimum": 1 },
+        "col": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "DiffOpen": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 4096 },
+        "base": { "type": "string", "maxLength": 256, "description": "head, agent or a ref." }
+      }
+    },
+    "UiAction": {
+      "type": "object",
+      "required": ["id"],
+      "x-maxJson": 65536,
+      "properties": { "id": { "type": "string", "maxLength": 128 }, "args": {} }
+    },
+    "UiToast": {
+      "type": "object",
+      "required": ["level", "text"],
+      "properties": {
+        "level": { "type": "string", "enum": ["info", "warn", "error"], "x-open-enum": true },
+        "text": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "UiMenuItem": {
+      "type": "object",
+      "required": ["id", "label", "enabled"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "maxLength": 200 },
+        "enabled": { "type": "boolean" },
+        "sep": { "type": "boolean" }
+      }
+    },
+    "UiMenu": {
+      "type": "object",
+      "required": ["x", "y", "items"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/UiMenuItem" }, "maxItems": 64 }
+      }
+    },
+    "UiMenuChoice": {
+      "type": "object",
+      "properties": { "chosen": { "type": "string", "maxLength": 128, "description": "Absent (or null) when nothing was chosen." } }
+    },
+    "LocaleSet": {
+      "type": "object",
+      "required": ["locale", "strings"],
+      "properties": { "locale": { "type": "string", "maxLength": 35 }, "strings": { "type": "object" } }
+    },
+    "ChatUpdate": {
+      "type": "object",
+      "required": ["meta", "items", "full"],
+      "properties": {
+        "meta": { "type": "object" },
+        "order": { "type": "array", "items": { "type": "string", "maxLength": 128 } },
+        "items": { "type": "array", "description": "Raw chat items (schema/chat-items.json); the host passes them through unparsed." },
+        "full": { "type": "boolean" },
+        "earlier": { "type": "integer", "minimum": 0 },
+        "view": {}
+      }
+    },
+    "ChatText": {
+      "type": "object",
+      "required": ["text"],
+      "properties": { "text": { "type": "string", "maxLength": 1000000 } }
+    },
+    "ChatDraft": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 1000000, "description": "At most chat.draftMax (plan/18)." },
+        "prepend": { "type": "boolean" }
+      }
+    },
+    "ChatSkin": {
+      "type": "object",
+      "required": ["lines", "phones"],
+      "properties": { "lines": {}, "phones": {} }
+    },
+    "ChatSend": {
+      "type": "object",
+      "required": ["text", "attachments", "mode"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 1000000 },
+        "attachments": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 64 },
+        "mode": { "type": "string", "enum": ["queue", "steer"] }
+      }
+    },
+    "ChatDecide": {
+      "type": "object",
+      "required": ["item", "option"],
+      "properties": { "item": { "type": "string", "maxLength": 128 }, "option": { "type": "string", "maxLength": 128 } }
+    },
+    "ChatOption": {
+      "type": "object",
+      "required": ["key", "value"],
+      "x-maxJson": 4096,
+      "properties": { "key": { "type": "string", "maxLength": 64 }, "value": {} }
+    },
+    "ChatIndex": {
+      "type": "object",
+      "required": ["index"],
+      "properties": { "index": { "type": "integer", "minimum": 0, "maximum": 10000 } }
+    },
+    "ChatOn": {
+      "type": "object",
+      "required": ["on"],
+      "properties": { "on": { "type": "boolean" } }
+    },
+    "ChatHandover": {
+      "type": "object",
+      "properties": { "account": { "type": "string", "maxLength": 128 } }
+    },
+    "ChatItemRef": {
+      "type": "object",
+      "required": ["item"],
+      "properties": { "item": { "type": "string", "maxLength": 128 } }
+    },
+    "ChatView": {
+      "type": "object",
+      "required": ["anchor", "offset"],
+      "properties": { "anchor": { "type": "string", "maxLength": 128 }, "offset": { "type": "number" } }
+    },
+    "ChatRendered": {
+      "type": "object",
+      "required": ["items", "drawn", "ms"],
+      "properties": {
+        "items": { "type": "integer", "minimum": 0 },
+        "drawn": { "type": "integer", "minimum": 0 },
+        "ms": { "type": "number", "minimum": 0 }
+      }
+    },
+    "ChatFetchEarlier": {
+      "type": "object",
+      "required": ["before", "count"],
+      "properties": {
+        "before": { "type": "string", "maxLength": 128 },
+        "count": { "type": "integer", "minimum": 1, "maximum": 200 }
+      }
+    },
+    "ChatEarlier": {
+      "type": "object",
+      "required": ["items", "earlier"],
+      "properties": { "items": { "type": "array" }, "earlier": { "type": "integer", "minimum": 0 } }
+    },
+    "ShellState": {
+      "type": "object",
+      "required": ["page", "data"],
+      "properties": {
+        "page": { "type": "string", "maxLength": 64 },
+        "data": {},
+        "badges": { "type": "object" }
+      }
+    },
+    "ShellPageMsg": {
+      "type": "object",
+      "required": ["page", "msg"],
+      "properties": { "page": { "type": "string", "maxLength": 64 }, "msg": {} }
+    },
+    "ShellChat": {
+      "type": "object",
+      "required": ["chat"],
+      "properties": { "chat": { "type": "string", "maxLength": 128 } }
+    },
+    "ShellNewChat": {
+      "type": "object",
+      "properties": { "task": { "type": "string", "maxLength": 128 } }
+    },
+    "ShellAnswer": {
+      "type": "object",
+      "required": ["project", "item", "text"],
+      "properties": {
+        "project": { "type": "string", "maxLength": 128 },
+        "item": { "type": "string", "maxLength": 128 },
+        "text": { "type": "string", "maxLength": 100000 }
+      }
+    },
+    "ShellDecide": {
+      "type": "object",
+      "required": ["chat", "item", "kind"],
+      "properties": {
+        "chat": { "type": "string", "maxLength": 128 },
+        "item": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ShellFix": {
+      "type": "object",
+      "required": ["fix"],
+      "properties": { "fix": {} }
+    },
+    "ShellPage": {
+      "type": "object",
+      "required": ["page"],
+      "properties": { "page": { "type": "string", "maxLength": 64 } }
+    },
+    "ViewerLoad": {
+      "type": "object",
+      "required": ["token", "kind"],
+      "properties": {
+        "token": { "type": "string", "maxLength": 64 },
+        "kind": { "type": "string", "enum": ["md", "pdf", "table", "image", "html"], "x-open-enum": true }
+      }
+    },
+    "ViewerFind": {
+      "type": "object",
+      "required": ["q", "dir"],
+      "properties": {
+        "q": { "type": "string", "maxLength": 1000 },
+        "dir": { "type": "string", "enum": ["next", "prev"] }
+      }
+    },
+    "ViewerPage": {
+      "type": "object",
+      "required": ["n"],
+      "properties": { "n": { "type": "integer", "minimum": 1 } }
+    },
+    "TestSelector": {
+      "type": "object",
+      "required": ["selector"],
+      "properties": { "selector": { "type": "string", "maxLength": 1000 } }
+    },
+    "TestType": {
+      "type": "object",
+      "required": ["selector", "text"],
+      "properties": { "selector": { "type": "string", "maxLength": 1000 }, "text": { "type": "string", "maxLength": 100000 } }
+    },
+    "TestEval": {
+      "type": "object",
+      "required": ["js"],
+      "properties": { "js": { "type": "string", "maxLength": 100000 } }
+    }
+  }
+}
