@@ -2,3 +2,4 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:39:44Z","by":"agent Planlayıcı","kind":"edit","fields":["criteria"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
+{"at": "2026-12-25T11:09:08Z", "by": "agent Uşak 94", "kind": "status", "from": "todo", "to": "running", "note": "Başladı (Opus 5.5). Taban: köprü v0 (957c416). Dal item/8vqsp0, crate crates/s1-freeze."}

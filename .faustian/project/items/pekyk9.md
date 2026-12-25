@@ -5,12 +5,12 @@ order: yb
 title: "Kapı G0: yapıma geç / geçme"
 status: todo
 flags: [fable]
-blockedBy: [580fxe, gnqk3g, esk68f, 4q2zwf, a155pd, wqeph2, zna5th, psd1cs, gqmexy, 6gk242, zw4cd2, vpqs1k, c82jnn, nbhdjh, cdm56e, sf8c2j, y92dkr, 2n1p85, tfpc7q, n1h102, 7sveb0, yf99c9, 615h7m, kvwprf, 73tcpn, nf7db4, vs799w, mnn733, a2nmkz, 1p6q73, jb9f44, j42x8a, z68jk3, wsy7bt, h5mf9j, y78ybh, 8vqsp0, d264ax, wbs1te, 2f13h8, q2xhk8, 7yk7kf, w0mzyq]
+blockedBy: [gnqk3g, esk68f, 4q2zwf, a155pd, wqeph2, gqmexy, 6gk242, zw4cd2, vpqs1k, c82jnn, nf7db4, a2nmkz, 1p6q73, jb9f44, j42x8a, z68jk3, wsy7bt, h5mf9j, y78ybh, 8vqsp0, d264ax]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T11:49:04Z
-rev: 10
+updated: 2026-12-25T14:30:59Z
+rev: 11
 account: claude-altay-ea-claude
 effort: high
 mode: plan
