@@ -1,0 +1,49 @@
+[package]
+name = "t01-driver"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "T-0.1 spike (yf99c9): a test-only automation socket that drives a GPUI window with a web island (query, click, type, key, wait_for, island.*) on macOS, Windows and Linux"
+
+[features]
+# The driver inside the app: `--automation`, the connection and the marker string. A shipped
+# build leaves it off; ci/marker.sh shows the marker is then absent from the binary.
+automation = []
+# The test runner side (client, scenario, report). Kept out of the app binary on purpose.
+runner = []
+# Deliberate faults for the self-test (`--mutate <name>`). Off in a normal build.
+test-hooks = ["automation"]
+# macOS: compile Metal shaders at startup instead of build time (no Metal Toolchain needed).
+runtime-shaders = ["gpui_platform/runtime_shaders"]
+
+[[bin]]
+name = "faustian-t01"
+path = "src/bin/faustian-t01.rs"
+
+[[bin]]
+name = "t01-drive"
+path = "src/bin/t01-drive.rs"
+required-features = ["runner"]
+
+[dependencies]
+s1-bridge = { path = "../s1-bridge" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+futures = "0.3"
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wry = { version = "=0.58.2", default-features = false }
+objc2 = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+wry = { version = "=0.58.2", default-features = false }
+
+# Linux: the island host of a155pd/wqeph2 (its own GTK thread, X11 child window) is reused as is.
+[target.'cfg(target_os = "linux")'.dependencies]
+s1-island-linux = { path = "../s1-island-linux" }

@@ -1,0 +1,102 @@
+"use strict";
+// T-0.1 driver, island side. Only automation builds put this in a page: the host evaluates it
+// once the page's sys.hello was answered with test: true. It adds handlers for the driver's
+// `drv.*` bridge requests; every answer goes back over the bridge (window.ipc → host session).
+//
+// Input here is DOM-level: click() and InputEvents, not OS events (plan/10 §2.4, way A).
+(() => {
+  const g = globalThis;
+  const bridge = g.faustianBridge;
+  if (!bridge || g.__faustianDriver) return;
+
+  const one = (selector) => {
+    const el = document.querySelector(selector);
+    if (!el) throw new Error(`no element ${selector}`);
+    return el;
+  };
+  const text = (el) => ("value" in el && el.tagName !== "BUTTON" ? el.value : el.textContent || "").trim();
+  const describe = (el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      tag: el.tagName.toLowerCase(),
+      id: el.id || "",
+      text: (el.textContent || "").trim(),
+      value: "value" in el ? String(el.value) : null,
+      rect: [r.x, r.y, r.width, r.height],
+      visible: r.width > 0 && r.height > 0,
+    };
+  };
+
+  bridge.on("drv.query", (msg) => Array.from(document.querySelectorAll(msg.b.selector), describe));
+
+  bridge.on("drv.click", (msg) => {
+    one(msg.b.selector).click();
+    return {};
+  });
+
+  bridge.on("drv.type", (msg) => {
+    const el = one(msg.b.selector);
+    el.focus();
+    for (const ch of Array.from(msg.b.text)) {
+      el.value += ch;
+      el.dispatchEvent(new InputEvent("input", { data: ch, inputType: "insertText", bubbles: true }));
+    }
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return { value: el.value };
+  });
+
+  // Waits on DOM changes (MutationObserver) and input events; the only timer is the deadline.
+  bridge.on("drv.wait", (msg) => {
+    const { selector, timeoutMs } = msg.b;
+    const want = msg.b.text;
+    const start = performance.now();
+    let evals = 0;
+    const met = () => {
+      evals += 1;
+      const el = document.querySelector(selector);
+      return el && (want === undefined || want === null || text(el) === want) ? el : null;
+    };
+    return new Promise((resolve, reject) => {
+      let observer = null;
+      let timer = null;
+      const finish = (el) => {
+        observer.disconnect();
+        document.removeEventListener("input", check, true);
+        clearTimeout(timer);
+        resolve({ text: text(el), evals, waited_ms: performance.now() - start });
+      };
+      const check = () => {
+        const el = met();
+        if (el) finish(el);
+      };
+      observer = new MutationObserver(check);
+      const first = met();
+      if (first) {
+        resolve({ text: text(first), evals, waited_ms: 0 });
+        return;
+      }
+      observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+      document.addEventListener("input", check, true);
+      timer = setTimeout(() => {
+        observer.disconnect();
+        document.removeEventListener("input", check, true);
+        reject(new Error(`${selector} not met in ${timeoutMs} ms (${evals} checks)`));
+      }, timeoutMs);
+    });
+  });
+
+  Object.defineProperty(g, "__faustianDriver", {
+    value: Object.freeze({
+      evalResult(id, ok, value, error) {
+        let v = value === undefined ? null : value;
+        try {
+          JSON.stringify(v);
+        } catch (e) {
+          v = String(v);
+        }
+        bridge.send("drv.evalResult", ok ? { id, ok: true, value: v } : { id, ok: false, error: String(error) });
+      },
+    }),
+  });
+  bridge.send("drv.attached", { url: location.href, title: document.title });
+})();

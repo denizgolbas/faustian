@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The driver's self-test: run the scenario once per deliberate fault (src/mutate.rs, a
+# `test-hooks` build) and require that the check guarding it goes red, and that the report
+# still lists every check. A fault no check catches fails this script.
+#   usage: mutations.sh <faustian-t01> <t01-drive> <out-dir> [macos]
+# With `macos`, each run goes through drive-macos.sh (hidden, LSUIElement, never in front).
+set -euo pipefail
+app="$1"; drive="$2"; out="$3"; mode="${4:-direct}"
+here="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$out"
+fail=0
+run() { # <fault> <expected red check>...
+  local m="$1"; shift
+  local args=(--mutate "$m")
+  for c in "$@"; do args+=(--expect-red "$c"); done
+  echo "== fault $m"
+  if [ "$mode" = macos ]; then
+    "$here/drive-macos.sh" "$app" "$drive" "$out/$m" "${args[@]}" || { echo "FAIL: fault $m not caught"; fail=1; }
+  else
+    "$drive" --app "$app" --out "$out/$m" "${args[@]}" || { echo "FAIL: fault $m not caught"; fail=1; }
+  fi
+}
+run poll-wait "wait_for app event without polling"
+run no-wake "wait_for app event without polling" "wait_for does not block other calls"
+run click-off "native click"
+run island-mute "island query" "island type" "island eval"
+[ "$fail" = 0 ] && echo "self-test OK: every fault turned its check red"
+exit "$fail"
