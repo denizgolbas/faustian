@@ -44,8 +44,9 @@ on:
 permissions:
   contents: read
 
+# Only a pull request's runs replace each other; every push to v3 runs to its end.
 concurrency:
-  group: review-ledger-${{ github.ref }}
+  group: review-ledger-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
