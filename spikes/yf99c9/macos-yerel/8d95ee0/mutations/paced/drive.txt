@@ -1,0 +1,24 @@
+PASS connect (0.0 ms): pid 39537 macos/aarch64 after 722 ms
+PASS island attached (441.1 ms): 1165 ms after start
+PASS query native by test_id (11.5 ms): bounds [12.0, 8.5, 56.0, 30.5]
+PASS query native by role (0.8 ms): ["top.start"]
+PASS native click (6.6 ms): clicked at (40.0, 23.75); count 1 at frame 2
+PASS wait_for app event without polling (312.6 ms): waited 308.0 ms, 2 checks for 1 app events; 0 frames meanwhile
+PASS wait_for does not block other calls (317.5 ms): query answered in 1.5 ms; the wait ended after 315.0 ms, 2 checks for 1 frames
+PASS native type (27.0 ms): "Merhaba ş1" at frame 15, focused
+PASS native key (25.8 ms): handled true
+PASS island query (984.6 ms): #go at [242.25, 97.0] in the window = page [242.25, 49.0] + island origin [0.0, 48.0]
+PASS island type (3.4 ms): value and the page's input listener
+FAIL island click reaches host over bridge (8436.0 ms): demo.greet {"text":"Merhaba, Dünya"} → native label; took 8436 ms, over its 2500 ms limit
+FAIL wait right after input answers at once (692.8 ms): round 1: "Merhaba, Dünya1" after 693 ms (1 frames): a deferred frame nobody redrew
+PASS island wait_for without polling (302.6 ms): waited 297.0 ms, 2 checks for 1 DOM changes
+PASS island eval (3.0 ms): "T-0.1 ada:3:object"
+PASS island eval error (1.1 ms): boom
+PASS island call without an answer fails by name (314.4 ms): after 314 ms: the page did not answer in time
+PASS island eval ignores blind answers (5.3 ms): 67 blind answers ignored; the driver object cannot be swapped
+PASS bridge rate limit surfaces as error (55.5 ms): 700 calls at once: 427 answered, 273 rate_limited, 0 other
+PASS wait_for timeout (315.7 ms): after 316 ms: Event { event: "never", after: 0 } not met in 315 ms (1 checks, 0 events, 0 frames)
+PASS unknown element refused (1.1 ms): no element top.nope in the last frame
+PASS quit (11.9 ms): connection closed; the process ended (an `open`ed app is not our child: no exit code)
+run 1/1: 20/22 checks passed
+expect red "wait right after input answers at once": red (caught)

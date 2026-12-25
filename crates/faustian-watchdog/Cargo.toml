@@ -1,0 +1,13 @@
+[package]
+name = "faustian-watchdog"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "UI-thread watchdog (plan/09 B17): finds spans of work on the UI thread that run longer than 50 ms."
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading"] }

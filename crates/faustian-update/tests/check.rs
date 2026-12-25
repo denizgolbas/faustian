@@ -160,6 +160,7 @@ async fn raw_host(raw: Raw, keys: Option<Vec<u8>>) -> (String, Arc<AtomicU64>) {
                             return;
                         }
                         for _ in 0..1000 {
+                            // sleep-ok: the fake server trickles a body one byte per 100 ms on purpose (stall test)
                             tokio::time::sleep(Duration::from_millis(100)).await;
                             if sock.write_all(b" ").await.is_err() {
                                 return;

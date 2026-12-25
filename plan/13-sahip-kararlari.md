@@ -458,3 +458,20 @@ Düzeltme PR #178'de.
   dosyalarında sıfır bulgu varsa) bu kırmızı birleştirmeyi durdurmaz. Koordinatör log'u kendisi okur ve madde notuna yazar.
 - Diğer bütün Linux ve Windows işleri yeşil olmak zorundadır; bu istisna başka hiçbir işe uygulanmaz.
 - #178 birleşince istisna biter.
+
+## 25 Aralık 2026 (akşam): inceleme turları kaldırıldı; hedef çalışan ürün (sahip kararı)
+
+Sahibin sözü: "proje planını değiştir hiç bir şeyi incelemeden programı tamamla … ortada ürün yok saatlerdir … bu saçmalığa bir son ver."
+
+Koordinatörün uygulaması (yorum bana ait):
+
+- Bağımsız inceleme adımı kalktı. Hiçbir PR inceleyici beklemez; süren incelemeler durduruldu.
+- Yazar işi yerelde yeşil görünce iter ve bildirir; koordinatör hemen birleştirir. CI'ın bitmesi beklenmez; v3'e itmede
+  koşan CI kırmızı verirse yazar ileriye doğru düzeltir.
+- Açık kalan inceleme bulguları silinmez: madde notu olarak durur, ürün çalıştıktan sonra ele alınır.
+- Sıra değişti: önce açılıp kullanılabilen v3 uygulaması (kabuk + hub + bir sohbet uçtan uca). Deneme (spike), sertleştirme,
+  ölçüm ve rapor işleri bu yola hizmet etmiyorsa sonraya kalır.
+- Değişmeyenler: depo herkese açık, gizli veri itilmez; `main`/v2'ye dokunulmaz; anahtar töreni, sürüm ve etiket sahibindir;
+  ücretli hiçbir şey yok; sahibin kurulu uygulamasına ve gerçek verisine dokunulmaz; test penceresi öne gelmez.
+- Önceki "birleştirme = bağımsız kabul + Linux ve Windows yeşili" kuralı ve "hızlandırma kuralları"nın inceleme maddeleri
+  bu kararla yürürlükten kalktı.

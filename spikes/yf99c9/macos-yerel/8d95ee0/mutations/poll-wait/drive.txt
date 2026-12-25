@@ -1,0 +1,25 @@
+PASS connect (0.0 ms): pid 66205 macos/aarch64 after 621 ms
+PASS island attached (417.9 ms): 1042 ms after start
+PASS query native by test_id (96.4 ms): bounds [12.0, 8.5, 56.0, 30.5]
+PASS query native by role (0.8 ms): ["top.start"]
+PASS native click (2.7 ms): clicked at (40.0, 23.75); count 1 at frame 2
+FAIL wait_for app event without polling (303.0 ms): waited 301.9 ms, 54 checks for 1 app events; 0 frames meanwhile: checked without a matching app event (polling)
+FAIL wait_for does not block other calls (313.6 ms): query answered in 0.9 ms; the wait ended after 302.7 ms, 55 checks for 1 frames: checked without a frame (polling)
+PASS native type (30.8 ms): "Merhaba ş1" at frame 17, focused
+PASS native key (22.6 ms): handled true
+PASS island query (990.7 ms): #go at [242.25, 97.0] in the window = page [242.25, 49.0] + island origin [0.0, 48.0]
+PASS island type (4.5 ms): value and the page's input listener
+PASS island click reaches host over bridge (3.7 ms): demo.greet {"text":"Merhaba, Dünya"} → native label
+PASS wait right after input answers at once (274.1 ms): 5 rounds, slowest 68.0 ms
+PASS island wait_for without polling (308.8 ms): waited 275.0 ms, 2 checks for 1 DOM changes
+PASS island eval (17.8 ms): "T-0.1 ada:3:object"
+PASS island eval error (25.0 ms): boom
+PASS island call without an answer fails by name (329.8 ms): after 330 ms: the page did not answer in time
+PASS island eval ignores blind answers (159.0 ms): 67 blind answers ignored; the driver object cannot be swapped
+PASS bridge rate limit surfaces as error (39.5 ms): 700 calls at once: 421 answered, 279 rate_limited, 0 other
+PASS wait_for timeout (302.1 ms): after 302 ms: Event { event: "never", after: 0 } not met in 301 ms (54 checks, 0 events, 0 frames)
+PASS unknown element refused (0.4 ms): no element top.nope in the last frame
+PASS quit (21.5 ms): connection closed; the process ended (an `open`ed app is not our child: no exit code)
+run 1/1: 20/22 checks passed
+expect red "wait_for app event without polling": red (caught)
+expect red "wait_for does not block other calls": red (caught)
