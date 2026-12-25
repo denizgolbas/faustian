@@ -129,6 +129,53 @@ impl Island {
     pub fn load(&self, url: &str) -> bool {
         self.webview.load_url(url).is_ok()
     }
+
+    /// WKWebView's picture of the page as it is drawn now, as PNG bytes, handed to `done` on
+    /// the main thread. It works in a window that is never shown (the test driver's
+    /// `island.snapshot` in faustian-app).
+    pub fn snapshot(&self, done: impl FnOnce(Result<Vec<u8>, String>) + 'static) {
+        use objc2::class;
+        let done = std::cell::Cell::new(Some(done));
+        let block = block2::RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
+            let Some(done) = done.take() else {
+                return;
+            };
+            if image.is_null() {
+                done(Err("the web view gave no picture".into()));
+                return;
+            }
+            // SAFETY: `image` is the NSImage WebKit hands the block; every object made from
+            // it is nil-checked before it is used, and the bytes are copied out at once.
+            let png = unsafe {
+                let tiff: *mut AnyObject = msg_send![image, TIFFRepresentation];
+                let rep: *mut AnyObject =
+                    msg_send![class!(NSBitmapImageRep), imageRepWithData: tiff];
+                let props: *mut AnyObject = msg_send![class!(NSDictionary), dictionary];
+                // NSBitmapImageFileTypePNG
+                let data: *mut AnyObject = if rep.is_null() {
+                    std::ptr::null_mut()
+                } else {
+                    msg_send![rep, representationUsingType: 4usize, properties: props]
+                };
+                if data.is_null() {
+                    None
+                } else {
+                    let len: usize = msg_send![data, length];
+                    let bytes: *const u8 = msg_send![data, bytes];
+                    Some(std::slice::from_raw_parts(bytes, len).to_vec())
+                }
+            };
+            done(png.ok_or_else(|| "the picture could not be made a PNG".into()));
+        });
+        // SAFETY: main thread; a nil configuration means the whole visible page.
+        unsafe {
+            let _: () = msg_send![
+                &*self._wk,
+                takeSnapshotWithConfiguration: std::ptr::null_mut::<AnyObject>(),
+                completionHandler: &*block
+            ];
+        }
+    }
 }
 
 /// Draws a hidden window by hand. A window that is never shown (`show: false`, as tests and
