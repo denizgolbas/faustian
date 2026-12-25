@@ -1,0 +1,133 @@
+//! The chat pane against the real hub (g3y7t7, Ü0): [`run`] carries out what
+//! [`fa_chat_pane::ChatPane`] asks of the hub through `faustian_hub_client::AppHub`'s client
+//! (`faustiand`) and feeds the answers and the chat's deltas back; the island's messages come in
+//! on one channel and the envelopes to post go out on another.
+//!
+//! ```text
+//! let (page_tx, page_rx) = mpsc::unbounded_channel();     // island → pane
+//! let (post_tx, post_rx) = mpsc::unbounded_channel();     // pane → island
+//! tokio::spawn(fa_chat_live::run(app.clone(), chat, page_rx, post_tx));
+//! // the island bridge's Inbound::Ready → page_tx.send(PageIn::Ready)
+//! // its Inbound::App(env)              → page_tx.send(PageIn::App(env))
+//! // every envelope from post_rx        → post it to the island (env.to_page_script())
+//! ```
+//!
+//! Runs on the app's background executor, never on the UI thread. Hub calls run as their own
+//! tasks, so a slow one does not hold up the chat's deltas. It ends when the page side closes.
+
+use fa_chat_pane::{Call, ChatPane, HubIn, Out};
+use faustian_hub_client::AppHub;
+use faustian_link::{EventStream, StreamItem, Subscription};
+use s1_bridge::envelope::Envelope;
+use serde_json::Value;
+use tokio::sync::mpsc;
+
+/// What the chat island said (from `fa_island_proto::IslandBridge::receive`).
+#[derive(Debug, Clone)]
+pub enum PageIn {
+    /// `Inbound::Ready`: the page can take the chat.
+    Ready,
+    /// `Inbound::App`: a chat message.
+    App(Envelope),
+}
+
+/// What a hub call came back with.
+enum Done {
+    Opened(Result<(Value, EventStream), String>),
+    Hub(HubIn),
+}
+
+/// Runs the pane of `chat` until `page` closes.
+pub async fn run(
+    app: AppHub,
+    chat: String,
+    mut page: mpsc::UnboundedReceiver<PageIn>,
+    post: mpsc::UnboundedSender<Envelope>,
+) {
+    let mut pane = ChatPane::new(&chat);
+    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
+    let mut events: Option<EventStream> = None;
+    let mut outs = pane.start();
+    loop {
+        for out in outs.drain(..) {
+            match out {
+                Out::Page(env) => {
+                    if post.send(env).is_err() {
+                        return;
+                    }
+                }
+                Out::Hub(call) => {
+                    // A new subscription replaces the old one.
+                    if call.op == "chat.subscribe" {
+                        events = None;
+                    }
+                    tokio::spawn(carry(app.clone(), call, done_tx.clone()));
+                }
+            }
+        }
+        tokio::select! {
+            got = page.recv() => match got {
+                Some(PageIn::Ready) => outs = pane.on_page_ready(),
+                Some(PageIn::App(env)) => outs = pane.on_page(&env),
+                None => return,
+            },
+            Some(done) = done_rx.recv() => match done {
+                Done::Opened(Ok((first, stream))) => {
+                    events = Some(stream);
+                    outs = pane.on_hub(HubIn::Page(first));
+                }
+                Done::Opened(Err(msg)) => {
+                    outs = pane.on_hub(HubIn::Failed { op: "chat.subscribe".into(), tag: None, msg });
+                }
+                Done::Hub(h) => outs = pane.on_hub(h),
+            },
+            Some(item) = next(&mut events) => match item {
+                StreamItem::Event(ev) if ev.event == "chat.delta" => {
+                    outs = pane.on_hub(HubIn::Delta(Value::Object(ev.data)));
+                }
+                // Missed changes could not be replayed: start from the hub's fresh answer.
+                StreamItem::Reset(data) | StreamItem::Resumed { exact: false, data } => {
+                    outs = pane.on_hub(HubIn::Page(data));
+                }
+                StreamItem::End(_) => events = None,
+                _ => {}
+            },
+        }
+    }
+}
+
+async fn next(events: &mut Option<EventStream>) -> Option<StreamItem> {
+    match events {
+        Some(s) => s.next().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// One hub call, as its own task.
+async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
+    let Call { op, args, tag } = call;
+    if op == "chat.subscribe" {
+        // Raw, not AppHub::open_chat_with's typed ChatPage: v2's page reads item and meta
+        // fields the schema does not list, and a typed round trip would drop them.
+        let mut sub = Subscription::chat(args["chat"].as_str().unwrap_or(""));
+        for k in ["tail", "form"] {
+            if let Some(v) = args.get(k) {
+                sub = sub.arg(k, v.clone());
+            }
+        }
+        let opened = app.hub().subscribe(sub).await.map_err(|e| e.to_string());
+        let _ = done.send(Done::Opened(opened));
+        return;
+    }
+    let got = app.hub().call_raw(op, args).await;
+    let back = match (got, tag) {
+        (Ok(page), Some(tag)) if op == "chat.page" => HubIn::Paged { tag, page },
+        (Ok(_), _) => return,
+        (Err(e), tag) => HubIn::Failed {
+            op: op.into(),
+            tag,
+            msg: e.to_string(),
+        },
+    };
+    let _ = done.send(Done::Hub(back));
+}

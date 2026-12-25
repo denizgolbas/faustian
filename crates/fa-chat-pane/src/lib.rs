@@ -8,11 +8,12 @@
 //! make on the hub (`faustian-hub-client`). Until the hub runs chats, [`replay::Replay`]
 //! plays a recorded (synthetic) session and answers `chat.send` with a scripted reply.
 //!
-//! With `faustian_hub_client::AppHub` (the app's side):
+//! `fa-chat-live` does all of this over `faustian_hub_client::AppHub` (an async task the app
+//! spawns). What it does:
 //!
 //! | [`Out::Hub`] call | do | then feed back |
 //! |---|---|---|
-//! | `chat.subscribe` | `open_chat_with(chat, Some(args.tail), Some(Full))` (the pane asks for the full form: v2's page cannot fetch the rest of a cut text) | `page` as [`HubIn::Page`]; each `StreamItem::Event` `chat.delta` as [`HubIn::Delta`]; `Reset(data)` and `Resumed {exact: false, data}` as [`HubIn::Page`] |
+//! | `chat.subscribe` | `hub().subscribe(Subscription::chat(chat)` with `tail` and `form: full`) (raw: v2's page reads fields the typed `ChatPage` drops; full: it cannot fetch the rest of a cut text) | `page` as [`HubIn::Page`]; each `StreamItem::Event` `chat.delta` as [`HubIn::Delta`]; `Reset(data)` and `Resumed {exact: false, data}` as [`HubIn::Page`] |
 //! | `chat.send` | `send(chat, text)` | nothing: the answer streams as deltas |
 //! | `chat.stop` | `stop(chat)` | nothing |
 //! | `chat.page` | `hub().call_raw("chat.page", args)` | [`HubIn::Paged`] with the call's `tag` |
