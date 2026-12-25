@@ -255,7 +255,7 @@ impl AppWindow {
             }
         }
         for (action, args) in actions {
-            self.focus_run(&action, args.as_ref(), window, cx);
+            self.focus_run(&action, args.as_ref(), window);
         }
         let owner = self.focus_state.focus.owner().clone();
         if self.focus_state.reported.as_ref() != Some(&owner) {
@@ -269,13 +269,7 @@ impl AppWindow {
     }
 
     /// Runs an action of the key table, if the app has something for it today.
-    fn focus_run(
-        &mut self,
-        action: &str,
-        args: Option<&Value>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn focus_run(&mut self, action: &str, args: Option<&Value>, window: &mut Window) {
         match focus::app_action(action, args) {
             Some(AppAction::StopTurn) => {
                 self.focus_stop_turn();
@@ -290,7 +284,7 @@ impl AppWindow {
             // keyboard goes there (carried out with the next tick, after the dialog's data).
             Some(AppAction::NewAgent) => {
                 let ask = Envelope::event("shell.newChat", Some(json!({})));
-                self.on_shell(&ask, window, cx);
+                let _ = self.to_shell.send(fa_shell_live::ShellIn::App(ask));
                 let effects = self.focus_state.focus.focus_shell();
                 self.focus_state.pending.extend(effects);
             }
