@@ -22,6 +22,9 @@
 # pr-paths        a pull_request trigger has `paths`, and outside the workspace-wide checks it
 #                 lists no catch-all (Cargo.lock, root Cargo.toml, rust-toolchain.toml, …): a
 #                 pull request starts only the workflows of the parts it touches
+# pr-coverage     when the whole directory is checked: each of those root files, and
+#                 .cargo/config.toml and .gitattributes, is in the pull_request paths of at
+#                 least one workflow, so no pull request that changes one of them starts nothing
 
 require "psych"
 require "tmpdir"
@@ -37,8 +40,11 @@ OWN_FILE = { "deny" => %w[deny.toml] }.freeze
 # Files that almost every Rust pull request touches or that belong to the whole workspace. A
 # pull_request path pattern that matches one of them is a catch-all; so is one pattern that
 # matches files of two different crates.
-CATCH_ALL = %w[Cargo.lock Cargo.toml rust-toolchain.toml deny.toml .cargo/config.toml .gitattributes].freeze
+CATCH_ALL = %w[Cargo.lock Cargo.toml rust-toolchain.toml deny.toml].freeze
 ANY_CRATE = %w[crates/workflow-rules-probe-a/src/lib.rs crates/workflow-rules-probe-b/tests/it.rs].freeze
+# Root files that some workflow must still see on a pull request: a pull request that changes only
+# one of them has to start something.
+MUST_BE_SEEN = (CATCH_ALL + %w[.cargo/config.toml .gitattributes]).freeze
 IS_PR = "github.event_name == 'pull_request'"
 # A test on the event that is false on pull_request (`!= 'pull_request'`, `== 'push'`, …) and one
 # that is true on it (`== 'pull_request'`, `!= 'push'`, …).
@@ -219,6 +225,24 @@ def check_file(path)
   findings
 end
 
+# The root files that no pull_request trigger among `paths` (workflow files) would see. Only asked
+# when the set holds a workspace-wide check, that is, when it is the whole directory.
+def uncovered(paths)
+  return [] unless paths.any? { |p| WORKSPACE_WIDE.include?(File.basename(p, ".*")) }
+
+  patterns = paths.flat_map do |path|
+    doc = Psych.parse_file(path).to_ruby
+    trigger = doc.is_a?(Hash) ? triggers(doc)["pull_request"] : nil
+    list = trigger.is_a?(Hash) ? trigger["paths"] : nil
+    list.is_a?(Array) ? list.map(&:to_s).reject { |e| e.start_with?("!") }.map { |e| glob(e) } : []
+  rescue Psych::SyntaxError
+    []
+  end
+  MUST_BE_SEEN.reject { |file| patterns.any? { |m| m.match?(file) } }.map do |file|
+    Finding.new(File.dirname(paths.first), "pr-coverage", "no workflow starts on a pull request that changes only '#{file}'")
+  end
+end
+
 GOOD = <<~YAML
   name: good
   on:
@@ -372,6 +396,26 @@ def self_test
     rules = check_file(deny).map(&:rule)
     failures << "deny.yml with Cargo.lock: expected one pr-paths finding, got #{rules.inspect}" unless rules == ["pr-paths"]
 
+    # pr-coverage: a set with a workspace-wide check must see every root file on a pull request.
+    set = File.join(dir, "set")
+    Dir.mkdir(set)
+    lane = File.join(set, "ci-pr-fast.yml")
+    part = File.join(set, "part.yml")
+    lane_paths = %q(paths: ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", "deny.toml", "crates/**"])
+    File.write(lane, GOOD.sub(%q(paths: ["crates/good/**", ".github/workflows/good.yml"]), lane_paths))
+    File.write(part, GOOD.sub(%q(paths: ["crates/good/**", ".github/workflows/good.yml"]), %q(paths: ["crates/good/**", ".cargo/config.toml", ".gitattributes"])))
+    found = [lane, part].flat_map { |f| check_file(f) } + uncovered([lane, part])
+    failures << "a covering set is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
+    File.write(part, GOOD)
+    missing = uncovered([lane, part]).map(&:message)
+    unless missing.size == 2 && missing.all? { |m| m.include?(".cargo/config.toml") || m.include?(".gitattributes") }
+      failures << "a set that leaves two root files unseen: expected two pr-coverage findings, got #{missing.inspect}"
+    end
+    File.write(lane, GOOD.sub(%q(paths: ["crates/good/**", ".github/workflows/good.yml"]), %q(paths: ["Cargo.toml", "rust-toolchain.toml", "deny.toml", "crates/**"])))
+    missing = uncovered([lane, part]).map(&:message)
+    failures << "a set without Cargo.lock: expected it among the findings, got #{missing.inspect}" unless missing.any? { |m| m.include?("'Cargo.lock'") }
+    failures << "a set without a workspace-wide check is asked for coverage" unless uncovered([part]).empty?
+
     # A release workflow (no pull_request) may grant write in a job and needs no group.
     release = File.join(dir, "release.yml")
     File.write(release, "on:\n  push:\n    tags: ['v*']\npermissions:\n  contents: read\njobs:\n  publish:\n" \
@@ -391,7 +435,7 @@ def self_test
     end
   end
   if failures.empty?
-    puts "self-test: #{FAULTS.size} planted faults found, each under its own rule; 8 good files clean"
+    puts "self-test: #{FAULTS.size} planted faults found, each under its own rule; 8 good files clean; coverage of the root files checked"
     return true
   end
   failures.each { |f| warn "self-test FAILED: #{f}" }
@@ -405,7 +449,7 @@ elsif ARGV.empty? || ARGV.any? { |a| a.start_with?("-") }
   exit 2
 end
 
-findings = ARGV.sort.flat_map { |path| check_file(path) }
+findings = ARGV.sort.flat_map { |path| check_file(path) } + uncovered(ARGV.sort)
 findings.each { |f| puts f }
 puts "#{ARGV.size} workflow files, #{findings.size} finding#{'s' unless findings.size == 1}"
 exit(findings.empty? ? 0 : 1)
