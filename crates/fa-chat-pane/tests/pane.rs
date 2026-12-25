@@ -547,6 +547,61 @@ fn faustiands_permission_question_becomes_v2s_card() {
     assert_eq!(page_item(&item(0, "agent", "x")), item(0, "agent", "x"));
 }
 
+/// A frozen island: once the page is gone the pane keeps the chat (deltas into the model)
+/// and posts nothing; the next page's `sys.ready` gets it all in one full update, with no new
+/// subscription; an earlier page the old page asked for is dropped.
+#[test]
+fn a_gone_page_gets_nothing_and_the_next_one_the_whole_chat() {
+    let mut pane = ChatPane::new(CHAT);
+    pane.start();
+    pane.on_page_ready();
+    let out = pane.on_hub(HubIn::Page(page_of(
+        2,
+        vec![item(0, "user", "hi"), item(1, "agent", "a")],
+        None,
+    )));
+    assert_eq!(posts(&out).len(), 1);
+    // The old page scrolls up, then its island is frozen.
+    let ask = Envelope::request(
+        "chat.fetchEarlier",
+        7,
+        Some(json!({ "before": "id-1", "count": 10 })),
+    );
+    let tag = calls(&pane.on_page(&ask))
+        .first()
+        .and_then(|c| c.tag)
+        .expect("a chat.page call");
+    pane.on_page_gone();
+    let mut grown = item(1, "agent", "a, then more");
+    grown["rev"] = 1.into();
+    let out = pane.on_hub(HubIn::Delta(delta(
+        json!([{ "op": "upsert", "item": grown }, { "op": "upsert", "item": item(2, "user", "next") }]),
+    )));
+    assert!(out.is_empty(), "nothing for a gone page: {out:?}");
+    let out = pane.on_hub(HubIn::Paged {
+        tag,
+        page: page_of(3, vec![], None),
+    });
+    assert!(
+        out.is_empty(),
+        "the old page's earlier page is dropped: {out:?}"
+    );
+    // The new page.
+    let out = pane.on_page_ready();
+    assert!(calls(&out).is_empty(), "no new subscription");
+    let p = posts(&out);
+    assert_eq!(p.len(), 1);
+    let b = p[0].b.clone().unwrap();
+    assert_eq!(b["full"], true);
+    let texts: Vec<&str> = b["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["text"].as_str())
+        .collect();
+    assert_eq!(texts, ["hi", "a, then more", "next"]);
+}
+
 /// fa-chat-live passes these arguments to the hub as they are: the full form (v2's page cannot
 /// fetch the rest of a cut text) and the tail.
 #[test]
