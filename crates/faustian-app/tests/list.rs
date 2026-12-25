@@ -311,6 +311,14 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
                 .into(),
         )?;
         assert_eq!(shown, json!(["Kaldığı yerden devam et"]), "{shown}");
+        // Its first message keeps its line breaks and scrolls when long, not cut off.
+        let first_box = in_shell(
+            "const f = document.querySelector('#root .ajanlar.hs .first'); \
+             const c = f && getComputedStyle(f); \
+             return c ? [c.whiteSpace, c.overflowY] : null;"
+                .into(),
+        )?;
+        assert_eq!(first_box, json!(["pre-wrap", "auto"]), "{first_box}");
         look("5-history.png")?;
         let before = last_seq()?;
         let resumed = in_shell(
