@@ -5,7 +5,7 @@
 //! - macOS, the hidden window (`--smoke-chat`): the chat island opens on v2's chat page, the
 //!   message goes, and the streamed answer is drawn on the page; a permission card is drawn
 //!   and its answer reaches the agent; closing the window ends the idle hub and its agent;
-//!   the next start opens the last chat again while the hub still has it.
+//!   the next start opens the last chat again (faustiand keeps it across restarts).
 
 mod common;
 
@@ -70,35 +70,7 @@ fn the_window_draws_the_streamed_answer_on_the_chat_page() {
             "hub {hub} still runs"
         );
     }
-    // A new hub has no such chat: nothing to open again.
-    let again = s.app_with(
-        &["--smoke-reopen", "--exit-after-ms", "60000"],
-        &[("FAUSTIAN_TEST_ACP", ACP)],
-    );
-    let ev = events(&again);
-    assert!(again.status.success(), "{ev:?}");
-    assert!(
-        ev.iter().any(|e| e["event"] == "nothing_to_reopen"),
-        "{ev:?}"
-    );
-}
-
-/// While the hub still has the last chat (another client keeps it running), the next start
-/// opens it again and draws its answer.
-#[cfg(target_os = "macos")]
-#[test]
-fn the_next_start_opens_the_last_chat_again() {
-    let s = Scratch::new();
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    // The hub (with the stand-in agent), and a client that keeps it running.
-    let hub = s.app_with(&["--hub-check"], &[("FAUSTIAN_TEST_ACP", ACP)]);
-    assert!(hub.status.success(), "{:?}", events(&hub));
-    let client = s.client(&rt);
-    let first = s.app_with(
-        &["--smoke-chat", "merhaba", "--exit-after-ms", "60000"],
-        &[("FAUSTIAN_TEST_ACP", ACP)],
-    );
-    assert!(first.status.success(), "{:?}", events(&first));
+    // The next start (a new hub; faustiand keeps chats across restarts) opens it again.
     let again = s.app_with(
         &["--smoke-reopen", "--exit-after-ms", "60000"],
         &[("FAUSTIAN_TEST_ACP", ACP)],
@@ -111,7 +83,23 @@ fn the_next_start_opens_the_last_chat_again() {
         Some("echo: merhaba".into()),
         "{ev:?}"
     );
-    rt.block_on(client.close());
+}
+
+/// A new data root has no last chat: nothing to open again.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_first_start_has_nothing_to_open_again() {
+    let s = Scratch::new();
+    let out = s.app_with(
+        &["--smoke-reopen", "--exit-after-ms", "60000"],
+        &[("FAUSTIAN_TEST_ACP", ACP)],
+    );
+    let ev = events(&out);
+    assert!(out.status.success(), "{ev:?}");
+    assert!(
+        ev.iter().any(|e| e["event"] == "nothing_to_reopen"),
+        "{ev:?}"
+    );
 }
 
 /// faustiand's permission question (the stand-in asks one for a message with "permission"):

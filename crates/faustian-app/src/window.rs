@@ -1,5 +1,6 @@
 //! The Faustian window: the native top bar and, under it, a web island: the shell until a chat
-//! is open, then the chat (v2's chat page, `fa_chat_pane::ChatPane` between it and the hub).
+//! is open, then the chat (v2's chat page; `fa_chat_live::run` on the hub thread drives its
+//! `fa_chat_pane::ChatPane` against the hub).
 //! A timer takes what the islands and the hub thread said (AppKit and the hub deliver between
 //! frames).
 
@@ -12,17 +13,19 @@ use std::{
     time::{Duration, Instant},
 };
 
-use fa_chat_pane::{Call, ChatPane, Out};
+use fa_chat_live::PageIn;
 use fa_island_proto::IslandBridge;
 use faustian_app::hub::{self, FromHub, HubThread, ToHub};
+use faustian_app::seen::Seen;
 use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, shell};
 use faustian_hub_client::Account;
 use gpui::{
     Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Window,
     div, px, rgb,
 };
-use s1_bridge::{origin::Platform, session::Inbound};
+use s1_bridge::{envelope::Envelope, origin::Platform, session::Inbound};
 use serde_json::json;
+use tokio::sync::mpsc as tmpsc;
 
 #[cfg(target_os = "macos")]
 use crate::mac::host::{Inbox, Incoming, Island, Spec};
@@ -82,11 +85,23 @@ impl Page {
     }
 }
 
+/// The chat island and the channels to its pane on the hub thread.
+struct ChatIsland {
+    page: Page,
+    chat: String,
+    /// What the island said, to the pane (closing it ends the pane).
+    to_pane: tmpsc::UnboundedSender<PageIn>,
+    /// The pane's envelopes, to post to the island.
+    posts: tmpsc::UnboundedReceiver<Envelope>,
+    /// What the page was sent.
+    seen: Seen,
+}
+
 pub struct AppWindow {
     started: Instant,
     smoke: bool,
     shell: Option<Page>,
-    chat: Option<(Page, ChatPane)>,
+    chat: Option<ChatIsland>,
     status: String,
     hub: HubThread,
     hub_state: Option<FromHub>,
@@ -103,9 +118,8 @@ pub struct AppWindow {
 struct SmokeChat {
     /// What to send; none for `--smoke-reopen` (the reopened chat's answer is already there).
     text: Option<String>,
+    /// Sent (or, reopening, the page had the chat).
     sent: bool,
-    /// The chat's state from the deltas' `meta` (`idle` once the turn is over).
-    state: String,
     drawn: Arc<Mutex<Option<String>>>,
     ticks: u32,
     /// A permission card's "allow once" was pressed.
@@ -177,7 +191,6 @@ impl AppWindow {
             smoke_chat: (args.smoke_chat.is_some() || args.smoke_reopen).then(|| SmokeChat {
                 text: args.smoke_chat.clone(),
                 sent: false,
-                state: String::new(),
                 drawn: Arc::default(),
                 ticks: 0,
                 allowed: Arc::default(),
@@ -206,41 +219,46 @@ impl AppWindow {
                 }
             }
         }
-        let mut outs = Vec::new();
-        if let Some((page, pane)) = self.chat.as_mut() {
-            for inbound in page.take() {
+        if let Some(c) = self.chat.as_mut() {
+            for inbound in c.page.take() {
                 match inbound {
                     Inbound::Ready(_) => {
                         report(
                             "chat_ready",
-                            json!({"ms": ms(self.started), "chat": pane.chat()}),
+                            json!({"ms": ms(self.started), "chat": c.chat}),
                         );
-                        outs.extend(pane.on_page_ready());
-                        if let Some(sc) = self.smoke_chat.as_mut().filter(|sc| !sc.sent) {
-                            sc.sent = true;
-                            if let Some(text) = &sc.text {
-                                outs.push(Out::Hub(Call {
-                                    op: "chat.send",
-                                    args: json!({"chat": pane.chat(), "text": text}),
-                                    tag: None,
-                                }));
-                            }
-                        }
+                        let _ = c.to_pane.send(PageIn::Ready);
                     }
-                    Inbound::App(env) => outs.extend(pane.on_page(&env)),
+                    Inbound::App(env) => {
+                        let _ = c.to_pane.send(PageIn::App(env));
+                    }
                     Inbound::Dropped(why) => report("dropped", json!({"why": format!("{why:?}")})),
                     _ => {}
                 }
             }
+            while let Ok(env) = c.posts.try_recv() {
+                c.seen.on_post(&env);
+                c.page.island.post(&env.to_page_script());
+            }
+            // Once the page has the chat: the smoke's message, as the page's composer sends it.
+            if let Some(sc) = self.smoke_chat.as_mut()
+                && !sc.sent
+                && c.seen.full > 0
+            {
+                sc.sent = true;
+                if let Some(text) = &sc.text {
+                    let send = Envelope::event("chat.send", Some(json!({ "text": text })));
+                    let _ = c.to_pane.send(PageIn::App(send));
+                }
+            }
         }
-        self.route(outs);
         self.smoke_chat_tick(window);
     }
 
     /// `--smoke-chat`: every quarter second, read the chat page's text; done when the agent's
-    /// whole answer (the pane's model, its turn over) is on the page.
+    /// whole answer (as the page was sent it, its turn over) is on the page.
     fn smoke_chat_tick(&mut self, window: &mut Window) {
-        let (Some(sc), Some((page, pane))) = (self.smoke_chat.as_mut(), self.chat.as_ref()) else {
+        let (Some(sc), Some(c)) = (self.smoke_chat.as_mut(), self.chat.as_ref()) else {
             return;
         };
         if !sc.sent {
@@ -248,15 +266,8 @@ impl AppWindow {
         }
         sc.ticks += 1;
         // A reopened chat's turn is over (or goes on; its last answer is what was drawn).
-        let idle = sc.state == "idle" || sc.text.is_none();
-        let answer = pane.model().and_then(|m| {
-            m.items()
-                .filter(|i| i["kind"] == "agent")
-                .last()
-                .and_then(|i| i["text"].as_str())
-                .filter(|t| idle && !t.is_empty())
-                .map(str::to_string)
-        });
+        let idle = c.seen.state == "idle" || sc.text.is_none();
+        let answer = c.seen.answer().filter(|_| idle).map(str::to_string);
         let drawn = sc.drawn.lock().unwrap().clone();
         if let (Some(answer), Some(drawn)) = (&answer, &drawn)
             && drawn.contains(answer.as_str())
@@ -273,20 +284,17 @@ impl AppWindow {
         if sc.ticks.is_multiple_of(15) {
             // A permission card on the page: press its "allow once" button the way a click
             // would (the page's own handler sends `chat.decide`).
-            if pane.model().is_some_and(|m| {
-                m.items()
-                    .any(|i| i["kind"] == "permission" && i["state"] == "open")
-            }) && !sc.allowed.load(Ordering::Relaxed)
-            {
+            if c.seen.permission_open() && !sc.allowed.load(Ordering::Relaxed) {
                 let (started, allowed) = (self.started, sc.allowed.clone());
-                page.island.read(ALLOW_JS, move |v| {
+                c.page.island.read(ALLOW_JS, move |v| {
                     if v.contains("clicked") && !allowed.swap(true, Ordering::Relaxed) {
                         report("permission_allowed", json!({"ms": ms(started)}));
                     }
                 });
             }
             let slot = sc.drawn.clone();
-            page.island
+            c.page
+                .island
                 .read("document.getElementById('log').innerText", move |v| {
                     *slot.lock().unwrap() = serde_json::from_str::<String>(&v).ok();
                 });
@@ -336,39 +344,8 @@ impl AppWindow {
                 }
             }
             FromHub::Closed => {}
-            FromHub::Pane(input) => {
-                if let (Some(sc), fa_chat_pane::HubIn::Delta(d)) =
-                    (self.smoke_chat.as_mut(), &input)
-                    && let Some(state) = d
-                        .get("meta")
-                        .and_then(|m| m.get("state"))
-                        .and_then(|s| s.as_str())
-                    && sc.sent
-                {
-                    sc.state = state.to_string();
-                }
-                let outs = match self.chat.as_mut() {
-                    Some((_, pane)) => pane.on_hub(input),
-                    None => vec![],
-                };
-                self.route(outs);
-            }
         }
         cx.notify();
-    }
-
-    /// Posts a pane's envelopes to its island and its calls to the hub thread.
-    fn route(&mut self, outs: Vec<Out>) {
-        for out in outs {
-            match out {
-                Out::Page(env) => {
-                    if let Some((page, _)) = &self.chat {
-                        page.island.post(&env.to_page_script());
-                    }
-                }
-                Out::Hub(call) => self.hub.ask(ToHub::Pane(call)),
-            }
-        }
     }
 
     fn start_chat(&mut self, account: String, cx: &mut Context<Self>) {
@@ -396,11 +373,21 @@ impl AppWindow {
         match Page::open(chat::KIND, spec, window, cx) {
             Ok(mut page) => {
                 page.bridge.set_bind(Some(chat_key), None);
-                let mut pane = ChatPane::new(chat_key);
-                let outs = pane.start();
-                self.chat = Some((page, pane));
+                let (to_pane, page_rx) = tmpsc::unbounded_channel();
+                let (post, posts) = tmpsc::unbounded_channel();
+                self.hub.ask(ToHub::Live {
+                    chat: chat_key.to_string(),
+                    page: page_rx,
+                    post,
+                });
+                self.chat = Some(ChatIsland {
+                    page,
+                    chat: chat_key.to_string(),
+                    to_pane,
+                    posts,
+                    seen: Seen::default(),
+                });
                 self.status = "sohbet".into();
-                self.route(outs);
             }
             Err(e) => report(
                 "error",
@@ -487,7 +474,7 @@ impl Render for AppWindow {
             Vec::new()
         };
         let island = match (&self.chat, &self.shell) {
-            (Some((page, _)), _) => Some(page.island.view.clone()),
+            (Some(c), _) => Some(c.page.island.view.clone()),
             (None, Some(page)) => Some(page.island.view.clone()),
             (None, None) => None,
         };
