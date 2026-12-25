@@ -34,8 +34,12 @@ use crate::mac::{
     host::{Inbox, Incoming, Island, Spec},
 };
 
+mod focus_glue;
+
 const ISLAND_BG: u32 = 0x0e0e11;
 const TICK: Duration = Duration::from_millis(16);
+/// The colour of the focus ring on a native stop.
+const FOCUS_RING: u32 = 0xffd60a;
 
 /// An island and the bridge session of its page.
 struct Page {
@@ -146,6 +150,8 @@ pub struct AppWindow {
     smoke_chat: Option<SmokeChat>,
     /// [`AppWindow::closing`] ran.
     closed: bool,
+    /// Keyboard focus between the top bar and the island (`focus_glue`).
+    focus_state: focus_glue::FocusState,
 }
 
 struct SmokeChat {
@@ -181,6 +187,7 @@ impl AppWindow {
         let shell = match Page::open(shell::KIND, spec, window, cx) {
             Ok(p) => {
                 report("island_created", json!({"ms": ms(started)}));
+                focus_glue::reserve(&p.island.view);
                 Some(p)
             }
             Err(e) => {
@@ -223,6 +230,7 @@ impl AppWindow {
             accounts: Vec::new(),
             starting: false,
             closed: false,
+            focus_state: focus_glue::FocusState::new(cx),
             smoke_chat: (args.smoke_chat.is_some() || args.smoke_reopen).then(|| SmokeChat {
                 text: args.smoke_chat.clone(),
                 sent: false,
@@ -247,7 +255,15 @@ impl AppWindow {
                         );
                         self.status = "hazır".into();
                         cx.notify();
+                        // The shell page learns the app's chords; it takes no focus by itself.
+                        let reserved = self.focus_state.page_ready(false);
+                        if let Some(shell) = &self.shell {
+                            shell.island.post(&reserved.to_page_script());
+                        }
                         self.smoke_done(cx);
+                    }
+                    Inbound::App(env) => {
+                        self.focus_state.on_page(&env);
                     }
                     Inbound::Dropped(why) => report("dropped", json!({"why": format!("{why:?}")})),
                     _ => {}
@@ -264,8 +280,16 @@ impl AppWindow {
                             json!({"ms": ms(self.started), "chat": c.chat}),
                         );
                         let _ = c.to_pane.send(PageIn::Ready);
+                        // The app's chords, and the keyboard: a chat opens with its composer
+                        // focused.
+                        let reserved = self.focus_state.page_ready(true);
+                        if let Some(page) = &c.page {
+                            page.island.post(&reserved.to_page_script());
+                        }
                     }
                     Inbound::App(env) if drive::on_page(&env) => {}
+                    // `focus.*` and `key.*` are the window's, not the pane's.
+                    Inbound::App(env) if self.focus_state.on_page(&env) => {}
                     Inbound::App(env) => {
                         let _ = c.to_pane.send(PageIn::App(env));
                     }
@@ -292,6 +316,7 @@ impl AppWindow {
                 }
             }
         }
+        self.focus_tick(window, cx);
         self.smoke_chat_tick(window);
     }
 
@@ -430,6 +455,8 @@ impl AppWindow {
             Ok(mut page) => {
                 page.bridge.set_bind(Some(chat_key), None);
                 page.bridge.set_state(saved);
+                // The app's chords are the app's in this web view too.
+                focus_glue::reserve(&page.island.view);
                 Some(page)
             }
             Err(e) => {
@@ -461,6 +488,8 @@ impl AppWindow {
                 seen: Seen::default(),
             });
             self.status = "sohbet".into();
+            // The island shows another page: what the old one said about focus is gone.
+            self.focus_state.page_changed();
         }
     }
 
@@ -496,6 +525,8 @@ impl AppWindow {
             return false;
         };
         c.page = Some(page);
+        // A new page in the island: it gets the keyboard again when it is ready.
+        self.focus_state.page_changed();
         report("chat_thawed", json!({"ms": ms(self.started)}));
         cx.notify();
         true
@@ -560,15 +591,29 @@ impl Render for AppWindow {
         if ids.is_empty() && matches!(self.hub_state, Some(FromHub::Ready { .. })) {
             ids.push(("claude".into(), "claude".into()));
         }
+        // Every button is a stop of the focus ring (Tab, then Enter or Space).
+        let stops: Vec<gpui::FocusHandle> = ids
+            .iter()
+            .map(|(id, _)| {
+                self.focus_state
+                    .handle(&faustian_app::focus::account_stop(id), cx)
+            })
+            .collect();
+        let title = self.focus_state.handle(faustian_app::focus::TITLE, cx);
         let buttons = if self.chat.is_none() {
             ids.into_iter()
-                .map(|(id, label)| {
+                .zip(stops)
+                .map(|((id, label), stop)| {
                     let text = format!("＋ {label}");
                     let test_id = format!("app.button.account-{id}");
                     drive::tag(div(), test_id, &text)
+                        .track_focus(&stop)
                         .px_2()
                         .py_1()
                         .rounded_md()
+                        .border_1()
+                        .border_color(rgb(0x3a3d47))
+                        .focus(|style| style.border_color(rgb(FOCUS_RING)))
                         .bg(rgb(0x3a3d47))
                         .cursor_pointer()
                         .child(text)
@@ -588,6 +633,8 @@ impl Render for AppWindow {
             .flex_col()
             .bg(rgb(0x1e1f24))
             .text_color(rgb(0xf2f2f2))
+            .track_focus(&self.focus_state.root)
+            .on_key_down(cx.listener(Self::focus_key))
             .child(
                 div()
                     .h(px(TOP_BAR_HEIGHT))
@@ -603,7 +650,18 @@ impl Render for AppWindow {
                             .items_center()
                             .gap_2()
                             .text_sm()
-                            .child("Faustian")
+                            .child(
+                                // The top bar's first stop: Tab and F6 land here from the
+                                // island when no button is drawn.
+                                drive::tag(div(), "app.label.title".into(), "Faustian")
+                                    .track_focus(&title)
+                                    .px_1()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(rgb(0x2a2c33))
+                                    .focus(|style| style.border_color(rgb(FOCUS_RING)))
+                                    .child("Faustian"),
+                            )
                             .children(buttons),
                     )
                     .child(

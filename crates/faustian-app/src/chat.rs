@@ -18,7 +18,8 @@ pub const START: &str = "/index.html";
 pub const URLS: Urls<'static> = Urls {
     v2: "/v2/",
     compat: "/chat/compat.js",
-    boot: &["/chat/boot.js"],
+    // After v2's strings: the focus handover's page script and its start (crate::focus).
+    boot: &["/chat/boot.js", "/focus.js", "/chat/focus-start.js"],
     css: &["/chat/theme.css"],
 };
 
@@ -84,6 +85,7 @@ fn leak(s: String) -> &'static [u8] {
 pub fn asset(path: &str) -> Option<Asset> {
     static HTML: OnceLock<&'static [u8]> = OnceLock::new();
     static BOOT: OnceLock<&'static [u8]> = OnceLock::new();
+    static FOCUS_START: OnceLock<&'static [u8]> = OnceLock::new();
     const JS: &str = "text/javascript; charset=utf-8";
     const CSS: &str = "text/css; charset=utf-8";
     let path = path.split(['?', '#']).next().unwrap_or(path);
@@ -94,6 +96,12 @@ pub fn asset(path: &str) -> Option<Asset> {
         ),
         "/chat/compat.js" => (JS, page::COMPAT_JS.as_bytes()),
         "/chat/boot.js" => (JS, BOOT.get_or_init(|| leak(boot_js(language())))),
+        "/focus.js" => (JS, crate::focus::PAGE_JS),
+        // The composer is v2's `#input`; Escape stays the chat's own key.
+        "/chat/focus-start.js" => (
+            JS,
+            FOCUS_START.get_or_init(|| leak(crate::focus::start_js(Some("#input"), false))),
+        ),
         "/chat/theme.css" => (CSS, include_bytes!("../assets/chat/theme.css")),
         p => match p
             .strip_prefix("/v2/")
@@ -136,7 +144,7 @@ mod tests {
             .collect();
         assert_eq!(
             refs.len(),
-            2 + 1 + 1 + page::CHAT_JS.len() + page::CHAT_CSS.len(),
+            2 + URLS.boot.len() + URLS.css.len() + page::CHAT_JS.len() + page::CHAT_CSS.len(),
             "{refs:?}"
         );
         for r in refs {

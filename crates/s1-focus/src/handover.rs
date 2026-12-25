@@ -345,6 +345,34 @@ impl Handover {
         }
     }
 
+    /// Gives the island the keyboard without a key press: a window that opens on its chat
+    /// puts focus in the composer (`Entry::Composer`).
+    pub fn focus_island(&mut self, entry: Entry) -> Vec<Effect> {
+        let at = self
+            .ring
+            .position(&Stop::Island)
+            .expect("a ring has an island");
+        self.go(at, entry)
+    }
+
+    /// Replaces the ring when the window's native stops changed. The owner stays where it is
+    /// if that stop still exists; an owner that is gone moves to the ring's head stop.
+    pub fn set_ring(&mut self, ring: Ring) -> Vec<Effect> {
+        self.ring = ring;
+        self.last_in_region = vec![None; self.ring.regions.len()];
+        let owner = match &self.owner {
+            Owner::Native(name) => Stop::Native(name.clone()),
+            Owner::Island => Stop::Island,
+        };
+        if self.ring.position(&owner).is_some() {
+            self.remember(&owner);
+            return vec![];
+        }
+        let head = Stop::Native(self.ring.head.clone());
+        let at = self.ring.position(&head).expect("the head is in the ring");
+        self.go(at, Entry::First)
+    }
+
     /// The native focus moved to `stop` without the handover asking (a click on it).
     pub fn native_focused(&mut self, stop: &str) -> Vec<Effect> {
         let target = Stop::Native(stop.into());
@@ -731,6 +759,39 @@ mod tests {
         // The island reloads while it has the keyboard: the new page is told to take focus.
         assert_eq!(h.page_loaded(), to_island(Entry::Restore));
         assert_eq!(*h.page_focus(), Changed::default());
+        assert_eq!(*h.owner(), Owner::Island);
+    }
+
+    #[test]
+    fn the_island_can_be_given_the_keyboard_and_the_ring_replaced() {
+        let mut h = handover("klavye");
+        assert_eq!(h.focus_island(Entry::Composer), to_island(Entry::Composer));
+        assert_eq!(*h.owner(), Owner::Island);
+        // A ring with other native stops: the island keeps the keyboard.
+        let small = Ring::new(
+            vec![
+                Region {
+                    name: "bar".into(),
+                    stops: vec![native("title")],
+                },
+                Region {
+                    name: "pane".into(),
+                    stops: vec![Stop::Island],
+                },
+            ],
+            "title",
+        )
+        .unwrap();
+        assert_eq!(h.set_ring(small.clone()), vec![]);
+        assert_eq!(
+            page(&mut h, msg::LEAVE, json!({"dir": "next"})),
+            to_native("title")
+        );
+        // The owner's stop goes away: the head takes over. A stop that stays keeps it.
+        assert_eq!(h.set_ring(ring()), to_native("n2"));
+        assert_eq!(h.set_ring(ring()), vec![]);
+        assert_eq!(key(&mut h, "tab"), to_island(Entry::First));
+        assert_eq!(h.set_ring(small), vec![]);
         assert_eq!(*h.owner(), Owner::Island);
     }
 
