@@ -90,7 +90,7 @@ jobs:
         run: crates/s1-freeze/ci/sessions.sh target/release/faustian-freeze out-plan x11-bare wayland-kwin
 
       # Self-test: one run per deliberate fault (src/fault.rs), each must turn its check red.
-      - name: freeze test self-check (six faults on purpose, test-hooks build)
+      - name: freeze test self-check (planted faults, test-hooks build)
         if: ${{ !cancelled() }}
         run: |
           cargo build --locked --release -p s1-freeze --features test-hooks
@@ -155,6 +155,20 @@ jobs:
         id: build
         run: cargo build --locked --release -p s1-freeze
 
+      # The windows-11-arm image shows the first-run privacy screen (OOBE) in front of every
+      # window on the desktop; the screen test would capture it and type into it. List the
+      # desktop's windows, close that screen, list them again.
+      - name: clear the desktop (first-run screen)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          Get-Process | Where-Object MainWindowTitle | Format-Table Name, Id, MainWindowTitle -AutoSize
+          foreach ($n in 'WWAHost', 'UserOOBEBroker', 'CloudExperienceHostBroker') {
+            Stop-Process -Name $n -Force -ErrorAction SilentlyContinue
+          }
+          Start-Sleep -Seconds 3
+          Get-Process | Where-Object MainWindowTitle | Format-Table Name, Id, MainWindowTitle -AutoSize
+
       - name: freeze test
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -172,7 +186,7 @@ jobs:
           target/release/faustian-freeze.exe --order plan --out out-plan --exit-after-ms 150000 >out-plan/run.jsonl 2>out-plan/stderr.txt || true
           cat out-plan/report-checks.txt out-plan/numbers.txt 2>/dev/null || tail -n 40 out-plan/run.jsonl
 
-      - name: freeze test self-check (six faults on purpose, test-hooks build)
+      - name: freeze test self-check (planted faults, test-hooks build)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           cargo build --locked --release -p s1-freeze --features test-hooks

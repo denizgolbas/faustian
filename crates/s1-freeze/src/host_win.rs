@@ -31,9 +31,13 @@ use windows::Win32::{
     UI::{
         Input::KeyboardAndMouse::{
             INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-            SendInput, VIRTUAL_KEY,
+            SendInput, VIRTUAL_KEY, VK_MENU,
         },
-        WindowsAndMessaging::{GetClientRect, SetForegroundWindow},
+        WindowsAndMessaging::{
+            GA_ROOT, GetAncestor, GetClassNameW, GetClientRect, GetForegroundWindow, HWND_TOPMOST,
+            SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+            WindowFromPoint,
+        },
     },
 };
 use wry::{
@@ -112,11 +116,8 @@ pub fn create(parent: NonZeroIsize, rect: PhysRect, tx: Tx) -> Result<Rc<dyn Hos
         .with_download_started_handler(|_, _| false)
         .build_as_child(&Parent(parent))
         .map_err(|e| format!("WebView2 island: {e}"))?;
-    // The test types keys through the system input queue, which goes to the foreground window.
-    // SAFETY: a live top-level HWND of this process.
-    unsafe {
-        let _ = SetForegroundWindow(HWND(parent.get() as _));
-    }
+    bring_to_front(HWND(parent.get() as _));
+    report_top_window(HWND(parent.get() as _), rect);
     Ok(Rc::new(WinHost {
         hwnd: parent.get(),
         webview,
@@ -129,6 +130,75 @@ pub fn create(parent: NonZeroIsize, rect: PhysRect, tx: Tx) -> Result<Rc<dyn Hos
 impl Drop for WinHost {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.data_dir);
+    }
+}
+
+/// The screen test reads the screen and types through the system input queue, so the test
+/// window must be in front and hold the foreground. On a CI desktop it is not by itself: the
+/// runner's console (or the first-run screen) is there, and Windows refuses
+/// `SetForegroundWindow` to a process that did not get the foreground from the user. So the
+/// window is made topmost, and an Alt tap (input from this process) comes first, which lifts
+/// that refusal. CI only: the test is never run on a desktop someone works on.
+fn send_key(vk: VIRTUAL_KEY) -> u32 {
+    let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
+    // SAFETY: a valid array of keyboard inputs.
+    unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) }
+}
+
+fn bring_to_front(own: HWND) {
+    send_key(VK_MENU);
+    // SAFETY: a live top-level HWND of this process.
+    unsafe {
+        let _ = SetWindowPos(
+            own,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+        );
+        let _ = SetForegroundWindow(own);
+    }
+}
+
+/// Says on stderr when another window is in front of the test window or holds the
+/// foreground: the screen test then captures and types into that window, not the test's
+/// (seen on the windows-11-arm runner, whose desktop shows the first-run privacy screen).
+fn report_top_window(own: HWND, rect: PhysRect) {
+    // SAFETY: plain Win32 queries on window handles; a stale handle only makes them fail.
+    unsafe {
+        let mut at = POINT {
+            x: rect.x + rect.w as i32 / 2,
+            y: rect.y + rect.h as i32 / 2,
+        };
+        let _ = ClientToScreen(own, &mut at);
+        let top = GetAncestor(WindowFromPoint(at), GA_ROOT);
+        let fg = GetForegroundWindow();
+        let class = |h: HWND| {
+            let mut buf = [0u16; 128];
+            let n = GetClassNameW(h, &mut buf).max(0) as usize;
+            String::from_utf16_lossy(&buf[..n])
+        };
+        if top != own || fg != own {
+            eprintln!(
+                "freeze: test window not in front: window at the island is {:?}, foreground is {:?}",
+                class(top),
+                class(fg)
+            );
+        }
     }
 }
 
@@ -210,21 +280,7 @@ impl Host for WinHost {
         if !c.is_ascii_alphanumeric() {
             return Err(format!("no key for {ch:?}"));
         }
-        let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: VIRTUAL_KEY(c as u16),
-                    wScan: 0,
-                    dwFlags: flags,
-                    time: 0,
-                    dwExtraInfo: 0,
-                },
-            },
-        };
-        let inputs = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
-        // SAFETY: a valid array of keyboard inputs.
-        let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+        let sent = send_key(VIRTUAL_KEY(c as u16));
         if sent == 2 {
             Ok(())
         } else {
