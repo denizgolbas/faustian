@@ -1539,6 +1539,79 @@ fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
     r.end(steps, "quit");
 }
 
+/// A folder that will not do (faustiand's `agent.start` says why, #328): picked, then gone
+/// before "Başlat", the dialog stays open and its foot says why, and no chat starts.
+#[test]
+fn the_dialog_says_why_a_picked_folder_will_not_do() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let gone = s.work().join("gitti");
+    std::fs::create_dir_all(&gone).unwrap();
+    let path = gone.display().to_string();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": path}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+                "text": "gitti", "timeout_ms": 10000}),
+        )?;
+        // Gone before the start.
+        std::fs::remove_dir(&gone).map_err(|e| e.to_string())?;
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'merhaba'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        let failed = r.event("chat_start_failed", after)?;
+        assert!(failed.to_string().contains("does not exist"), "{failed}");
+        let foot = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .err", "text": "does not exist",
+                "timeout_ms": 10000}),
+        )?;
+        assert!(
+            foot["text"].as_str().unwrap_or("").contains("gitti"),
+            "{foot}"
+        );
+        let events = r.call("events", json!({}))?;
+        let started = events
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["seq"].as_u64().unwrap_or(0) > after && e["event"] == "chat_started")
+            .count();
+        assert_eq!(started, 0, "{events}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's "Şuradan devam" (v2's `newEarlier`): it lists the account's closed
 /// chats in the dialog's folder, and starting with one picked opens that chat again (no new
 /// agent) with the task as its next message. The menu is still hidden by the app's rules, so
@@ -2089,9 +2162,18 @@ fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
             .map(|m| m.iter().filter_map(|m| m["name"].as_str()).collect())
             .unwrap_or_default();
         assert_eq!(names, ["Faustian", "Dosya", "Düzen", "Pencere"], "{menus}");
-        assert_eq!(item("Faustian", "Faustian'dan Çık")?["chord"], json!(chord("app.quit")));
-        assert_eq!(item("Dosya", "Yeni ajan")?["chord"], json!(chord("agent.new")));
-        assert_eq!(item("Dosya", "Pencereyi kapat")?["chord"], json!(chord("pane.close")));
+        assert_eq!(
+            item("Faustian", "Faustian'dan Çık")?["chord"],
+            json!(chord("app.quit"))
+        );
+        assert_eq!(
+            item("Dosya", "Yeni ajan")?["chord"],
+            json!(chord("agent.new"))
+        );
+        assert_eq!(
+            item("Dosya", "Pencereyi kapat")?["chord"],
+            json!(chord("pane.close"))
+        );
         assert!(chord("agent.new").is_some(), "the table binds agent.new");
         for (name, system, key) in [
             ("Kes", "cut", "cmd-x"),
@@ -2116,7 +2198,10 @@ fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
         r.call("menu.run", json!({"name": "Faustian Hakkında"}))?;
         let about = r.event("menu", after)?;
         assert_eq!(about["action"], "about", "{about}");
-        assert!(about["version"].as_str().is_some_and(|v| !v.is_empty()), "{about}");
+        assert!(
+            about["version"].as_str().is_some_and(|v| !v.is_empty()),
+            "{about}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
