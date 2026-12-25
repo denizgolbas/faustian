@@ -10,7 +10,7 @@
 //!
 //! | region | stops |
 //! |---|---|
-//! | `bar` | the top bar: the title, then one per "start a chat with this account" button while no chat is open |
+//! | `bar` | the top bar: the title, then one per "start a chat with this account" button |
 //! | `list` | the shell page's chat list (its part `inbox`) |
 //! | `chat` | the chat column: the shell page's chat header (its part `head`), then the chat island; F6 enters it in the chat, whose composer takes focus |
 //! | `side` | the shell page's context panel (its part `ctx`) |
@@ -232,7 +232,7 @@ impl Focus {
         self.handover.start()
     }
 
-    /// The account buttons the top bar shows now (none while a chat is open). Deduplicated,
+    /// The account buttons the top bar shows now. Deduplicated,
     /// in the given order.
     pub fn set_accounts(&mut self, accounts: &[String]) -> Vec<Effect> {
         let mut unique: Vec<String> = Vec::new();

@@ -15,14 +15,32 @@
 //   label ("IN") is made the button for that: a Tab stop with `aria-expanded`, Enter or Space
 //   toggles it. Not the box itself: a button's content is not read as text, and the box holds
 //   the command and its output.
+// - The menus (the agent's commands behind "/", the work mode, the model and other settings,
+//   the sub-agents) are one `#menu` that v2 fills with plain rows and a click. It is a menu
+//   now: it takes focus when it opens (on the choice that is set, else the first), Up, Down,
+//   Home and End move, Enter or Space picks, Tab stays inside, and when it closes focus is
+//   back on the button that opened it (Escape is v2's key; a command that puts focus in the
+//   composer keeps it there). Each row has a role and says whether it is set; the buttons
+//   that open a menu say so.
+// - A sub-agent's box opens on a click on its head line. The head is a button (it holds only
+//   its own words): a Tab stop with `aria-expanded`, Enter or Space opens the box, and focus
+//   stays on it though v2 draws the item anew.
+// - A button of the composer's bar keeps focus though v2 draws the bar anew.
+// - A plan is a list whose steps say whether they are done, the queue a list; "Kopyalandı"
+//   is said in the polite region when a copy button copied.
 (() => {
   const log = document.getElementById("log");
   if (!log) return;
   const tr = !!(window.STR && window.STR.lang === "tr");
   const W = tr
-    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı" }
-    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details" };
+    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar" }
+    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages" };
   const TOGGLE = '.io[data-act="toggle"] > .row:first-child > .lab';
+  const SUB = '#log > .step > .sub-head[data-act="show-sub"]';
+  // The buttons of the composer's bar that open the menu.
+  const OPENERS = 'button[data-act="commands"], button[data-act="subs"], button[data-act="mode"], button[data-act="settings"], button[data-act="links"], button[data-act="account"]';
+  const menu = document.getElementById("menu");
+  const shown = (el) => el.getClientRects().length > 0;
   const set = (el, name, value) => {
     if (el.getAttribute(name) !== value) el.setAttribute(name, value);
   };
@@ -74,6 +92,34 @@
       set(el, "aria-label", [W.details, clean(el.textContent)].filter(Boolean).join(": "));
       set(el, "aria-expanded", el.closest(".io").classList.contains("open") ? "true" : "false");
     }
+    for (const el of document.querySelectorAll(SUB)) {
+      set(el, "role", "button");
+      set(el, "tabindex", "0");
+      set(el, "aria-expanded", el.parentElement.classList.contains("shown") ? "true" : "false");
+      set(el, "aria-label", Array.from(el.children).filter(shown).map((c) => clean(c.textContent)).filter(Boolean).join(", "));
+    }
+    for (const plan of log.querySelectorAll(".plan")) {
+      const title = plan.querySelector(":scope > b");
+      set(plan, "role", "list");
+      set(plan, "aria-label", title ? clean(title.textContent) : "Plan");
+      if (title) set(title, "aria-hidden", "true");
+      for (const step of plan.querySelectorAll(":scope > div")) {
+        set(step, "role", "listitem");
+        set(step, "aria-label", `${clean(step.textContent).replace(/^[✓○]\s*/, "")}, ${step.classList.contains("done") ? W.done : W.todo}`);
+      }
+    }
+    const queue = document.getElementById("queue");
+    if (queue && queue.children.length) {
+      set(queue, "role", "list");
+      set(queue, "aria-label", W.queue);
+      for (const q of queue.querySelectorAll(":scope > .q")) set(q, "role", "listitem");
+    }
+    for (const el of document.querySelectorAll('button[data-act="settings"]')) set(el, "aria-label", `${W.settings}: ${clean(el.textContent)}`);
+    for (const el of document.querySelectorAll(OPENERS)) {
+      set(el, "aria-haspopup", "menu");
+      set(el, "aria-expanded", menu && !menu.hidden && opener && el.matches(opener) ? "true" : "false");
+    }
+    dressMenu();
     for (const el of document.querySelectorAll("#log > .tail > i, button.mode > .bolt")) set(el, "aria-hidden", "true");
     for (const el of document.querySelectorAll("button.mode[title]")) {
       const value = clean(Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(" "));
@@ -81,7 +127,93 @@
     }
   }
 
+  // ---- The menu ----
+  let opener = null; // the selector of the button that opened the menu
+  let pressed = null; // the opener the mouse or a key was on last (WebKit does not focus a pressed button)
+  let open = false;
+  const rows = () => (menu ? Array.from(menu.querySelectorAll(".it[data-pick]")).filter(shown) : []);
+
+  function dressMenu() {
+    if (!menu || menu.hidden) return;
+    const heads = Array.from(menu.querySelectorAll("h6")).filter(shown);
+    const from = opener && document.querySelector(opener);
+    set(menu, "role", "menu");
+    set(menu, "aria-label", clean((from && (from.getAttribute("aria-label") || from.textContent)) || (heads[0] || {}).textContent));
+    const marks = Array.from(menu.querySelectorAll(".chk")).some((c) => clean(c.textContent));
+    let section = "";
+    for (const el of menu.children) {
+      if (el.tagName === "H6") {
+        // The rows say their section; the heading is not a thing of a menu.
+        section = shown(el) ? clean(el.textContent) : "";
+        set(el, "aria-hidden", "true");
+        continue;
+      }
+      if (!el.matches(".it[data-pick]")) continue;
+      const mark = el.querySelector(".chk");
+      const role = el.classList.contains("tg") ? "menuitemcheckbox" : marks ? "menuitemradio" : "menuitem";
+      set(el, "role", role);
+      set(el, "tabindex", "-1");
+      if (role !== "menuitem") set(el, "aria-checked", mark && clean(mark.textContent) ? "true" : "false");
+      if (mark) set(mark, "aria-hidden", "true");
+      const text = Array.from(el.children).filter((c) => c !== mark).map((c) => clean(c.textContent)).filter(Boolean).join(", ");
+      set(el, "aria-label", heads.length > 1 && section ? `${section}: ${text}` : text);
+    }
+  }
+
+  // The menu opened or closed: focus goes into it, and back to its button.
+  function menuMoved() {
+    const now = !!menu && !menu.hidden;
+    if (now === open) return;
+    open = now;
+    const a = document.activeElement;
+    if (now) {
+      const at = a && a.matches && a.matches(OPENERS) ? a : pressed;
+      opener = at && at.dataset.act ? `button[data-act="${at.dataset.act}"]` : null;
+      dressMenu();
+      const all = rows();
+      const to = all.find((el) => el.getAttribute("aria-checked") === "true") || all[0];
+      if (to) to.focus({ preventScroll: true });
+    } else if (!a || a === document.body || (menu && menu.contains(a))) {
+      // (A command put focus in the composer itself: it stays there.)
+      const back = opener && document.querySelector(opener);
+      if (back && shown(back)) back.focus({ preventScroll: true });
+    }
+  }
+
+  document.addEventListener("mousedown", (e) => {
+    pressed = e.target.closest ? e.target.closest(OPENERS) : null;
+  }, true);
+  // Before v2's own key handlers: a key in the menu is the menu's.
+  document.addEventListener("keydown", (e) => {
+    const on = e.target.closest ? e.target.closest(OPENERS) : null;
+    if (on) pressed = on;
+    if (!menu || menu.hidden || !menu.contains(e.target) || e.isComposing) return;
+    const all = rows();
+    const i = all.indexOf(e.target);
+    const go = (to) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const el = all[(to + all.length) % all.length];
+      if (el) el.focus();
+    };
+    switch (e.key) {
+      case "ArrowDown": return go(i + 1);
+      case "ArrowUp": return go(i < 0 ? all.length - 1 : i - 1);
+      case "Home": return go(0);
+      case "End": return go(all.length - 1);
+      case "Tab": return go(e.shiftKey ? (i < 0 ? all.length - 1 : i - 1) : i + 1);
+      case "Enter":
+      case " ":
+        e.preventDefault();
+        e.stopPropagation();
+        if (i >= 0) e.target.click();
+        return;
+      default:
+    }
+  }, true);
+
   const asked = new Set(); // the permission requests that were said
+  const copied = new WeakSet(); // the copy buttons that say "copied" now
   const failed = new WeakSet();
   let working = false;
   let answered = null; // the last answer that was said
@@ -107,6 +239,15 @@
       }
     }
     working = now;
+    // v2 writes "Kopyalandı" on the button for a moment; focus is on it, so a reader says nothing.
+    const done = window.STR && window.STR.copied;
+    for (const el of done ? document.querySelectorAll("button.copy") : []) {
+      if (clean(el.textContent) !== done) copied.delete(el);
+      else if (!copied.has(el)) {
+        copied.add(el);
+        polite.textContent = done;
+      }
+    }
     for (const el of log.querySelectorAll(":scope > .notice.fa-failed")) {
       if (failed.has(el)) continue;
       failed.add(el);
@@ -116,17 +257,50 @@
 
   // Right after v2 drew (before anything is read or painted): a name must be there when focus
   // or a reader's cursor arrives. What this writes itself brings it here once more, to no change.
+  // v2 draws the composer's bar anew whenever something about the chat changes (and after a
+  // choice in a menu). A button of the bar that had focus gets it back, before focus.js would
+  // give it to the composer.
+  let barStop = null;
+  document.addEventListener("focusin", (e) => {
+    const inBar = e.target.closest && e.target.closest("#bar");
+    const act = inBar && e.target.dataset ? e.target.dataset.act : null;
+    // (The send button's act changes with the chat's state; its id does not.)
+    barStop = inBar && e.target.id ? `#${e.target.id}` : act ? `#bar [data-act="${act}"]` : null;
+  });
+  function keepBar() {
+    const a = document.activeElement;
+    if (!barStop || (a && a !== document.body && a.isConnected)) return;
+    const again = document.querySelector(barStop);
+    if (again && !again.disabled && shown(again)) again.focus({ preventScroll: true });
+  }
+
+  // The same for a sub-agent's head, found again by its item.
+  let subStop = null;
+  document.addEventListener("focusin", (e) => {
+    subStop = e.target.matches && e.target.matches(SUB) ? e.target.parentElement.dataset.id : null;
+  });
+  function keepSub() {
+    const a = document.activeElement;
+    if (!subStop || (a && a !== document.body && a.isConnected)) return;
+    const item = Array.from(log.querySelectorAll(":scope > .step")).find((el) => el.dataset.id === subStop);
+    const again = item && item.querySelector(":scope > .sub-head");
+    if (again) again.focus({ preventScroll: true });
+  }
+
   function changed() {
+    menuMoved();
     dress();
+    keepBar();
+    keepSub();
     announce();
   }
   // The click goes up to the box, where v2 listens.
   document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || e.isComposing || !e.target.matches || !e.target.matches(TOGGLE)) return;
+    if (e.defaultPrevented || e.isComposing || !e.target.matches || !e.target.matches(`${TOGGLE}, ${SUB}`)) return;
     if (e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
     e.target.click();
   });
-  new MutationObserver(changed).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "title"] });
+  new MutationObserver(changed).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "title", "hidden"] });
   dress();
 })();
