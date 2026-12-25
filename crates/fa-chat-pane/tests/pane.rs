@@ -433,6 +433,8 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
         "--agent-av",
         "nickname",
         "logoSvg",
+        // A failed chat's reason (its last notice) marked, drawn as an error by chat-pane.css.
+        "fa-failed",
     ] {
         assert!(COMPAT_JS.contains(t), "{t}");
     }

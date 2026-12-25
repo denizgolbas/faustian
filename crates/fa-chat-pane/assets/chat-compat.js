@@ -164,12 +164,36 @@
     root.setProperty("--agent-color", ink);
     window.AGENT = { name, color: ink, logo };
   };
+  // A chat that failed (its agent could not start or answer) says why, and what to do, in its
+  // last notice (faustiand's); v2 draws notices small and faint, so that one is marked
+  // (chat-pane.css draws it as an error) whenever the log is painted.
+  let failed = false;
+  const markFailed = () => {
+    const log = document.getElementById("log");
+    if (!log) return;
+    const notices = log.querySelectorAll(":scope > .notice");
+    notices.forEach((n, i) => {
+      const on = failed && i === notices.length - 1;
+      if (n.classList.contains("fa-failed") !== on) n.classList.toggle("fa-failed", on);
+    });
+  };
+  const logEl = document.getElementById("log");
+  if (logEl) {
+    new MutationObserver(markFailed).observe(logEl, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+  }
   B.on("chat.update", (env) => {
     if (env.b && env.b.meta) {
       autoApprove = !!env.b.meta.autoApprove;
+      failed = env.b.meta.state === "failed";
       drawAgent(env.b.meta);
     }
     deliver({ type: "update", ...env.b });
+    markFailed();
   });
   B.on("chat.insert", (env) => deliver({ type: "insert", ...env.b }));
   B.on("chat.draft", (env) => deliver({ type: "draft", ...env.b }));
