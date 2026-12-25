@@ -160,6 +160,12 @@ impl IslandHost {
         on_island_thread(move |view| run(view, HostAction::Load(url)));
     }
 
+    /// Runs `f` with the web view on the island's thread, queued like every other call. For
+    /// what this host has no call of its own for (UI-S1.7 moves keyboard focus with it).
+    pub fn with_view(&self, f: impl FnOnce(&WebView) + Send + 'static) {
+        on_island_thread(f);
+    }
+
     /// Test only (cargo feature `test-hooks`): after acknowledging `close`, the island thread
     /// sleeps this long before it goes back to its loop. That holds the island thread back
     /// while the caller goes on to destroy the parent window, which is the order that once

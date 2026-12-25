@@ -33,6 +33,9 @@ pub struct Policy {
     pub areas: Vec<String>,
     /// `sys.init.test`: true only in automation builds.
     pub test: bool,
+    /// `sys.init.reserved`: the chords the app keeps while this island has focus (plan §4.6).
+    /// Empty unless the host sets it; the list comes from the host's key table.
+    pub reserved: Vec<String>,
 }
 
 impl Policy {
@@ -44,6 +47,7 @@ impl Policy {
             kind: kind.into(),
             areas,
             test,
+            reserved: Vec::new(),
         }
     }
 }
@@ -158,7 +162,7 @@ impl Session {
             locale: "tr".into(),
             strings: Map::new(),
             platform: self.platform.as_str().into(),
-            reserved: vec![],
+            reserved: self.policy.reserved.clone(),
             state: None,
             test: self.policy.test,
             bind: Bind::default(),
@@ -373,6 +377,17 @@ mod tests {
         let init: Init = serde_json::from_value(reply.b.unwrap()).unwrap();
         assert_eq!((init.platform.as_str(), init.test), ("linux", true));
         assert_eq!(s.hellos, 1);
+    }
+
+    #[test]
+    fn init_carries_the_policys_reserved_chords() {
+        let mut s = session();
+        assert!(s.init_body().reserved.is_empty());
+        let mut policy = Policy::new("bridge", &[], true);
+        policy.reserved = vec!["ctrl-k".into(), "f6".into()];
+        s = Session::new(policy, Platform::Linux);
+        let reply = s.receive(FROM, &hello(1), Instant::now()).reply.unwrap();
+        assert_eq!(reply.b.unwrap()["reserved"], json!(["ctrl-k", "f6"]));
     }
 
     #[test]

@@ -1,0 +1,342 @@
+// The real assets/focus.js (with the real s1-bridge bridge.js) under Node's own test runner,
+// against a small fake DOM: three elements, focus events with relatedTarget, and keydown
+// dispatch in capture and bubble order. No npm packages.
+//   node --test crates/s1-focus/js/focus.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const here = new URL(".", import.meta.url);
+const BRIDGE = readFileSync(new URL("../../s1-bridge/assets/bridge.js", here), "utf8");
+const FOCUS = readFileSync(new URL("../assets/focus.js", here), "utf8");
+
+class Target {
+  constructor() {
+    this.listeners = [];
+  }
+  addEventListener(type, fn, capture = false) {
+    this.listeners.push({ type, fn, capture: capture === true });
+  }
+  fire(event, capture) {
+    for (const l of this.listeners) {
+      if (event.stopped) return;
+      if (l.type === event.type && l.capture === capture) l.fn(event);
+    }
+  }
+}
+
+class Element extends Target {
+  constructor(doc, tagName, attrs = {}) {
+    super();
+    this.ownerDocument = doc;
+    this.tagName = tagName.toUpperCase();
+    this.attrs = { ...attrs };
+    this.tabIndex = ["BUTTON", "INPUT", "A", "TEXTAREA", "SELECT"].includes(this.tagName) ? 0 : -1;
+    this.disabled = false;
+    this.textContent = "";
+    this.style = {};
+    this.visible = true;
+    this.isContentEditable = false;
+    this.labels = [];
+  }
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+  }
+  setAttribute(name, value) {
+    this.attrs[name] = String(value);
+  }
+  hasAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attrs, name);
+  }
+  getClientRects() {
+    return this.visible ? [{}] : [];
+  }
+  focus() {
+    this.ownerDocument.moveFocus(this);
+  }
+  blur() {
+    if (this.ownerDocument.activeElement === this) this.ownerDocument.moveFocus(null);
+  }
+}
+
+class Document extends Target {
+  constructor(win) {
+    super();
+    this.win = win;
+    this.body = new Element(this, "body");
+    this.documentElement = new Element(this, "html");
+    this.children = []; // body's children in order
+    this.activeElement = this.body;
+    this.focused = true; // the web view has the keyboard
+  }
+  createElement(tag) {
+    return new Element(this, tag);
+  }
+  add(el) {
+    this.children.push(el);
+    return el;
+  }
+  hasFocus() {
+    return this.focused;
+  }
+  contains(el) {
+    return this.children.includes(el);
+  }
+  querySelectorAll() {
+    return this.children.filter((el) => el.tabIndex >= 0 || el.hasAttribute("tabindex"));
+  }
+  // Moves focus as an engine does: focusout on the old element, then focus and focusin on the
+  // new one, each with the other as relatedTarget. `from` overrides the old element, for a
+  // focus move that comes from outside the document.
+  moveFocus(to, from = undefined) {
+    const old = from !== undefined ? from : this.activeElement === this.body ? null : this.activeElement;
+    this.activeElement = to || this.body;
+    if (old && from === undefined) this.fire({ type: "focusout", target: old, relatedTarget: to }, false);
+    if (to) {
+      to.fire({ type: "focus", target: to, relatedTarget: old }, false);
+      this.fire({ type: "focusin", target: to, relatedTarget: old }, false);
+    }
+  }
+}
+
+function page(reserved = ["ctrl-k", "f6"]) {
+  const sent = [];
+  const win = new Target();
+  const doc = new Document(win);
+  const timers = [];
+  const ctx = {
+    ipc: { postMessage: (text) => sent.push(JSON.parse(text)) },
+    document: doc,
+    addEventListener: (...a) => win.addEventListener(...a),
+    setTimeout: (fn, ms) => (ms === 0 ? timers.push(fn) : setTimeout(fn, ms)),
+    clearTimeout,
+    Promise,
+    Object,
+    Array,
+    JSON,
+    Set,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(BRIDGE, ctx, { filename: "bridge.js" });
+  vm.runInContext(FOCUS, ctx, { filename: "focus.js" });
+  const one = doc.add(new Element(doc, "button"));
+  one.textContent = "Bir";
+  const field = doc.add(new Element(doc, "input", { type: "text" }));
+  field.labels = [{ textContent: " Alan " }];
+  const two = doc.add(new Element(doc, "button"));
+  two.textContent = "İki";
+  // body.insertBefore / appendChild: the sentinels go around the content.
+  doc.body.firstChild = one;
+  doc.body.insertBefore = (el) => doc.children.unshift(el);
+  doc.body.appendChild = (el) => doc.children.push(el);
+  ctx.faustianFocus.start({ reserved });
+  const [before] = doc.children;
+  const after = doc.children.at(-1);
+  const flush = () => {
+    while (timers.length) timers.shift()();
+  };
+  // A keydown: capture on window, the page's own handlers on document, bubble on window.
+  const pageSaw = [];
+  doc.addEventListener("keydown", (e) => pageSaw.push(ctx.faustianFocus.chordOf(e)));
+  const press = (init) => {
+    const event = {
+      type: "keydown", key: "", code: "", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false,
+      repeat: false, isComposing: false, keyCode: 0, defaultPrevented: false, stopped: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+      stopImmediatePropagation() {
+        this.stopped = true;
+      },
+      ...init,
+    };
+    win.fire(event, true);
+    if (!event.stopped) doc.fire(event, false);
+    if (!event.stopped) win.fire(event, false);
+    flush();
+    return event;
+  };
+  const host = (t, b) => ctx.__faustian.receive({ v: 1, t, b });
+  const of = (t) => sent.filter((m) => m.t === t).map((m) => m.b);
+  flush();
+  return { ctx, doc, win, sent, of, one, field, two, before, after, flush, press, host, pageSaw };
+}
+
+const K = { key: "k", code: "KeyK" };
+
+test("chordOf writes the one spelling", () => {
+  const { ctx } = page();
+  const chord = (e) => ctx.faustianFocus.chordOf({ key: "", code: "", ...e });
+  for (const [e, want] of [
+    [{ ...K, metaKey: true }, "cmd-k"],
+    [{ key: "K", code: "KeyK", ctrlKey: true, shiftKey: true }, "ctrl-shift-k"],
+    [{ key: "P", code: "KeyP", metaKey: true, shiftKey: true }, "shift-cmd-p"],
+    [{ key: "F6", code: "F6" }, "f6"],
+    [{ key: "F6", code: "F6", shiftKey: true }, "shift-f6"],
+    [{ key: "Tab", code: "Tab", shiftKey: true }, "shift-tab"],
+    [{ key: "Escape", code: "Escape" }, "escape"],
+    [{ key: "Enter", code: "Enter", metaKey: true, shiftKey: true }, "shift-cmd-enter"],
+    [{ key: "!", code: "Digit1", ctrlKey: true, shiftKey: true }, "ctrl-shift-1"], // Shift changes the character, not the key
+    [{ key: "¡", code: "Digit1", altKey: true, metaKey: true }, "alt-cmd-1"], // so does Option on macOS
+    [{ key: "∆", code: "KeyJ", altKey: true, metaKey: true }, "alt-cmd-j"],
+    [{ key: "`", code: "Backquote", ctrlKey: true }, "ctrl-`"],
+    [{ key: "|", code: "Backslash", metaKey: true, shiftKey: true }, "shift-cmd-\\"],
+    [{ key: ",", code: "Comma", metaKey: true }, "cmd-,"],
+    [{ key: " ", code: "Space" }, "space"],
+    [{ key: "ArrowLeft", code: "ArrowLeft", ctrlKey: true, metaKey: true }, "ctrl-cmd-left"],
+    [{ key: "ğ", code: "BracketLeft" }, "["], // Turkish Q: the key by position
+    [{ key: "F24", code: "F24" }, "f24"],
+  ]) {
+    assert.equal(chord(e), want);
+  }
+  for (const e of [{ key: "Shift", code: "ShiftLeft" }, { key: "Meta", code: "MetaLeft" }, { key: "Dead", code: "" }, { key: "F25", code: "" }, { key: "ş", code: "" }]) {
+    assert.equal(chord(e), null);
+  }
+});
+
+test("a reserved chord goes to the host and nowhere else; others stay in the page", () => {
+  const p = page();
+  const reserved = p.press({ ...K, ctrlKey: true });
+  assert.equal(reserved.defaultPrevented, true);
+  assert.deepEqual(p.of("key.chord"), [{ chord: "ctrl-k", repeat: false }]);
+  assert.deepEqual(p.pageSaw, []); // the page's own handler never saw it
+  p.press({ ...K, ctrlKey: true, repeat: true });
+  assert.deepEqual(p.of("key.chord")[1], { chord: "ctrl-k", repeat: true });
+  // Not reserved: the same key with another modifier, a plain letter, the macOS spelling.
+  for (const e of [{ ...K, ctrlKey: true, shiftKey: true }, K, { ...K, metaKey: true }]) {
+    assert.equal(p.press(e).defaultPrevented, false);
+  }
+  assert.equal(p.of("key.chord").length, 2);
+  assert.deepEqual(p.pageSaw, ["ctrl-shift-k", "k", "cmd-k"]);
+});
+
+test("never during composition: isComposing or keyCode 229", () => {
+  const p = page();
+  for (const e of [
+    { ...K, ctrlKey: true, isComposing: true },
+    { ...K, ctrlKey: true, keyCode: 229 },
+    { key: "F6", code: "F6", isComposing: true },
+    { key: "Escape", code: "Escape", isComposing: true },
+    { key: "Escape", code: "Escape", keyCode: 229 },
+  ]) {
+    assert.equal(p.press(e).defaultPrevented, false);
+  }
+  assert.deepEqual(p.of("key.chord"), []);
+  assert.deepEqual(p.of("focus.leave"), []);
+  assert.equal(p.pageSaw.length, 5);
+});
+
+test("key.reserved replaces the list", () => {
+  const p = page();
+  p.host("key.reserved", { chords: ["cmd-j"] });
+  p.press({ ...K, ctrlKey: true });
+  p.press({ key: "j", code: "KeyJ", metaKey: true });
+  assert.deepEqual(p.of("key.chord"), [{ chord: "cmd-j", repeat: false }]);
+  p.host("key.reserved", { chords: "nope" });
+  p.press({ key: "j", code: "KeyJ", metaKey: true });
+  assert.equal(p.of("key.chord").length, 1);
+});
+
+test("focus.enter: first, last, restore, composer", () => {
+  const p = page();
+  p.host("focus.enter", { entry: "first" });
+  assert.equal(p.doc.activeElement, p.one);
+  p.host("focus.enter", { entry: "last" });
+  assert.equal(p.doc.activeElement, p.two);
+  p.field.focus();
+  p.doc.moveFocus(null);
+  p.host("focus.enter", { entry: "restore" });
+  assert.equal(p.doc.activeElement, p.field);
+  // No composer on the page: the first element. With one: that one.
+  p.host("focus.enter", { entry: "composer" });
+  assert.equal(p.doc.activeElement, p.one);
+  p.field.setAttribute("data-composer", "");
+  p.host("focus.enter", { entry: "composer" });
+  assert.equal(p.doc.activeElement, p.field);
+  // An element that went away or cannot take focus is not restored to.
+  p.two.focus();
+  p.two.disabled = true;
+  p.host("focus.enter", { entry: "restore" });
+  assert.equal(p.doc.activeElement, p.one);
+  p.host("focus.enter", {});
+  assert.equal(p.doc.activeElement, p.one);
+});
+
+test("Tab past the last element and Shift+Tab before the first leave the island", () => {
+  const p = page();
+  p.two.focus();
+  p.flush();
+  // The engine's default action for Tab on the last element: focus the next one, the sentinel.
+  p.after.focus();
+  p.flush();
+  assert.deepEqual(p.of("focus.leave"), [{ dir: "next" }]);
+  assert.equal(p.doc.activeElement, p.doc.body); // the sentinel did not keep focus
+  // The host has not taken the keyboard yet, but the page already says it does not have it.
+  assert.deepEqual(p.of("focus.changed").at(-1), { has: false, editable: false });
+  p.host("focus.enter", { entry: "first" });
+  p.flush();
+  assert.deepEqual(p.of("focus.changed").at(-1), { has: true, editable: false, role: "button", label: "Bir" });
+  p.before.focus();
+  p.flush();
+  assert.deepEqual(p.of("focus.leave"), [{ dir: "next" }, { dir: "prev" }]);
+  // Leaving remembered where focus was, for restore.
+  p.host("focus.enter", { entry: "restore" });
+  assert.equal(p.doc.activeElement, p.one);
+});
+
+test("a sentinel focused from outside the document passes focus on", () => {
+  const p = page();
+  // The engine's own tab-in from before the document lands on the first sentinel.
+  p.doc.moveFocus(p.before, null);
+  assert.equal(p.doc.activeElement, p.one);
+  p.doc.moveFocus(null);
+  p.doc.moveFocus(p.after, null);
+  assert.equal(p.doc.activeElement, p.two);
+  assert.deepEqual(p.of("focus.leave"), []);
+});
+
+test("Escape leaves only when no handler of the page used it", () => {
+  const p = page();
+  p.field.focus();
+  p.press({ key: "Escape", code: "Escape" });
+  assert.deepEqual(p.of("focus.leave"), [{ dir: "escape" }]);
+  p.doc.addEventListener("keydown", (e) => e.key === "Escape" && e.preventDefault());
+  p.press({ key: "Escape", code: "Escape" });
+  p.press({ key: "Escape", code: "Escape", shiftKey: true });
+  assert.equal(p.of("focus.leave").length, 1);
+});
+
+test("focus.changed: sent when it changes, with role, label and editable", () => {
+  const p = page();
+  assert.deepEqual(p.of("focus.changed"), [{ has: true, editable: false }]);
+  p.one.focus();
+  p.flush();
+  p.field.focus();
+  p.flush();
+  p.field.focus();
+  p.flush();
+  assert.deepEqual(p.of("focus.changed").slice(1), [
+    { has: true, editable: false, role: "button", label: "Bir" },
+    { has: true, editable: true, role: "textbox", label: "Alan" },
+  ]);
+  // The web view lost the keyboard: the window's blur event.
+  p.doc.focused = false;
+  p.win.fire({ type: "blur" }, false);
+  p.flush();
+  assert.deepEqual(p.of("focus.changed").at(-1), { has: false, editable: true, role: "textbox", label: "Alan" });
+  // The sentinels are never reported as the focused element, and never a Tab stop of the page.
+  assert.equal(p.before.getAttribute("aria-hidden"), "true");
+  assert.equal(p.before.tabIndex, 0);
+  assert.equal(p.of("focus.changed").some((s) => s.label === ""), false);
+});
+
+test("start is idempotent and the page API is frozen", () => {
+  const p = page();
+  const n = p.doc.children.length;
+  p.ctx.faustianFocus.start({ reserved: [] });
+  assert.equal(p.doc.children.length, n);
+  p.press({ ...K, ctrlKey: true });
+  assert.equal(p.of("key.chord").length, 1); // the first reserved list still holds
+  assert.equal(Object.isFrozen(p.ctx.faustianFocus), true);
+});
