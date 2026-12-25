@@ -67,3 +67,20 @@
    its line breaks kept); v2's box cut it at 180 px without a way to read on and ran its lines
    together. */
 .ajanlar.hs .first { white-space: pre-wrap; overflow: auto; }
+
+/* The agents area's right panel (Önizleme, Değişiklikler, Alt ajanlar, Terminal): all four tabs
+   are drawn from v2's `areaData.detail`, which the shell pane does not fill yet, so the panel
+   only ever showed empty tabs. It is hidden and the middle column (the chat) takes its room, at
+   each of v2's widths; it comes back when the pane fills `detail`. */
+.ajanlar.ajan .ctxp { display: none !important; }
+.ajanlar.ajan { grid-template-columns: 296px minmax(0, 1fr); }
+@media (max-width: 1360px) {
+  .ajanlar.ajan { grid-template-columns: 260px minmax(0, 1fr); }
+}
+@media (max-width: 1120px) {
+  /* v2 put the panel in a row of its own here. */
+  .ajanlar.ajan { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
+}
+@media (max-width: 900px) {
+  .ajanlar.ajan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(100vh - 20px); height: auto; }
+}
