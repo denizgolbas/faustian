@@ -17,8 +17,8 @@ fn a_hidden_island_loads_and_shakes_hands() {
         String::from_utf8_lossy(&out.stderr)
     );
     let lines: Vec<&str> = said.lines().collect();
-    assert_eq!(lines[0], "island created", "{said}");
-    assert_eq!(lines[1], "pump: true", "{said}");
+    assert_eq!(lines[0], "pump: true", "{said}");
+    assert_eq!(lines[1], "island created", "{said}");
     assert_eq!(
         lines[2], "hello from faustian-island://probe/index.html",
         "{said}"
