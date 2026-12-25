@@ -33,6 +33,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::watch;
 
+/// Writes a line in the hub's log: what happened, and its data.
+pub type Say = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
 struct Session {
     acp: Option<Arc<Acp>>,
     session_id: Option<String>,
@@ -55,6 +58,8 @@ pub struct Hub {
     me: Weak<Hub>,
     /// `FAUSTIAN_TEST_OPS=1`: the test ops are answered.
     test_ops: bool,
+    /// A line in the hub's log.
+    say: Say,
     /// The connections that made a call, by `welcome.client` (only with `test_ops`).
     conns: Mutex<HashMap<String, Conn>>,
 }
@@ -77,7 +82,13 @@ fn text_of(content: &Value) -> String {
 }
 
 impl Hub {
-    pub fn new(root: &Path, epoch: u64, stop: watch::Sender<bool>, test_ops: bool) -> Arc<Hub> {
+    pub fn new(
+        root: &Path,
+        epoch: u64,
+        stop: watch::Sender<bool>,
+        test_ops: bool,
+        say: Say,
+    ) -> Arc<Hub> {
         Arc::new_cyclic(|me| Hub {
             root: root.to_path_buf(),
             epoch,
@@ -87,6 +98,7 @@ impl Hub {
             stop,
             me: me.clone(),
             test_ops,
+            say,
             conns: Mutex::new(HashMap::new()),
         })
     }
@@ -242,11 +254,17 @@ impl Hub {
             });
         };
         let cmd = match agent::claude_command(&self.root, &account) {
-            Ok((c, note)) => {
-                if let Some(n) = note {
+            Ok(launch) => {
+                if let Some(p) = &launch.fallback {
+                    (self.say)(
+                        "adapter.fallback",
+                        json!({"chat": key, "entry": p.display().to_string()}),
+                    );
+                }
+                if let Some(n) = launch.note {
                     self.with_chat(&key, |e| e.chat.add("notice", &n));
                 }
-                c
+                launch.cmd
             }
             Err(e) => return fail(&self, e),
         };

@@ -1,12 +1,12 @@
 //! The hub's life: begin (lock, `hub.json` starting), cookie, listen, `ready`, serve until
 //! `hub.stop`, a signal, or idle (no connection and no chat for the idle time), then stop.
 
-use crate::hub::Hub;
+use crate::hub::{Hub, Say};
 use faustian_hub_life::{Begin, HubInfo, Root, SystemClock};
 use faustian_hub_wire::{Listener, ServeOpts, Server};
 use serde_json::json;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -40,13 +40,13 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
             return 1;
         }
     };
-    let mut log = hub.open_log().ok();
-    let mut say = |what: &str, data: serde_json::Value| {
-        if let Some(l) = log.as_mut() {
+    let log = Mutex::new(hub.open_log().ok());
+    let say: Say = Arc::new(move |what: &str, data: serde_json::Value| {
+        if let Some(l) = log.lock().unwrap().as_mut() {
             let _ = l.event(crate::chats::now_ms(), what, Some(&data));
             let _ = l.flush();
         }
-    };
+    });
     say("start", json!({"pid": std::process::id()}));
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -63,7 +63,13 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         let listener = Listener::bind(&root.address())?;
         let (stop_tx, mut stop_rx) = watch::channel(false);
         let test_ops = std::env::var("FAUSTIAN_TEST_OPS").is_ok_and(|v| v == "1");
-        let ops = Hub::new(root.path(), crate::chats::now_ms(), stop_tx, test_ops);
+        let ops = Hub::new(
+            root.path(),
+            crate::chats::now_ms(),
+            stop_tx,
+            test_ops,
+            say.clone(),
+        );
         let mut serve = ServeOpts::new(faustian_proto::HubInfo {
             version: info.version.clone(),
             build: Some(info.build.clone()),
