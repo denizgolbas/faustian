@@ -135,6 +135,13 @@
       href: location.href,
       origin: location.origin,
       secure: window.isSecureContext,
+      cookies: (() => {
+        try {
+          return document.cookie;
+        } catch (e) {
+          return `error: ${(e && e.message) || e}`;
+        }
+      })(),
       top: window.top === window,
       visibility: document.visibilityState,
       width: window.innerWidth,

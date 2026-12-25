@@ -1,0 +1,1 @@
+{ "$comment": "Tabanın kendi iki çizimi farklı çıkabilen sayfalar (oynak): ekran/durum/tema/dil[/ek]. Bu sayfalar atlanmaz: iki taban çizimi arasında değişen pikseller maskelenir, kalan sıfır farkla karşılaştırılır. Listede olmayan oynaklık kırmızıdır; sayı max sınırını aşarsa kırmızıdır. Sebep bulunup kaynağında sabitlendikçe kısalır.", "max": 12, "pages": [] }

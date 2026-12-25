@@ -1,0 +1,9 @@
+/* Four flat quadrants: the freeze test reads them from screen captures (src/frames.rs). */
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { display: grid; grid-template: 1fr 1fr / 1fr 1fr; }
+.q0 { background: #30a46c; }
+.q1 { background: #0091ff; }
+.q2 { background: #ffb224; }
+.q3 { background: #e5484d; }
+#field { position: fixed; left: 8px; top: 8px; width: 180px; height: 24px; font: 14px sans-serif;
+         border: 1px solid #1e1f24; background: #f2f2f2; color: #1e1f24; outline: none; }

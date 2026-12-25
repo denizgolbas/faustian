@@ -1,0 +1,24 @@
+PASS connect (0.0 ms): pid 83308 macos/aarch64 after 723 ms
+PASS island attached (388.5 ms): 1115 ms after start
+PASS query native by test_id (27.8 ms): bounds [12.0, 8.5, 56.0, 30.5]
+PASS query native by role (2.6 ms): ["top.start"]
+PASS native click (7.8 ms): clicked at (40.0, 23.75); count 1 at frame 2
+PASS wait_for app event without polling (298.2 ms): waited 295.8 ms, 2 checks for 1 app events; 0 frames meanwhile
+PASS wait_for does not block other calls (339.8 ms): query answered in 17.1 ms; the wait ended after 314.4 ms, 2 checks for 1 frames
+PASS native type (35.4 ms): "Merhaba ş1" at frame 17, focused
+PASS native key (19.2 ms): handled true
+FAIL island query (995.7 ms): #go at [242.25, 49.0] in the window = page [242.25, 49.0] + island origin [0.0, 48.0]: not shifted exactly
+PASS island type (3.0 ms): value and the page's input listener
+PASS island click reaches host over bridge (3.2 ms): demo.greet {"text":"Merhaba, Dünya"} → native label
+PASS wait right after input answers at once (266.4 ms): 5 rounds, slowest 67.7 ms
+PASS island wait_for without polling (307.9 ms): waited 284.0 ms, 2 checks for 1 DOM changes
+PASS island eval (24.1 ms): "T-0.1 ada:3:object"
+PASS island eval error (28.0 ms): boom
+PASS island call without an answer fails by name (333.7 ms): after 334 ms: the page did not answer in time
+PASS island eval ignores blind answers (145.2 ms): 67 blind answers ignored; the driver object cannot be swapped
+PASS bridge rate limit surfaces as error (51.8 ms): 700 calls at once: 423 answered, 277 rate_limited, 0 other
+PASS wait_for timeout (316.8 ms): after 317 ms: Event { event: "never", after: 0 } not met in 315 ms (1 checks, 0 events, 0 frames)
+PASS unknown element refused (1.0 ms): no element top.nope in the last frame
+PASS quit (0.8 ms): connection closed; the process ended (an `open`ed app is not our child: no exit code)
+run 1/1: 21/22 checks passed
+expect red "island query": red (caught)

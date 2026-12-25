@@ -169,6 +169,26 @@ pub fn baseline() {
     os::baseline();
 }
 
+/// The metric the reports' numbers are in on this platform. A process measured with the
+/// fallback (`rss`, `working_set`) counts shared pages again and makes a sum too large; the
+/// memory scenario checks that none was.
+pub const METRIC: &str = if cfg!(target_os = "linux") {
+    "pss"
+} else if cfg!(windows) {
+    "private_ws"
+} else if cfg!(target_os = "macos") {
+    "phys_footprint"
+} else {
+    "none"
+};
+
+impl Sample {
+    /// Every process was measured with [`METRIC`].
+    pub fn in_the_platforms_metric(&self) -> bool {
+        !self.procs.is_empty() && self.procs.iter().all(|p| p.metric == METRIC)
+    }
+}
+
 /// This process and the engine's processes that belong to it, now.
 pub fn sample() -> Sample {
     let me = std::process::id();
@@ -585,6 +605,42 @@ mod tests {
             metric: "pss",
             rss_kb: kb,
         }
+    }
+
+    #[test]
+    fn a_fallback_metric_is_noticed() {
+        // The reports' memory numbers are PSS on Linux and the private working set on
+        // Windows; the names are pinned here because the reports quote them.
+        #[cfg(target_os = "linux")]
+        assert_eq!(METRIC, "pss");
+        #[cfg(windows)]
+        assert_eq!(METRIC, "private_ws");
+        let mut one = p(1, Role::App, 10);
+        one.metric = METRIC;
+        let mut other = p(2, Role::Web, 10);
+        other.metric = "rss";
+        assert!(
+            Sample {
+                procs: vec![one.clone()]
+            }
+            .in_the_platforms_metric()
+        );
+        assert!(
+            !Sample {
+                procs: vec![one, other]
+            }
+            .in_the_platforms_metric()
+        );
+        assert!(!Sample::default().in_the_platforms_metric());
+    }
+
+    /// On Linux this process itself must be readable as PSS (`/proc/<pid>/smaps_rollup`).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn this_process_is_measured_as_pss() {
+        let sample = sample();
+        assert!(sample.in_the_platforms_metric(), "{:?}", sample.summary());
+        assert!(sample.total_kb() > 0);
     }
 
     #[test]

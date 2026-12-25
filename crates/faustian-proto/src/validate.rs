@@ -124,24 +124,59 @@ fn node(v: &Value) -> Node {
     }
 }
 
+fn parse(v: &Value) -> Result<Tables, String> {
+    let defs = v["defs"]
+        .as_object()
+        .ok_or("tables: no defs")?
+        .iter()
+        .map(|(k, n)| (k.clone(), node(n)))
+        .collect();
+    let ops = match v.get("ops") {
+        None => HashMap::new(),
+        Some(o) => o
+            .as_object()
+            .ok_or("tables: ops is not an object")?
+            .iter()
+            .map(|(k, e)| (k.clone(), (node(&e["args"]), e.get("data").map(node))))
+            .collect(),
+    };
+    Ok(Tables { defs, ops })
+}
+
 fn tables() -> &'static Tables {
     static T: OnceLock<Tables> = OnceLock::new();
     T.get_or_init(|| {
         let v: Value = serde_json::from_str(TABLES).expect("generated tables are JSON");
-        let defs = v["defs"]
-            .as_object()
-            .expect("defs")
-            .iter()
-            .map(|(k, n)| (k.clone(), node(n)))
-            .collect();
-        let ops = v["ops"]
-            .as_object()
-            .expect("ops")
-            .iter()
-            .map(|(k, e)| (k.clone(), (node(&e["args"]), e.get("data").map(node))))
-            .collect();
-        Tables { defs, ops }
+        parse(&v).expect("generated tables have defs and ops")
     })
+}
+
+/// Validator tables of another schema in the same form (`xtask/src/vir.rs`), checked by the
+/// same code as the hub's: the island bridge's (`fa-island-proto`, `cargo xtask bridge`).
+pub struct Checker(Tables);
+
+impl Checker {
+    /// `json` is `{"defs": {name: node}}` (an `ops` map is allowed and unused here).
+    pub fn new(json: &str) -> Result<Self, String> {
+        let v: Value = serde_json::from_str(json).map_err(|e| format!("tables: {e}"))?;
+        parse(&v).map(Self)
+    }
+
+    /// What is wrong with `value` as the def `ty`, or "": the text [`validate`] gives.
+    pub fn validate(&self, ty: &str, value: Option<&Value>) -> String {
+        let t = &self.0;
+        let Some(node) = t.defs.get(ty) else {
+            return format!("unknown type: {ty}");
+        };
+        match value {
+            None | Some(Value::Null) => format!("{ty} is required"),
+            Some(v) => check_node(t, node, v, ty),
+        }
+    }
+
+    pub fn has(&self, ty: &str) -> bool {
+        self.0.defs.contains_key(ty)
+    }
 }
 
 /// A number as JavaScript prints it (`String(x)`).
@@ -520,5 +555,43 @@ mod tests {
             .map(String::as_str)
             .collect();
         assert_eq!(keys, ["2", "10", "b", "a", "01", "4294967295"]);
+    }
+
+    #[test]
+    fn checker_on_the_hub_tables_says_what_validate_says() {
+        let c = Checker::new(TABLES).unwrap();
+        let v: Value = serde_json::from_str(TABLES).unwrap();
+        let names: Vec<&String> = v["defs"].as_object().unwrap().keys().collect();
+        assert!(names.len() > 10);
+        let samples = [
+            None,
+            Some(serde_json::json!({})),
+            Some(serde_json::json!(1)),
+            Some(serde_json::json!("x")),
+            Some(serde_json::json!([])),
+            Some(serde_json::json!({"t": "x", "id": "a"})),
+        ];
+        for name in names {
+            assert!(c.has(name));
+            for s in &samples {
+                assert_eq!(
+                    c.validate(name, s.as_ref()),
+                    validate(name, s.as_ref()),
+                    "{name} {s:?}"
+                );
+            }
+        }
+        assert!(!c.has("NoSuchType"));
+        assert_eq!(c.validate("NoSuchType", None), "unknown type: NoSuchType");
+    }
+
+    #[test]
+    fn checker_tables_need_defs_but_not_ops() {
+        let c = Checker::new(r#"{"defs":{"N":{"t":"int","min":1}}}"#).unwrap();
+        assert_eq!(c.validate("N", Some(&serde_json::json!(2))), "");
+        assert_ne!(c.validate("N", Some(&serde_json::json!(0))), "");
+        assert!(Checker::new(r#"{"ops":{}}"#).is_err());
+        assert!(Checker::new(r#"{"defs":{},"ops":[]}"#).is_err());
+        assert!(Checker::new("{").is_err());
     }
 }

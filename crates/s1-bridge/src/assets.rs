@@ -144,15 +144,25 @@ mod tests {
 
     #[test]
     fn served_only_on_the_test_origins() {
-        assert!(serve_bridge_test("faustian-island://bridge/index.html").is_some());
-        assert!(serve_bridge_test("faustian-island://bridge/meta.html?x").is_some());
-        assert!(serve_bridge_test("faustian-island://probe/index.html").is_none());
-        let page = serve_bridge_test("faustian-island://stranger/").unwrap();
+        // The request URL as the scheme handler sees it on this OS (on Windows the host
+        // carries the reserved suffix).
+        let at = |kind: &str, path: &str| origin::start_url(kind, path);
+        assert!(serve_bridge_test(&at("bridge", "/index.html")).is_some());
+        assert!(serve_bridge_test(&at("bridge", "/meta.html?x")).is_some());
+        assert!(serve_bridge_test(&at("probe", "/index.html")).is_none());
+        let page = serve_bridge_test(&at("stranger", "/")).unwrap();
         assert!(page.csp_header);
         assert!(text(page).contains(r#"<script src="/stranger.js"></script>"#));
-        assert!(serve_bridge_test("faustian-island://stranger/test.js").is_none());
-        assert!(serve_bridge_test("faustian-island://stranger/bridge.js").is_some());
-        assert!(serve_bridge_test("faustian-island://bridge/stranger.js").is_none());
+        assert!(serve_bridge_test(&at("stranger", "/test.js")).is_none());
+        assert!(serve_bridge_test(&at("stranger", "/bridge.js")).is_some());
+        assert!(serve_bridge_test(&at("bridge", "/stranger.js")).is_none());
+        // The other platforms' spelling of the same file is not this platform's origin.
+        let other = if origin::Platform::current() == origin::Platform::Win {
+            origin::Platform::Linux
+        } else {
+            origin::Platform::Win
+        };
+        assert!(serve_bridge_test(&origin::start_url_on("bridge", "/index.html", other)).is_none());
         assert_eq!(shared("/bridge.js").map(|a| a.body), Some(BRIDGE_JS));
         assert_eq!(shared("/index.html"), None);
     }

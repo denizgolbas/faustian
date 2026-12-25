@@ -1,0 +1,86 @@
+name: faustian-hub-client
+
+# HUB-11 (item c98tv5): faustian-hub-client's integration test against a hub process it starts on
+# demand (start, call, subscribe, drop the socket, resume with no lost delta; a killed hub started
+# again; failed, hung and never-ready starts), then the mutation self-test: every planted fault
+# in mutants.sh must turn its test red. fmt, clippy and the workspace tests are the ci-pr-fast /
+# ci-pr-full lanes'. macOS only on push to v3 or by hand (the free macOS queue is shared).
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "crates/faustian-hub-client/**"
+      - "crates/faustian-hub-life/**"
+      - "crates/faustian-link/**"
+      - "crates/faustian-proto/**"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/faustian-hub-client.yml"
+  pull_request:
+    paths:
+      - "crates/faustian-hub-client/**"
+      - "crates/faustian-hub-life/**"
+      - "crates/faustian-link/**"
+      - "crates/faustian-proto/**"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/faustian-hub-client.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: faustian-hub-client-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: hub client ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04","windows-2025"]' || '["ubuntu-24.04","windows-2025","macos-15"]') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-hub-client
+      - name: test
+        run: |
+          set -o pipefail
+          cargo test --locked -p faustian-hub-client --features test-hub-stub -- --nocapture 2>&1 | tee "$RUNNER_TEMP/test.log"
+          # The chunk joining this item adds to faustian-link (a shared crate).
+          cargo test --locked -p faustian-link --test chunks 2>&1 | tee -a "$RUNNER_TEMP/test.log"
+          { echo "### faustian-hub-client on ${{ runner.os }}"; grep -E "^test |test result" "$RUNNER_TEMP/test.log"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: mutation self-test
+        if: runner.os != 'macOS'
+        run: |
+          set -o pipefail
+          crates/faustian-hub-client/mutants.sh 2>&1 | tee "$RUNNER_TEMP/mutants.log"
+          { echo "### mutants on ${{ runner.os }}"; grep -E "^(killed|SURVIVED|mutants)" "$RUNNER_TEMP/mutants.log"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: no hub left running
+        if: always()
+        run: |
+          if [ "${{ runner.os }}" = Windows ]; then
+            left=$(tasklist //FI "IMAGENAME eq faustian-hubd-stub.exe" //NH | grep -ci faustian-hubd-stub || true)
+          else
+            # pgrep exits 1 when nothing matches; that is the good case, not a failure.
+            left=$({ pgrep -f faustian-hubd-stub || true; } | wc -l | tr -d " ")
+          fi
+          echo "hub processes left: $left"
+          if [ "$left" != 0 ]; then echo "::error::the tests left $left hub process(es) running"; exit 1; fi

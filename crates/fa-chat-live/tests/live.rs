@@ -1,0 +1,198 @@
+//! End to end, headless: the pane (through [`fa_chat_live::run`]) against a real `faustiand`
+//! with a stand-in ACP agent. The page side is played by this test: it says `sys.ready`, sends
+//! `chat.send` as v2's page would, and reads the `chat.update`s the island would get; the
+//! answer must arrive streamed, in pieces, and end with the turn.
+//!
+//! One binary, three parts (no harness): run by cargo it is the test; with
+//! `FA_CHAT_LIVE_ROLE=hub` (the hub client starts it so) it is the hub, `faustiand::daemon`;
+//! started by that hub as the agent (`FAUSTIAN_TEST_ACP`, which clears the environment and sets
+//! `CLAUDE_CONFIG_DIR` inside this test's folder) it is the stand-in agent.
+
+use std::io::{BufRead, Write};
+use std::time::Duration;
+
+use fa_chat_live::{PageIn, run};
+use fa_island_proto::check_host;
+use faustian_hub_client::{AppHub, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use s1_bridge::envelope::Envelope;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+
+/// In the test folder's name: tells the stand-in agent from the test.
+const MARK: &str = "fachatlive";
+const ROLE: &str = "FA_CHAT_LIVE_ROLE";
+
+fn main() {
+    if std::env::var(ROLE).as_deref() == Ok("hub") {
+        let root = Root::from_env().expect("the client gives the hub its root");
+        let opts = faustiand::daemon::Opts {
+            idle: Duration::from_secs(30),
+        };
+        std::process::exit(faustiand::daemon::run(&root, &opts));
+    }
+    if std::env::var("CLAUDE_CONFIG_DIR").is_ok_and(|d| d.contains(MARK)) {
+        agent();
+        return;
+    }
+    a_sent_message_comes_back_streamed_to_the_page();
+    println!("test a_sent_message_comes_back_streamed_to_the_page ... ok");
+}
+
+fn say(v: &Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{v}");
+    let _ = out.flush();
+}
+
+/// The stand-in agent: ACP over stdio; a prompt is answered "echo: <text>" in four pieces.
+fn agent() {
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let Ok(m) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let (Some(method), Some(id)) = (m["method"].as_str(), m.get("id").cloned()) else {
+            continue;
+        };
+        let result = match method {
+            "initialize" => json!({ "protocolVersion": 1, "agentCapabilities": {} }),
+            "session/new" => json!({ "sessionId": "live-1" }),
+            "session/prompt" => {
+                let sid = m["params"]["sessionId"].clone();
+                let text: String = m["params"]["prompt"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| p["text"].as_str())
+                    .collect();
+                let answer: Vec<char> = format!("echo: {text}").chars().collect();
+                for piece in answer.chunks(answer.len().div_ceil(4).max(1)) {
+                    let s: String = piece.iter().collect();
+                    say(
+                        &json!({ "jsonrpc": "2.0", "method": "session/update", "params": {
+                            "sessionId": sid,
+                            "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": s } }
+                        }}),
+                    );
+                }
+                json!({ "stopReason": "end_turn" })
+            }
+            _ => {
+                say(
+                    &json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "no" } }),
+                );
+                continue;
+            }
+        };
+        say(&json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+    }
+}
+
+fn scratch() -> tempfile::TempDir {
+    // Short: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix(MARK)
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::Builder::new().prefix(MARK).tempdir().unwrap();
+}
+
+/// The next envelope for the page, checked as the host's debug check would.
+async fn post(rx: &mut mpsc::UnboundedReceiver<Envelope>) -> Envelope {
+    let env = timeout(Duration::from_secs(60), rx.recv())
+        .await
+        .expect("the pane answered in time")
+        .expect("the pane runs");
+    assert!(check_host(&env).is_ok(), "{} {:?}", env.t, check_host(&env));
+    env
+}
+
+fn a_sent_message_comes_back_streamed_to_the_page() {
+    let dir = scratch();
+    let home = dir.path().join("h");
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let me = std::env::current_exe().unwrap();
+    let mut opts = HubOpts::new(Root::from_flag(&home), "fa-chat-live-test").may_start(true);
+    opts.starter.program = Some(
+        HubProgram::new(&me)
+            .env(ROLE, "hub")
+            .env("FAUSTIAN_TEST_ACP", &me),
+    );
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async move {
+        let app = AppHub::open_with(opts).await.expect("the hub starts");
+        let chat = app
+            .start_chat("claude", &folder, None)
+            .await
+            .expect("agent.start")
+            .chat;
+        let (page_tx, page_rx) = mpsc::unbounded_channel();
+        let (post_tx, mut post_rx) = mpsc::unbounded_channel();
+        let pane = tokio::spawn(run(app.clone(), chat, page_rx, post_tx));
+
+        // The page is ready: it gets the whole chat.
+        page_tx.send(PageIn::Ready).unwrap();
+        loop {
+            let env = post(&mut post_rx).await;
+            if env.t == "chat.update" && env.b.as_ref().unwrap()["full"] == true {
+                break;
+            }
+        }
+
+        // v2's page sends; the answer streams back as partial updates.
+        let send = Envelope::event(
+            "chat.send",
+            Some(json!({ "text": "hello pane", "attachments": [], "mode": "queue" })),
+        );
+        page_tx.send(PageIn::App(send)).unwrap();
+        let mut ran = false;
+        let mut seen: Vec<String> = Vec::new();
+        let mut user = false;
+        loop {
+            let env = post(&mut post_rx).await;
+            let b = env.b.unwrap();
+            assert_eq!(b["full"], false, "deltas come as partial updates");
+            for item in b["items"].as_array().unwrap() {
+                match item["kind"].as_str() {
+                    Some("user") => user |= item["text"] == "hello pane",
+                    Some("agent") => {
+                        let t = item["text"].as_str().unwrap().to_string();
+                        if seen.last() != Some(&t) {
+                            seen.push(t);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            match b["meta"]["state"].as_str() {
+                Some("running") => ran = true,
+                Some("idle") if ran => break,
+                Some("failed") => panic!("the chat failed: {b}"),
+                _ => {}
+            }
+        }
+        assert!(user, "the sent message is drawn");
+        assert_eq!(seen.last().map(String::as_str), Some("echo: hello pane"));
+        assert!(seen.len() >= 2, "the answer came in pieces: {seen:?}");
+        for w in seen.windows(2) {
+            assert!(
+                w[1].starts_with(&w[0]),
+                "each piece adds to the last: {seen:?}"
+            );
+        }
+
+        drop(page_tx);
+        let _ = timeout(Duration::from_secs(10), pane).await;
+        let stop = app.hub().call_raw("hub.stop", json!({})).await.unwrap();
+        assert_eq!(stop["stopping"], true);
+        app.close().await;
+    });
+}

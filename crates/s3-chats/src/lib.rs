@@ -3,8 +3,11 @@
 //! Built on bridge v0 (`s1-bridge`, wqeph2): the v2 pages run unchanged as islands, each a
 //! top-level document on its kind's origin, talking through the bridge envelope.
 //!
-//! - [`safe_origin`]: the WebView2 origin with a reserved suffix (the first question of this
-//!   item: `chat`, `shell` and `web` are real top-level domains);
+//! The island origin is the bridge's (`s1_bridge::origin`): on WebView2
+//! `https://faustian-island.<kind>.localhost`, the answer to this item's first question
+//! (`chat`, `shell` and `web` are real top-level domains). `safe_origin` holds the tests
+//! of what this crate makes of it.
+//!
 //! - [`pages`]: v2's `media/` files packaged as the `chat` and `shell` islands;
 //! - [`synth`], [`hub`]: synthetic chats and the fake hub that streams them;
 //! - [`control`]: one bridge session per island, and when things happened;
@@ -24,7 +27,8 @@ pub mod layout;
 pub mod mem;
 pub mod mutate;
 pub mod pages;
-pub mod safe_origin;
+#[cfg(test)]
+mod safe_origin;
 pub mod stats;
 pub mod synth;
 

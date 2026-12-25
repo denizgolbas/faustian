@@ -9,8 +9,8 @@ blockedBy: [wqeph2]
 createdBy: agent
 owner: agent Uşak 95
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-25T16:20:52Z
-rev: 11
+updated: 2026-12-25T16:32:19Z
+rev: 12
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -50,11 +50,11 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] chats-5 senaryosunda editörün kendi belleği ölçüldü ve B14 (≤ 400 MB) ile karşılaştırıldı — açık: Windows ve Linux CI'da uygulama + adalar ölçülüp bütçeyle karşılaştırıldı (WebView2'de adalar 386–397 MB; bütçe 195); macOS ölçümü yok, hub ve faustian-mcp daha yazılmadı
+- [x] chats-5 senaryosunda editörün kendi belleği ölçüldü ve B14 (≤ 400 MB) ile karşılaştırıldı — üç işletim sisteminde CI'da uygulama + adalar ölçüldü: macOS koşucusu (macos-15-intel) 330 MB, WebView2 409–418 MB, WebKitGTK (yazılım GL'siz, ortak) 483–489 MB; hub ve faustian-mcp daha yazılmadı, payları bütçe sayısı (95 MB; macOS'ta onlarla 425 > 400). Apple silikonlu koşucu gelmedi
 - [x] İlk çizim süresi v2 ile yan yana yazıldı — RAPOR §6; v2 sayıları kaynaklarından, bu koşuda ölçülmedi; macOS yok
-- [ ] UI-S3.1: sayfalar konsol hatası olmadan çiziliyor — açık: betik hatası yok; planın CSP'si 8 yerde stil özniteliğini durduruyor (sohbet 2, kabuk 6); style-src-attr 'unsafe-inline' ile dört koşucuda sıfır
-- [ ] UI-S3.2: 6 sohbet gerçekçi hızda akıyor — açık: Windows CI'da 6/6; Linux CI'da yalnız yazılım bileşikleştirme kapalıyken (ada başına süreçle iki koşucuda, tek süreçle birinde); macOS ölçülmedi
-- [ ] UI-S3.3: R-mac/R-win/R-linux rakamları; ada başına bellek ölçme yöntemi seçildi — açık: Windows ve Linux CI rakamları ve yöntem (yaratılırken süreç farkı) var; R-mac rakamı yok
-- [ ] UI-S3.4: R-mac'te donuktan B2 ≤ 500 ms — açık: macOS ölçülmedi; Windows CI'da 236–255 ms, Linux CI'da 0,4–1,4 s
+- [ ] UI-S3.1: sayfalar konsol hatası olmadan çiziliyor — açık: üç motorda betik hatası yok; planın CSP'si 8 yerde stil özniteliğini durduruyor (sohbet 2, kabuk 6); style-src-attr 'unsafe-inline' ile beş koşucuda sıfır
+- [ ] UI-S3.2: 6 sohbet gerçekçi hızda akıyor — açık: Windows CI'da 6/6; Linux CI'da yalnız yazılım bileşikleştirme kapalıyken; macOS CI koşucusunda (Intel sanal makinesi) barındırıcı v2 hızında yollayamadı (471/2.294), 0/6
+- [x] UI-S3.3: R-mac/R-win/R-linux rakamları; ada başına bellek ölçme yöntemi seçildi — referans makine yok: üç işletim sistemi için CI koşucusu rakamları (macOS: macos-15-intel, ada başına 42,6–47,5 MB, bir tur sonra 47,1–51,4 MB; G0'ın ≤ 35 MB kuralı tutmuyor); yöntem üçünde aynı (yaratılırken süreç farkı). Apple silikonlu koşucudan rakam yok
+- [ ] UI-S3.4: R-mac'te donuktan B2 ≤ 500 ms — açık: macOS CI koşucusunda ölçüldü, tutmuyor (ortanca 710 ms, en çok 1.057 ms; Intel sanal makinesi, R-mac değil). Windows CI'da 229–255 ms, Linux CI'da 0,4–1,4 s
 - [x] UI-S3.5: B8: R-mac'te 120 Hz'de düşen kare yok, ya da yazılı açık — yazılı açık (RAPOR §7): 120 Hz ve macOS yok; 5.000 öğe çizilince WebView2'de de kare düşüyor
-- [ ] UI-S3.6: G0 için karar yazıldı; sahip okudu — açık: öneri yazıldı (RAPOR §8); sahibin okuması bekleniyor
+- [ ] UI-S3.6: G0 için karar yazıldı; sahip okudu — açık: öneri yazıldı (RAPOR §8, RAPOR-macos §6: ≤ 35 MB kuralı tutmuyor); sahibin okuması bekleniyor

@@ -3,13 +3,13 @@ id: c1ef6v
 parent: sks0er
 order: cj
 title: "Rust çalışma alanı, lisans kuralları ve performans CI"
-status: toReview
+status: done
 pr: https://github.com/denizgolbas/faustian/pull/156
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-25T14:15:42Z
-rev: 9
+updated: 2026-12-25T18:18:13Z
+rev: 10
 account: claude-altay-ea-claude
 effort: medium
 mode: auto

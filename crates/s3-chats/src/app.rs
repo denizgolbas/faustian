@@ -32,14 +32,14 @@ use crate::host_mac::Hosts;
 use crate::host_win::Hosts;
 use crate::{
     Serve,
-    args::{Args, Scenario},
+    args::{Args, OriginMode, Scenario},
     control::{Controller, Island, Kind},
     hub::Feed,
     layout::{CHATS, Layout, TOP_BAR},
     mem::{self, Sample},
     mutate::{self, Fault},
-    pages::Pages,
-    safe_origin, stats,
+    pages::{Pages, Serving, has_probe_cookie_of},
+    stats,
 };
 
 /// Island ids: chats 0 to 5, then the shell.
@@ -190,7 +190,7 @@ impl Driver {
         let now = Instant::now();
         let url = {
             let mut ctl = self.ctl.lock().unwrap();
-            let origin = safe_origin::engine_origin("shell", ctl.platform, &ctl.suffix);
+            let origin = ctl.origin(Kind::Shell);
             let first = self
                 .pages
                 .shell_states(&origin, now_ms())
@@ -324,7 +324,7 @@ impl Driver {
         if shell_loaded {
             let origin = {
                 let ctl = self.ctl.lock().unwrap();
-                safe_origin::engine_origin("shell", ctl.platform, &ctl.suffix)
+                ctl.origin(Kind::Shell)
             };
             let mut seen = 0usize;
             for (n, state) in self
@@ -450,14 +450,21 @@ impl Driver {
                 && sheets.iter().all(|n| n.as_i64() > Some(0));
             let on_origin = {
                 let ctl = self.ctl.lock().unwrap();
-                let kind = if id == SHELL { "shell" } else { "chat" };
-                report["origin"].as_str()
-                    == Some(safe_origin::engine_origin(kind, ctl.platform, &ctl.suffix).as_str())
+                let kind = if id == SHELL { Kind::Shell } else { Kind::Chat };
+                report["origin"].as_str() == Some(ctl.origin(kind).as_str())
             };
             self.check(
                 format!("{name}: top document on its own origin, secure context, style sheets applied"),
                 on_origin && report["top"] == true && report["secure"] == true && styled,
                 json!({ "origin": report["origin"], "top": report["top"], "secure": report["secure"], "style_sheet_rules": report["sheets"] }),
+            );
+            // A condition of the `.localhost` origin (plan/13): islands set no cookies. An
+            // engine that refuses the page its cookies altogether answers with an error.
+            let cookies = report["cookies"].as_str();
+            self.check(
+                format!("{name}: the page has no cookie"),
+                cookies.is_some_and(|c| c.is_empty() || c.starts_with("error:")),
+                json!({ "document_cookie": report["cookies"] }),
             );
             if id != SHELL {
                 let want = if id == 0 { 200 } else { 200.min(CHAT_ITEMS) };
@@ -940,6 +947,14 @@ impl Driver {
             json!({ "web_processes": web_seen, "engine_mb": mb(with_shell.engine_kb()) }),
         );
         self.check(
+            format!("every process was measured as {}, none with a fallback", mem::METRIC),
+            [&base, &with_shell, &warm, &frozen]
+                .iter()
+                .all(|s| s.in_the_platforms_metric()),
+            json!({ "window_only": base.summary()["metrics"], "six_and_shell": with_shell.summary()["metrics"],
+                    "warm": warm.summary()["metrics"], "frozen": frozen.summary()["metrics"] }),
+        );
+        self.check(
             // Whether it falls again when web views are destroyed is a result, not a check: a
             // shared web process may keep what it took.
             "memory grew when islands were added",
@@ -966,68 +981,121 @@ impl Driver {
     // ---- the origin experiment ----
 
     async fn origin(&mut self) -> Result<Value, String> {
-        let platform = self.ctl.lock().unwrap().platform;
-        let candidates: Vec<&str> = match platform {
-            Platform::Win => safe_origin::CANDIDATES.to_vec(),
-            // No host names on the other engines: one run, for the record.
-            Platform::Mac | Platform::Linux => vec![""],
-        };
-        let path = if self.args.origin_open {
-            "/origin-probe-open.html"
-        } else {
-            "/origin-probe.html"
-        };
+        // Three islands, kept alive together so that they could see each other's cookies if
+        // the engine let them: a chat island, a shell island, then a second chat island.
+        // Each page says where it is, reports the cookies it finds, and sets its own: for
+        // its host and for every parent domain of it (`<kind>.localhost`, `localhost`).
+        let plan = [(0, Kind::Chat), (1, Kind::Shell), (2, Kind::Chat)];
+        let mode = self.args.origin_mode;
+        let platform = platform();
         let mut rows = Vec::new();
-        for suffix in candidates {
+        for (id, kind) in plan {
             let now = Instant::now();
-            let url = {
+            let (url, expected) = {
                 let mut ctl = self.ctl.lock().unwrap();
-                ctl.suffix = suffix.to_string();
-                ctl.add(0, Kind::Chat, None, vec![], now);
-                ctl.start_url(Kind::Chat, path)
+                ctl.add(id, kind, None, vec![], now);
+                (ctl.start_url(kind, mode.page()), ctl.origin(kind))
             };
-            self.hosts.create(0, url.clone(), self.layout.wide())?;
+            self.hosts.create(id, url.clone(), self.layout.chat(id))?;
             let answered = self
                 .until(Duration::from_secs(40), |ctl| {
-                    ctl.islands[&0].last.contains_key("probe.origin")
+                    ctl.islands[&id].last.contains_key("probe.origin")
                 })
                 .await;
             let (hello, result, foreign) = {
                 let ctl = self.ctl.lock().unwrap();
-                let island = &ctl.islands[&0];
+                let island = &ctl.islands[&id];
                 (
                     island.times.hello.map(ms),
                     island.last.get("probe.origin").cloned(),
                     island.foreign,
                 )
             };
-            let expected = safe_origin::engine_origin("chat", platform, suffix);
             let result = result.unwrap_or(Value::Null);
             // With the island CSP the page may not fetch at all (`connect-src 'none'`); the
             // page itself and its scripts still came from the scheme handler.
-            let file_ok = !self.args.origin_open || result["own_file"]["outcome"] == "status 200";
+            let file_ok =
+                mode == OriginMode::Strict || result["own_file"]["outcome"] == "status 200";
             let good = answered
                 && result["origin"].as_str() == Some(expected.as_str())
                 && result["secure"] == true
+                && foreign == 0
                 && file_ok;
-            if suffix == self.args.suffix || platform != Platform::Win {
+            if id < 2 {
                 self.check(
                     format!("origin {expected}: the page loads from the scheme handler in a secure context"),
                     good,
                     json!({ "hello_ms": hello, "result": result }),
                 );
             }
+            // Only WebView2 has a host name the page could open a socket to.
+            if id < 2 && mode == OriginMode::Strict && platform == Platform::Win {
+                let stopped = result["csp"].as_array().is_some_and(|notes| {
+                    notes
+                        .iter()
+                        .any(|n| n.as_str().is_some_and(|n| n.starts_with("connect-src ")))
+                });
+                self.check(
+                    format!("origin {expected}: the island CSP stops a WebSocket to the island's own host"),
+                    stopped && result["own_socket"]["outcome"] != "open",
+                    json!({ "own_socket": result["own_socket"], "csp_reports": result["csp"] }),
+                );
+            }
             rows.push(json!({
-                "suffix": suffix, "start_url": url, "expected_origin": expected, "works": good,
-                "hello_ms": hello, "messages_from_another_origin": foreign, "page": result,
+                "island": id, "kind": kind.name(), "start_url": url, "expected_origin": expected,
+                "works": good, "hello_ms": hello, "messages_from_another_origin": foreign,
+                "page": result,
             }));
-            self.destroy(0);
-            self.pause(Duration::from_millis(500)).await;
         }
-        Ok(
-            json!({ "mode": if self.args.origin_open { "open" } else { "strict" },
-                   "control_host": crate::pages::CONTROL_HOST, "candidates": rows }),
-        )
+        // Cookies. A probe cookie's value is the kind that set it.
+        let found = |n: usize| {
+            rows[n]["page"]["cookies_before"]
+                .as_str()
+                .map(str::to_string)
+        };
+        let (shell_found, second_chat_found) = (found(1), found(2));
+        let leaked = shell_found
+            .as_deref()
+            .is_none_or(|c| has_probe_cookie_of(c, "chat"))
+            || second_chat_found
+                .as_deref()
+                .is_none_or(|c| has_probe_cookie_of(c, "shell"));
+        self.check(
+            "a cookie set by one island kind is not readable by another kind",
+            !leaked,
+            json!({ "shell_island_found": shell_found, "second_chat_island_found": second_chat_found }),
+        );
+        // Whether that check could have seen a leak at all: a second island of the SAME kind
+        // must find the first one's cookie. Without it "not readable" would only mean that
+        // nothing is kept.
+        let same_kind = second_chat_found
+            .as_deref()
+            .is_some_and(|c| has_probe_cookie_of(c, "chat"));
+        if platform == Platform::Win {
+            self.check(
+                "the cookie test can see cookies: a second chat island reads the first one's",
+                same_kind,
+                json!({ "second_chat_island_found": second_chat_found }),
+            );
+        }
+        let kept = rows[0]["page"]["cookies_after"].as_str().unwrap_or("");
+        let cookies = json!({
+            "first_chat_island_tried": rows[0]["page"]["cookies_tried"],
+            // What the engine kept of them (read back right after setting).
+            "first_chat_island_kept": kept,
+            "kept_for_parent_domain_localhost": kept.contains("s3probe_dom_localhost="),
+            "shell_island_found": shell_found,
+            "second_chat_island_found": second_chat_found,
+            "same_kind_shares_cookies": same_kind,
+        });
+        for (id, _) in plan {
+            self.destroy(id);
+        }
+        Ok(json!({
+            "mode": mode.name(), "control_host": crate::pages::CONTROL_HOST,
+            "planted_host": (mode == OriginMode::Planted).then_some(crate::pages::PLANTED_HOST),
+            "islands": rows, "cookies": cookies,
+        }))
     }
 }
 
@@ -1159,21 +1227,21 @@ pub fn run(args: Args) -> i32 {
         eprintln!("s3-chats: cannot create {}: {e}", args.out.display());
         return 3;
     }
-    let mut controller = Controller::new(platform(), &args.suffix);
+    let mut controller = Controller::new(platform());
     controller.verbose = args.verbose;
     let ctl = Arc::new(Mutex::new(controller));
     let serve: Serve = {
         let pages = pages.clone();
-        let origin = args.scenario == Scenario::Origin;
-        let style_attr = args.style_attr;
-        let suffix = args.suffix.clone();
+        let serving = if args.scenario == Scenario::Origin {
+            Serving::Experiment
+        } else if args.style_attr {
+            Serving::StyleAttr
+        } else {
+            Serving::Plan
+        };
         let platform = platform();
         Arc::new(move |url: &str| -> http::Response<Cow<'static, [u8]>> {
-            if origin {
-                pages.respond(url, platform, &safe_origin::CANDIDATES, false)
-            } else {
-                pages.respond(url, platform, &[suffix.as_str()], style_attr)
-            }
+            pages.respond(url, platform, serving)
         })
     };
     let started = Instant::now();
@@ -1269,7 +1337,8 @@ pub fn run(args: Args) -> i32 {
                 "target": format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
                 "platform": platform().as_str(),
                 "sharing": if args.shared { "shared" } else { "separate" },
-                "suffix": args.suffix,
+                "origins": { "chat": s1_bridge::origin::origin("chat", platform()),
+                             "shell": s1_bridge::origin::origin("shell", platform()) },
                 // Set by the run script for the "-nocomp" runs (WebKitGTK without accelerated
                 // compositing); recorded because it changes every memory and frame number.
                 "webkit_compositing_disabled": std::env::var("WEBKIT_DISABLE_COMPOSITING_MODE").is_ok_and(|v| v == "1"),

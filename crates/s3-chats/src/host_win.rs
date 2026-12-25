@@ -9,8 +9,9 @@
 //! process, one user-data folder); without it each island gets its own folder and with it
 //! its own browser process.
 //!
-//! The start URL has the reserved suffix after the kind (`crate::safe_origin`), so wry's
-//! workaround serves the island at `https://faustian-island.<kind>.localhost/`.
+//! The start URL is the bridge's (`s1_bridge::origin::start_url`,
+//! `faustian-island://<kind>.localhost/…`), so wry's workaround serves the island at
+//! `https://faustian-island.<kind>.localhost/`.
 
 use std::{
     cell::{OnceCell, RefCell},

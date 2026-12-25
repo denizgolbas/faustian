@@ -2,16 +2,16 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use crate::{mutate::Fault, safe_origin};
+use crate::mutate::Fault;
 
 pub const USAGE: &str = "usage: faustian-s3-chats --scenario <origin|render|stream|switch|scroll|memory> \
---pages <v2 extension/media dir> --out <dir> [--strings <json>] [--sharing separate|shared] [--suffix .localhost] \
-[--origin-mode strict|open] [--csp plan|style-attr] [--chat-items N] [--exit-after-ms N] [--settle-ms N] [--steady-ms N] [--verbose] \
+--pages <v2 extension/media dir> --out <dir> [--strings <json>] [--sharing separate|shared] \
+[--origin-mode strict|open|planted] [--csp plan|style-attr] [--chat-items N] [--exit-after-ms N] [--settle-ms N] [--steady-ms N] [--verbose] \
 [--hidden] [--front] [--mutate <fault>]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scenario {
-    /// The origin experiment: one probe page per candidate suffix.
+    /// The origin check: a probe page on every island kind's origin.
     Origin,
     /// UI-S3.1: the shell and six chats draw, with nothing a console would call an error.
     Render,
@@ -51,6 +51,40 @@ impl Scenario {
     }
 }
 
+/// The origin scenario's probe page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OriginMode {
+    /// With the island CSP, as every island page is served.
+    Strict,
+    /// With `connect-src` open: the page may try the network, so the DNS capture can show
+    /// what the engine does with the island's own host name.
+    Open,
+    /// As `Open`, and the page also asks for a name that begins like an island's host name:
+    /// the fault on purpose that the DNS check must report.
+    Planted,
+}
+
+impl OriginMode {
+    pub const ALL: [OriginMode; 3] = [OriginMode::Strict, OriginMode::Open, OriginMode::Planted];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            OriginMode::Strict => "strict",
+            OriginMode::Open => "open",
+            OriginMode::Planted => "planted",
+        }
+    }
+
+    /// The probe page of this mode, as a path on an island's origin.
+    pub fn page(self) -> &'static str {
+        match self {
+            OriginMode::Strict => "/origin-probe.html",
+            OriginMode::Open => "/origin-probe-open.html",
+            OriginMode::Planted => "/origin-probe-planted.html",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Args {
     pub scenario: Scenario,
@@ -60,9 +94,7 @@ pub struct Args {
     pub strings: Option<PathBuf>,
     /// One web process (Linux) or one browser environment (Windows) for all islands.
     pub shared: bool,
-    pub suffix: String,
-    /// The origin probe page with the island CSP (`strict`) or with `connect-src` open.
-    pub origin_open: bool,
+    pub origin_mode: OriginMode,
     /// Serve the pages with `style-src-attr 'unsafe-inline'` added to the plan's CSP: the
     /// debt plan/03 §4.5 allows for reused code that sets `style="…"`.
     pub style_attr: bool,
@@ -95,8 +127,7 @@ pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         out: PathBuf::new(),
         strings: None,
         shared: true,
-        suffix: safe_origin::CHOSEN.into(),
-        origin_open: false,
+        origin_mode: OriginMode::Strict,
         style_attr: false,
         chat_items: 300,
         exit_after: Duration::from_secs(300),
@@ -130,20 +161,12 @@ pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                     v => return Err(format!("bad --sharing: {v} (separate or shared)")),
                 }
             }
-            "--suffix" => {
-                let v = value("--suffix")?;
-                let v = if v == "none" { String::new() } else { v };
-                if !safe_origin::valid_suffix(&v) {
-                    return Err(format!("bad --suffix: {v}"));
-                }
-                args.suffix = v;
-            }
             "--origin-mode" => {
-                args.origin_open = match value("--origin-mode")?.as_str() {
-                    "open" => true,
-                    "strict" => false,
-                    v => return Err(format!("bad --origin-mode: {v} (strict or open)")),
-                }
+                let v = value("--origin-mode")?;
+                args.origin_mode = OriginMode::ALL
+                    .into_iter()
+                    .find(|m| m.name() == v)
+                    .ok_or_else(|| format!("bad --origin-mode: {v} (strict, open or planted)"))?;
             }
             "--csp" => {
                 args.style_attr = match value("--csp")?.as_str() {
@@ -195,14 +218,26 @@ mod tests {
         assert_eq!(a.scenario, Scenario::Memory);
         assert!(!a.shared);
         assert_eq!(a.settle, Duration::from_millis(500));
-        assert_eq!(a.suffix, ".localhost");
-        let a = p("--scenario origin --pages m --out o --origin-mode open --suffix none").unwrap();
-        assert!(a.origin_open && !a.style_attr && !a.hidden);
+        let a = p("--scenario origin --pages m --out o --origin-mode open").unwrap();
+        assert!(a.origin_mode == OriginMode::Open && !a.style_attr && !a.hidden);
         assert!(
             p("--scenario render --pages m --out o --hidden")
                 .unwrap()
                 .hidden
         );
+        assert_eq!(
+            p("--scenario origin --pages m --out o")
+                .unwrap()
+                .origin_mode,
+            OriginMode::Strict
+        );
+        assert_eq!(
+            p("--scenario origin --pages m --out o --origin-mode planted")
+                .unwrap()
+                .origin_mode,
+            OriginMode::Planted
+        );
+        assert!(p("--scenario origin --pages m --out o --origin-mode wide").is_err());
         assert!(
             p("--scenario render --pages m --out o --csp style-attr")
                 .unwrap()
@@ -217,13 +252,13 @@ mod tests {
         );
         assert_eq!(a.chat_items, 300);
         assert!(p("--scenario memory --pages m --out o --chat-items 0").is_err());
-        assert_eq!(a.suffix, "");
         for bad in [
             "--pages m --out o",
             "--scenario nope --pages m --out o",
             "--scenario render --pages m",
             "--scenario render --pages m --out o --sharing both",
-            "--scenario render --pages m --out o --suffix localhost",
+            // The origin is the bridge's; it is not an argument any more.
+            "--scenario render --pages m --out o --suffix .localhost",
             "--scenario render --pages m --out o --settle-ms x",
             "--scenario render --pages m --out o --what",
         ] {
