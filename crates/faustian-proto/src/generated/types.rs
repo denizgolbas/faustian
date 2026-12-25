@@ -1682,6 +1682,9 @@ pub struct ChatSummary {
     pub subagents: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// chats.history rows only: the first user message, whole (trimmed), at most 2000 characters (ending in … when cut); absent before a message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<String>,
     /// Its agent's settings, as the agent offers them (ACP configOptions): {id, name, category, current, currentName, choices: [{value, name, automatic?}]}; automatic: true marks a choice that lets the agent act without asking (chat.option sets it only when confirmed). None while no agent runs. chat.option sets one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<serde_json::Value>>,

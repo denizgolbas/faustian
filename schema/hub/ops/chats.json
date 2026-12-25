@@ -69,6 +69,10 @@
         "title": {
           "type": "string"
         },
+        "first": {
+          "type": "string",
+          "description": "chats.history rows only: the first user message, whole (trimmed), at most 2000 characters (ending in … when cut); absent before a message."
+        },
         "options": {
           "type": "array",
           "description": "Its agent's settings, as the agent offers them (ACP configOptions): {id, name, category, current, currentName, choices: [{value, name, automatic?}]}; automatic: true marks a choice that lets the agent act without asking (chat.option sets it only when confirmed). None while no agent runs. chat.option sets one."

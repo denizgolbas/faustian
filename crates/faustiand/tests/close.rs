@@ -2,7 +2,7 @@
 //! (`chat.gone`) for the history (`chats.history`), saved so, also across a restart. A chat at
 //! work closes only with `stop: true`. `chat.resume`, or a message, opens it again: the agent
 //! that starts takes up the session (ACP `session/load`), and nothing the closed agent still said
-//! reaches the chat.
+//! reaches the chat. A history row carries the chat's first message (`first`), for its card.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -303,5 +303,66 @@ async fn closing_a_running_turn_ends_it_with_nothing_after() {
         "no notice from the closed agent's end"
     );
     drop(events);
+    stop(c, &root).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_history_row_carries_the_first_message_cut_when_long() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let (chat, _events, _) = a_chat(&c, dir.path()).await;
+    c.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let history = c.call_raw("chats.history", json!({})).await.unwrap();
+    assert_eq!(history[0]["first"], "hello");
+    assert!(
+        c.call_raw("chats.list", json!({})).await.unwrap()[0]
+            .get("first")
+            .is_none(),
+        "open rows have none"
+    );
+
+    // A long first message, on several lines: whole up to 2000 characters, then "…".
+    let folder = dir.path().join("other");
+    std::fs::create_dir_all(&folder).unwrap();
+    let long = format!("  Plan the move:\n{}\nthen ship it", "x".repeat(2500));
+    let started = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy()}),
+        )
+        .await
+        .unwrap();
+    let other = started["chat"].as_str().unwrap().to_string();
+    let (_, mut events) = c.subscribe_chat(&other).await.unwrap();
+    c.call_raw("chat.send", json!({"chat": other, "text": long}))
+        .await
+        .unwrap();
+    until(&mut events, |s, t| s == "idle" && t.starts_with("echo:")).await;
+    c.call_raw("chat.close", json!({"chat": other}))
+        .await
+        .unwrap();
+    let history = c.call_raw("chats.history", json!({})).await.unwrap();
+    let row = history
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == other.as_str())
+        .unwrap();
+    let first = row["first"].as_str().unwrap();
+    assert!(
+        first.starts_with("Plan the move:\nxxx"),
+        "trimmed, its lines kept"
+    );
+    assert_eq!(first.chars().count(), 2000);
+    assert!(first.ends_with("x…"), "cut");
+    assert_eq!(
+        row["title"], "Plan the move:",
+        "the title is its first line"
+    );
+    serde_json::from_value::<faustian_proto::generated::types::ChatSummary>(row.clone())
+        .expect("a ChatSummary");
     stop(c, &root).await;
 }
