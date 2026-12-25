@@ -181,10 +181,22 @@ async fn ask(root: Root, opts: &AskOpts) -> Result<i32, String> {
     if let Some(s) = page["meta"]["state"].as_str() {
         p.state = s.to_string();
     }
-    client
+    if let Err(e) = client
         .call_raw("chat.send", json!({"chat": chat, "text": opts.text}))
         .await
-        .map_err(|e| format!("chat.send: {e}"))?;
+    {
+        // The chat may have failed before the message (no sign-in, no adapter): say why.
+        let page = client
+            .call_raw("chat.page", json!({"chat": chat}))
+            .await
+            .unwrap_or_default();
+        for item in page["items"].as_array().into_iter().flatten() {
+            if item["kind"] == "notice" {
+                eprintln!("{}", item["text"].as_str().unwrap_or(""));
+            }
+        }
+        return Err(format!("chat.send: {e}"));
+    }
     let mut out = std::io::stdout();
     while !p.done() {
         match events.next().await {
