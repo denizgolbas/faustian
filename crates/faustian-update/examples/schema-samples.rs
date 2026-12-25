@@ -23,6 +23,7 @@ fn main() {
 
     let mut keys = json!({
         "v": 1, "serial": 3, "generated": "2027-01-01T00:00:00Z",
+        "expires": "2028-01-01T00:00:00Z",
         "keys": [{"id": rel.id, "ed25519": rel.public().to_b64(), "notAfter": "2028-06-30", "channels": ["stable"]}],
         "revoked": ["rel-test-2026"],
     });

@@ -12,7 +12,7 @@
     "seq": {
       "type": "integer",
       "minimum": 1,
-      "description": "Sequence number (plan/13 decision 39). Grows by at least one with every signed feed of the channel; clients refuse a lower one than they accepted."
+      "description": "Sequence number (plan/13 decision 39). Grows by at least one with every signed feed of the channel; clients refuse a lower one than they accepted while the key that signed that feed may still sign the channel; once keys.json revokes, drops or ends that key, the seq floor is let go and the next feed under a valid key (seq 1 after `cargo xtask feed new`) sets it again."
     },
     "generated": {
       "$ref": "#/$defs/time",

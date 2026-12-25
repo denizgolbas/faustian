@@ -28,6 +28,7 @@ const HUGE: u64 = 128 * 1024 * 1024;
 fn client(base: &str, run: &Path, k: &Keys) -> Client {
     Client {
         roots: vec![k.root.public()],
+        min_keys_serial: 1,
         base: base.into(),
         run: RunDir::new(run),
         urls: UrlPolicy {

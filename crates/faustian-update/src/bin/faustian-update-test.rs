@@ -156,6 +156,7 @@ async fn main() -> ExitCode {
         Ok((
             Client {
                 roots: vec![root],
+                min_keys_serial: faustian_update::keys::MIN_KEYS_SERIAL,
                 base: need("base")?,
                 run,
                 urls,

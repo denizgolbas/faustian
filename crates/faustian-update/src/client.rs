@@ -5,8 +5,10 @@
 //! Order of a check:
 //! 1. the install kind: a managed install stops here with `managed` (exit 5);
 //! 2. `state.json`: unreadable or corrupt fails closed (`bad-state`);
-//! 3. `keys.json` against the embedded root keys, its serial not below the one seen before;
-//!    the new serial floor is saved at once;
+//! 3. `keys.json` against the embedded root keys, its serial not below the one seen before nor
+//!    below the build's [`Client::min_keys_serial`], not expired; the new serial floor is saved
+//!    at once, and so is the release of any channel's `seq` floor whose signing key this list
+//!    no longer lets sign that channel ([`State::release_seq_floors`]);
 //! 4. the channel's feed against those keys (the key bound to the channel), its `seq` and
 //!    `generated` not below the ones seen before, not dated past the clock-skew rule, not
 //!    expired (the feed GET sends `If-None-Match`; a `304` reuses the cached copy,
@@ -63,6 +65,9 @@ impl Default for CheckLimits {
 pub struct Client {
     /// The root public keys built into the app.
     pub roots: Vec<PublicKey>,
+    /// The lowest `keys.json` serial accepted even with no saved state. The app passes
+    /// [`keys::MIN_KEYS_SERIAL`] (set at build time by the release tooling); tests pass others.
+    pub min_keys_serial: u64,
     /// The feed host, e.g. `https://<pages>/v3`.
     pub base: String,
     pub run: RunDir,
@@ -154,9 +159,16 @@ impl Client {
         self.kind.ensure_self_updating()?;
         let mut st = self.run.load()?;
         let channel = self.channel(&st);
-        let trusted = keys::verify_keys(keys_bytes, &self.roots, st.keys_serial, now)?;
+        let min_serial = st.keys_serial.max(self.min_keys_serial);
+        let trusted = keys::verify_keys(keys_bytes, &self.roots, min_serial, now)?;
+        let mut changed = !st
+            .release_seq_floors(&trusted, now.max(trusted.generated))
+            .is_empty();
         if trusted.serial > st.keys_serial {
             st.keys_serial = trusted.serial;
+            changed = true;
+        }
+        if changed {
             self.run.save(&st)?;
         }
         let feed = feed::verify_feed(
@@ -170,13 +182,15 @@ impl Client {
                 allow_expired: false,
             },
         )?;
-        // verify_feed refused anything below the floor, so this only moves it up.
+        // verify_feed refused anything below the floor, so this only moves it up; the `seq`
+        // floor now belongs to the key that signed this feed.
         let etag = st.feeds.get(&channel).and_then(|f| f.etag.clone());
         st.feeds.insert(
             channel,
             FeedSeen {
                 seq: feed.seq,
                 generated: feed.generated.clone(),
+                key: feed.sig.as_ref().map(|s| s.key_id.clone()),
                 etag,
             },
         );

@@ -1,7 +1,7 @@
 //! `keys.json`: the offline root key's list of release keys (plan/08-deep §3.5, D6).
 //!
 //! ```text
-//! root key (offline, owner only) ── signs keys.json {v:1, serial, generated,
+//! root key (offline, owner only) ── signs keys.json {v:1, serial, generated, expires,
 //!                                     keys:[{id, ed25519, notAfter, channels}], revoked:[id], sig}
 //!     └─ release key (online, CI environment "feed") ── signs feed/v1/<channel>.json
 //! ```
@@ -19,6 +19,13 @@
 //!
 //! `serial` only grows. A client remembers the highest serial it accepted and refuses a lower
 //! one: an attacker cannot replay an old `keys.json` from before a revocation.
+//!
+//! A client that never saw the newer serial (a fresh install, or one that was offline) is
+//! covered twice: every `keys.json` expires at most [`time::KEYS_VALIDITY`] (400 days) after it
+//! was made, so a pre-revocation list stops working on its own; and the app carries
+//! [`MIN_KEYS_SERIAL`], which the first release after a revocation raises, so no install of it
+//! ever accepts a list from before. One public key may appear under one id only, so a channel
+//! binding or a revocation cannot be listed around.
 
 use std::collections::BTreeSet;
 
@@ -30,6 +37,42 @@ use crate::feed::Channel;
 use crate::sign::{self, PublicKey, Sig};
 use crate::time;
 
+/// The lowest `keys.json` serial this build accepts, even on a fresh install with no saved
+/// state. The release tooling sets it at build time through the environment variable
+/// `FAUSTIAN_MIN_KEYS_SERIAL` (the serial of the newest `keys.json` that revoked a key; see
+/// `ANAHTAR-TORENI.md`, "Sürüm anahtarı çalınırsa"); without it the floor is 1. A value that is
+/// not a plain decimal number stops the build.
+pub const MIN_KEYS_SERIAL: u64 = parse_serial(option_env!("FAUSTIAN_MIN_KEYS_SERIAL"));
+
+const fn parse_serial(v: Option<&str>) -> u64 {
+    let b = match v {
+        None => return 1,
+        Some(s) => s.as_bytes(),
+    };
+    assert!(
+        !b.is_empty(),
+        "FAUSTIAN_MIN_KEYS_SERIAL is empty; unset it or give a number"
+    );
+    let mut n: u64 = 0;
+    let mut i = 0;
+    while i < b.len() {
+        assert!(
+            b[i].is_ascii_digit(),
+            "FAUSTIAN_MIN_KEYS_SERIAL must be a decimal number"
+        );
+        n = match n.checked_mul(10) {
+            Some(m) => match m.checked_add((b[i] - b'0') as u64) {
+                Some(x) => x,
+                None => panic!("FAUSTIAN_MIN_KEYS_SERIAL is too large"),
+            },
+            None => panic!("FAUSTIAN_MIN_KEYS_SERIAL is too large"),
+        };
+        i += 1;
+    }
+    assert!(n >= 1, "FAUSTIAN_MIN_KEYS_SERIAL starts at 1");
+    n
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeysFile {
@@ -39,6 +82,8 @@ pub struct KeysFile {
     pub serial: u64,
     /// RFC 3339 UTC.
     pub generated: String,
+    /// RFC 3339 UTC, after `generated` and at most [`time::KEYS_VALIDITY`] after it.
+    pub expires: String,
     pub keys: Vec<KeyEntry>,
     #[serde(default)]
     pub revoked: Vec<String>,
@@ -108,10 +153,17 @@ impl TrustedKeys {
         }
         Ok(&t.key)
     }
+
+    /// Whether `id` may still sign `channel`'s feed at `now` under this list.
+    pub fn may_sign(&self, id: &str, channel: Channel, now: time::Unix) -> bool {
+        self.key_for(id, channel, now).is_ok()
+    }
 }
 
 /// Verify `keys.json` against the embedded root keys. Refuses a `serial` below `min_serial`
-/// and a `generated` later than `clock` plus [`time::CLOCK_SKEW`].
+/// (a client passes the higher of its saved serial and [`MIN_KEYS_SERIAL`]), a `generated`
+/// later than `clock` plus [`time::CLOCK_SKEW`], a validity longer than
+/// [`time::KEYS_VALIDITY`], and a list that expired (`clock > expires + CLOCK_SKEW`).
 pub fn verify_keys(
     bytes: &[u8],
     roots: &[PublicKey],
@@ -153,8 +205,25 @@ pub fn verify_keys(
             time::format_rfc3339(clock)
         )));
     }
+    let expires = time::parse_rfc3339(&f.expires)
+        .ok_or_else(|| UpdateError::BadFeed(format!("keys.json: bad expires {:?}", f.expires)))?;
+    if expires <= generated || expires - generated > time::KEYS_VALIDITY {
+        return Err(UpdateError::BadFeed(format!(
+            "keys.json: expires {} must be after generated {} and at most {} days later",
+            f.expires,
+            f.generated,
+            time::KEYS_VALIDITY / 86_400
+        )));
+    }
+    if clock > expires.saturating_add(time::CLOCK_SKEW) {
+        return Err(UpdateError::Expired(format!(
+            "keys.json serial {} expired at {}; no update is offered until a fresh key list is published",
+            f.serial, f.expires
+        )));
+    }
     let mut keys = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut seen_pub = BTreeSet::new();
     for e in &f.keys {
         if !seen.insert(e.id.clone()) {
             return Err(UpdateError::BadFeed(format!(
@@ -184,8 +253,23 @@ pub fn verify_keys(
                 e.id
             )));
         }
+        let key = PublicKey::from_b64(&e.id, &e.ed25519)?;
+        if roots.iter().any(|r| r.to_b64() == key.to_b64()) {
+            return Err(UpdateError::BadFeed(format!(
+                "keys.json: {} is a root public key; root keys never sign feeds",
+                e.id
+            )));
+        }
+        // The same key under two ids would carry two channel bindings, and revoking one id
+        // would leave it signing under the other.
+        if !seen_pub.insert(key.to_b64()) {
+            return Err(UpdateError::BadFeed(format!(
+                "keys.json: the public key of {} is already listed under another id",
+                e.id
+            )));
+        }
         keys.push(Trusted {
-            key: PublicKey::from_b64(&e.id, &e.ed25519)?,
+            key,
             not_after: end,
             channels: e.channels.clone(),
         });
@@ -217,6 +301,7 @@ mod tests {
             "v": 1,
             "serial": serial,
             "generated": "2027-01-01T00:00:00Z",
+            "expires": "2028-01-01T00:00:00Z",
             "keys": entries.iter().map(|(k, na, ch)| json!({"id": k.id, "ed25519": k.public().to_b64(), "notAfter": na, "channels": ch})).collect::<Vec<_>>(),
             "revoked": revoked,
         });
@@ -393,6 +478,7 @@ mod tests {
         // No `channels` member at all: refused, never "every channel".
         let mut d = json!({
             "v": 1, "serial": 1, "generated": "2027-01-01T00:00:00Z",
+            "expires": "2028-01-01T00:00:00Z",
             "keys": [{"id": k.id, "ed25519": k.public().to_b64(), "notAfter": "2099-12-31"}],
             "revoked": [],
         });
@@ -426,5 +512,116 @@ mod tests {
             verify_keys(&b, &[root.public()], 0, CLOCK - time::CLOCK_SKEW - 1),
             Err(UpdateError::BadFeed(m)) if m.contains("clock")
         ));
+    }
+
+    fn with(f: impl FnOnce(&mut serde_json::Value), root: &SecretKey, k: &SecretKey) -> Vec<u8> {
+        let mut d = json!({
+            "v": 1, "serial": 1, "generated": "2027-01-01T00:00:00Z",
+            "expires": "2028-01-01T00:00:00Z",
+            "keys": [{"id": k.id, "ed25519": k.public().to_b64(), "notAfter": "2099-12-31", "channels": ["preview"]}],
+            "revoked": [],
+        });
+        f(&mut d);
+        root.sign_doc(&mut d).unwrap();
+        serde_json::to_vec(&d).unwrap()
+    }
+
+    /// Review round 2, B7 (a): `keys.json` has its own validity, at most 400 days, and an
+    /// expired list is refused with the same skew rule as a feed.
+    #[test]
+    fn keys_json_expires_and_its_validity_is_bounded() {
+        let root = SecretKey::generate_test("root-test").unwrap();
+        let k = SecretKey::generate_test("rel-test").unwrap();
+        let r = [root.public()];
+        let b = with(|_| {}, &root, &k);
+        let exp = time::parse_rfc3339("2028-01-01T00:00:00Z").unwrap();
+        assert!(verify_keys(&b, &r, 0, exp + time::CLOCK_SKEW).is_ok());
+        assert!(matches!(
+            verify_keys(&b, &r, 0, exp + time::CLOCK_SKEW + 1),
+            Err(UpdateError::Expired(m)) if m.contains("keys.json serial 1 expired")
+        ));
+        let g = CLOCK;
+        for (expires, ok) in [
+            (g + time::KEYS_VALIDITY, true),
+            (g + time::KEYS_VALIDITY + 1, false),
+            (g, false),
+            (g - 1, false),
+        ] {
+            let b = with(
+                |d| d["expires"] = time::format_rfc3339(expires).into(),
+                &root,
+                &k,
+            );
+            assert_eq!(
+                verify_keys(&b, &r, 0, CLOCK).is_ok(),
+                ok,
+                "{}",
+                time::format_rfc3339(expires)
+            );
+        }
+        for bad in [json!(null), json!("2028-01-01"), json!(1)] {
+            let b = with(|d| d["expires"] = bad.clone(), &root, &k);
+            assert!(
+                matches!(verify_keys(&b, &r, 0, CLOCK), Err(UpdateError::BadFeed(_))),
+                "{bad}"
+            );
+        }
+        let b = with(
+            |d| {
+                d.as_object_mut().unwrap().remove("expires");
+            },
+            &root,
+            &k,
+        );
+        assert!(matches!(
+            verify_keys(&b, &r, 0, CLOCK),
+            Err(UpdateError::BadFeed(_))
+        ));
+    }
+
+    /// Review round 2: one public key under two ids (or a root key under a release id) is
+    /// refused, so a channel binding or a revocation cannot be listed around.
+    #[test]
+    fn a_public_key_is_listed_once() {
+        let root = SecretKey::generate_test("root-test").unwrap();
+        let a = SecretKey::test_from_seed("rel-test-stable", [3; 32]);
+        let b = SecretKey::test_from_seed("rel-test-preview", [3; 32]);
+        let doc = keys_doc_ch(
+            &root,
+            1,
+            &[
+                (&a, "2099-12-31", &["stable"]),
+                (&b, "2099-12-31", &["preview", "nightly"]),
+            ],
+            &[],
+        );
+        assert!(
+            matches!(verify_keys(&doc, &[root.public()], 0, CLOCK), Err(UpdateError::BadFeed(m)) if m.contains("another id"))
+        );
+        let root = SecretKey::test_from_seed("root-test", [5; 32]);
+        let as_rel = SecretKey::test_from_seed("rel-test", [5; 32]);
+        let doc = keys_doc(&root, 1, &[(&as_rel, "2099-12-31")], &[]);
+        assert!(
+            matches!(verify_keys(&doc, &[root.public()], 0, CLOCK), Err(UpdateError::BadFeed(m)) if m.contains("root public key"))
+        );
+    }
+
+    /// Review round 2, B7 (b): the build-time floor. Unset it is 1; the release tooling sets
+    /// `FAUSTIAN_MIN_KEYS_SERIAL`, and a bad value stops the build (a const panic).
+    #[test]
+    fn the_built_in_serial_floor() {
+        const { assert!(MIN_KEYS_SERIAL >= 1) };
+        if option_env!("FAUSTIAN_MIN_KEYS_SERIAL").is_none() {
+            assert_eq!(MIN_KEYS_SERIAL, 1);
+        }
+        assert_eq!(parse_serial(None), 1);
+        assert_eq!(parse_serial(Some("7")), 7);
+        assert_eq!(parse_serial(Some("18446744073709551615")), u64::MAX);
+        for bad in ["", "0", "-1", " 7", "7a", "18446744073709551616"] {
+            assert!(
+                std::panic::catch_unwind(|| parse_serial(Some(bad))).is_err(),
+                "{bad:?}"
+            );
+        }
     }
 }

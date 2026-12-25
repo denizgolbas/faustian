@@ -2,14 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/denizgolbas/faustian/blob/v3/schema/update-keys.v1.json",
   "title": "Faustian update keys, version 1",
-  "description": "keys.json (plan/08-platforms-release-deep.md §3.5, D6): the offline root key's list of release keys. The app embeds only the root public key(s). `sig` is the root key's Ed25519 signature over the RFC 8785 canonical JSON of the document without `sig`. A release key is trusted for a feed while it is listed for that feed's channel, not revoked, and its notAfter day (UTC) has not ended. The stable key signs stable only (plan/13 decision 44). `serial` only grows; clients refuse a lower one.",
+  "description": "keys.json (plan/08-platforms-release-deep.md §3.5, D6): the offline root key's list of release keys. The app embeds only the root public key(s). `sig` is the root key's Ed25519 signature over the RFC 8785 canonical JSON of the document without `sig`. A release key is trusted for a feed while it is listed for that feed's channel, not revoked, and its notAfter day (UTC) has not ended. The stable key signs stable only (plan/13 decision 44); one public key appears under one id only. `serial` only grows; clients refuse one below the highest they saw and below the serial built into the app. The list is valid from `generated` to `expires` (at most 400 days; the root re-signs it at the yearly rotation); clients refuse it once their clock passes `expires` by more than a day.",
   "type": "object",
-  "required": ["v", "serial", "generated", "keys", "sig"],
+  "required": ["v", "serial", "generated", "expires", "keys", "sig"],
   "additionalProperties": false,
   "properties": {
     "v": { "const": 1 },
     "serial": { "type": "integer", "minimum": 1 },
     "generated": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "expires": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", "description": "After `generated` and at most 400 days later." },
     "keys": {
       "type": "array",
       "items": {

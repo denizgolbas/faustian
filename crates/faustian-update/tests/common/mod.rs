@@ -220,17 +220,20 @@ pub struct Keys {
     pub keys_json: Vec<u8>,
 }
 
-/// `keys.json` with each key bound to the channels given.
-pub fn keys_json_ch(
+/// `keys.json` made at `made` and valid for 365 days, each key bound to the channels given.
+pub fn keys_json_at(
+    made: i64,
     root: &SecretKey,
     serial: u64,
     entries: &[(&SecretKey, &str, &[&str])],
     revoked: &[&str],
 ) -> Vec<u8> {
+    use faustian_update::time::format_rfc3339;
     let mut d = json!({
         "v": 1,
         "serial": serial,
-        "generated": "2026-01-01T00:00:00Z", // in the past for tests that use the real clock
+        "generated": format_rfc3339(made),
+        "expires": format_rfc3339(made + 365 * 86_400),
         "keys": entries.iter().map(|(k, na, ch)| json!({"id": k.id, "ed25519": k.public().to_b64(), "notAfter": na, "channels": ch})).collect::<Vec<_>>(),
         "revoked": revoked,
     });
@@ -238,29 +241,56 @@ pub fn keys_json_ch(
     serde_json::to_vec_pretty(&d).unwrap()
 }
 
-/// `keys.json` with each key bound to `preview` and `nightly` (the channels these tests use).
+/// When the helpers below make `keys.json`: a day before the real clock, for the tests that
+/// check against the real clock. Tests on a fixed clock use [`keys_json_at`] and [`keys_at`].
+pub fn made_now() -> i64 {
+    faustian_update::time::now() - 86_400
+}
+
+/// `keys.json` with each key bound to the channels given.
+pub fn keys_json_ch(
+    root: &SecretKey,
+    serial: u64,
+    entries: &[(&SecretKey, &str, &[&str])],
+    revoked: &[&str],
+) -> Vec<u8> {
+    keys_json_at(made_now(), root, serial, entries, revoked)
+}
+
+/// Each key bound to `preview` and `nightly` (the channels these tests use).
+pub fn preview_keys<'a>(
+    entries: &[(&'a SecretKey, &'a str)],
+) -> Vec<(&'a SecretKey, &'a str, &'static [&'static str])> {
+    entries
+        .iter()
+        .map(|(k, na)| (*k, *na, &["preview", "nightly"][..]))
+        .collect()
+}
+
+/// `keys.json` with each key bound to `preview` and `nightly`.
 pub fn keys_json(
     root: &SecretKey,
     serial: u64,
     entries: &[(&SecretKey, &str)],
     revoked: &[&str],
 ) -> Vec<u8> {
-    let e: Vec<(&SecretKey, &str, &[&str])> = entries
-        .iter()
-        .map(|(k, na)| (*k, *na, &["preview", "nightly"][..]))
-        .collect();
-    keys_json_ch(root, serial, &e, revoked)
+    keys_json_ch(root, serial, &preview_keys(entries), revoked)
 }
 
-pub fn keys() -> Keys {
+/// A root key, a release key and a `keys.json` made at `made` (all test keys).
+pub fn keys_at(made: i64) -> Keys {
     let root = SecretKey::generate_test("root-test").unwrap();
     let rel = SecretKey::generate_test("rel-test-2027").unwrap();
-    let keys_json = keys_json(&root, 1, &[(&rel, "2099-12-31")], &[]);
+    let keys_json = keys_json_at(made, &root, 1, &preview_keys(&[(&rel, "2099-12-31")]), &[]);
     Keys {
         root,
         rel,
         keys_json,
     }
+}
+
+pub fn keys() -> Keys {
+    keys_at(made_now())
 }
 
 pub fn artifact(url: &str, data: &[u8]) -> Artifact {

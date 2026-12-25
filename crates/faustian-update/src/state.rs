@@ -2,8 +2,8 @@
 //!
 //! - `install-id`: 32 hex characters, made once, never sent anywhere (the rollout bucket);
 //! - `update/state.json`: the channel setting, the replay floors (highest `keys.json` serial,
-//!   newest feed `seq` and `generated` per channel, with its ETag for `If-None-Match`) and the
-//!   versions this install marked bad. A missing file is a first run; a file that cannot be read
+//!   newest feed `seq` and `generated` per channel with the id of the key that signed it, and
+//!   its ETag for `If-None-Match`) and the versions this install marked bad. A missing file is a first run; a file that cannot be read
 //!   or parsed is an error (`bad-state`) and nothing is checked until it is repaired, so the
 //!   floors are never silently reset;
 //! - `update/<version>-<target>.<ext>.part` and `.part.json`: a download in progress.
@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::UpdateError;
 use crate::feed::{Channel, Floor};
+use crate::keys::TrustedKeys;
 use crate::policy::{ChannelSetting, InstallId};
 use crate::time;
 
@@ -26,6 +27,10 @@ pub struct FeedSeen {
     #[serde(default)]
     pub seq: u64,
     pub generated: String,
+    /// The release key that signed the feed which set `seq`. The `seq` floor belongs to that
+    /// key: see [`State::release_seq_floors`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub etag: Option<String>,
 }
@@ -51,6 +56,29 @@ impl State {
             seq: f.seq,
             generated: time::parse_rfc3339(&f.generated)?,
         })
+    }
+
+    /// Let go of each channel's `seq` floor whose signing key `keys` no longer lets sign that
+    /// channel at `now` (revoked, removed, unbound or past its `notAfter`). The floor drops to
+    /// 0 and belongs to no key; the next feed verified under a valid key sets it again. The
+    /// `generated` floor stays (a release key could move it at most a day ahead), and the
+    /// app-version floors (the installed version, `minFrom`, the bad list) never move.
+    ///
+    /// So a stolen key that published `seq = u64::MAX` cannot strand a channel once the root
+    /// revokes it, and a missed rotation recovers with one new key list (plan/13 decision 39 as
+    /// ruled in review round 2, B6). Returns the channels whose floor was released.
+    pub fn release_seq_floors(&mut self, keys: &TrustedKeys, now: time::Unix) -> Vec<Channel> {
+        let mut out = Vec::new();
+        for (c, f) in self.feeds.iter_mut() {
+            if let Some(id) = &f.key
+                && !keys.may_sign(id, *c, now)
+            {
+                f.seq = 0;
+                f.key = None;
+                out.push(*c);
+            }
+        }
+        out
     }
 }
 
@@ -150,6 +178,7 @@ mod tests {
             FeedSeen {
                 seq: 7,
                 generated: "2027-01-02T03:04:05Z".into(),
+                key: Some("rel-test".into()),
                 etag: Some("\"x\"".into()),
             },
         );
@@ -179,6 +208,7 @@ mod tests {
             FeedSeen {
                 seq: 3,
                 generated: "2027-01-02T03:04:05Z".into(),
+                key: None,
                 etag: None,
             },
         );

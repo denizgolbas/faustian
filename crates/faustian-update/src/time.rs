@@ -12,11 +12,19 @@ pub type Unix = i64;
 /// - a signed `generated` (feed or `keys.json`) later than `clock + CLOCK_SKEW` is refused
 ///   (`bad-feed`, "check the system clock") and never becomes a replay floor;
 /// - a feed is expired once `now > expires + CLOCK_SKEW`, where `now` is the later of the
-///   clock and the verified `keys.json` `generated`.
+///   clock and the verified `keys.json` `generated`;
+/// - a `keys.json` is expired once `clock > expires + CLOCK_SKEW`.
 ///
 /// A clock more than a day slow therefore sees no updates until it is fixed (the error says
 /// so); a release key holder can push a client's floor at most a day ahead of real time.
 pub const CLOCK_SKEW: Unix = 24 * 3600;
+
+/// How long a signed `keys.json` stays valid (plan/13 decision 39, extended by the coordinator
+/// in review round 2): `expires - generated` is at most this. The root re-signs it at the
+/// yearly release-key rotation, so 400 days is a year with a margin. A client refuses a key
+/// list once `clock > expires + CLOCK_SKEW` (`expired`), so a `keys.json` from before a
+/// revocation stops working on its own, even on an install that never saw the newer one.
+pub const KEYS_VALIDITY: Unix = 400 * 86_400;
 
 /// How long a signed feed stays valid (plan/13 decision 39): `expires - generated` is at most
 /// this. CI re-signs every feed well inside it (`cargo xtask feed resign`).

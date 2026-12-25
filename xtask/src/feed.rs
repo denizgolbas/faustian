@@ -12,8 +12,9 @@
 //! cargo xtask feed rollout --feed F --key K CHAIN --version V --to X
 //! cargo xtask feed resign  --feed F --key K CHAIN       (the CI timer: a fresh 30 days)
 //! cargo xtask feed keys    --out keys.json --root K --serial N [--add ID=PUBKEY_B64@YYYY-MM-DD@CHANNEL,…]… [--revoke ID]…
+//!                          (valid 400 days from now; signs with a key file: test chains only)
 //! cargo xtask feed keygen  --test --id ID --out K        (tests and test feeds)
-//! cargo xtask feed keygen  --ceremony --id ID --out K    (release keys at the owner's ceremony only)
+//! cargo xtask feed keygen  --ceremony --id ID --out K    (the owner's key ceremony only, offline)
 //! cargo xtask feed verify  --feed F CHAIN
 //! ```
 //!
@@ -28,12 +29,20 @@
 //!
 //! Every edit re-signs the whole feed, adds one to `seq`, moves `generated` forward (never
 //! backwards, so a client's replay floor always accepts the new file) and sets `expires` to 30
-//! days after it (plan/13 decision 39). `K` is a secret key file
+//! days after it (plan/13 decision 39).
+//!
+//! **After a revocation or a missed rotation** the old feed cannot be edited: its key is
+//! revoked or past its `notAfter`, so it does not verify, and it is never re-signed. The
+//! channel starts again with `new` under the new key (`seq` 1) and its releases are added back
+//! from the release records; clients let go of the old key's `seq` floor as soon as the new
+//! `keys.json` says that key may no longer sign the channel (`ANAHTAR-TORENI.md`). `K` is a secret key file
 //! (`faustian-update-secret-key`). **Tests and CI only ever make test keys** (`--test`, ids that
 //! contain `test`). The real keys come from the owner's key ceremony
-//! (`crates/faustian-update/ANAHTAR-TORENI.md`): the root key is made on and never leaves a
-//! hardware key, so `keys` here (which signs with a key file) is for test chains; release keys
-//! may be made with `--ceremony` (ids without `test`). No real key enters the repository.
+//! (`crates/faustian-update/ANAHTAR-TORENI.md`): there the root seed exists only in RAM on an
+//! offline live system, is loaded into two hardware keys and written on paper, and is never
+//! stored as a file; `keys` here signs with a key file, so it is for test chains until the
+//! hardware signing path exists. Ceremony keys (`--ceremony`, ids without `test`) are made only
+//! in that ceremony. No real key enters the repository.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -115,7 +124,7 @@ pub fn main(list: &[&str]) -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: cargo xtask feed new|add|pull|rollout|keys|keygen|verify … (see xtask/src/feed.rs)"
+        "usage: cargo xtask feed new|add|pull|rollout|resign|keys|keygen|verify … (see xtask/src/feed.rs)"
     );
     ExitCode::from(2)
 }
@@ -293,7 +302,7 @@ fn edit(a: &Args, now: time::Unix, change: impl FnOnce(&mut Feed) -> R<String>) 
     let t = chain(a, now)?;
     let mut f = check_feed(&read(a.need("feed")?)?, &t, now, PUBLISH_URLS, true).map_err(|e| {
         format!(
-            "{}: {e}; not edited (a feed that does not verify is never re-signed)",
+            "{}: {e}; not edited (a feed that does not verify is never re-signed; after a revocation or a missed rotation, start the channel again with `feed new` under the new key: ANAHTAR-TORENI.md)",
             path.display()
         )
     })?;
@@ -446,6 +455,7 @@ fn keys(a: &Args, now: time::Unix) -> R<String> {
         "v": 1,
         "serial": serial,
         "generated": time::format_rfc3339(now),
+        "expires": time::format_rfc3339(now + time::KEYS_VALIDITY),
         "keys": entries,
         "revoked": a.all("revoke"),
     });
@@ -455,7 +465,11 @@ fn keys(a: &Args, now: time::Unix) -> R<String> {
     verify_keys(&bytes, &[root.public()], serial, now).map_err(|e| e.to_string())?;
     let out = a.need("out")?;
     std::fs::write(out, [bytes, b"\n".to_vec()].concat()).map_err(|e| e.to_string())?;
-    Ok(format!("keys.json serial {serial} signed by {}", root.id))
+    Ok(format!(
+        "keys.json serial {serial} signed by {}, valid until {}",
+        root.id,
+        time::format_rfc3339(now + time::KEYS_VALIDITY)
+    ))
 }
 
 #[cfg(test)]
@@ -1046,6 +1060,204 @@ mod tests {
             Some(later + time::FEED_VALIDITY)
         );
         assert!(check(later).unwrap().contains("seq 2"));
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    fn pub_of(p: &str) -> String {
+        let f: SecretKeyFile = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
+        SecretKey::from_file(&f).unwrap().public().to_b64()
+    }
+
+    /// Make a test key `id` in the fixture's folder; returns its path.
+    fn test_key(f: &Fx, id: &str) -> String {
+        let p = f
+            .dir
+            .join(format!("{id}.key"))
+            .to_string_lossy()
+            .into_owned();
+        run("keygen", &args(&["--test", "--id", id, "--out", &p]), t0()).unwrap();
+        p
+    }
+
+    fn sign_keys(f: &Fx, serial: &str, add: &[&str], revoke: &[&str], now: time::Unix) {
+        let mut a = vec!["--out", &f.keys, "--root", &f.root, "--serial", serial];
+        for x in add {
+            a.extend(["--add", x]);
+        }
+        for x in revoke {
+            a.extend(["--revoke", x]);
+        }
+        run("keys", &args(&a), now).unwrap();
+    }
+
+    /// The ceremony's "Sürüm anahtarı çalınırsa" steps, as the tool does them: the revoking
+    /// keys.json; `resign` refuses the stolen key's feed; the feed is moved aside and the
+    /// channel starts again with `new` under the new key (seq 1); releases are added back.
+    #[test]
+    fn after_a_revocation_the_channel_starts_again_under_the_new_key() {
+        let f = fx("revoked");
+        run("new", &edit_args(&f, &["--channel", "preview"]), t0()).unwrap();
+        for i in 1..=5 {
+            add(
+                &f,
+                &format!("3.0.0-beta.{i}"),
+                "darwin-arm64",
+                &[],
+                t0() + i,
+            )
+            .unwrap();
+        }
+        assert_eq!(load(&f).seq, 6);
+        let new_key = test_key(&f, "rel-test-2027b");
+        let add_new = format!(
+            "rel-test-2027b={}@2099-12-31@preview,nightly",
+            pub_of(&new_key)
+        );
+        // Step 1: serial 2 lists the new key and revokes the stolen one.
+        sign_keys(&f, "2", &[&add_new], &["rel-test-2027"], t0() + 100);
+        // `resign` keeps refusing a feed signed by a revoked key, and says what to do.
+        let before = std::fs::read(&f.feed).unwrap();
+        let base = [
+            "--feed",
+            &f.feed,
+            "--key",
+            &new_key,
+            "--keys",
+            &f.keys,
+            "--root",
+            &f.root_pub,
+        ];
+        let with = |extra: &[&str]| args(&[&base[..], extra].concat());
+        let e = run("resign", &with(&[]), t0() + 200).unwrap_err();
+        assert!(e.contains("revoked") && e.contains("feed new"), "{e}");
+        assert_eq!(std::fs::read(&f.feed).unwrap(), before);
+        // Step 2: the old feed is kept aside, the channel starts again under the new key.
+        let aside = format!("{}.revoked", f.feed);
+        std::fs::rename(&f.feed, &aside).unwrap();
+        run("new", &with(&["--channel", "preview"]), t0() + 300).unwrap();
+        assert_eq!(load(&f).seq, 1);
+        assert_eq!(load(&f).sig.unwrap().key_id, "rel-test-2027b");
+        // Step 3: the releases come back from the release records, signed by the new key.
+        let sha = "ab".repeat(32);
+        let add_args = with(&[
+            "--version",
+            "3.0.0-beta.5",
+            "--target",
+            "darwin-arm64",
+            "--kind",
+            "app-zip",
+            "--url",
+            "https://example.invalid/a.zip",
+            "--size",
+            "10",
+            "--sha256",
+            &sha,
+        ]);
+        run("add", &add_args, t0() + 400).unwrap();
+        let now = load(&f);
+        assert_eq!((now.seq, now.releases.len()), (2, 1));
+        assert!(verify(&f).unwrap().contains("signed by rel-test-2027b"));
+        // The stolen key's feed no longer verifies under the new list.
+        let e = run(
+            "verify",
+            &args(&["--feed", &aside, "--keys", &f.keys, "--root", &f.root_pub]),
+            t0() + 3600,
+        )
+        .unwrap_err();
+        assert!(e.contains("revoked"), "{e}");
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// The ceremony's missed rotation, as the tool does it: the old key is past its `notAfter`,
+    /// so its feed is not re-signed; one new key list and `new` under the new key continue.
+    #[test]
+    fn after_a_missed_rotation_the_channel_starts_again_under_the_new_key() {
+        let f = fx("rotation");
+        let short = format!(
+            "rel-test-2027={}@2027-03-10@preview,nightly",
+            pub_of(&f.rel)
+        );
+        sign_keys(&f, "2", &[&short], &[], t0());
+        run("new", &edit_args(&f, &["--channel", "preview"]), t0()).unwrap();
+        let new_key = test_key(&f, "rel-test-2028");
+        let add_new = format!(
+            "rel-test-2028={}@2099-12-31@preview,nightly",
+            pub_of(&new_key)
+        );
+        let late = t0() + 20 * 86_400; // 2027-03-21: the old key ended on 03-10
+        sign_keys(&f, "3", &[&short, &add_new], &[], late);
+        let base = [
+            "--feed",
+            &f.feed,
+            "--key",
+            &new_key,
+            "--keys",
+            &f.keys,
+            "--root",
+            &f.root_pub,
+        ];
+        let e = run("resign", &args(&base), late).unwrap_err();
+        assert!(e.contains("expired") && e.contains("feed new"), "{e}");
+        std::fs::rename(&f.feed, format!("{}.old", f.feed)).unwrap();
+        run(
+            "new",
+            &args(&[&base[..], &["--channel", "preview"]].concat()),
+            late,
+        )
+        .unwrap();
+        assert_eq!(load(&f).seq, 1);
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// keys.json carries `expires` (400 days after `generated`), and an expired list stops
+    /// every command that reads it.
+    #[test]
+    fn keys_json_is_valid_for_400_days() {
+        let f = fx("keys-expiry");
+        let doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&f.keys).unwrap()).unwrap();
+        assert_eq!(
+            time::parse_rfc3339(doc["expires"].as_str().unwrap()),
+            Some(t0() + time::KEYS_VALIDITY)
+        );
+        run("new", &edit_args(&f, &["--channel", "preview"]), t0()).unwrap();
+        let after = t0() + time::KEYS_VALIDITY + time::CLOCK_SKEW + 1;
+        let e = run("resign", &edit_args(&f, &[]), after).unwrap_err();
+        assert!(e.contains("keys.json") && e.contains("expired"), "{e}");
+        let _ = std::fs::remove_dir_all(&f.dir);
+    }
+
+    /// The ceremony's yearly rotation: both keys listed, `resign` with the new key while the
+    /// old one is still valid; `seq` continues, so clients notice nothing.
+    #[test]
+    fn a_planned_rotation_continues_the_seq_under_the_new_key() {
+        let f = fx("planned");
+        run("new", &edit_args(&f, &["--channel", "preview"]), t0()).unwrap();
+        add(&f, "3.0.0-beta.1", "darwin-arm64", &[], t0() + 1).unwrap();
+        let new_key = test_key(&f, "rel-test-2028");
+        let old = format!(
+            "rel-test-2027={}@2099-12-31@preview,nightly",
+            pub_of(&f.rel)
+        );
+        let new = format!(
+            "rel-test-2028={}@2099-12-31@preview,nightly",
+            pub_of(&new_key)
+        );
+        sign_keys(&f, "2", &[&old, &new], &[], t0() + 10);
+        let base = [
+            "--feed",
+            &f.feed,
+            "--key",
+            &new_key,
+            "--keys",
+            &f.keys,
+            "--root",
+            &f.root_pub,
+        ];
+        run("resign", &args(&base), t0() + 20).unwrap();
+        let after = load(&f);
+        assert_eq!((after.seq, after.releases.len()), (3, 1));
+        assert_eq!(after.sig.unwrap().key_id, "rel-test-2028");
         let _ = std::fs::remove_dir_all(&f.dir);
     }
 }

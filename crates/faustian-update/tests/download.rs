@@ -224,22 +224,42 @@ async fn killed_run_resumes_from_the_journal() {
     };
     let mut h = start(job(&base, sha(&want), dir.clone()), o.clone());
     let mut received_first = 0;
+    let mut done = 0;
     while let Some(e) = h.events.recv().await {
         if let Event::Progress(p) = e {
-            received_first = p.received;
+            (received_first, done) = (p.received, p.done);
             if p.done >= SIZE as u64 / 2 {
                 break;
             }
         }
     }
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // The server holds the rest back for 30 s. Wait until the journal on disk claims what the
+    // progress said (the journal timer runs on a blocking thread and syncs the data first, so
+    // under load it can lag the events by more than any fixed sleep), then kill the run.
+    let journal = dir.join("3.0.1-linux-x64.tar.zst.part.json");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        while let Ok(e) = h.events.try_recv() {
+            if let Event::Progress(p) = e {
+                (received_first, done) = (p.received, p.done);
+            }
+        }
+        if journal_claims(&journal) >= done {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the journal never caught up with {done} bytes"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     h.abort(); // as a quit or a crash would
     while let Ok(e) = h.events.try_recv() {
         if let Event::Progress(p) = e {
             received_first = p.received;
         }
     }
-    assert!(dir.join("3.0.1-linux-x64.tar.zst.part.json").exists());
+    assert!(journal.exists());
 
     let r = run(job(&base, sha(&want), dir), o).await;
     assert_eq!(std::fs::read(r.result.as_ref().unwrap()).unwrap(), want);
@@ -247,6 +267,19 @@ async fn killed_run_resumes_from_the_journal() {
     assert!(resumed >= SIZE as u64 / 2 - 2 * CHUNK, "resumed {resumed}");
     let lost = (received_first + r.last().received).saturating_sub(SIZE as u64);
     assert!(lost <= 2 * CHUNK, "lost {lost}");
+}
+
+/// The bytes a download journal says are on disk (0 while there is none).
+fn journal_claims(p: &std::path::Path) -> u64 {
+    std::fs::read(p)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| {
+            v["have"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|x| x.as_u64()).sum())
+        })
+        .unwrap_or(0)
 }
 
 #[tokio::test]

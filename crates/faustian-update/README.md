@@ -5,14 +5,14 @@ Faustian v3'ün güncelleyicisi (madde `6z0rqg`: REL-1.4, REL-1.5, REL-1.6). Pla
 | Modül | Ne yapar |
 |---|---|
 | `canon` | Katı JSON okuma (yinelenen anahtar reddedilir) ve imzanın kapsadığı RFC 8785 biçimi |
-| `sign`, `keys` | Ed25519; kök → sürüm anahtarı zinciri (`keys.json`); her anahtar kanallarına bağlı (karar 44: stable anahtarı yalnız stable); süresi dolmuş, iptal edilmiş, bilinmeyen, başka kanalın anahtarı ve eski `serial` reddedilir |
+| `sign`, `keys` | Ed25519; kök → sürüm anahtarı zinciri (`keys.json`); her anahtar kanallarına bağlı (karar 44: stable anahtarı yalnız stable); süresi dolmuş, iptal edilmiş, bilinmeyen, başka kanalın anahtarı, iki kimlikle listelenen tek açık anahtar ve eski `serial` reddedilir; `keys.json` en çok 400 gün geçerli (`expires`), uygulamada derlemede gömülü en düşük `serial` (`MIN_KEYS_SERIAL`, `FAUSTIAN_MIN_KEYS_SERIAL`) |
 | `feed` | `feed/v1/<kanal>.json` türleri ve doğrulama; `seq` ve `generated` tekrar oynatma tabanı, 30 günlük `expires` (karar 39, kayıtlı taban olmasa da), saat kayması kuralı (`time::CLOCK_SKEW`, bir gün); tam dosya, delta ve dosya bildirimi özetle bağlı |
 | `policy` | Kanal geçişleri, yayılım kovası, geri çekilen sürümler, ana sürüm kapısı, `minFrom`, sabitlenmiş sürüm ve geri dönüş |
 | `install` | Kurulum türleri; Store, snap, apt, Homebrew, winget `managed` (çıkış 5) |
 | `download` | 8 MiB `Range` parçaları, günlük, takılma, aynalar, duraklat/sürdür/iptal, ölçülü ağ, disk denetimi (`net` özelliği) |
 | `progress` | `faustian update apply --json` satırları ve uygulama bildirim metni (`net`) |
 | `staging` | Hazırlık ağacına sembolik bağdan geçmeden yazma (wbs1te inceleme şartı) |
-| `state` | Kurulum kimliği, tekrar oynatma tabanları, kötü sürümler; bozuk `state.json` kapalı başarısız olur (`bad-state`) |
+| `state` | Kurulum kimliği, tekrar oynatma tabanları, kötü sürümler; bozuk `state.json` kapalı başarısız olur (`bad-state`); bir kanalın `seq` tabanı onu koyan anahtara bağlıdır, `keys.json` o anahtarı iptal edince, çıkarınca ya da süresi bitince bırakılır (`generated` tabanı ve sürüm tabanları kalır) |
 | `client` | `check`: managed → anahtarlar → akış → karar; her taban doğrulanır doğrulanmaz kaydedilir; gövde boyu sınırı, okuma ve toplam süre sınırı; indirme işi (`net`) |
 
 Onay (yeni ana sürüm, geri dönüş) çağıranındır: `Offer::check_consent` neyin gerektiğini söyler; kullanıcıya soran CLI ve uygulama `xgnyww` maddesidir.

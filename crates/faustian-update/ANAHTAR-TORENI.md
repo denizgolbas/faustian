@@ -19,7 +19,8 @@ kök anahtar (Ed25519, donanım anahtarında, yalnız sahip)
 - Uygulamanın içinde **yalnız kökün açık anahtarı** vardır (`faustian_update::client::Client::roots`).
 - Her sürüm anahtarı `keys.json`'da **bağlı olduğu kanallarla** listelenir (karar 44). İstemci, stable akışını preview anahtarıyla imzalanmışsa reddeder; tersi de aynı (`tests/chain.rs`, `a_key_signs_only_the_channels_keys_json_binds_it_to`). Stable'a bağlı bir anahtar başka hiçbir kanala bağlanamaz.
 - Sürüm anahtarları her yıl değişir. Biri çalınırsa kök, onu `revoked` listesine koyan yeni bir `keys.json` imzalar; istemciler o anahtarın imzaladığı akışı reddeder.
-- İstemci `keys.json`'un `serial`'ını ve her kanalın akış `seq`/`generated` değerini hatırlar; eskisi yeniden sunulursa reddeder.
+- İstemci `keys.json`'un `serial`'ını ve her kanalın akış `seq`/`generated` değerini hatırlar; eskisi yeniden sunulursa reddeder. Bir kanalın `seq` tabanı onu koyan anahtara aittir: `keys.json` o anahtarı iptal edince, listeden çıkarınca ya da `notAfter`'ı geçince bırakılır.
+- `keys.json` en çok 400 gün geçerlidir (`expires`). Uygulama, derlemede gömülü bir en düşük serial taşır (`MIN_KEYS_SERIAL`), altındaki listeyi ilk kurulumda bile kabul etmez.
 - Akış en çok 30 gün geçerlidir (`expires`, karar 39). CI her akışı süresi dolmadan yeniden imzalar (`xtask feed resign`); süresi geçmiş akış istemci için yalnız "güncelleme yok" demektir.
 
 ## Kök anahtar nerede durur (karar 40)
@@ -69,7 +70,7 @@ Donanım anahtarı Ed25519 imzalayabilmeli ve dışarıdan Ed25519 anahtarı iç
          rel-preview-<yıl> = <açık anahtar> @ <notAfter> @ preview,nightly
    ```
 
-   Komut yazdığını bir istemci gibi doğrulamalı; hata verirse dur.
+   `keys.json` imzalandığı andan 400 gün geçerlidir (`expires`); istemci süresi dolmuş bir listeyi reddeder (`expired`, bir günlük saat payıyla). Bu yüzden kök onu her yıl, döndürmede yeniden imzalar. Komut yazdığını bir istemci gibi doğrulamalı; hata verirse dur.
 9. **Sürüm anahtarlarını CI'a koy.** Ağ açılınca, GitHub'da iki ayrı ortam: `feed-stable` (zorunlu gözden geçiren: sahip) ve `feed-preview` (yalnız sahibin imzalı git etiketi tetikler; etiket imzası SSH anahtarıyla, bir kez kurulur). Her ortamın gizli değeri yalnız kendi anahtarı. RAM'deki dosyaları sil.
 10. **Açık anahtarları yayımla.** Kökün açık anahtarı uygulamaya gömülür (bir PR; değer gizli değildir). `keys.json` akış sunucusuna (`<pages>/v3/keys.json`) konur.
 11. **Dene.** Her kanala bir akış imzala ve doğrula (`xtask feed new … --keys keys.json --root root-1:<kök açık anahtarı>`, sonra `xtask feed verify`). Preview anahtarıyla stable akışı imzalamayı da dene: reddedilmeli.
@@ -81,13 +82,47 @@ Her kanalın akışı en çok 30 gün geçerlidir. CI, akışları süresi dolma
 
 ## Yıllık döndürme
 
-Her yıl: yeni `rel-stable-<yıl>` ve `rel-preview-<yıl>` üret; donanım anahtarı 1 ile `--serial` bir artırılmış `keys.json` imzala (eski anahtarlar `notAfter`'larına kadar listede kalır, yenileri kendi kanallarıyla eklenir); CI gizli değerlerini değiştir.
+Her yıl, eski anahtarların `notAfter`'ı dolmadan:
+
+1. Yeni `rel-stable-<yıl>` ve `rel-preview-<yıl>` üret (7. adım gibi, RAM'de).
+2. Donanım anahtarı 1 ile `--serial` bir artırılmış `keys.json` imzala: eski anahtarlar `notAfter`'larına kadar listede kalır, yenileri kendi kanallarıyla eklenir. Bu imza listeye yeni 400 gün de verir.
+3. CI gizli değerlerini yeni anahtarlarla değiştir ve her kanalın akışını bir kez yeni anahtarla `resign` et. Eski anahtar hâlâ geçerli olduğu için var olan akış doğrulanır; `seq` kaldığı yerden artar ve istemciler hiçbir şey fark etmez.
+
+## Döndürme kaçırılırsa
+
+Eski anahtarın `notAfter`'ı yenisi imzalamaya başlamadan dolduysa:
+
+- İstemciler o anahtarın akışlarını reddeder (`bad-signature: … expired`). Güncelleme sunulmaz, başka bir şey bozulmaz.
+- Araç da o akışı yeniden imzalamaz: `resign` girdiyi önce doğrular, girdi süresi dolmuş anahtarla imzalı olduğu için doğrulanmaz ve dosyaya dokunmadan durur. Hata iletisi bu bölümü gösterir.
+
+Kurtarma:
+
+1. Yıllık döndürmenin 1. ve 2. adımları: yeni anahtar ve onu listeleyen, serial'ı bir fazla `keys.json`.
+2. Her kanalın eski akışını bir kenara al (silme, kayıt olarak kalsın). Kanalı yeni anahtarla baştan başlat: `xtask feed new --feed <kanal>.json --channel <kanal> --key <yeni anahtar> --keys keys.json --root root-1:<…>`. Akış `seq` 1 ile başlar.
+3. Sürümleri sürüm kayıtlarından `xtask feed add` ile geri ekle (her yapıtın boyu ve sha256'sı yapımın kendi kaydından).
+4. `keys.json`'u ve akışları birlikte yayımla.
+
+İstemci, yeni `keys.json`'u doğruladığı anda o kanalın `seq` tabanını bırakır, çünkü tabanı koyan anahtar artık o kanalı imzalayamaz. Yeni anahtarın `seq` 1 akışı kabul edilir ve tabanı yeniden o koyar. `generated` tabanı ve sürüm tabanları (kurulu sürüm, `minFrom`, kötü sürümler) kalır.
 
 ## Sürüm anahtarı çalınırsa
 
-1. Donanım anahtarı 1 ile yeni `keys.json`: serial bir fazlası, yeni anahtar aynı kanallarla, çalınan kimlik `revoked`'da.
-2. Yeni anahtarı CI'a koy, o kanalların akışlarını yeni anahtarla yeniden imzala (`xtask feed resign`).
-3. İstemciler bir sonraki denetimde yeni `keys.json`'u alır; çalınan anahtarla imzalanmış her akışı reddeder.
+Çalan biri, anahtar iptal edilene kadar o anahtarın kanallarına geçerli akış imzalayabilir; `seq`'i de en üste (`u64::MAX`) çekebilir. Kurtarma bunu da hesaba katar:
+
+1. **İptal.** Donanım anahtarı 1 ile yeni `keys.json` imzala: serial bir fazlası, yeni anahtar aynı kanallarla, çalınan kimlik `revoked`'da. Çalınan anahtar listede başka bir kimlikle kalamaz; bir açık anahtar tek kimlikle listelenir.
+2. **Yeni anahtarı CI'a koy.** Çalınan anahtarın gizli değerini sil.
+3. **Kanalları yeniden başlat.** `resign` çalınan anahtarla imzalı akışı yeniden imzalamaz (girdi iptal edilmiş bir anahtarla imzalı, doğrulanmaz). Doğrusu da budur: o akışın içeriğine artık güvenilmez. Çalınan anahtarın her kanalı için: eski akışı bir kenara al, `xtask feed new` ile yeni anahtarla `seq` 1'den başlat, sürümleri akıştan değil sürüm kayıtlarından `xtask feed add` ile geri ekle.
+4. **Yayımla.** `keys.json`'u ve yeni akışları birlikte yayımla.
+5. **Gömülü tabanı yükselt.** İptalden sonraki ilk sürüm, `FAUSTIAN_MIN_KEYS_SERIAL` ortam değişkenine iptal eden `keys.json`'un serial'ını vererek derlenir (`keys::MIN_KEYS_SERIAL`). O sürümün hiçbir kurulumu, ilk kurulumda bile, iptalden önceki listeyi kabul etmez.
+
+İstemcide olan:
+
+- Yeni `keys.json` doğrulanır doğrulanmaz serial tabanı yükselir ve çalınan anahtarın koyduğu `seq` tabanı bırakılır. Bu, o denetimdeki akış reddedilse bile kaydedilir.
+- Yeni anahtarın `seq` 1 akışı kabul edilir. Çalınan anahtarın eski ve yeni her akışı reddedilir (`revoked`). İptalden önceki `keys.json` ise tekrar oynatmadır (`stale`).
+- Yeni serial'ı hiç görmemiş bir kurulum (yeni kurulum ya da uzun süre çevrimdışı kalmış biri) iki yoldan korunur:
+  - iptalden önceki liste en çok 400 gün sonra kendiliğinden geçersiz olur (`expired`);
+  - 5. adımdan sonraki sürümler o listeyi hiç kabul etmez.
+
+  Arada kalan pencere, 5. adımdan önce yapılmış eski sürümlerin, iptalden önceki listenin süresi bitene kadar olan ilk kurulumlarıdır.
 
 ## Donanım anahtarı kaybolursa
 

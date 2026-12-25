@@ -18,6 +18,37 @@ fn now() -> i64 {
     parse_rfc3339(NOW).unwrap()
 }
 
+/// When this file's `keys.json` are made: before every clock these tests use.
+const MADE: &str = "2027-05-01T00:00:00Z";
+
+fn made() -> i64 {
+    parse_rfc3339(MADE).unwrap()
+}
+
+// This file runs on a fixed clock, so its key lists are made on a fixed day (these shadow the
+// real-clock helpers of `common`).
+fn keys() -> Keys {
+    keys_at(made())
+}
+
+fn keys_json_ch(
+    root: &SecretKey,
+    serial: u64,
+    entries: &[(&SecretKey, &str, &[&str])],
+    revoked: &[&str],
+) -> Vec<u8> {
+    keys_json_at(made(), root, serial, entries, revoked)
+}
+
+fn keys_json(
+    root: &SecretKey,
+    serial: u64,
+    entries: &[(&SecretKey, &str)],
+    revoked: &[&str],
+) -> Vec<u8> {
+    keys_json_ch(root, serial, &preview_keys(entries), revoked)
+}
+
 fn a_feed(generated: &str) -> faustian_update::feed::Feed {
     feed(
         Channel::Preview,
@@ -376,6 +407,7 @@ fn keys_json_generated_moves_now_forward_for_key_expiry() {
     let rel = SecretKey::generate_test("rel-test-old").unwrap();
     let mut d = json!({
         "v": 1, "serial": 1, "generated": "2027-06-01T06:00:00Z",
+        "expires": "2028-06-01T06:00:00Z",
         "keys": [{"id": rel.id, "ed25519": rel.public().to_b64(), "notAfter": "2027-05-31", "channels": ["preview"]}],
         "revoked": [],
     });
@@ -448,4 +480,54 @@ fn loopback_http_means_loopback_only() {
         assert!(p.check(bad).is_err(), "{bad}");
     }
     assert!(UrlPolicy::default().check("http://127.0.0.1/x").is_err());
+}
+
+/// Review round 2: the feed's expiry also takes "now" from `keys.json`. A clock set back
+/// before the feed's end does not revive it once a newer `keys.json` was made after that end.
+#[test]
+fn keys_json_generated_moves_now_forward_for_feed_expiry() {
+    let root = SecretKey::generate_test("root-test").unwrap();
+    let rel = SecretKey::generate_test("rel-test").unwrap();
+    // The feed: made 2027-04-01, valid to 2027-05-01 (+ a day of skew).
+    let f = signed(a_feed("2027-04-01T00:00:00Z"), &rel);
+    let clock = parse_rfc3339("2027-04-15T00:00:00Z").unwrap();
+    // keys.json made a day after the clock (inside the skew rule): the feed is still valid.
+    let at = |made: &str| {
+        let kj = keys_json_at(
+            parse_rfc3339(made).unwrap(),
+            &root,
+            1,
+            &preview_keys(&[(&rel, "2099-12-31")]),
+            &[],
+        );
+        verify_keys(&kj, &[root.public()], 0, clock).unwrap()
+    };
+    let t = at("2027-04-16T00:00:00Z");
+    let mut ex = expect(&t);
+    ex.now = clock;
+    assert!(verify_feed(&f, ex).is_ok());
+    // A keys.json made after the feed's end plus the skew: the slow clock is not believed.
+    // (verify_keys allows such a list only within the skew of the clock, so this needs the
+    // list from a later check; the TrustedKeys carry its `generated` forward.)
+    let late_clock = parse_rfc3339("2027-05-02T00:00:01Z").unwrap();
+    let kj = keys_json_at(
+        late_clock,
+        &root,
+        2,
+        &preview_keys(&[(&rel, "2099-12-31")]),
+        &[],
+    );
+    let t = verify_keys(&kj, &[root.public()], 0, late_clock).unwrap();
+    let mut ex = expect(&t);
+    ex.now = clock;
+    assert!(
+        matches!(verify_feed(&f, ex), Err(UpdateError::Expired(_))),
+        "a clock set back must not revive the feed"
+    );
+    // With the clock alone (the same list dated before the end) the feed would pass: the
+    // refusal above comes from keys.json's `generated`.
+    let t = at("2027-04-14T00:00:00Z");
+    let mut ex = expect(&t);
+    ex.now = clock;
+    assert!(verify_feed(&f, ex).is_ok());
 }

@@ -85,6 +85,8 @@ for what, f in [
     ("serial 0", lambda d: d.update(serial=0)),
     ("bad notAfter", lambda d: d["keys"][0].update(notAfter="2028-6-30")),
     ("short key", lambda d: d["keys"][0].update(ed25519="AAAA")),
+    ("no expires", lambda d: d.pop("expires")),
+    ("expires as a date", lambda d: d.update(expires="2028-01-01")),
     ("no channels", lambda d: d["keys"][0].pop("channels")),
     ("no channel", lambda d: d["keys"][0].update(channels=[])),
     ("stable and preview", lambda d: d["keys"][0].update(channels=["stable", "preview"])),
