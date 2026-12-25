@@ -166,6 +166,37 @@ pub fn link_to_open(env: &Envelope) -> Option<String> {
     (web && clean && !host.is_empty() && url.chars().count() <= LINK_MAX).then(|| url.to_string())
 }
 
+/// How much of a tool call's input or output v2's page shows (its `ioBox`, in UTF-16 units):
+/// past it, it cuts and adds "\n…".
+pub const IO_SHOWN: usize = 20_000;
+
+/// A tool call's output as v2's page should get it: one the hub cut (faustiand ends it with
+/// "\n… (N more characters)") and is still longer than v2 shows has its text shortened, not its
+/// note, so the page's own cut does not take how much more there was away.
+pub fn page_output(output: &str) -> String {
+    let len = |s: &str| s.encode_utf16().count();
+    if len(output) <= IO_SHOWN {
+        return output.to_string();
+    }
+    let Some(at) = output.rfind("\n… (") else {
+        return output.to_string();
+    };
+    let note = &output[at..];
+    if !note.ends_with(" more characters)") {
+        return output.to_string();
+    }
+    let room = IO_SHOWN.saturating_sub(len(note));
+    let mut used = 0;
+    let end = output[..at]
+        .char_indices()
+        .find(|(_, c)| {
+            used += c.len_utf16();
+            used > room
+        })
+        .map_or(at, |(i, _)| i);
+    format!("{}{note}", &output[..end])
+}
+
 /// A tool call, plan, sub-agent or thought with every field v2's page reads to draw it (its
 /// `toolHtml`, `subagentHtml` and `paint`): one it reads without a check (`item.diffs.length`,
 /// `item.entries.map`) would throw and stop the page drawing the rest. A plan in ACP's shape
@@ -199,6 +230,8 @@ fn filled_in(item: &Value) -> Value {
                 .collect();
             out.insert("locations".into(), Value::Array(locations));
             out.insert("diffs".into(), Value::Array(diffs));
+            let output = page_output(out["output"].as_str().unwrap_or(""));
+            out.insert("output".into(), json!(output));
         }
         "plan" => {
             let entries: Vec<Value> = list(&out, "entries")
