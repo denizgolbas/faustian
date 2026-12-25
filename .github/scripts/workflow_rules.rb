@@ -11,12 +11,11 @@
 #
 # duplicate-key   no mapping has the same key twice (GitHub rejects the file; a merge of two
 #                 branches that each add a block is how it happens)
-# concurrency     a workflow that starts on pull_request or on push to a branch has a concurrency
-#                 block whose group is "<name>-${{ (github.event_name == 'workflow_dispatch' ||
-#                 github.event_name == 'schedule') && github.run_id || github.ref }}" with
-#                 cancel-in-progress: true. One group per pull request and one for v3: a newer
-#                 push replaces the run that is still going, so only the newest head is tested.
-#                 Manual and scheduled runs are alone in their group and are never cancelled
+# concurrency     a workflow with a pull_request trigger has a concurrency block whose group is
+#                 "<name>-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"
+#                 and cancel-in-progress true (on pull_request at least); no workflow that starts
+#                 on push or pull_request keys a cancelling group on the ref alone (a second merge
+#                 would cancel the first)
 # macos-on-pr     no job can get a macOS runner on pull_request: a macOS label is only allowed in
 #                 the branch of an expression that pull_request does not take (the event test
 #                 may name pull_request or another event), or in a job whose `if:` is false on
@@ -36,9 +35,7 @@
 require "psych"
 require "tmpdir"
 
-RULE = "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref"
-# The form before it: only pull requests shared a group, every push to v3 ran to its end.
-OLD_RULE = "github.event_name == 'pull_request' && github.ref || github.run_id"
+RULE = "github.event_name == 'pull_request' && github.ref || github.run_id"
 # The workspace-wide checks: the only workflows that may see every Cargo.lock change on a pull
 # request: the two CI lanes, and the start-time smoke that compares the PR's head with its base
 # (plan/09, T-1.8) and so has to see every crate.
@@ -208,19 +205,19 @@ def check_file(path)
   conc = doc["concurrency"]
   group = conc.is_a?(Hash) ? conc["group"].to_s : conc.to_s
   cancel = conc.is_a?(Hash) ? conc["cancel-in-progress"] : nil
-  push_trigger = on["push"]
-  branch_push = push && !(push_trigger.is_a?(Hash) && push_trigger.key?("tags") && !push_trigger.key?("branches"))
-  if pr || branch_push
-    what = pr ? "pull_request" : "push to a branch"
+  # `true`, or an expression that is true on pull_request.
+  cancels_pr = cancel == true || cancel.to_s.include?(IS_PR)
+  cancels = cancel == true || cancel.is_a?(String)
+  if pr
     if conc.nil?
-      add.call("concurrency", "#{what} trigger without a concurrency block")
-    elsif group.include?(OLD_RULE)
-      add.call("concurrency", "group '#{group}' is the old form (pushes to v3 never cancelled); use '<name>-${{ #{RULE} }}'")
+      add.call("concurrency", "pull_request trigger without a concurrency block")
     elsif !group.include?(RULE)
       add.call("concurrency", "group '#{group}' is not '<name>-${{ #{RULE} }}'")
-    elsif cancel != true
-      add.call("concurrency", "cancel-in-progress is not true")
+    elsif !cancels_pr
+      add.call("concurrency", "cancel-in-progress is not true on pull_request")
     end
+  elsif push && cancels && group.sub(RULE, "") =~ /github\.(ref|ref_name|head_ref|sha)\b/
+    add.call("concurrency", "group '#{group}' cancels by ref on push; use '<name>-${{ #{RULE} }}'")
   end
 
   # permissions
@@ -332,7 +329,7 @@ GOOD = <<~YAML
   permissions:
     contents: read
   concurrency:
-    group: good-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+    group: good-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
     cancel-in-progress: true
   jobs:
     test:
@@ -371,12 +368,6 @@ FAULTS = [
    "good-${{ #{RULE} }}", "good-${{ github.ref }}"],
   ["no concurrency block", "concurrency",
    "concurrency:\n  group: good-${{ #{RULE} }}\n  cancel-in-progress: true\n", ""],
-  ["the old pull-request-only group", "concurrency",
-   "good-${{ #{RULE} }}", "good-${{ #{OLD_RULE} }}"],
-  ["a group that never cancels a push (run id for everything but pull requests)", "concurrency",
-   "good-${{ #{RULE} }}", "good-${{ github.event_name != 'pull_request' && github.run_id || github.ref }}"],
-  ["cancel-in-progress only on pull requests", "concurrency",
-   "cancel-in-progress: true", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}"],
   ["cancel-in-progress false", "concurrency",
    "cancel-in-progress: true", "cancel-in-progress: false"],
   ["macOS in the pull_request branch of the matrix", "macos-on-pr",
@@ -453,16 +444,11 @@ def self_test
     found = check_file(wide)
     failures << "a workspace-wide check is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
 
-    # A workflow that starts only on push to a branch needs the block too; one on tags does not.
-    pushed = File.join(dir, "pushed.yml")
-    push_only = GOOD.sub(%Q(  pull_request:\n    paths: ["crates/good/**", ".github/workflows/good.yml"]\n), "")
-    File.write(pushed, push_only)
-    found = check_file(pushed)
-    failures << "a push-only workflow with the block is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
-    File.write(pushed, push_only.sub("concurrency:\n  group: good-${{ #{RULE} }}\n  cancel-in-progress: true\n", ""))
-    rules = check_file(pushed).map(&:rule)
-    failures << "a push-only workflow without the block: expected [concurrency], got #{rules.inspect}" unless rules == ["concurrency"]
-    failures << "the push-only fixture was not built" if push_only == GOOD || File.read(pushed).include?("concurrency:")
+    # cancel-in-progress as an expression that is true on pull_request is the same rule.
+    expr = File.join(dir, "expr.yml")
+    File.write(expr, GOOD.sub("cancel-in-progress: true", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}"))
+    found = check_file(expr)
+    failures << "cancel-in-progress as an expression is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
 
     # `*` stays inside one segment: `*.rs` is the root's own files, not every crate's.
     flat = File.join(dir, "flat.yml")

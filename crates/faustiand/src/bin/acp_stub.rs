@@ -4,8 +4,8 @@
 //! containing "permission" first asks for a permission (options `allow` = allow once, `reject` =
 //! reject once), waits for the answer and adds it to the echo ("(allowed)", "(rejected)",
 //! "(cancelled)"); one containing "exit" ends the process; one containing "refuse" ends its turn
-//! with `stopReason` "refusal". `session/new` writes the stub's pid to `stub.pid` in the session's
-//! folder; in a folder whose name contains "no-session" it then fails.
+//! with `stopReason` "refusal". In a folder whose name contains "no-session", `session/new`
+//! fails, after the stub wrote its pid to `stub.pid` in that folder.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -33,11 +33,11 @@ fn main() {
             ),
             "session/new" => {
                 let cwd = m["params"]["cwd"].as_str().unwrap_or("");
-                let _ = std::fs::write(
-                    std::path::Path::new(cwd).join("stub.pid"),
-                    std::process::id().to_string(),
-                );
                 if cwd.contains("no-session") {
+                    let _ = std::fs::write(
+                        std::path::Path::new(cwd).join("stub.pid"),
+                        std::process::id().to_string(),
+                    );
                     send(
                         &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "no session here"}}),
                     );

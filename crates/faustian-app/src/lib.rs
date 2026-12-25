@@ -10,7 +10,6 @@ use std::time::Duration;
 
 pub mod chat;
 pub mod hub;
-pub mod last;
 pub mod shell;
 
 /// Height of the native top bar, logical px. The island fills the rest.
@@ -39,10 +38,6 @@ pub struct Args {
     /// this text, and quit (exit 0) when the agent's whole answer is drawn on the chat page;
     /// exit 1 at the exit timer.
     pub smoke_chat: Option<String>,
-    /// Hidden: open the last chat again once the hub is there (`last`), and quit (exit 0) when
-    /// its last agent answer is drawn on the chat page, or with `nothing_to_reopen` (exit 0)
-    /// when the hub no longer has it; exit 1 at the exit timer.
-    pub smoke_reopen: bool,
 }
 
 impl Args {
@@ -53,7 +48,7 @@ impl Args {
     }
 }
 
-pub const USAGE: &str = "usage: faustian-app [--hidden] [--smoke | --smoke-chat TEXT | --smoke-reopen] [--exit-after-ms N] | --hub-check | --chat-check TEXT | --hubd";
+pub const USAGE: &str = "usage: faustian-app [--hidden] [--smoke | --smoke-chat TEXT] [--exit-after-ms N] | --hub-check | --chat-check TEXT | --hubd";
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut out = Args::default();
@@ -64,10 +59,6 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
             "--hub-check" => out.hub_check = true,
             "--smoke-chat" => {
                 out.smoke_chat = Some(it.next().ok_or("--smoke-chat needs a text")?);
-                out.hidden = true;
-            }
-            "--smoke-reopen" => {
-                out.smoke_reopen = true;
                 out.hidden = true;
             }
             "--chat-check" => out.chat_check = Some(it.next().ok_or("--chat-check needs a text")?),
@@ -143,8 +134,6 @@ mod tests {
             sc.hidden && sc.smoke_chat.as_deref() == Some("hi"),
             "a smoke chat is hidden"
         );
-        let re = parse_args(s(&["--smoke-reopen"])).unwrap();
-        assert!(re.smoke_reopen && re.hidden, "a smoke reopen is hidden");
     }
 
     #[test]

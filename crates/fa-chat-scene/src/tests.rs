@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde_json::json;
 
 use crate::{
-    checks::{agent_texts, parse_probe, streamed, type_and_send},
+    checks::{CLAUDE_DOT, Seen, agent_texts, parse_probe, streamed, styled, type_and_send},
     files::{Files, URLS, boot_js, csp},
 };
 
@@ -43,7 +43,9 @@ fn the_origin_serves_the_page_the_shim_the_bridge_and_v2s_files() {
 fn boot_and_csp_keep_scripts_out_of_markup() {
     assert!(!boot_js(&json!({ "x": "</script>" })).contains("</script>"));
     let c = csp();
-    assert!(c.contains("style-src-attr 'unsafe-inline'"));
+    // The app's CSP, unchanged: v2's style attributes must work without 'unsafe-inline'.
+    assert_eq!(c, s1_bridge::origin::CSP);
+    assert!(!c.contains("unsafe-inline"));
     assert!(c.contains("script-src 'self'"));
     assert!(!c.contains("unsafe-eval"));
 }
@@ -57,6 +59,19 @@ fn the_probe_and_the_stream_checks_read_what_they_should() {
         ("draft", true)
     );
     assert!(parse_probe("not json").is_none());
+    let raw = serde_json::to_string(
+        r#"{"log":"","input":"","bar":"","dot":{"style":"background:#d97757","bg":"rgb(217, 119, 87)"}}"#,
+    )
+    .unwrap();
+    let seen = parse_probe(&raw).unwrap();
+    assert!(styled(&seen, CLAUDE_DOT), "{seen:?}");
+    let mut dropped = seen.clone();
+    dropped.dot_bg = "rgb(120, 120, 130)".into();
+    assert!(
+        !styled(&dropped, CLAUDE_DOT),
+        "the stylesheet's colour, not the attribute's"
+    );
+    assert!(!styled(&Seen::default(), CLAUDE_DOT), "no dot drawn");
     let u =
         json!({ "items": [{ "kind": "user", "text": "a" }, { "kind": "agent", "text": "ec" }] });
     assert_eq!(agent_texts(&u), vec!["ec".to_string()]);

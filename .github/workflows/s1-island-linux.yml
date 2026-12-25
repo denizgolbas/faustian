@@ -15,11 +15,9 @@ on:
 permissions:
   contents: read
 
-# One group per pull request and one for v3: a newer push replaces the run that is still going,
-# so only the newest head is tested, with everything (macOS too on v3). Manual and scheduled
-# runs are alone in their group and are never cancelled.
 concurrency:
-  group: s1-island-linux-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+  # A new push to the same pull request cancels its older runs; pushes to v3 never cancel.
+  group: s1-island-linux-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:

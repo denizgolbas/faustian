@@ -34,11 +34,12 @@ on:
       - ".github/workflows/schema.yml"
   workflow_dispatch:
 
-# One group per pull request and one for v3: a newer push replaces the run that is still going,
-# so only the newest head is tested, with everything (macOS too on v3). Manual and scheduled
-# runs are alone in their group and are never cancelled.
+# Pull requests: a newer push to the PR replaces the run that is still going for it.
+# Pushes to v3 and manual runs are never cancelled: each such run is alone in its group, so two
+# merges close together both get their full run (and the macOS legs of a push are not thrown
+# away by the next push).
 concurrency:
-  group: schema-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+  group: schema-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:

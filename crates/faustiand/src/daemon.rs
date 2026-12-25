@@ -1,7 +1,5 @@
 //! The hub's life: begin (lock, `hub.json` starting), cookie, listen, `ready`, serve until
-//! `hub.stop`, a signal, or idle (no client connected and no agent at work for the idle time:
-//! idle chats do not keep it), then stop: every agent is shut down (stdin closed, then killed
-//! with what it started).
+//! `hub.stop`, a signal, or idle (no connection and no chat for the idle time), then stop.
 
 use crate::hub::{Hub, Say};
 use faustian_hub_life::{Begin, HubInfo, Root, SystemClock};
@@ -13,17 +11,15 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 pub struct Opts {
-    /// Exit after this long with no client connected and no agent at work; zero: never.
+    /// Exit after this long with no connection and no chat; zero: never.
     pub idle: Duration,
 }
 
-/// The default idle time: short, so the hub and its agents end soon after the window closes,
-/// yet long enough to outlast a reconnect or the app being started again.
-pub const IDLE: Duration = Duration::from_secs(30);
-
 impl Default for Opts {
     fn default() -> Self {
-        Opts { idle: IDLE }
+        Opts {
+            idle: Duration::from_secs(600),
+        }
     }
 }
 
@@ -85,17 +81,11 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         serve.cookie = Some(cookie);
         serve.features = vec!["page".into()];
         let server = Server::new(serve, ops.clone());
-        ops.set_server(server.clone());
-        let loaded = ops.load();
-        if loaded > 0 {
-            (say)("chats.loaded", json!({"chats": loaded}));
-        }
         hub.ready()?;
         let srv = server.clone();
         let serving = tokio::spawn(async move { srv.serve(listener).await });
         let why = wait_for_stop(&server, &ops, &mut stop_rx, opts.idle).await;
         ops.stop_agents().await;
-        ops.save_dirty();
         serving.abort();
         Ok::<_, io::Error>(why)
     });
@@ -136,10 +126,7 @@ async fn wait_for_stop(
             }
             _ = terminated() => return "signal",
             _ = tick.tick() => {
-                ops.save_dirty();
-                // No client and no agent at work: idle (the window closed, say). Idle chats do not
-                // keep the hub; their agents end with it.
-                if !server.conns().is_empty() || ops.working_count() > 0 {
+                if !server.conns().is_empty() || ops.chat_count() > 0 {
                     quiet_since = tokio::time::Instant::now();
                 } else if !idle.is_zero() && quiet_since.elapsed() >= idle {
                     return "idle";
@@ -166,19 +153,4 @@ async fn terminated() {
 #[cfg(not(unix))]
 async fn terminated() {
     let _ = tokio::signal::ctrl_c().await;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_hub_waits_briefly_after_its_last_client() {
-        let idle = Opts::default().idle;
-        assert!(idle >= Duration::from_secs(10), "a reconnect fits in it");
-        assert!(
-            idle <= Duration::from_secs(60),
-            "the window closed: end soon"
-        );
-    }
 }
