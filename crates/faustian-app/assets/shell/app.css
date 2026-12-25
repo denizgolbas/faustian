@@ -20,6 +20,10 @@
   display: none !important;
 }
 
+/* The new agent dialog's foot note keeps its line breaks: "Giriş yap" puts the sign-in command on
+   a line of its own. */
+.ajanlar .na-modal .foot .err { white-space: pre-line; }
+
 /* The rename dialog (rowmenu.js), in v2's dialog look. */
 .fa-rename input {
   height: 30px;
