@@ -5,6 +5,10 @@
 
 #[cfg(target_os = "macos")]
 mod mac;
+/// The window: the top bar and the islands, on the platform's island host (`mac::host`; the
+/// Linux and Windows hosts give the same interface).
+#[cfg(target_os = "macos")]
+mod window;
 
 use fa_chat_pane::{Call, ChatPane, HubIn, Out};
 use faustian_app::hub::{self, FromHub, HUBD_ARG, ToHub};

@@ -77,6 +77,18 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
     Ok(out)
 }
 
+/// Where a new chat's agent works: the folder the app was started in (`cwd`), unless that is
+/// a file system root (an app started from the Finder or a launcher gets `/`); then the home
+/// folder; `/` only when neither is known.
+pub fn chat_folder(
+    cwd: Option<std::path::PathBuf>,
+    home: Option<std::path::PathBuf>,
+) -> std::path::PathBuf {
+    cwd.filter(|d| d.parent().is_some())
+        .or(home)
+        .unwrap_or_else(|| std::path::PathBuf::from("/"))
+}
+
 /// One event line on stdout (JSON), for the checks that run the window hidden.
 pub fn event_line(event: &str, fields: serde_json::Value) -> String {
     let mut v = serde_json::json!({"event": event, "os": std::env::consts::OS});
@@ -121,6 +133,22 @@ mod tests {
         assert!(
             sc.hidden && sc.smoke_chat.as_deref() == Some("hi"),
             "a smoke chat is hidden"
+        );
+    }
+
+    #[test]
+    fn a_chat_works_where_the_app_was_started_but_never_in_the_root() {
+        use std::path::PathBuf;
+        let (work, home) = (PathBuf::from("/srv/work"), PathBuf::from("/home/u"));
+        assert_eq!(chat_folder(Some(work.clone()), Some(home.clone())), work);
+        assert_eq!(
+            chat_folder(Some(PathBuf::from("/")), Some(home.clone())),
+            home
+        );
+        assert_eq!(chat_folder(None, Some(home.clone())), home);
+        assert_eq!(
+            chat_folder(Some(PathBuf::from("/")), None),
+            PathBuf::from("/")
         );
     }
 
