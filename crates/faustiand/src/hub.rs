@@ -48,9 +48,10 @@
 //!   `permission` meanwhile) with an "allow once" or "reject" option. Questions still open when
 //!   the turn stops or ends are answered "cancelled".
 //! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn, signIn?, plan?, running,
-//!   models, model, levels, level}]}` (folders
+//!   models, model, levels, level, limit?, resetsAt?}]}` (folders
 //!   under `<root>/accounts`); one not signed in has `signIn: {command, then}`, the command to
-//!   paste in a terminal and what to type in it after (`/login`)
+//!   paste in a terminal and what to type in it after (`/login`); one whose last turn stopped
+//!   at its usage limit has `limit: true` (and `resetsAt`, ms, when the agent said) until then
 //! - `chats.list` → `ChatSummary` rows of the open chats
 //! - `events.subscribe {kinds?, since?}` → `{sub, seq, list, reset?}`, then `chat.list` events
 //!   when the list changes ([`crate::events`]); `events.unsubscribe {sub}`
@@ -1995,7 +1996,10 @@ impl Hub {
     /// of its chats are at work (`running`: starting, in a turn or asking) and the model and
     /// effort choices a new agent of it can start on (`models`, `levels` as `{value, name}`;
     /// `model`, `level`: the ones its agents were on), from the settings its agents offered last,
-    /// else another account's (all are Claude Code; v2's new agent dialog does the same).
+    /// else another account's (all are Claude Code; v2's new agent dialog does the same). An
+    /// account whose last turn to end stopped at its usage limit has `limit: true` and the
+    /// `resetsAt` its agent said, until that time passes or a later turn ends otherwise (no
+    /// usage read from Anthropic: that needs the account's token).
     fn accounts(&self) -> Vec<Value> {
         let mut rows = agent::list_accounts(&self.root);
         let chats = self.chats.lock().unwrap();
@@ -2008,6 +2012,7 @@ impl Hub {
                 .map(|e| e.chat.seen_options.clone())
         };
         let any = latest(None).unwrap_or_default();
+        let now = Timestamp::now().as_millisecond();
         for row in &mut rows {
             let id = row["id"].as_str().unwrap_or("").to_string();
             let running = chats
@@ -2036,6 +2041,21 @@ impl Hub {
             row["model"] = current(model);
             row["levels"] = choices(level, 10);
             row["level"] = current(level);
+            // At its usage limit: the account's last turn to end stopped there, and the limit
+            // has not opened again since (as far as the agent said when).
+            let last_turn = chats
+                .values()
+                .filter(|e| e.chat.account == id && e.chat.stop.is_some())
+                .max_by_key(|e| e.chat.last_activity);
+            if let Some(e) = last_turn
+                && e.chat.stop == Some("limit")
+                && e.chat.resets_at.is_none_or(|at| at > now)
+            {
+                row["limit"] = json!(true);
+                if let Some(at) = e.chat.resets_at {
+                    row["resetsAt"] = json!(at);
+                }
+            }
         }
         rows
     }
