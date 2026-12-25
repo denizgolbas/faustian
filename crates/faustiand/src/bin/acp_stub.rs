@@ -32,6 +32,13 @@
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens). One containing "commands?" sends an
 //! `available_commands_update`: review and compact, with login and logout among them.
+//!
+//! Subagents: a prompt containing "run-subagent" runs one, as Claude's adapter reports it when
+//! asked to: the Task tool call (`toolu_task`), the subagent starting (`subagent_update`, session
+//! "sub-1"), the task handed to it (`session_message`), its tool call (`toolu_sub_read`, from its
+//! own session, naming the Task as its parent) with its own text, plan and usage (not the chat's),
+//! the tool call's end (without the parent), its report, its end, and the Task's end. With
+//! "leave-running" in the prompt it is session "sub-2" and stops after its tool call, running.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -211,6 +218,71 @@ fn main() {
                             {"name": "compact"},
                             {"name": "Logout", "description": "Sign out"}]}}}),
                     );
+                }
+                if text.contains("run-subagent") {
+                    let leave = text.contains("leave-running");
+                    let child = if leave { "sub-2" } else { "sub-1" };
+                    let up = |from: &str, u: Value| {
+                        send(
+                            &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": from, "update": u}}),
+                        )
+                    };
+                    let me = sid.as_str().unwrap_or_default();
+                    up(
+                        me,
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_task", "title": "Task",
+                        "kind": "think", "status": "in_progress"}),
+                    );
+                    up(
+                        me,
+                        json!({"sessionUpdate": "subagent_update", "sessionId": child,
+                        "title": "Find the start", "description": "Explore", "state": {"state": "running"}}),
+                    );
+                    up(
+                        me,
+                        json!({"sessionUpdate": "session_message", "senderSessionId": me,
+                        "recipientSessionId": child, "messageId": "toolu_task",
+                        "content": [{"type": "text", "text": "Find where the hub starts"}]}),
+                    );
+                    up(
+                        child,
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_sub_read",
+                        "title": "Read main.rs", "kind": "read", "status": "pending",
+                        "rawInput": {"file_path": "src/main.rs"},
+                        "_meta": {"claudeCode": {"toolName": "Read", "parentToolUseId": "toolu_task"}}}),
+                    );
+                    up(
+                        child,
+                        json!({"sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": "a subagent's own words"}}),
+                    );
+                    up(
+                        child,
+                        json!({"sessionUpdate": "usage_update", "used": 1, "size": 2}),
+                    );
+                    if !leave {
+                        up(
+                            child,
+                            json!({"sessionUpdate": "tool_call_update", "toolCallId": "toolu_sub_read",
+                            "status": "completed"}),
+                        );
+                        up(
+                            me,
+                            json!({"sessionUpdate": "session_message", "senderSessionId": child,
+                            "recipientSessionId": me,
+                            "content": [{"type": "text", "text": "It starts in main.rs"}]}),
+                        );
+                        up(
+                            me,
+                            json!({"sessionUpdate": "subagent_update", "sessionId": child,
+                            "state": {"state": "completed", "stopReason": "end_turn"}}),
+                        );
+                        up(
+                            me,
+                            json!({"sessionUpdate": "tool_call_update", "toolCallId": "toolu_task",
+                            "status": "completed"}),
+                        );
+                    }
                 }
                 if text.contains("make-plan") {
                     let plan = |first: &str| {

@@ -632,9 +632,13 @@ impl Agent {
                 "initialize",
                 json!({
                     "protocolVersion": PROTOCOL_VERSION,
+                    // `subagents`: Claude's adapter reports a subagent as its own updates
+                    // (`subagent_update`, `session_message`, its session's tool calls), not as
+                    // one opaque tool call.
                     "clientCapabilities": {
                         "fs": {"readTextFile": false, "writeTextFile": false},
-                        "terminal": false
+                        "terminal": false,
+                        "subagents": {}
                     },
                     "clientInfo": {"name": "faustian", "title": "Faustian", "version": env!("CARGO_PKG_VERSION")}
                 }),

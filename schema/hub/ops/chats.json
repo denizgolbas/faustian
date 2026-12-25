@@ -61,6 +61,11 @@
           "minimum": 0,
           "description": "With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say."
         },
+        "subagents": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many of its subagents run now (subagent items with state running); 0 when none."
+        },
         "title": {
           "type": "string"
         },

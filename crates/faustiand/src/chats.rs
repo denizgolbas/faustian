@@ -92,6 +92,8 @@ pub struct Chat {
     /// The agent's slash commands (`{name, description}`), as it last said; none while no agent
     /// runs.
     pub commands: Vec<Value>,
+    /// How many of its subagents run now (the hub counts them).
+    pub subagents: usize,
 }
 
 impl Chat {
@@ -121,6 +123,7 @@ impl Chat {
             queued: Vec::new(),
             usage: None,
             commands: Vec::new(),
+            subagents: 0,
         }
     }
 
@@ -224,6 +227,7 @@ impl Chat {
             "important": self.important,
             "options": self.options,
             "outcome": self.outcome(),
+            "subagents": self.subagents,
             "lastActivity": self.last_activity,
         });
         if let Some(at) = self.resets_at.filter(|_| self.outcome() == "limit") {
