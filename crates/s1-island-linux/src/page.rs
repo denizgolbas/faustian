@@ -13,9 +13,10 @@ pub const START: &str = "/index.html";
 
 const HTML: &str = "text/html; charset=utf-8";
 
-/// The file behind a request URL: only on the probe origin.
+/// The file behind a request URL: only on the probe origin. This host is the Linux one, so
+/// the request has the Linux spelling whatever OS this code is tested on.
 pub fn serve(url: &str) -> Option<Asset> {
-    origin::request_path(url, KIND).and_then(asset)
+    origin::request_path_on(url, KIND, Platform::Linux).and_then(asset)
 }
 
 /// The navigation rule of the probe page: its own origin only.
@@ -62,6 +63,9 @@ mod tests {
         assert_eq!(asset("/bridge.js").unwrap().body, assets::BRIDGE_JS);
         assert!(serve("faustian-island://probe/island.js").is_some());
         assert!(serve("faustian-island://bridge/index.html").is_none());
+        // This host has no host names: the WebView2 spelling is not its origin.
+        assert!(serve("faustian-island://probe.localhost/island.js").is_none());
+        assert!(serve("https://faustian-island.probe.localhost/island.js").is_none());
         assert!(allow("faustian-island://probe/index.html"));
         assert!(!allow("faustian-island://stranger/index.html"));
         assert!(!allow("https://example.com/"));

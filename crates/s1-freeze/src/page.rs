@@ -55,8 +55,14 @@ mod tests {
         }
         assert_eq!(asset("/bridge.js").unwrap().body, assets::BRIDGE_JS);
         assert!(asset("/../Cargo.toml").is_none());
-        assert!(serve("faustian-island://freeze/page.js").is_some());
-        assert!(serve("faustian-island://probe/page.js").is_none());
+        // The request URL is spelled per OS (`<kind>.localhost` as the host on WebView2).
+        assert!(serve(&origin::start_url(KIND, "/page.js")).is_some());
+        assert!(serve(&origin::start_url("probe", "/page.js")).is_none());
+        let other = match Platform::current() {
+            Platform::Win => Platform::Linux,
+            Platform::Mac | Platform::Linux => Platform::Win,
+        };
+        assert!(serve(&origin::start_url_on(KIND, "/page.js", other)).is_none());
         assert!(!allow("https://example.com/"));
     }
 
