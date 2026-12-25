@@ -62,6 +62,10 @@ pub enum App {
     Slot(Option<Slot>),
     /// The new agent dialog opened.
     Dialog,
+    /// Sign this account in (the dialog's "Giriş yap"): the window opens its sign-in (as v2
+    /// did, Claude Code with the account's folder as `CLAUDE_CONFIG_DIR`), then sends
+    /// `ShellIn::Accounts` so the accounts are read again.
+    SignIn(String),
     /// `agent.start` made this chat (it is shown too: an [`App::Show`] follows).
     Started { chat: String, start: Start },
     /// `agent.start` failed.
@@ -104,12 +108,25 @@ pub enum HubIn {
 /// A tagged call waiting for its answer.
 #[derive(Debug, Clone)]
 enum Waiting {
-    Accounts,
-    Start { start: Start, dialog: bool },
+    /// `dialog`: the new agent dialog is told the accounts too (`newAccounts`).
+    Accounts {
+        dialog: bool,
+    },
+    Start {
+        start: Start,
+        dialog: bool,
+    },
     Close(String),
     Forget(String),
-    Rename { chat: String, nickname: String },
-    Flag { chat: String, flag: Flag, on: bool },
+    Rename {
+        chat: String,
+        nickname: String,
+    },
+    Flag {
+        chat: String,
+        flag: Flag,
+        on: bool,
+    },
     Continue(String),
     History,
     Resume(String),
@@ -171,7 +188,11 @@ impl ShellPane {
 
     /// The hub calls to make first: the chat list as a stream, the accounts.
     pub fn start(&mut self) -> Vec<Out> {
-        let accounts = self.call("accounts.list", json!({}), Waiting::Accounts);
+        let accounts = self.call(
+            "accounts.list",
+            json!({}),
+            Waiting::Accounts { dialog: false },
+        );
         vec![
             Out::Hub(Call {
                 op: "events.subscribe",
@@ -259,6 +280,15 @@ impl ShellPane {
             .and_then(|c| c["key"].as_str())
             .unwrap_or(name)
             .to_string()
+    }
+
+    /// Reads the accounts again (a sign-in done): the page and the new agent dialog get them.
+    pub fn read_accounts(&mut self) -> Vec<Out> {
+        vec![self.call(
+            "accounts.list",
+            json!({}),
+            Waiting::Accounts { dialog: true },
+        )]
     }
 
     /// Deletes `chat` (open or closed).
@@ -392,8 +422,11 @@ impl ShellPane {
                     .into_iter()
                     .collect();
                 out.push(Out::App(App::Dialog));
+                // A sign-in may have changed since the list was read.
+                out.extend(self.read_accounts());
                 out
             }
+            Ask::SignIn(account) => vec![Out::App(App::SignIn(account))],
             Ask::Start(s) => self.start_from(s, true),
             Ask::Close { chat, stop } => self.close(&chat, stop),
             Ask::Forget(chat) => self.forget(&self.key_of(&chat)),
@@ -426,12 +459,19 @@ impl ShellPane {
                     return vec![];
                 };
                 match (self.waiting.remove(at).1, result) {
-                    (Waiting::Accounts, Ok(v)) => {
+                    (Waiting::Accounts { dialog }, Ok(v)) => {
                         self.shell.accounts = Account::list(&v);
-                        self.state().into_iter().collect()
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        if dialog {
+                            let accounts = self.shell.dialog_accounts();
+                            out.extend(self.to_page(state::area_msg(
+                                json!({ "op": "newAccounts", "accounts": accounts, "best": null }),
+                            )));
+                        }
+                        out
                     }
                     // No accounts: the page offers `claude` (a new root).
-                    (Waiting::Accounts, Err(_)) => vec![],
+                    (Waiting::Accounts { .. }, Err(_)) => vec![],
                     (Waiting::History, Ok(v)) => {
                         self.shell.history = v
                             .get("list")

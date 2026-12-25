@@ -2,7 +2,9 @@
 //! `faustiand` with a stand-in ACP agent. The page side is played by this test, as v2's shell
 //! page (through the host's compat script) would: it says `sys.ready`, opens the new agent
 //! dialog, starts an agent with a first message, and reads the `shell.state`s the island would
-//! get: the chat shows up in the list, shown, and its turn ends there.
+//! get: the chat shows up in the list, shown, and its turn ends there. Then the list's calls on
+//! it: renamed, starred, closed at work (refused, then with stop), found in the history, opened
+//! again, deleted.
 //!
 //! One binary, three parts (no harness): run by cargo it is the test; with
 //! `FA_SHELL_LIVE_ROLE=hub` (the hub client starts it so) it is the hub, `faustiand::daemon`;
@@ -48,7 +50,8 @@ fn say(v: &Value) {
     let _ = out.flush();
 }
 
-/// The stand-in agent: ACP over stdio; a prompt is answered "echo: <text>" in four pieces.
+/// The stand-in agent: ACP over stdio; a prompt is answered "echo: <text>" in four pieces, but
+/// "slow" not at all.
 fn agent() {
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
@@ -69,6 +72,10 @@ fn agent() {
                     .flatten()
                     .filter_map(|p| p["text"].as_str())
                     .collect();
+                // "slow" is never answered: the turn runs until the chat is closed.
+                if text == "slow" {
+                    continue;
+                }
                 let answer: Vec<char> = format!("echo: {text}").chars().collect();
                 for piece in answer.chunks(answer.len().div_ceil(4).max(1)) {
                     let s: String = piece.iter().collect();
@@ -224,6 +231,12 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         assert_eq!(row["name"], "Ada");
         assert_eq!(row["state"], "idle");
 
+        // agent.start made the account's folder, with no sign-in in it: read again (as after a
+        // sign-in), the hub says it is signed out.
+        to_shell.send(ShellIn::Accounts).unwrap();
+        let s = state_until(&mut out_rx, &mut seen, |s| s["accounts"][0]["signedIn"] == false).await;
+        assert_eq!(s["accounts"][0]["id"], "claude");
+
         // The island made again: the new page is drawn as it was.
         to_shell.send(ShellIn::Gone).unwrap();
         to_shell.send(ShellIn::Ready).unwrap();
@@ -249,7 +262,27 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         .await;
         assert_eq!(rows(&st, "chats")[0]["title"], "hello shell", "{st}");
 
+        // At work (a turn that does not end): v2's X sends close without stop, the hub refuses,
+        // the window is told and the chat stays; after v2's "Durdur ve kapat" it is closed.
+        app.hub()
+            .call_raw("chat.send", json!({"chat": chat, "text": "slow"}))
+            .await
+            .unwrap();
+        state_until(&mut out_rx, &mut seen, |s| rows(s, "chats").iter().any(|c| c["state"] == "running")).await;
         to_shell.send(area(json!({"op": "close", "chat": chat}))).unwrap();
+        let refused = loop {
+            match next(&mut out_rx).await {
+                ToWindow::App(App::Called { method: "chat.close", error, .. }) => break error,
+                ToWindow::App(App::Hide(_)) => panic!("a chat at work closed without stop"),
+                other => seen.push(other),
+            }
+        };
+        let refused = refused.expect("refused without stop");
+        assert!(refused.contains("NEEDS_CONFIRM") || refused.contains("at work"), "{refused}");
+        let still = app.hub().call_raw("chats.list", json!({})).await.unwrap();
+        assert_eq!(still[0]["state"], "running", "{still}");
+
+        to_shell.send(area(json!({"op": "close", "chat": chat, "stop": true}))).unwrap();
         let hidden = loop {
             match next(&mut out_rx).await {
                 ToWindow::App(App::Hide(c)) => break c,

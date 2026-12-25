@@ -7,3 +7,18 @@
 #bar [data-act="mode"] {
   display: none !important;
 }
+
+/* A failed chat's reason (its last notice, marked by the shim): read as an error, with what to
+   do (a command to sign in, say) selectable. */
+#log > .notice.fa-failed {
+  color: var(--vscode-errorForeground, #f48771);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--vscode-errorForeground, #f48771) 40%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 8%, transparent);
+  white-space: pre-wrap;
+  user-select: text;
+}

@@ -21,17 +21,20 @@ pub const AREA: &str = "ajanlar";
 const CLAUDE_COLOR: &str = "#d97757";
 
 /// An account as `accounts.list` gives it: its id (what `agent.start {account}` takes), the
-/// name the user gave it, its sign-in when the hub says.
+/// name the user gave it, its sign-in and its tool when the hub says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     pub id: String,
     pub label: Option<String>,
+    /// `signedIn`: false when the account's folder on the hub's root has no sign-in.
     pub signed_in: Option<bool>,
+    /// `tool` (`claude`, …).
+    pub tool: Option<String>,
 }
 
 impl Account {
-    /// An `accounts.list` row (`{id, label?, signedIn?, …}`); a row with neither an id nor a
-    /// label is none.
+    /// An `accounts.list` row (`{id, label?, tool?, signedIn?, …}`); a row with neither an id
+    /// nor a label is none.
     pub fn of(row: &Value) -> Option<Account> {
         let s = |k: &str| row[k].as_str().map(str::to_string);
         let label = s("label");
@@ -39,6 +42,7 @@ impl Account {
             id: s("id").or_else(|| label.clone())?,
             label,
             signed_in: row["signedIn"].as_bool(),
+            tool: s("tool").filter(|t| !t.is_empty()),
         })
     }
 
@@ -206,7 +210,7 @@ pub fn chat_row(c: &Value) -> Value {
 
 /// The accounts the page offers: the hub's, or `claude` on a new root (the folder agent.start
 /// makes; sign it in with `CLAUDE_CONFIG_DIR=<root>/accounts/claude claude`).
-fn accounts_or_claude(accounts: &[Account]) -> Vec<(String, String, Option<bool>)> {
+fn accounts_or_claude(accounts: &[Account]) -> Vec<(String, String, Option<bool>, String)> {
     let mut out: Vec<_> = accounts
         .iter()
         .map(|a| {
@@ -214,11 +218,12 @@ fn accounts_or_claude(accounts: &[Account]) -> Vec<(String, String, Option<bool>
                 a.id.clone(),
                 a.label.clone().unwrap_or_else(|| a.id.clone()),
                 a.signed_in,
+                a.tool.clone().unwrap_or_else(|| "claude".into()),
             )
         })
         .collect();
     if out.is_empty() {
-        out.push(("claude".into(), "claude".into(), None));
+        out.push(("claude".into(), "claude".into(), None, "claude".into()));
     }
     out
 }
@@ -228,9 +233,9 @@ impl Shell {
     pub fn state(&self) -> Value {
         let accounts: Vec<Value> = accounts_or_claude(&self.accounts)
             .into_iter()
-            .map(|(id, label, signed)| {
+            .map(|(id, label, signed, tool)| {
                 json!({
-                    "id": id, "tool": "claude", "label": label, "plan": "", "used": 0,
+                    "id": id, "tool": tool, "label": label, "plan": "", "used": 0,
                     "color": CLAUDE_COLOR, "h5": null, "week": null, "opens": [],
                     "signedIn": signed.unwrap_or(true), "expired": false, "noCredit": false,
                     "group": "", "groupKey": "",
@@ -315,20 +320,27 @@ impl Shell {
         })
     }
 
-    /// The new agent dialog's data (`areaMsg {op: "newAgent", data}`): the accounts, and the
-    /// folder the app works in as the one place. A sign-in the hub does not report is not
-    /// read (`read: false`), so the dialog does not refuse to start.
-    pub fn new_agent(&self, folder: &str) -> Value {
-        let accounts: Vec<Value> = accounts_or_claude(&self.accounts)
+    /// The new agent dialog's accounts (its `data.accounts`, `newAccounts`' `accounts`). A
+    /// sign-in the hub does not report is not read (`read: false`), so the dialog does not
+    /// refuse to start; one signed out (`signedIn: false`) gets "Giriş yap" instead of
+    /// "Başlat" (`newSignIn`, [`Ask::SignIn`]).
+    pub fn dialog_accounts(&self) -> Vec<Value> {
+        accounts_or_claude(&self.accounts)
             .into_iter()
-            .map(|(id, label, signed)| {
+            .map(|(id, label, signed, tool)| {
                 json!({
-                    "id": id, "tool": "claude", "label": label, "plan": "",
+                    "id": id, "tool": tool, "label": label, "plan": "",
                     "signedIn": signed.unwrap_or(true), "read": signed.is_some(),
                     "color": CLAUDE_COLOR, "running": 0, "models": [], "levels": [],
                 })
             })
-            .collect();
+            .collect()
+    }
+
+    /// The new agent dialog's data (`areaMsg {op: "newAgent", data}`): the accounts, and the
+    /// folder the app works in as the one place.
+    pub fn new_agent(&self, folder: &str) -> Value {
+        let accounts = self.dialog_accounts();
         let path = folder.to_string();
         let name = folder
             .trim_end_matches(['/', '\\'])
@@ -374,6 +386,8 @@ pub enum Ask {
     NewAgent,
     /// Start an agent.
     Start(Start),
+    /// Sign this account in (the dialog's "Giriş yap" for a signed-out account).
+    SignIn(String),
     /// Close this chat (v2's row menu or X); `stop`: the owner agreed to stop its work.
     Close { chat: String, stop: bool },
     /// Delete this chat (the hub's `chat.forget`): a key or a nickname (the host's row menu
@@ -411,6 +425,7 @@ pub fn ask(m: &Value) -> Ask {
             match a["op"].as_str() {
                 Some("show") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Show),
                 Some("newAgent") => Ask::NewAgent,
+                Some("newSignIn") => text(&a["account"]).map_or(Ask::Nothing, Ask::SignIn),
                 Some("close") => text(&a["chat"]).map_or(Ask::Nothing, |chat| Ask::Close {
                     chat,
                     stop: a["stop"] == true,

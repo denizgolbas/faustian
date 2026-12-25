@@ -20,6 +20,7 @@ fn account(id: &str, signed_in: Option<bool>) -> Account {
         id: id.into(),
         label: None,
         signed_in,
+        tool: None,
     }
 }
 
@@ -849,4 +850,58 @@ fn the_host_row_menus_names_and_a_rows_continue_are_carried_out() {
             ..
         }]
     ));
+}
+
+#[test]
+fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
+    // faustiand's accounts.list (#264): `signedIn: false` when the account's folder has none.
+    let list = json!({"accounts": [
+        {"id": "claude", "label": "claude", "tool": "claude", "toolName": "Claude Code", "signedIn": false}
+    ]});
+    let a = Account::list(&list);
+    assert_eq!(
+        (a[0].tool.as_deref(), a[0].signed_in),
+        (Some("claude"), Some(false))
+    );
+
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    let s = state_of(&p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list.clone()),
+    }));
+    assert_eq!(s["accounts"][0]["signedIn"], false);
+    assert_eq!(s["accounts"][0]["tool"], "claude");
+
+    // The dialog: read as signed out (v2 offers "Giriş yap"), and the accounts asked again.
+    let out = p.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let acc = &page_msg(&out)["msg"]["data"]["accounts"][0];
+    assert_eq!(
+        (acc["signedIn"].clone(), acc["read"].clone()),
+        (json!(false), json!(true))
+    );
+    let c = calls(&out);
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0].op, "accounts.list");
+
+    // "Giriş yap": the window signs it in.
+    let out = p.on_page(&area(json!({"op": "newSignIn", "account": "claude"})));
+    assert_eq!(apps(&out), vec![&App::SignIn("claude".into())]);
+    assert!(calls(&out).is_empty());
+
+    // Signed in meanwhile: the window says so, the dialog gets the accounts again.
+    let out = p.read_accounts();
+    let tag = calls(&out)[0].tag.unwrap();
+    let mut now = list.clone();
+    now["accounts"][0]["signedIn"] = json!(true);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(now),
+    });
+    assert_eq!(state_of(&out)["accounts"][0]["signedIn"], true);
+    let m = page_msg(&out)["msg"].clone();
+    assert_eq!(m["op"], "newAccounts");
+    assert_eq!(m["accounts"][0]["signedIn"], true);
+    assert!(m["best"].is_null());
 }
