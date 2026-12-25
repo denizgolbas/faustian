@@ -191,7 +191,7 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 
 /// The chat page as the user sees it: the agent's mark before its answer (its initials and
 /// Claude's logo, drawn from the chat's header), the composer's buttons no hub op answers
-/// hidden ("+", "/"; the work mode is shown, wired) and v2's strings in Turkish for a Turkish
+/// hidden ("+"; "/" while the agent named no commands; the work mode is shown, wired) and v2's strings in Turkish for a Turkish
 /// user.
 #[test]
 fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turkish() {
@@ -802,6 +802,63 @@ fn the_dialogs_pick_folder_reaches_the_window() {
         )?;
         assert_eq!(pressed, "pressed");
         r.event("pick_folder", after)?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The agent's commands (faustiand's meta `commands`): "/" shows only once the agent named some;
+/// its menu lists them with their descriptions (not login or logout), and a picked one goes into
+/// the composer, then to the agent as the message.
+#[test]
+fn the_agents_commands_are_offered_behind_the_slash_button() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shown = |r: &Run| -> Result<Value, String> {
+            r.call(
+                "island.eval",
+                json!({"js": "const b = document.querySelector('#bar [data-act=\"commands\"]'); \
+                    return b ? getComputedStyle(b).display !== 'none' : null;"}),
+            )
+        };
+        chat(&r, "merhaba")?;
+        assert_eq!(shown(&r)?, false, "no commands named yet");
+        send(&r, "commands?")?;
+        drawn(&r, "echo: commands?")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "html:not(.fa-no-commands) #bar [data-act=\"commands\"]", "timeout_ms": 20000}),
+        )?;
+        assert_eq!(shown(&r)?, true);
+        r.call(
+            "island.click",
+            json!({"selector": "#bar [data-act=\"commands\"]"}),
+        )?;
+        let menu = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify([...document.querySelectorAll('#menu .it')].map((e) => e.textContent.trim()));"}),
+        )?;
+        let menu: Vec<String> = serde_json::from_str(menu.as_str().unwrap_or("[]"))
+            .map_err(|e| format!("{e}: {menu}"))?;
+        assert_eq!(menu.len(), 2, "{menu:?}");
+        assert!(
+            menu[0].starts_with("/review") && menu[0].contains("Review the changes"),
+            "{menu:?}"
+        );
+        assert!(menu[1].starts_with("/compact"), "{menu:?}");
+        r.call(
+            "island.eval",
+            json!({"js": "[...document.querySelectorAll('#menu .it')].find((e) => e.textContent.trim().startsWith('/review')).click(); return 'ok';"}),
+        )?;
+        let value = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('input').value;"}),
+        )?;
+        assert_eq!(value, "/review ");
+        r.call("island.click", json!({"selector": "#go"}))?;
+        drawn(&r, "echo: /review")?;
         Ok(())
     })();
     r.end(steps, "quit");

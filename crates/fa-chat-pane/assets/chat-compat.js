@@ -222,9 +222,10 @@
       attributeFilter: ["class"],
     });
   }
-  // The work mode button only when the chat's agent offers a mode (none before it runs); the
-  // mode menu's "Faustian" section (auto approval: no hub op for it yet) left out.
-  document.documentElement.classList.add("fa-no-mode");
+  // The work mode button only when the chat's agent offers a mode (none before it runs), the
+  // commands button only when it named commands; the mode menu's "Faustian" section (auto
+  // approval: no hub op for it yet) left out.
+  document.documentElement.classList.add("fa-no-mode", "fa-no-commands");
   const menuEl = document.getElementById("menu");
   if (menuEl) {
     new MutationObserver(() => {
@@ -240,6 +241,8 @@
       autoApprove = !!env.b.meta.autoApprove;
       const options = Array.isArray(env.b.meta.options) ? env.b.meta.options : [];
       document.documentElement.classList.toggle("fa-no-mode", !options.some((o) => o && o.category === "mode"));
+      const commands = Array.isArray(env.b.meta.commands) ? env.b.meta.commands : [];
+      document.documentElement.classList.toggle("fa-no-commands", commands.length === 0);
       failed = env.b.meta.state === "failed";
       drawAgent(env.b.meta);
     }
