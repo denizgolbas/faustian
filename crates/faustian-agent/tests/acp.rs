@@ -28,6 +28,13 @@ fn update(sid: &str, u: Value) -> Value {
     json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}})
 }
 
+/// The fake agent's settings (ACP `configOptions`): one mode option, at `mode`.
+fn modes(mode: &str) -> Value {
+    json!([{"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": mode,
+        "options": [{"value": "default", "name": "Default"}, {"value": "plan", "name": "Plan"},
+            {"value": "acceptEdits", "name": "Accept Edits"}]}])
+}
+
 fn chunk(sid: &str, kind: &str, text: &str) -> Value {
     update(
         sid,
@@ -72,7 +79,7 @@ fn fake_agent() {
             Some("session/new") => {
                 send(
                     &mut out,
-                    json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "s1"}}),
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "s1", "configOptions": modes("default")}}),
                 );
                 let names: Vec<String> = std::env::vars_os()
                     .map(|(k, _)| k.to_string_lossy().into_owned())
@@ -91,7 +98,18 @@ fn fake_agent() {
                 let sid = params["sessionId"].as_str().unwrap_or("").to_string();
                 send(&mut out, chunk(&sid, "user_message_chunk", "earlier"));
                 send(&mut out, chunk(&sid, "agent_message_chunk", "replayed"));
-                send(&mut out, json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+                send(
+                    &mut out,
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": modes("plan")}}),
+                );
+            }
+            // Sets the mode; answers with the settings now.
+            Some("session/set_config_option") => {
+                let value = params["value"].as_str().unwrap_or("");
+                send(
+                    &mut out,
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": modes(value)}}),
+                );
             }
             Some("session/cancel") => {
                 if let Some(pid) = waiting.take() {
@@ -184,6 +202,25 @@ fn fake_agent() {
                                 &sid,
                                 "agent_message_chunk",
                                 &format!("error {}", r["error"]["code"]),
+                            ),
+                        );
+                        done(&mut out, "end_turn");
+                    }
+                    // The agent changes its mode itself; then a subagent's change.
+                    "settings" => {
+                        send(
+                            &mut out,
+                            update(
+                                &sid,
+                                json!({"sessionUpdate": "config_option_update", "configOptions": modes("acceptEdits")}),
+                            ),
+                        );
+                        send(
+                            &mut out,
+                            update(
+                                &sid,
+                                json!({"sessionUpdate": "config_option_update", "configOptions": modes("default"),
+                                    "_meta": {"claudeCode": {"parentToolUseId": "toolu_1"}}}),
                             ),
                         );
                         done(&mut out, "end_turn");
@@ -290,6 +327,34 @@ async fn a_loaded_session_goes_on_without_its_replayed_history() {
         "Hello",
         "the replay is not reported: {seen:?}"
     );
+    agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_sessions_settings_are_kept_and_set() {
+    let (agent, mut events, s) = start(PermissionPolicy::Reject).await;
+    let mode = |agent: &Agent, s: &SessionId| agent.config_options(s)[0]["currentValue"].clone();
+    assert_eq!(mode(&agent, &s), "default", "from session/new");
+    assert_eq!(agent.config_options(&SessionId("none".into())), Value::Null);
+    let now = agent.set_config_option(&s, "mode", "plan").await.unwrap();
+    assert_eq!(now[0]["currentValue"], "plan");
+    assert_eq!(mode(&agent, &s), "plan");
+
+    // The agent's own update is kept, a subagent's is not; both come as events.
+    agent.prompt(&s, "settings").await.unwrap();
+    assert_eq!(mode(&agent, &s), "acceptEdits");
+    let updates = drain(&mut events)
+        .into_iter()
+        .filter(|e| matches!(e, AgentEvent::Other { update, .. } if update["sessionUpdate"] == "config_option_update"))
+        .count();
+    assert_eq!(updates, 2);
+
+    let loaded = SessionId("s9".into());
+    agent
+        .load_session(&loaded, &std::env::temp_dir())
+        .await
+        .unwrap();
+    assert_eq!(mode(&agent, &loaded), "plan", "from session/load");
     agent.shutdown().await;
 }
 

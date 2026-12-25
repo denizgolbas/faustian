@@ -12,11 +12,13 @@
 //! // its Inbound::App(env)              → to_shell.send(ShellIn::App(env))
 //! // the island gone                    → to_shell.send(ShellIn::Gone)
 //! // the app shows or starts a chat     → ShellIn::Show(chat) / ShellIn::Start(start)
+// … closes, deletes, renames, reopens, marks → ShellIn::Close / Forget / Rename / Resume / Flag
 //! // out_rx: ToWindow::Post(env)        → post it to the shell island (env.to_page_script())
-//! //         ToWindow::App(app)         → show the chat over the slot, keep the started one, …
+//! //         ToWindow::App(app)         → show the chat over the slot, keep the started one,
+//                                       drop a hidden one's island, say a failed call, …
 //! ```
 
-use fa_shell_pane::{App, Call, HubIn, Out, ShellPane, Start};
+use fa_shell_pane::{App, Call, Flag, HubIn, Out, ShellPane, Start};
 use faustian_hub_client::AppHub;
 use faustian_link::{EventStream, StreamItem, Subscription};
 use s1_bridge::envelope::Envelope;
@@ -36,6 +38,20 @@ pub enum ShellIn {
     Show(String),
     /// The app starts an agent (its own buttons).
     Start(Start),
+    /// The app closes a chat (`stop`: also when at work).
+    Close { chat: String, stop: bool },
+    /// The app deletes a chat.
+    Forget(String),
+    /// The app gives a chat another nickname (v2's page has no place for it).
+    Rename { chat: String, nickname: String },
+    /// The app opens a closed chat again and shows it.
+    Resume(String),
+    /// The app sets or clears a mark on a chat.
+    Flag { chat: String, flag: Flag, on: bool },
+    /// The app goes on with a chat's interrupted turn.
+    Continue(String),
+    /// A sign-in was done (after `App::SignIn`): the accounts are read again.
+    Accounts,
 }
 
 /// What the shell pane asks of the window.
@@ -92,6 +108,13 @@ pub async fn run(
                 Some(ShellIn::Gone) => pane.on_page_gone(),
                 Some(ShellIn::Show(chat)) => outs = pane.show(&chat),
                 Some(ShellIn::Start(s)) => outs = pane.start_agent(s),
+                Some(ShellIn::Close { chat, stop }) => outs = pane.close(&chat, stop),
+                Some(ShellIn::Forget(chat)) => outs = pane.forget(&chat),
+                Some(ShellIn::Rename { chat, nickname }) => outs = pane.rename(&chat, &nickname),
+                Some(ShellIn::Resume(chat)) => outs = pane.resume(&chat),
+                Some(ShellIn::Flag { chat, flag, on }) => outs = pane.flag(&chat, flag, on),
+                Some(ShellIn::Continue(chat)) => outs = pane.go_on(&chat),
+                Some(ShellIn::Accounts) => outs = pane.read_accounts(),
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {
@@ -106,6 +129,11 @@ pub async fn run(
             Some(item) = next(&mut events) => match item {
                 StreamItem::Event(ev) if ev.event == "chat.list" => {
                     outs = pane.on_hub(HubIn::List(list(&Value::Object(ev.data))));
+                }
+                StreamItem::Event(ev) if ev.event == "chat.gone" => {
+                    if let Some(chat) = ev.data.get("chat").and_then(Value::as_str) {
+                        outs = pane.on_hub(HubIn::Gone(chat.to_string()));
+                    }
                 }
                 // A new hub, or missed changes: its answer is the list from the start.
                 StreamItem::Reset(data) | StreamItem::Resumed { exact: false, data } => {

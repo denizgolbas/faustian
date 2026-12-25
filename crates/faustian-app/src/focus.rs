@@ -1,15 +1,28 @@
-//! Keyboard focus between the native top bar and the island under it (h5mf9j; plan/03 §4.6).
+//! Keyboard focus between the native top bar, the shell page and the chat island (h5mf9j;
+//! plan/03 §4.6).
 //!
 //! The rule itself is `s1_focus::handover::Handover`, as measured in the UI-S1.7 spike; this
 //! module gives it the app's ring and key table and names the app's stops. It has no GUI in
 //! it: the window (`src/window.rs`) feeds it keys, the island's `focus.*` and `key.*`
 //! messages and clicks, and carries out the effects it returns.
 //!
-//! The ring: region `bar` holds the top bar's stops, the title first and then one per
-//! "start a chat with this account" button while no chat is open; region `pane` is the
-//! island (the shell page, then the chat). Tab and Shift+Tab walk the stops, F6 and Shift+F6
-//! the regions; Escape in the shell page goes back to the title. In the chat page Escape is
-//! the chat's own key (it stops a running agent), so it never leaves the island.
+//! The ring, in Tab order (F6 and Shift+F6 walk its regions):
+//!
+//! | region | stops |
+//! |---|---|
+//! | `bar` | the top bar: the title, then one per "start a chat with this account" button while no chat is open |
+//! | `list` | the shell page's chat list (its part `inbox`) |
+//! | `chat` | the chat column: the shell page's chat header (its part `head`), then the chat island; F6 enters it in the chat, whose composer takes focus |
+//! | `side` | the shell page's context panel (its part `ctx`) |
+//!
+//! The shell page is one web view and up to three stops: it tells which of its parts have
+//! something to focus now (`focus.changed {parts}`), and only those are in the ring. Before
+//! it drew anything it is one stop, region `pane`. The chat island is a stop while a chat is
+//! shown. Escape stays each page's own key (v2's shell closes its menus and panels with it,
+//! the chat stops a running agent), so it never leaves an island.
+//!
+//! In the list, Up and Down move between the rows and Enter opens a row's chat; that part is
+//! the page's (`assets/shell/focus-start.js`).
 //!
 //! The key table is data (`s1_focus::keymap`): `klavye`, the one in force (plan/13, D-G).
 
@@ -20,7 +33,7 @@ use s1_focus::{
     keymap::{DEFAULT, KeyTable},
     msg::{self, Entry},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// The page side of the handover (`s1-focus`'s `focus.js`, unchanged): an island page that
 /// takes part in the window's Tab order serves it as a file and loads it after `/bridge.js`.
@@ -44,6 +57,19 @@ pub fn start_js(composer: Option<&str>, escape_leaves: bool) -> String {
     )
 }
 
+/// The shell page's start script, served as a file after [`PAGE_JS`]: it starts the handover
+/// with the page's parts ([`SHELL_PARTS`]) and makes the chat list one Tab stop with arrow
+/// keys.
+pub const SHELL_START_JS: &[u8] = include_bytes!("../assets/shell/focus-start.js");
+
+/// The islands, as the handover names them.
+pub const SHELL: &str = "shell";
+pub const CHAT: &str = "chat";
+
+/// The shell page's parts in Tab order, with the region each is in. The names are the ones
+/// `assets/shell/focus-start.js` gives `focus.js`. The chat island comes right after `head`.
+pub const SHELL_PARTS: [(&str, &str); 3] = [("inbox", "list"), ("head", "chat"), ("ctx", "side")];
+
 /// What the app does today for an action of the key table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppAction {
@@ -53,22 +79,39 @@ pub enum AppAction {
     CloseWindow,
     /// Put focus in the chat's composer.
     FocusComposer,
+    /// Show the n-th chat of the shell's list, counted from 1 as the list is drawn.
+    GotoChat(u64),
 }
 
 /// The app's answer to an action id of the key table; `None` for the actions it has nothing
 /// for yet (they are still reported as an `action` event line). The chords come from the
 /// table (`s1-focus/keys/`), not from here: in `klavye` these are ⌘. (`agent.stop`), ⌘W
-/// (`pane.close`) and ⌘Q (`app.quit`); `chat.focusComposer` has no chord there (F6 into a
-/// chat lands in its composer instead), `plan03` binds it to ⌘J.
+/// (`pane.close`), ⌘Q (`app.quit`) and ⌘1…⌘9 (`agent.goto {index}`); `chat.focusComposer`
+/// has no chord there (F6 into a chat lands in its composer instead), `plan03` binds it to ⌘J.
 ///
 /// With one window and one pane, closing the pane and quitting are both "close the window".
-pub fn app_action(id: &str) -> Option<AppAction> {
+pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
     match id {
         "agent.stop" => Some(AppAction::StopTurn),
         "pane.close" | "app.quit" => Some(AppAction::CloseWindow),
         "chat.focusComposer" => Some(AppAction::FocusComposer),
+        "agent.goto" => args
+            .and_then(|a| a["index"].as_u64())
+            .filter(|n| *n >= 1)
+            .map(AppAction::GotoChat),
         _ => None,
     }
+}
+
+/// What tells the shell page to show the n-th chat of its list ([`AppAction::GotoChat`]): the
+/// drawn order is the page's (v2's `chat-order.js`), so the page picks the row.
+/// `assets/shell/compat.js` passes a `shell.pageMsg` that is not v2's on as a DOM event and
+/// the start script listens for `page: "focus"`.
+pub fn goto_msg(n: u64) -> Envelope {
+    Envelope::event(
+        "shell.pageMsg",
+        Some(json!({"page": "focus", "msg": {"goto": n}})),
+    )
 }
 
 /// The top bar's first stop, always there: the window's title.
@@ -84,28 +127,50 @@ pub fn stop_account(stop: &str) -> Option<&str> {
     stop.strip_prefix("account:")
 }
 
-fn ring(accounts: &[String]) -> Ring {
+fn ring(accounts: &[String], parts: &[String], chat: bool) -> Ring {
     let mut bar = vec![Stop::Native(TITLE.into())];
     bar.extend(accounts.iter().map(|a| Stop::Native(account_stop(a))));
-    Ring::new(
-        vec![
-            Region {
-                name: "bar".into(),
-                stops: bar,
-            },
-            Region {
-                name: "pane".into(),
-                stops: vec![Stop::Island],
-            },
-        ],
-        TITLE,
-    )
-    .expect("the app's ring has the title and the island")
+    let mut regions = vec![Region {
+        name: "bar".into(),
+        stops: bar,
+    }];
+    for (part, region) in SHELL_PARTS {
+        let mut stops = Vec::new();
+        if parts.iter().any(|p| p == part) {
+            stops.push(Stop::part(SHELL, part));
+        }
+        if chat && region == "chat" {
+            stops.push(Stop::island(CHAT));
+        }
+        if !stops.is_empty() {
+            regions.push(Region {
+                name: region.into(),
+                stops,
+            });
+        }
+    }
+    if regions.len() == 1 {
+        // The shell page before it drew: one stop.
+        regions.push(Region {
+            name: "pane".into(),
+            stops: vec![Stop::island(SHELL)],
+        });
+    }
+    Ring::new(regions, TITLE)
+        .expect("the app's ring has the title and an island")
+        .with_home(&Stop::island(CHAT))
 }
 
 pub struct Focus {
     handover: Handover,
     accounts: Vec<String>,
+    /// The shell page's parts that have something to focus, as it last said.
+    parts: Vec<String>,
+    /// A chat is shown: its island is a stop.
+    chat: bool,
+    /// A chat page got ready and has not been given the keyboard yet: it was not shown then
+    /// (the new agent dialog still covered its place).
+    composer_wanted: bool,
 }
 
 impl Focus {
@@ -113,8 +178,11 @@ impl Focus {
     pub fn new(platform: Platform) -> Self {
         let table = KeyTable::builtin(DEFAULT).expect("the default key table is built in");
         Self {
-            handover: Handover::new(ring(&[]), table, platform),
+            handover: Handover::new(ring(&[], &[], false), table, platform),
             accounts: Vec::new(),
+            parts: Vec::new(),
+            chat: false,
+            composer_wanted: false,
         }
     }
 
@@ -150,7 +218,37 @@ impl Focus {
             return vec![];
         }
         self.accounts = unique;
-        self.handover.set_ring(ring(&self.accounts))
+        self.rebuild()
+    }
+
+    /// Whether a chat's island is shown now (not while it is frozen or the shell has no room
+    /// for it).
+    pub fn set_chat(&mut self, shown: bool) -> Vec<Effect> {
+        if shown == self.chat {
+            return vec![];
+        }
+        // A chat that is hidden while it has the keyboard gets it back when it is shown again.
+        if !shown && *self.handover.owner() == Stop::island(CHAT) {
+            self.composer_wanted = true;
+        }
+        self.chat = shown;
+        let mut effects = self.rebuild();
+        effects.extend(self.give_composer());
+        effects
+    }
+
+    /// The keyboard to the composer of a chat page that got ready, once the chat is shown.
+    fn give_composer(&mut self) -> Vec<Effect> {
+        if !(self.chat && self.composer_wanted) {
+            return vec![];
+        }
+        self.composer_wanted = false;
+        self.focus_composer()
+    }
+
+    fn rebuild(&mut self) -> Vec<Effect> {
+        self.handover
+            .set_ring(ring(&self.accounts, &self.parts, self.chat))
     }
 
     /// A key GPUI dispatched in the window.
@@ -158,9 +256,27 @@ impl Focus {
         self.handover.native_key(chord)
     }
 
-    /// A message from the island; only `focus.*` and `key.*` are looked at.
-    pub fn page(&mut self, env: &Envelope) -> Vec<Effect> {
-        self.handover.page(env)
+    /// A message from the page of `island` ([`SHELL`] or [`CHAT`]); only `focus.*` and
+    /// `key.*` are looked at.
+    pub fn page(&mut self, island: &str, env: &Envelope) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        // The shell page's live parts first: the ring must know a part before focus is in it.
+        if island == SHELL
+            && env.t == msg::CHANGED
+            && let Some(said) = env.b.as_ref().and_then(|b| b["parts"].as_array())
+        {
+            let parts: Vec<String> = SHELL_PARTS
+                .iter()
+                .filter(|(part, _)| said.iter().any(|p| p == part))
+                .map(|(part, _)| part.to_string())
+                .collect();
+            if parts != self.parts {
+                self.parts = parts;
+                effects = self.rebuild();
+            }
+        }
+        effects.extend(self.handover.page(island, env));
+        effects
     }
 
     /// A click focused this native stop.
@@ -168,35 +284,59 @@ impl Focus {
         self.handover.native_focused(stop)
     }
 
-    /// The island shows a new page (the shell at start, a chat later): what its old page said
-    /// about focus is gone.
-    pub fn page_changed(&mut self) -> Vec<Effect> {
-        self.handover.page_loaded()
+    /// `island` shows a new page (another chat, a thawed one): what its old page said about
+    /// focus is gone.
+    pub fn page_changed(&mut self, island: &str) -> Vec<Effect> {
+        if island == CHAT {
+            self.composer_wanted = false;
+        }
+        self.handover.page_loaded(island)
     }
 
-    /// The island's page is ready: what to post to it and what to do. Every page gets the
-    /// reserved chords (`key.reserved`); a chat page also gets the keyboard, in its composer.
+    /// An island's page is ready: what to post to it and what to do. Every page gets the
+    /// reserved chords (`key.reserved`); a chat page also gets the keyboard, in its composer
+    /// (when it is shown: [`Focus::set_chat`]).
     pub fn page_ready(&mut self, chat: bool) -> (Envelope, Vec<Effect>) {
         let reserved = Envelope::event(
             msg::RESERVED,
             Some(json!({ "chords": self.handover.reserved() })),
         );
         let effects = if chat {
-            self.handover.focus_island(Entry::Composer)
+            self.composer_wanted = true;
+            self.give_composer()
         } else {
             vec![]
         };
         (reserved, effects)
     }
 
-    /// The keyboard to the island's composer ([`AppAction::FocusComposer`]).
+    /// The keyboard to the chat's composer ([`AppAction::FocusComposer`]); nothing while no
+    /// chat is shown.
     pub fn focus_composer(&mut self) -> Vec<Effect> {
-        self.handover.focus_island(Entry::Composer)
+        self.handover
+            .focus_stop(&Stop::island(CHAT), Entry::Composer)
     }
 
-    /// The envelope that tells the page where to put focus, for [`Effect::FocusIsland`].
-    pub fn enter(entry: Entry) -> Envelope {
-        Envelope::event(msg::ENTER, Some(json!({ "entry": entry })))
+    /// The envelope that tells a page where to put focus, for [`Effect::FocusIsland`].
+    pub fn enter(entry: Entry, part: Option<&str>) -> Envelope {
+        let body = match part {
+            Some(part) => json!({ "entry": entry, "part": part }),
+            None => json!({ "entry": entry }),
+        };
+        Envelope::event(msg::ENTER, Some(body))
+    }
+
+    /// The owner as the `focus` event line names it: a native stop's name, `chat`, `shell`
+    /// or `shell:<part>`.
+    pub fn owner_name(&self) -> String {
+        match self.handover.owner() {
+            Owner::Native(stop) => stop.clone(),
+            Owner::Island {
+                island,
+                part: Some(part),
+            } => format!("{island}:{part}"),
+            Owner::Island { island, part: None } => island.clone(),
+        }
     }
 }
 
@@ -212,39 +352,46 @@ mod tests {
         vec![Effect::FocusNative { stop: stop.into() }]
     }
 
-    fn island(entry: Entry) -> Vec<Effect> {
-        vec![Effect::FocusIsland { entry }]
+    fn at(island: &str, part: Option<&str>, entry: Entry) -> Effect {
+        Effect::FocusIsland {
+            island: island.into(),
+            part: part.map(str::to_string),
+            entry,
+        }
     }
 
-    fn page(f: &mut Focus, t: &str, b: serde_json::Value) -> Vec<Effect> {
-        f.page(&Envelope::event(t, Some(b)))
+    fn page(f: &mut Focus, island: &str, t: &str, b: Value) -> Vec<Effect> {
+        f.page(island, &Envelope::event(t, Some(b)))
+    }
+
+    /// The shell page says which of its parts have something to focus.
+    fn shell_parts(f: &mut Focus, parts: &[&str]) -> Vec<Effect> {
+        let b = json!({"has": false, "editable": false, "parts": parts});
+        page(f, SHELL, msg::CHANGED, b)
     }
 
     #[test]
-    fn tab_and_f6_go_between_the_top_bar_and_the_island() {
+    fn tab_and_f6_go_between_the_top_bar_and_the_shell_page() {
         let mut f = Focus::new(Platform::Mac);
         assert_eq!(f.start(), native(TITLE));
         assert_eq!(f.stops(), [TITLE]);
-        assert_eq!(key(&mut f, "tab"), island(Entry::First));
+        // Before the shell page drew it is one stop.
+        assert_eq!(key(&mut f, "tab"), [at(SHELL, None, Entry::First)]);
+        assert_eq!(f.owner_name(), "shell");
         assert_eq!(
-            page(&mut f, msg::LEAVE, json!({"dir": "next"})),
+            page(&mut f, SHELL, msg::LEAVE, json!({"dir": "next"})),
             native(TITLE)
         );
-        assert_eq!(key(&mut f, "shift-tab"), island(Entry::Last));
+        assert_eq!(key(&mut f, "shift-tab"), [at(SHELL, None, Entry::Last)]);
         assert_eq!(
-            page(&mut f, msg::LEAVE, json!({"dir": "prev"})),
+            page(&mut f, SHELL, msg::LEAVE, json!({"dir": "prev"})),
             native(TITLE)
         );
-        // F6 from the bar: the island, focus where it was; F6 in the island (the page sends
-        // the reserved chord back, or GPUI takes it first): the bar again.
+        // F6 from the bar: the page, focus where it was; F6 in the page (it sends the
+        // reserved chord back, or GPUI takes it first): the bar again.
+        assert_eq!(key(&mut f, "f6")[1], at(SHELL, None, Entry::Restore));
         assert_eq!(
-            key(&mut f, "f6")[1],
-            Effect::FocusIsland {
-                entry: Entry::Restore
-            }
-        );
-        assert_eq!(
-            page(&mut f, msg::CHORD, json!({"chord": "f6"}))[1],
+            page(&mut f, SHELL, msg::CHORD, json!({"chord": "f6"}))[1],
             Effect::FocusNative { stop: TITLE.into() }
         );
         key(&mut f, "f6");
@@ -254,15 +401,85 @@ mod tests {
         );
     }
 
+    /// The shell with a chat shown: F6 walks the bar, the list, the chat column and the
+    /// context panel; Tab also stops at the chat's header.
     #[test]
-    fn the_start_script_marks_the_composer_and_says_who_owns_escape() {
+    fn f6_walks_the_list_the_chat_column_and_the_panel() {
+        let mut f = Focus::new(Platform::Mac);
+        // The list is drawn while the keyboard is in the page: it stays there.
+        key(&mut f, "tab");
+        assert_eq!(shell_parts(&mut f, &["inbox"]), vec![]);
+        assert_eq!(f.owner_name(), "shell:inbox");
+        assert_eq!(
+            page(
+                &mut f,
+                SHELL,
+                msg::LEAVE,
+                json!({"dir": "prev", "part": "inbox"})
+            ),
+            native(TITLE)
+        );
+        // A chat opens: its header and panel are drawn, its page gets the keyboard.
+        assert_eq!(
+            shell_parts(&mut f, &["ctx", "head", "inbox", "else"]),
+            vec![]
+        );
+        assert_eq!(f.set_chat(true), vec![]);
+        let (_, effects) = f.page_ready(true);
+        assert_eq!(effects, [at(CHAT, None, Entry::Composer)]);
+        assert_eq!(f.owner_name(), "chat");
+        // F6 from the chat (GPUI's hook): the panel, the bar, the list, the chat again.
+        assert_eq!(key(&mut f, "f6")[1], at(SHELL, Some("ctx"), Entry::Restore));
+        assert_eq!(
+            page(&mut f, SHELL, msg::CHORD, json!({"chord": "f6"}))[1],
+            Effect::FocusNative { stop: TITLE.into() }
+        );
+        assert_eq!(
+            key(&mut f, "f6")[1],
+            at(SHELL, Some("inbox"), Entry::Restore)
+        );
+        assert_eq!(key(&mut f, "f6")[1], at(CHAT, None, Entry::Restore));
+        // Shift+Tab from the chat: the header above it; from there the list.
+        assert_eq!(
+            page(&mut f, CHAT, msg::LEAVE, json!({"dir": "prev"})),
+            [at(SHELL, Some("head"), Entry::Last)]
+        );
+        assert_eq!(
+            page(
+                &mut f,
+                SHELL,
+                msg::LEAVE,
+                json!({"dir": "prev", "part": "head"})
+            ),
+            [at(SHELL, Some("inbox"), Entry::Last)]
+        );
+        // The chat goes (frozen, or the new agent dialog covers it) while the list has the
+        // keyboard: nothing moves, and Tab from the list's end skips to the header.
+        assert_eq!(f.set_chat(false), vec![]);
+        assert_eq!(f.focus_composer(), vec![]);
+        assert_eq!(
+            page(
+                &mut f,
+                SHELL,
+                msg::LEAVE,
+                json!({"dir": "next", "part": "inbox"})
+            ),
+            [at(SHELL, Some("head"), Entry::First)]
+        );
+        // The header goes away with the chat: the keyboard stays in the page.
+        assert_eq!(shell_parts(&mut f, &["inbox"]), vec![]);
+        assert_eq!(f.owner_name(), "shell:inbox");
+    }
+
+    #[test]
+    fn the_start_scripts_mark_the_composer_and_name_the_shells_parts() {
         let chat = start_js(Some("#input"), false);
         assert!(chat.starts_with("\"use strict\";"));
         assert!(chat.contains(r##"document.querySelector("#input")"##));
         assert!(chat.contains("{ escape: false }"));
-        let shell = start_js(None, true);
-        assert!(!shell.contains("querySelector"));
-        assert!(shell.contains("{ escape: true }"));
+        let other = start_js(None, true);
+        assert!(!other.contains("querySelector"));
+        assert!(other.contains("{ escape: true }"));
         // A selector cannot end the script or a string.
         let odd = start_js(Some("a[title=\"</script>\"]"), true);
         assert!(!odd.contains("</script>"));
@@ -271,6 +488,12 @@ mod tests {
                 .unwrap()
                 .contains("faustianFocus")
         );
+        // The shell's own script: Escape stays v2's, and the parts are the ring's.
+        let shell = std::str::from_utf8(SHELL_START_JS).unwrap();
+        assert!(shell.contains("escape: false"));
+        for (part, _) in SHELL_PARTS {
+            assert!(shell.contains(&format!("{part}: \"")), "{part}");
+        }
     }
 
     /// The app's shortcuts are the key table's: each chord below is looked up in the table in
@@ -279,28 +502,42 @@ mod tests {
     fn the_key_tables_chords_reach_the_apps_actions() {
         let mut f = Focus::new(Platform::Mac);
         let action = |effects: &[Effect]| match effects.first() {
-            Some(Effect::Run { action, .. }) => app_action(action),
+            Some(Effect::Run { action, args, .. }) => app_action(action, args.as_ref()),
             _ => None,
         };
         assert_eq!(action(&key(&mut f, "cmd-.")), Some(AppAction::StopTurn));
         assert_eq!(action(&key(&mut f, "cmd-w")), Some(AppAction::CloseWindow));
         assert_eq!(action(&key(&mut f, "cmd-q")), Some(AppAction::CloseWindow));
+        // ⌘1…⌘9: the n-th chat of the list.
+        assert_eq!(action(&key(&mut f, "cmd-1")), Some(AppAction::GotoChat(1)));
+        assert_eq!(action(&key(&mut f, "cmd-9")), Some(AppAction::GotoChat(9)));
+        assert_eq!(app_action("agent.goto", None), None);
+        assert_eq!(app_action("agent.goto", Some(&json!({"index": 0}))), None);
+        assert_eq!(
+            goto_msg(3).to_json(),
+            r#"{"v":1,"t":"shell.pageMsg","b":{"page":"focus","msg":{"goto":3}}}"#
+        );
         // Bound in the table, nothing in the app yet; and not bound at all.
         assert_eq!(action(&key(&mut f, "cmd-n")), None);
         assert_eq!(key(&mut f, "cmd-b"), vec![]);
-        // From the island they come as `key.chord` (or through GPUI's hook): the same actions.
+        // From an island they come as `key.chord` (or through GPUI's hook): the same actions.
+        f.set_chat(true);
         f.page_ready(true);
         assert_eq!(
-            action(&page(&mut f, msg::CHORD, json!({"chord": "cmd-."}))),
+            action(&page(&mut f, CHAT, msg::CHORD, json!({"chord": "cmd-."}))),
             Some(AppAction::StopTurn)
+        );
+        assert_eq!(
+            action(&page(&mut f, CHAT, msg::CHORD, json!({"chord": "cmd-2"}))),
+            Some(AppAction::GotoChat(2))
         );
         assert_eq!(action(&key(&mut f, "cmd-w")), Some(AppAction::CloseWindow));
         assert_eq!(
-            app_action("chat.focusComposer"),
+            app_action("chat.focusComposer", None),
             Some(AppAction::FocusComposer)
         );
         assert_eq!(f.native_focused(TITLE), native(TITLE));
-        assert_eq!(f.focus_composer(), island(Entry::Composer));
+        assert_eq!(f.focus_composer(), [at(CHAT, None, Entry::Composer)]);
     }
 
     #[test]
@@ -334,15 +571,30 @@ mod tests {
         // The shell page takes no focus on its own.
         assert_eq!(effects, vec![]);
         assert_eq!(*f.owner(), Owner::Native(TITLE.into()));
+        // A chat page that is ready before it is shown (the new agent dialog still covers its
+        // place) gets the keyboard when it is.
+        assert_eq!(f.page_ready(true).1, vec![]);
+        assert_eq!(f.set_chat(true), [at(CHAT, None, Entry::Composer)]);
+        assert_eq!(f.native_focused(TITLE), native(TITLE));
         let (_, effects) = f.page_ready(true);
-        assert_eq!(effects, island(Entry::Composer));
-        assert_eq!(*f.owner(), Owner::Island);
+        assert_eq!(effects, [at(CHAT, None, Entry::Composer)]);
+        assert_eq!(*f.owner(), Stop::island(CHAT));
         assert_eq!(
-            Focus::enter(Entry::Composer).to_json(),
+            Focus::enter(Entry::Composer, None).to_json(),
             r#"{"v":1,"t":"focus.enter","b":{"entry":"composer"}}"#
         );
-        // A new page while the island has the keyboard: it is told to take focus again.
-        assert_eq!(f.page_changed(), island(Entry::Restore));
+        assert_eq!(
+            Focus::enter(Entry::First, Some("inbox")).to_json(),
+            r#"{"v":1,"t":"focus.enter","b":{"entry":"first","part":"inbox"}}"#
+        );
+        // Another chat's page while the chat has the keyboard: it is told to take focus again;
+        // the shell's page is not.
+        assert_eq!(f.page_changed(SHELL), vec![]);
+        assert_eq!(f.page_changed(CHAT), [at(CHAT, None, Entry::Restore)]);
+        // The chat is hidden while it has the keyboard (the shell has no room for it for a
+        // moment): the title takes it, and the chat gets it back when it is shown again.
+        assert_eq!(f.set_chat(false), native(TITLE));
+        assert_eq!(f.set_chat(true), [at(CHAT, None, Entry::Composer)]);
         // A click on the title takes the keyboard back.
         assert_eq!(f.native_focused(TITLE), native(TITLE));
     }

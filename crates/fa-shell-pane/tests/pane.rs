@@ -1,7 +1,9 @@
 use fa_island_proto::check_host;
 use fa_shell_pane::{
     App, Call, HubIn, Out, ShellPane, Slot, Start,
-    state::{AREA, Account, Ask, Shell, area_msg, ask, chat_row, new_done},
+    state::{
+        AREA, Account, Ask, Flag, Route, Shell, area_msg, ask, chat_row, history_row, new_done,
+    },
 };
 use s1_bridge::envelope::Envelope;
 use serde_json::{Value, json};
@@ -18,6 +20,7 @@ fn account(id: &str, signed_in: Option<bool>) -> Account {
         id: id.into(),
         label: None,
         signed_in,
+        tool: None,
     }
 }
 
@@ -40,6 +43,15 @@ fn calls(out: &[Out]) -> Vec<&Call> {
             _ => None,
         })
         .collect()
+}
+
+/// A chat call done, as the window is told.
+fn done(method: &'static str, chat: &str) -> App {
+    App::Called {
+        method,
+        chat: chat.into(),
+        error: None,
+    }
 }
 
 fn apps(out: &[Out]) -> Vec<&App> {
@@ -95,6 +107,7 @@ fn a_chat_row_has_what_v2s_list_reads() {
     );
     assert!(r["ask"].is_null() && r["live"].is_null());
     assert_eq!(r["resumable"], false);
+    assert_eq!(r["subagents"], 0, "a count, falsy when there are none");
 }
 
 #[test]
@@ -114,8 +127,11 @@ fn the_state_draws_the_agents_area_with_the_chat_shown() {
         accounts: vec![account("work", Some(false))],
         shown: Some("hub:3".into()),
         logo_base: "/v2/tools/".into(),
+        ..Shell::default()
     };
     let s = shell.state();
+    assert_eq!(s["areaData"]["route"], "chat");
+    assert!(s["areaData"]["history"].is_null());
     assert_eq!(s["area"], AREA);
     assert!(s["drawn"].as_array().unwrap().contains(&json!(AREA)));
     assert_eq!(s["logoBase"], "/v2/tools/");
@@ -217,7 +233,7 @@ fn it_follows_the_chat_list_and_the_accounts_and_draws_a_ready_page() {
     let first = pane.start();
     let c = calls(&first);
     assert_eq!(c[0].op, "events.subscribe");
-    assert_eq!(c[0].args["kinds"], json!(["chat.list"]));
+    assert_eq!(c[0].args["kinds"], json!(["chat.list", "chat.gone"]));
     assert_eq!(c[0].tag, None, "a stream, not a reply");
     assert_eq!(c[1].op, "accounts.list");
     let accounts_tag = c[1].tag.expect("answered by tag");
@@ -382,4 +398,510 @@ fn the_apps_own_start_uses_its_folder_and_shows_the_chat_without_a_dialog() {
     // No page: nothing posted, the window still shows the chat.
     assert!(posts(&out).is_empty());
     assert_eq!(apps(&out)[1], &App::Show("hub:1".into()));
+}
+
+// ---- the list's calls: close, delete, rename, the history, open again ----
+
+/// A pane with a ready page, the list holding `summary()` and that chat shown.
+fn showing() -> ShellPane {
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    p.on_hub(HubIn::List(vec![summary()]));
+    p.show("hub:3");
+    p
+}
+
+fn closed() -> Value {
+    let mut c = summary();
+    c["state"] = json!("idle");
+    c["sleeping"] = json!(true);
+    c["outcome"] = json!("done");
+    c
+}
+
+#[test]
+fn the_list_and_history_asks_are_read() {
+    let a = |m: Value| ask(&area_msg(m));
+    assert_eq!(
+        a(json!({"op": "close", "chat": "hub:3"})),
+        Ask::Close {
+            chat: "hub:3".into(),
+            stop: false
+        }
+    );
+    assert_eq!(
+        a(json!({"op": "close", "chat": "hub:3", "stop": true})),
+        Ask::Close {
+            chat: "hub:3".into(),
+            stop: true
+        }
+    );
+    assert_eq!(a(json!({"op": "close"})), Ask::Nothing);
+    assert_eq!(
+        a(json!({"op": "forget", "chat": "hub:3"})),
+        Ask::Forget("hub:3".into())
+    );
+    assert_eq!(
+        a(json!({"op": "rename", "chat": "hub:3", "nickname": " Bea "})),
+        Ask::Rename {
+            chat: "hub:3".into(),
+            nickname: "Bea".into()
+        }
+    );
+    assert_eq!(
+        a(json!({"op": "rename", "chat": "hub:3", "nickname": " "})),
+        Ask::Nothing
+    );
+    assert_eq!(
+        a(json!({"op": "route", "route": "history"})),
+        Ask::Route(Route::History)
+    );
+    assert_eq!(
+        a(json!({"op": "route", "route": "chat"})),
+        Ask::Route(Route::Chat)
+    );
+    assert_eq!(a(json!({"op": "route", "route": "review"})), Ask::Nothing);
+    assert_eq!(
+        a(json!({"op": "historyPick", "id": "hub:3"})),
+        Ask::HistoryPick("hub:3".into())
+    );
+    assert_eq!(
+        a(json!({"op": "historyDays", "days": 30})),
+        Ask::HistoryDays(30)
+    );
+    assert_eq!(a(json!({"op": "historyDays", "days": 5})), Ask::Nothing);
+    assert_eq!(
+        a(json!({"op": "resume", "id": "hub:3"})),
+        Ask::Resume("hub:3".into())
+    );
+}
+
+#[test]
+fn a_closed_row_has_what_v2s_history_reads() {
+    let r = history_row(&closed());
+    for k in [
+        "id",
+        "title",
+        "name",
+        "account",
+        "accountName",
+        "project",
+        "color",
+        "at",
+        "ms",
+        "open",
+    ] {
+        assert!(r.get(k).is_some(), "{k} missing: {r}");
+    }
+    assert_eq!(r["id"], "hub:3");
+    // No message yet: v2's empty-chat words; then the hub's title.
+    assert_eq!(r["title"], "Henüz mesaj yok");
+    assert_eq!(r["name"], "Chat 3");
+    let mut c = closed();
+    c["title"] = json!("Fix the login page");
+    assert_eq!(history_row(&c)["title"], "Fix the login page");
+    assert_eq!(r["at"], 1_700_000_000_000u64);
+    assert_eq!(r["open"], false);
+}
+
+#[test]
+fn closing_the_shown_chat_calls_the_hub_and_hides_its_island() {
+    let mut p = showing();
+    let out = p.on_page(&area(json!({"op": "close", "chat": "hub:3", "stop": true})));
+    let c = calls(&out);
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0].op, "chat.close");
+    assert_eq!(c[0].args, json!({"chat": "hub:3", "stop": true}));
+    let tag = c[0].tag.expect("tagged");
+
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"chat": "hub:3", "closed": true})),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&done("chat.close", "hub:3"), &App::Hide("hub:3".into())]
+    );
+    assert!(state_of(&out)["areaData"]["chat"].is_null());
+    // Its chat.gone after the answer: nothing more.
+    assert!(p.on_hub(HubIn::Gone("hub:3".into())).is_empty());
+
+    // Without stop, at work: the hub refuses, the window is told.
+    let mut p = showing();
+    let out = p.close("hub:3", false);
+    assert_eq!(calls(&out)[0].args, json!({"chat": "hub:3"}));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Err("NEEDS_CONFIRM: at work".into()),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&App::Called {
+            method: "chat.close",
+            chat: "hub:3".into(),
+            error: Some("NEEDS_CONFIRM: at work".into())
+        }]
+    );
+    assert_eq!(p.shell().shown.as_deref(), Some("hub:3"));
+}
+
+#[test]
+fn a_shown_chat_gone_elsewhere_is_hidden_and_another_ones_is_not() {
+    let mut p = showing();
+    assert!(p.on_hub(HubIn::Gone("hub:9".into())).is_empty());
+    let out = p.on_hub(HubIn::Gone("hub:3".into()));
+    assert_eq!(apps(&out), vec![&App::Hide("hub:3".into())]);
+    assert_eq!(p.shell().shown, None);
+}
+
+#[test]
+fn a_new_nickname_is_drawn_from_the_hubs_answer() {
+    let mut p = showing();
+    let out = p.rename("hub:3", "Bea");
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("chat.rename", &json!({"chat": "hub:3", "nickname": "Bea"}))
+    );
+    let tag = c[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"chat": "hub:3", "nickname": "Bea"})),
+    });
+    assert_eq!(state_of(&out)["chats"][0]["name"], "Bea");
+
+    let out = p.rename("hub:3", "Taken");
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Err("CONFLICT".into()),
+    });
+    assert!(matches!(
+        apps(&out)[..],
+        [App::Called {
+            method: "chat.rename",
+            error: Some(_),
+            ..
+        }]
+    ));
+    assert_eq!(p.shell().chats[0]["nickname"], "Bea");
+}
+
+#[test]
+fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_again() {
+    let mut p = showing();
+    p.on_hub(HubIn::List(vec![]));
+    p.on_hub(HubIn::Gone("hub:3".into()));
+
+    let out = p.on_page(&area(json!({"op": "route", "route": "history"})));
+    let s = state_of(&out);
+    assert_eq!(s["areaData"]["route"], "history");
+    assert_eq!(s["areaData"]["history"]["chats"], json!([]));
+    let c = calls(&out);
+    assert_eq!((c[0].op, &c[0].args), ("chats.history", &json!({})));
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!([closed()])),
+    });
+    let h = state_of(&out)["areaData"]["history"].clone();
+    // Every key v2's history page reads is there, so it draws.
+    for k in [
+        "chats",
+        "accounts",
+        "legend",
+        "pick",
+        "days",
+        "here",
+        "money",
+        "total",
+        "before",
+        "top",
+        "ms",
+        "most",
+        "accepted",
+        "chatsInPeriod",
+        "turns",
+        "tokens",
+        "bars",
+        "bucket",
+        "projects",
+        "topChats",
+    ] {
+        assert!(h.get(k).is_some(), "{k} missing: {h}");
+    }
+    assert_eq!(h["chats"][0]["id"], "hub:3");
+    assert_eq!(
+        h["accounts"],
+        json!([{"id": "work", "name": "work", "color": "#d97757", "n": 1}])
+    );
+    assert!(h["pick"].is_null());
+    assert_eq!(h["days"], 7);
+
+    let h = state_of(&p.on_page(&area(json!({"op": "historyPick", "id": "hub:3"}))))["areaData"]["history"].clone();
+    assert_eq!(h["pick"]["id"], "hub:3");
+    assert_eq!(h["pick"]["cwd"], "/w");
+    assert_eq!(h["pick"]["stop"], "end_turn");
+    assert_eq!(h["pick"]["models"], json!([]));
+    let h =
+        state_of(&p.on_page(&area(json!({"op": "historyDays", "days": 1}))))["areaData"]["history"]
+            .clone();
+    assert_eq!(h["days"], 1);
+
+    // "Kaldığı yerden devam et": chat.resume, then the chat shown, the view back on the chats.
+    let out = p.on_page(&area(json!({"op": "resume", "id": "hub:3"})));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("chat.resume", &json!({"chat": "hub:3"}))
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:3", "state": "idle", "sleeping": true})),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&done("chat.resume", "hub:3"), &App::Show("hub:3".into())]
+    );
+    let s = state_of(&out);
+    assert_eq!(s["areaData"]["route"], "chat");
+    assert_eq!(s["areaData"]["chat"], "hub:3");
+    assert!(p.shell().history.is_empty());
+    assert_eq!(p.shell().pick, None);
+}
+
+#[test]
+fn resuming_an_open_chat_shows_it_without_the_hub() {
+    let mut p = showing();
+    p.route(Route::History);
+    let out = p.resume("hub:3");
+    assert!(calls(&out).is_empty());
+    assert_eq!(apps(&out), vec![&App::Show("hub:3".into())]);
+    assert_eq!(state_of(&out)["areaData"]["route"], "chat");
+}
+
+#[test]
+fn a_deleted_chat_leaves_the_history_and_its_island() {
+    let mut p = showing();
+    p.route(Route::History);
+    let tag = 3; // accounts.list is 1, chats.history 2.
+    p.on_hub(HubIn::Reply {
+        tag: 2,
+        result: Ok(json!([closed()])),
+    });
+    p.on_page(&area(json!({"op": "historyPick", "id": "hub:3"})));
+
+    let out = p.forget("hub:3");
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args, c[0].tag),
+        ("chat.forget", &json!({"chat": "hub:3"}), Some(tag))
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"chat": "hub:3"})),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&done("chat.forget", "hub:3"), &App::Hide("hub:3".into())]
+    );
+    let h = state_of(&out)["areaData"]["history"].clone();
+    assert_eq!(h["chats"], json!([]));
+    assert!(h["pick"].is_null());
+
+    // One not shown: the page is redrawn all the same.
+    let mut p = showing();
+    p.show("hub:9");
+    let out = p.forget("hub:3");
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"chat": "hub:3"})),
+    });
+    assert_eq!(apps(&out), vec![&done("chat.forget", "hub:3")]);
+    state_of(&out);
+}
+
+#[test]
+fn a_mark_on_a_row_goes_to_the_hub_and_is_drawn() {
+    let a = |m: Value| ask(&area_msg(m));
+    assert_eq!(
+        a(json!({"op": "flag", "chat": "hub:3", "flag": "starred", "on": true})),
+        Ask::Flag {
+            chat: "hub:3".into(),
+            flag: Flag::Starred,
+            on: true
+        }
+    );
+    assert_eq!(
+        a(json!({"op": "flag", "chat": "hub:3", "flag": "pinned", "on": true})),
+        Ask::Nothing
+    );
+    assert_eq!(
+        a(json!({"op": "flag", "chat": "hub:3", "flag": "important"})),
+        Ask::Nothing
+    );
+
+    let mut p = showing();
+    let out = p.on_page(&area(
+        json!({"op": "flag", "chat": "hub:3", "flag": "important", "on": true}),
+    ));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "chat.flag",
+            &json!({"chat": "hub:3", "flag": "important", "on": true})
+        )
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:3", "flag": "important", "on": true})),
+    });
+    let row = state_of(&out)["chats"][0].clone();
+    assert_eq!(
+        (row["important"].clone(), row["starred"].clone()),
+        (json!(true), json!(false))
+    );
+
+    let out = p.flag("hub:3", Flag::Starred, true);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Err("NOT_FOUND".into()),
+    });
+    assert!(matches!(
+        apps(&out)[..],
+        [App::Called {
+            method: "chat.flag",
+            error: Some(_),
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn the_host_row_menus_names_and_a_rows_continue_are_carried_out() {
+    let a = |m: Value| ask(&area_msg(m));
+    // assets/shell/rowmenu.js names the chat (the hub keeps nicknames unique).
+    assert_eq!(
+        a(json!({"op": "rename", "name": "Chat 3", "nickname": "Bea"})),
+        Ask::Rename {
+            chat: "Chat 3".into(),
+            nickname: "Bea".into()
+        }
+    );
+    assert_eq!(
+        a(json!({"op": "forget", "name": "Chat 3"})),
+        Ask::Forget("Chat 3".into())
+    );
+    assert_eq!(
+        a(json!({"op": "act", "act": "continue", "chat": "hub:3"})),
+        Ask::Continue("hub:3".into())
+    );
+    assert_eq!(
+        a(json!({"op": "act", "act": "handover", "chat": "hub:3"})),
+        Ask::Nothing
+    );
+
+    // A name is sent as its key; one not known as it is (the hub takes nicknames too).
+    let mut p = showing();
+    let out = p.on_page(&area(
+        json!({"op": "rename", "name": "Chat 3", "nickname": "Bea"}),
+    ));
+    assert_eq!(
+        calls(&out)[0].args,
+        json!({"chat": "hub:3", "nickname": "Bea"})
+    );
+    let out = p.on_page(&area(json!({"op": "forget", "name": "Old one"})));
+    assert_eq!(calls(&out)[0].args, json!({"chat": "Old one"}));
+    let tag = calls(&out)[0].tag.unwrap();
+    // Answered with its key: the window is told that one.
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"chat": "hub:7"})),
+    });
+    assert_eq!(apps(&out), vec![&done("chat.forget", "hub:7")]);
+
+    // "Devam et": the message v2's host sent, answered.
+    let out = p.on_page(&area(
+        json!({"op": "act", "act": "continue", "chat": "hub:3"}),
+    ));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("chat.send", &json!({"chat": "hub:3", "text": "Devam et"}))
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:3", "status": "queued"})),
+    });
+    assert_eq!(apps(&out), vec![&done("chat.send", "hub:3")]);
+    let out = p.go_on("hub:3");
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Err("FAILED: has failed".into()),
+    });
+    assert!(matches!(
+        apps(&out)[..],
+        [App::Called {
+            method: "chat.send",
+            error: Some(_),
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
+    // faustiand's accounts.list (#264): `signedIn: false` when the account's folder has none.
+    let list = json!({"accounts": [
+        {"id": "claude", "label": "claude", "tool": "claude", "toolName": "Claude Code", "signedIn": false}
+    ]});
+    let a = Account::list(&list);
+    assert_eq!(
+        (a[0].tool.as_deref(), a[0].signed_in),
+        (Some("claude"), Some(false))
+    );
+
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    let s = state_of(&p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list.clone()),
+    }));
+    assert_eq!(s["accounts"][0]["signedIn"], false);
+    assert_eq!(s["accounts"][0]["tool"], "claude");
+
+    // The dialog: read as signed out (v2 offers "Giriş yap"), and the accounts asked again.
+    let out = p.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let acc = &page_msg(&out)["msg"]["data"]["accounts"][0];
+    assert_eq!(
+        (acc["signedIn"].clone(), acc["read"].clone()),
+        (json!(false), json!(true))
+    );
+    let c = calls(&out);
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0].op, "accounts.list");
+
+    // "Giriş yap": the window signs it in.
+    let out = p.on_page(&area(json!({"op": "newSignIn", "account": "claude"})));
+    assert_eq!(apps(&out), vec![&App::SignIn("claude".into())]);
+    assert!(calls(&out).is_empty());
+
+    // Signed in meanwhile: the window says so, the dialog gets the accounts again.
+    let out = p.read_accounts();
+    let tag = calls(&out)[0].tag.unwrap();
+    let mut now = list.clone();
+    now["accounts"][0]["signedIn"] = json!(true);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(now),
+    });
+    assert_eq!(state_of(&out)["accounts"][0]["signedIn"], true);
+    let m = page_msg(&out)["msg"].clone();
+    assert_eq!(m["op"], "newAccounts");
+    assert_eq!(m["accounts"][0]["signedIn"], true);
+    assert!(m["best"].is_null());
 }

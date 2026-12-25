@@ -72,10 +72,16 @@ pub struct ChatPane {
     next_tag: u32,
 }
 
+/// Claude's colour (v2's `TOOL_COLORS.claude`).
+pub const CLAUDE_COLOR: &str = "#d97757";
+/// Claude's logo (`assets/tools/claude.svg`, as v2's `media/tools/claude.svg`).
+pub const CLAUDE_SVG: &str = include_str!("../assets/tools/claude.svg");
+
 /// The chat's header as v2's page reads it. v2's page reads `options`, `peers`, `queued` and
 /// `commands` as arrays and `account` as an object (`{id, tool, label}`) without checking;
 /// faustiand's header is `{nickname, state, cwd, account: "<id>"}`. What is missing is filled
-/// in, an account id becomes that object; a header that has them keeps them.
+/// in, an account id becomes that object (a Claude one with its `color` and `logoSvg`); a
+/// header that has them keeps them.
 pub fn page_meta(meta: &Value) -> Value {
     let mut out = match meta {
         Value::Object(o) => o.clone(),
@@ -91,7 +97,13 @@ pub fn page_meta(meta: &Value) -> Value {
         Some(Value::String(id)) => {
             // An account id starts with its tool ("claude", "claude-2", "codex:work").
             let tool = id.split(['-', '_', ':', '.']).next().unwrap_or(id);
-            Some(json!({ "id": id, "tool": tool, "label": id }))
+            let mut a = json!({ "id": id, "tool": tool, "label": id });
+            // The tool's mark: the bar's account pill and the agent's avatar draw it.
+            if tool == "claude" {
+                a["color"] = json!(CLAUDE_COLOR);
+                a["logoSvg"] = json!(CLAUDE_SVG);
+            }
+            Some(a)
         }
         _ => Some(json!({ "id": "", "tool": "", "label": "" })),
     };

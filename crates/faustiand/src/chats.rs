@@ -78,6 +78,8 @@ pub struct Chat {
     /// Its marks (`chat.flag`), saved with it.
     pub starred: bool,
     pub important: bool,
+    /// Its agent's settings ([`crate::options`] rows); none while no agent runs.
+    pub options: Vec<Value>,
 }
 
 impl Chat {
@@ -101,6 +103,7 @@ impl Chat {
             closed: false,
             starred: false,
             important: false,
+            options: Vec::new(),
         }
     }
 
@@ -141,6 +144,7 @@ impl Chat {
             "state": self.state,
             "cwd": self.folder,
             "account": self.account,
+            "options": self.options,
         })
     }
 
@@ -159,6 +163,7 @@ impl Chat {
             "sleeping": self.asleep && self.state == "idle",
             "starred": self.starred,
             "important": self.important,
+            "options": self.options,
             "outcome": self.outcome(),
             "lastActivity": self.last_activity,
         });
@@ -405,6 +410,17 @@ impl Chat {
     pub fn close_open(&mut self) {
         self.open_agent = None;
         self.open_thought = None;
+    }
+
+    /// Its agent's settings now: a delta with the meta when they changed (no activity).
+    pub fn set_options(&mut self, options: Vec<Value>) {
+        if self.options == options {
+            return;
+        }
+        self.options = options;
+        let last = self.last_activity;
+        self.emit(Vec::new(), true);
+        self.last_activity = last;
     }
 
     /// Another nickname: a delta with the meta (a name is no activity, so `lastActivity` stays).
