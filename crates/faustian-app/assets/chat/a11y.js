@@ -19,8 +19,8 @@
 //   the sub-agents) are one `#menu` that v2 fills with plain rows and a click. It is a menu
 //   now: it takes focus when it opens (on the choice that is set, else the first), Up, Down,
 //   Home and End move, Enter or Space picks, Tab stays inside, and when it closes focus is
-//   back on the button that opened it (Escape is v2's key; a command that puts focus in the
-//   composer keeps it there). Each row has a role and says whether it is set; the buttons
+//   back on what opened it, a button of the bar or a link in a message (Escape is v2's key;
+//   a command that puts focus in the composer keeps it there). Each row has a role and says whether it is set; the buttons
 //   that open a menu say so.
 // - A sub-agent's box opens on a click on its head line. The head is a button (it holds only
 //   its own words): a Tab stop with `aria-expanded`, Enter or Space opens the box, and focus
@@ -128,15 +128,16 @@
   }
 
   // ---- The menu ----
-  let opener = null; // the selector of the button that opened the menu
-  let pressed = null; // the opener the mouse or a key was on last (WebKit does not focus a pressed button)
+  let opener = null; // the selector of the bar's button that opened the menu (v2 draws the bar anew)
+  let openerEl = null; // what opened it otherwise: a link in a message
+  let pressed = null; // what the mouse or a key was on last (WebKit does not focus a pressed button)
   let open = false;
   const rows = () => (menu ? Array.from(menu.querySelectorAll(".it[data-pick]")).filter(shown) : []);
 
   function dressMenu() {
     if (!menu || menu.hidden) return;
     const heads = Array.from(menu.querySelectorAll("h6")).filter(shown);
-    const from = opener && document.querySelector(opener);
+    const from = (opener && document.querySelector(opener)) || openerEl;
     set(menu, "role", "menu");
     set(menu, "aria-label", clean((from && (from.getAttribute("aria-label") || from.textContent)) || (heads[0] || {}).textContent));
     const marks = Array.from(menu.querySelectorAll(".chk")).some((c) => clean(c.textContent));
@@ -167,26 +168,27 @@
     open = now;
     const a = document.activeElement;
     if (now) {
-      const at = a && a.matches && a.matches(OPENERS) ? a : pressed;
-      opener = at && at.dataset.act ? `button[data-act="${at.dataset.act}"]` : null;
+      const at = a && a !== document.body && !menu.contains(a) ? a : pressed;
+      opener = at && at.matches(OPENERS) ? `button[data-act="${at.dataset.act}"]` : null;
+      openerEl = opener ? null : at;
       dressMenu();
       const all = rows();
       const to = all.find((el) => el.getAttribute("aria-checked") === "true") || all[0];
       if (to) to.focus({ preventScroll: true });
     } else if (!a || a === document.body || (menu && menu.contains(a))) {
       // (A command put focus in the composer itself: it stays there.)
-      const back = opener && document.querySelector(opener);
-      if (back && shown(back)) back.focus({ preventScroll: true });
+      const back = opener ? document.querySelector(opener) : openerEl;
+      if (back && back.isConnected && shown(back)) back.focus({ preventScroll: true });
     }
   }
 
+  const STOPS = "button, a[href], [tabindex]";
   document.addEventListener("mousedown", (e) => {
-    pressed = e.target.closest ? e.target.closest(OPENERS) : null;
+    pressed = e.target.closest ? e.target.closest(STOPS) : null;
   }, true);
   // Before v2's own key handlers: a key in the menu is the menu's.
   document.addEventListener("keydown", (e) => {
-    const on = e.target.closest ? e.target.closest(OPENERS) : null;
-    if (on) pressed = on;
+    if (menu && !menu.contains(e.target)) pressed = e.target.closest ? e.target.closest(STOPS) : null;
     if (!menu || menu.hidden || !menu.contains(e.target) || e.isComposing) return;
     const all = rows();
     const i = all.indexOf(e.target);
