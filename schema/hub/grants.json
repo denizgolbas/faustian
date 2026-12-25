@@ -81,7 +81,7 @@
       "name": "edit",
       "since": "v3",
       "agents": "default",
-      "description": "Write to files through Faustian (editor.apply), so the change is attributed exactly and can be reviewed (plan/00 Q43)."
+      "description": "Write to files through Faustian (editor.apply), so the change is attributed exactly and can be reviewed (plan/00 Q43). An agent's by default on one condition, which the service keeps: an agent's project argument is confined to its own chat's project, and the sensitive-file list applies (plan/13)."
     },
     {
       "name": "changes",
@@ -93,7 +93,7 @@
       "name": "changesDecide",
       "since": "v3",
       "agents": "byUser",
-      "description": "Accept and reject what agents wrote, and everything that writes the review ledger. Not an agent's by default: an agent that accepts its own changes defeats review. The user can give it to one chat (a reviewer)."
+      "description": "Accept and reject what agents wrote, and everything that writes the review ledger. Not an agent's by default: an agent that accepts its own changes defeats review. The user can give it to one chat (a reviewer); how far that reaches (plan/13 decision 15: the chat's own changes, until it closes) is the hub's to enforce, this table cannot say it."
     },
     {
       "name": "ui",

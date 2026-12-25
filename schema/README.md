@@ -38,7 +38,7 @@ node --test schema/tools/changes-ops.test.mjs                   # the changes.* 
 
 ## The JSON Schema subset
 
-`xtask/src/ir.rs` understands a fixed part of JSON Schema 2020-12 and refuses the rest, so no generator can honour something another ignores: `type` (one word), string `maxLength` (UTF-16 units) and `enum`, number `minimum`/`maximum`, array `items`/`maxItems`, object `properties`/`required`/`additionalProperties: false`, `$ref` into `$defs`, unions as `x-tag` + `oneOf` of `$ref`s whose defs carry the tag as `const`. Extra words: `x-maxJson` (JSON.stringify length), `x-cli` (a terminal-only argument), `x-extra` (Rust keeps unknown fields in that map). `null` is the same as absent.
+`xtask/src/ir.rs` understands a fixed part of JSON Schema 2020-12 and refuses the rest, so no generator can honour something another ignores: `type` (one word), string `maxLength` (UTF-16 units) and `enum` (with `x-open-enum`: the values known today, any other string is valid), number `minimum`/`maximum`, array `items`/`maxItems`, object `properties`/`required`/`additionalProperties: false`, `$ref` into `$defs`, unions as `x-tag` + `oneOf` of `$ref`s whose defs carry the tag as `const`. Extra words: `x-maxJson` (JSON.stringify length), `x-cli` (a terminal-only argument), `x-extra` (Rust keeps unknown fields in that map). `null` is the same as absent.
 
 Readers ignore unknown fields; the Rust types read an unknown tag or enum value as `Unknown`. The validators are strict: they are for the side that sends.
 

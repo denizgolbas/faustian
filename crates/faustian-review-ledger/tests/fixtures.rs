@@ -280,7 +280,8 @@ fn a_higher_v_opens_read_only() {
     let doc = read_json(&dir.join("cases.json"));
     let key = doc["key"].as_str().unwrap();
     let cases = doc["cases"].as_array().unwrap();
-    assert!(cases.len() >= 4);
+    assert!(cases.len() >= 6);
+    assert!(cases.iter().any(|c| c["formatFile"] == json!(false)));
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let ledger = Ledger::open(&dir.join(name).join("review").join(key))
@@ -297,8 +298,15 @@ fn a_higher_v_opens_read_only() {
         assert_eq!(json!(kinds), case["kinds"], "{name}");
         assert_eq!(json!(ledger.last_seq()), case["lastSeq"], "{name}");
         assert_eq!(ledger.torn.is_some(), case["torn"] == json!(true), "{name}");
+        // A newer record's seq orders it only when it rises; it never opens a gap.
+        assert!(ledger.gaps.is_empty(), "{name}: {:?}", ledger.gaps);
         // What this version understands of it is still read.
-        assert_eq!(ledger.records().count(), 2, "{name}");
+        assert_eq!(json!(ledger.records().count()), case["records"], "{name}");
+        assert_eq!(
+            ledger.format_v.is_some(),
+            case["formatFile"] == json!(true),
+            "{name}"
+        );
     }
     // The same records under a format.json of this version are writable.
     let v1 = std::fs::read(
@@ -327,6 +335,137 @@ fn a_higher_v_opens_read_only() {
             "{}",
             String::from_utf8_lossy(bad)
         );
+    }
+}
+
+/// plan/13, "inceleme defteri v1 biçim seçimleri": the enums for display are open, the ones a
+/// reader acts on are closed.
+#[test]
+fn open_enums_read_as_other_and_closed_ones_are_damage() {
+    use faustian_review_ledger::generated::OPEN_ENUMS;
+    use faustian_review_ledger::{
+        LedgerActorKind, LedgerAskVerb, LedgerAttribution, LedgerEol, LedgerSource,
+        LedgerStaleReason,
+    };
+    let cs = "01jg7k00000000000000000001";
+    let read = |line: String| Ledger::parse(None, &[(1, format!("{line}\n").as_bytes())]);
+    let one = |line: String| -> LedgerRecord {
+        let ledger = read(line.clone()).unwrap_or_else(|e| panic!("{line}: {e}"));
+        assert_eq!(ledger.access(), Access::ReadWrite);
+        ledger.records().next().expect("one record").1.clone()
+    };
+    let open = |source: &str| {
+        format!(
+            r##"{{"v":1,"seq":1,"t":0,"type":"cs.open","cs":"{cs}","chat":"","agentName":"","color":"#000000","source":"{source}"}}"##
+        )
+    };
+    let observed = |extra: &str| {
+        format!(
+            r#"{{"v":1,"seq":1,"t":0,"type":"file.observed","cs":"{cs}","file":0,"path":"a","before":"absent","after":"absent","kind":"deleted","diffAlgo":"histogram-v1"{extra}}}"#
+        )
+    };
+    let decided = |extra: &str| {
+        format!(
+            r#"{{"v":1,"seq":1,"t":0,"type":"hunk.decided","hunk":"{cs}:0:0","contentHash":"0123456789abcdef"{extra}}}"#
+        )
+    };
+
+    let LedgerRecord::CsOpen(r) = one(open("voice")) else {
+        panic!()
+    };
+    assert_eq!(r.source, LedgerSource::Unknown);
+    let LedgerRecord::CsOpen(r) = one(open("watcher")) else {
+        panic!()
+    };
+    assert_eq!(r.source, LedgerSource::Watcher);
+
+    let LedgerRecord::FileObserved(r) = one(observed(r#","eol":"cr","attribution":"likely""#))
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (r.eol, r.attribution),
+        (Some(LedgerEol::Unknown), Some(LedgerAttribution::Unknown))
+    );
+    // plan/04-deep §4.2 lists "unknown" as a value: it is what leaving the field out means.
+    let LedgerRecord::FileObserved(r) = one(observed(r#","attribution":"unknown""#)) else {
+        panic!()
+    };
+    assert_eq!(r.attribution, None);
+    let LedgerRecord::FileObserved(r) = one(observed(r#","attribution":"probable""#)) else {
+        panic!()
+    };
+    assert_eq!(r.attribution, Some(LedgerAttribution::Probable));
+    let LedgerRecord::FileObserved(r) = one(observed("")) else {
+        panic!()
+    };
+    assert_eq!(r.attribution, None);
+
+    let LedgerRecord::HunkDecided(r) =
+        one(decided(r#","state":"accepted","by":{"kind":"schedule"}"#))
+    else {
+        panic!()
+    };
+    assert_eq!(r.by.kind, LedgerActorKind::Unknown);
+    let LedgerRecord::AskSent(r) = one(format!(
+        r#"{{"v":1,"seq":1,"t":0,"type":"ask.sent","hunk":"{cs}:0:0","chat":"c","verb":"rewrite"}}"#
+    )) else {
+        panic!()
+    };
+    assert_eq!(r.verb, LedgerAskVerb::Unknown);
+    let LedgerRecord::StaleMarked(r) = one(
+        r#"{"v":1,"seq":1,"t":0,"type":"stale.marked","hunks":[],"reason":"moved-away"}"#
+            .to_string(),
+    ) else {
+        panic!()
+    };
+    assert_eq!(r.reason, LedgerStaleReason::Unknown);
+
+    // Closed: kind, state, mode, diffAlgo.
+    for line in [
+        observed("").replace(r#""kind":"deleted""#, r#""kind":"renamed""#),
+        observed("").replace("histogram-v1", "myers-v1"),
+        decided(r#","state":"approved","by":{"kind":"user"}"#),
+        decided(r#","state":"rejected","mode":"force","by":{"kind":"user"}"#),
+    ] {
+        assert!(
+            matches!(read(line.clone()), Err(LedgerError::Damaged { .. })),
+            "{line}"
+        );
+    }
+    // Exactly the six fields the decision names are open.
+    let mut fields: Vec<String> = OPEN_ENUMS
+        .iter()
+        .map(|(_, steps, _)| steps.join("."))
+        .collect();
+    fields.sort();
+    assert_eq!(
+        fields,
+        ["attribution", "by.kind", "eol", "reason", "source", "verb"]
+    );
+}
+
+/// A path is held to its shape, not to one system's rules: a backslash is part of a name and a
+/// path that is not NFC is read (the writer refuses to append one).
+#[test]
+fn paths_with_a_backslash_or_not_nfc_are_read() {
+    let cs = "01jg7k00000000000000000001";
+    for path in [r"a\\b/..\\c\\", "cafe\u{301}/e\u{301}.txt"] {
+        let line = format!(
+            r#"{{"v":1,"seq":1,"t":0,"type":"file.observed","cs":"{cs}","file":0,"path":"{path}","before":"absent","after":"absent","kind":"deleted","diffAlgo":"histogram-v1"}}"#
+        );
+        let ledger = Ledger::parse(None, &[(1, format!("{line}\n").as_bytes())]).unwrap();
+        let (_, LedgerRecord::FileObserved(r)) = ledger.records().next().unwrap() else {
+            panic!()
+        };
+        let rel: RelPath = r.path.parse().unwrap();
+        // Where it becomes a file name, Windows refuses the backslash; other systems keep it.
+        let under = rel.under(Path::new("root"));
+        if cfg!(windows) && r.path.contains('\\') {
+            assert_eq!(under, None);
+        } else {
+            assert!(under.is_some_and(|p| p.starts_with("root")));
+        }
     }
 }
 

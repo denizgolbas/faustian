@@ -1134,7 +1134,7 @@ pub struct LedgerCsOpen {
     pub said: Option<String>,
 }
 
-/// How the hub learned of a change (plan/04-deep §3.1).
+/// How the hub learned of a change (plan/04-deep §3.1). For display: a later value reads as other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LedgerSource {
     #[serde(rename = "acp-diff")]
@@ -1180,7 +1180,7 @@ pub struct LedgerFileObserved {
     pub cs: String,
     /// The file's index inside the change set.
     pub file: u64,
-    /// Project-relative, '/' between parts, NFC; no empty, '.' or '..' part, no '\', no control character.
+    /// Project-relative, '/' between parts, NFC; no empty, '.' or '..' part, no control character.
     pub path: String,
     /// The blob before: its sha256, 'absent' (the file did not exist) or 'unknown' (a reject is impossible).
     pub before: String,
@@ -1198,7 +1198,7 @@ pub struct LedgerFileObserved {
     pub encoding: Option<String>,
 }
 
-/// What happened to the file. binary and too-large have no hunks.
+/// What happened to the file. binary and too-large have no hunks. Closed: another value needs v 2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LedgerFileKind {
     #[serde(rename = "modified")]
@@ -1231,7 +1231,7 @@ impl LedgerFileKind {
     }
 }
 
-/// How sure the hub is of the chat (plan/04-deep §3.7). Left out: not known.
+/// How sure the hub is of the chat (plan/04-deep §3.7). Left out: not known; a reader takes the value 'unknown' as left out, and a writer does not write it. For display: a later value reads as other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LedgerAttribution {
     #[serde(rename = "exact")]
@@ -1276,7 +1276,7 @@ impl LedgerDiffAlgo {
     }
 }
 
-/// The after text's line ends.
+/// The after text's line ends. For display: a later value reads as other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LedgerEol {
     #[serde(rename = "lf")]
@@ -1328,7 +1328,7 @@ pub struct LedgerHunkDecided {
     pub written_hash: Option<String>,
 }
 
-/// accepted and rejected decide a pending hunk; reopened makes it pending again; superseded-final: the hunk that replaced this one was accepted.
+/// accepted and rejected decide a pending hunk; reopened makes it pending again; superseded-final: the hunk that replaced this one was accepted. Closed: another value needs v 2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LedgerDecision {
     #[serde(rename = "accepted")]
@@ -1358,7 +1358,7 @@ impl LedgerDecision {
     }
 }
 
-/// plan/04-deep §3.4.
+/// plan/04-deep §3.4. Closed: another value needs v 2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LedgerRejectMode {
     #[serde(rename = "refuse")]
@@ -1403,7 +1403,7 @@ pub struct LedgerActor {
     pub machine: Option<String>,
 }
 
-/// user: in the app. cli: the faustian command. agent: a chat with the grant. policy: a rule of the hub.
+/// user: in the app. cli: the faustian command. agent: a chat with the grant. policy: a rule of the hub. For display: a later value reads as other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LedgerActorKind {
     #[serde(rename = "user")]
@@ -1477,7 +1477,7 @@ pub struct LedgerAskSent {
     pub verb: LedgerAskVerb,
 }
 
-/// v2's Sor / Düzelt / Test yaz / Açıkla.
+/// v2's Sor / Düzelt / Test yaz / Açıkla. For display: a later value reads as other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LedgerAskVerb {
     #[serde(rename = "ask")]
@@ -1537,7 +1537,7 @@ pub struct LedgerStaleMarked {
     pub reason: LedgerStaleReason,
 }
 
-/// deleted: the file is gone. git-checkout: the branch changed under it. base-gone: its before blob was collected.
+/// deleted: the file is gone. git-checkout: the branch changed under it. base-gone: its before blob was collected. For display: a later value reads as other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LedgerStaleReason {
     #[serde(rename = "deleted")]

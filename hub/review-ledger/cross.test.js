@@ -50,7 +50,7 @@ const ulid = () => Array.from({ length: 26 }, () => pick('0123456789abcdefghjkmn
 const ALPHABET = ['a', 'Z', '0', ' ', '_', '-', '.', 'é', 'ş', 'İ', 'ß', '中', '😀', '🤖', '"', '\\', '/', '\n', '\t', '\r', '\u0000', '\u001f', '\u007f', '\u0085', ' ', ' ', '﻿', '�', '{', '}', '[', ']', ':', ','];
 /** Text of at most `max` UTF-16 units, with what JSON must escape and what it need not. */
 const text = (max) => { let s = ''; for (;;) { const c = pick(ALPHABET); if (s.length + c.length > max || rand() < 0.04) { return s; } s += c; } };
-const part = () => { for (;;) { const s = text(12).replace(/[\\/\u0000-\u001f\u007f]/g, '').normalize('NFC'); if (s && s !== '.' && s !== '..') { return s; } } };
+const part = () => { for (;;) { const s = text(12).replace(/[/\u0000-\u001f\u007f]/g, '').normalize('NFC'); if (s && s !== '.' && s !== '..') { return s; } } };
 const relPath = () => Array.from({ length: 1 + int(4) }, part).join('/');
 const blob = () => hex(64);
 const hunk = () => `${ulid()}:${pick([0, 1, 9, 10, 65535, int(65536)])}:${pick([0, 7, 65535, int(65536)])}`;

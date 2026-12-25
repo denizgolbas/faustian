@@ -205,11 +205,11 @@ pub fn is_color(text: &str) -> bool {
 }
 
 /// A project-relative path as the ledger writes it: parts joined by `/`, none of them empty, `.`
-/// or `..`; no `\` and no control character.
+/// or `..`; no control character. A `\` is part of a name, as it is on Unix.
 ///
 /// That shape is the same on every system. Whether a path is safe to open is not: on Windows a
-/// part like `C:x` or `nul` means something else. So turn a path into a file name only with
-/// [`RelPath::under`], which refuses what this system would not take as plain names.
+/// part like `a\b`, `C:x` or `nul` means something else. So turn a path into a file name only
+/// with [`RelPath::under`], which refuses what this system would not take as plain names.
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct RelPath(String);
 
@@ -224,8 +224,9 @@ impl RelPath {
     }
 
     /// The file under `root`, or `None` when a part is not a plain name on this system, so the
-    /// result can never leave `root` or name a device. On Windows that is a part with `:` (a
-    /// drive or a stream), a device name (`nul`, `com1.txt`) or one ending in a dot or a space.
+    /// result can never leave `root` or name a device. On Windows that is a part with `\` (a
+    /// separator there), with `:` (a drive or a stream), a device name (`nul`, `com1.txt`) or
+    /// one ending in a dot or a space.
     /// Symbolic links are not looked at: that is for whoever opens the file.
     pub fn under(&self, root: &Path) -> Option<PathBuf> {
         let mut out = root.to_path_buf();
@@ -243,10 +244,10 @@ impl RelPath {
     }
 }
 
-/// Whether Windows takes `part` as the name of an ordinary file: no `:`, no trailing dot or
-/// space (it drops them), and not a device name with or without an extension.
+/// Whether Windows takes `part` as the name of an ordinary file: no `\` and no `:`, no trailing
+/// dot or space (it drops them), and not a device name with or without an extension.
 pub fn plain_on_windows(part: &str) -> bool {
-    if part.contains(':') || part.ends_with('.') || part.ends_with(' ') {
+    if part.contains(['\\', ':']) || part.ends_with('.') || part.ends_with(' ') {
         return false;
     }
     let stem = part.split('.').next().unwrap_or("").trim_end_matches(' ');
@@ -267,9 +268,7 @@ impl FromStr for RelPath {
 
     fn from_str(text: &str) -> Result<Self, NotA> {
         let plain = !text.is_empty()
-            && !text
-                .chars()
-                .any(|c| c == '\\' || c < '\u{20}' || c == '\u{7f}')
+            && !text.chars().any(|c| c < '\u{20}' || c == '\u{7f}')
             && text
                 .split('/')
                 .all(|part| !part.is_empty() && part != "." && part != "..");
@@ -320,6 +319,9 @@ mod tests {
             "a./b",
             "a /b",
             "x:stream",
+            "a\\b",
+            "a/..\\..\\b",
+            "\\",
         ] {
             let path: RelPath = text.parse().unwrap();
             let under = path.under(root);
@@ -352,6 +354,9 @@ mod tests {
             "a ",
             "conin$",
             "CONOUT$",
+            "a\\b",
+            "\\",
+            "..\\x",
         ] {
             assert!(!plain_on_windows(part), "{part}");
         }

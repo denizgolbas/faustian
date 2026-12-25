@@ -5267,7 +5267,7 @@
       "cli": {
         "none": "agents write through it over MCP; a person edits in the app"
       },
-      "description": "Write to a file through Faustian instead of the disk: the edits go into the open buffer (or the file) as this chat's change set, attributed exactly, and can be reviewed hunk by hunk. Edits that overlap text the user has not saved are held back and reported.",
+      "description": "Write to a file through Faustian instead of the disk: the edits go into the open buffer (or the file) as this chat's change set, attributed exactly, and can be reviewed hunk by hunk. Edits that overlap text the user has not saved are held back and reported. An agent writes only in its own chat's project: the service ignores another project given by an agent and refuses files on the sensitive-file list.",
       "args": {
         "type": "object",
         "properties": {
@@ -5282,7 +5282,7 @@
               "type": "object",
               "properties": {
                 "range": {
-                  "description": "Where, in the text baseHash names.",
+                  "description": "Where, in the text baseHash names: UTF-8 byte offsets. Provisional: a form anchored on text (oldText, newText) is added for agents before the MCP tool ships.",
                   "type": "object",
                   "properties": {
                     "start": {
@@ -5313,12 +5313,12 @@
             },
             "maxItems": 10000,
             "x-maxJson": 16000000,
-            "description": "The edits, in the coordinates of the text baseHash names; they must not overlap."
+            "description": "The edits, in the coordinates of the text baseHash names (UTF-8 byte offsets; provisional, see range); they must not overlap."
           },
           "baseHash": {
             "type": "string",
             "maxLength": 64,
-            "description": "sha256 of the text the edits were made against, or absent for a new file."
+            "description": "sha256 of the text the edits were made against, or the word absent for a new file."
           },
           "toolCall": {
             "type": "string",

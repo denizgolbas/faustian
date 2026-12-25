@@ -4,7 +4,9 @@
 //! schema can never say something one generator honours and another ignores:
 //!
 //! - `type`: string, integer, number, boolean, array, object; no type = any value.
-//! - string: `maxLength` (UTF-16 units, as JavaScript counts), `enum`.
+//! - string: `maxLength` (UTF-16 units, as JavaScript counts), `enum`, `x-open-enum` (the enum
+//!   lists the values known today: the checkers take any string, the Rust type reads another
+//!   value as `Unknown`, the TypeScript type is the known values or any string).
 //! - integer, number: `minimum`, `maximum`.
 //! - array: `items`, `maxItems`, `x-maxJson`.
 //! - object: `properties` (order kept: it is the order of checks), `required`,
@@ -28,6 +30,8 @@ pub enum Node {
     Str {
         max: Option<f64>,
         enumv: Option<Vec<String>>,
+        /// `x-open-enum`: the values are the ones known today; any other string is valid too.
+        open: bool,
     },
     Int {
         min: Option<f64>,
@@ -556,6 +560,15 @@ fn node(v: &Value, file: &str, at: &str) -> Result<Node, String> {
                         .collect::<Result<_, _>>()?,
                 ),
                 Some(_) => return Err(format!("{at}: enum must be a list")),
+            },
+            open: match o.get("x-open-enum") {
+                None | Some(Value::Bool(false)) => false,
+                Some(Value::Bool(true)) if o.contains_key("enum") => true,
+                Some(_) => {
+                    return Err(format!(
+                        "{at}: x-open-enum must be true or false, beside an enum"
+                    ));
+                }
             },
         },
         Some("integer") => Node::Int {

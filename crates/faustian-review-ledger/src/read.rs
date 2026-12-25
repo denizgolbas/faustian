@@ -20,8 +20,9 @@ pub enum LedgerError {
         why: String,
     },
     /// The ledger holds something no writer leaves behind: a broken line with records after it,
-    /// a broken end of a segment that is not the last, a record that does not fit the schema, or
-    /// a `seq` that does not rise. Nothing is read from a damaged ledger.
+    /// a broken end of a segment that is not the last, a record that does not fit the schema
+    /// (a value a closed enum does not have is one such: `kind`, `state`, `mode`, `diffAlgo`),
+    /// or a `seq` that does not rise. Nothing is read from a damaged ledger.
     Damaged {
         segment: u32,
         /// 1-based.
@@ -393,6 +394,12 @@ impl Ledger {
                 let body = match TYPES.iter().find(|(name, _, _)| *name == kind) {
                     None => Body::UnknownType { r#type: kind, raw },
                     Some((_, def, _)) => {
+                        let mut raw = raw;
+                        // "unknown" is what leaving attribution out means (plan/04-deep §4.2
+                        // lists it as a value; this writer does not write it).
+                        if raw.get("attribution").and_then(Value::as_str) == Some("unknown") {
+                            raw.remove("attribution");
+                        }
                         let mut value = Value::Object(raw);
                         plain_numbers(&mut value);
                         let problem = faustian_proto::validate("LedgerRecord", Some(&value));

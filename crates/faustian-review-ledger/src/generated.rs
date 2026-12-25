@@ -23,7 +23,7 @@ pub const FORMATS: &[(&str, &str)] = &[
     ("sha256-absent-unknown", "^(?:[0-9a-f]{64}|absent|unknown)$"),
     ("hash16", "^[0-9a-f]{16}$"),
     ("color", "^#[0-9a-fA-F]{6}$"),
-    ("path", "^(?!/)(?![\\s\\S]*//)(?!(?:[\\s\\S]*/)?\\.{1,2}(?:/|$))[^\\\\\\u0000-\\u001f\\u007f]+(?<!/)$"),
+    ("path", "^(?!/)(?![\\s\\S]*//)(?!(?:[\\s\\S]*/)?\\.{1,2}(?:/|$))[^\\u0000-\\u001f\\u007f]+(?<!/)$"),
 ];
 
 /// The fields on every record.
@@ -59,4 +59,15 @@ pub const SHAPES: &[(&str, &[&str], &str)] = &[
     ("LedgerChainFolded", &["path"], "path"),
     ("LedgerChainFolded", &["newBase"], "sha256"),
     ("LedgerStaleMarked", &["hunks", "[]"], "hunk"),
+];
+
+/// (def, steps to a string, the values known today) for the open enums: any other string is
+/// read as "other" (the generated types' `Unknown`), never as damage.
+pub const OPEN_ENUMS: &[(&str, &[&str], &[&str])] = &[
+    ("LedgerCsOpen", &["source"], &["acp-diff", "mcp-edit", "watcher", "cli-record", "reconcile"]),
+    ("LedgerFileObserved", &["attribution"], &["exact", "probable"]),
+    ("LedgerFileObserved", &["eol"], &["lf", "crlf", "mixed"]),
+    ("LedgerHunkDecided", &["by", "kind"], &["user", "cli", "agent", "policy"]),
+    ("LedgerAskSent", &["verb"], &["ask", "fix", "test", "explain"]),
+    ("LedgerStaleMarked", &["reason"], &["deleted", "git-checkout", "base-gone"]),
 ];

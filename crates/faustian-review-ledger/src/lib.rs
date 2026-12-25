@@ -31,6 +31,14 @@
 //!   read ([`LedgerError::Damaged`]). Review state must not be guessed.
 //! - **Unknown types and fields** of this version are skipped ([`Body::UnknownType`]); `seq`
 //!   gaps are tolerated and listed ([`Ledger::gaps`]).
+//! - **Enums.** The ones for display are open (`source`, `eol`, `by.kind`, `verb`, `reason`,
+//!   `attribution`; [`generated::OPEN_ENUMS`]): a value this build does not know reads as the
+//!   type's `Unknown`, "other", and is no damage. `attribution: "unknown"` reads as left out.
+//!   The ones a reader acts on are closed (`kind`, `state`, `mode`, `diffAlgo`): another value
+//!   needs `v` 2 and is damage under `v` 1.
+//! - **Paths** are held to their shape only ([`RelPath`]): a `\` is part of a name and a path
+//!   need not be NFC (the writer refuses to append one that is not). What a system would read
+//!   otherwise is refused where a path becomes a file name ([`RelPath::under`]).
 //! - **A higher `v`**, in `format.json` or on a record, makes the ledger read-only for this
 //!   build ([`Ledger::access`], [`Ledger::check_writable`]): what it understands it still shows,
 //!   the newer records it does not interpret ([`Body::Newer`]).

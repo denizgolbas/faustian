@@ -24,11 +24,14 @@
 // - A torn end (a last line without \n, or lines that are not JSON objects with no record after
 //   them) is cut off when the ledger is opened. Anything else that does not fit is damage: the
 //   ledger is not opened for writing and nothing is repaired.
-// - A higher v, in format.json or on a record, opens the ledger read-only: nothing is created,
-//   locked, cut off or appended.
-// - Only what the schema knows is written: unknown fields and types, strings that are not
-//   well-formed UTF-16 (the Rust reader could not read their JSON), paths that are not NFC and
-//   ids of the wrong shape are refused, and then nothing of the batch is written.
+// - A higher v, in format.json or on a record, opens the ledger read-only: nothing is created
+//   (format.json neither), locked, cut off or appended. On a record it counts for the writer
+//   only as far back as it reads: to the last segment that holds records.
+// - Only what the schema knows is written: unknown fields and types, values the open enums do
+//   not list, strings that are not well-formed UTF-16 (the Rust reader could not read their
+//   JSON), paths that are not NFC and ids of the wrong shape are refused, and then nothing of the
+//   batch is written. What is already in a ledger is held only to what a reader checks: a path
+//   that is not NFC or a later value of an open enum is no damage.
 //
 // Not here: blobs and collection (ED-M1-30), claims and leases (ED-M1-35), state.json and the
 // change-set service itself.
@@ -40,7 +43,7 @@ const { execFileSync } = require('child_process');
 const proto = require('../../schema/gen/proto.js');
 const G = require('../../schema/gen/review-ledger.js');
 
-const { FORMAT, VERSION, SEGMENT_BYTES, SEGMENT_DIGITS, LOCK_FILE, FORMATS, COMMON, TYPES, SHAPES } = G;
+const { FORMAT, VERSION, SEGMENT_BYTES, SEGMENT_DIGITS, LOCK_FILE, FORMATS, COMMON, TYPES, SHAPES, OPEN_ENUMS } = G;
 /** Observations reach the disk within this long (§4.3). */
 const SYNC_WITHIN_MS = 100;
 /** Two start times of one process, read in two ways, differ by less than this. */
@@ -116,37 +119,57 @@ function illFormed(v, at) {
   return '';
 }
 
-function shapeProblem(value, steps, format, at) {
-  if (steps.length === 0) {
-    if (typeof value !== 'string') { return ''; }
-    if (!FORMATS[format].test(value)) { return `${at} is not a valid ${format}`; }
-    // The schema's pattern cannot say NFC; the Rust reader does not check it.
-    if (format === 'path' && value.normalize('NFC') !== value) { return `${at} is not NFC`; }
-    return '';
-  }
+/**
+ * Walks `value` along `steps` ('[]': each entry of a list) and asks `problem(text, at)` of every
+ * string it ends at; the first answer that is not '' is returned.
+ */
+function atSteps(value, steps, at, problem) {
+  if (steps.length === 0) { return typeof value === 'string' ? problem(value, at) : ''; }
   const [step, ...rest] = steps;
   if (step === '[]') {
     if (!Array.isArray(value)) { return ''; }
-    for (let i = 0; i < value.length; i++) { const e = shapeProblem(value[i], rest, format, `${at}[${i}]`); if (e) { return e; } }
+    for (let i = 0; i < value.length; i++) { const e = atSteps(value[i], rest, `${at}[${i}]`, problem); if (e) { return e; } }
     return '';
   }
   if (!isObject(value) || !hasOwn(value, step) || value[step] === null || value[step] === undefined) { return ''; }
-  return shapeProblem(value[step], rest, format, `${at}.${step}`);
+  return atSteps(value[step], rest, `${at}.${step}`, problem);
 }
 
-/** What is wrong with the strings of `value` (a value of the def `def`) that have a shape, or ''. */
+/**
+ * What is wrong with the strings of `value` (a value of the def `def`) that have a shape, or ''.
+ * This is what a reader checks too (the Rust reader gives the same words).
+ */
 function checkShapes(def, value) {
   for (const [steps, format] of SHAPES[def] || []) {
-    const e = shapeProblem(value, steps, format, def);
+    const e = atSteps(value, steps, def, (text, at) => (FORMATS[format].test(text) ? '' : `${at} is not a valid ${format}`));
     if (e) { return e; }
   }
   return '';
 }
 
 /**
- * What is wrong with a whole record (v, seq, t, type and the type's fields), or ''. The same
- * answer as the Rust reader gives for a line (schema, then shapes), plus what only a writer
- * must refuse: a type or field the schema does not know, and text a reader could not take.
+ * What only a writer refuses, or '': a path that is not NFC (the schema's pattern cannot say it,
+ * and a ledger that has one is still read) and a value of an open enum that this schema does not
+ * list (a reader takes any; a writer writes only what its schema knows).
+ */
+function checkWritten(def, value) {
+  for (const [steps, format] of SHAPES[def] || []) {
+    if (format !== 'path') { continue; }
+    const e = atSteps(value, steps, def, (text, at) => (text.normalize('NFC') === text ? '' : `${at} is not NFC`));
+    if (e) { return e; }
+  }
+  for (const [steps, values] of OPEN_ENUMS[def] || []) {
+    const e = atSteps(value, steps, def, (text, at) => (values.includes(text) ? '' : `${at} must be one of: ${values.join(', ')}`));
+    if (e) { return e; }
+  }
+  return '';
+}
+
+/**
+ * What is wrong with a whole record (v, seq, t, type and the type's fields) that is to be
+ * written, or ''. The reader's checks (schema, then shapes), and what only a writer must refuse:
+ * a type or field the schema does not know, an open enum's value it does not list, a path that
+ * is not NFC, and text a reader could not take.
  */
 function checkRecord(record) {
   if (!isObject(record)) { return 'a record must be an object'; }
@@ -156,7 +179,8 @@ function checkRecord(record) {
   for (const k of Object.keys(record)) {
     if (k !== 'type' && !COMMON.includes(k) && !fields.includes(k)) { return `${def}: unknown field ${k}`; }
   }
-  return proto.validate('LedgerRecord', record) || checkShapes(def, record) || (illFormed(record, def) && `${illFormed(record, def)} is not well-formed text`) || '';
+  const text = illFormed(record, def);
+  return proto.validate('LedgerRecord', record) || checkShapes(def, record) || checkWritten(def, record) || (text && `${text} is not well-formed text`) || '';
 }
 
 /** The record with its fields in schema order and absent ones left out: what is written. */
@@ -402,7 +426,7 @@ class Ledger {
   _fail() {
     if (this._closed) { throw new LedgerError('closed', 'the ledger is closed'); }
     if (this.readOnly) { throw new LedgerError('ledger-newer', `the ledger was written by version ${this.v}; this hub writes version ${VERSION} and may not change it`, { v: this.v }); }
-    if (this._broken) { throw new LedgerError('io', 'an earlier write failed and could not be undone: open the ledger again', {}); }
+    if (this._broken) { throw new LedgerError('io', 'an earlier write or sync failed: open the ledger again', {}); }
   }
 
   /**
@@ -435,9 +459,18 @@ class Ledger {
     this.lastSeq += written.length;
     const sync = opts.sync === undefined ? written.some((r) => r.type === 'hunk.decided') : !!opts.sync;
     if (sync) {
-      this.flush();
+      try {
+        this.flush();
+      } catch (e) {
+        // The records are in the file, but whether they are on disk is not known: the caller
+        // must not take this for "not written" and write the decision again under a new seq.
+        this._broken = true;
+        throw new LedgerError('io', `the ledger could not be synced: ${e.message}`, { cause: e.code, written });
+      }
     } else if (!this._timer) {
-      this._timer = setTimeout(() => { this._timer = null; try { this.flush(); } catch { /* the next append reports it */ } }, SYNC_WITHIN_MS);
+      // A sync that fails here has no caller to tell, and a second try may succeed although the
+      // first lost the data: the ledger stops, and the next append says so.
+      this._timer = setTimeout(() => { this._timer = null; try { this.flush(); } catch { this._broken = true; } }, SYNC_WITHIN_MS);
       if (this._timer.unref) { this._timer.unref(); }
     }
     return written;
@@ -461,10 +494,18 @@ class Ledger {
   _rotate() {
     const fs = this._fs;
     this.flush();
+    const next = this.segment + 1;
+    let fd;
+    try {
+      // Exclusive: a segment is never opened over a file that is already there. Opened before
+      // the old one is let go, so that a failure leaves the ledger as it was.
+      fd = fs.openSync(path.join(this.dir, 'ledger', segmentName(next)), SEGMENT_FLAGS | nodeFs.constants.O_EXCL, 0o600);
+    } catch (e) {
+      throw new LedgerError('io', `the next segment could not be opened: ${e.message}`, { cause: e.code, segment: next });
+    }
     fs.closeSync(this._fd);
-    this.segment += 1;
-    // Exclusive: a segment is never opened over a file that is already there.
-    this._fd = fs.openSync(path.join(this.dir, 'ledger', segmentName(this.segment)), SEGMENT_FLAGS | nodeFs.constants.O_EXCL, 0o600);
+    this._fd = fd;
+    this.segment = next;
     this._segmentBytes = 0;
     syncDir(fs, path.join(this.dir, 'ledger'));
   }
@@ -536,16 +577,19 @@ function openLedger(o) {
     return { numbers, scan, lastSeq, newer };
   };
 
-  // 1. format.json: a newer ledger is not touched at all.
+  // 1. Look first: a ledger a newer version wrote is not touched at all. Nothing is made, locked
+  //    or cut off before both format.json and the records have been read.
   const formatFile = path.join(o.reviewRoot, 'format.json');
   const format = readJson(fs, formatFile);
-  if (format !== undefined) {
-    if (!isObject(format) || format.format !== FORMAT || !wholeFrom(format.v, 1)) { throw new LedgerError('bad-format', `${formatFile} is not a review ledger's`); }
-    if (format.v > VERSION) {
-      const s = survey();
-      return new Ledger({ ...base, readOnly: true, v: Math.max(format.v, s.newer), lastSeq: s.lastSeq, segment: s.numbers.at(-1) || 1 });
-    }
-  } else {
+  if (format !== undefined && (!isObject(format) || format.format !== FORMAT || !wholeFrom(format.v, 1))) { throw new LedgerError('bad-format', `${formatFile} is not a review ledger's`); }
+  const before = survey();
+  const newest = Math.max(format ? format.v : VERSION, before.newer);
+  if (newest > VERSION) {
+    return new Ledger({ ...base, readOnly: true, v: newest, lastSeq: before.lastSeq, segment: before.numbers.at(-1) || 1 });
+  }
+
+  // 2. format.json, when this is the first ledger under the review root.
+  if (format === undefined) {
     mkdirp(fs, o.reviewRoot);
     const doc = { format: FORMAT, v: VERSION, created: new Date(now()).toISOString() };
     const problem = proto.validate('LedgerFormat', doc);
@@ -553,14 +597,10 @@ function openLedger(o) {
     writeWhole(fs, formatFile, `${JSON.stringify(doc)}\n`);
   }
 
-  // 2. A record of a newer version: read-only too, before anything is made, locked or cut off.
-  const before = survey();
-  if (before.newer > VERSION) {
-    return new Ledger({ ...base, readOnly: true, v: before.newer, lastSeq: before.lastSeq, segment: before.numbers.at(-1) || 1 });
-  }
-
-  // 3. The project's folder.
+  // 3. The project's folder; a new one is made durable in its parents.
+  const fresh = !fs.existsSync(ledgerDir);
   mkdirp(fs, ledgerDir);
+  if (fresh) { syncDir(fs, dir); syncDir(fs, o.reviewRoot); }
   const projectFile = path.join(dir, 'project.json');
   const project = readJson(fs, projectFile);
   if (project === undefined) {
@@ -605,7 +645,7 @@ function openLedger(o) {
 
 module.exports = {
   openLedger, LedgerError,
-  checkRecord, checkShapes, encode, scanSegment, checkLines,
+  checkRecord, checkShapes, checkWritten, encode, scanSegment, checkLines,
   projectKey, canonicalRoot, segmentName, segmentNumber, cutSaid, startedOf, alive,
   FORMAT, VERSION, SEGMENT_BYTES, LOCK_FILE, FORMATS, TYPES,
 };

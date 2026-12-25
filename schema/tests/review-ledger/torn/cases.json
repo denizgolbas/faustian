@@ -1230,6 +1230,312 @@
    }
   },
   {
+   "name": "zero-as-a-float",
+   "note": "t written 0.0 and -0: both are the whole number 0.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "entries": [
+     {
+      "seq": 1,
+      "segment": 1,
+      "offset": 0,
+      "kind": "record"
+     },
+     {
+      "seq": 2,
+      "segment": 1,
+      "offset": 190,
+      "kind": "record"
+     },
+     {
+      "seq": 3,
+      "segment": 1,
+      "offset": 434,
+      "kind": "record"
+     }
+    ],
+    "lastSeq": 3,
+    "torn": null,
+    "gaps": []
+   },
+   "writer": {
+    "lastSeq": 3,
+    "repaired": null
+   }
+  },
+  {
+   "name": "path-not-nfc",
+   "note": "A path that is not NFC. The writer refuses to append one; a ledger that has one is read, by both.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "entries": [
+     {
+      "seq": 1,
+      "segment": 1,
+      "offset": 0,
+      "kind": "record"
+     },
+     {
+      "seq": 2,
+      "segment": 1,
+      "offset": 190,
+      "kind": "record"
+     },
+     {
+      "seq": 3,
+      "segment": 1,
+      "offset": 450,
+      "kind": "record"
+     }
+    ],
+    "lastSeq": 3,
+    "torn": null,
+    "gaps": []
+   },
+   "writer": {
+    "lastSeq": 3,
+    "repaired": null
+   }
+  },
+  {
+   "name": "path-with-backslash",
+   "note": "A backslash is part of a file name (Unix); it is refused only where a path is opened on Windows.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "entries": [
+     {
+      "seq": 1,
+      "segment": 1,
+      "offset": 0,
+      "kind": "record"
+     },
+     {
+      "seq": 2,
+      "segment": 1,
+      "offset": 190,
+      "kind": "record"
+     }
+    ],
+    "lastSeq": 2,
+    "torn": null,
+    "gaps": []
+   },
+   "writer": {
+    "lastSeq": 2,
+    "repaired": null
+   }
+  },
+  {
+   "name": "open-enum-source",
+   "note": "source is for display: a later value reads as other.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "entries": [
+     {
+      "seq": 1,
+      "segment": 1,
+      "offset": 0,
+      "kind": "record"
+     },
+     {
+      "seq": 2,
+      "segment": 1,
+      "offset": 187,
+      "kind": "record"
+     }
+    ],
+    "lastSeq": 2,
+    "torn": null,
+    "gaps": []
+   },
+   "writer": {
+    "lastSeq": 2,
+    "repaired": null
+   }
+  },
+  {
+   "name": "open-enum-eol",
+   "note": "eol is for display.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "entries": [
+     {
+      "seq": 1,
+      "segment": 1,
+      "offset": 0,
+      "kind": "record"
+     },
+     {
+      "seq": 2,
+      "segment": 1,
+      "offset": 190,
+      "kind": "record"
+     }
+    ],
+    "lastSeq": 2,
+    "torn": null,
+    "gaps": []
+   },
+   "writer": {
+    "lastSeq": 2,
+    "repaired": null
+   }
+  },
+  {
+   "name": "open-enum-attribution",
+   "note": "attribution is for display.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "entries": [
+     {
+      "seq": 1,
+      "segment": 1,
+      "offset": 0,
+      "kind": "record"
+     },
+     {
+      "seq": 2,
+      "segment": 1,
+      "offset": 190,
+      "kind": "record"
+     }
+    ],
+    "lastSeq": 2,
+    "torn": null,
+    "gaps": []
+   },
+   "writer": {
+    "lastSeq": 2,
+    "repaired": null
+   }
+  },
+  {
+   "name": "attribution-unknown",
+   "note": "plan/04-deep §4.2's value for what leaving attribution out means: read as left out.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "entries": [
+     {
+      "seq": 1,
+      "segment": 1,
+      "offset": 0,
+      "kind": "record"
+     },
+     {
+      "seq": 2,
+      "segment": 1,
+      "offset": 190,
+      "kind": "record"
+     }
+    ],
+    "lastSeq": 2,
+    "torn": null,
+    "gaps": []
+   },
+   "writer": {
+    "lastSeq": 2,
+    "repaired": null
+   }
+  },
+  {
+   "name": "open-enum-actor",
+   "note": "by.kind is for display.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "entries": [
+     {
+      "seq": 1,
+      "segment": 1,
+      "offset": 0,
+      "kind": "record"
+     },
+     {
+      "seq": 2,
+      "segment": 1,
+      "offset": 190,
+      "kind": "record"
+     },
+     {
+      "seq": 3,
+      "segment": 1,
+      "offset": 444,
+      "kind": "record"
+     }
+    ],
+    "lastSeq": 3,
+    "torn": null,
+    "gaps": []
+   },
+   "writer": {
+    "lastSeq": 3,
+    "repaired": null
+   }
+  },
+  {
+   "name": "open-enum-verb",
+   "note": "ask.sent's verb is for display.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "entries": [
+     {
+      "seq": 1,
+      "segment": 1,
+      "offset": 0,
+      "kind": "record"
+     }
+    ],
+    "lastSeq": 1,
+    "torn": null,
+    "gaps": []
+   },
+   "writer": {
+    "lastSeq": 1,
+    "repaired": null
+   }
+  },
+  {
+   "name": "open-enum-reason",
+   "note": "stale.marked's reason is for display.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "entries": [
+     {
+      "seq": 1,
+      "segment": 1,
+      "offset": 0,
+      "kind": "record"
+     }
+    ],
+    "lastSeq": 1,
+    "torn": null,
+    "gaps": []
+   },
+   "writer": {
+    "lastSeq": 1,
+    "repaired": null
+   }
+  },
+  {
    "name": "two-segments",
    "note": "A whole first segment and a torn second one.",
    "segments": [
@@ -1790,6 +2096,74 @@
    }
   },
   {
+   "name": "damage-state-value",
+   "note": "A state this version does not know: state is closed.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "damaged": {
+     "segment": 1,
+     "line": 3,
+     "offset": 444
+    }
+   },
+   "writer": {
+    "damaged": true
+   }
+  },
+  {
+   "name": "damage-mode-value",
+   "note": "A mode this version does not know: mode is closed.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "damaged": {
+     "segment": 1,
+     "line": 3,
+     "offset": 444
+    }
+   },
+   "writer": {
+    "damaged": true
+   }
+  },
+  {
+   "name": "damage-open-enum-not-a-string",
+   "note": "An open enum is still a string.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "damaged": {
+     "segment": 1,
+     "line": 1,
+     "offset": 0
+    }
+   },
+   "writer": {
+    "damaged": true
+   }
+  },
+  {
+   "name": "damage-open-enum-too-long",
+   "note": "And still has its length.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "damaged": {
+     "segment": 1,
+     "line": 1,
+     "offset": 0
+    }
+   },
+   "writer": {
+    "damaged": true
+   }
+  },
+  {
    "name": "damage-diff-algo",
    "note": "Another diffAlgo needs v 2.",
    "segments": [
@@ -1817,6 +2191,23 @@
      "segment": 1,
      "line": 1,
      "offset": 0
+    }
+   },
+   "writer": {
+    "damaged": true
+   }
+  },
+  {
+   "name": "damage-path-control-character",
+   "note": "A path with a line end in it.",
+   "segments": [
+    "000001.jsonl"
+   ],
+   "reader": {
+    "damaged": {
+     "segment": 1,
+     "line": 2,
+     "offset": 190
     }
    },
    "writer": {

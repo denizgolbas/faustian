@@ -7,6 +7,6 @@
   "license": "MIT",
   "scripts": {
     "test": "node --test ledger.test.js",
-    "golden": "node tools/golden.js"
+    "fixtures": "node tools/fixtures.js"
   }
 }

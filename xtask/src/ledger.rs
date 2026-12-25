@@ -3,8 +3,8 @@
 //! The record types themselves are ordinary `$defs`: `ir.rs` reads them with the rest, so their
 //! Rust types, validators and docs come out of the other generators. What those cannot carry is
 //! here: the constants of the format (`x-ledger`), the string shapes (`x-formats`, and which field
-//! has which: `x-format`), and each record type's fields in schema order (the order the writer
-//! writes them in).
+//! has which: `x-format`), the values a writer may write into the open enums (`x-open-enum`), and
+//! each record type's fields in schema order (the order the writer writes them in).
 //!
 //! Writes `schema/gen/review-ledger.js` (the hub's writer, `hub/review-ledger`) and
 //! `crates/faustian-review-ledger/src/generated.rs` (the Rust reader).
@@ -32,6 +32,8 @@ struct Ledger {
     common: Vec<String>,
     /// (def name, steps to the string, format), for every record def and file def.
     shapes: Vec<(String, Vec<String>, String)>,
+    /// (def name, steps to the string, the values known today) for every `x-open-enum` field.
+    open: Vec<(String, Vec<String>, Vec<String>)>,
 }
 
 fn load(root: &Path) -> Result<Ledger, String> {
@@ -120,11 +122,16 @@ fn load(root: &Path) -> Result<Ledger, String> {
     roots.extend(FILES.iter().map(|f| f.to_string()));
 
     let mut shapes = Vec::new();
+    let mut open = Vec::new();
     for name in &roots {
         let def = defs.get(name).ok_or(format!("{at}: no {name}"))?;
         let mut found = Vec::new();
-        walk(def, defs, &mut Vec::new(), &mut found, 0)
+        let mut enums = Vec::new();
+        walk(def, defs, &mut Vec::new(), &mut found, &mut enums, 0)
             .map_err(|e| format!("{at}: {name}: {e}"))?;
+        for (steps, values) in enums {
+            open.push((name.clone(), steps, values));
+        }
         for (steps, format) in found {
             if !formats.iter().any(|(f, _, _)| *f == format) {
                 return Err(format!(
@@ -150,6 +157,7 @@ fn load(root: &Path) -> Result<Ledger, String> {
         types,
         common,
         shapes,
+        open,
     })
 }
 
@@ -173,6 +181,7 @@ fn walk(
     defs: &Map<String, Value>,
     steps: &mut Vec<String>,
     found: &mut Vec<(Vec<String>, String)>,
+    enums: &mut Vec<(Vec<String>, Vec<String>)>,
     depth: usize,
 ) -> Result<(), String> {
     if depth > 16 {
@@ -180,7 +189,7 @@ fn walk(
     }
     if let Some(name) = ref_name(node) {
         let def = defs.get(name).ok_or(format!("no {name}"))?;
-        return walk(def, defs, steps, found, depth + 1);
+        return walk(def, defs, steps, found, enums, depth + 1);
     }
     let Some(o) = node.as_object() else {
         return Ok(());
@@ -192,14 +201,24 @@ fn walk(
         }
         found.push((steps.clone(), format.to_string()));
     }
+    if o.get("x-open-enum") == Some(&Value::Bool(true)) {
+        let values = o
+            .get("enum")
+            .and_then(Value::as_array)
+            .ok_or(format!("{}: x-open-enum without an enum", steps.join(".")))?
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+        enums.push((steps.clone(), values));
+    }
     if let Some(items) = o.get("items") {
         steps.push("[]".into());
-        walk(items, defs, steps, found, depth + 1)?;
+        walk(items, defs, steps, found, enums, depth + 1)?;
         steps.pop();
     }
     for (name, p) in props(o) {
         steps.push(name.clone());
-        walk(p, defs, steps, found, depth + 1)?;
+        walk(p, defs, steps, found, enums, depth + 1)?;
         steps.pop();
     }
     Ok(())
@@ -278,7 +297,23 @@ fn js(l: &Ledger) -> String {
             .collect();
         let _ = writeln!(o, "  {def}: [{}],", rows.join(", "));
     }
-    o.push_str("};\n\nmodule.exports = { FORMAT, VERSION, SEGMENT_BYTES, SEGMENT_DIGITS, LOCK_FILE, FORMATS, COMMON, TYPES, SHAPES };\n");
+    o.push_str("};\n\n/**\n * def → [steps to a string, the values a writer may write]. These enums are open: a reader\n * takes any other string as \"other\"; a writer writes only these.\n */\nconst OPEN_ENUMS = {\n");
+    let mut names: Vec<&String> = Vec::new();
+    for (def, _, _) in &l.open {
+        if !names.contains(&def) {
+            names.push(def);
+        }
+    }
+    for def in names {
+        let rows: Vec<String> = l
+            .open
+            .iter()
+            .filter(|(d, _, _)| d == def)
+            .map(|(_, steps, values)| format!("[[{}], [{}]]", list(steps), list(values)))
+            .collect();
+        let _ = writeln!(o, "  {def}: [{}],", rows.join(", "));
+    }
+    o.push_str("};\n\nmodule.exports = { FORMAT, VERSION, SEGMENT_BYTES, SEGMENT_DIGITS, LOCK_FILE, FORMATS, COMMON, TYPES, SHAPES, OPEN_ENUMS };\n");
     o
 }
 
@@ -330,6 +365,10 @@ fn rust(l: &Ledger) -> String {
     o.push_str("];\n\n/// (def, steps to a string: a field, or \"[]\" for each entry of a list; its format).\npub const SHAPES: &[(&str, &[&str], &str)] = &[\n");
     for (def, steps, format) in &l.shapes {
         let _ = writeln!(o, "    ({def:?}, &[{}], {format:?}),", list(steps));
+    }
+    o.push_str("];\n\n/// (def, steps to a string, the values known today) for the open enums: any other string is\n/// read as \"other\" (the generated types' `Unknown`), never as damage.\npub const OPEN_ENUMS: &[(&str, &[&str], &[&str])] = &[\n");
+    for (def, steps, values) in &l.open {
+        let _ = writeln!(o, "    ({def:?}, &[{}], &[{}]),", list(steps), list(values));
     }
     o.push_str("];\n");
     o

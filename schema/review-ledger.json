@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "review-ledger.json",
   "title": "The review ledger, v 1 (plan/04-deep §4, plan/12 §4 R2-4)",
-  "description": "Agent change sets and the decisions on them, kept by the hub: append-only, versioned, one writer. Rules (plan/04-deep §4.3): new fields and new record types keep v, and readers skip the types and fields they do not know; a new value in an enum, a new diffAlgo or a change of meaning needs v 2 and new segments (old ones are never rewritten). A last line of the last segment that has no \\n or is not a JSON object is a torn write: readers ignore it, the writer cuts it off when it next opens the ledger. Anything else that does not fit is damage, and readers refuse the ledger. Strings named by x-format have the shape x-formats gives; the generated tables (schema/gen/review-ledger.js, crates/faustian-review-ledger/src/generated.rs) carry them, since the shared validators know no patterns.",
+  "description": "Agent change sets and the decisions on them, kept by the hub: append-only, versioned, one writer. Rules (plan/04-deep §4.3): new fields and new record types keep v, and readers skip the types and fields they do not know. Enums marked x-open-enum are for display (source, eol, by.kind, verb, reason, attribution): a reader takes a value it does not know as other, and a writer writes only the values listed. The other enums are closed (kind, state, mode, diffAlgo): a new value there, or any change of meaning, needs v 2 and new segments (old ones are never rewritten). A last line of the last segment that has no \\n or is not a JSON object is a torn write: readers ignore it, the writer cuts it off when it next opens the ledger. Anything else that does not fit is damage, and readers refuse the ledger. Strings named by x-format have the shape x-formats gives; the generated tables (schema/gen/review-ledger.js, crates/faustian-review-ledger/src/generated.rs) carry them, since the shared validators know no patterns.",
   "x-ledger": {
     "format": "faustian-review",
     "v": 1,
@@ -41,8 +41,8 @@
       "description": "#rrggbb."
     },
     "path": {
-      "pattern": "^(?!/)(?![\\s\\S]*//)(?!(?:[\\s\\S]*/)?\\.{1,2}(?:/|$))[^\\\\\\u0000-\\u001f\\u007f]+(?<!/)$",
-      "description": "A project-relative path: parts joined by '/', none of them empty, '.' or '..'; no '\\' and no control character. The writer also refuses a path that is not NFC."
+      "pattern": "^(?!/)(?![\\s\\S]*//)(?!(?:[\\s\\S]*/)?\\.{1,2}(?:/|$))[^\\u0000-\\u001f\\u007f]+(?<!/)$",
+      "description": "A project-relative path: parts joined by '/', none of them empty, '.' or '..'; no control character. A '\\' is part of a name here, as it is on Unix; whoever turns a path into a file name refuses what its system would read otherwise (on Windows: '\\', ':', device names). A writer refuses a path that is not NFC when it appends; a reader does not: a ledger with such a path is read."
     }
   },
   "$defs": {
@@ -163,7 +163,7 @@
       ]
     },
     "LedgerSource": {
-      "description": "How the hub learned of a change (plan/04-deep §3.1).",
+      "description": "How the hub learned of a change (plan/04-deep §3.1). For display: a later value reads as other.",
       "type": "string",
       "enum": [
         "acp-diff",
@@ -172,7 +172,8 @@
         "cli-record",
         "reconcile"
       ],
-      "maxLength": 10
+      "maxLength": 40,
+      "x-open-enum": true
     },
     "LedgerFileObserved": {
       "description": "One file of a change set, before and after. The texts are blobs named by the sha256 of their bytes; hunks are not stored: readers compute them with the diff diffAlgo names.",
@@ -197,7 +198,7 @@
           "type": "string",
           "maxLength": 4096,
           "x-format": "path",
-          "description": "Project-relative, '/' between parts, NFC; no empty, '.' or '..' part, no '\\', no control character."
+          "description": "Project-relative, '/' between parts, NFC; no empty, '.' or '..' part, no control character."
         },
         "before": {
           "type": "string",
@@ -241,7 +242,7 @@
       ]
     },
     "LedgerFileKind": {
-      "description": "What happened to the file. binary and too-large have no hunks.",
+      "description": "What happened to the file. binary and too-large have no hunks. Closed: another value needs v 2.",
       "type": "string",
       "enum": [
         "modified",
@@ -253,13 +254,14 @@
       "maxLength": 9
     },
     "LedgerAttribution": {
-      "description": "How sure the hub is of the chat (plan/04-deep §3.7). Left out: not known.",
+      "description": "How sure the hub is of the chat (plan/04-deep §3.7). Left out: not known; a reader takes the value 'unknown' as left out, and a writer does not write it. For display: a later value reads as other.",
       "type": "string",
       "enum": [
         "exact",
         "probable"
       ],
-      "maxLength": 8
+      "maxLength": 40,
+      "x-open-enum": true
     },
     "LedgerDiffAlgo": {
       "description": "The diff that turns before and after into hunks, and so fixes hunk ids. Another one needs v 2.",
@@ -270,14 +272,15 @@
       "maxLength": 12
     },
     "LedgerEol": {
-      "description": "The after text's line ends.",
+      "description": "The after text's line ends. For display: a later value reads as other.",
       "type": "string",
       "enum": [
         "lf",
         "crlf",
         "mixed"
       ],
-      "maxLength": 5
+      "maxLength": 40,
+      "x-open-enum": true
     },
     "LedgerHunkDecided": {
       "description": "A decision on one hunk. The hub syncs it to disk before it answers the caller.",
@@ -324,7 +327,7 @@
       ]
     },
     "LedgerDecision": {
-      "description": "accepted and rejected decide a pending hunk; reopened makes it pending again; superseded-final: the hunk that replaced this one was accepted.",
+      "description": "accepted and rejected decide a pending hunk; reopened makes it pending again; superseded-final: the hunk that replaced this one was accepted. Closed: another value needs v 2.",
       "type": "string",
       "enum": [
         "accepted",
@@ -335,7 +338,7 @@
       "maxLength": 16
     },
     "LedgerRejectMode": {
-      "description": "plan/04-deep §3.4.",
+      "description": "plan/04-deep §3.4. Closed: another value needs v 2.",
       "type": "string",
       "enum": [
         "refuse",
@@ -377,7 +380,7 @@
       ]
     },
     "LedgerActorKind": {
-      "description": "user: in the app. cli: the faustian command. agent: a chat with the grant. policy: a rule of the hub.",
+      "description": "user: in the app. cli: the faustian command. agent: a chat with the grant. policy: a rule of the hub. For display: a later value reads as other.",
       "type": "string",
       "enum": [
         "user",
@@ -385,7 +388,8 @@
         "agent",
         "policy"
       ],
-      "maxLength": 6
+      "maxLength": 40,
+      "x-open-enum": true
     },
     "LedgerCsClosed": {
       "description": "Every hunk of the change set is decided or stale.",
@@ -462,7 +466,7 @@
       ]
     },
     "LedgerAskVerb": {
-      "description": "v2's Sor / Düzelt / Test yaz / Açıkla.",
+      "description": "v2's Sor / Düzelt / Test yaz / Açıkla. For display: a later value reads as other.",
       "type": "string",
       "enum": [
         "ask",
@@ -470,7 +474,8 @@
         "test",
         "explain"
       ],
-      "maxLength": 7
+      "maxLength": 40,
+      "x-open-enum": true
     },
     "LedgerChainFolded": {
       "description": "The decided links of a file's chain were folded into a new base (plan/04-deep §3.5).",
@@ -526,14 +531,15 @@
       ]
     },
     "LedgerStaleReason": {
-      "description": "deleted: the file is gone. git-checkout: the branch changed under it. base-gone: its before blob was collected.",
+      "description": "deleted: the file is gone. git-checkout: the branch changed under it. base-gone: its before blob was collected. For display: a later value reads as other.",
       "type": "string",
       "enum": [
         "deleted",
         "git-checkout",
         "base-gone"
       ],
-      "maxLength": 12
+      "maxLength": 40,
+      "x-open-enum": true
     },
     "LedgerFormat": {
       "description": "<review root>/format.json. A writer that finds a higher v here writes nothing and opens the ledger read-only (the CLI: exit 5, reason ledger-newer).",

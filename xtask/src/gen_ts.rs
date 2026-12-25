@@ -300,11 +300,18 @@ fn ts_ty(n: &Node, indent: &str) -> Result<String, String> {
     Ok(match n {
         Node::Any => "unknown".into(),
         Node::Bool => "boolean".into(),
-        Node::Str { enumv: Some(e), .. } => e
-            .iter()
-            .map(|v| format!("{v:?}"))
-            .collect::<Vec<_>>()
-            .join(" | "),
+        Node::Str {
+            enumv: Some(e),
+            open,
+            ..
+        } => {
+            let mut known: Vec<String> = e.iter().map(|v| format!("{v:?}")).collect();
+            if *open {
+                // Keeps the known values in editors' hints while taking any string.
+                known.push("(string & {})".into());
+            }
+            known.join(" | ")
+        }
         Node::Str { .. } => "string".into(),
         Node::Int { .. } | Node::Num { .. } => "number".into(),
         Node::Arr { items: Some(i), .. } => {

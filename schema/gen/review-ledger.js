@@ -30,8 +30,8 @@ const FORMATS = {
   "hash16": /^[0-9a-f]{16}$/,
   // #rrggbb.
   "color": /^#[0-9a-fA-F]{6}$/,
-  // A project-relative path: parts joined by '/', none of them empty, '.' or '..'; no '\' and no control character. The writer also refuses a path that is not NFC.
-  "path": /^(?!\/)(?![\s\S]*\/\/)(?!(?:[\s\S]*\/)?\.{1,2}(?:\/|$))[^\\\u0000-\u001f\u007f]+(?<!\/)$/,
+  // A project-relative path: parts joined by '/', none of them empty, '.' or '..'; no control character. A '\' is part of a name here, as it is on Unix; whoever turns a path into a file name refuses what its system would read otherwise (on Windows: '\', ':', device names). A writer refuses a path that is not NFC when it appends; a reader does not: a ledger with such a path is read.
+  "path": /^(?!\/)(?![\s\S]*\/\/)(?!(?:[\s\S]*\/)?\.{1,2}(?:\/|$))[^\u0000-\u001f\u007f]+(?<!\/)$/,
 };
 
 /** The fields on every record, in the order they are written. */
@@ -61,4 +61,16 @@ const SHAPES = {
   LedgerStaleMarked: [[["hunks", "[]"], "hunk"]],
 };
 
-module.exports = { FORMAT, VERSION, SEGMENT_BYTES, SEGMENT_DIGITS, LOCK_FILE, FORMATS, COMMON, TYPES, SHAPES };
+/**
+ * def → [steps to a string, the values a writer may write]. These enums are open: a reader
+ * takes any other string as "other"; a writer writes only these.
+ */
+const OPEN_ENUMS = {
+  LedgerCsOpen: [[["source"], ["acp-diff", "mcp-edit", "watcher", "cli-record", "reconcile"]]],
+  LedgerFileObserved: [[["attribution"], ["exact", "probable"]], [["eol"], ["lf", "crlf", "mixed"]]],
+  LedgerHunkDecided: [[["by", "kind"], ["user", "cli", "agent", "policy"]]],
+  LedgerAskSent: [[["verb"], ["ask", "fix", "test", "explain"]]],
+  LedgerStaleMarked: [[["reason"], ["deleted", "git-checkout", "base-gone"]]],
+};
+
+module.exports = { FORMAT, VERSION, SEGMENT_BYTES, SEGMENT_DIGITS, LOCK_FILE, FORMATS, COMMON, TYPES, SHAPES, OPEN_ENUMS };

@@ -2063,9 +2063,9 @@ pub struct ChangesRecordEndData {
 pub struct EditorApplyArgs {
     /// The file (project-relative).
     pub path: String,
-    /// The edits, in the coordinates of the text baseHash names; they must not overlap.
+    /// The edits, in the coordinates of the text baseHash names (UTF-8 byte offsets; provisional, see range); they must not overlap.
     pub edits: Vec<EditorApplyArgsEdits>,
-    /// sha256 of the text the edits were made against, or absent for a new file.
+    /// sha256 of the text the edits were made against, or the word absent for a new file.
     #[serde(rename = "baseHash")]
     pub base_hash: String,
     /// The agent's tool call, for attribution.
@@ -2087,7 +2087,7 @@ pub struct EditorApplyArgsEditsRange {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EditorApplyArgsEdits {
-    /// Where, in the text baseHash names.
+    /// Where, in the text baseHash names: UTF-8 byte offsets. Provisional: a form anchored on text (oldText, newText) is added for agents before the MCP tool ships.
     pub range: EditorApplyArgsEditsRange,
     /// What goes there.
     pub text: String,
@@ -5314,11 +5314,11 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: Some("changes"),
         cli: Cli::None("agents write through it over MCP; a person edits in the app"),
-        description: "Write to a file through Faustian instead of the disk: the edits go into the open buffer (or the file) as this chat's change set, attributed exactly, and can be reviewed hunk by hunk. Edits that overlap text the user has not saved are held back and reported.",
+        description: "Write to a file through Faustian instead of the disk: the edits go into the open buffer (or the file) as this chat's change set, attributed exactly, and can be reviewed hunk by hunk. Edits that overlap text the user has not saved are held back and reported. An agent writes only in its own chat's project: the service ignores another project given by an agent and refuses files on the sensitive-file list.",
         args: &[
             ArgInfo { name: "path", kind: "string", required: true, cli: false, description: "The file (project-relative)." },
-            ArgInfo { name: "edits", kind: "array", required: true, cli: false, description: "The edits, in the coordinates of the text baseHash names; they must not overlap." },
-            ArgInfo { name: "baseHash", kind: "string", required: true, cli: false, description: "sha256 of the text the edits were made against, or absent for a new file." },
+            ArgInfo { name: "edits", kind: "array", required: true, cli: false, description: "The edits, in the coordinates of the text baseHash names (UTF-8 byte offsets; provisional, see range); they must not overlap." },
+            ArgInfo { name: "baseHash", kind: "string", required: true, cli: false, description: "sha256 of the text the edits were made against, or the word absent for a new file." },
             ArgInfo { name: "toolCall", kind: "string", required: false, cli: false, description: "The agent's tool call, for attribution." },
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
         ],
@@ -5411,9 +5411,9 @@ pub const GRANTS: &[GrantInfo] = &[
     GrantInfo { name: "jobs", since: "v2", agents: AgentsHold::Default, description: "List, run, cancel, pause and resume jobs." },
     GrantInfo { name: "jobsAdmin", since: "v2", agents: AgentsHold::Never, description: "Create, change and delete jobs." },
     GrantInfo { name: "browser", since: "v2", agents: AgentsHold::Default, description: "An agent's own web pages in its chat's preview." },
-    GrantInfo { name: "edit", since: "v3", agents: AgentsHold::Default, description: "Write to files through Faustian (editor.apply), so the change is attributed exactly and can be reviewed (plan/00 Q43)." },
+    GrantInfo { name: "edit", since: "v3", agents: AgentsHold::Default, description: "Write to files through Faustian (editor.apply), so the change is attributed exactly and can be reviewed (plan/00 Q43). An agent's by default on one condition, which the service keeps: an agent's project argument is confined to its own chat's project, and the sensitive-file list applies (plan/13)." },
     GrantInfo { name: "changes", since: "v3", agents: AgentsHold::Default, description: "Read agent change sets: list, get, diff, watch." },
-    GrantInfo { name: "changesDecide", since: "v3", agents: AgentsHold::ByUser, description: "Accept and reject what agents wrote, and everything that writes the review ledger. Not an agent's by default: an agent that accepts its own changes defeats review. The user can give it to one chat (a reviewer)." },
+    GrantInfo { name: "changesDecide", since: "v3", agents: AgentsHold::ByUser, description: "Accept and reject what agents wrote, and everything that writes the review ledger. Not an agent's by default: an agent that accepts its own changes defeats review. The user can give it to one chat (a reviewer); how far that reaches (plan/13 decision 15: the chat's own changes, until it closes) is the hub's to enforce, this table cannot say it." },
     GrantInfo { name: "ui", since: "v3", agents: AgentsHold::Never, description: "The app itself: what only the window that draws the editor may say (its open buffers)." },
 ];
 

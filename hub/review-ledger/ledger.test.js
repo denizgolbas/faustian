@@ -143,8 +143,14 @@ test('what the schema does not know is refused, and then nothing of the batch is
     [{ ...observed, file: -1 }, /file must be at least 0/],
     [{ ...observed, path: '../x' }, /path is not a valid path/],
     [{ ...observed, path: '/abs' }, /path is not a valid path/],
-    [{ ...observed, path: 'a\\b' }, /path is not a valid path/],
-    [{ ...observed, path: 'e\u0301.txt' }, /path is not NFC/],
+    [{ ...observed, path: 'e\u0301.txt' }, /LedgerFileObserved\.path is not NFC/],
+    [{ type: 'path.moved', from: 'a', to: 'cafe\u0301' }, /LedgerPathMoved\.to is not NFC/],
+    [{ ...observed, path: 'a\nb' }, /path is not a valid path/],
+    [{ ...observed, eol: 'cr' }, /LedgerFileObserved\.eol must be one of: lf, crlf, mixed/],
+    [{ type: 'ask.sent', hunk: `${CS}:0:0`, chat: 'c', verb: 'rewrite' }, /LedgerAskSent\.verb must be one of/],
+    [{ type: 'stale.marked', hunks: [], reason: 'moved-away' }, /LedgerStaleMarked\.reason must be one of/],
+    [decided({ state: 'approved' }), /state must be one of/],
+    [decided({ state: 'rejected', mode: 'force' }), /mode must be one of/],
     [{ ...observed, after: 'unknown' }, /after is not a valid sha256-or-absent/],
     [{ ...observed, before: 'ABC' }, /before is not a valid sha256-absent-unknown/],
     [{ ...observed, kind: 'renamed' }, /kind must be one of/],
@@ -170,6 +176,8 @@ test('what the schema does not know is refused, and then nothing of the batch is
   assert.equal(ledger.lastSeq, 1);
   assert.deepEqual(ledger.append([]), []);
   assert.deepEqual(ledger.append(closed()).map((r) => r.seq), [2], 'a refusal does not use a seq up');
+  // A backslash is part of a name: such a path is written.
+  assert.equal(ledger.append({ ...observed, path: 'a\\b/..\\c' })[0].path, 'a\\b/..\\c');
   ledger.close();
 });
 
@@ -207,11 +215,17 @@ test('a segment is closed when the next batch would take it past the limit', (t)
   ledger.close();
   assert.deepEqual(linesOf(segmentFile(reviewRoot, 5)).map((r) => r.seq), [15, 16, 17]);
   assert.deepEqual(linesOf(segmentFile(reviewRoot, 6)).map((r) => r.seq), [18]);
-  // A segment is never opened over a file that is there.
+  // A segment is never opened over a file that is there, and the ledger stays as it was.
   ledger = open(reviewRoot, { segmentBytes: one });
   fs.writeFileSync(segmentFile(reviewRoot, 7), '');
-  assert.throws(() => ledger.append(closed()), (e) => e.code === 'EEXIST');
+  const six = fs.readFileSync(segmentFile(reviewRoot, 6));
+  for (let i = 0; i < 2; i++) { assert.throws(() => ledger.append(closed()), (e) => e instanceof L.LedgerError && e.code === 'io' && e.detail.cause === 'EEXIST' && e.detail.segment === 7); }
+  assert.deepEqual([ledger.segment, ledger.lastSeq], [6, 18]);
+  assert.deepEqual(fs.readFileSync(segmentFile(reviewRoot, 6)), six);
+  fs.rmSync(segmentFile(reviewRoot, 7));
+  assert.deepEqual(ledger.append(closed()).map((r) => r.seq), [19], 'with the file out of the way it goes on');
   ledger.close();
+  assert.deepEqual(linesOf(segmentFile(reviewRoot, 7)).map((r) => r.seq), [19]);
 });
 
 test('the torn-line corpus: the torn end is cut off when the ledger is opened, damage is not touched', (t) => {
@@ -285,6 +299,17 @@ test('a higher v opens read-only: nothing is made, locked, cut off or appended',
     ledger.flush();
     ledger.close();
     assert.deepEqual(snapshot(reviewRoot), before, `${c.name}: not one byte changed`);
+    assert.equal(fs.existsSync(path.join(reviewRoot, 'format.json')), c.formatFile, `${c.name}: format.json is ${c.formatFile ? 'kept' : 'not made'}`);
+  }
+  assert.ok(cases.some((c) => !c.formatFile), 'a case without format.json is in the corpus');
+  // The same for damage under a review root with no format.json: refused, and nothing made.
+  {
+    const reviewRoot = tmp(t);
+    fs.mkdirSync(path.join(reviewRoot, KEY, 'ledger'), { recursive: true });
+    fs.writeFileSync(segmentFile(reviewRoot), 'garbage\n{"v":1,"seq":1,"t":0,"type":"later"}\n');
+    const before = snapshot(reviewRoot);
+    throwsCode(() => open(reviewRoot), 'damaged');
+    assert.deepEqual(snapshot(reviewRoot), before);
   }
   // A newer format.json and no project yet: the project's folder is not made.
   const reviewRoot = tmp(t);
@@ -382,6 +407,50 @@ test('one writer, with real processes: a live one holds the lock, a dead one and
   ledger.close();
 });
 
+test('the cut of a torn end is on disk before anything is appended', (t) => {
+  const reviewRoot = tmp(t);
+  const whole = Buffer.from(L.encode({ v: 1, seq: 1, t: 0, ...closed() }));
+  seed(reviewRoot, { 1: Buffer.concat([whole, Buffer.from('{"v":1,"se')]) });
+  const events = [];
+  const fds = new Map();
+  const watching = wrapFs({
+    openSync: (file, ...rest) => { const fd = fs.openSync(file, ...rest); if (String(file).endsWith('.jsonl')) { fds.set(fd, rest[0] === 'r+' ? 'cut' : 'segment'); } return fd; },
+    ftruncateSync: (fd, len) => { events.push(`truncate ${fds.get(fd)} ${len}`); return fs.ftruncateSync(fd, len); },
+    fsyncSync: (fd) => { if (fds.has(fd)) { events.push(`sync ${fds.get(fd)}`); } return fs.fsyncSync(fd); },
+    writeSync: (fd, ...rest) => { if (fds.get(fd) === 'segment') { events.push('write segment'); } return fs.writeSync(fd, ...rest); },
+  });
+  const ledger = open(reviewRoot, { fs: watching });
+  ledger.append(closed(), { sync: true });
+  ledger.close();
+  assert.deepEqual(events, [`truncate cut ${whole.length}`, 'sync cut', 'write segment', 'sync segment']);
+});
+
+test('a sync that fails stops the ledger: the outcome of what was written is not known', async (t) => {
+  // From a sync append: the caller is told that the records were written.
+  let reviewRoot = tmp(t);
+  let failSync = false;
+  const failing = wrapFs({ fsyncSync: (fd) => { if (failSync) { throw Object.assign(new Error('EIO: i/o error, fsync'), { code: 'EIO' }); } return fs.fsyncSync(fd); } });
+  let ledger = open(reviewRoot, { fs: failing });
+  ledger.append(closed());
+  failSync = true;
+  assert.throws(() => ledger.append(decided()), (e) => e instanceof L.LedgerError && e.code === 'io' && e.detail.cause === 'EIO' && e.detail.written.length === 1 && e.detail.written[0].seq === 2 && /could not be synced/.test(e.message));
+  failSync = false;
+  assert.throws(() => ledger.append(closed()), (e) => e.code === 'io' && /open the ledger again/.test(e.message), 'it does not go on as if nothing happened');
+  ledger.close();
+  ledger = open(reviewRoot);
+  assert.equal(ledger.lastSeq, 2, 'what was written is there when the ledger is opened again');
+  ledger.close();
+  // From the 100 ms timer: nobody to tell, so the next append is refused.
+  reviewRoot = tmp(t);
+  ledger = open(reviewRoot, { fs: failing });
+  ledger.append(closed());
+  failSync = true;
+  await new Promise((r) => setTimeout(r, 300));
+  failSync = false;
+  throwsCode(() => ledger.append(closed()), 'io');
+  ledger.close();
+});
+
 /** The real file system with some calls counted or failing. */
 function wrapFs(over) {
   const wrapped = Object.create(fs);
@@ -409,6 +478,9 @@ test('a decision is on disk before append returns; observations within 100 ms', 
   assert.equal(syncs, 2, 'a decision is synced before append returns');
   ledger.append([closed(), decided({ state: 'rejected', mode: 'refuse' })]);
   assert.equal(syncs, 3, 'so is a batch with a decision in it');
+  ledger.append([decided(), closed(), closed()]);
+  assert.equal(syncs, 4, 'wherever in the batch the decision is');
+  syncs = 3;
   ledger.append(closed(), { sync: true });
   assert.equal(syncs, 4);
   ledger.append(decided(), { sync: false });
