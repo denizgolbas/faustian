@@ -37,15 +37,13 @@ use windows_sys::Win32::{
     },
     UI::{
         Input::KeyboardAndMouse::{
-            INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-            MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN,
-            VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR,
-            VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_BACK,
+            VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LEFT, VK_LWIN,
+            VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
         },
         WindowsAndMessaging::{
             BringWindowToTop, GetClassNameW, GetForegroundWindow, GetWindowTextW,
-            GetWindowThreadProcessId, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, ShowWindow,
-            SwitchToThisWindow,
+            GetWindowThreadProcessId, SetForegroundWindow,
         },
     },
 };
@@ -225,8 +223,8 @@ impl Island {
     }
 
     /// Makes GPUI's window the foreground window with the keyboard and reports whether
-    /// Windows agreed. `SendInput` keys go to the foreground window. Called again until it
-    /// works; each call tries one more way ([`take_foreground`]).
+    /// Windows agreed, and what was in front if not. `SendInput` keys go to the foreground
+    /// window. Called again until it works.
     pub fn check_keyboard(&self, _window: &mut Window, _cx: &mut App) {
         let hwnd = self.parent.get() as HWND;
         let attempt = self.foreground_attempts.get() + 1;
@@ -234,7 +232,7 @@ impl Island {
         // SAFETY: plain Win32 calls on this thread with this window's live handle.
         let (before, how, foreground, desktop) = unsafe {
             let before = describe_window(GetForegroundWindow());
-            let how = take_foreground(hwnd, attempt);
+            let how = take_foreground(hwnd);
             (before, how, GetForegroundWindow(), input_desktop())
         };
         let _ = self.webview.focus_parent();
@@ -310,75 +308,35 @@ unsafe fn describe_window(hwnd: HWND) -> String {
     )
 }
 
-/// Asks Windows to make `hwnd` the foreground window and says which way it tried last.
-/// Windows refuses a plain `SetForegroundWindow` from a process that did not get the last
-/// input, so each attempt goes one step further; every step is something a test may do in a
-/// session of its own (`--real-keys`), none presses a key that types anything.
+/// Asks Windows to make `hwnd` the foreground window: `SetForegroundWindow` while attached to
+/// the input of the thread that has the foreground, which is the documented way for a process
+/// that did not get the last input.
+///
+/// It does not always work, and nothing else tried here did where it failed: on the
+/// windows-11-arm runner a system dialog ("Microsoft account", a `Windows.UI.Core.CoreWindow`)
+/// kept the foreground against this, against an input event from this process first, against
+/// Alt held during the call, against minimize and restore, and against `SwitchToThisWindow`
+/// (run 51800059918). CI closes that dialog before the test (`ci/clear-front.ps1`).
 ///
 /// # Safety
 ///
 /// `hwnd` is this thread's live top-level window.
-unsafe fn take_foreground(hwnd: HWND, attempt: u32) -> &'static str {
-    // SAFETY: plain Win32 calls with a live window handle; the INPUT arrays are live and
-    // sized as passed.
+unsafe fn take_foreground(hwnd: HWND) -> &'static str {
+    // SAFETY: plain Win32 calls with a live window handle.
     unsafe {
         let front = GetForegroundWindow();
         if front == hwnd {
             return "already the foreground window";
         }
-        match attempt % 5 {
-            1 => {
-                // Attached to the foreground thread's input, the call is allowed.
-                let other = GetWindowThreadProcessId(front, std::ptr::null_mut());
-                let this = GetCurrentThreadId();
-                let attached =
-                    other != 0 && other != this && AttachThreadInput(this, other, 1) != 0;
-                BringWindowToTop(hwnd);
-                SetForegroundWindow(hwnd);
-                if attached {
-                    AttachThreadInput(this, other, 0);
-                }
-                "SetForegroundWindow, attached to the foreground thread's input"
-            }
-            2 => {
-                // An input event from this process (a pointer move by nothing) first.
-                let nudge = INPUT {
-                    r#type: INPUT_MOUSE,
-                    Anonymous: INPUT_0 {
-                        mi: MOUSEINPUT {
-                            dx: 0,
-                            dy: 0,
-                            mouseData: 0,
-                            dwFlags: MOUSEEVENTF_MOVE,
-                            time: 0,
-                            dwExtraInfo: 0,
-                        },
-                    },
-                };
-                SendInput(1, &nudge, size_of::<INPUT>() as i32);
-                SetForegroundWindow(hwnd);
-                "SetForegroundWindow after a zero pointer move from this process"
-            }
-            3 => {
-                // With Alt held, Windows lets the foreground change.
-                let down = key_input(VK_MENU, false);
-                let up = key_input(VK_MENU, true);
-                SendInput(1, &down, size_of::<INPUT>() as i32);
-                SetForegroundWindow(hwnd);
-                SendInput(1, &up, size_of::<INPUT>() as i32);
-                "SetForegroundWindow with Alt held"
-            }
-            4 => {
-                ShowWindow(hwnd, SW_MINIMIZE);
-                ShowWindow(hwnd, SW_RESTORE);
-                SetForegroundWindow(hwnd);
-                "minimize, restore, SetForegroundWindow"
-            }
-            _ => {
-                SwitchToThisWindow(hwnd, 1);
-                "SwitchToThisWindow"
-            }
+        let other = GetWindowThreadProcessId(front, std::ptr::null_mut());
+        let this = GetCurrentThreadId();
+        let attached = other != 0 && other != this && AttachThreadInput(this, other, 1) != 0;
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        if attached {
+            AttachThreadInput(this, other, 0);
         }
+        "SetForegroundWindow, attached to the foreground thread's input"
     }
 }
 

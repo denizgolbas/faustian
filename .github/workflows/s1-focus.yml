@@ -172,8 +172,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo build --locked --release -p s1-focus
 
-      # Keys are SendInput events: they go to whichever window has the keyboard, so the test
-      # window must be the foreground window (its first check says whether it was).
+      # Keys are SendInput events: they go to the foreground window, so the test window must be
+      # able to become it. The windows-11-arm image starts with a "Microsoft account" system
+      # dialog in front that keeps the foreground (runs 51791313415, 51800059918); this closes
+      # such a dialog and prints what was in front. On an image with nothing in the way it
+      # changes nothing.
+      - name: close a system dialog that keeps the foreground, if there is one
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: crates/s1-focus/ci/clear-front.ps1
+
+      # The test's first check says whether its window got the keyboard, and what was in
+      # front if not.
       - name: focus test, key tables klavye and plan03
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
