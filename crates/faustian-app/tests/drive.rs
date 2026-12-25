@@ -946,6 +946,116 @@ fn the_dialogs_pick_folder_reaches_the_window() {
     r.end(steps, "quit");
 }
 
+/// The new agent dialog's "Şuradan devam" (v2's `newEarlier`): it lists the account's closed
+/// chats in the dialog's folder, and starting with one picked opens that chat again (no new
+/// agent) with the task as its next message. The menu is still hidden by the app's rules, so
+/// its chip and option are clicked from a script.
+#[test]
+fn the_dialog_goes_on_with_an_earlier_chat_picked_there() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let first = chat(&r, "first task")?;
+        r.event("ready", 0)?;
+        // Closed from its row's X once its turn is over (else v2 asks first).
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l3", "text": "Bitti",
+                "timeout_ms": 20000}),
+        )?;
+        let after = r.seq()?;
+        let closed = shell(
+            "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+               .find(r => (r.querySelector('.nm') || {}).textContent === 'Chat 1'); \
+             const x = r && r.querySelector('button.x'); if (!x) return 'none'; x.click(); \
+             return 'closed';",
+        )?;
+        assert_eq!(closed, "closed");
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (call["method"].as_str(), call["chat"].as_str()),
+            (Some("chat.close"), Some(first.as_str())),
+            "{call}"
+        );
+
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .att > .menuwrap > button.chip",
+                "text": "Şuradan devam", "timeout_ms": 10000}),
+        )?;
+        let opened = shell(
+            "const b = document.querySelector('.na-modal .att > .menuwrap > button.chip'); \
+             b.click(); return 'opened';",
+        )?;
+        assert_eq!(opened, "opened");
+        let menu = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .att > .menuwrap > .menu",
+                "text": "first task", "timeout_ms": 10000}),
+        )?;
+        assert!(
+            menu["text"].as_str().unwrap_or("").contains("Yeni sohbet"),
+            "{menu}"
+        );
+        let picked = shell(
+            "const o = [...document.querySelectorAll('.na-modal .menuwrap .menu .o')]\
+               .find(o => o.textContent.includes('first task')); \
+             if (!o) return 'none'; o.click(); return 'picked';",
+        )?;
+        assert_eq!(picked, "picked");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .att > .menuwrap > button.chip",
+                "text": "first task", "timeout_ms": 10000}),
+        )?;
+
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'go on'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (
+                call["method"].as_str(),
+                call["chat"].as_str(),
+                &call["error"]
+            ),
+            (Some("chat.resume"), Some(first.as_str()), &Value::Null),
+            "{call}"
+        );
+        let ready = r.event("chat_ready", after)?;
+        assert_eq!(ready["chat"].as_str(), Some(first.as_str()), "{ready}");
+        drawn(&r, "echo: go on")?;
+        // No new agent was started for it.
+        let events = r.call("events", json!({}))?;
+        let started_after = events
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["seq"].as_u64().unwrap_or(0) > after && e["event"] == "chat_started")
+            .count();
+        assert_eq!(started_after, 0, "{events}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The agent's commands (faustiand's meta `commands`): "/" shows only once the agent named some;
 /// its menu lists them with their descriptions (not login or logout), and a picked one goes into
 /// the composer, then to the agent as the message.

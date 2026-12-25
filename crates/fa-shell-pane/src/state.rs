@@ -541,6 +541,15 @@ pub enum Ask {
     HistoryDays(u32),
     /// Open a closed chat again and show it ("Kaldığı yerden devam et"), or show an open one.
     Resume(String),
+    /// The new agent dialog's "Şuradan devam" menu: this account's earlier chats in this folder
+    /// (v2's `newEarlier`; `cwd` empty for the dialog's default folder).
+    Earlier { account: String, cwd: String },
+    /// The new agent dialog started with an earlier chat picked there (`newStart {resume}`):
+    /// that chat opens again instead of a new one, and the task goes to it as a message.
+    ResumeWith {
+        chat: String,
+        prompt: Option<String>,
+    },
     /// Anything else: nothing to do yet.
     Nothing,
 }
@@ -600,6 +609,17 @@ pub fn ask(m: &Value) -> Ask {
                     _ => Ask::Nothing,
                 },
                 Some("resume") => text(&a["id"]).map_or(Ask::Nothing, Ask::Resume),
+                Some("newEarlier") => match text(&a["account"]) {
+                    Some(account) => Ask::Earlier {
+                        account,
+                        cwd: text(&a["cwd"]).unwrap_or_default(),
+                    },
+                    None => Ask::Nothing,
+                },
+                Some("newStart") if text(&a["resume"]).is_some() => Ask::ResumeWith {
+                    chat: text(&a["resume"]).unwrap_or_default(),
+                    prompt: text(&a["task"]),
+                },
                 Some("newStart") => match text(&a["account"]) {
                     Some(account) => Ask::Start(Start {
                         account,
@@ -614,6 +634,25 @@ pub fn ask(m: &Value) -> Ask {
         }
         _ => Ask::Nothing,
     }
+}
+
+/// The longest "Şuradan devam" menu.
+pub const EARLIER_MAX: usize = 20;
+
+/// The new agent dialog's "Şuradan devam" menu (`areaMsg {op: "newEarlier", account, cwd,
+/// list}`): the closed chats (`chats.history`, newest first) of `account` in `folder`, as
+/// `{id, title, at}`.
+pub fn earlier(history: &[Value], account: &str, cwd: &str, folder: &str) -> Value {
+    let list: Vec<Value> = history
+        .iter()
+        .filter(|c| c["account"] == account && c["folder"] == folder)
+        .take(EARLIER_MAX)
+        .map(|c| {
+            let row = history_row(c);
+            json!({ "id": row["id"], "title": row["title"], "at": row["at"] })
+        })
+        .collect();
+    area_msg(json!({ "op": "newEarlier", "account": account, "cwd": cwd, "list": list }))
 }
 
 /// The new agent dialog's answer: started, or why not (`areaMsg {op: "newDone"}`).
