@@ -51,6 +51,7 @@ impl Scratch {
         let auth = random_hex(32);
         std::fs::create_dir_all(parent)?;
         let dir = parent.join(format!("home-{}", &token[..8]));
+        #[cfg_attr(not(unix), allow(unused_mut))] // only unix sets modes / reads urandom
         let mut b = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -73,6 +74,7 @@ impl Scratch {
 /// Random hex from the OS (`/dev/urandom` on unix; elsewhere the std hasher's random keys,
 /// which the OS seeds), mixed with time and pid.
 fn random_hex(n: usize) -> String {
+    #[cfg_attr(not(unix), allow(unused_mut))] // only unix sets modes / reads urandom
     let mut seed = [0u8; 32];
     #[cfg(unix)]
     {
