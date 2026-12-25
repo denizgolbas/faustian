@@ -15,6 +15,9 @@
 //         | "handover" | "restart" | "mcpRefresh"}  the row of the same name
 //   {type:"option", id, value}       chat.option {key: id, value}
 //   {type:"autoApprove"}             chat.autoApprove {on}, the opposite of what the page shows
+//   {type:"copy", text}              nothing: the shim writes the text to the clipboard itself
+//                                    (v2's copy buttons and Cmd+C on selected chat text)
+//   {type:"openLink", how:"copy"}    the same with the link (opening one: no row for it yet)
 //   {type:"ready"}                   nothing: the bridge's sys.ready says it
 //   anything else                    dropped (logged once per type)
 //
@@ -73,10 +76,44 @@
     restart: () => ({}),
     mcpRefresh: () => ({}),
   };
+  // The web view's own copy (a hidden text box selected, "copy" run within the click or key
+  // that asked), the async clipboard as the fallback; the focus goes back where it was.
+  const toClipboard = (text) => {
+    const t = String(text || "");
+    if (!t) return;
+    const back = document.activeElement;
+    const box = document.createElement("textarea");
+    box.value = t;
+    box.setAttribute("readonly", "");
+    box.style.position = "fixed";
+    box.style.opacity = "0";
+    box.style.pointerEvents = "none";
+    document.body.append(box);
+    box.select();
+    let done = false;
+    try {
+      done = document.execCommand("copy");
+    } catch (_) {
+      done = false;
+    }
+    box.remove();
+    if (back && typeof back.focus === "function") back.focus();
+    if (!done && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {});
+  };
   const post = (m) => {
     if (!m || typeof m.type !== "string") return;
     switch (m.type) {
       case "ready":
+        return;
+      case "copy":
+        toClipboard(m.text);
+        return;
+      case "openLink":
+        if (m.how === "copy") toClipboard(m.url);
+        else if (!dropped.has("openLink")) {
+          dropped.add("openLink");
+          B.send("sys.log", { level: "info", msg: "chat-compat: opening a link is not carried yet" });
+        }
         return;
       case "send":
         B.send("chat.send", { text: String(m.text || ""), attachments: [], mode: "queue" });
