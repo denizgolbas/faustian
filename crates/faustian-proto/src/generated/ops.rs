@@ -417,6 +417,14 @@ pub struct ChatOptionArgs {
     pub confirmed: Option<String>,
 }
 
+/// `chat.option` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatOptionData {
+    pub chat: String,
+    /// The chat's options now (as ChatSummary options).
+    pub options: Vec<serde_json::Value>,
+}
+
 /// `chat.autoApprove` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatAutoApproveArgs {
@@ -2791,14 +2799,14 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["mode"]),
-        description: "Sets a chat option (mode, model, effort) to one of its choices.",
+        description: "Sets a chat option (mode, model, effort) to one of its choices, on the chat's running agent (ACP session/set_config_option); answered once the agent has taken it. A value the option does not offer is refused (BAD_ARGS); a chat whose agent is not running has no options (NOT_FOUND). A mode that lets the agent act without asking needs confirmed, else NEEDS_CONFIRM; the hub never chooses such a mode by itself.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "option", kind: "string", required: true, cli: false, description: "The option's id (chats.list gives them)." },
             ArgInfo { name: "value", kind: "string", required: true, cli: false, description: "The choice's value." },
             ArgInfo { name: "confirmed", kind: "string", required: false, cli: false, description: "For an automatic mode: typed or yes." },
         ],
-        has_data: false,
+        has_data: true,
     },
     OpInfo {
         name: "chat.autoApprove",

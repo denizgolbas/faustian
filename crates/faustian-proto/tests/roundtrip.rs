@@ -223,4 +223,20 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "agent.start takes a nickname"
     );
+
+    // A chat's settings: set one, and the settings as they are now.
+    let option = op("chat.option").unwrap();
+    assert!(option.has_data);
+    let set = serde_json::json!({"chat": "hub:1", "option": "mode", "value": "bypassPermissions", "confirmed": "yes"});
+    same::<ChatOptionArgs>(&set, "chat.option args");
+    assert_eq!(check_args("chat.option", Some(&set)), "");
+    let now = serde_json::json!({"chat": "hub:1", "options": [{"id": "mode", "name": "Mode", "category": "mode",
+        "current": "plan", "currentName": "Plan Mode", "choices": [{"value": "plan", "name": "Plan Mode"}]}]});
+    same::<ChatOptionData>(&now, "chat.option");
+    assert_eq!(check_data("chat.option", Some(&now)), "");
+    assert_ne!(
+        check_data("chat.option", Some(&serde_json::json!({"chat": "hub:1"}))),
+        "",
+        "the options are in the answer"
+    );
 }

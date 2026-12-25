@@ -1032,7 +1032,7 @@
           "mode"
         ]
       },
-      "description": "Sets a chat option (mode, model, effort) to one of its choices.",
+      "description": "Sets a chat option (mode, model, effort) to one of its choices, on the chat's running agent (ACP session/set_config_option); answered once the agent has taken it. A value the option does not offer is refused (BAD_ARGS); a chat whose agent is not running has no options (NOT_FOUND). A mode that lets the agent act without asking needs confirmed, else NEEDS_CONFIRM; the hub never chooses such a mode by itself.",
       "args": {
         "type": "object",
         "properties": {
@@ -1063,6 +1063,22 @@
           "value"
         ],
         "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "description": "The chat's options now (as ChatSummary options)."
+          }
+        },
+        "required": [
+          "chat",
+          "options"
+        ]
       }
     },
     {
