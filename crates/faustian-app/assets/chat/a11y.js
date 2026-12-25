@@ -30,6 +30,11 @@
 //   its (empty) line number column, as generated content, so the line's own text stays as v2
 //   wrote it; a reader is told "eklendi" / "silindi" for the sign (the content's alternative
 //   text, where the engine knows it).
+// - Focus is seen on the composer bar's buttons: v2 resets them wholesale (`all: unset`), which
+//   takes the engine's focus ring with it, and only the whole composer glowed. They get a
+//   ring in v2's accent colour.
+// - With the system's "reduce motion" on, the page's animations (the working spinner, the
+//   shimmer, the pulse) and transitions end at once, and v2's smooth scroll jumps.
 // - A plan is a list whose steps say whether they are done, the queue a list; "Kopyalandı"
 //   is said in the polite region when a copy button copied.
 (() => {
@@ -69,7 +74,9 @@
     const sign = (cls, mark, said) => `.diff .l.${cls} > .ln::before { content: "${mark}"; content: "${mark}" / "${said}"; }`;
     // v2 shows a copy button only under the pointer; one that has focus must be seen too. (By
     // an attribute as well: WebKit matches :focus only in the window that has the keyboard.)
-    sheet.replaceSync(`${sign("a", "+", W.added)} ${sign("d", "−", W.removed)} button.copy:focus, button.copy[data-fa-focus] { opacity: 1; }`);
+    const ring = "#bar button:focus-visible, #queue .q button:focus-visible, .diff .sb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }";
+    const still = "@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }";
+    sheet.replaceSync(`${sign("a", "+", W.added)} ${sign("d", "−", W.removed)} button.copy:focus, button.copy[data-fa-focus] { opacity: 1; } ${ring} ${still}`);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   } catch (e) {
     // An engine without such sheets: the lines stay as they were.
@@ -80,6 +87,13 @@
   document.addEventListener("focusout", (e) => {
     if (e.target.removeAttribute) e.target.removeAttribute("data-fa-focus");
   });
+  // v2 scrolls to a message smoothly whatever the system says about motion.
+  const reduce = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  const scroll = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (how) {
+    const jump = reduce && reduce.matches && how && typeof how === "object" && how.behavior === "smooth";
+    return scroll.call(this, jump ? { ...how, behavior: "auto" } : how);
+  };
   const polite = region("fa-live", "status", "polite");
   const alert = region("fa-alert", "alert", "assertive");
 
