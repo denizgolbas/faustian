@@ -3,8 +3,15 @@
    files), "/" (the agent's commands) and the work mode ("Çalışma şekli", with its automatic
    approval). Show one again when its op is wired. */
 #bar [data-act="attach"],
-#bar [data-act="commands"],
-#bar [data-act="mode"] {
+#bar [data-act="commands"] {
+  display: none !important;
+}
+
+/* The work mode ("Çalışma şekli", chat.option): only when the chat's agent offers a mode (the
+   shim marks the page otherwise); the menu's "Faustian" section (auto approval, no hub op) is
+   left out by the shim. */
+.fa-no-mode #bar [data-act="mode"],
+#menu .fa-left-out {
   display: none !important;
 }
 
