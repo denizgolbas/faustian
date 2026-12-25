@@ -982,6 +982,49 @@ fn an_agent_that_dies_mid_turn_is_shown_as_an_error_and_the_next_message_is_answ
     r.end(steps, "quit");
 }
 
+/// A chat whose agent died offers "Yeniden başlat" (faustiand's `chat.restart`, #335): it starts
+/// the agent again on the same chat, the offer goes, and the next message is answered.
+#[test]
+fn a_failed_chats_start_again_brings_its_agent_back() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        // Not offered while the agent is there.
+        let none = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#bar .pill.restart').length;"}),
+        )?;
+        assert_eq!(none, 0);
+        send(&r, "exit")?;
+        let pill = r.call(
+            "island.wait_for",
+            json!({"selector": "#bar .pill.restart", "text": "Yeniden başlat", "timeout_ms": 20000}),
+        )?;
+        assert!(
+            pill["text"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Yeniden başlat"),
+            "{pill}"
+        );
+        r.call("island.click", json!({"selector": "#bar .pill.restart"}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#bar:not(:has(.pill.restart))", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the offer stays: {e}"))?;
+        send(&r, "tekrar")?;
+        drawn(&r, "echo: tekrar")?;
+        // The same chat: its earlier messages are still there.
+        let log = drawn(&r, "echo: merhaba")?;
+        assert!(log.contains("echo: tekrar"), "{log}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// What the shell and chat panes wire, end to end in the window (what `tests/list.rs` does not
 /// cover): the new agent dialog's "Giriş yap" for a signed-out account shows the hub's sign-in
 /// command as a line to copy; a model picked on the chat page reaches the agent; a chat whose
