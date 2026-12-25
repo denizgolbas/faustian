@@ -72,6 +72,11 @@ wry = { version = "=0.58.2", default-features = false }
 objc2 = "0.6"
 raw-window-handle = "0.6"
 
+# Linux (WebKitGTK) and Windows (WebView2): the web views of the shared host crate, behind
+# `src/child/host.rs`.
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+fa-island-host = { path = "../fa-island-host" }
+
 [dev-dependencies]
 t01-driver = { path = "../t01-driver", features = ["runner"] }
 tempfile = "3"
