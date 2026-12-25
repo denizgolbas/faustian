@@ -765,6 +765,138 @@ fn a_compaction_is_one_line_whose_summary_opens_and_a_failed_one_says_why() {
     r.end(steps, "quit");
 }
 
+/// Three chats at work at once, from the top bar: the shell's list says how each one stands
+/// (writing, waiting on a permission: "İzin: …", done), and follows one that is not shown: stopped, it is
+/// "Yarım kaldı"; its row's "Devam et" sends it on while another chat is shown, and its row
+/// says "Bitti" once it has answered.
+#[test]
+fn the_list_follows_several_chats_at_work_and_one_not_shown() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let shell_wait = |selector: &str, text: Option<&str>| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{selector} {text:?}: {e}"))
+        };
+        // Each row: its name, its status line and its mark, and whether it is the shown one.
+        let rows = || -> Result<Value, String> {
+            let v = shell(
+                "return JSON.stringify(Object.fromEntries([...document.querySelectorAll('#root .ajan .list .it')] \
+                   .map((r) => [r.querySelector('.nm').textContent, { \
+                     line: (r.querySelector('.l3') || {}).textContent || '', \
+                     dot: ((r.querySelector('.l3 .dot') || {}).className || ''), \
+                     on: r.classList.contains('on') }])));",
+            )?;
+            serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
+        };
+        let click_row = |name: &str, what: &str| -> Result<(), String> {
+            let clicked = shell(&format!(
+                "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+                   .find((r) => r.querySelector('.nm').textContent === {}); \
+                 const t = r && {what}; if (!t) return 'none'; t.click(); return 'clicked';",
+                json!(name)
+            ))?;
+            assert_eq!(clicked, "clicked", "{name} {what}");
+            Ok(())
+        };
+
+        // Chat 1 writes a long answer; Chat 2 asks a permission; Chat 3 answers and is done.
+        let first = open_chat(&r)?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 2")?;
+        let second = open_chat(&r)?;
+        send(&r, "permission")?;
+        drawn(&r, "touch a file")?;
+        let third = chat(&r, "merhaba")?;
+        assert!(first != second && second != third && first != third);
+        shell_wait("#root .ajan .list", Some("İzin:"))?;
+        shell_wait("#root .ajan .list .it .l3 .dot.run", None)?;
+        shell_wait("#root .ajan .list .it.on .l3", Some("Bitti"))?;
+        let list = rows()?;
+        assert!(
+            list["Chat 1"]["dot"].as_str().unwrap_or("").contains("run"),
+            "{list}"
+        );
+        assert!(
+            list["Chat 2"]["dot"]
+                .as_str()
+                .unwrap_or("")
+                .contains("wait"),
+            "{list}"
+        );
+        assert!(
+            list["Chat 2"]["line"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("İzin: onayını bekliyor"),
+            "{list}"
+        );
+        assert_eq!(list["Chat 3"]["line"], "✓ Bitti", "{list}");
+        assert_eq!(list["Chat 3"]["on"], true, "{list}");
+
+        // Chat 1, shown again, is stopped: "Yarım kaldı" with its "Devam et".
+        let after = r.seq()?;
+        click_row("Chat 1", "r")?;
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"].as_str(), Some(first.as_str()), "{shown}");
+        const STOP: &str = "#go[data-act=\"cancel\"]";
+        r.call(
+            "island.wait_for",
+            json!({"selector": STOP, "timeout_ms": 10000}),
+        )?;
+        r.call("island.click", json!({"selector": STOP}))?;
+        shell_wait("#root .ajan .list .it .onward", Some("Devam et"))?;
+        let list = rows()?;
+        assert!(
+            list["Chat 1"]["line"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("Yarım kaldı"),
+            "{list}"
+        );
+
+        // Chat 3 shown; Chat 1's row sends it on, and its row follows it to the end.
+        let after = r.seq()?;
+        click_row("Chat 3", "r")?;
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"].as_str(), Some(third.as_str()), "{shown}");
+        let after = r.seq()?;
+        click_row("Chat 1", "r.querySelector('.onward')")?;
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (
+                call["method"].as_str(),
+                call["chat"].as_str(),
+                &call["error"]
+            ),
+            (Some("chat.send"), Some(first.as_str()), &Value::Null),
+            "{call}"
+        );
+        shell_wait("#root .ajan .list:not(:has(.onward))", None)?;
+        shell_wait("#root .ajan .list:not(:has(.dot.run))", None)?;
+        let list = rows()?;
+        assert_eq!(list["Chat 1"]["line"], "✓ Bitti", "{list}");
+        assert_eq!(list["Chat 1"]["on"], false, "{list}");
+        assert_eq!(list["Chat 3"]["on"], true, "{list}");
+        assert!(
+            list["Chat 2"]["line"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("İzin: onayını bekliyor"),
+            "{list}"
+        );
+        // The shown chat stayed Chat 3.
+        drawn(&r, "echo: merhaba")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An agent that dies in the middle of a turn: the page says why as the error box (the
 /// chat's last notice), the turn's working line goes, and the next message starts the agent
 /// again and is answered.

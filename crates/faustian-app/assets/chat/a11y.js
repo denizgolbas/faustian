@@ -19,13 +19,17 @@
 //   the sub-agents) are one `#menu` that v2 fills with plain rows and a click. It is a menu
 //   now: it takes focus when it opens (on the choice that is set, else the first), Up, Down,
 //   Home and End move, Enter or Space picks, Tab stays inside, and when it closes focus is
-//   back on the button that opened it (Escape is v2's key; a command that puts focus in the
-//   composer keeps it there). Each row has a role and says whether it is set; the buttons
+//   back on what opened it, a button of the bar or a link in a message (Escape is v2's key;
+//   a command that puts focus in the composer keeps it there). Each row has a role and says whether it is set; the buttons
 //   that open a menu say so.
 // - A sub-agent's box opens on a click on its head line. The head is a button (it holds only
 //   its own words): a Tab stop with `aria-expanded`, Enter or Space opens the box, and focus
 //   stays on it though v2 draws the item anew.
 // - A button of the composer's bar keeps focus though v2 draws the bar anew.
+// - A change's lines differ by colour only. An added line gets "+" and a removed one "−" in
+//   its (empty) line number column, as generated content, so the line's own text stays as v2
+//   wrote it; a reader is told "eklendi" / "silindi" for the sign (the content's alternative
+//   text, where the engine knows it).
 // - A plan is a list whose steps say whether they are done, the queue a list; "Kopyalandı"
 //   is said in the polite region when a copy button copied.
 (() => {
@@ -33,8 +37,8 @@
   if (!log) return;
   const tr = !!(window.STR && window.STR.lang === "tr");
   const W = tr
-    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar" }
-    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages" };
+    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi" }
+    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed" };
   const TOGGLE = '.io[data-act="toggle"] > .row:first-child > .lab';
   const SUB = '#log > .step > .sub-head[data-act="show-sub"]';
   // The buttons of the composer's bar that open the menu.
@@ -58,6 +62,24 @@
     document.body.appendChild(el);
     return el;
   }
+  // The signs of a change's lines, and a copy button that has focus. A style sheet made in script: the island CSP allows no
+  // inline style, and the page's files are not this script's to change.
+  try {
+    const sheet = new CSSStyleSheet();
+    const sign = (cls, mark, said) => `.diff .l.${cls} > .ln::before { content: "${mark}"; content: "${mark}" / "${said}"; }`;
+    // v2 shows a copy button only under the pointer; one that has focus must be seen too. (By
+    // an attribute as well: WebKit matches :focus only in the window that has the keyboard.)
+    sheet.replaceSync(`${sign("a", "+", W.added)} ${sign("d", "−", W.removed)} button.copy:focus, button.copy[data-fa-focus] { opacity: 1; }`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  } catch (e) {
+    // An engine without such sheets: the lines stay as they were.
+  }
+  document.addEventListener("focusin", (e) => {
+    if (e.target.matches && e.target.matches("button.copy")) e.target.setAttribute("data-fa-focus", "");
+  });
+  document.addEventListener("focusout", (e) => {
+    if (e.target.removeAttribute) e.target.removeAttribute("data-fa-focus");
+  });
   const polite = region("fa-live", "status", "polite");
   const alert = region("fa-alert", "alert", "assertive");
 
@@ -128,15 +150,16 @@
   }
 
   // ---- The menu ----
-  let opener = null; // the selector of the button that opened the menu
-  let pressed = null; // the opener the mouse or a key was on last (WebKit does not focus a pressed button)
+  let opener = null; // the selector of the bar's button that opened the menu (v2 draws the bar anew)
+  let openerEl = null; // what opened it otherwise: a link in a message
+  let pressed = null; // what the mouse or a key was on last (WebKit does not focus a pressed button)
   let open = false;
   const rows = () => (menu ? Array.from(menu.querySelectorAll(".it[data-pick]")).filter(shown) : []);
 
   function dressMenu() {
     if (!menu || menu.hidden) return;
     const heads = Array.from(menu.querySelectorAll("h6")).filter(shown);
-    const from = opener && document.querySelector(opener);
+    const from = (opener && document.querySelector(opener)) || openerEl;
     set(menu, "role", "menu");
     set(menu, "aria-label", clean((from && (from.getAttribute("aria-label") || from.textContent)) || (heads[0] || {}).textContent));
     const marks = Array.from(menu.querySelectorAll(".chk")).some((c) => clean(c.textContent));
@@ -167,26 +190,27 @@
     open = now;
     const a = document.activeElement;
     if (now) {
-      const at = a && a.matches && a.matches(OPENERS) ? a : pressed;
-      opener = at && at.dataset.act ? `button[data-act="${at.dataset.act}"]` : null;
+      const at = a && a !== document.body && !menu.contains(a) ? a : pressed;
+      opener = at && at.matches(OPENERS) ? `button[data-act="${at.dataset.act}"]` : null;
+      openerEl = opener ? null : at;
       dressMenu();
       const all = rows();
       const to = all.find((el) => el.getAttribute("aria-checked") === "true") || all[0];
       if (to) to.focus({ preventScroll: true });
     } else if (!a || a === document.body || (menu && menu.contains(a))) {
       // (A command put focus in the composer itself: it stays there.)
-      const back = opener && document.querySelector(opener);
-      if (back && shown(back)) back.focus({ preventScroll: true });
+      const back = opener ? document.querySelector(opener) : openerEl;
+      if (back && back.isConnected && shown(back)) back.focus({ preventScroll: true });
     }
   }
 
+  const STOPS = "button, a[href], [tabindex]";
   document.addEventListener("mousedown", (e) => {
-    pressed = e.target.closest ? e.target.closest(OPENERS) : null;
+    pressed = e.target.closest ? e.target.closest(STOPS) : null;
   }, true);
   // Before v2's own key handlers: a key in the menu is the menu's.
   document.addEventListener("keydown", (e) => {
-    const on = e.target.closest ? e.target.closest(OPENERS) : null;
-    if (on) pressed = on;
+    if (menu && !menu.contains(e.target)) pressed = e.target.closest ? e.target.closest(STOPS) : null;
     if (!menu || menu.hidden || !menu.contains(e.target) || e.isComposing) return;
     const all = rows();
     const i = all.indexOf(e.target);

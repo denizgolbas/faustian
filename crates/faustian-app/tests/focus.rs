@@ -922,6 +922,40 @@ fn the_chat_pages_menus_are_walked_with_the_keyboard() {
         let m = d.chat(MENU_JS)?;
         assert!(m["open"] == false && m["act"] == "mode", "{m}");
 
+        // A web link in a message asks where it opens, in the same menu (a click is the
+        // browser's Enter on a focused link): the menu takes focus, and Escape gives it back to
+        // the link, not to the button that opened the menu before.
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "bak [site](https://example.com/sayfa)"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.there("chat", "#log .md a[href=\"https://example.com/sayfa\"]")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        d.chat(
+            "const a = document.querySelector('#log .md a[href=\"https://example.com/sayfa\"]'); \
+             a.focus(); a.click(); return true;",
+        )?;
+        let m = d.chat(MENU_JS)?;
+        assert!(
+            m["open"] == true && m["at"] == 0 && m["role"] == "menuitem",
+            "the link's menu did not take focus: {m}"
+        );
+        assert_eq!(
+            d.chat("return document.getElementById('menu').getAttribute('aria-label');")?,
+            "site"
+        );
+        assert_eq!(d.chat(&press("Escape", "Escape", ""))?, true);
+        let back = d.chat(
+            "const a = document.activeElement; \
+             return [document.getElementById('menu').hidden, a.tagName, a.getAttribute('href')];",
+        )?;
+        assert_eq!(
+            back,
+            json!([true, "A", "https://example.com/sayfa"]),
+            "{back}"
+        );
+
         // A sub-agent's box: Enter on its head line opens it; v2 draws the item anew and focus
         // is still on the head, which says the box is open.
         d.chat("document.querySelector('#log > .step > .sub-head').focus(); return true;")?;
