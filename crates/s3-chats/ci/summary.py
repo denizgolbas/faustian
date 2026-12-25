@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Prints the numbers of the S3 runs as Markdown tables.
+
+    summary.py <runs dir> [<origin dir>]
+
+Reads <runs dir>/<run>/report.json (written by faustian-s3-chats) and, when given,
+<origin dir>/origin-dns.json (written by origin-dns.ps1). Only prints: it never fails a job.
+"""
+import json
+import os
+import sys
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def row(*cells):
+    print("| " + " | ".join("" if c is None else str(c) for c in cells) + " |")
+
+
+def table(head):
+    row(*head)
+    row(*["---"] * len(head))
+
+
+def spread(s):
+    if not s or not s.get("n"):
+        return "-"
+    return f"{s['p50']} / {s['p95']} / {s['max']} (n={s['n']})"
+
+
+def checks(name, report):
+    passed = sum(1 for c in report["checks"] if c["pass"])
+    print(f"\n#### {name}: {passed}/{len(report['checks'])} checks, pass={report['pass']}, {report['ran_ms']} ms\n")
+    for c in report["checks"]:
+        if not c["pass"]:
+            print(f"- FAIL {c['name']}: `{json.dumps(c['detail'], ensure_ascii=False)[:400]}`")
+
+
+def render(d):
+    table(["island", "hello ms", "page first paint ms", "chat drawn ms", "page draw ms", "nodes", "errors", "warnings"])
+    for i in d["islands"]:
+        t, r = i["times"], i["report"]
+        notes = r.get("notes", [])
+        errors = [n for n in notes if n["kind"] != "console.warn"]
+        row(i["island"], t["hello_ms"], t["page_first_paint_ms"], t["chat_drawn_ms"], t["page_draw_ms"],
+            r.get("nodes"), len(errors), len(notes) - len(errors))
+    kinds = {}
+    for i in d["islands"]:
+        for n in i["report"].get("notes", []):
+            key = (i["island"].split()[0], n["kind"], n["msg"][:90], n["src"][-60:])
+            kinds[key] = kinds.get(key, 0) + 1
+    for s in d.get("shell_states", []):
+        for n in s.get("new_notes", []):
+            key = ("shell: " + s["state"], n["kind"], n["msg"][:90], n["src"][-60:])
+            kinds[key] = kinds.get(key, 0) + 1
+    if kinds:
+        print()
+        table(["where", "kind", "message", "source", "count"])
+        for (where, kind, msg, src), n in sorted(kinds.items()):
+            row(where, kind, f"`{msg}`", f"`{src}`", n)
+    states = d.get("shell_states", [])
+    if states:
+        bad = [s["state"] for s in states if s.get("new_notes")]
+        print(f"\nshell states sent: {len(states)}; with notes: {len(bad)} ({', '.join(bad)})")
+
+
+def stream(d):
+    table(["chat", "updates sent / planned", "chars/s", "apply lag ms p50 / p95 / max", "page handler ms p50 / p95 / max",
+           "frames", "frame period ms", "frame p95 ms", "frame max ms", "dropped"])
+    for c in d["chats"]:
+        f = c.get("frames") or {}
+        row(c["chat"], f"{c['updates_sent']} / {c['updates_planned']}", c["chars_per_second"], spread(c["apply_lag_ms"]),
+            spread(c["page_handler_ms"]), f.get("frames"), f.get("period_ms"), f.get("p95_ms"), f.get("max_ms"), f.get("dropped"))
+
+
+def switch(d):
+    table(["island", "first in process", "hello ms", "sys.ready ms", "page first paint ms", "chat drawn ms", "painted ms", "page draw ms"])
+    for t in d["first_paint"]:
+        row(t["island"], t["first_in_process"], t["hello_ms"], t["sys_ready_ms"], t["page_first_paint_ms"],
+            t["chat_drawn_ms"], t["painted_ms"], t["page_draw_ms"])
+    print()
+    table(["frozen to live, cycle", "create call ms", "hello ms", "chat drawn ms", "painted ms", "input ms"])
+    for t in d["frozen_to_live"]:
+        row(t["cycle"], t["create_call_ms"], t["hello_ms"], t["chat_drawn_ms"], t["painted_ms"], t["input_ms"])
+    print(f"\nfrozen to live, to input (ms) p50 / p95 / max: {spread(d['frozen_to_live_ms'])}; "
+          f"hidden to shown (ms): {spread(d['hidden_to_shown_ms'])}; budget B2 {d['budget_b2_ms']} ms (R-mac)")
+
+
+def scroll(d):
+    s = d["scroll"]
+    idle = d.get("idle_frames") or {}
+    table(["items", "full update bytes", "chat drawn ms", "page draw ms", "scroll: why", "reached top", "items drawn after",
+           "travelled px", "nodes", "frames", "period ms", "p95 ms", "max ms", "dropped", "idle period ms", "idle dropped"])
+    row(d["items"], d["full_update_bytes"], d["first_draw"]["chat_drawn_ms"], d["first_draw"]["page_draw_ms"], s.get("why"),
+        s.get("reached_top"), s.get("drawn_after"), s.get("travelled_px"), s.get("nodes"), s.get("frames"), s.get("period_ms"),
+        s.get("p95_ms"), s.get("max_ms"), s.get("dropped"), idle.get("period_ms"), idle.get("dropped"))
+    print(f"\nintervals over 1.5 x 16.7 ms: {s.get('over_16_7_ms')}; over 1.5 x 8.3 ms: {s.get('over_8_3_ms')}; scroll ran {s.get('ms')} ms")
+
+
+def memory(d):
+    print(f"sharing: {d['sharing']}; settle {d['settle_ms']} ms; metric(s): "
+          f"{', '.join(d['steps'][-1]['memory']['metrics'])}\n")
+    table(["step", "total MB", "app MB", "engine MB", "web MB", "web processes", "browser MB", "GPU MB", "network MB", "helper MB", "processes"])
+    for s in d["steps"]:
+        m = s["memory"]
+        row(s["step"], m["total_mb"], m["app_mb"], m["engine_mb"], m["web_mb"], m["web_processes"], m["browser_mb"],
+            m["gpu_mb"], m["network_mb"], m["helper_mb"], m["processes"])
+    print()
+    table(["chat", "new web processes", "their MB", "total grew MB"])
+    for c in d["per_chat"]:
+        row(c["chat"], len(c["new_web_processes"]), c["their_mb"], c["total_grew_mb"])
+    c5 = d.get("chats5")
+    if c5:
+        m, b = c5["steady"], c5["budget"]
+        print(f"\nchats-5, steady after {c5['steady_ms']} ms: app {m['app_mb']} MB (budget {b['app_mb']}), "
+              f"islands {m['engine_mb']} MB (budget {b['islands_mb']}), together {m['total_mb']} MB; "
+              f"hub ({b['hub_mb']}) and faustian-mcp ({b['mcp_mb']}) are budget only, not measured; B14 {b['b14_total_mb']} MB")
+
+
+def origin(d):
+    table(["mode", "host", "looked up", "in packets", "in DNS log", "page works", "hello ms", "own WebSocket", "CSP reports"])
+    for mode in ("strict", "open"):
+        m = d.get(mode)
+        if not m:
+            continue
+        for c in m["candidates"]:
+            ws = c.get("own_socket")
+            row(mode, c["host"], c["looked_up"], c["in_packets"], c["in_dns_log"], c["works"], c["hello_ms"],
+                f"{ws['outcome']} ({ws['ms']} ms)" if ws else "-", "; ".join(c.get("csp") or []))
+        row(mode, "controls", f"os {m['os_control_seen']}, engine {m['engine_control_seen']}", m["os_control_in_packets"], "", "", "",
+            f"pktmon started {m['pktmon_started']}, etl {m['etl_bytes']} bytes", f"exit {m['exit']}")
+    print(f"\nchosen: `{d.get('chosen')}`; problems: {d.get('problems')}")
+
+
+PRINTERS = {"render": render, "stream": stream, "switch": switch, "scroll": scroll, "memory": memory}
+
+
+def main():
+    runs = sys.argv[1]
+    for name in sorted(os.listdir(runs)) if os.path.isdir(runs) else []:
+        report = load(os.path.join(runs, name, "report.json"))
+        if not report:
+            if os.path.isdir(os.path.join(runs, name)):
+                print(f"\n#### {name}: no report")
+            continue
+        checks(name, report)
+        printer = PRINTERS.get(report["scenario"])
+        if printer and report.get("data"):
+            try:
+                printer(report["data"])
+            except (KeyError, TypeError, IndexError) as e:
+                print(f"(could not print {name}: {e!r})")
+        elif report["scenario"] == "origin" and report.get("data"):
+            table(["suffix", "origin", "works", "hello ms", "own file"])
+            for c in report["data"]["candidates"]:
+                row(c["suffix"] or "(none)", c["expected_origin"], c["works"], c["hello_ms"], (c["page"] or {}).get("own_file"))
+    if len(sys.argv) > 2:
+        dns = load(os.path.join(sys.argv[2], "origin-dns.json"))
+        print("\n#### origin experiment (DNS)\n")
+        if dns:
+            origin(dns)
+        else:
+            print("no origin-dns.json")
+
+
+if __name__ == "__main__":
+    main()

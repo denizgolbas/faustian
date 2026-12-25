@@ -1,0 +1,190 @@
+//! The command line.
+
+use std::{path::PathBuf, time::Duration};
+
+use crate::{mutate::Fault, safe_origin};
+
+pub const USAGE: &str = "usage: faustian-s3-chats --scenario <origin|render|stream|switch|scroll|memory> \
+--pages <v2 extension/media dir> --out <dir> [--strings <json>] [--sharing separate|shared] [--suffix .localhost] \
+[--origin-mode strict|open] [--exit-after-ms N] [--settle-ms N] [--steady-ms N] [--verbose] \
+[--mutate <fault>]";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scenario {
+    /// The origin experiment: one probe page per candidate suffix.
+    Origin,
+    /// UI-S3.1: the shell and six chats draw, with nothing a console would call an error.
+    Render,
+    /// UI-S3.2: six chats stream at once.
+    Stream,
+    /// UI-S3.4: first paint, frozen to live, hidden to shown.
+    Switch,
+    /// UI-S3.5: scrolling a 5,000-item chat.
+    Scroll,
+    /// UI-S3.3 and `chats-5`: memory as islands are added.
+    Memory,
+}
+
+impl Scenario {
+    pub fn name(self) -> &'static str {
+        match self {
+            Scenario::Origin => "origin",
+            Scenario::Render => "render",
+            Scenario::Stream => "stream",
+            Scenario::Switch => "switch",
+            Scenario::Scroll => "scroll",
+            Scenario::Memory => "memory",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        [
+            Self::Origin,
+            Self::Render,
+            Self::Stream,
+            Self::Switch,
+            Self::Scroll,
+            Self::Memory,
+        ]
+        .into_iter()
+        .find(|x| x.name() == s)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Args {
+    pub scenario: Scenario,
+    pub pages: PathBuf,
+    pub out: PathBuf,
+    /// v2's interface strings as JSON (`ci/prepare.sh`). Without it the pages show string keys.
+    pub strings: Option<PathBuf>,
+    /// One web process (Linux) or one browser environment (Windows) for all islands.
+    pub shared: bool,
+    pub suffix: String,
+    /// The origin probe page with the island CSP (`strict`) or with `connect-src` open.
+    pub origin_open: bool,
+    pub exit_after: Duration,
+    /// How long memory may settle after an island is ready, before it is sampled.
+    pub settle: Duration,
+    /// How long the `chats-5` state is held before its sample (plan/09: 30 s).
+    pub steady: Duration,
+    pub verbose: bool,
+    pub mutate: Option<Fault>,
+}
+
+pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
+    let mut scenario = None;
+    let mut pages = None;
+    let mut out = None;
+    let mut args = Args {
+        scenario: Scenario::Render,
+        pages: PathBuf::new(),
+        out: PathBuf::new(),
+        strings: None,
+        shared: true,
+        suffix: safe_origin::CHOSEN.into(),
+        origin_open: false,
+        exit_after: Duration::from_secs(300),
+        settle: Duration::from_secs(3),
+        steady: Duration::from_secs(30),
+        verbose: false,
+        mutate: None,
+    };
+    let ms = |name: &str, v: Option<String>| -> Result<Duration, String> {
+        v.and_then(|v| v.parse::<u64>().ok())
+            .map(Duration::from_millis)
+            .ok_or_else(|| format!("{name} needs a number of milliseconds"))
+    };
+    while let Some(a) = it.next() {
+        let mut value = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
+        match a.as_str() {
+            "--scenario" => {
+                let v = value("--scenario")?;
+                scenario =
+                    Some(Scenario::parse(&v).ok_or_else(|| format!("unknown scenario: {v}"))?);
+            }
+            "--pages" => pages = Some(PathBuf::from(value("--pages")?)),
+            "--out" => out = Some(PathBuf::from(value("--out")?)),
+            "--strings" => args.strings = Some(PathBuf::from(value("--strings")?)),
+            "--sharing" => {
+                args.shared = match value("--sharing")?.as_str() {
+                    "shared" => true,
+                    "separate" => false,
+                    v => return Err(format!("bad --sharing: {v} (separate or shared)")),
+                }
+            }
+            "--suffix" => {
+                let v = value("--suffix")?;
+                let v = if v == "none" { String::new() } else { v };
+                if !safe_origin::valid_suffix(&v) {
+                    return Err(format!("bad --suffix: {v}"));
+                }
+                args.suffix = v;
+            }
+            "--origin-mode" => {
+                args.origin_open = match value("--origin-mode")?.as_str() {
+                    "open" => true,
+                    "strict" => false,
+                    v => return Err(format!("bad --origin-mode: {v} (strict or open)")),
+                }
+            }
+            "--exit-after-ms" => args.exit_after = ms("--exit-after-ms", it.next())?,
+            "--settle-ms" => args.settle = ms("--settle-ms", it.next())?,
+            "--steady-ms" => args.steady = ms("--steady-ms", it.next())?,
+            "--verbose" => args.verbose = true,
+            "--mutate" => {
+                let v = value("--mutate")?;
+                if !cfg!(feature = "test-hooks") {
+                    return Err("--mutate needs a build with the test-hooks feature".into());
+                }
+                args.mutate = Some(Fault::parse(&v).ok_or_else(|| format!("unknown fault: {v}"))?);
+            }
+            other => return Err(format!("unknown argument: {other}")),
+        }
+    }
+    args.scenario = scenario.ok_or("--scenario is required")?;
+    args.pages = pages.ok_or("--pages is required")?;
+    args.out = out.ok_or("--out is required")?;
+    Ok(args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(s: &str) -> Result<Args, String> {
+        parse(s.split_whitespace().map(str::to_string))
+    }
+
+    #[test]
+    fn parses() {
+        let a = p("--scenario memory --pages v2/extension/media --out out --sharing separate --settle-ms 500").unwrap();
+        assert_eq!(a.scenario, Scenario::Memory);
+        assert!(!a.shared);
+        assert_eq!(a.settle, Duration::from_millis(500));
+        assert_eq!(a.suffix, ".localhost");
+        let a = p("--scenario origin --pages m --out o --origin-mode open --suffix none").unwrap();
+        assert!(a.origin_open);
+        assert_eq!(a.suffix, "");
+        for bad in [
+            "--pages m --out o",
+            "--scenario nope --pages m --out o",
+            "--scenario render --pages m",
+            "--scenario render --pages m --out o --sharing both",
+            "--scenario render --pages m --out o --suffix localhost",
+            "--scenario render --pages m --out o --settle-ms x",
+            "--scenario render --pages m --out o --what",
+        ] {
+            assert!(p(bad).is_err(), "{bad}");
+        }
+        #[cfg(not(feature = "test-hooks"))]
+        assert!(p("--scenario render --pages m --out o --mutate page-error").is_err());
+        #[cfg(feature = "test-hooks")]
+        assert_eq!(
+            p("--scenario render --pages m --out o --mutate page-error")
+                .unwrap()
+                .mutate,
+            Some(Fault::PageError)
+        );
+    }
+}
