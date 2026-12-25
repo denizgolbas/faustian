@@ -10,13 +10,18 @@ on:
   schedule:
     - cron: "17 1 * * *"
   workflow_dispatch:
+  # A change to this file runs it once, Linux and Windows only (no macOS job on pull requests; the
+  # flaky-test issue is printed, not opened). Also how the file is exercised before the default
+  # branch can dispatch it.
+  pull_request:
+    paths: [".github/workflows/ci-nightly.yml"]
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -34,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "windows-2025"]' || '["ubuntu-24.04", "windows-2025", "macos-15"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
@@ -104,7 +109,9 @@ jobs:
               print("\n".join(rows))
               print("\nFix each one or add it to `quarantine.toml` with an owner (limit 10, 7 days each).")
           PY
-          if [ -s issue.md ]; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "pull request run: issue not opened; it would read:"; cat issue.md
+          elif [ -s issue.md ]; then
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> issue.md
             gh issue create -R "$GITHUB_REPOSITORY" --title "Flaky tests: nightly $(date -u +%F)" --body-file issue.md
           else
