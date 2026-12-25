@@ -95,12 +95,16 @@ def switch(d):
 def scroll(d):
     s = d["scroll"]
     idle = d.get("idle_frames") or {}
-    table(["items", "full update bytes", "chat drawn ms", "page draw ms", "scroll: why", "reached top", "items drawn after",
-           "travelled px", "nodes", "frames", "period ms", "p95 ms", "max ms", "dropped", "idle period ms", "idle dropped"])
-    row(d["items"], d["full_update_bytes"], d["first_draw"]["chat_drawn_ms"], d["first_draw"]["page_draw_ms"], s.get("why"),
-        s.get("reached_top"), s.get("drawn_after"), s.get("travelled_px"), s.get("nodes"), s.get("frames"), s.get("period_ms"),
-        s.get("p95_ms"), s.get("max_ms"), s.get("dropped"), idle.get("period_ms"), idle.get("dropped"))
-    print(f"\nintervals over 1.5 x 16.7 ms: {s.get('over_16_7_ms')}; over 1.5 x 8.3 ms: {s.get('over_8_3_ms')}; scroll ran {s.get('ms')} ms")
+    load = s.get("load_all") or {}
+    print(f"items {d['items']}; full update {d['full_update_bytes']} bytes; chat drawn after {d['first_draw']['chat_drawn_ms']} ms "
+          f"(page draw {d['first_draw']['page_draw_ms']} ms); going to the top drew {load.get('drawn')} items in {load.get('ms')} ms "
+          f"({load.get('frames')} frames); document nodes after: {s.get('nodes')}; scroll height {s.get('scroll_height')} px; "
+          f"speed {s.get('px_per_second')} px/s\n")
+    table(["phase", "items drawn", "travelled px", "frames", "period ms", "p95 ms", "max ms", "dropped", "long frames",
+           "over 1.5 x 16.7 ms", "over 1.5 x 8.3 ms"])
+    for name, p in (("idle, 2 s", idle), ("last items drawn", s.get("tail") or {}), ("whole chat drawn", s.get("whole") or {})):
+        row(name, p.get("drawn"), p.get("travelled_px"), p.get("frames"), p.get("period_ms"), p.get("p95_ms"), p.get("max_ms"),
+            p.get("dropped"), p.get("long_frames"), p.get("over_16_7_ms"), p.get("over_8_3_ms"))
 
 
 def memory(d):

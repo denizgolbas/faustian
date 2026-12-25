@@ -62,54 +62,65 @@
 
   const log = () => document.getElementById("log");
   const drawn = () => (log() ? log().querySelectorAll(":scope > [data-id]").length : 0);
-  // Scrolls the chat log at a steady speed, one step per animation frame: to the top (the
-  // page draws earlier items as the top comes near), then back to the end.
-  function scroll({ pxPerSecond, maxMs }) {
+  // One pass over the chat log at a steady speed, one step per animation frame, turning
+  // round at either end, for `ms`. The page draws earlier items as the top comes near.
+  function pass(el, pxPerSecond, ms, up) {
     return new Promise((resolve) => {
-      const el = log();
-      if (!el) {
-        resolve({ error: "no #log" });
-        return;
-      }
       const times = [];
       const began = performance.now();
-      const drawnBefore = drawn();
       let last = began;
-      let up = true;
       let travelled = 0;
-      let reachedTop = false;
-      let stillAtTop = 0;
-      const done = (why) =>
-        resolve({ why, reached_top: reachedTop, back_at_end: el.scrollHeight - el.scrollTop - el.clientHeight < 2, travelled_px: Math.round(travelled), scroll_height: el.scrollHeight, client_height: el.clientHeight, drawn_before: drawnBefore, drawn_after: drawn(), nodes: document.getElementsByTagName("*").length, ...frameStats(times) });
+      let turns = 0;
       const tick = (t) => {
         times.push(t);
         const step = Math.max(1, ((t - last) * pxPerSecond) / 1000);
         last = t;
         const before = el.scrollTop;
         el.scrollTop = before + (up ? -step : step);
-        travelled += Math.abs(el.scrollTop - before);
-        if (up && el.scrollTop <= 0) {
-          // The page may still add earlier items above; the top is real once nothing
-          // was added for ten frames.
-          stillAtTop += 1;
-          if (stillAtTop > 10) {
-            reachedTop = true;
-            up = false;
-          }
-        } else if (up) {
-          stillAtTop = 0;
-        } else if (el.scrollHeight - el.scrollTop - el.clientHeight < 1) {
-          done("finished");
-          return;
+        const moved = Math.abs(el.scrollTop - before);
+        travelled += moved;
+        if (moved < 0.5) {
+          up = !up;
+          turns += 1;
         }
-        if (t - began > maxMs) {
-          done("time");
-          return;
-        }
-        requestAnimationFrame(tick);
+        if (t - began < ms) requestAnimationFrame(tick);
+        else resolve({ travelled_px: Math.round(travelled), turns, drawn: drawn(), ...frameStats(times) });
       };
       requestAnimationFrame(tick);
     });
+  }
+  // Holds the log at its top until the page has drawn every earlier item (v2 draws 200 more
+  // each time the top is reached), or `maxMs` passed.
+  function loadAll(el, maxMs) {
+    return new Promise((resolve) => {
+      const began = performance.now();
+      let count = drawn();
+      let still = 0;
+      let frames = 0;
+      const tick = (t) => {
+        frames += 1;
+        el.scrollTop = 0;
+        const now = drawn();
+        still = now === count ? still + 1 : 0;
+        count = now;
+        if (still > 20 || t - began > maxMs) resolve({ ms: Math.round(t - began), frames, drawn: count, settled: still > 20 });
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+  // The scroll scenario: (1) from the end upwards with the last 200 items drawn, as a reader
+  // who goes back a little; (2) to the very top until every item is drawn; (3) from the top
+  // downwards with the whole chat in the document, the worst case for the engine.
+  async function scroll({ pxPerSecond, passMs, loadMs }) {
+    const el = log();
+    if (!el) return { error: "no #log" };
+    const drawnBefore = drawn();
+    el.scrollTop = el.scrollHeight;
+    const tail = await pass(el, pxPerSecond, passMs, true);
+    const load = await loadAll(el, loadMs);
+    const whole = await pass(el, pxPerSecond, passMs, false);
+    return { px_per_second: pxPerSecond, drawn_before: drawnBefore, tail, load_all: load, whole, drawn_after: drawn(), scroll_height: el.scrollHeight, client_height: el.clientHeight, nodes: document.getElementsByTagName("*").length };
   }
 
   function report() {

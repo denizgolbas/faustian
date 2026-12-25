@@ -721,19 +721,25 @@ impl Driver {
             .request(
                 0,
                 "probe.scroll",
-                json!({ "pxPerSecond": 6000, "maxMs": 150_000 }),
+                json!({ "pxPerSecond": 3000, "passMs": 20_000, "loadMs": 90_000 }),
                 Duration::from_secs(180),
             )
             .await
             .map(|r| r.1)?;
-        let through = result["reached_top"] == true
-            && result["back_at_end"] == true
-            && result["drawn_after"].as_u64() == Some(LONG_CHAT_ITEMS as u64);
+        let moved = |pass: &Value| {
+            pass["travelled_px"].as_u64() > Some(10_000) && pass["frames"].as_u64() > Some(100)
+        };
         self.check(
-            "scrolled the 5,000-item chat to its top and back to its end; every item was drawn",
-            through,
-            json!({ "why": result["why"], "reached_top": result["reached_top"], "back_at_end": result["back_at_end"],
-                    "drawn_after": result["drawn_after"], "travelled_px": result["travelled_px"] }),
+            "scrolled the chat for 20 s with its last items drawn, and for 20 s with all of it drawn",
+            moved(&result["tail"]) && moved(&result["whole"]),
+            json!({ "tail_px": result["tail"]["travelled_px"], "whole_px": result["whole"]["travelled_px"],
+                    "tail_frames": result["tail"]["frames"], "whole_frames": result["whole"]["frames"] }),
+        );
+        self.check(
+            "going to the top of the 5,000-item chat drew it all: every item was drawn",
+            result["load_all"]["settled"] == true
+                && result["drawn_after"].as_u64() == Some(LONG_CHAT_ITEMS as u64),
+            json!({ "load_all": result["load_all"], "drawn_after": result["drawn_after"] }),
         );
         let report = self
             .request(0, "probe.report", json!({}), Duration::from_secs(15))
@@ -920,10 +926,13 @@ impl Driver {
             };
             let expected = safe_origin::engine_origin("chat", platform, suffix);
             let result = result.unwrap_or(Value::Null);
+            // With the island CSP the page may not fetch at all (`connect-src 'none'`); the
+            // page itself and its scripts still came from the scheme handler.
+            let file_ok = !self.args.origin_open || result["own_file"]["outcome"] == "status 200";
             let good = answered
                 && result["origin"].as_str() == Some(expected.as_str())
                 && result["secure"] == true
-                && result["own_file"]["outcome"] == "status 200";
+                && file_ok;
             if suffix == self.args.suffix || platform != Platform::Win {
                 self.check(
                     format!("origin {expected}: the page loads from the scheme handler in a secure context"),

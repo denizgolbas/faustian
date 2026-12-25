@@ -263,7 +263,7 @@ mod os {
                 ProcessStatus::{
                     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
                 },
-                Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+                Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ},
             },
         },
     };
@@ -333,7 +333,13 @@ mod os {
             // SAFETY: the handle is checked and closed; the counters struct is zeroed and
             // its size is passed with it.
             unsafe {
-                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+                // The documentation asks for VM_READ as well; a process that refuses it still
+                // answers the limited query on current Windows.
+                let mut process =
+                    OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid);
+                if process.is_null() {
+                    process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+                }
                 if process.is_null() {
                     continue;
                 }
