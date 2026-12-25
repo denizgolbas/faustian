@@ -476,7 +476,7 @@ impl Hub {
         let n = self.next_chat.fetch_add(1, Ordering::Relaxed) + 1;
         let key = format!("hub:{n}");
         let nickname = nickname.map_or_else(|| format!("Chat {n}"), str::to_string);
-        let chat = Chat::new(
+        let mut chat = Chat::new(
             key.clone(),
             nickname.clone(),
             account.into(),
@@ -484,7 +484,9 @@ impl Hub {
             self.epoch,
         );
         let mut queue = VecDeque::new();
+        // The first message is the chat's first user item (its title), as one sent later is.
         if let Some(p) = s("prompt").filter(|p| !p.is_empty()) {
+            chat.add("user", p);
             queue.push_back(p.to_string());
         }
         self.chats.lock().unwrap().insert(
