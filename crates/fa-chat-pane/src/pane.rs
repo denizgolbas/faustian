@@ -10,7 +10,7 @@
 use fa_island_proto::check_host;
 use jiff::{Timestamp, tz::TimeZone};
 use s1_bridge::envelope::{Envelope, ErrorCode};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::model::{Applied, ChatModel};
 use crate::outcome;
@@ -146,6 +146,70 @@ fn hold_back_automatic(row: &mut Value) {
     }
 }
 
+/// A tool call, plan, sub-agent or thought with every field v2's page reads to draw it (its
+/// `toolHtml`, `subagentHtml` and `paint`): one it reads without a check (`item.diffs.length`,
+/// `item.entries.map`) would throw and stop the page drawing the rest. A plan in ACP's shape
+/// (`entries: [{content, status}]`) gets v2's (`[{text, done}]`); a diff without its new text
+/// is left out.
+fn filled_in(item: &Value) -> Value {
+    let mut out = item.as_object().cloned().unwrap_or_default();
+    let text = |out: &mut Map<String, Value>, k: &str| {
+        if !out.get(k).is_some_and(Value::is_string) {
+            out.insert(k.into(), json!(""));
+        }
+    };
+    let list = |out: &Map<String, Value>, k: &str| -> Vec<Value> {
+        out.get(k)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    match item["kind"].as_str().unwrap_or("") {
+        "tool" => {
+            for k in ["title", "toolKind", "status", "input", "note", "output"] {
+                text(&mut out, k);
+            }
+            let locations: Vec<Value> = list(&out, "locations")
+                .into_iter()
+                .filter(|l| l["path"].is_string())
+                .collect();
+            let diffs: Vec<Value> = list(&out, "diffs")
+                .into_iter()
+                .filter(|d| d["path"].is_string() && d["newText"].is_string())
+                .collect();
+            out.insert("locations".into(), Value::Array(locations));
+            out.insert("diffs".into(), Value::Array(diffs));
+        }
+        "plan" => {
+            let entries: Vec<Value> = list(&out, "entries")
+                .into_iter()
+                .filter_map(|e| {
+                    let text = e["text"].as_str().or(e["content"].as_str())?;
+                    let done = e["done"] == true || e["status"] == "completed";
+                    Some(json!({ "text": text, "done": done }))
+                })
+                .collect();
+            out.insert("entries".into(), Value::Array(entries));
+        }
+        "subagent" => {
+            for k in ["title", "agentType", "state", "prompt", "report"] {
+                text(&mut out, k);
+            }
+            let tools: Vec<Value> = list(&out, "tools")
+                .iter()
+                .map(|t| {
+                    let mut t = t.clone();
+                    t["kind"] = json!("tool");
+                    filled_in(&t)
+                })
+                .collect();
+            out.insert("tools".into(), Value::Array(tools));
+        }
+        _ => text(&mut out, "text"),
+    }
+    Value::Object(out)
+}
+
 /// v2's strings for an option kind (v2's `PERMISSION_LABELS`).
 fn option_key(kind: &str) -> Option<&'static str> {
     Some(match kind {
@@ -166,8 +230,10 @@ fn option_key(kind: &str) -> Option<&'static str> {
 /// one's "Stopped." (`stopCancelled`), an open one's none. A v2 item (no `state`) keeps what
 /// it has.
 pub fn page_item(item: &Value) -> Value {
-    if item["kind"] != "permission" {
-        return item.clone();
+    match item["kind"].as_str() {
+        Some("permission") => {}
+        Some("tool" | "plan" | "subagent" | "thought") => return filled_in(item),
+        _ => return item.clone(),
     }
     let mut out = item.as_object().cloned().unwrap_or_default();
     let mut options: Vec<Value> = item["options"].as_array().cloned().unwrap_or_default();
