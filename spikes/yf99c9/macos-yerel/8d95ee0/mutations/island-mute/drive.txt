@@ -1,0 +1,26 @@
+PASS connect (0.0 ms): pid 86688 macos/aarch64 after 876 ms
+PASS island attached (461.5 ms): 1345 ms after start
+PASS query native by test_id (19.7 ms): bounds [12.0, 8.5, 56.0, 30.5]
+PASS query native by role (0.5 ms): ["top.start"]
+PASS native click (7.4 ms): clicked at (40.0, 23.75); count 1 at frame 2
+PASS wait_for app event without polling (309.0 ms): waited 307.2 ms, 2 checks for 1 app events; 0 frames meanwhile
+PASS wait_for does not block other calls (332.1 ms): query answered in 0.3 ms; the wait ended after 315.5 ms, 2 checks for 1 frames
+PASS native type (27.2 ms): "Merhaba ş1" at frame 17, focused
+PASS native key (25.4 ms): handled true
+FAIL island query (10121.6 ms): island_timeout: the page did not answer in time
+FAIL island type (10500.3 ms): island_timeout: the page did not answer in time
+FAIL island click reaches host over bridge (10500.6 ms): island_timeout: the page did not answer in time
+FAIL wait right after input answers at once (10506.1 ms): round 1: island_timeout: the page did not answer in time
+FAIL island wait_for without polling (10501.1 ms): island_timeout: the page did not answer in time
+FAIL island eval (10528.7 ms): island_timeout: the page did not answer in time
+FAIL island eval error (10500.9 ms): Err(Fail { code: "island_timeout", msg: "the page did not answer in time" })
+PASS island call without an answer fails by name (317.3 ms): after 317 ms: the page did not answer in time
+FAIL island eval ignores blind answers (10499.0 ms): island_timeout: the page did not answer in time
+PASS bridge rate limit surfaces as error (44.6 ms): 700 calls at once: 0 answered, 700 rate_limited, 0 other
+PASS wait_for timeout (315.4 ms): after 315 ms: Event { event: "never", after: 0 } not met in 313 ms (1 checks, 0 events, 0 frames)
+PASS unknown element refused (1.6 ms): no element top.nope in the last frame
+PASS quit (2.4 ms): connection closed; the process ended (an `open`ed app is not our child: no exit code)
+run 1/1: 14/22 checks passed
+expect red "island query": red (caught)
+expect red "island type": red (caught)
+expect red "island eval": red (caught)
