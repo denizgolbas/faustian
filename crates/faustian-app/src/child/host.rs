@@ -22,8 +22,16 @@ use std::{
     time::Duration,
 };
 
-pub use fa_island_host::{Incoming, Spec};
+pub use fa_island_host::Incoming;
 use gpui::{AnyElement, App, Hsla, IntoElement, Window, div};
+
+/// The page an island shows: its start URL, its files, its navigation rule (the same shape as
+/// on macOS; the page is served under the plan's island CSP).
+pub struct Spec {
+    pub start: String,
+    pub serve: fn(&str) -> Option<s1_bridge::assets::Asset>,
+    pub allow: fn(&str) -> bool,
+}
 
 /// The engine's reports, taken by the window's timer (the same shape as on macOS).
 pub type Inbox = Rc<RefCell<Vec<Incoming>>>;
@@ -113,6 +121,7 @@ impl Island {
         cx.spawn(async move |cx| {
             let reports = fa_island_host::Inbox::default();
             // Between updates: the engine may run the window's message loop here.
+            let spec = fa_island_host::Spec::new(spec.start, spec.serve, spec.allow);
             let opened = fa_island_host::Island::open(spec, reports.clone(), handle, cx);
             let Some(state) = weak.upgrade() else {
                 return;
