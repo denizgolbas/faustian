@@ -201,9 +201,10 @@ pub enum Ask {
     NewAgent,
     /// Start an agent.
     Start(Start),
-    /// Close this chat (a row's X or its menu's "Sohbeti kapat"; one at work after v2's own
-    /// "Durdur ve kapat"): `chat.close`, its agent ends and the chat sleeps.
-    Close(String),
+    /// Close this chat (a row's X or its menu's "Sohbeti kapat"): `chat.close`, its agent
+    /// ends. `stop` once v2 asked "Durdur ve kapat" for a chat at work (the hub refuses to
+    /// close one at work without it).
+    Close { chat: String, stop: bool },
     /// Go on with this chat's interrupted turn (a row's "Devam et").
     Continue(String),
     /// Give the chat named `name` (the hub keeps names unique) the name `nickname`: the row
@@ -229,7 +230,10 @@ pub fn ask(m: &Value) -> Ask {
             match a["op"].as_str() {
                 Some("show") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Show),
                 Some("newAgent") => Ask::NewAgent,
-                Some("close") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Close),
+                Some("close") => text(&a["chat"]).map_or(Ask::Nothing, |chat| Ask::Close {
+                    chat,
+                    stop: a["stop"] == true,
+                }),
                 Some("rename") => match (text(&a["name"]), text(&a["nickname"])) {
                     (Some(name), Some(nickname)) => Ask::Rename { name, nickname },
                     _ => Ask::Nothing,
@@ -396,7 +400,17 @@ mod tests {
         assert_eq!(ask(&area(json!({"op": "newStart"}))), Ask::Nothing);
         assert_eq!(
             ask(&area(json!({"op": "close", "chat": "hub:2", "stop": true}))),
-            Ask::Close("hub:2".into())
+            Ask::Close {
+                chat: "hub:2".into(),
+                stop: true
+            }
+        );
+        assert_eq!(
+            ask(&area(json!({"op": "close", "chat": "hub:2"}))),
+            Ask::Close {
+                chat: "hub:2".into(),
+                stop: false
+            }
         );
         assert_eq!(
             ask(&area(

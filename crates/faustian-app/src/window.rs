@@ -693,14 +693,17 @@ impl AppWindow {
                     self.to_shell(shell_state::new_done(Some(busy)));
                 }
             }
-            Ask::Close(chat) => {
-                // The middle column empties at once; the list shows the chat asleep when the
-                // hub says so.
+            Ask::Close { chat, stop } => {
+                // The middle column empties at once; the list follows the hub.
                 self.drop_shown(&chat, cx);
                 self.hub.ask(ToHub::ChatCall {
                     method: "chat.close",
                     chat,
-                    args: json!({}),
+                    args: if stop {
+                        json!({"stop": true})
+                    } else {
+                        json!({})
+                    },
                 });
             }
             Ask::Rename { name, nickname } => match self.shell_data.key_of(&name) {
