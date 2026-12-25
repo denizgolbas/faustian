@@ -10,8 +10,10 @@ mod mac;
 #[cfg(target_os = "macos")]
 mod window;
 
-use fa_chat_pane::{Call, ChatPane, HubIn, Out};
+use fa_chat_live::PageIn;
 use faustian_app::hub::{self, FromHub, HUBD_ARG, ToHub};
+use faustian_app::seen::Seen;
+use s1_bridge::envelope::Envelope;
 use serde_json::json;
 use std::time::Duration;
 
@@ -54,8 +56,9 @@ fn hub_check() -> i32 {
     }
 }
 
-/// `--chat-check TEXT`: what the window does with a chat, without one: the hub thread and the
-/// chat pane (its model is kept by the deltas), the answer printed when the turn is over.
+/// `--chat-check TEXT`: what the window does with a chat, without one: the hub thread runs the
+/// chat's pane (`fa_chat_live`), this plays the page (ready, then the message once the chat is
+/// there) and prints the agent's answer, as the page was sent it, when the turn is over.
 fn chat_check(text: &str) -> i32 {
     let say =
         |event: &str, f: serde_json::Value| println!("{}", faustian_app::event_line(event, f));
@@ -85,47 +88,49 @@ fn chat_check(text: &str) -> i32 {
         _ => return 1,
     };
     say("chat_started", json!({"chat": chat, "account": account}));
-    let mut pane = ChatPane::new(&chat);
-    let route = |outs: Vec<Out>| {
-        for o in outs {
-            if let Out::Hub(call) = o {
-                t.ask(ToHub::Pane(call));
-            }
-        }
+    let (to_pane, page) = tokio::sync::mpsc::unbounded_channel();
+    let (post, mut posts) = tokio::sync::mpsc::unbounded_channel();
+    t.ask(ToHub::Live {
+        chat: chat.clone(),
+        page,
+        post,
+    });
+    let _ = to_pane.send(PageIn::Ready);
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return 1;
     };
-    route(pane.start());
-    let mut sent = false;
-    loop {
-        let Some(msg) = t.recv_timeout(limit) else {
-            say("timeout", json!({"chat": chat}));
-            return 1;
-        };
-        let FromHub::Pane(input) = msg else { continue };
-        let idle = matches!(&input, HubIn::Delta(d)
-            if d.get("meta").and_then(|m| m.get("state")).and_then(|s| s.as_str()) == Some("idle"));
-        if let HubIn::Failed { op, msg, .. } = &input {
-            say("call_failed", json!({"op": op, "msg": msg}));
-            return 1;
-        }
-        let page = matches!(input, HubIn::Page(_));
-        route(pane.on_hub(input));
-        if page && !sent {
-            sent = true;
-            t.ask(ToHub::Pane(Call {
-                op: "chat.send",
-                args: json!({"chat": chat, "text": text}),
-                tag: None,
-            }));
-        }
-        let answer = pane.model().and_then(|m| {
-            m.items()
-                .filter(|i| i["kind"] == "agent")
-                .last()
-                .and_then(|i| i["text"].as_str().map(str::to_string))
-        });
-        if let (true, Some(answer)) = (idle && sent, answer) {
+    let answer = rt.block_on(async {
+        tokio::time::timeout(limit, async {
+            let mut seen = Seen::default();
+            let mut sent = false;
+            while let Some(env) = posts.recv().await {
+                seen.on_post(&env);
+                if !sent && seen.full > 0 {
+                    sent = true;
+                    let send = Envelope::event("chat.send", Some(json!({ "text": text })));
+                    let _ = to_pane.send(PageIn::App(send));
+                } else if sent
+                    && seen.state == "idle"
+                    && let Some(answer) = seen.answer()
+                {
+                    return Some(answer.to_string());
+                }
+            }
+            None
+        })
+        .await
+    });
+    match answer {
+        Ok(Some(answer)) => {
             say("chat_answer", json!({"chat": chat, "text": answer}));
-            return 0;
+            0
+        }
+        _ => {
+            say("timeout", json!({"chat": chat}));
+            1
         }
     }
 }

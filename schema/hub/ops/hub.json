@@ -307,6 +307,103 @@
           "closed"
         ]
       }
+    },
+    {
+      "name": "events.subscribe",
+      "grant": "read",
+      "agents": true,
+      "since": "v3",
+      "cli": {
+        "path": [
+          "events"
+        ]
+      },
+      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone when a chat goes. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "maxItems": 64,
+            "description": "Only these events (all by default)."
+          },
+          "since": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Resume after this seq."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "list": {
+            "type": "array",
+            "items": {
+              "$ref": "chats.json#/$defs/ChatSummary"
+            }
+          },
+          "reset": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sub",
+          "seq"
+        ]
+      },
+      "events": [
+        "chat.list",
+        "chat.gone"
+      ]
+    },
+    {
+      "name": "events.unsubscribe",
+      "grant": "read",
+      "agents": true,
+      "since": "v3",
+      "cli": {
+        "none": "ends with the command (events)"
+      },
+      "description": "Close a subscription from events.subscribe.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The subscription."
+          }
+        },
+        "required": [
+          "sub"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sub"
+        ]
+      }
     }
   ]
 }

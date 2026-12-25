@@ -189,6 +189,23 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
             );
         }
 
+        // The island is frozen and made again: the new page gets the whole chat in one full
+        // update, the answer in it (that nothing goes to a gone page: fa-chat-pane's tests).
+        page_tx.send(PageIn::Gone).unwrap();
+        page_tx.send(PageIn::Ready).unwrap();
+        let again = post(&mut post_rx).await.b.unwrap();
+        assert_eq!(again["full"], true, "the new page gets the whole chat");
+        let texts: Vec<&str> = again["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|i| i["text"].as_str())
+            .collect();
+        assert!(
+            texts.contains(&"hello pane") && texts.contains(&"echo: hello pane"),
+            "{texts:?}"
+        );
+
         drop(page_tx);
         let _ = timeout(Duration::from_secs(10), pane).await;
         let stop = app.hub().call_raw("hub.stop", json!({})).await.unwrap();

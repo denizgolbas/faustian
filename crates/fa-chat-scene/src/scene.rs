@@ -405,11 +405,22 @@ fn step(
                 (sh.updates.iter().any(|u| u["full"] == true), sh.rendered)
             };
             if full && rendered > 0 {
+                // Read before anything is typed: WebKit lets a script run by
+                // evaluate_script (and what it draws on the spot) past the CSP.
+                let Some(seen) = probe(s) else { return };
+                if seen.dot_style.is_empty() {
+                    return;
+                }
                 let ms = s.started.elapsed().as_millis() as u64;
                 s.check(
                     "the page opened and drew the chat",
                     true,
                     json!({ "ms": ms }),
+                );
+                s.check(
+                    "the page's style attributes apply under the island CSP",
+                    checks::styled(&seen, checks::CLAUDE_DOT),
+                    json!({ "style": seen.dot_style, "background": seen.dot_bg, "want": checks::CLAUDE_DOT }),
                 );
                 let mark = shared.lock().unwrap().updates.len();
                 if let Some(v) = &s.view {

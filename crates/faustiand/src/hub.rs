@@ -4,8 +4,9 @@
 //! - `hub.stop {ifIdle?}` → `{stopping}`: stops the hub (its agents are shut down). With
 //!   `ifIdle: true` (the app's window closing) only when no other client is connected and no
 //!   agent is at work; else `{stopping: false, clients, working}` and the idle rule ends it later
-//! - `agent.start {account, folder, prompt?}` → `{chat, nickname, state}`: a new chat; the agent
-//!   starts in the background (ACP `initialize`, `session/new`), then the prompt is sent
+//! - `agent.start {account, folder, prompt?, nickname?}` → `{chat, nickname, state}`: a new chat
+//!   (named `Chat N` when no nickname is given); the agent starts in the background (ACP
+//!   `initialize`, `session/new`), then the prompt is sent
 //! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
 //!   message sent while the agent is starting or busy waits its turn
 //! - `chat.subscribe {chat, tail?, since?}` → `ChatPage` (answered in the chat lane), then
@@ -19,11 +20,14 @@
 //! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn}]}` (folders under
 //!   `<root>/accounts`)
 //! - `chats.list` → `ChatSummary` rows
+//! - `events.subscribe {kinds?, since?}` → `{sub, seq, list, reset?}`, then `chat.list` events
+//!   when the list changes ([`crate::events`]); `events.unsubscribe {sub}`
 //!
 //! A chat's `meta.state`: starting → idle ⇄ running; failed when the agent cannot start or exits.
 //!
 //! Chats are saved under the data root ([`crate::store`]) and come back when the hub starts
-//! again, idle with their items; the next message starts an agent with a new session.
+//! again, idle with their items. The next message starts an agent that takes up the saved
+//! session (ACP `session/load`) when it can; else a new session, and a notice says so.
 //!
 //! With `FAUSTIAN_TEST_OPS=1` (hub-client's suite runs against this hub so), also:
 //! - `test.emit {chat, n?, text?}` → `{seq, live}`: `n` deltas, each a text op on item 0 adding
@@ -96,6 +100,8 @@ pub struct Hub {
     server: std::sync::OnceLock<faustian_hub_wire::Server>,
     /// The connections that made a call, by `welcome.client` (only with `test_ops`).
     conns: Mutex<HashMap<String, Conn>>,
+    /// Hub-wide events and their subscribers (locked after `chats`, never before).
+    events: Mutex<crate::events::Events>,
 }
 
 /// Why a chat with `account` cannot start: Claude Code was never signed in with its folder (the
@@ -196,6 +202,7 @@ impl Hub {
             store: crate::store::Store::new(root),
             server: std::sync::OnceLock::new(),
             conns: Mutex::new(HashMap::new()),
+            events: Mutex::new(crate::events::Events::new(epoch)),
         })
     }
 
@@ -388,9 +395,13 @@ impl Hub {
                 "folder {folder:?} is not an existing absolute folder"
             )));
         }
+        let nickname = s("nickname").map(str::trim).filter(|n| !n.is_empty());
+        if nickname.is_some_and(|n| n.chars().count() > 200) {
+            return Err(bad("nickname is longer than 200 characters"));
+        }
         let n = self.next_chat.fetch_add(1, Ordering::Relaxed) + 1;
         let key = format!("hub:{n}");
-        let nickname = format!("Chat {n}");
+        let nickname = nickname.map_or_else(|| format!("Chat {n}"), str::to_string);
         let chat = Chat::new(
             key.clone(),
             nickname.clone(),
@@ -463,6 +474,34 @@ impl Hub {
                 me.on_agent(&k, ev);
             }
         });
+        // A chat loaded from disk: take its agent session up again if the agent can.
+        let saved = self
+            .with_chat(&key, |e| e.session.saved_session.take())
+            .flatten();
+        if let Some(old) = saved {
+            let old = SessionId(old);
+            let why = if agent.can_load_session() {
+                match agent.load_session(&old, Path::new(&folder)).await {
+                    Ok(()) => {
+                        self.with_chat(&key, |e| {
+                            e.session.session_id = Some(old);
+                            e.chat.set_state("idle");
+                        });
+                        self.next_turn(&key);
+                        return;
+                    }
+                    Err(e) => format!("the agent could not take up its earlier session ({e})"),
+                }
+            } else {
+                "this agent cannot take up its earlier session".to_string()
+            };
+            self.with_chat(&key, |e| {
+                e.chat.add(
+                    "notice",
+                    &format!("{why}; it starts a new one, without the conversation above."),
+                );
+            });
+        }
         let sid = match agent
             .new_session(Path::new(&folder), &SessionOpts::default())
             .await
@@ -839,14 +878,9 @@ impl Handler for Hub {
             "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),
             "test.emit" if self.test_ops => self.test_emit(&args),
             "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),
-            "chats.list" => Ok(Value::Array(
-                self.chats
-                    .lock()
-                    .unwrap()
-                    .values()
-                    .map(|e| e.chat.summary())
-                    .collect(),
-            )),
+            "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
+            "events.subscribe" => return self.subscribe_events(conn, call.id, &args),
+            "events.unsubscribe" => self.unsubscribe_events(conn, &args),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
                 format!("unknown operation: {other}"),
@@ -862,10 +896,52 @@ impl Handler for Hub {
         for e in self.chats.lock().unwrap().values_mut() {
             e.chat.subs.retain(|s| s.conn.id() != conn.id());
         }
+        self.events.lock().unwrap().closed(conn);
     }
 }
 
 impl Hub {
+    fn summaries(chats: &BTreeMap<String, Entry>) -> Vec<Value> {
+        chats.values().map(|e| e.chat.summary()).collect()
+    }
+
+    /// Sends `chat.list` to the events subscribers when the list changed (the daemon calls it
+    /// every 150 ms, so a burst of changes is one event).
+    pub fn publish_list(&self) {
+        let chats = self.chats.lock().unwrap();
+        self.events.lock().unwrap().list(Self::summaries(&chats));
+    }
+
+    fn subscribe_events(&self, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let kinds = args.get("kinds").and_then(Value::as_array).map(|k| {
+            k.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        });
+        let since = args.get("since").and_then(Value::as_u64);
+        let sub = format!("s{}", self.next_sub.fetch_add(1, Ordering::Relaxed) + 1);
+        // Both locks held: no change slips between the list in the answer and the events after.
+        let chats = self.chats.lock().unwrap();
+        self.events
+            .lock()
+            .unwrap()
+            .subscribe(conn, id, sub, kinds, since, Self::summaries(&chats));
+    }
+
+    fn unsubscribe_events(
+        &self,
+        conn: &Conn,
+        args: &Map<String, Value>,
+    ) -> Result<Value, HubError> {
+        let sub = args
+            .get("sub")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("events.unsubscribe needs sub"))?;
+        self.events.lock().unwrap().unsubscribe(conn, sub);
+        Ok(json!({"sub": sub}))
+    }
+
     fn arc(&self) -> Arc<Hub> {
         self.me.upgrade().expect("the hub is alive while it serves")
     }

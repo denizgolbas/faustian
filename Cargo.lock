@@ -1893,6 +1893,7 @@ name = "faustian-app"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "fa-chat-live",
  "fa-chat-pane",
  "fa-island-proto",
  "faustian-hub-client",
@@ -1905,7 +1906,9 @@ dependencies = [
  "objc2 0.6.5",
  "raw-window-handle",
  "s1-bridge",
+ "serde",
  "serde_json",
+ "t01-driver",
  "tempfile",
  "tokio",
  "wry",

@@ -1,0 +1,568 @@
+//! The test driver in the app (`t01-driver`, plan/10 §2.4): with the cargo feature
+//! `automation` and `--automation ADDR --automation-home DIR`, the app connects to a test
+//! runner on loopback and answers its calls. Nothing comes to the front: the window is hidden,
+//! native clicks enter through GPUI's `Window::dispatch_event`, island calls run as scripts in
+//! the page. A build without the feature has none of it (the functions below do nothing, and
+//! `--automation` is refused).
+//!
+//! Calls: `query`, `tree`, `events`, `wait_for` (an app event: each `report` line is one; or an
+//! element's text or presence), `click` (a tagged native element), `island.query`,
+//! `island.click`, `island.type`, `island.eval` (a synchronous function body), `island.wait_for`
+//! (a selector whose text contains `text`; a MutationObserver in the page answers through the
+//! bridge's `test.event`, nothing polls), `close` (the window, as its close button), `quit`.
+
+#[cfg(feature = "automation")]
+pub use on::*;
+
+#[cfg(not(feature = "automation"))]
+pub use off::*;
+
+#[cfg(not(feature = "automation"))]
+mod off {
+    use crate::window::AppWindow;
+    use faustian_app::Args;
+    use gpui::{AnyElement, AsyncWindowContext, Div, WeakEntity, WindowOptions};
+    use s1_bridge::envelope::Envelope;
+
+    pub fn start(args: &Args) -> Result<(), String> {
+        match args.automation {
+            Some(_) => Err("this build has no driver (cargo feature `automation`)".into()),
+            None => Ok(()),
+        }
+    }
+    pub fn active() -> bool {
+        false
+    }
+    pub fn window_options(_: &mut WindowOptions) {}
+    pub fn emit(_: &str, _: &serde_json::Value) {}
+    pub fn tag(el: Div, _: String, _: &str) -> Div {
+        el
+    }
+    pub fn frame_end() -> Option<AnyElement> {
+        None
+    }
+    pub fn on_page(_: &Envelope) -> bool {
+        false
+    }
+    pub fn tick(_: &WeakEntity<AppWindow>, _: &mut AsyncWindowContext) {}
+}
+
+#[cfg(feature = "automation")]
+mod on {
+    use std::{
+        cell::RefCell,
+        collections::{HashMap, HashSet},
+        net::SocketAddr,
+        path::PathBuf,
+        sync::{Arc, Mutex, mpsc},
+        time::{Duration, Instant},
+    };
+
+    use crate::window::AppWindow;
+    use faustian_app::{Args, TOP_BAR_HEIGHT};
+    use gpui::{
+        AnyElement, AsyncWindowContext, Bounds, Div, IntoElement, Modifiers, MouseButton,
+        MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, PlatformInput, Styled,
+        WeakEntity, WindowOptions, canvas, point, px,
+    };
+    use objc2::{msg_send, rc::Retained, runtime::AnyObject};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use s1_bridge::envelope::Envelope;
+    use serde_json::{Value, json};
+    use t01_driver::{
+        conn,
+        core::Core,
+        proto::{Cond, Node, Request, Response},
+    };
+
+    /// A call's deadline when it gives none.
+    const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
+
+    enum Msg {
+        Req(Request),
+        Closed,
+    }
+
+    /// A page's answer to a script: the call, and the script's result (a JSON text).
+    type Answers = Arc<Mutex<Vec<(u64, String)>>>;
+
+    struct Drive {
+        core: Core,
+        outbox: Option<conn::Outbox>,
+        rx: mpsc::Receiver<Msg>,
+        /// Every open call's deadline.
+        deadlines: HashMap<u64, Instant>,
+        /// Island calls in flight (the page answers them, not the core).
+        island: HashSet<u64>,
+        answers: Answers,
+        pump: Option<FramePump>,
+    }
+
+    thread_local! {
+        static DRIVE: RefCell<Option<Drive>> = const { RefCell::new(None) };
+    }
+
+    fn with<R>(f: impl FnOnce(&mut Drive) -> R) -> Option<R> {
+        DRIVE.with(|d| d.borrow_mut().as_mut().map(f))
+    }
+
+    /// Checks the scratch homes, takes the runner's one-time token and connects (before any
+    /// window exists: a refused run draws nothing).
+    pub fn start(args: &Args) -> Result<(), String> {
+        let Some(addr) = &args.automation else {
+            return Ok(());
+        };
+        let home = args
+            .automation_home
+            .as_ref()
+            .ok_or("--automation needs --automation-home")?;
+        let addr: SocketAddr = addr
+            .parse()
+            .map_err(|e| format!("--automation {addr}: {e}"))?;
+        let mut real = conn::real_homes();
+        real.extend(std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".faustian-preview")));
+        // The app's own data root must be a scratch one too: never a real home.
+        let data = std::env::var_os("FAUSTIAN_HOME")
+            .map(PathBuf::from)
+            .ok_or("--automation needs a scratch FAUSTIAN_HOME")?;
+        if real.contains(&data) {
+            return Err("--automation: FAUSTIAN_HOME is a real home".into());
+        }
+        let token = conn::check_home(home, &real)?;
+        let runner = conn::take_runner_token(home)?;
+        let (tx, rx) = mpsc::channel();
+        let closed = tx.clone();
+        let target = conn::Target {
+            addr,
+            home: home.clone(),
+        };
+        let outbox = conn::connect(
+            &target,
+            &token,
+            &runner,
+            move |r| {
+                let _ = tx.send(Msg::Req(r));
+            },
+            move || {
+                let _ = closed.send(Msg::Closed);
+            },
+        )
+        .map_err(|e| format!("driver: {e}"))?;
+        DRIVE.with(|d| {
+            *d.borrow_mut() = Some(Drive {
+                core: Core::new(),
+                outbox: Some(outbox),
+                rx,
+                deadlines: HashMap::new(),
+                island: HashSet::new(),
+                answers: Answers::default(),
+                pump: None,
+            })
+        });
+        Ok(())
+    }
+
+    pub fn active() -> bool {
+        with(|_| ()).is_some()
+    }
+
+    /// GPUI paces an inactive window (a hidden one always is) to one frame per 33 ms, and does
+    /// the same in Low Power Mode or under heat; under the driver waits wake on frames.
+    pub fn window_options(o: &mut WindowOptions) {
+        if active() {
+            o.inactive_frame_interval = None;
+            o.low_power_frame_interval = None;
+            o.thermal_frame_interval = None;
+        }
+    }
+
+    /// An app event (each `report` line): wakes the waits on it.
+    pub fn emit(name: &str, data: &Value) {
+        with(|d| {
+            d.core.emit(name, data.clone(), Instant::now());
+            d.flush();
+        });
+    }
+
+    /// Records `el` in each drawn frame under `test_id`, with its bounds.
+    pub fn tag(el: Div, test_id: String, text: &str) -> Div {
+        if !active() {
+            return el;
+        }
+        let text = text.to_string();
+        el.relative().child(
+            canvas(
+                move |b: Bounds<Pixels>, _, _| {
+                    with(|d| {
+                        d.core.record(Node {
+                            test_id,
+                            role: "button".into(),
+                            text,
+                            bounds: [
+                                b.origin.x.into(),
+                                b.origin.y.into(),
+                                b.size.width.into(),
+                                b.size.height.into(),
+                            ],
+                            focused: false,
+                            enabled: true,
+                        })
+                    });
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+    }
+
+    /// The root's last child: its prepaint comes after every tagged element's, so it ends the
+    /// frame (the waits on elements are checked).
+    pub fn frame_end() -> Option<AnyElement> {
+        active().then(|| {
+            canvas(
+                |_, _, _| {
+                    with(|d| {
+                        d.core.end_frame(Instant::now());
+                        d.flush();
+                    });
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_0()
+            .into_any_element()
+        })
+    }
+
+    /// A page message for the driver (`test.event` of an `island.wait_for`): true if taken.
+    pub fn on_page(env: &Envelope) -> bool {
+        if env.t != "test.event" {
+            return false;
+        }
+        let b = env.b.clone().unwrap_or(Value::Null);
+        if let Some(re) = b["wait"].as_u64() {
+            with(|d| {
+                d.answer_island(re, json!({"done": b}).to_string());
+                d.flush();
+            });
+        }
+        true
+    }
+
+    /// After each window tick: the runner's calls, the page's answers, the deadlines, then a
+    /// frame (a hidden window gets none by itself).
+    pub fn tick(this: &WeakEntity<AppWindow>, cx: &mut AsyncWindowContext) {
+        let Some(msgs) = with(|d| d.rx.try_iter().collect::<Vec<_>>()) else {
+            return;
+        };
+        if with(|d| d.pump.is_none()) == Some(true) {
+            let raw = cx
+                .update(|window, _| HasWindowHandle::window_handle(window).map(|h| h.as_raw()))
+                .ok()
+                .and_then(Result::ok);
+            let pump = raw.and_then(FramePump::new);
+            with(|d| d.pump = pump);
+        }
+        for msg in msgs {
+            match msg {
+                Msg::Req(req) => call(req, this, cx),
+                Msg::Closed => {
+                    eprintln!("faustian-app: the test runner went away");
+                    let _ = cx.update(|_, cx| cx.quit());
+                    return;
+                }
+            }
+        }
+        let now = Instant::now();
+        with(|d| {
+            let answers = std::mem::take(&mut *d.answers.lock().unwrap());
+            for (re, text) in answers {
+                d.answer_island(re, text);
+            }
+            let due: Vec<u64> = d
+                .deadlines
+                .iter()
+                .filter(|(_, at)| **at <= now)
+                .map(|(re, _)| *re)
+                .collect();
+            for re in due {
+                d.deadlines.remove(&re);
+                if d.island.remove(&re) {
+                    d.send(Response::err(
+                        re,
+                        "island_timeout",
+                        "the page did not answer in time",
+                    ));
+                } else {
+                    d.core.expire(re, now);
+                }
+            }
+            d.flush();
+        });
+        // Outside any borrow: drawing runs the tag canvases, which borrow the driver.
+        let pump = with(|d| d.pump.take()).flatten();
+        if let Some(p) = pump {
+            p.display();
+            with(|d| d.pump = Some(p));
+        }
+    }
+
+    fn call(req: Request, this: &WeakEntity<AppWindow>, cx: &mut AsyncWindowContext) {
+        let Request { id: re, m, p } = req;
+        let timeout = p["timeout_ms"]
+            .as_u64()
+            .map_or(DEFAULT_TIMEOUT, Duration::from_millis);
+        let _ = match m.as_str() {
+            "query" => with(|d| {
+                let nodes = d.core.query(&p);
+                d.send(Response::ok(re, json!(nodes)));
+            }),
+            "tree" => with(|d| {
+                let r = json!({"frame": d.core.frame(), "nodes": d.core.nodes()});
+                d.send(Response::ok(re, r));
+            }),
+            "events" => with(|d| {
+                let after = p["after"].as_u64().unwrap_or(0);
+                let ev: Vec<_> = d.core.events().filter(|e| e.seq > after).cloned().collect();
+                d.send(Response::ok(re, json!(ev)));
+            }),
+            "wait_for" => with(
+                |d| match serde_json::from_value::<Cond>(p["cond"].clone()) {
+                    Ok(cond) => {
+                        if d.core.wait(re, cond, Instant::now()) {
+                            d.deadlines.insert(re, Instant::now() + timeout);
+                        }
+                        d.flush();
+                    }
+                    Err(e) => d.send(Response::err(re, "bad_request", e.to_string())),
+                },
+            ),
+            "click" => {
+                let r = click(p["test_id"].as_str().unwrap_or_default(), cx);
+                with(|d| {
+                    d.send(match r {
+                        Ok(v) => Response::ok(re, v),
+                        Err((code, msg)) => Response::err(re, code, msg),
+                    })
+                })
+            }
+            "island.query" | "island.click" | "island.type" | "island.eval" | "island.wait_for" => {
+                let Some(answers) = with(|d| {
+                    d.island.insert(re);
+                    d.deadlines.insert(re, Instant::now() + timeout);
+                    d.answers.clone()
+                }) else {
+                    return;
+                };
+                let js = script(&m, &p, re);
+                let sent = this.update(cx, |w, _| match w.island() {
+                    Some(island) => {
+                        island.read(&js, move |v| answers.lock().unwrap().push((re, v)));
+                        true
+                    }
+                    None => false,
+                });
+                if !matches!(sent, Ok(true)) {
+                    with(|d| d.answer_island(re, json!({"err": "no island"}).to_string()));
+                }
+                Some(())
+            }
+            // As the close button: the window tells the hub, then the app ends.
+            "close" => {
+                with(|d| {
+                    d.send(Response::ok(re, json!({})));
+                    if let Some(o) = d.outbox.take() {
+                        o.close();
+                    }
+                });
+                let _ = this.update_in(cx, |w, window, _| w.close(window));
+                Some(())
+            }
+            "quit" => {
+                with(|d| {
+                    d.send(Response::ok(re, json!({})));
+                    if let Some(o) = d.outbox.take() {
+                        o.close();
+                    }
+                });
+                let _ = cx.update(|_, cx| cx.quit());
+                Some(())
+            }
+            other => with(|d| {
+                d.send(Response::err(
+                    re,
+                    "unknown_call",
+                    format!("this app has no call {other}"),
+                ))
+            }),
+        };
+    }
+
+    /// A left click at a tagged element's centre, through the window's input dispatch.
+    fn click(test_id: &str, cx: &mut AsyncWindowContext) -> Result<Value, (&'static str, String)> {
+        let node = with(|d| d.core.find(test_id).cloned()).flatten().ok_or((
+            "not_found",
+            format!("no element {test_id} in the last frame"),
+        ))?;
+        let seq = with(|d| d.core.seq()).unwrap_or(0);
+        let (x, y) = node.center();
+        let position = point(px(x), px(y));
+        cx.update(|window, cx| {
+            let modifiers = Modifiers::default();
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position,
+                    pressed_button: None,
+                    modifiers,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers,
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers,
+                    click_count: 1,
+                }),
+                cx,
+            );
+        })
+        .map_err(|e| ("window", e.to_string()))?;
+        Ok(json!({"x": x, "y": y, "seq": seq}))
+    }
+
+    /// The page script of an island call. It returns a JSON text: `{"ok": value}`,
+    /// `{"err": msg}`, or (`island.wait_for`) `{"done": …}` / `{"pending": true}`.
+    fn script(m: &str, p: &Value, re: u64) -> String {
+        let sel = json!(p["selector"].as_str().unwrap_or_default());
+        let body = match m {
+            "island.query" => format!(
+                "return [...document.querySelectorAll({sel})].map(e => {{ \
+                   const r = e.getBoundingClientRect(); \
+                   return {{tag: e.tagName.toLowerCase(), id: e.id, text: e.textContent, \
+                     value: e.value ?? null, rect: [r.x, r.y + {TOP_BAR_HEIGHT}, r.width, r.height]}}; }});"
+            ),
+            "island.click" => format!(
+                "const e = document.querySelector({sel}); \
+                 if (!e) throw new Error('no element ' + {sel}); e.click(); return {{}};"
+            ),
+            "island.type" => {
+                let text = json!(p["text"].as_str().unwrap_or_default());
+                format!(
+                    "const e = document.querySelector({sel}); \
+                     if (!e) throw new Error('no element ' + {sel}); \
+                     e.value = {text}; e.dispatchEvent(new Event('input', {{bubbles: true}})); \
+                     return {{value: e.value}};"
+                )
+            }
+            "island.eval" => p["js"].as_str().unwrap_or_default().to_string(),
+            _ => {
+                // island.wait_for: answered now, or by a MutationObserver through the bridge.
+                let text = json!(p["text"].as_str());
+                return format!(
+                    "(() => {{ const sel = {sel}, want = {text}, t0 = performance.now(); \
+                       let evals = 0; \
+                       const check = () => {{ evals++; const e = document.querySelector(sel); \
+                         if (!e) return null; const s = e.textContent; \
+                         return want === null || s.includes(want) ? s : null; }}; \
+                       const hit = check(); \
+                       if (hit !== null) return JSON.stringify({{done: {{text: hit, evals, waited_ms: 0}}}}); \
+                       const o = new MutationObserver(() => {{ const h = check(); if (h === null) return; \
+                         o.disconnect(); window.ipc.postMessage(JSON.stringify({{v: 1, t: 'test.event', \
+                           b: {{wait: {re}, text: h, evals, waited_ms: performance.now() - t0}}}})); }}); \
+                       o.observe(document.documentElement, {{subtree: true, childList: true, characterData: true, attributes: true}}); \
+                       return JSON.stringify({{pending: true}}); }})()"
+                );
+            }
+        };
+        format!(
+            "(() => {{ try {{ const v = (() => {{ {body} }})(); return JSON.stringify({{ok: v ?? null}}); }} \
+               catch (e) {{ return JSON.stringify({{err: String(e)}}); }} }})()"
+        )
+    }
+
+    impl Drive {
+        fn send(&mut self, r: Response) {
+            self.deadlines.remove(&r.re);
+            if let Some(o) = &self.outbox {
+                o.send(&r);
+            }
+        }
+
+        /// The core's ready replies.
+        fn flush(&mut self) {
+            for r in self.core.take_out() {
+                self.send(r);
+            }
+        }
+
+        /// A page's answer (`text`: what the script returned, as wry gives it) to call `re`.
+        fn answer_island(&mut self, re: u64, text: String) {
+            if !self.island.contains(&re) {
+                return;
+            }
+            // wry hands the script's value as JSON: here a JSON text inside a JSON string.
+            let v: Value = serde_json::from_str::<String>(&text)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .or_else(|| serde_json::from_str(&text).ok())
+                .unwrap_or(Value::Null);
+            if v["pending"] == true {
+                return;
+            }
+            self.island.remove(&re);
+            let r = if let Some(err) = v["err"].as_str() {
+                Response::err(re, "island", err)
+            } else if let Some(done) = v.get("done") {
+                Response::ok(re, done.clone())
+            } else if let Some(ok) = v.get("ok") {
+                Response::ok(re, ok.clone())
+            } else {
+                Response::err(re, "island", format!("the page answered {text}"))
+            };
+            self.send(r);
+        }
+    }
+
+    /// A hidden window gets no display-link frames: this asks GPUI's layer to display, which
+    /// runs GPUI's frame at once (as `t01-driver`'s and `s1-island`'s pumps). Called outside
+    /// any GPUI update.
+    struct FramePump {
+        view: Retained<AnyObject>,
+    }
+
+    impl FramePump {
+        fn new(raw: RawWindowHandle) -> Option<Self> {
+            let RawWindowHandle::AppKit(handle) = raw else {
+                return None;
+            };
+            // SAFETY: the handle's view is GPUI's live NSView; retaining it keeps it alive.
+            let view = unsafe { Retained::retain(handle.ns_view.as_ptr().cast::<AnyObject>()) }?;
+            Some(Self { view })
+        }
+
+        fn display(&self) {
+            // SAFETY: main thread; the layer is nil-checked.
+            unsafe {
+                let layer: *mut AnyObject = msg_send![&*self.view, layer];
+                if !layer.is_null() {
+                    let _: () = msg_send![layer, setNeedsDisplay];
+                    let _: () = msg_send![layer, displayIfNeeded];
+                }
+            }
+        }
+    }
+}
