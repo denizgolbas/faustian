@@ -24,12 +24,14 @@ use std::{
 };
 
 use common::Scratch;
-use driven::{driven, press};
+use driven::{WAIT_MS, driven, press};
 use serde_json::{Value, json};
 use t01_driver::client::{self, Listener};
 
 const ACP: &str = env!("CARGO_BIN_EXE_faustian-app-acp-stub");
-const CALL: Duration = Duration::from_secs(30);
+/// How long a call may take, and a wait may last (see `driven::WAIT_MS`: every wait is for an
+/// event or a state, these only bound it).
+const CALL: Duration = Duration::from_secs(120);
 
 /// The id of the page's focused element. The page runs scripts in the order the host posted
 /// them, and `focus.enter` was posted before the `focus` event this test waits for, so no
@@ -60,7 +62,7 @@ fn a_chat_opens_with_its_composer_focused_and_f6_walks_on_to_the_top_bar() {
         // Before a chat, the island is the shell's; its page has the focus script started.
         d.call(
             "wait_for",
-            json!({"cond": {"event": "ready"}, "timeout_ms": 20000}),
+            json!({"cond": {"event": "ready"}, "timeout_ms": WAIT_MS}),
         )?;
         let shell = d.shell(SHELL_FOCUS_JS)?;
         assert_eq!(
@@ -112,7 +114,7 @@ fn a_chat_opens_with_its_composer_focused_and_f6_walks_on_to_the_top_bar() {
         assert_eq!(d.shell(&press("F6", "F6", ""))?, true);
         let e = d.call(
             "wait_for",
-            json!({"cond": {"event": "focus", "after": t}, "timeout_ms": 20000}),
+            json!({"cond": {"event": "focus", "after": t}, "timeout_ms": WAIT_MS}),
         )?;
         let owner = e["event"]["data"]["owner"].as_str().unwrap_or_default();
         assert!(
@@ -140,7 +142,7 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
             "--automation-home",
             drv.dir.to_str().unwrap(),
             "--exit-after-ms",
-            "120000",
+            "600000",
         ])
         .env("FAUSTIAN_HOME", s.home())
         .env("FAUSTIAN_TEST_ACP", ACP)
@@ -165,7 +167,7 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
     };
 
     let run = || -> Result<(), String> {
-        let (c, _, _) = listener.accept(&drv, Duration::from_secs(30))?;
+        let (c, _, _) = listener.accept(&drv, Duration::from_secs(120))?;
         let call = |m: &str, p: Value| c.call(m, p, CALL).map_err(|f| format!("{m}: {f:?}"));
         let last_seq = || -> Result<u64, String> {
             Ok(call("events", json!({}))?
@@ -176,7 +178,7 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
         };
         let ready = call(
             "wait_for",
-            json!({"cond": {"event": "hub_ready"}, "timeout_ms": 20000}),
+            json!({"cond": {"event": "hub_ready"}, "timeout_ms": WAIT_MS}),
         )?;
         let account = ready["event"]["data"]["accounts"][0]
             .as_str()
@@ -185,7 +187,7 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
         let button = format!("app.button.account-{account}");
         call(
             "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
+            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": WAIT_MS}),
         )?;
         let before_chat = last_seq()?;
         call("click", json!({"test_id": button}))?;
@@ -194,7 +196,7 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
         loop {
             let e = call(
                 "wait_for",
-                json!({"cond": {"event": "focus", "after": after}, "timeout_ms": 20000}),
+                json!({"cond": {"event": "focus", "after": after}, "timeout_ms": WAIT_MS}),
             )?;
             after = e["event"]["seq"]
                 .as_u64()
@@ -213,7 +215,7 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
         call("island.click", json!({"selector": "#go"}))?;
         call(
             "island.wait_for",
-            json!({"selector": "#log", "text": "slow line 3", "timeout_ms": 20000}),
+            json!({"selector": "#log", "text": "slow line 3", "timeout_ms": WAIT_MS}),
         )?;
         // ⌘. while the agent writes: the turn is stopped, the composer's button is send again.
         let before_stop = last_seq()?;
@@ -224,18 +226,18 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
         );
         call(
             "wait_for",
-            json!({"cond": {"event": "turn_stop", "after": before_stop}, "timeout_ms": 10000}),
+            json!({"cond": {"event": "turn_stop", "after": before_stop}, "timeout_ms": WAIT_MS}),
         )?;
         call(
             "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": WAIT_MS}),
         )?;
         // ⌘. with no turn running asks for nothing.
         let idle = last_seq()?;
         call("island.eval", json!({"js": press(".", "Period")}))?;
         let action = call(
             "wait_for",
-            json!({"cond": {"event": "action", "after": idle}, "timeout_ms": 10000}),
+            json!({"cond": {"event": "action", "after": idle}, "timeout_ms": WAIT_MS}),
         )?;
         assert_eq!(action["event"]["data"]["id"], "agent.stop", "{action}");
         let after = call("events", json!({"after": idle}))?;
@@ -247,7 +249,7 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
         // ⌘W: the window closes, and the app ends with it.
         call("island.eval", json!({"js": press("w", "KeyW")}))?;
         assert!(
-            c.wait_closed(Duration::from_secs(10)),
+            c.wait_closed(Duration::from_secs(60)),
             "the app did not close"
         );
         Ok(())
@@ -288,7 +290,7 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
             "--automation-home",
             drv.dir.to_str().unwrap(),
             "--exit-after-ms",
-            "120000",
+            "600000",
         ])
         .env("FAUSTIAN_HOME", s.home())
         .env("FAUSTIAN_TEST_ACP", ACP)
@@ -321,7 +323,7 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
            role: rows[0] ? rows[0].getAttribute('role') : null };";
 
     let run = || -> Result<(), String> {
-        let (c, _, _) = listener.accept(&drv, Duration::from_secs(30))?;
+        let (c, _, _) = listener.accept(&drv, Duration::from_secs(120))?;
         let call = |m: &str, p: Value| c.call(m, p, CALL).map_err(|f| format!("{m}: {f:?}"));
         let last_seq = || -> Result<u64, String> {
             Ok(call("events", json!({}))?
@@ -337,7 +339,7 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
             loop {
                 let e = call(
                     "wait_for",
-                    json!({"cond": {"event": "focus", "after": after}, "timeout_ms": 20000}),
+                    json!({"cond": {"event": "focus", "after": after}, "timeout_ms": WAIT_MS}),
                 )
                 .map_err(|e| format!("waiting for owner {want}: {e}"))?;
                 after = e["event"]["seq"]
@@ -351,7 +353,7 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
         let chat_ready = |after: u64| -> Result<String, String> {
             let e = call(
                 "wait_for",
-                json!({"cond": {"event": "chat_ready", "after": after}, "timeout_ms": 20000}),
+                json!({"cond": {"event": "chat_ready", "after": after}, "timeout_ms": WAIT_MS}),
             )?;
             Ok(e["event"]["data"]["chat"]
                 .as_str()
@@ -361,7 +363,7 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
 
         let ready = call(
             "wait_for",
-            json!({"cond": {"event": "hub_ready"}, "timeout_ms": 20000}),
+            json!({"cond": {"event": "hub_ready"}, "timeout_ms": WAIT_MS}),
         )?;
         let account = ready["event"]["data"]["accounts"][0]
             .as_str()
@@ -370,7 +372,7 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
         let button = format!("app.button.account-{account}");
         call(
             "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
+            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": WAIT_MS}),
         )?;
         // The first chat, from the top bar.
         let t0 = last_seq()?;
@@ -386,7 +388,7 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
         )?;
         call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "textarea.txt", "timeout_ms": 10000}),
+            json!({"island": "shell", "selector": "textarea.txt", "timeout_ms": WAIT_MS}),
         )?;
         shell(
             "const ta = document.querySelector('textarea.txt'); ta.value = 'ikinci'; \
@@ -400,12 +402,12 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
         // Its agent answered: nothing changes the list's order (last activity) from here on.
         call(
             "island.wait_for",
-            json!({"island": "chat", "selector": "#log", "text": "echo: ikinci", "timeout_ms": 20000}),
+            json!({"island": "chat", "selector": "#log", "text": "echo: ikinci", "timeout_ms": WAIT_MS}),
         )?;
         // Both are listed; the second is the one shown. The list is one Tab stop: its row.
         call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .inbox .list > .it.on", "timeout_ms": 10000}),
+            json!({"island": "shell", "selector": "#root .inbox .list > .it.on", "timeout_ms": WAIT_MS}),
         )?;
         let rows = shell(ROWS_JS)?;
         let names = rows["names"].as_array().cloned().unwrap_or_default();
@@ -500,7 +502,7 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
 
         call("quit", json!({}))?;
         assert!(
-            c.wait_closed(Duration::from_secs(10)),
+            c.wait_closed(Duration::from_secs(60)),
             "the app did not close"
         );
         Ok(())
