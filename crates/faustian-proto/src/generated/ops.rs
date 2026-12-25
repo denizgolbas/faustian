@@ -164,6 +164,41 @@ pub struct HubMetricsDataClosed {
     pub peak_queue_bytes: Option<u64>,
 }
 
+/// `events.subscribe` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventsSubscribeArgs {
+    /// Only these events (all by default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds: Option<Vec<String>>,
+    /// Resume after this seq.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
+}
+
+/// `events.subscribe` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventsSubscribeData {
+    pub sub: String,
+    pub seq: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<Vec<ChatSummary>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<bool>,
+}
+
+/// `events.unsubscribe` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventsUnsubscribeArgs {
+    /// The subscription.
+    pub sub: String,
+}
+
+/// `events.unsubscribe` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventsUnsubscribeData {
+    pub sub: String,
+}
+
 /// `chats.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatsListArgs {
@@ -316,6 +351,9 @@ pub struct AgentStartArgs {
     /// The first message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// The chat's name (Chat N by default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
     /// The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -2376,6 +2414,49 @@ pub const OPS: &[OpInfo] = &[
         has_data: true,
     },
     OpInfo {
+        name: "events.subscribe",
+        area: "hub",
+        grant: "read",
+        tool: None,
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::Path(&["events"]),
+        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone when a chat goes. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+        args: &[
+            ArgInfo { name: "kinds", kind: "array", required: false, cli: false, description: "Only these events (all by default)." },
+            ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume after this seq." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "events.unsubscribe",
+        area: "hub",
+        grant: "read",
+        tool: None,
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("ends with the command (events)"),
+        description: "Close a subscription from events.subscribe.",
+        args: &[
+            ArgInfo { name: "sub", kind: "string", required: true, cli: false, description: "The subscription." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
         name: "chats.list",
         area: "chats",
         grant: "read",
@@ -2532,6 +2613,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "account", kind: "string", required: true, cli: false, description: "The account's id or label (from list_accounts)." },
             ArgInfo { name: "folder", kind: "string", required: true, cli: false, description: "The folder the agent works in." },
             ArgInfo { name: "prompt", kind: "string", required: false, cli: false, description: "The first message." },
+            ArgInfo { name: "nickname", kind: "string", required: false, cli: false, description: "The chat's name (Chat N by default)." },
             ArgInfo { name: "model", kind: "string", required: false, cli: false, description: "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value)." },
             ArgInfo { name: "effort", kind: "string", required: false, cli: false, description: "The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option." },
             ArgInfo { name: "mode", kind: "string", required: false, cli: false, description: "The mode to start in (such as plan): a choice value of its mode option; not one that acts without asking." },
