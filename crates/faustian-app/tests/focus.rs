@@ -1,0 +1,139 @@
+//! Keyboard focus between the top bar and the chat island (h5mf9j), answered by the test
+//! driver (`t01-driver`, feature `automation`) as in `tests/drive.rs`: the app opens hidden
+//! against the real hub and faustiand's stand-in agent. A chat is started from the top bar;
+//! when its page is ready the composer has focus, and F6 pressed in the page (a reserved
+//! chord, sent back as `key.chord`) hands the keyboard to the top bar's title.
+
+#![cfg(target_os = "macos")]
+
+mod common;
+
+use std::{
+    io::{BufRead, BufReader},
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+use common::Scratch;
+use serde_json::{Value, json};
+use t01_driver::client::{self, Listener};
+
+const ACP: &str = env!("CARGO_BIN_EXE_faustian-app-acp-stub");
+const CALL: Duration = Duration::from_secs(30);
+
+/// The id of the page's focused element. The page runs scripts in the order the host posted
+/// them, and `focus.enter` was posted before the `focus` event this test waits for, so no
+/// waiting is needed here (the driver's `island.eval` takes a synchronous function body).
+const FOCUSED_JS: &str = "const el = document.activeElement; \
+     return el ? (el.id || el.tagName) : null;";
+
+/// A keydown for F6 where a real one would arrive: on the focused element, bubbling.
+const PRESS_F6_JS: &str = "const e = new KeyboardEvent('keydown', \
+     { key: 'F6', code: 'F6', bubbles: true, cancelable: true }); \
+     document.activeElement.dispatchEvent(e); return e.defaultPrevented;";
+
+#[test]
+fn a_chat_opens_with_its_composer_focused_and_f6_goes_to_the_top_bar() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    drv.write_auth_file().unwrap();
+    let listener = Listener::bind().unwrap();
+    // In the scratch folder: the chat's agent works there (and writes its stub.pid there).
+    std::fs::create_dir_all(s.work()).unwrap();
+    let mut app = Command::new(env!("CARGO_BIN_EXE_faustian-app"))
+        .current_dir(s.work())
+        .args([
+            "--automation",
+            &listener.addr.to_string(),
+            "--automation-home",
+            drv.dir.to_str().unwrap(),
+            "--exit-after-ms",
+            "120000",
+        ])
+        .env("FAUSTIAN_HOME", s.home())
+        .env("FAUSTIAN_TEST_ACP", ACP)
+        .env_remove("FAUSTIAN_HUBD")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = app.stdout.take().unwrap();
+    let lines = std::thread::spawn(move || {
+        BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+            .collect::<Vec<_>>()
+    });
+
+    let run = || -> Result<(), String> {
+        let (c, _, _) = listener.accept(&drv, Duration::from_secs(30))?;
+        let call = |m: &str, p: Value| c.call(m, p, CALL).map_err(|f| format!("{m}: {f:?}"));
+        let last_seq = || -> Result<u64, String> {
+            Ok(call("events", json!({}))?
+                .as_array()
+                .and_then(|e| e.last())
+                .and_then(|e| e["seq"].as_u64())
+                .unwrap_or(0))
+        };
+
+        let ready = call(
+            "wait_for",
+            json!({"cond": {"event": "hub_ready"}, "timeout_ms": 20000}),
+        )?;
+        let account = ready["event"]["data"]["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let button = format!("app.button.account-{account}");
+        call(
+            "wait_for",
+            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
+        )?;
+        // The title is a stop of the top bar from the start.
+        let title = call("query", json!({"test_id": "app.label.title"}))?;
+        assert_eq!(title.as_array().map(Vec::len), Some(1), "{title}");
+
+        let before_chat = last_seq()?;
+        call("click", json!({"test_id": button}))?;
+        call(
+            "wait_for",
+            json!({"cond": {"event": "chat_ready", "after": before_chat}, "timeout_ms": 20000}),
+        )?;
+        // The chat page is ready: the island owns the keyboard and the composer has focus.
+        let to_island = call(
+            "wait_for",
+            json!({"cond": {"event": "focus", "after": before_chat}, "timeout_ms": 10000}),
+        )?;
+        assert_eq!(to_island["event"]["data"]["owner"], "island", "{to_island}");
+        let focused = call("island.eval", json!({"js": FOCUSED_JS}))?;
+        assert_eq!(focused, "input", "the composer is not focused");
+
+        // F6 in the page: reserved, so the page keeps its hands off and sends it back; the
+        // next region is the top bar, whose stop is the title.
+        let before_f6 = last_seq()?;
+        let prevented = call("island.eval", json!({"js": PRESS_F6_JS}))?;
+        assert_eq!(
+            prevented, true,
+            "the page did not take F6 as a reserved chord"
+        );
+        let to_bar = call(
+            "wait_for",
+            json!({"cond": {"event": "focus", "after": before_f6}, "timeout_ms": 10000}),
+        )?;
+        assert_eq!(to_bar["event"]["data"]["owner"], "title", "{to_bar}");
+
+        call("quit", json!({}))?;
+        assert!(
+            c.wait_closed(Duration::from_secs(10)),
+            "the app did not close"
+        );
+        Ok(())
+    };
+    let result = run();
+    if result.is_err() {
+        let _ = app.kill();
+    }
+    let status = app.wait().unwrap();
+    let lines = lines.join().unwrap();
+    result.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
+    assert!(status.success(), "exit {status:?}; app said {lines:#?}");
+}

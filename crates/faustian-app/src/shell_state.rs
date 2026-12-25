@@ -42,7 +42,8 @@ pub fn chat_row(c: &Value) -> Value {
         "id": s("key"),
         "name": s("nickname"),
         "title": s("title"),
-        "state": s("state"),
+        // A chat kept from an earlier run and not running now: v2 draws it as "Uyuyor".
+        "state": if c["sleeping"] == true { "sleeping".to_string() } else { s("state") },
         "tool": tool,
         "logo": tool,
         "toolName": s("toolName"),
@@ -268,6 +269,17 @@ mod tests {
             (Some(""), Some(""))
         );
         assert!(r["ask"].is_null() && r["live"].is_null());
+        assert_eq!(r["resumable"], false);
+    }
+
+    #[test]
+    fn a_chat_kept_from_an_earlier_run_is_listed_as_sleeping() {
+        let mut c = summary();
+        c["state"] = json!("idle");
+        c["sleeping"] = json!(true);
+        let r = chat_row(&c);
+        assert_eq!(r["state"], "sleeping");
+        assert_eq!(r["resumable"], true);
     }
 
     #[test]

@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 pub mod chat;
+pub mod focus;
 pub mod hub;
 pub mod last;
 pub mod seen;

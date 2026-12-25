@@ -16,6 +16,7 @@ use std::{
 
 use fa_chat_live::PageIn;
 use fa_island_proto::IslandBridge;
+use fa_islands::limits::FREEZE_GRACE;
 use faustian_app::hub::{self, FromHub, HubThread, ToHub};
 use faustian_app::seen::Seen;
 use faustian_app::shell_state::{self, Ask, Shell};
@@ -35,8 +36,12 @@ use crate::mac::{
     host::{Inbox, Incoming, Island, Spec},
 };
 
+mod focus_glue;
+
 const ISLAND_BG: u32 = 0x0e0e11;
 const TICK: Duration = Duration::from_millis(16);
+/// The colour of the focus ring on a native stop.
+const FOCUS_RING: u32 = 0xffd60a;
 
 /// An island and the bridge session of its page.
 struct Page {
@@ -92,7 +97,14 @@ impl Page {
 
 /// The chat island and the channels to its pane on the hub thread.
 struct ChatIsland {
-    page: Page,
+    /// None while the island is frozen (its web view gone, the pane still following the chat).
+    page: Option<Page>,
+    /// What the page saved when it was frozen (`sys.stateSave`: its draft), for the next
+    /// page's `sys.init.state`.
+    saved: Option<serde_json::Value>,
+    /// `sys.visibility {freezing}` went out then; the web view goes once the page saved or
+    /// [`FREEZE_GRACE`] passed.
+    freezing: Option<Instant>,
     chat: String,
     /// What the island said, to the pane (closing it ends the pane).
     to_pane: tmpsc::UnboundedSender<PageIn>,
@@ -100,6 +112,28 @@ struct ChatIsland {
     posts: tmpsc::UnboundedReceiver<Envelope>,
     /// What the page was sent.
     seen: Seen,
+}
+
+impl ChatIsland {
+    /// A freezing page that saved (or ran out of [`FREEZE_GRACE`]): its web view goes, what it
+    /// saved is kept, the pane is told the page is gone.
+    fn freeze_step(&mut self, started: Instant) {
+        let (Some(at), Some(page)) = (self.freezing, &self.page) else {
+            return;
+        };
+        let saved = page.bridge.state().cloned();
+        if saved.is_none() && at.elapsed() < FREEZE_GRACE {
+            return;
+        }
+        report(
+            "chat_frozen",
+            json!({"ms": ms(started), "saved": saved.is_some(), "wait_ms": at.elapsed().as_millis() as u64}),
+        );
+        self.saved = saved;
+        self.page = None;
+        self.freezing = None;
+        let _ = self.to_pane.send(PageIn::Gone);
+    }
 }
 
 pub struct AppWindow {
@@ -118,6 +152,8 @@ pub struct AppWindow {
     smoke_chat: Option<SmokeChat>,
     /// [`AppWindow::closing`] ran.
     closed: bool,
+    /// Keyboard focus between the top bar and the island (`focus_glue`).
+    focus_state: focus_glue::FocusState,
     /// `--smoke-shell`.
     smoke_shell: Option<SmokeShell>,
     /// What the shell page draws.
@@ -214,6 +250,7 @@ impl AppWindow {
         let shell = match Page::open(shell::KIND, spec, window, cx) {
             Ok(p) => {
                 report("island_created", json!({"ms": ms(started)}));
+                focus_glue::reserve(&p.island.view);
                 Some(p)
             }
             Err(e) => {
@@ -259,6 +296,7 @@ impl AppWindow {
             shell_data: Shell::default(),
             slot: None,
             dialog_starting: false,
+            focus_state: focus_glue::FocusState::new(cx),
             smoke_shell: args.smoke_shell.clone().map(|task| SmokeShell {
                 task,
                 pressed: Arc::default(),
@@ -302,15 +340,22 @@ impl AppWindow {
                     self.status = "hazır".into();
                     self.push_shell();
                     cx.notify();
+                    // The shell page learns the app's chords; it takes no focus by itself.
+                    let reserved = self.focus_state.page_ready(false);
+                    if let Some(shell) = &self.shell {
+                        shell.island.post(&reserved.to_page_script());
+                    }
                     self.smoke_done(cx);
                 }
+                Inbound::App(env) if self.focus_state.on_page(&env) => {}
                 Inbound::App(env) => self.on_shell(&env, window, cx),
                 Inbound::Dropped(why) => report("dropped", json!({"why": format!("{why:?}")})),
                 _ => {}
             }
         }
         if let Some(c) = self.chat.as_mut() {
-            for inbound in c.page.take() {
+            let inbound = c.page.as_mut().map(Page::take).unwrap_or_default();
+            for inbound in inbound {
                 match inbound {
                     Inbound::Ready(_) => {
                         report(
@@ -318,8 +363,16 @@ impl AppWindow {
                             json!({"ms": ms(self.started), "chat": c.chat}),
                         );
                         let _ = c.to_pane.send(PageIn::Ready);
+                        // The app's chords, and the keyboard: a chat opens with its composer
+                        // focused.
+                        let reserved = self.focus_state.page_ready(true);
+                        if let Some(page) = &c.page {
+                            page.island.post(&reserved.to_page_script());
+                        }
                     }
                     Inbound::App(env) if drive::on_page(&env) => {}
+                    // `focus.*` and `key.*` are the window's, not the pane's.
+                    Inbound::App(env) if self.focus_state.on_page(&env) => {}
                     Inbound::App(env) => {
                         let _ = c.to_pane.send(PageIn::App(env));
                     }
@@ -329,8 +382,11 @@ impl AppWindow {
             }
             while let Ok(env) = c.posts.try_recv() {
                 c.seen.on_post(&env);
-                c.page.island.post(&env.to_page_script());
+                if let Some(page) = &c.page {
+                    page.island.post(&env.to_page_script());
+                }
             }
+            c.freeze_step(self.started);
             // Once the page has the chat: the smoke's message, as the page's composer sends it.
             if let Some(sc) = self.smoke_chat.as_mut()
                 && !sc.sent
@@ -344,6 +400,7 @@ impl AppWindow {
             }
         }
         self.smoke_shell_tick();
+        self.focus_tick(window, cx);
         self.smoke_chat_tick(window);
     }
 
@@ -425,20 +482,20 @@ impl AppWindow {
             self.close(window);
             return;
         }
-        if sc.ticks.is_multiple_of(15) {
+        // A frozen chat has no page to read.
+        if let (true, Some(page)) = (sc.ticks.is_multiple_of(15), &c.page) {
             // A permission card on the page: press its "allow once" button the way a click
             // would (the page's own handler sends `chat.decide`).
             if c.seen.permission_open() && !sc.allowed.load(Ordering::Relaxed) {
                 let (started, allowed) = (self.started, sc.allowed.clone());
-                c.page.island.read(ALLOW_JS, move |v| {
+                page.island.read(ALLOW_JS, move |v| {
                     if v.contains("clicked") && !allowed.swap(true, Ordering::Relaxed) {
                         report("permission_allowed", json!({"ms": ms(started)}));
                     }
                 });
             }
             let slot = sc.drawn.clone();
-            c.page
-                .island
+            page.island
                 .read("document.getElementById('log').innerText", move |v| {
                     *slot.lock().unwrap() = serde_json::from_str::<String>(&v).ok();
                 });
@@ -509,11 +566,12 @@ impl AppWindow {
         cx.notify();
     }
 
-    /// The island the driver works in: the chat's once one is open, else the shell's.
-    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    /// The island the driver and the keyboard work in: the chat's once one is open, else the
+    /// shell's.
     pub(crate) fn island(&self) -> Option<&Island> {
         match (&self.chat, &self.shell) {
-            (Some(c), _) => Some(&c.page.island),
+            // A frozen chat shows nothing (no web view) until it is thawed.
+            (Some(c), _) => c.page.as_ref().map(|p| &p.island),
             (None, Some(page)) => Some(&page.island),
             (None, None) => None,
         }
@@ -627,7 +685,13 @@ impl AppWindow {
         }
     }
 
-    fn open_chat(&mut self, chat_key: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// A chat island's page, bound to `chat_key`, its `sys.init.state` `saved`.
+    fn chat_page(
+        chat_key: &str,
+        saved: Option<serde_json::Value>,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> Option<Page> {
         let spec = Spec {
             start: chat::start(Platform::Mac),
             serve: |url| chat::serve(url, Platform::Mac),
@@ -636,27 +700,82 @@ impl AppWindow {
         match Page::open(chat::KIND, spec, window, cx) {
             Ok(mut page) => {
                 page.bridge.set_bind(Some(chat_key), None);
-                let (to_pane, page_rx) = tmpsc::unbounded_channel();
-                let (post, posts) = tmpsc::unbounded_channel();
-                self.hub.ask(ToHub::Live {
-                    chat: chat_key.to_string(),
-                    page: page_rx,
-                    post,
-                });
-                self.chat = Some(ChatIsland {
-                    page,
-                    chat: chat_key.to_string(),
-                    to_pane,
-                    posts,
-                    seen: Seen::default(),
-                });
-                self.status = "sohbet".into();
+                page.bridge.set_state(saved);
+                // The app's chords are the app's in this web view too.
+                focus_glue::reserve(&page.island.view);
+                Some(page)
             }
-            Err(e) => report(
-                "error",
-                json!({"stage": "chat island", "msg": e.to_string()}),
-            ),
+            Err(e) => {
+                report(
+                    "error",
+                    json!({"stage": "chat island", "msg": e.to_string()}),
+                );
+                None
+            }
         }
+    }
+
+    fn open_chat(&mut self, chat_key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(page) = Self::chat_page(chat_key, None, window, cx) {
+            let (to_pane, page_rx) = tmpsc::unbounded_channel();
+            let (post, posts) = tmpsc::unbounded_channel();
+            self.hub.ask(ToHub::Live {
+                chat: chat_key.to_string(),
+                page: page_rx,
+                post,
+            });
+            self.chat = Some(ChatIsland {
+                page: Some(page),
+                saved: None,
+                freezing: None,
+                chat: chat_key.to_string(),
+                to_pane,
+                posts,
+                seen: Seen::default(),
+            });
+            self.status = "sohbet".into();
+            // The island shows another page: what the old one said about focus is gone.
+            self.focus_state.page_changed();
+        }
+    }
+
+    /// Freezes the chat island (the test driver's `chat.freeze`; Ü0 has no other trigger): the
+    /// page is told it freezes and saves its draft, then its web view goes ([`ChatIsland::
+    /// freeze_step`]); the pane keeps following the chat. False when there is no live chat page.
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn freeze_chat(&mut self) -> bool {
+        let Some(c) = self.chat.as_mut() else {
+            return false;
+        };
+        let Some(page) = c.page.as_mut().filter(|_| c.freezing.is_none()) else {
+            return false;
+        };
+        // The state the page saves now, not one from before.
+        page.bridge.set_state(None);
+        let env = Envelope::event("sys.visibility", Some(json!({ "state": "freezing" })));
+        page.island.post(&env.to_page_script());
+        c.freezing = Some(Instant::now());
+        report("chat_freezing", json!({"ms": ms(self.started)}));
+        true
+    }
+
+    /// Makes a frozen chat island again (the driver's `chat.thaw`): a new page, bound to the
+    /// same chat and given what the old one saved; its `sys.ready` gets the whole chat from the
+    /// same pane. False when the chat is not frozen.
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn thaw_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(c) = self.chat.as_mut().filter(|c| c.page.is_none()) else {
+            return false;
+        };
+        let Some(page) = Self::chat_page(&c.chat, c.saved.take(), window, cx) else {
+            return false;
+        };
+        c.page = Some(page);
+        // A new page in the island: it gets the keyboard again when it is ready.
+        self.focus_state.page_changed();
+        report("chat_thawed", json!({"ms": ms(self.started)}));
+        cx.notify();
+        true
     }
 
     /// The window is closing: asks the hub to stop if idle and closes the connection, waiting
@@ -726,15 +845,29 @@ impl Render for AppWindow {
         if ids.is_empty() && matches!(self.hub_state, Some(FromHub::Ready { .. })) {
             ids.push(("claude".into(), "claude".into()));
         }
+        // Every button is a stop of the focus ring (Tab, then Enter or Space).
+        let stops: Vec<gpui::FocusHandle> = ids
+            .iter()
+            .map(|(id, _)| {
+                self.focus_state
+                    .handle(&faustian_app::focus::account_stop(id), cx)
+            })
+            .collect();
+        let title = self.focus_state.handle(faustian_app::focus::TITLE, cx);
         let buttons = if self.chat.is_none() {
             ids.into_iter()
-                .map(|(id, label)| {
+                .zip(stops)
+                .map(|((id, label), stop)| {
                     let text = format!("＋ {label}");
                     let test_id = format!("app.button.account-{id}");
                     drive::tag(div(), test_id, &text)
+                        .track_focus(&stop)
                         .px_2()
                         .py_1()
                         .rounded_md()
+                        .border_1()
+                        .border_color(rgb(0x3a3d47))
+                        .focus(|style| style.border_color(rgb(FOCUS_RING)))
                         .bg(rgb(0x3a3d47))
                         .cursor_pointer()
                         .child(text)
@@ -750,8 +883,9 @@ impl Render for AppWindow {
         let shell_view = self.shell.as_ref().map(|p| p.island.view.clone());
         // The chat over the shell's middle column; over the whole area until the shell said
         // where; not shown while the shell has no room for it (the new agent dialog is open).
+        // A frozen chat has no page, so nothing is drawn for it.
         let chat_view = self.chat.as_ref().and_then(|c| {
-            let view = c.page.island.view.clone();
+            let view = c.page.as_ref()?.island.view.clone();
             match self.slot {
                 None => Some(div().absolute().size_full().child(view)),
                 Some(Some(r)) => Some(
@@ -772,6 +906,8 @@ impl Render for AppWindow {
             .flex_col()
             .bg(rgb(0x1e1f24))
             .text_color(rgb(0xf2f2f2))
+            .track_focus(&self.focus_state.root)
+            .on_key_down(cx.listener(Self::focus_key))
             .child(
                 div()
                     .h(px(TOP_BAR_HEIGHT))
@@ -787,7 +923,18 @@ impl Render for AppWindow {
                             .items_center()
                             .gap_2()
                             .text_sm()
-                            .child("Faustian")
+                            .child(
+                                // The top bar's first stop: Tab and F6 land here from the
+                                // island when no button is drawn.
+                                drive::tag(div(), "app.label.title".into(), "Faustian")
+                                    .track_focus(&title)
+                                    .px_1()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(rgb(0x2a2c33))
+                                    .focus(|style| style.border_color(rgb(FOCUS_RING)))
+                                    .child("Faustian"),
+                            )
                             .children(buttons),
                     )
                     .child(

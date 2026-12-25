@@ -34,6 +34,11 @@ path = "tests/drive.rs"
 required-features = ["test-acp-stub", "automation"]
 
 [[test]]
+name = "focus"
+path = "tests/focus.rs"
+required-features = ["test-acp-stub", "automation"]
+
+[[test]]
 name = "chat"
 path = "tests/chat.rs"
 required-features = ["test-acp-stub"]
@@ -43,6 +48,7 @@ anyhow = "1"
 fa-chat-live = { path = "../fa-chat-live" }
 fa-chat-pane = { path = "../fa-chat-pane" }
 fa-island-proto = { path = "../fa-island-proto" }
+fa-islands = { path = "../fa-islands" }
 faustian-hub-client = { path = "../faustian-hub-client" }
 faustian-hub-life = { path = "../faustian-hub-life" }
 faustian-link = { path = "../faustian-link" }
@@ -51,6 +57,9 @@ faustiand = { path = "../faustiand" }
 gpui.workspace = true
 gpui_platform.workspace = true
 s1-bridge = { path = "../s1-bridge" }
+# The focus handover between the native top bar and the island (UI-S1.7): logic, key table
+# and the page script.
+s1-focus = { path = "../s1-focus" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 t01-driver = { path = "../t01-driver", optional = true }
