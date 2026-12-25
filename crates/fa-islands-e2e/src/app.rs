@@ -54,7 +54,7 @@ use s3_chats::{
     hub::Feed,
     layout::{CHATS, Layout, TOP_BAR},
     mem,
-    pages::Pages,
+    pages::{Pages, Serving},
 };
 use serde_json::{Value, json};
 
@@ -492,8 +492,9 @@ impl Driver {
         // The manager freezes one island per memory sample: give it a sample for each one it
         // may still freeze, then one more to see the result.
         let need = self.samples_taken + WARM_MAX as u64 + 2;
+        // A frozen island's web view goes after its page saved or FREEZE_GRACE.
         self.until(Duration::from_secs(60), |d| {
-            d.samples_taken >= need && d.sched.is_idle()
+            truth::settled(d.sched.is_idle(), d.samples_taken, need, d.mgr.freezing())
         })
         .await;
         let views = match self.views() {
@@ -780,15 +781,15 @@ pub fn run(args: Args) -> i32 {
         return 3;
     }
     let platform = Platform::current();
-    // Suffix "": every origin comes from s1-bridge's one function (plan/13 "ada kaynak adresi
-    // .localhost" changes it there).
-    let mut controller = Controller::new(platform, "");
+    // Every origin comes from s1-bridge's one function (plan/13 "ada kaynak adresi
+    // .localhost": `https://faustian-island.<kind>.localhost` on WebView2).
+    let mut controller = Controller::new(platform);
     controller.verbose = args.verbose;
     let ctl = Arc::new(Mutex::new(controller));
     let serve: Serve = {
         let pages = pages.clone();
         Arc::new(move |url: &str| -> http::Response<Cow<'static, [u8]>> {
-            pages.respond(url, platform, &[""], false)
+            pages.respond(url, platform, Serving::Plan)
         })
     };
     let started = Instant::now();
@@ -948,4 +949,43 @@ pub fn run(args: Args) -> i32 {
         .detach();
     });
     EXIT_CODE.load(Ordering::SeqCst)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The app gives a host the bridge's start URL and hands the page's messages to S3's
+    /// controller. Both must mean the same origin on every OS: on WebView2
+    /// `https://faustian-island.<kind>.localhost` (plan/13), where the controller used to
+    /// take a suffix of its own.
+    #[test]
+    fn the_start_url_is_on_the_origin_the_controller_accepts() {
+        for platform in [Platform::Win, Platform::Linux, Platform::Mac] {
+            let mut ctl = Controller::new(platform);
+            for (id, kind) in [(0, PageKind::Chat), (1, PageKind::Shell)] {
+                let start = origin::start_url_on(kind.name(), "/index.html", platform);
+                assert_eq!(ctl.start_url(kind, "/index.html"), start);
+                // wry turns the start URL into the engine's URL on WebView2 only.
+                let engine = match platform {
+                    Platform::Win => {
+                        start.replacen("faustian-island://", "https://faustian-island.", 1)
+                    }
+                    Platform::Mac | Platform::Linux => start.clone(),
+                };
+                ctl.add(id, kind, None, vec![], Instant::now());
+                assert!(ctl.navigation_allowed(id, &engine), "{engine}");
+                assert!(engine.starts_with(&ctl.origin(kind)), "{engine}");
+            }
+        }
+        // This OS's start URL, the one `apply` gives the host, is the controller's.
+        assert_eq!(
+            origin::start_url("chat", "/index.html"),
+            Controller::new(Platform::current()).start_url(PageKind::Chat, "/index.html")
+        );
+        assert_eq!(
+            Controller::new(Platform::Win).origin(PageKind::Chat),
+            "https://faustian-island.chat.localhost"
+        );
+    }
 }

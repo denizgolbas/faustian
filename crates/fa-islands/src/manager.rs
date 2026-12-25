@@ -32,6 +32,14 @@
 //!    alone are over it. S3: on WebView2 five shown chat islands are already ~390 MB; on
 //!    WebKitGTK with one shared web process destroying a web view gives nothing back.
 //!
+//! **Freezing** waits for the page: `sys.visibility {freezing}` goes first and the web view
+//! is destroyed when the host says the page saved ([`IslandManager::saved`], on its
+//! `sys.stateSave`) or after [`FREEZE_GRACE`], so a half-typed message is not lost. Shown again
+//! before that, the same web view comes back instead of a new one.
+//!
+//! **Use** is being shown or taking focus: the live cap and pressure keep the islands used
+//! most recently, so a paused chat that was clicked stays live after focus moves on.
+//!
 //! The manager is pure: events and the time in, [`Cmd`]s out ([`IslandManager::take_cmds`]).
 //! A host runs the commands through [`crate::sched`], which spreads them over frames.
 
@@ -42,7 +50,7 @@ use std::{
 
 use serde::Serialize;
 
-use crate::limits::{Limits, WARM_FOR, WARM_MAX};
+use crate::limits::{FREEZE_GRACE, Limits, WARM_FOR, WARM_MAX};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 pub struct IslandId(pub u32);
@@ -141,13 +149,16 @@ struct Island {
     kind: Kind,
     state: State,
     visible: bool,
-    /// When it was last shown (the live cap and pressure keep the most recently shown).
+    /// When it was last shown or focused (the live cap and pressure keep the most recently
+    /// used).
     shown_at: Instant,
     hidden_at: Option<Instant>,
     /// Frozen while shown; the pane shows the snapshot with the "paused" note.
     paused: bool,
     /// The last memory measured for this island alone, if the engine allows that.
     kb: Option<u64>,
+    /// Frozen, told `sys.visibility {freezing}`, and its web view not destroyed yet: since then.
+    freezing: Option<Instant>,
 }
 
 /// Why the budget does not hold although the manager did what it may.
@@ -190,6 +201,8 @@ pub struct IslandManager {
     over: Option<OverBudget>,
     cmds: Vec<Cmd>,
     log: Vec<Transition>,
+    /// The time of the event being settled.
+    now: Option<Instant>,
 }
 
 impl IslandManager {
@@ -209,6 +222,7 @@ impl IslandManager {
             over: None,
             cmds: Vec::new(),
             log: Vec::new(),
+            now: None,
         }
     }
 
@@ -233,6 +247,7 @@ impl IslandManager {
                 hidden_at: (!visible).then_some(now),
                 paused: false,
                 kb: None,
+                freezing: None,
             },
         );
         self.log.push(Transition {
@@ -278,15 +293,30 @@ impl IslandManager {
         self.settle(now);
     }
 
-    /// The island that holds keyboard focus (never frozen), or none.
+    /// The island that holds keyboard focus (never frozen), or none. Focus is use: the island
+    /// counts as the most recently used from now on.
     pub fn focus(&mut self, id: Option<IslandId>, now: Instant) {
         self.focus = id.filter(|id| self.islands.get(id).is_some_and(|i| i.visible));
+        if let Some(i) = self.focus.and_then(|id| self.islands.get_mut(&id)) {
+            i.shown_at = now;
+        }
+        self.settle(now);
+    }
+
+    /// The page of a freezing island saved what must survive (its `sys.stateSave` came): its
+    /// web view can go now.
+    pub fn saved(&mut self, id: IslandId, now: Instant) {
+        if let Some(i) = self.islands.get_mut(&id)
+            && i.freezing.take().is_some()
+        {
+            self.cmds.push(Cmd::Destroy(id));
+        }
         self.settle(now);
     }
 
     pub fn close(&mut self, id: IslandId, now: Instant) {
         if let Some(i) = self.islands.remove(&id) {
-            if i.state != State::Frozen {
+            if i.state != State::Frozen || i.freezing.is_some() {
                 self.cmds.push(Cmd::Destroy(id));
             } else if i.visible {
                 self.cmds.push(Cmd::HideSnapshot(id));
@@ -415,6 +445,21 @@ impl IslandManager {
     // ---- the rules ----
 
     fn settle(&mut self, now: Instant) {
+        self.now = Some(now);
+        // Freezing islands whose page did not say it saved in time.
+        let late: Vec<IslandId> = self
+            .islands
+            .iter()
+            .filter(|(_, i)| {
+                i.freezing
+                    .is_some_and(|t| now.saturating_duration_since(t) >= FREEZE_GRACE)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in late {
+            self.islands.get_mut(&id).expect("known island").freezing = None;
+            self.cmds.push(Cmd::Destroy(id));
+        }
         if !self.pressure {
             self.pressed.clear();
         }
@@ -587,9 +632,20 @@ impl IslandManager {
                 self.set(id, State::Live, Why::Shown);
             }
             State::Frozen => {
-                // The snapshot stays drawn until the new page's sys.ready (the host's part).
-                self.islands.get_mut(&id).expect("known island").paused = false;
-                self.cmds.push(Cmd::Create(id));
+                let i = self.islands.get_mut(&id).expect("known island");
+                let was_paused = std::mem::replace(&mut i.paused, false);
+                if i.freezing.take().is_some() {
+                    // Its web view is still there: the same page comes back.
+                    if was_paused {
+                        self.cmds.push(Cmd::HideSnapshot(id));
+                    }
+                    self.cmds.push(Cmd::SetMemoryLow(id, false));
+                    self.cmds.push(Cmd::SetVisible(id, true));
+                    self.cmds.push(Cmd::Visibility(id, Visibility::Live));
+                } else {
+                    // The snapshot stays drawn until the new page's sys.ready (the host's part).
+                    self.cmds.push(Cmd::Create(id));
+                }
                 self.set(id, State::Live, Why::Shown);
             }
         }
@@ -604,8 +660,12 @@ impl IslandManager {
         self.cmds.push(Cmd::Visibility(id, Visibility::Freezing));
         if visible {
             self.cmds.push(Cmd::Snapshot(id));
+            // The snapshot covers the pane from now on; the page saves behind it.
+            self.cmds.push(Cmd::SetVisible(id, false));
         }
-        self.cmds.push(Cmd::Destroy(id));
+        // Destroy waits for the page's save (`saved`) or FREEZE_GRACE (`settle`).
+        let now = self.now.expect("freeze runs inside settle");
+        self.islands.get_mut(&id).expect("known island").freezing = Some(now);
         self.set(id, State::Frozen, why);
     }
 
@@ -622,6 +682,14 @@ impl IslandManager {
             to,
             why,
         });
+    }
+
+    /// Islands frozen whose web view is not destroyed yet (their page is saving).
+    pub fn freezing(&self) -> usize {
+        self.islands
+            .values()
+            .filter(|i| i.freezing.is_some())
+            .count()
     }
 
     /// Memory measured per island (where the engine attributes a process), for reports.

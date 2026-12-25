@@ -44,6 +44,8 @@ pub const WARM_MAX: usize = 2;
 
 /// A warm island hidden this long becomes frozen (plan/03 §4.8).
 pub const WARM_FOR: std::time::Duration = std::time::Duration::from_secs(120);
+/// How long a freezing island's page has to save (`sys.stateSave`) before its web view goes.
+pub const FREEZE_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spec {

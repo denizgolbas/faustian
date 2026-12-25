@@ -1771,6 +1771,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "fa-chat-live"
+version = "0.0.0"
+dependencies = [
+ "fa-chat-pane",
+ "fa-island-proto",
+ "faustian-hub-client",
+ "faustian-hub-life",
+ "faustian-link",
+ "faustiand",
+ "s1-bridge",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "fa-chat-pane"
+version = "0.0.0"
+dependencies = [
+ "fa-island-proto",
+ "s1-bridge",
+ "serde_json",
+]
+
+[[package]]
 name = "fa-island-proto"
 version = "0.0.0"
 dependencies = [
@@ -1828,6 +1853,21 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "faustian-app"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "fa-island-proto",
+ "gpui",
+ "gpui_platform",
+ "objc2 0.6.5",
+ "raw-window-handle",
+ "s1-bridge",
+ "serde_json",
+ "wry",
 ]
 
 [[package]]
@@ -1983,6 +2023,20 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "faustiand"
+version = "0.0.0"
+dependencies = [
+ "faustian-hub-client",
+ "faustian-hub-life",
+ "faustian-hub-wire",
+ "faustian-link",
+ "faustian-proto",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -6002,6 +6056,8 @@ dependencies = [
  "gpui_platform",
  "gtk",
  "http",
+ "libc",
+ "objc2 0.6.5",
  "raw-window-handle",
  "s1-bridge",
  "serde",

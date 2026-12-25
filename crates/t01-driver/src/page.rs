@@ -91,12 +91,20 @@ mod tests {
 
     #[test]
     fn serves_pages_and_bridge_not_driver() {
-        assert!(serve("faustian-island://demo/index.html").is_some());
-        assert!(serve("faustian-island://demo/bridge.js").is_some());
-        assert!(serve("faustian-island://demo/island.js").is_some());
+        // The request URL is spelled per OS (`<kind>.localhost` as the host on WebView2).
+        let at = |kind: &str, path: &str| origin::start_url(kind, path);
+        assert_eq!(at(KIND, START), start_url());
+        assert!(serve(&at(KIND, "/index.html")).is_some());
+        assert!(serve(&at(KIND, "/bridge.js")).is_some());
+        assert!(serve(&at(KIND, "/island.js")).is_some());
         // The driver script is never a URL: a page cannot load it by itself.
-        assert!(serve("faustian-island://demo/driver.js").is_none());
-        assert!(serve("faustian-island://bridge/index.html").is_none());
+        assert!(serve(&at(KIND, "/driver.js")).is_none());
+        assert!(serve(&at("bridge", "/index.html")).is_none());
+        let other = match Platform::current() {
+            Platform::Win => Platform::Linux,
+            Platform::Mac | Platform::Linux => Platform::Win,
+        };
+        assert!(serve(&origin::start_url_on(KIND, "/index.html", other)).is_none());
         assert!(serve("https://example.com/index.html").is_none());
     }
 

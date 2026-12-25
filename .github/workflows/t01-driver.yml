@@ -9,7 +9,9 @@ on:
     branches: [v3]
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t01-driver/**", "crates/s1-bridge/**", "crates/s1-island-linux/**", ".github/workflows/t01-driver.yml"]
   pull_request:
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t01-driver/**", "crates/s1-bridge/**", "crates/s1-island-linux/**", ".github/workflows/t01-driver.yml"]
+    # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
+    # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
+    paths: ["crates/t01-driver/**", "crates/s1-bridge/**", "crates/s1-island-linux/**", ".github/workflows/t01-driver.yml"]
   workflow_dispatch:
 
 permissions:

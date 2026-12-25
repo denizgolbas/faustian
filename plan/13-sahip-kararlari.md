@@ -490,3 +490,13 @@ kadar başlatılmaz. Ü0'dan sonra sıra: çoklu sohbet ve ray, hesaplar, kalıc
 
 Parçalar ve sahipleri: uygulama + pencere + kabuk adası (ydm9g7, 6ywhky): Uşak 95. Sohbet bölmesi ve chat.* bağdaştırıcısı
 (g3y7t7): 3d71k6 yazarı. Oturumları çalıştıran hub (srgfc4): zzweap yazarı, c98tv5 yazarı istemci tarafında.
+
+### Ajan bağdaştırıcısının lisansı (koordinatör kararı, 25 Aralık akşam)
+
+`faustiand`, Claude Code ile konuşmak için v2'nin de kullandığı npm paketi `claude-agent-acp`'yi (0.116.0'a sabitli,
+Apache-2.0, izin listesinde) kullanıcının `node`'unda çalıştırır. Bu paketin bağımlılığı `@anthropic-ai/claude-agent-sdk`
+Anthropic'in kendi lisansıyladır ve izin listesinde değildir.
+
+- Karar: kullanılabilir, şu şartla: depoya, ikiliye ya da kurulum paketine girmez; kullanıcı kendi makinesine npm ile kurar
+  (v2'deki durumla aynı). Kurulu değilse `faustiand` kurma komutunu söyleyen bir hata verir.
+- Bu paketi kurulum paketine koymak (dağıtmak) ayrı bir karardır ve sahibindir; o karar verilene kadar yapılmaz.

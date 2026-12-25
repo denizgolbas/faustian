@@ -1,0 +1,59 @@
+//! `faustiand`: the hub (Ü0 scope; see the crate docs).
+//!
+//!     faustiand [--detach] [--idle-ms N] [--home DIR]     run the hub
+//!     faustiand ask [--account ID] [--folder DIR] [--timeout-s N] [--home DIR] TEXT
+//!
+//! The data root is `--home`, else `FAUSTIAN_HOME`, else `~/.faustian-preview`.
+
+use faustian_hub_life::Root;
+use std::process::ExitCode;
+use std::time::Duration;
+
+fn usage(e: &str) -> ExitCode {
+    eprintln!("faustiand: {e}");
+    eprintln!("usage: faustiand [--detach] [--idle-ms N] [--home DIR]");
+    eprintln!(
+        "       faustiand ask [--account ID] [--folder DIR] [--timeout-s N] [--home DIR] TEXT"
+    );
+    ExitCode::from(2)
+}
+
+fn main() -> ExitCode {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // --home DIR, anywhere.
+    let mut home = None;
+    if let Some(i) = args.iter().position(|a| a == "--home") {
+        if i + 1 >= args.len() {
+            return usage("--home needs a folder");
+        }
+        home = Some(args.remove(i + 1));
+        args.remove(i);
+    }
+    let root = match home {
+        Some(h) => Root::from_flag(h),
+        None => match Root::from_env() {
+            Some(r) => r,
+            None => return usage("no data root (FAUSTIAN_HOME or a home folder)"),
+        },
+    };
+    if args.first().map(String::as_str) == Some("ask") {
+        return match faustiand::ask::parse(&args[1..]) {
+            Ok(o) => ExitCode::from(faustiand::ask::run(root, o) as u8),
+            Err(e) => usage(&e),
+        };
+    }
+    let mut opts = faustiand::daemon::Opts::default();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            // plan/05 §2.3: the starter has already detached this process.
+            "--detach" => {}
+            "--idle-ms" => match it.next().and_then(|v| v.parse().ok()) {
+                Some(ms) => opts.idle = Duration::from_millis(ms),
+                None => return usage("--idle-ms needs a number"),
+            },
+            other => return usage(&format!("unknown argument {other}")),
+        }
+    }
+    ExitCode::from(faustiand::daemon::run(&root, &opts) as u8)
+}

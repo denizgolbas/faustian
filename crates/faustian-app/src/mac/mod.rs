@@ -1,0 +1,74 @@
+//! macOS: the window (`window`) and the WKWebView island host (`host`).
+
+mod host;
+mod window;
+
+use std::time::Instant;
+
+use faustian_app::{Args, TOP_BAR_HEIGHT};
+use gpui::{App, AppContext as _, Bounds, Window, WindowBounds, WindowOptions, px, size};
+use serde_json::json;
+use window::{AppWindow, ms};
+
+/// Opens the window and runs until it is closed, the exit timer fires, or (`--smoke`) the
+/// shell is ready (exit 0). A window that cannot open, or a smoke run not ready before the
+/// exit timer, exits 1.
+pub fn run(args: Args) -> i32 {
+    let started = Instant::now();
+    let app = gpui_platform::application();
+    // Hidden: the Accessory policy before launch finishes and a window never shown or
+    // focused (S1.1's hidden mode), so nothing comes to the front.
+    let app = if args.hidden {
+        app.with_windowing(gpui::WindowingRequest::Headless)
+    } else {
+        app
+    };
+    let exit_after = args.effective_exit_after();
+    let smoke = args.smoke;
+    app.run(move |cx: &mut App| {
+        let bounds = Bounds::centered(None, size(px(1100.0), px(720.0 + TOP_BAR_HEIGHT)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            show: !args.hidden,
+            focus: !args.hidden,
+            ..Default::default()
+        };
+        let opened = cx.open_window(options, move |window: &mut Window, cx: &mut App| {
+            println!(
+                "{}",
+                faustian_app::event_line("window_open", json!({"ms": ms(started)}))
+            );
+            cx.new(|cx| AppWindow::new(&args, started, window, cx))
+        });
+        cx.spawn(async move |_cx| {
+            if let Err(e) = opened.await {
+                println!(
+                    "{}",
+                    faustian_app::event_line(
+                        "error",
+                        json!({"stage": "open_window", "msg": e.to_string()})
+                    )
+                );
+                // GPUI's quit ends the process with 0: a failure exits here.
+                std::process::exit(1);
+            }
+        })
+        .detach();
+        if let Some(after) = exit_after {
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(after).await;
+                println!(
+                    "{}",
+                    faustian_app::event_line("timeout_quit", json!({"ms": ms(started)}))
+                );
+                if smoke {
+                    // Not ready in time; GPUI's quit would end the process with 0.
+                    std::process::exit(1);
+                }
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        }
+    });
+    0
+}

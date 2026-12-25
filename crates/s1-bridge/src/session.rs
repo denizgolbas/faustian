@@ -635,12 +635,19 @@ mod tests {
     fn windows_spelling_of_the_origin() {
         let mut s = Session::new(Policy::new("bridge", &[], false), Platform::Win);
         let r = s.receive(
-            "https://faustian-island.bridge/index.html",
+            "https://faustian-island.bridge.localhost/index.html",
             &hello(1),
             Instant::now(),
         );
         assert!(matches!(r.inbound, Inbound::Hello(_)));
-        let r = s.receive(FROM, &hello(2), Instant::now());
-        assert_eq!(r.inbound, Inbound::Dropped(Refusal::ForeignOrigin));
+        // The other platforms' spelling, and the kind as a bare top-level domain.
+        for from in [FROM, "https://faustian-island.bridge/index.html"] {
+            let r = s.receive(from, &hello(2), Instant::now());
+            assert_eq!(
+                r.inbound,
+                Inbound::Dropped(Refusal::ForeignOrigin),
+                "{from}"
+            );
+        }
     }
 }

@@ -438,8 +438,13 @@ impl HubClient {
     /// `chat.subscribe {chat}`: the first page, and the chat's deltas, resumed by `seq` after a
     /// drop ([`faustian_link::StreamItem`]).
     pub async fn subscribe_chat(&self, chat: &str) -> Result<(Value, EventStream), LinkError> {
-        self.unless_gone(self.link.subscribe(Subscription::chat(chat)))
-            .await
+        self.subscribe(Subscription::chat(chat)).await
+    }
+
+    /// Any subscription (`chat.subscribe` with `tail`/`form`, `events.subscribe`). Its arguments
+    /// are sent again, with `since`, each time the link re-opens it.
+    pub async fn subscribe(&self, s: Subscription) -> Result<(Value, EventStream), LinkError> {
+        self.unless_gone(self.link.subscribe(s)).await
     }
 
     /// Closes the connection.

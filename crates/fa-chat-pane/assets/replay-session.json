@@ -1,0 +1,811 @@
+{
+ "description": "A recorded session for fa-chat-pane's replay source. Synthetic: made from crates/s3-chats/assets/fixtures (no real chat). meta is the chat's header, items its transcript in v2's items-ui 1 form (no n or rev; the replay numbers them).",
+ "meta": {
+  "nickname": "Ajan 1",
+  "account": {
+   "id": "acc-claude-1",
+   "tool": "claude",
+   "label": "Kişisel",
+   "color": "#d97757",
+   "logo": "claude",
+   "logoSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\" fill=\"#d97757\"/></svg>"
+  },
+  "sessionId": "sess-101",
+  "cwd": "/work/ornek-proje",
+  "project": "ornek-proje",
+  "state": "idle",
+  "options": [
+   {
+    "id": "model",
+    "name": "Model",
+    "category": "model",
+    "current": "opus",
+    "currentName": "Opus 4.5",
+    "choices": [
+     {
+      "value": "default",
+      "name": "Default (recommended)"
+     },
+     {
+      "value": "opus",
+      "name": "Opus 4.5"
+     },
+     {
+      "value": "sonnet",
+      "name": "Sonnet 4.5"
+     },
+     {
+      "value": "haiku",
+      "name": "Haiku 4.5"
+     }
+    ]
+   },
+   {
+    "id": "thought_level",
+    "name": "Thinking",
+    "category": "thought_level",
+    "current": "high",
+    "currentName": "High",
+    "choices": [
+     {
+      "value": "off",
+      "name": "Off"
+     },
+     {
+      "value": "low",
+      "name": "Low"
+     },
+     {
+      "value": "medium",
+      "name": "Medium"
+     },
+     {
+      "value": "high",
+      "name": "High"
+     }
+    ]
+   },
+   {
+    "id": "mode",
+    "name": "Mode",
+    "category": "mode",
+    "current": "default",
+    "currentName": "Default",
+    "choices": [
+     {
+      "value": "default",
+      "name": "Default"
+     },
+     {
+      "value": "acceptEdits",
+      "name": "Accept Edits"
+     },
+     {
+      "value": "plan",
+      "name": "Plan Mode"
+     },
+     {
+      "value": "bypassPermissions",
+      "name": "Bypass Permissions"
+     }
+    ]
+   }
+  ],
+  "commands": [
+   {
+    "name": "compact",
+    "description": "Sohbeti özetleyip bağlamı boşalt"
+   },
+   {
+    "name": "mcp",
+    "description": "MCP sunucularını yönet"
+   },
+   {
+    "name": "review",
+    "description": "Değişiklikleri incele"
+   }
+  ],
+  "queued": [],
+  "canSteer": true,
+  "steerable": [],
+  "peers": [
+   {
+    "id": "chat-2",
+    "nickname": "Ajan 2",
+    "title": "Sipariş uç noktası için testler",
+    "label": "Codex · İş",
+    "linked": true
+   },
+   {
+    "id": "chat-3",
+    "nickname": "Ajan 3",
+    "title": "Bağımlılıkları güncelle",
+    "label": "Claude Code · Kişisel",
+    "linked": false
+   }
+  ],
+  "accounts": [
+   {
+    "id": "acc-codex-1",
+    "name": "Codex · İş",
+    "color": "#10a37f"
+   },
+   {
+    "id": "acc-deepseek-1",
+    "name": "DeepSeek · Yedek",
+    "color": "#4d6bfe",
+    "noCredit": true
+   }
+  ],
+  "usage": {
+   "used": 76000,
+   "size": 200000
+  },
+  "autoApprove": false,
+  "sleeping": false,
+  "waking": false,
+  "restartable": false,
+  "machine": {
+   "name": "ornek-mac",
+   "online": true,
+   "here": true
+  },
+  "outcome": {
+   "key": "done",
+   "children": 0,
+   "resetsAt": null,
+   "text": "Bitti"
+  }
+ },
+ "items": [
+  {
+   "id": "item-notice-handed",
+   "time": 1767223200000,
+   "kind": "notice",
+   "text": "Bu sohbet Ajan 8 adlı ajandan devralındı: Arama dizinini kur",
+   "handedFrom": {
+    "name": "Ajan 8",
+    "title": "Arama dizinini kur"
+   }
+  },
+  {
+   "id": "item-user",
+   "time": 1767223220000,
+   "kind": "user",
+   "text": "Arama kutusuna bir filtre ekler misin? Ayrıntılar: https://example.com/ornek/belge",
+   "label": null
+  },
+  {
+   "id": "item-user-label",
+   "time": 1767223240000,
+   "kind": "user",
+   "text": "/mcp reconnect all",
+   "label": "MCP araçlarını yenile"
+  },
+  {
+   "id": "item-mcp",
+   "time": 1767223260000,
+   "kind": "mcp",
+   "failed": [
+    {
+     "name": "ornek-sunucu",
+     "why": "komut bulunamadı: ornek-mcp"
+    }
+   ],
+   "auth": [
+    {
+     "name": "ornek-bulut"
+    }
+   ]
+  },
+  {
+   "id": "item-thought",
+   "time": 1767223280000,
+   "kind": "thought",
+   "text": "Önce arama.js dosyasına bakmalıyım; filtre nerede uygulanıyor?"
+  },
+  {
+   "id": "item-plan",
+   "time": 1767223300000,
+   "kind": "plan",
+   "entries": [
+    {
+     "text": "arama.js dosyasını oku",
+     "done": true
+    },
+    {
+     "text": "Filtreyi ekle",
+     "done": false
+    },
+    {
+     "text": "Testleri çalıştır",
+     "done": false
+    }
+   ]
+  },
+  {
+   "id": "item-tool-read",
+   "time": 1767223320000,
+   "kind": "tool",
+   "toolId": "call-item-tool-read",
+   "title": "Read /work/ornek-proje/src/arama.js",
+   "toolKind": "read",
+   "status": "completed",
+   "diffs": [],
+   "locations": [
+    {
+     "path": "/work/ornek-proje/src/arama.js",
+     "line": 1
+    }
+   ],
+   "output": "function ara(sorgu) {\n  return liste.filter((x) => x.ad.includes(sorgu));\n}",
+   "input": "/work/ornek-proje/src/arama.js",
+   "note": ""
+  },
+  {
+   "id": "item-tool-read-2",
+   "time": 1767223340000,
+   "kind": "tool",
+   "toolId": "call-item-tool-read-2",
+   "title": "Read /work/ornek-proje/src/liste.js",
+   "toolKind": "read",
+   "status": "completed",
+   "diffs": [],
+   "locations": [
+    {
+     "path": "/work/ornek-proje/src/liste.js",
+     "line": null
+    }
+   ],
+   "output": "",
+   "input": "",
+   "note": ""
+  },
+  {
+   "id": "item-tool-search",
+   "time": 1767223360000,
+   "kind": "tool",
+   "toolId": "call-item-tool-search",
+   "title": "grep \"ara(\" src",
+   "toolKind": "search",
+   "status": "completed",
+   "diffs": [],
+   "locations": [],
+   "output": "src/arama.js:12\nsrc/sayfa.js:4",
+   "input": "ara(",
+   "note": ""
+  },
+  {
+   "id": "item-tool-edit",
+   "time": 1767223380000,
+   "kind": "tool",
+   "toolId": "call-item-tool-edit",
+   "title": "Edit /work/ornek-proje/src/arama.js",
+   "toolKind": "edit",
+   "status": "completed",
+   "diffs": [
+    {
+     "path": "/work/ornek-proje/src/arama.js",
+     "oldText": "function ara(sorgu) {\n  return liste.filter((x) => x.ad.includes(sorgu));\n}\n",
+     "newText": "function ara(sorgu) {\n  const q = sorgu.trim().toLowerCase();\n  return liste.filter((x) => x.ad.toLowerCase().includes(q));\n}\n"
+    }
+   ],
+   "locations": [
+    {
+     "path": "/work/ornek-proje/src/arama.js",
+     "line": 12
+    }
+   ],
+   "output": "",
+   "input": "/work/ornek-proje/src/arama.js",
+   "note": ""
+  },
+  {
+   "id": "item-tool-edit-new",
+   "time": 1767223400000,
+   "kind": "tool",
+   "toolId": "call-item-tool-edit-new",
+   "title": "Write /work/ornek-proje/src/filtre.js",
+   "toolKind": "edit",
+   "status": "completed",
+   "diffs": [
+    {
+     "path": "/work/ornek-proje/src/filtre.js",
+     "oldText": "",
+     "newText": "// Filtre: büyük/küçük harfe bakmaz\nexport const filtre = (liste, q) => liste.filter((x) => x.ad.toLowerCase().includes(q));\n"
+    }
+   ],
+   "locations": [
+    {
+     "path": "/work/ornek-proje/src/filtre.js",
+     "line": null
+    }
+   ],
+   "output": "",
+   "input": "/work/ornek-proje/src/filtre.js",
+   "note": ""
+  },
+  {
+   "id": "item-tool-execute",
+   "time": 1767223420000,
+   "kind": "tool",
+   "toolId": "call-item-tool-execute",
+   "title": "npm test -- arama",
+   "toolKind": "execute",
+   "status": "completed",
+   "diffs": [],
+   "locations": [],
+   "output": "> ornek-proje@1.0.0 test\n\n  ✓ boş sorgu bütün listeyi verir\n  ✓ büyük küçük harf fark etmez\n\n2 geçti",
+   "input": "npm test -- arama",
+   "note": "Arama testlerini çalıştır"
+  },
+  {
+   "id": "item-tool-execute-failed",
+   "time": 1767223440000,
+   "kind": "tool",
+   "toolId": "call-item-tool-execute-failed",
+   "title": "npm run lint",
+   "toolKind": "execute",
+   "status": "failed",
+   "diffs": [],
+   "locations": [],
+   "output": "src/filtre.js\n  2:1  hata  beklenmeyen satır sonu",
+   "input": "npm run lint",
+   "note": ""
+  },
+  {
+   "id": "item-tool-execute-running",
+   "time": 1767223460000,
+   "kind": "tool",
+   "toolId": "call-item-tool-execute-running",
+   "title": "npm run build",
+   "toolKind": "execute",
+   "status": "in_progress",
+   "diffs": [],
+   "locations": [],
+   "output": "",
+   "input": "npm run build",
+   "note": ""
+  },
+  {
+   "id": "item-tool-delete",
+   "time": 1767223480000,
+   "kind": "tool",
+   "toolId": "call-item-tool-delete",
+   "title": "Delete /work/ornek-proje/src/eski.js",
+   "toolKind": "delete",
+   "status": "completed",
+   "diffs": [],
+   "locations": [
+    {
+     "path": "/work/ornek-proje/src/eski.js",
+     "line": null
+    }
+   ],
+   "output": "",
+   "input": "/work/ornek-proje/src/eski.js",
+   "note": ""
+  },
+  {
+   "id": "item-tool-move",
+   "time": 1767223500000,
+   "kind": "tool",
+   "toolId": "call-item-tool-move",
+   "title": "Move src/a.js → src/b.js",
+   "toolKind": "move",
+   "status": "completed",
+   "diffs": [],
+   "locations": [
+    {
+     "path": "/work/ornek-proje/src/a.js",
+     "line": null
+    },
+    {
+     "path": "/work/ornek-proje/src/b.js",
+     "line": null
+    }
+   ],
+   "output": "",
+   "input": "/work/ornek-proje/src/a.js",
+   "note": ""
+  },
+  {
+   "id": "item-tool-fetch",
+   "time": 1767223520000,
+   "kind": "tool",
+   "toolId": "call-item-tool-fetch",
+   "title": "Fetch https://example.com/ornek/belge",
+   "toolKind": "fetch",
+   "status": "completed",
+   "diffs": [],
+   "locations": [],
+   "output": "Örnek belge: filtreler büyük/küçük harfe bakmamalı.",
+   "input": "https://example.com/ornek/belge",
+   "note": ""
+  },
+  {
+   "id": "item-tool-think",
+   "time": 1767223540000,
+   "kind": "tool",
+   "toolId": "call-item-tool-think",
+   "title": "Sıradaki adımı düşün",
+   "toolKind": "think",
+   "status": "completed",
+   "diffs": [],
+   "locations": [],
+   "output": "Önce test, sonra lint.",
+   "input": "",
+   "note": ""
+  },
+  {
+   "id": "item-tool-other",
+   "time": 1767223560000,
+   "kind": "tool",
+   "toolId": "call-item-tool-other",
+   "title": "ornek_arac",
+   "toolKind": "other",
+   "status": "pending",
+   "diffs": [],
+   "locations": [],
+   "output": "tamam",
+   "input": "{\"sorgu\":\"filtre\"}",
+   "note": "",
+   "name": "mcp__ornek__arac"
+  },
+  {
+   "id": "item-subagent-running",
+   "time": 1767223580000,
+   "kind": "subagent",
+   "subId": "sub-1",
+   "title": "Kullanım yerlerini bul",
+   "agentType": "Explore",
+   "state": "running",
+   "stopReason": null,
+   "prompt": "ara() işlevinin çağrıldığı bütün yerleri bul.",
+   "report": "",
+   "tools": [
+    {
+     "id": "sub1-t1",
+     "time": 1767223800000,
+     "kind": "tool",
+     "toolId": "call-sub1-t1",
+     "title": "grep \"ara(\" .",
+     "toolKind": "search",
+     "status": "completed",
+     "diffs": [],
+     "locations": [],
+     "output": "",
+     "input": "ara(",
+     "note": ""
+    },
+    {
+     "id": "sub1-t2",
+     "time": 1767223800000,
+     "kind": "tool",
+     "toolId": "call-sub1-t2",
+     "title": "Read src/sayfa.js",
+     "toolKind": "read",
+     "status": "completed",
+     "diffs": [],
+     "locations": [
+      {
+       "path": "/work/ornek-proje/src/sayfa.js",
+       "line": 4
+      }
+     ],
+     "output": "",
+     "input": "/work/ornek-proje/src/sayfa.js",
+     "note": ""
+    },
+    {
+     "id": "sub1-t3",
+     "time": 1767223800000,
+     "kind": "tool",
+     "toolId": "call-sub1-t3",
+     "title": "Read src/menu.js",
+     "toolKind": "read",
+     "status": "completed",
+     "diffs": [],
+     "locations": [
+      {
+       "path": "/work/ornek-proje/src/menu.js",
+       "line": null
+      }
+     ],
+     "output": "",
+     "input": "",
+     "note": ""
+    },
+    {
+     "id": "sub1-t4",
+     "time": 1767223800000,
+     "kind": "tool",
+     "toolId": "call-sub1-t4",
+     "title": "ls src",
+     "toolKind": "execute",
+     "status": "in_progress",
+     "diffs": [],
+     "locations": [],
+     "output": "",
+     "input": "ls src",
+     "note": ""
+    }
+   ]
+  },
+  {
+   "id": "item-subagent-done",
+   "time": 1767223600000,
+   "kind": "subagent",
+   "subId": "sub-2",
+   "title": "Testleri tara",
+   "agentType": "general-purpose",
+   "state": "completed",
+   "stopReason": "end_turn",
+   "prompt": "Arama ile ilgili testleri listele.",
+   "report": "İki test dosyası var:\n\n- `test/arama.test.js`\n- `test/sayfa.test.js`",
+   "tools": [
+    {
+     "id": "sub2-t1",
+     "time": 1767223800000,
+     "kind": "tool",
+     "toolId": "call-sub2-t1",
+     "title": "ls test",
+     "toolKind": "execute",
+     "status": "completed",
+     "diffs": [],
+     "locations": [],
+     "output": "arama.test.js\nsayfa.test.js",
+     "input": "ls test",
+     "note": ""
+    }
+   ]
+  },
+  {
+   "id": "item-subagent-stopped",
+   "time": 1767223620000,
+   "kind": "subagent",
+   "subId": "sub-3",
+   "title": "",
+   "agentType": "Plan",
+   "state": "completed",
+   "stopReason": "cancelled",
+   "prompt": "",
+   "report": "",
+   "tools": []
+  },
+  {
+   "id": "item-permission-pending",
+   "time": 1767223640000,
+   "kind": "permission",
+   "title": "npm install ornek-paket@2",
+   "detail": "npm install ornek-paket@2 --save",
+   "toolKind": "execute",
+   "options": [
+    {
+     "id": "opt-allow",
+     "name": "Allow",
+     "kind": "allow_once",
+     "key": "allowOnce",
+     "label": "Bir kez izin ver"
+    },
+    {
+     "id": "opt-always",
+     "name": "Always Allow",
+     "kind": "allow_always",
+     "key": "allowAlways",
+     "label": "Hep izin ver"
+    },
+    {
+     "id": "opt-reject",
+     "name": "Reject",
+     "kind": "reject_once",
+     "key": "rejectOnce",
+     "label": "Reddet"
+    }
+   ],
+   "decision": null
+  },
+  {
+   "id": "item-permission-decided",
+   "time": 1767223660000,
+   "kind": "permission",
+   "title": "Edit /work/ornek-proje/src/arama.js",
+   "detail": "/work/ornek-proje/src/arama.js",
+   "toolKind": "edit",
+   "options": [
+    {
+     "id": "opt-allow",
+     "name": "Allow",
+     "kind": "allow_once",
+     "key": "allowOnce",
+     "label": "Bir kez izin ver"
+    },
+    {
+     "id": "opt-always",
+     "name": "Always Allow",
+     "kind": "allow_always",
+     "key": "allowAlways",
+     "label": "Hep izin ver"
+    },
+    {
+     "id": "opt-reject",
+     "name": "Reject",
+     "kind": "reject_once",
+     "key": "rejectOnce",
+     "label": "Reddet"
+    }
+   ],
+   "decision": "Bir kez izin ver",
+   "decisionKey": "allowOnce"
+  },
+  {
+   "id": "item-permission-auto",
+   "time": 1767223680000,
+   "kind": "permission",
+   "title": "npm test",
+   "detail": "npm test",
+   "toolKind": "execute",
+   "options": [
+    {
+     "id": "opt-allow",
+     "name": "Allow",
+     "kind": "allow_once",
+     "key": "allowOnce",
+     "label": "Bir kez izin ver"
+    }
+   ],
+   "decision": "Otomatik onaylandı",
+   "decisionKey": "autoApproved"
+  },
+  {
+   "id": "item-signin-ask",
+   "time": 1767223700000,
+   "kind": "signin",
+   "server": "ornek-bulut",
+   "message": "ornek-bulut giriş istiyor",
+   "url": "https://example.com/ornek/giris",
+   "elicitationId": "elic-1",
+   "state": "ask"
+  },
+  {
+   "id": "item-signin-waiting",
+   "time": 1767223720000,
+   "kind": "signin",
+   "server": "ornek-bulut",
+   "prefix": "mcp__ornek-bulut__",
+   "url": "https://example.com/ornek/giris",
+   "elicitationId": "",
+   "state": "waiting"
+  },
+  {
+   "id": "item-signin-done",
+   "time": 1767223740000,
+   "kind": "signin",
+   "server": "ornek-bulut",
+   "message": "",
+   "url": "https://example.com/ornek/giris",
+   "elicitationId": "",
+   "state": "done"
+  },
+  {
+   "id": "item-signin-skipped",
+   "time": 1767223760000,
+   "kind": "signin",
+   "server": "ornek-bulut",
+   "message": "",
+   "url": "https://example.com/ornek/giris",
+   "elicitationId": "",
+   "state": "skipped"
+  },
+  {
+   "id": "item-balance-ask",
+   "time": 1767223780000,
+   "kind": "balance",
+   "state": "ask",
+   "reason": "Insufficient balance: örnek sağlayıcı yanıtı",
+   "retry": "Arama kutusuna bir filtre ekler misin?",
+   "free": {
+    "id": "model",
+    "value": "ornek-ucretsiz",
+    "name": "Örnek Ücretsiz Model"
+   },
+   "text": "Bu hesabın bakiyesi bitti. Ücretsiz bir modelle sürdürebilir ya da başka bir hesap seçebilirsin."
+  },
+  {
+   "id": "item-balance-ask-nofree",
+   "time": 1767223800000,
+   "kind": "balance",
+   "state": "ask",
+   "reason": "",
+   "retry": "",
+   "free": null,
+   "text": "Bu hesabın bakiyesi bitti. Başka bir hesap seç."
+  },
+  {
+   "id": "item-balance-free",
+   "time": 1767223820000,
+   "kind": "balance",
+   "state": "free",
+   "reason": "Insufficient balance",
+   "retry": "",
+   "free": {
+    "id": "model",
+    "value": "ornek-ucretsiz",
+    "name": "Örnek Ücretsiz Model"
+   },
+   "text": "Bu hesabın bakiyesi bitti."
+  },
+  {
+   "id": "item-balance-other",
+   "time": 1767223840000,
+   "kind": "balance",
+   "state": "other",
+   "reason": "",
+   "retry": "",
+   "free": null,
+   "text": "Bu hesabın bakiyesi bitti."
+  },
+  {
+   "id": "item-balance-switching",
+   "time": 1767223860000,
+   "kind": "balance",
+   "state": "switching",
+   "reason": "",
+   "retry": "",
+   "free": {
+    "id": "model",
+    "value": "ornek-ucretsiz",
+    "name": "Örnek Ücretsiz Model"
+   },
+   "text": "Bu hesabın bakiyesi bitti."
+  },
+  {
+   "id": "item-compaction-running",
+   "time": 1767223880000,
+   "kind": "compaction",
+   "compactionId": "cmp-1",
+   "status": "in_progress",
+   "summary": "",
+   "error": ""
+  },
+  {
+   "id": "item-compaction-done",
+   "time": 1767223900000,
+   "kind": "compaction",
+   "compactionId": "cmp-2",
+   "status": "completed",
+   "summary": "Kullanıcı arama kutusuna filtre istedi; arama.js düzenlendi, testler geçti.",
+   "error": ""
+  },
+  {
+   "id": "item-compaction-failed",
+   "time": 1767223920000,
+   "kind": "compaction",
+   "compactionId": "cmp-3",
+   "status": "failed",
+   "summary": "",
+   "error": "bağlam okunamadı"
+  },
+  {
+   "id": "item-compaction-cancelled",
+   "time": 1767223940000,
+   "kind": "compaction",
+   "compactionId": "cmp-4",
+   "status": "cancelled",
+   "summary": "",
+   "error": ""
+  },
+  {
+   "id": "item-agent",
+   "time": 1767223960000,
+   "kind": "agent",
+   "text": "## Filtre eklendi\n\nArama artık **büyük/küçük harfe** bakmıyor. Değişen dosyalar:\n\n- `src/arama.js`\n- [filtre.js](file:///work/ornek-proje/src/filtre.js)\n\n1. Testler geçti\n2. Lint bir uyarı verdi\n\n| Dosya | Eklenen | Silinen |\n|---|---|---|\n| arama.js | 2 | 1 |\n| filtre.js | 2 | 0 |\n\n```js\nconst q = sorgu.trim().toLowerCase();\nreturn liste.filter((x) => x.ad.toLowerCase().includes(q));\n```\n\n> Not: boş sorgu bütün listeyi verir.\n\nAyrıntı: https://example.com/ornek/belge ve [belge](https://example.com/ornek/belge-2). *Bitti.*"
+  },
+  {
+   "id": "item-notice",
+   "time": 1767223980000,
+   "kind": "notice",
+   "text": "Otomatik onay açıldı: izin soruları kendiliğinden \"bir kez izin ver\" ile cevaplanır."
+  }
+ ]
+}

@@ -2,14 +2,32 @@
 
 Ayrıntı, yöntem ve bütün tablolar: [`spikes/psd1cs/RAPOR.md`](../../spikes/psd1cs/RAPOR.md). Kod: `crates/s3-chats`. PR: #169. Bütün sayılar tek CI koşusundan: `s3-chats` koşusu 51790580213, commit c6f1388 (GitHub koşucuları: Linux ve Windows, x64 ve arm64; GPU'suz, 4 sanal çekirdek, tek koşu). **macOS'ta hiçbir şey ölçülmedi** (bu denemenin macOS barındırıcısı yok; macOS CI koşucusu yok).
 
-## Sonuç
+## macOS (ikinci adım, PR #173)
 
-- **Windows kökeni:** köprü v0'ın `https://faustian-island.<tür>/` yazımında tür TLD oluyor (`chat`, `shell`, `web` devredilmiş TLD'ler). CI'da paket yakalamayla ölçüldü: ada sayfası kendi sıkı CSP'siyle yalnız yüklenirken bile WebView2 `faustian-island.chat` adını DNS'e soruyor. `.invalid`, `.test`, `.example` de soruluyor; **yalnız `.localhost` hiç sorulmuyor**. Öneri: `https://faustian-island.<tür>.localhost`. Köprüyü değiştiriyor (`s1-bridge/src/origin.rs`, üç işlev); yama ekte, uygulanmadı, **karar koordinatörün**.
+Ayrıntı: [`spikes/psd1cs/RAPOR-macos.md`](../../spikes/psd1cs/RAPOR-macos.md). `s3-chats` koşusu 51808118251, commit 36525dc, `macos-15-intel` koşucusu (Intel Core i7-8700B, 4 sanal çekirdek, 14 GB, macOS 15.8.3, sanallaştırılmış grafik, piksel oranı 1). Apple silikonlu koşucu (`macos-15`) bir saatte gelmedi; ondan sayı yok.
+
+| Ölçü (macOS koşucusu, WKWebView) | Değer | Bütçe / kural |
+|---|---|---|
+| Sohbet adası başına web içerik süreci, 300 öğelik sohbet, yaratılınca | 42,6–47,5 MB | G0 kuralı ≤ 35 MB |
+| Aynı, bir tur akıttıktan sonra (`chats-5`) | 47,1–51,4 MB | ≤ 35 MB |
+| Neredeyse boş sohbetle (4 öğe), yaratılınca / bir tur sonra | 16,0–20,8 / 24,9–27,1 MB | – |
+| `chats-5`: uygulama / WebKit (web içerik + GPU + ağ) / birlikte | 58,6 / 271,7 (248,8 + 18,0 + 4,9) / 330,3 MB | uygulama ≤ 110, adalar ≤ 195; B14 ≤ 400 (hub 70 ve MCP 25 dahil; onlarla 425) |
+| Yaratılırken tam bir yeni web içerik süreci beliren ada | 6 / 6 | – |
+| Donuktan canlıya, girdi alana kadar: ortanca / en çok (5 tur) | 710 / 1.057 ms | B2 ≤ 500 ms |
+| Altı akış: barındırıcının yolladığı / planlanan güncelleme; sayfa gecikmesi p95 (en kötü); yetişen | 471 / 2.294; 161 ms; 0 / 6 | – |
+| Sayfalar: betik hatası; planın CSP'siyle stil özniteliği raporu; `style-src-attr` ile | 0; 190; 0 | – |
+| Öz sınama (5 kasıtlı hata, 6 koşu) | 6 / 6 yakalandı | – |
+
+Okuma: bellek sayıları makinenin hızına bağlı değil ve koşucunun piksel oranı 1 olduğu için gerçek bir Mac için alt sınıra yakın; **"ada başına ≤ 35 MB" bu sayıyla tutmuyor**. Süre ve kare sayıları 4 çekirdekli, sanal grafikli Intel koşucusuna ait; R-mac'e taşınamaz. Bu Mac'te gizli pencereli yerel deneme (Apple M5; kapı sayısı değil) bellekte aynı yönde (yaratılınca 46–48 MB), akışta barındırıcı 2.294 güncellemenin hepsini yolladı.
+
+## Sonuç (Linux ve Windows, PR #169)
+
+- **Windows kökeni:** köprü v0'ın `https://faustian-island.<tür>/` yazımında tür TLD oluyor (`chat`, `shell`, `web` devredilmiş TLD'ler). CI'da paket yakalamayla ölçüldü: ada sayfası kendi sıkı CSP'siyle yalnız yüklenirken bile WebView2 `faustian-island.chat` adını DNS'e soruyor. `.invalid`, `.test`, `.example` de soruluyor; **yalnız `.localhost` hiç sorulmuyor**. Öneri: `https://faustian-island.<tür>.localhost`. **Karar verildi (plan/13, 25 Aralık 2026) ve `fix/origin-localhost` PR'ıyla uygulandı**: köprü (`s1-bridge/src/origin.rs`, üç işlev), barındırıcı testleri ve `s3-chats`; DNS yakalama bir CI denetimi oldu (bir ada adı sorulursa kırmızı).
 - **v2 sayfaları değişmeden ada olarak çalışıyor.** Betik hatası yok. Planın CSP'si yalnız `style="…"` özniteliklerini durduruyor (sohbette 2, kabukta 6 yer); `style-src-attr 'unsafe-inline'` ile konsol temiz.
 - **Altı canlı akış:** WebView2'de 6/6 yetişiyor. WebKitGTK'da (CI koşucuları) yazılım bileşikleştirme açıkken hiçbir kipte yetişmiyor; kapalıyken ada başına web süreciyle iki koşucuda 6/6, tek web süreciyle (altı sayfa tek iş parçacığında) birinde 6/6, öbüründe 0/6.
 - **Bellek: ada bütçesi (195 MB) ölçülen hiçbir kipte tutmuyor.** WebView2: ada başına 56–66 MB (neredeyse boş sayfayla 22–29 MB), `chats-5`'te adalar 386–397 MB. WebKitGTK: koşucuda GPU olmadığı için yazılım GL sayıları şişiriyor; o kapalıyken ortak süreçte ada başına 14–23 MB, `chats-5`'te adalar 289–293 MB.
-- **Donuktan canlıya:** Windows koşucularında 236–255 ms, Linux koşucularında 0,4–1,4 s. B2 (≤ 500 ms) R-mac için; ölçülmedi.
-- **Kaydırma:** son 200 öğe çiziliyken Windows'ta düşen kare yok; 5.000 öğenin hepsi çizilince (108 bin düğüm) var. Çizilen öğe sınırı gerekli. B8 yazılı açık.
+- **Donuktan canlıya:** Windows koşucularında 229–255 ms, Linux koşucularında 0,4–1,4 s. B2 (≤ 500 ms) R-mac için; ölçülmedi.
+- **Kaydırma:** son 200 öğe çiziliyken (belge değişmeden) Windows'ta düşen kare yok; 5.000 öğenin hepsi çizilince (108 bin düğüm) var. Yukarı kaydırırken "200 öğe daha çiz" adımının kare maliyeti ölçülmedi: ilk geçiş günlüğün üstüne varmadı (düzeltme, raporda §7). Çizilen öğe sınırı gerekli. B8 yazılı açık.
 - **G0 önerisi:** bu deneme yedeğe (yerel sohbet günlüğü) geçişi ne tetikliyor ne eliyor: (1) kapının ölçütü (R-mac'te ada başına ≤ 35 MB) hiç ölçülmedi, G0 öncesi sahibin Mac'inde elle ölçülmeli (macOS barındırıcısı gerekir); o ölçüm tutarsa bölme başına adayla devam; (2) Windows'ta ada başına 56–66 MB ölçütün üstünde: ada bütçesi ya da canlı ada sayısı ayarlanmalı (gizli + düşük bellek düzeyi ölçüldü, donuk kadar geri veriyor); (3) Linux'ta "tek web süreci" altı canlı akışla birlikte güvenle tutmuyor. Karar sahibin.
 
 ## Sayılar
@@ -97,7 +115,7 @@ CSP raporlarının kaynağı (plan CSP'si):
 
 ### UI-S3.3 ve `chats-5`: bellek (Linux: PSS; Windows: özel çalışma kümesi)
 
-| Koşucu | Paylaşım | Öğe | İlk ada MB (motor) | 2.–6. ada, ada başına artış MB (en az–en çok) | Yeni web süreci olan ada | chats-5 sakin: uygulama / adalar / toplam MB | 6 sohbet + kabuk MB | 3'ü ılık MB (düşük bellek düzeyi) | 3'ü donuk MB |
+| Koşucu | Paylaşım | Öğe | İlk ada MB (motor) | 2.–6. ada eklenince **toplamın** artışı MB (uygulama dahil; en az–en çok) | Yeni web süreci olan ada | chats-5 sakin: uygulama / adalar / toplam MB | 6 sohbet + kabuk MB | 3'ü ılık MB (düşük bellek düzeyi) | 3'ü donuk MB |
 |---|---|---|---|---|---|---|---|---|---|
 | Linux x64 | ortak | 300 | 274,8 | 35,6–113,5 | 1 / 6 | 193,9 / 907,9 / 1102 | 1262 | 1265 (0) | 1175 |
 | Linux x64 | ayrı | 300 | 272,8 | 166,2–181,2 | 6 / 6 | 168,5 / 1301 / 1470 | 1829 | 1826 (0) | 1190 |
@@ -152,7 +170,7 @@ v2 ile yan yana (v2 sayıları başka makinede, kaynaklarından): görünür soh
 
 ## Sorunlar
 
-1. **Windows kökeninde tür TLD oluyor ve ad DNS'e gidiyor.** Çözüm önerisi `.localhost`; plan/03 §4.2'nin asıl tasarımı (`CoreWebView2CustomSchemeRegistration`) hâlâ açık, wry kullanmıyor.
+1. **Windows kökeninde tür TLD oluyor ve ad DNS'e gidiyor.** Çözüm `.localhost` (karar verildi, `fix/origin-localhost` ile uygulandı); plan/03 §4.2'nin asıl tasarımı (`CoreWebView2CustomSchemeRegistration`) hâlâ açık, wry kullanmıyor.
 2. **v2 sayfalarında 8 stil özniteliği yeri** planın CSP'sine takılıyor (`chat.js:463`, `:524`; `shell.js:66`, `:73`; `panels/accounts.js:64`, `:76`; `areas/projeler.js:1264`, `:1265`).
 3. **Kabuğun Ajanlar alanı sohbeti satır içi `srcdoc` çerçevesinde açıyor**: planın CSP'siyle çalışamaz, tur 2 kararına da aykırı; v3'te kalkmalı.
 4. **WebView2'de her ada kendi işleyici sürecinde**; ortak ortam işleyiciyi paylaştırmıyor. Taban ada başına 22–29 MB.
@@ -165,4 +183,4 @@ v2 ile yan yana (v2 sayıları başka makinede, kaynaklarından): görünür soh
 
 ## Denetimlerin öz sınaması
 
-CI'da (Linux) beş kasıtlı hata, altı koşu; altısı da yakalandı (ayrıntı raporda §9). Köken deneyinin dedektörü kendi denetim adlarıyla sınanıyor.
+CI'da (Linux) beş kasıtlı hata, altı koşu; altısı da yakalandı (ayrıntı raporda §9). Köken deneyinin dedektörü kendi denetim adlarıyla sınanıyor. Sahte hub'ın hız denetimi kendi sabitlerine karşı ölçüyordu (inceleme buldu; raporda §11): `fix/origin-localhost` PR'ında bir birim testi 40 ms ve saniyede 240 karakteri yazıyla sabitliyor.

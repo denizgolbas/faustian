@@ -317,6 +317,13 @@ impl Conn {
         self.0.wake.notify_one();
     }
 
+    /// Ends the connection at once with no `bye`, as if the socket broke: what is queued is
+    /// dropped. (For tests of a client's reconnect; a hub says why with [`Conn::close`].)
+    pub fn abort(&self) {
+        let _ = self.0.stop.send(true);
+        self.0.wake.notify_one();
+    }
+
     /// Queued and in-flight bytes.
     pub fn queued(&self) -> usize {
         self.0.outbox.lock().unwrap().total()

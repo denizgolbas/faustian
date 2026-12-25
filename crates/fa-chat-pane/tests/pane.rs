@@ -1,0 +1,520 @@
+use fa_chat_pane::{
+    Call, ChatPane, HubIn, Out,
+    model::{Applied, ChatModel, placeholder},
+    page::{COMPAT_JS, Urls, chat_html},
+    replay::{PLAYED, Replay},
+};
+use fa_island_proto::check_host;
+use s1_bridge::envelope::Envelope;
+use serde_json::{Value, json};
+
+const CHAT: &str = "w1:c1";
+
+fn page_of(n: u64, items: Vec<Value>, next_before: Option<u64>) -> Value {
+    let mut p = json!({ "chat": CHAT, "epoch": 3, "seq": 0, "total": n, "first": 0, "items": items, "meta": { "state": "idle" } });
+    if let Some(b) = next_before {
+        p["nextBefore"] = b.into();
+    }
+    p
+}
+
+fn item(n: u64, kind: &str, text: &str) -> Value {
+    json!({ "id": format!("id-{n}"), "n": n, "rev": 0, "kind": kind, "text": text })
+}
+
+fn delta(ops: Value) -> Value {
+    json!({ "chat": CHAT, "epoch": 3, "total": 2, "ops": ops })
+}
+
+#[test]
+/// A wrong offset used to resubscribe; it now fetches the one item again. A `reset` still
+/// resubscribes.
+fn text_deltas_append_and_a_wrong_offset_resubscribes() {
+    let mut m = ChatModel::from_page(&page_of(
+        2,
+        vec![item(0, "user", "hi"), item(1, "agent", "Hé")],
+        None,
+    ))
+    .unwrap();
+    // "Hé" is two UTF-16 units.
+    let ok = m.apply(&delta(
+        json!([{ "op": "text", "n": 1, "field": "text", "at": 2, "add": "llo 👋" }]),
+    ));
+    assert_eq!(
+        ok,
+        Applied::Changed {
+            ids: vec!["id-1".into()],
+            refetch: vec![]
+        }
+    );
+    assert_eq!(m.by_id("id-1").unwrap()["text"], "Héllo 👋");
+    let late = m.apply(&delta(
+        json!([{ "op": "text", "n": 1, "field": "text", "at": 3, "add": "x" }]),
+    ));
+    assert_eq!(
+        late,
+        Applied::Changed {
+            ids: vec![],
+            refetch: vec![1]
+        }
+    );
+    assert_eq!(m.by_id("id-1").unwrap()["text"], "Héllo 👋", "unchanged");
+    let reset = m.apply(&delta(json!([{ "op": "reset", "reason": "gone" }])));
+    assert_eq!(reset, Applied::Resubscribe("gone".into()));
+}
+
+#[test]
+fn an_older_revision_is_ignored_and_another_epoch_resubscribes() {
+    let mut newer = item(1, "agent", "new");
+    newer["rev"] = 5.into();
+    let mut m =
+        ChatModel::from_page(&page_of(2, vec![item(0, "user", "hi"), newer], None)).unwrap();
+    let old = item(1, "agent", "old");
+    assert_eq!(
+        m.apply(&delta(json!([{ "op": "upsert", "item": old }]))),
+        Applied::Changed {
+            ids: vec![],
+            refetch: vec![]
+        }
+    );
+    assert_eq!(m.by_id("id-1").unwrap()["text"], "new");
+    let mut other = delta(json!([]));
+    other["epoch"] = 4.into();
+    assert!(matches!(m.apply(&other), Applied::Resubscribe(_)));
+    assert!(matches!(
+        m.apply(&delta(json!([{ "op": "reset", "reason": "x" }]))),
+        Applied::Resubscribe(_)
+    ));
+}
+
+#[test]
+fn order_has_placeholders_for_items_above_while_there_are_any() {
+    let m = ChatModel::from_page(&page_of(
+        5,
+        vec![item(3, "user", "a"), item(4, "agent", "b")],
+        Some(3),
+    ))
+    .unwrap();
+    assert_eq!(
+        m.order(),
+        vec![
+            placeholder(0),
+            placeholder(1),
+            placeholder(2),
+            "id-3".into(),
+            "id-4".into()
+        ]
+    );
+    assert_eq!(m.above(), 3);
+    let start = ChatModel::from_page(&page_of(
+        5,
+        vec![item(3, "user", "a"), item(4, "agent", "b")],
+        None,
+    ))
+    .unwrap();
+    assert_eq!(start.order(), vec!["id-3".to_string(), "id-4".into()]);
+}
+
+fn posts(out: &[Out]) -> Vec<&Envelope> {
+    out.iter()
+        .filter_map(|o| match o {
+            Out::Page(e) => {
+                assert!(check_host(e).is_ok(), "{} {:?}", e.t, check_host(e));
+                Some(e)
+            }
+            Out::Hub(_) => None,
+        })
+        .collect()
+}
+
+fn calls(out: &[Out]) -> Vec<&Call> {
+    out.iter()
+        .filter_map(|o| match o {
+            Out::Hub(c) => Some(c),
+            Out::Page(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_page_gets_the_whole_chat_once_both_the_page_and_the_chat_are_ready() {
+    let mut pane = ChatPane::new(CHAT);
+    let out = pane.start();
+    assert_eq!(calls(&out)[0].op, "chat.subscribe");
+    assert_eq!(calls(&out)[0].args["chat"], CHAT);
+    assert!(pane.on_page_ready().is_empty(), "no chat yet");
+    let out = pane.on_hub(HubIn::Page(page_of(1, vec![item(0, "user", "hi")], None)));
+    let sent = posts(&out);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].t, "chat.update");
+    let b = sent[0].b.as_ref().unwrap();
+    assert_eq!(b["full"], true);
+    assert_eq!(b["order"], json!(["id-0"]));
+    // A reloaded page says sys.ready again and gets it all again.
+    assert_eq!(posts(&pane.on_page_ready()).len(), 1);
+}
+
+#[test]
+fn a_long_chat_goes_in_chunks_and_the_full_one_comes_last() {
+    let items: Vec<Value> = (0..600).map(|n| item(n, "user", "x")).collect();
+    let mut pane = ChatPane::new(CHAT);
+    pane.on_page_ready();
+    let out = pane.on_hub(HubIn::Page(page_of(600, items, None)));
+    let sent = posts(&out);
+    let fulls: Vec<bool> = sent
+        .iter()
+        .map(|e| e.b.as_ref().unwrap()["full"] == true)
+        .collect();
+    assert_eq!(fulls, vec![false, false, true]);
+    let carried: usize = sent
+        .iter()
+        .map(|e| e.b.as_ref().unwrap()["items"].as_array().unwrap().len())
+        .sum();
+    assert_eq!(carried, 600);
+}
+
+#[test]
+fn what_the_page_sends_becomes_hub_calls() {
+    let mut pane = ChatPane::new(CHAT);
+    let send = Envelope::event(
+        "chat.send",
+        Some(json!({ "text": "hello", "attachments": [], "mode": "queue" })),
+    );
+    let out = pane.on_page(&send);
+    assert_eq!(
+        calls(&out),
+        vec![&Call {
+            op: "chat.send",
+            args: json!({ "chat": CHAT, "text": "hello", "queue": true }),
+            tag: None
+        }]
+    );
+    let blank = Envelope::event(
+        "chat.send",
+        Some(json!({ "text": "  ", "attachments": [], "mode": "queue" })),
+    );
+    assert!(pane.on_page(&blank).is_empty());
+    let out = pane.on_page(&Envelope::event("chat.cancel", Some(json!({}))));
+    assert_eq!(calls(&out)[0].op, "chat.stop");
+}
+
+/// Runs the pane against the replay until nothing is due; returns what was posted.
+fn run(
+    pane: &mut ChatPane,
+    replay: &mut Replay,
+    mut out: Vec<Out>,
+    now: &mut u64,
+) -> Vec<Envelope> {
+    let mut posted = Vec::new();
+    loop {
+        while let Some(o) = out.pop() {
+            match o {
+                Out::Page(e) => {
+                    assert!(check_host(&e).is_ok(), "{} {:?}", e.t, check_host(&e));
+                    posted.push(e);
+                }
+                Out::Hub(c) => {
+                    for h in replay.call(&c, *now) {
+                        out.extend(pane.on_hub(h));
+                    }
+                }
+            }
+        }
+        let Some(at) = replay.next_due() else { break };
+        *now = at;
+        for h in replay.poll(at) {
+            out.extend(pane.on_hub(h));
+        }
+    }
+    posted
+}
+
+#[test]
+fn the_replay_plays_its_session_and_streams_an_answer_to_a_send() {
+    let mut pane = ChatPane::new(CHAT);
+    let mut replay = Replay::new(CHAT);
+    let mut now = 1_000_000;
+    let start = pane.start();
+    let mut ready = pane.on_page_ready();
+    ready.extend(start);
+    let posted = run(&mut pane, &mut replay, ready, &mut now);
+    let m = pane.model().unwrap();
+    let held = m.len();
+    assert!(held > PLAYED, "the session loaded");
+    assert!(posted.iter().any(|e| e.b.as_ref().unwrap()["full"] == true));
+    assert_eq!(m.meta["state"], "idle");
+
+    let send = Envelope::event(
+        "chat.send",
+        Some(json!({ "text": "Hi there", "attachments": [], "mode": "queue" })),
+    );
+    let out = pane.on_page(&send);
+    let posted = run(&mut pane, &mut replay, out, &mut now);
+    let m = pane.model().unwrap();
+    assert_eq!(m.len(), held + 2);
+    let last: Vec<&Value> = m.items().collect();
+    assert_eq!(last[held]["text"], "Hi there");
+    let answer = last[held + 1]["text"].as_str().unwrap();
+    assert!(answer.contains("8 characters"), "{answer}");
+    // It came in pieces: many partial updates, each with the answer as it stood.
+    let pieces = posted
+        .iter()
+        .filter(|e| {
+            e.b.as_ref().unwrap()["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|i| i["kind"] == "agent")
+        })
+        .count();
+    assert!(pieces > 5, "{pieces}");
+    assert_eq!(m.meta["state"], "idle");
+}
+
+#[test]
+fn stop_cuts_the_answer_where_it_stood_and_the_pane_keeps_in_step() {
+    let mut pane = ChatPane::new(CHAT);
+    let mut replay = Replay::new(CHAT);
+    let mut now = 5_000;
+    let mut first = pane.start();
+    first.extend(pane.on_page_ready());
+    run(&mut pane, &mut replay, first, &mut now);
+    let held = pane.model().unwrap().len();
+    let send = Envelope::event(
+        "chat.send",
+        Some(json!({ "text": "Go", "attachments": [], "mode": "queue" })),
+    );
+    for o in pane.on_page(&send) {
+        if let Out::Hub(c) = o {
+            replay.call(&c, now);
+        }
+    }
+    // Let a few pieces through, then stop.
+    let mut seen = 0;
+    while seen < 4 {
+        let at = replay.next_due().unwrap();
+        now = at;
+        for h in replay.poll(at) {
+            if matches!(h, HubIn::Delta(_)) {
+                seen += 1;
+            }
+            pane.on_hub(h);
+        }
+    }
+    let stop = pane.on_page(&Envelope::event("chat.cancel", Some(json!({}))));
+    run(&mut pane, &mut replay, stop, &mut now);
+    // Then the replay's state and the pane's agree: a subscribe now gives what the pane holds.
+    let m = pane.model().unwrap();
+    let again = replay.call(
+        &Call {
+            op: "chat.subscribe",
+            args: json!({ "chat": CHAT, "tail": 200 }),
+            tag: None,
+        },
+        now,
+    );
+    let HubIn::Page(page) = &again[0] else {
+        panic!("a page")
+    };
+    let fresh = ChatModel::from_page(page).unwrap();
+    assert_eq!(fresh.len(), m.len());
+    assert!(m.len() > held);
+    for (a, b) in fresh.items().zip(m.items()) {
+        assert_eq!(a["text"], b["text"]);
+    }
+    assert_eq!(m.meta["state"], "idle");
+}
+
+#[test]
+fn scrolling_up_fetches_earlier_items_through_chat_page() {
+    let mut pane = ChatPane::new(CHAT);
+    let mut replay = Replay::new(CHAT);
+    let mut now = 0;
+    // A short tail, so there is something above.
+    replay.call(
+        &Call {
+            op: "chat.subscribe",
+            args: json!({ "chat": CHAT }),
+            tag: None,
+        },
+        now,
+    );
+    let HubIn::Page(page) = replay
+        .call(
+            &Call {
+                op: "chat.subscribe",
+                args: json!({ "chat": CHAT, "tail": 10 }),
+                tag: None,
+            },
+            now,
+        )
+        .remove(0)
+    else {
+        panic!("a page")
+    };
+    pane.on_page_ready();
+    let first = pane.on_hub(HubIn::Page(page));
+    let posted = run(&mut pane, &mut replay, first, &mut now);
+    assert!(posted.iter().any(|e| e.b.as_ref().unwrap()["full"] == true));
+    // The order as the page last got it (the played items came after the full update).
+    let order: Vec<Value> = pane
+        .model()
+        .unwrap()
+        .order()
+        .into_iter()
+        .map(Value::from)
+        .collect();
+    let low = order
+        .iter()
+        .position(|id| !id.as_str().unwrap().starts_with("n:"))
+        .unwrap();
+    assert!(low > 0, "placeholders above");
+    let ask = Envelope::request(
+        "chat.fetchEarlier",
+        7,
+        Some(json!({ "before": order[low], "count": 5 })),
+    );
+    let out = pane.on_page(&ask);
+    assert_eq!(calls(&out)[0].op, "chat.page");
+    let posted = run(&mut pane, &mut replay, out, &mut now);
+    let reply = posted.iter().find(|e| e.re == Some(7)).unwrap();
+    assert_eq!(reply.ok, Some(true));
+    assert_eq!(
+        reply.b.as_ref().unwrap()["items"].as_array().unwrap().len(),
+        5
+    );
+    let update = posted.iter().find(|e| e.t == "chat.update").unwrap();
+    let new_order = update.b.as_ref().unwrap()["order"].as_array().unwrap();
+    assert_eq!(
+        new_order.len(),
+        order.len(),
+        "placeholders became ids, nothing moved"
+    );
+    assert!(!new_order[low - 1].as_str().unwrap().starts_with("n:"));
+}
+
+#[test]
+fn the_page_loads_the_bridge_then_the_shim_then_v2() {
+    let html = chat_html(&Urls {
+        v2: "/v2/",
+        compat: "/chat/compat.js",
+        boot: &["/chat/boot.js"],
+        css: &["/chat/theme.css"],
+    });
+    let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} missing"));
+    assert!(at("/bridge.js") < at("/chat/compat.js"));
+    assert!(at("/chat/compat.js") < at("/chat/boot.js"));
+    assert!(at("/chat/boot.js") < at("/v2/chat.js"));
+    assert!(at("/chat/theme.css") < at("/v2/chat.css"));
+    assert!(!html.contains("<script>"), "no inline script");
+    assert!(html.contains("id=\"input\"") && html.contains("id=\"log\""));
+    for t in [
+        "sys.visibility",
+        "sys.stateSave",
+        "init.state",
+        "chat.send",
+        "chat.cancel",
+        "chat.fetchEarlier",
+        "chat.update",
+        "acquireVsCodeApi",
+    ] {
+        assert!(COMPAT_JS.contains(t), "{t}");
+    }
+}
+
+#[test]
+fn an_item_out_of_step_is_fetched_again_around_its_n() {
+    let mut pane = ChatPane::new(CHAT);
+    let mut replay = Replay::new(CHAT);
+    let mut now = 0;
+    let mut first = pane.start();
+    first.extend(pane.on_page_ready());
+    run(&mut pane, &mut replay, first, &mut now);
+    let m = pane.model().unwrap();
+    let (n, want) = m
+        .items()
+        .find(|i| i["kind"] == "agent")
+        .map(|i| (i["n"].as_u64().unwrap(), i["text"].clone()))
+        .unwrap();
+    let epoch = m.epoch;
+    // A piece of text the pane cannot place (as after a lost delta): it asks for the item, once.
+    let bad = json!({ "chat": CHAT, "epoch": epoch, "ops": [{ "op": "text", "n": n, "field": "text", "at": 1, "add": "?" }] });
+    let out = pane.on_hub(HubIn::Delta(bad.clone()));
+    let asked = calls(&out);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].op, "chat.page");
+    assert_eq!(asked[0].args["around"], n);
+    assert!(
+        calls(&pane.on_hub(HubIn::Delta(bad))).is_empty(),
+        "already asked"
+    );
+    let posted = run(&mut pane, &mut replay, out, &mut now);
+    let update = posted.iter().find(|e| e.t == "chat.update").unwrap();
+    let items = update.b.as_ref().unwrap()["items"].as_array().unwrap();
+    assert!(items.iter().any(|i| i["n"] == n && i["text"] == want));
+    assert_eq!(pane.model().unwrap().epoch, epoch, "no new subscription");
+}
+
+#[test]
+fn a_permission_decision_becomes_permission_answer() {
+    let mut pane = ChatPane::new(CHAT);
+    let decide = Envelope::event(
+        "chat.decide",
+        Some(json!({ "item": "perm-1", "option": "allow_once" })),
+    );
+    assert_eq!(
+        calls(&pane.on_page(&decide)),
+        vec![&Call {
+            op: "permission.answer",
+            args: json!({ "chat": CHAT, "item": "perm-1", "option": "allow_once" }),
+            tag: None
+        }]
+    );
+}
+
+/// fa-chat-live passes these arguments to the hub as they are: the full form (v2's page cannot
+/// fetch the rest of a cut text) and the tail.
+#[test]
+fn the_subscribe_call_asks_for_the_full_form_and_a_tail() {
+    let mut pane = ChatPane::new(CHAT);
+    let out = pane.start();
+    let call = calls(&out)[0];
+    assert_eq!(call.op, "chat.subscribe");
+    assert_eq!(call.args["form"], "full");
+    assert_eq!(call.args["tail"], fa_chat_pane::pane::TAIL);
+    assert_eq!(call.tag, None);
+}
+
+#[test]
+fn faustiands_header_is_filled_in_to_what_v2s_page_reads() {
+    use fa_chat_pane::pane::page_meta;
+    let hub = json!({ "nickname": "Chat 1", "state": "idle", "cwd": "/w", "account": "claude-2" });
+    let m = page_meta(&hub);
+    for k in ["options", "peers", "queued", "commands"] {
+        assert_eq!(m[k], json!([]), "{k}");
+    }
+    assert_eq!(
+        m["account"],
+        json!({ "id": "claude-2", "tool": "claude", "label": "claude-2" })
+    );
+    assert_eq!(
+        (m["nickname"].as_str(), m["state"].as_str()),
+        (Some("Chat 1"), Some("idle"))
+    );
+    // A v2 header (the replay's) keeps what it has.
+    let v2 = json!({ "account": { "id": "a", "tool": "codex", "label": "Work" }, "queued": ["x"], "options": [{ "id": "mode" }] });
+    let m = page_meta(&v2);
+    assert_eq!(m["account"]["label"], "Work");
+    assert_eq!(m["queued"], json!(["x"]));
+    assert_eq!(m["options"][0]["id"], "mode");
+    assert_eq!(m["peers"], json!([]));
+    // And what the page is sent carries it.
+    let mut pane = ChatPane::new(CHAT);
+    pane.on_page_ready();
+    let mut page = page_of(1, vec![item(0, "user", "hi")], None);
+    page["meta"] = hub;
+    let out = pane.on_hub(HubIn::Page(page));
+    let b = posts(&out)[0].b.clone().unwrap();
+    assert_eq!(b["meta"]["account"]["tool"], "claude");
+    assert_eq!(b["meta"]["commands"], json!([]));
+}

@@ -131,9 +131,17 @@
     const nav = entries("navigation")[0];
     return {
       notes,
+      ua: navigator.userAgent,
       href: location.href,
       origin: location.origin,
       secure: window.isSecureContext,
+      cookies: (() => {
+        try {
+          return document.cookie;
+        } catch (e) {
+          return `error: ${(e && e.message) || e}`;
+        }
+      })(),
       top: window.top === window,
       visibility: document.visibilityState,
       width: window.innerWidth,
@@ -170,7 +178,22 @@
       B.on("probe.frames", (env) => frames(env.b.ms));
       B.on("probe.scroll", (env) => scroll(env.b));
       // Two frames after the page's handlers ran, what they drew is on screen.
-      B.on("probe.painted", (env) => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve({ mark: env.b && env.b.mark, now_ms: performance.now() })))));
+      // A window that is never shown (a hidden run on a desk machine) may get no frames at
+      // all: after half a second the answer goes out anyway and says so.
+      B.on(
+        "probe.painted",
+        (env) =>
+          new Promise((resolve) => {
+            let done = false;
+            const answer = (frames) => {
+              if (done) return;
+              done = true;
+              resolve({ mark: env.b && env.b.mark, now_ms: performance.now(), frames });
+            };
+            requestAnimationFrame(() => requestAnimationFrame(() => answer(true)));
+            setTimeout(() => answer(false), 500);
+          }),
+      );
       // Typing into the composer, as far as a script can: the value is set and the page's
       // own input handler runs.
       B.on("probe.type", (env) => {
