@@ -399,6 +399,36 @@ async fn a_killed_hub_is_started_again_and_the_stream_resets() {
     stop_hub(&a, &scratch).await;
 }
 
+/// A hub that ended `failed` (#155: it let go before it was ever ready) is treated like one that
+/// stopped: the clients still connected do not start another, and it is no crash; an explicit
+/// `ensure_running` starts the next one.
+#[tokio::test]
+async fn a_failed_hub_is_not_restarted_by_reconnects_and_is_no_crash() {
+    let scratch = Scratch::new();
+    let a = HubClient::connect(scratch.opts(true)).await.unwrap();
+    let first = scratch.hub_pid().unwrap();
+    let path = scratch.root().hub_json();
+    let mut j = hub_json::read(&path).unwrap().unwrap();
+    j.state = HubState::Failed;
+    hub_json::write(&path, &j).unwrap();
+    let spawned = scratch.starter.spawned().len();
+    kill(first);
+    let before = a.dials();
+    wait_until("three reconnect rounds", Duration::from_secs(10), || {
+        a.dials() >= before + 3
+    })
+    .await;
+    assert_eq!(scratch.starter.spawned().len(), spawned, "no restart");
+    assert_eq!(scratch.hub_state(), Some(HubState::Failed));
+
+    let b = HubClient::connect(scratch.opts(true)).await.unwrap();
+    let second = scratch.hub_pid().unwrap();
+    assert_ne!(second, first, "a new hub process");
+    let j = hub_json::read(&path).unwrap().unwrap();
+    assert!(j.crashes.is_empty(), "failed is no crash: {:?}", j.crashes);
+    stop_hub(&b, &scratch).await;
+}
+
 /// A start that fails says so at once, with what the hub printed.
 #[tokio::test]
 async fn a_failed_start_carries_the_log_tail() {

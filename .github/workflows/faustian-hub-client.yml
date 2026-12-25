@@ -79,7 +79,8 @@ jobs:
           if [ "${{ runner.os }}" = Windows ]; then
             left=$(tasklist //FI "IMAGENAME eq faustian-hubd-stub.exe" //NH | grep -ci faustian-hubd-stub || true)
           else
-            left=$(pgrep -f faustian-hubd-stub | wc -l | tr -d " ")
+            # pgrep exits 1 when nothing matches; that is the good case, not a failure.
+            left=$({ pgrep -f faustian-hubd-stub || true; } | wc -l | tr -d " ")
           fi
           echo "hub processes left: $left"
           if [ "$left" != 0 ]; then echo "::error::the tests left $left hub process(es) running"; exit 1; fi

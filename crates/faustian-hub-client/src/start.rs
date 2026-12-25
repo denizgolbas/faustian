@@ -288,17 +288,46 @@ fn spawn_detached(program: &HubProgram, root: &Root) -> io::Result<Spawned> {
 #[cfg(unix)]
 fn detach(cmd: &mut Command) {
     use std::os::unix::process::CommandExt;
-    // SAFETY: setsid is async-signal-safe and touches no memory of the parent; it runs in the
-    // child between fork and exec. A new session: no controlling terminal, so closing the
+    // The hub inherits no descriptor but its stdio. Where pipes cannot be made close-on-exec
+    // atomically (macOS has no pipe2), a spawn on another thread of this process can be between
+    // `pipe` and setting FD_CLOEXEC when this child forks, and the child would carry that pipe's
+    // write end into the hub, which outlives everyone. The other spawn waits for EOF on that pipe
+    // to learn that its exec worked, so it would wait for as long as the hub runs (seen with six
+    // `ensure_running` at once). So every descriptor above stderr is marked close-on-exec here.
+    let max = open_max();
+    // SAFETY: setsid and fcntl are async-signal-safe and touch no memory of the parent; they run
+    // in the child between fork and exec. A new session: no controlling terminal, so closing the
     // terminal or Ctrl+C in it does not reach the hub.
     unsafe {
-        cmd.pre_exec(|| {
+        cmd.pre_exec(move || {
             if libc::setsid() == -1 {
                 return Err(io::Error::last_os_error());
+            }
+            for fd in 3..max {
+                let flags = libc::fcntl(fd, libc::F_GETFD);
+                if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
+                    libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+                }
             }
             Ok(())
         });
     }
+}
+
+/// How many descriptors a process may have open (the soft limit), capped so the sweep in
+/// [`detach`] stays short. Read in the parent: getrlimit is not on the async-signal-safe list.
+#[cfg(unix)]
+fn open_max() -> libc::c_int {
+    const CAP: libc::rlim_t = 65_536;
+    let mut lim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit writes only into `lim`.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } != 0 || lim.rlim_cur == 0 {
+        return 4096;
+    }
+    lim.rlim_cur.min(CAP) as libc::c_int
 }
 
 #[cfg(windows)]
@@ -355,6 +384,54 @@ fn file_tail(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A descriptor this process left inheritable (as a pipe on another thread is for a moment
+    /// on macOS) does not reach the hub: once our end is closed, its reader sees EOF while the
+    /// spawned process still runs.
+    #[cfg(unix)]
+    #[test]
+    fn the_hub_inherits_no_stray_descriptor() {
+        let d = tempfile::tempdir().unwrap();
+        let root = Root::new(d.path());
+        let mut fds = [0 as libc::c_int; 2];
+        // SAFETY: pipe writes two descriptors into `fds`; plain pipe, so not close-on-exec.
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        let spawned = spawn_detached(&HubProgram::new("/bin/sleep").arg("30"), &root).unwrap();
+        // SAFETY: closes our own write end, and polls and reads our own read end.
+        let (ready, n) = unsafe {
+            libc::close(fds[1]);
+            let mut p = libc::pollfd {
+                fd: fds[0],
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let ready = libc::poll(&mut p, 1, 10_000);
+            let mut b = [0u8; 1];
+            let n = if ready > 0 {
+                libc::read(fds[0], b.as_mut_ptr().cast(), 1)
+            } else {
+                -1
+            };
+            libc::close(fds[0]);
+            (ready, n)
+        };
+        let alive = spawned.status.0.lock().unwrap().is_none();
+        // SAFETY: signals the child this test spawned.
+        unsafe { libc::kill(spawned.pid as libc::pid_t, libc::SIGKILL) };
+        let (lock, cv) = &*spawned.status;
+        let (st, _) = cv
+            .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(10), |s| {
+                s.is_none()
+            })
+            .unwrap();
+        assert!(st.is_some(), "the child is reaped");
+        assert!(alive, "the child still ran when the pipe was checked");
+        assert_eq!(
+            (ready, n),
+            (1, 0),
+            "EOF: the child holds no copy of the pipe"
+        );
+    }
 
     #[test]
     fn tails_start_at_a_whole_line() {

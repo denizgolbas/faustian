@@ -14,7 +14,7 @@ L=crates/faustian-link
 
 # name @@ file @@ exact text @@ replacement @@ suite (each text must occur exactly once in its file;
 # the suite is the test that must go red: hub = this crate's integration test, chunks = the
-# faustian-link chunk test)
+# faustian-link chunk test, lib-unix = this crate's unit tests, for code built on unix only)
 MUTANTS=(
   "failed start not noticed@@$C/src/start.rs@@&& !status.success()@@&& false@@hub"
   "ready never required before the probe@@$C/src/start.rs@@j.state == HubState::Ready &&@@j.state != HubState::Ready &&@@hub"
@@ -23,6 +23,8 @@ MUTANTS=(
   "silent hub taken for no hub@@$C/src/client.rs@@Err(_) => Err(LinkError::Timeout(format!(@@Err(_) => Err(LinkError::NotRunning(format!(@@hub"
   "reconnect never starts the hub@@$C/src/client.rs@@dial.armed.store(true, Ordering::Release);@@dial.armed.store(false, Ordering::Release);@@hub"
   "a clean stop counts as a crash@@$C/src/client.rs@@HubState::Starting | HubState::Ready | HubState::Draining)@@HubState::Starting | HubState::Ready | HubState::Draining | HubState::Stopping)@@hub"
+  "a failed hub counts as a crash@@$C/src/client.rs@@HubState::Starting | HubState::Ready | HubState::Draining)@@HubState::Starting | HubState::Ready | HubState::Draining | HubState::Failed)@@hub"
+  "the hub inherits stray descriptors@@$C/src/start.rs@@if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {@@if false && flags >= 0 {@@lib-unix"
   "hub replay skips one delta@@$C/src/bin/hubd_stub.rs@@.filter(|(k, _)| *k > n)@@.filter(|(k, _)| *k > n + 1)@@hub"
   "hub never replays (always reset)@@$C/src/bin/hubd_stub.rs@@Some((e, n)) if e == epoch &&@@Some((e, n)) if e != epoch &&@@hub"
   "link re-opens without since@@$L/src/client.rs@@(Resume::EpochSeq, Some(epoch), Some(seq)) => {@@(Resume::EpochSeq, Some(epoch), Some(seq)) if false => {@@hub"
@@ -39,6 +41,7 @@ restore() { if [ -n "$backup" ]; then cp "$backup" "$target"; rm -f "$backup"; b
 trap restore EXIT
 
 killed=0
+skipped=0
 survived=()
 for m in "${MUTANTS[@]}"; do
   name=${m%%@@*}; rest=${m#*@@}
@@ -48,6 +51,11 @@ for m in "${MUTANTS[@]}"; do
   case $suite in
     hub) tests=(-p faustian-hub-client --features test-hub-stub --test hub) ;;
     chunks) tests=(-p faustian-link --test chunks) ;;
+    lib-unix)
+      case "${OSTYPE:-}" in
+        msys* | cygwin* | win32*) echo "skipped:  $name (unix only)"; skipped=$((skipped + 1)); continue ;;
+      esac
+      tests=(-p faustian-hub-client --features test-hub-stub --lib) ;;
     *) echo "::error::mutant '$name': unknown suite '$suite'"; exit 2 ;;
   esac
   target=$file
@@ -75,7 +83,7 @@ for m in "${MUTANTS[@]}"; do
   fi
   restore
 done
-total=${#MUTANTS[@]}
+total=$((${#MUTANTS[@]} - skipped))
 echo "mutants killed: $killed of $total"
 if [ ${#survived[@]} -gt 0 ]; then
   printf '::error::mutant survived: %s\n' "${survived[@]}"
