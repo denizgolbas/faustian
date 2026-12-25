@@ -188,7 +188,22 @@ fn ring(accounts: &[String], parts: &[String], chat: bool) -> Ring {
         .with_home(&Stop::island(CHAT))
 }
 
+/// An action of the key table with the chords that run it on this OS: what a menu bar item
+/// is made of. The chord text is the table's (`cmd-shift-p`), which is also GPUI's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shortcut {
+    pub action: String,
+    pub args: Option<Value>,
+    /// Every chord bound to the action with these arguments, sorted.
+    pub chords: Vec<String>,
+    /// The app keeps these chords while an island has the keyboard.
+    pub reserved: bool,
+    /// What the app does for it today; `None`: nothing yet.
+    pub app: Option<AppAction>,
+}
+
 pub struct Focus {
+    platform: Platform,
     handover: Handover,
     accounts: Vec<String>,
     /// The shell page's parts that have something to focus, as it last said.
@@ -205,6 +220,7 @@ impl Focus {
     pub fn new(platform: Platform) -> Self {
         let table = KeyTable::builtin(DEFAULT).expect("the default key table is built in");
         Self {
+            platform,
             handover: Handover::new(ring(&[], &[], false), table, platform),
             accounts: Vec::new(),
             parts: Vec::new(),
@@ -225,6 +241,32 @@ impl Focus {
     /// The chords the app keeps while the island has the keyboard (the key table's).
     pub fn reserved(&self) -> Vec<String> {
         self.handover.reserved()
+    }
+
+    /// The key table in force as a menu bar needs it: each action once per set of arguments,
+    /// with its chords on this OS, in the order of the action ids.
+    pub fn shortcuts(&self) -> Vec<Shortcut> {
+        let mut all: Vec<Shortcut> = Vec::new();
+        for (chord, b) in self.handover.table().bindings(self.platform) {
+            match all
+                .iter_mut()
+                .find(|s| s.action == b.action && s.args == b.args)
+            {
+                Some(s) => s.chords.push(chord.to_string()),
+                None => all.push(Shortcut {
+                    action: b.action.clone(),
+                    args: b.args.clone(),
+                    chords: vec![chord.to_string()],
+                    reserved: b.island,
+                    app: app_action(&b.action, b.args.as_ref()),
+                }),
+            }
+        }
+        all.sort_by(|x, y| {
+            let key = |s: &Shortcut| (s.action.clone(), s.args.as_ref().map(Value::to_string));
+            key(x).cmp(&key(y))
+        });
+        all
     }
 
     /// The effect that puts focus where the window starts: the title.
@@ -587,6 +629,34 @@ mod tests {
         );
         assert_eq!(f.native_focused(TITLE), native(TITLE));
         assert_eq!(f.focus_composer(), [at(CHAT, None, Entry::Composer)]);
+    }
+
+    /// The table as a menu bar reads it: an action once, with all its chords and what the app
+    /// does for it.
+    #[test]
+    fn the_key_table_is_given_as_shortcuts() {
+        let all = Focus::new(Platform::Mac).shortcuts();
+        let of = |action: &str| -> Vec<&Shortcut> {
+            all.iter().filter(|s| s.action == action).collect()
+        };
+        let new_chat = of("chat.new");
+        assert_eq!(new_chat.len(), 1);
+        // (In the table's one spelling: ctrl, alt, shift, cmd, then the key.)
+        assert_eq!(new_chat[0].chords, ["cmd-j", "shift-cmd-j"]);
+        assert!(new_chat[0].reserved && new_chat[0].app == Some(AppAction::NewAgent));
+        assert_eq!(of("app.quit")[0].chords, ["cmd-q"]);
+        // One entry per set of arguments.
+        let goto = of("agent.goto");
+        assert_eq!(goto.len(), 9);
+        assert_eq!(goto[0].app, Some(AppAction::GotoChat(1)));
+        assert_eq!(goto[0].chords, ["cmd-1"]);
+        // Bound, not reserved, nothing in the app yet.
+        let open = of("project.open");
+        assert!(open[0].chords == ["cmd-o"] && !open[0].reserved && open[0].app.is_none());
+        // The other OSes have their own chords.
+        let other = Focus::new(Platform::Linux).shortcuts();
+        let quit = other.iter().find(|s| s.action == "app.quit").unwrap();
+        assert_eq!(quit.chords, ["ctrl-q"]);
     }
 
     #[test]

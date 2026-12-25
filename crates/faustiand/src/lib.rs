@@ -13,6 +13,7 @@
 
 pub mod ask;
 pub mod chats;
+pub mod compaction;
 pub mod daemon;
 pub mod events;
 pub mod hub;

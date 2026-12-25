@@ -237,6 +237,25 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "starred or important only"
     );
     assert_eq!(check_data("chat.resume", Some(&resumed)), "");
+    // A waiting message taken back.
+    let unqueued = serde_json::json!({"chat": "hub:1", "queued": ["third"]});
+    same::<faustian_proto::generated::ops::ChatUnqueueData>(&unqueued, "chat.unqueue");
+    assert_eq!(check_data("chat.unqueue", Some(&unqueued)), "");
+    assert_eq!(
+        check_args(
+            "chat.unqueue",
+            Some(&serde_json::json!({"chat": "hub:1", "index": 0, "text": "second"}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "chat.unqueue",
+            Some(&serde_json::json!({"chat": "hub:1", "index": -1}))
+        ),
+        "",
+        "a place is not below 0"
+    );
     assert_eq!(
         check_args(
             "agent.start",

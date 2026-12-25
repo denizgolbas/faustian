@@ -1158,3 +1158,200 @@ fn the_sign_in_text_has_the_hubs_command_on_its_own_and_makes_none_up() {
         );
     }
 }
+
+#[test]
+fn the_dialogs_earlier_chats_are_this_accounts_in_this_folder_and_one_picked_is_opened_again() {
+    let mut p = ShellPane::new("/w/app", "/v2/tools/");
+    p.on_page_ready();
+    let ask_earlier = area(json!({"op": "newEarlier", "account": "work", "cwd": "/w"}));
+    assert_eq!(
+        ask(
+            &json!({"type": "areaMsg", "area": AREA, "msg": {"op": "newEarlier", "account": "work"}})
+        ),
+        Ask::Earlier {
+            account: "work".into(),
+            cwd: String::new()
+        }
+    );
+    let out = p.on_page(&ask_earlier);
+    let c = calls(&out);
+    assert_eq!((c[0].op, &c[0].args), ("chats.history", &json!({})));
+    let row = |key: &str, account: &str, folder: &str, title: &str| {
+        let mut c = closed();
+        c["key"] = json!(key);
+        c["account"] = json!(account);
+        c["folder"] = json!(folder);
+        c["title"] = json!(title);
+        c
+    };
+    let history = json!([
+        row("hub:1", "work", "/w", "Fix the build"),
+        row("hub:2", "home", "/w", "Another account"),
+        row("hub:4", "work", "/elsewhere", "Another folder"),
+        row("hub:5", "work", "/w", ""),
+    ]);
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(history.clone()),
+    });
+    let m = page_msg(&out);
+    assert_eq!(m["type"], "areaMsg");
+    assert_eq!(
+        m["msg"],
+        json!({"op": "newEarlier", "account": "work", "cwd": "/w", "list": [
+            {"id": "hub:1", "title": "Fix the build", "at": 1_700_000_000_000u64},
+            {"id": "hub:5", "title": "Henüz mesaj yok", "at": 1_700_000_000_000u64}]})
+    );
+    // No folder: the dialog's own (the app's folder); a failed history: an empty menu.
+    let out = p.on_page(&area(json!({"op": "newEarlier", "account": "work"})));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!([row("hub:6", "work", "/w/app", "Here")])),
+    });
+    assert_eq!(page_msg(&out)["msg"]["list"][0]["id"], "hub:6");
+    let out = p.on_page(&ask_earlier);
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Err("down".into()),
+    });
+    assert_eq!(page_msg(&out)["msg"]["list"], json!([]));
+
+    // Started with "hub:1" picked: it opens again (no new agent), the dialog closes, it is
+    // shown and the task goes to it.
+    let out = p.on_page(&area(
+        json!({"op": "newStart", "account": "work", "cwd": "/w",
+        "task": "go on with it", "resume": "hub:1"}),
+    ));
+    let c = calls(&out);
+    assert_eq!(c.len(), 1);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("chat.resume", &json!({"chat": "hub:1"}))
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:1"})),
+    });
+    let closed_msg: Vec<_> = posts(&out)
+        .into_iter()
+        .filter(|e| e.t == "shell.pageMsg")
+        .collect();
+    assert_eq!(
+        closed_msg[0].b.as_ref().unwrap()["msg"]["msg"]["op"],
+        "newDone"
+    );
+    assert_eq!(closed_msg[0].b.as_ref().unwrap()["msg"]["msg"]["ok"], true);
+    assert_eq!(state_of(&out)["areaData"]["chat"], "hub:1");
+    let a = apps(&out);
+    assert_eq!(a[0], &done("chat.resume", "hub:1"));
+    assert_eq!(a[1], &App::Show("hub:1".into()));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "chat.send",
+            &json!({"chat": "hub:1", "text": "go on with it"})
+        )
+    );
+
+    // One that cannot be opened again: the dialog says why and stays.
+    let out = p.on_page(&area(
+        json!({"op": "newStart", "account": "work", "resume": "hub:9"}),
+    ));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Err("no such chat".into()),
+    });
+    let m = page_msg(&out);
+    assert_eq!(
+        (&m["msg"]["ok"], &m["msg"]["error"]),
+        (&json!(false), &json!("no such chat"))
+    );
+    assert!(!apps(&out).iter().any(|a| matches!(a, App::Show(_))));
+
+    // An open chat picked: shown at once, no hub call but the task.
+    p.on_hub(HubIn::List(vec![summary()]));
+    let out = p.on_page(&area(
+        json!({"op": "newStart", "account": "work", "resume": "hub:3"}),
+    ));
+    assert!(calls(&out).is_empty());
+    assert!(apps(&out).contains(&&App::Show("hub:3".into())));
+}
+
+#[test]
+fn a_chat_waiting_on_a_permission_says_so_and_its_running_subagents_are_counted() {
+    use fa_shell_pane::state::PERMISSION_WAITS;
+    let mut c = summary();
+    assert_eq!(chat_row(&c)["ask"], Value::Null);
+    assert_eq!(chat_row(&c)["subagents"], 0);
+    c["subagents"] = json!(2);
+    assert_eq!(chat_row(&c)["subagents"], 2);
+    // Waiting on a question: v2's row draws "İzin: …" with the waiting mark.
+    c["state"] = json!("permission");
+    c["waitingPermission"] = json!(true);
+    c["outcome"] = json!("waiting");
+    let ask = &chat_row(&c)["ask"];
+    assert_eq!(ask["title"], PERMISSION_WAITS);
+    assert_eq!(ask["detail"], "");
+    // Any one of the hub's three ways of saying it is enough.
+    for (k, v) in [
+        ("waitingPermission", json!(true)),
+        ("state", json!("permission")),
+        ("outcome", json!("waiting")),
+    ] {
+        let mut one = summary();
+        one[k] = v;
+        assert!(chat_row(&one)["ask"].is_object(), "{k}");
+    }
+    // The question's title, once the hub gives it.
+    c["permission"] = json!({"title": "touch a file", "item": "i7"});
+    let ask = &chat_row(&c)["ask"];
+    assert_eq!(
+        (&ask["title"], &ask["item"]),
+        (&json!("touch a file"), &json!("i7"))
+    );
+}
+
+#[test]
+fn the_states_account_rows_say_how_to_sign_in_with_home_as_home() {
+    // The app's own first screen (no chat, no account signed in) shows the command; it reads it
+    // from the state's account rows.
+    let list = json!({"accounts": [
+        {"id": "claude", "label": "claude", "tool": "claude", "signedIn": false,
+         "signIn": {"command": "CLAUDE_CONFIG_DIR='/home/u/.fp/accounts/claude' claude", "then": "/login"}},
+        {"id": "work", "label": "work", "tool": "claude", "signedIn": true}]});
+    let mut p = ShellPane::new("/w", "/v2/tools/").with_home(Some("/home/u".into()));
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list.clone()),
+    });
+    let accounts = state_of(&out)["accounts"].clone();
+    assert_eq!(
+        accounts[0]["signIn"],
+        json!({"command": "CLAUDE_CONFIG_DIR=\"$HOME/.fp/accounts/claude\" claude", "then": "/login"})
+    );
+    assert_eq!(accounts[0]["signedIn"], false);
+    assert_eq!(accounts[1]["signIn"], Value::Null);
+    assert!(!accounts.to_string().contains("/home/u"), "{accounts}");
+
+    // No home known: the hub's command as it is; no accounts at all: `claude`, with none.
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list),
+    });
+    assert_eq!(
+        state_of(&out)["accounts"][0]["signIn"]["command"],
+        "CLAUDE_CONFIG_DIR='/home/u/.fp/accounts/claude' claude"
+    );
+    let s = Shell::default().state();
+    assert_eq!(s["accounts"][0]["id"], "claude");
+    assert_eq!(s["accounts"][0]["signIn"], Value::Null);
+}

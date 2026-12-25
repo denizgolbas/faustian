@@ -1,0 +1,145 @@
+//! `accounts.list` for the new agent dialog: each account's plan (from its sign-in), how many of
+//! its chats are at work, and the model and effort choices a new agent of it can start on, from
+//! the settings its agents offered last (kept when they end; another account's when it has none).
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use serde_json::{Value, json};
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fm")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+/// Reads the chat's meta until `want` holds for it; that meta.
+async fn meta_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat}))
+                .await
+                .unwrap();
+            if want(&p["meta"]) {
+                return p["meta"].clone();
+            }
+        }
+    })
+    .await
+    .expect("in time")
+}
+
+async fn account(c: &HubClient, id: &str) -> Value {
+    let r = c.call_raw("accounts.list", json!({})).await.unwrap();
+    r["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == id)
+        .unwrap_or_else(|| panic!("account {id} in {r}"))
+        .clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_says_its_plan_its_agents_at_work_and_what_a_new_one_can_run_on() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("with-effort");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "slow"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    meta_until(&c, &chat, |m| m["state"] == "running").await;
+
+    let a = account(&c, "claude").await;
+    assert_eq!(a["running"], 1, "its chat is in a turn");
+    assert_eq!(
+        a["models"],
+        json!([{"value": "default", "name": "Default (recommended)"},
+            {"value": "opus", "name": "Opus"}, {"value": "haiku", "name": "Haiku"}])
+    );
+    assert_eq!(a["model"], "default");
+    assert_eq!(
+        a["levels"],
+        json!([{"value": "low", "name": "Low"}, {"value": "medium", "name": "Medium"},
+            {"value": "high", "name": "High"}])
+    );
+    assert_eq!(a["level"], "medium");
+    assert!(a.get("plan").is_none(), "no plan said");
+
+    // The plan its sign-in names.
+    std::fs::write(
+        root.path().join("accounts/claude/.claude.json"),
+        r#"{"oauthAccount": {"accountUuid": "0", "planDisplayName": "Claude Max"}}"#,
+    )
+    .unwrap();
+    assert_eq!(account(&c, "claude").await["plan"], "Claude Max");
+
+    // Stopped, then closed: none at work, the choices kept.
+    c.call_raw("chat.stop", json!({"chat": chat}))
+        .await
+        .unwrap();
+    meta_until(&c, &chat, |m| m["state"] == "idle").await;
+    assert_eq!(account(&c, "claude").await["running"], 0);
+    c.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let a = account(&c, "claude").await;
+    assert_eq!(a["running"], 0);
+    assert_eq!(
+        a["models"].as_array().unwrap().len(),
+        3,
+        "kept after the agent ended"
+    );
+    assert_eq!(a["level"], "medium");
+
+    // An account with no chat yet offers another account's choices.
+    std::fs::create_dir_all(root.path().join("accounts/work")).unwrap();
+    let w = account(&c, "work").await;
+    assert_eq!(w["running"], 0);
+    assert_eq!(w["models"], a["models"]);
+    assert_eq!(w["levels"], a["levels"]);
+    stop(c, &root).await;
+}

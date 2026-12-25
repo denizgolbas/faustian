@@ -203,6 +203,27 @@ pub fn outcome_text(
 }
 
 /// One chat row as v2's shell reads it (its `state.chats` entries).
+/// The question a chat waits on, as v2's row reads it (`ask {title, detail, item}`: "İzin:
+/// <title>" with the waiting mark, the "Seni bekliyor" group): none when it waits on none. The
+/// hub's row says only that it waits (`waitingPermission`, state `permission`, outcome
+/// `waiting`); a `permission {title, item}` there is read when it comes.
+pub fn permission_ask(c: &Value) -> Value {
+    let waits =
+        c["waitingPermission"] == true || c["state"] == "permission" || c["outcome"] == "waiting";
+    if !waits {
+        return Value::Null;
+    }
+    let title = c["permission"]["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or(PERMISSION_WAITS);
+    json!({ "title": title, "detail": "", "item": c["permission"]["item"].clone() })
+}
+
+/// A permission question's words in the row when the hub gives no title for it.
+pub const PERMISSION_WAITS: &str = "onayını bekliyor";
+
 pub fn chat_row(c: &Value) -> Value {
     let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
     let last = c["lastActivity"].as_u64().unwrap_or(0);
@@ -237,10 +258,10 @@ pub fn chat_row(c: &Value) -> Value {
         "starred": c["starred"] == true,
         "important": c["important"] == true,
         "trail": [],
-        // A count (v2 writes "· N alt ajan" for a truthy one): none.
-        "subagents": 0,
+        // How many of its subagents run now (v2 writes "· N alt ajan" for a truthy one).
+        "subagents": c["subagents"].as_u64().unwrap_or(0),
         "live": null,
-        "ask": null,
+        "ask": permission_ask(c),
         "under": "",
         "orphan": false,
         "kids": 0,
@@ -269,6 +290,16 @@ fn accounts_or_claude(accounts: &[Account]) -> Vec<(String, String, Option<bool>
     out
 }
 
+/// How to sign `account` in, as the hub says it (`accounts.list`'s `signIn {command, then}`):
+/// none for an account it gives none for, or one it does not list.
+fn sign_in_of(accounts: &[Account], account: &str) -> Value {
+    accounts
+        .iter()
+        .find(|a| a.id == account)
+        .and_then(|a| a.sign_in.clone())
+        .unwrap_or(Value::Null)
+}
+
 impl Shell {
     /// The `state` message the page draws (v2's every top-level key; the agents area drawn).
     pub fn state(&self) -> Value {
@@ -276,6 +307,7 @@ impl Shell {
             .into_iter()
             .map(|(id, label, signed, tool)| {
                 json!({
+                    "signIn": sign_in_of(&self.accounts, &id),
                     "id": id, "tool": tool, "label": label, "plan": "", "used": 0,
                     "color": CLAUDE_COLOR, "h5": null, "week": null, "opens": [],
                     "signedIn": signed.unwrap_or(true), "expired": false, "noCredit": false,
@@ -541,6 +573,15 @@ pub enum Ask {
     HistoryDays(u32),
     /// Open a closed chat again and show it ("Kaldığı yerden devam et"), or show an open one.
     Resume(String),
+    /// The new agent dialog's "Şuradan devam" menu: this account's earlier chats in this folder
+    /// (v2's `newEarlier`; `cwd` empty for the dialog's default folder).
+    Earlier { account: String, cwd: String },
+    /// The new agent dialog started with an earlier chat picked there (`newStart {resume}`):
+    /// that chat opens again instead of a new one, and the task goes to it as a message.
+    ResumeWith {
+        chat: String,
+        prompt: Option<String>,
+    },
     /// Anything else: nothing to do yet.
     Nothing,
 }
@@ -600,6 +641,17 @@ pub fn ask(m: &Value) -> Ask {
                     _ => Ask::Nothing,
                 },
                 Some("resume") => text(&a["id"]).map_or(Ask::Nothing, Ask::Resume),
+                Some("newEarlier") => match text(&a["account"]) {
+                    Some(account) => Ask::Earlier {
+                        account,
+                        cwd: text(&a["cwd"]).unwrap_or_default(),
+                    },
+                    None => Ask::Nothing,
+                },
+                Some("newStart") if text(&a["resume"]).is_some() => Ask::ResumeWith {
+                    chat: text(&a["resume"]).unwrap_or_default(),
+                    prompt: text(&a["task"]),
+                },
                 Some("newStart") => match text(&a["account"]) {
                     Some(account) => Ask::Start(Start {
                         account,
@@ -614,6 +666,25 @@ pub fn ask(m: &Value) -> Ask {
         }
         _ => Ask::Nothing,
     }
+}
+
+/// The longest "Şuradan devam" menu.
+pub const EARLIER_MAX: usize = 20;
+
+/// The new agent dialog's "Şuradan devam" menu (`areaMsg {op: "newEarlier", account, cwd,
+/// list}`): the closed chats (`chats.history`, newest first) of `account` in `folder`, as
+/// `{id, title, at}`.
+pub fn earlier(history: &[Value], account: &str, cwd: &str, folder: &str) -> Value {
+    let list: Vec<Value> = history
+        .iter()
+        .filter(|c| c["account"] == account && c["folder"] == folder)
+        .take(EARLIER_MAX)
+        .map(|c| {
+            let row = history_row(c);
+            json!({ "id": row["id"], "title": row["title"], "at": row["at"] })
+        })
+        .collect();
+    area_msg(json!({ "op": "newEarlier", "account": account, "cwd": cwd, "list": list }))
 }
 
 /// The new agent dialog's answer: started, or why not (`areaMsg {op: "newDone"}`).

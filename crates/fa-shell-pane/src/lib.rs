@@ -21,6 +21,8 @@
 //! | `chat.send {chat, text: "Devam et"}` | a row's `act: "continue"`, [`ShellPane::go_on`] | [`App::Called`] |
 //! | `chats.history` | `route: "history"`, [`ShellPane::route`] | the history view's data (`areaData.history`) |
 //! | `chat.resume {chat}` | `resume` (history's "Kaldığı yerden devam et"), [`ShellPane::resume`] | the chat shown, the view back on the chats; an open chat is shown without the call |
+//! | `chats.history` | the new agent dialog's `newEarlier {account, cwd}` ("Şuradan devam") | `newEarlier {account, cwd, list}` to the dialog: that account's closed chats in that folder ([`state::earlier`]) |
+//! | `chat.resume {chat}`, then `chat.send {chat, text}` | `newStart {resume, task?}` (an earlier chat picked in the dialog) | the dialog closes (`newDone`), the chat shown, its task sent; or the dialog says why |
 
 pub mod pane;
 pub mod state;

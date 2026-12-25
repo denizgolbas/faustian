@@ -504,6 +504,32 @@ fn the_chat_pages_newer_parts_say_what_a_screen_reader_needs() {
             sub["focusable"] == true && sub["st"]["expanded"] == "false",
             "{sub}"
         );
+        // A change's lines: a sign in the line number column (generated content, so the line's
+        // text stays as v2 wrote it), with a word for a reader where the engine has alternative
+        // text for generated content; added and removed no longer differ by colour only.
+        let lines = d.chat(
+            "return [...document.querySelectorAll('#log .diff .l.a, #log .diff .l.d')].map((l) => \
+               [l.classList.contains('a') ? 'a' : 'd', \
+                getComputedStyle(l.querySelector(':scope > .ln'), '::before').content, \
+                l.textContent]).concat([[CSS.supports('content', '\"a\" / \"b\"')]]);",
+        )?;
+        let alt = lines[2][0] == true;
+        let sign = |mark: &str, tr_word: &'static str, en: &'static str| {
+            if alt {
+                format!("\"{mark}\" / \"{}\"", word(tr_word, en))
+            } else {
+                format!("\"{mark}\"")
+            }
+        };
+        assert_eq!(
+            lines,
+            json!([
+                ["d", sign("−", "silindi", "removed"), "old"],
+                ["a", sign("+", "eklendi", "added"), "new"],
+                [alt],
+            ]),
+            "a change's lines are not marked"
+        );
         // The buttons that open a menu say so; the model's says what it is.
         for name in ["Komutlar", "Çalışma şekli", word("Ayarlar: ", "Settings: ")] {
             let b = node(&tree, "button", name);
@@ -540,8 +566,17 @@ fn the_chat_pages_newer_parts_say_what_a_screen_reader_needs() {
         node(&tree, "menuitem", "/review, Review the changes");
         d.chat(&press("Escape", "Escape", ""))?;
 
-        // A copy button (a click is the browser's Enter on a focused button).
-        d.chat("const b = document.querySelector('#log .step button.copy'); b.focus(); b.click(); return true;")?;
+        // A copy button is seen when it has focus, not only under the pointer (read without
+        // v2's fade, which a hidden page does not play); pressed (a click is the browser's Enter
+        // on a focused button), "Kopyalandı" is said.
+        let seen = d.chat(
+            "const b = document.querySelector('#log .user button.copy'); \
+             b.style.transition = 'none'; const rest = getComputedStyle(b).opacity; b.focus(); \
+             const focused = getComputedStyle(b).opacity; b.blur(); b.style.transition = ''; \
+             return [rest, focused];",
+        )?;
+        assert_eq!(seen, json!(["0", "1"]), "a focused copy button is not seen");
+        d.chat("const b = document.querySelector('#log .user button.copy'); b.focus(); b.click(); return true;")?;
         said(d, "chat", word("Kopyalandı", "Copied"))?;
 
         // A message sent while the agent works waits in the queue, a list.

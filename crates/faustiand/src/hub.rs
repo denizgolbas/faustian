@@ -12,7 +12,9 @@
 //! - `chat.subscribe {chat, tail?, since?}` → `ChatPage` (answered in the chat lane), then
 //!   `chat.delta` events; `chat.unsubscribe {sub}`
 //! - `chat.page {chat, before?|after?|around?, limit?}` → `ChatPage`
-//! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn, drops waiting messages
+//! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn; the next waiting message
+//!   goes once it has ended (as v2)
+//! - `chat.unqueue {chat, index, text?}` → `{chat, queued}`: takes a waiting message back
 //! - `chat.close {chat, stop?}` → `{chat, closed}`: as a tab's close button: the agent ends and
 //!   the chat leaves the open list (`chat.gone`) for the history; a chat at work needs
 //!   `stop: true` (its turn ends, waiting messages are dropped), else `NEEDS_CONFIRM`
@@ -36,7 +38,8 @@
 //!   agent's open permission question (a `permission` item, state `open`; the chat's state is
 //!   `permission` meanwhile) with an "allow once" or "reject" option. Questions still open when
 //!   the turn stops or ends are answered "cancelled".
-//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn, signIn?}]}` (folders
+//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn, signIn?, plan?, running,
+//!   models, model, levels, level}]}` (folders
 //!   under `<root>/accounts`); one not signed in has `signIn: {command, then}`, the command to
 //!   paste in a terminal and what to type in it after (`/login`)
 //! - `chats.list` → `ChatSummary` rows of the open chats
@@ -60,6 +63,7 @@
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
 use crate::chats::{Chat, Sub, TAIL, delta};
+use crate::compaction;
 use crate::limit;
 use crate::options;
 use crate::subagents;
@@ -105,6 +109,8 @@ struct Session {
     task_ids: HashMap<String, String>,
     /// A subagent's tool calls: their `toolCallId` → the subagent's session id.
     nested: HashMap<String, String>,
+    /// The agent's compactions: their `compactionId` → the compaction item's `n`.
+    compactions: HashMap<String, usize>,
 }
 
 impl Session {
@@ -122,6 +128,7 @@ impl Session {
             subs: HashMap::new(),
             task_ids: HashMap::new(),
             nested: HashMap::new(),
+            compactions: HashMap::new(),
         }
     }
 }
@@ -324,6 +331,72 @@ fn end_subagents(e: &mut Entry) {
         e.chat.update_item(n, subagents::end);
     }
     count_subagents(e);
+}
+
+/// Whether an agent can work in `folder`, and if not, why, in words the person who picked it
+/// understands: none given, not a full path, not there, a file, or not readable.
+pub fn check_folder(folder: &Path) -> Result<(), String> {
+    let shown = folder.display();
+    if folder.as_os_str().is_empty() {
+        return Err("No folder was given for the agent to work in. Pick one.".into());
+    }
+    if !folder.is_absolute() {
+        return Err(format!(
+            "The folder \"{shown}\" is not a full path. Pick the folder again."
+        ));
+    }
+    let meta = match std::fs::metadata(folder) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!(
+                "The folder \"{shown}\" does not exist. Pick another one, or create it first."
+            ));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(format!(
+                "The folder \"{shown}\" cannot be reached: permission denied. Pick another one, or allow access to it."
+            ));
+        }
+        Err(e) => return Err(format!("The folder \"{shown}\" cannot be reached: {e}.")),
+    };
+    if !meta.is_dir() {
+        return Err(format!(
+            "\"{shown}\" is a file, not a folder. Pick the folder it is in."
+        ));
+    }
+    if let Err(e) = std::fs::read_dir(folder) {
+        let why = if e.kind() == std::io::ErrorKind::PermissionDenied {
+            "permission denied".to_string()
+        } else {
+            e.to_string()
+        };
+        return Err(format!(
+            "The folder \"{shown}\" cannot be read: {why}. Pick another one, or allow access to it."
+        ));
+    }
+    Ok(())
+}
+
+/// A model setting (v2's rule): category "model", or no category and "model" in its id.
+fn is_model_option(o: &Value) -> bool {
+    let id = o["id"].as_str().unwrap_or("").to_lowercase();
+    o["category"] == "model"
+        || (o["category"].as_str().unwrap_or("").is_empty() && id.contains("model"))
+}
+
+/// An effort setting (v2's rule): category "thought_level", or thought, effort or reason in its
+/// category or id.
+fn is_level_option(o: &Value) -> bool {
+    let both = format!(
+        "{} {}",
+        o["category"].as_str().unwrap_or(""),
+        o["id"].as_str().unwrap_or("")
+    )
+    .to_lowercase();
+    o["category"] == "thought_level"
+        || ["thought", "effort", "reason"]
+            .iter()
+            .any(|w| both.contains(w))
 }
 
 /// A turn ended on `error` (or its agent's last words): on the usage limit, or cut off.
@@ -597,6 +670,9 @@ impl Hub {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
         let account = s("account").ok_or_else(|| bad("agent.start needs account"))?;
         agent::check_account(account).map_err(bad)?;
+        // Before anything is made: a folder picked wrong leaves nothing behind.
+        let folder = s("folder").unwrap_or("");
+        check_folder(Path::new(folder)).map_err(bad)?;
         // Made before the answer, so an accounts.list right after it lists the account
         // (claude_command makes it too, for a session opened later).
         let dir = agent::account_dir(&self.root, account);
@@ -606,13 +682,6 @@ impl Hub {
                 format!("account folder {}: {e}", dir.display()),
             )
         })?;
-        let folder = s("folder").ok_or_else(|| bad("agent.start needs folder"))?;
-        let folder_path = Path::new(folder);
-        if !folder_path.is_absolute() || !folder_path.is_dir() {
-            return Err(bad(format!(
-                "folder {folder:?} is not an existing absolute folder"
-            )));
-        }
         let nickname = nickname_arg(s("nickname"))?;
         if let Some(n) = nickname
             && Self::name_taken(&self.chats.lock().unwrap(), n, None)
@@ -998,6 +1067,48 @@ impl Hub {
         Ok(json!({"chat": key}))
     }
 
+    /// `chat.unqueue`: the waiting message at `index` (the meta's `queued`, oldest first) is taken
+    /// back, not sent. With `text`, only if that message is still the one there (it may have been
+    /// sent meanwhile); the messages waiting after it.
+    fn unqueue(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.unqueue needs chat"))?;
+        let index = args
+            .get("index")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| bad("chat.unqueue needs index"))? as usize;
+        let mut chats = self.chats.lock().unwrap();
+        let Some(e) = Self::find(&mut chats, name) else {
+            return Err(HubError::new(
+                ErrorCode::NotFound,
+                format!("no chat {name:?}"),
+            ));
+        };
+        let there = e.session.queue.get(index).cloned();
+        let wanted = args.get("text").and_then(Value::as_str);
+        match (there, wanted) {
+            (Some(t), Some(w)) if t != w => {
+                return Err(HubError::new(
+                    ErrorCode::NotFound,
+                    "that message is no longer waiting (it may have been sent)",
+                ));
+            }
+            (None, _) => {
+                return Err(HubError::new(
+                    ErrorCode::NotFound,
+                    format!("no waiting message {index}: {} wait", e.session.queue.len()),
+                ));
+            }
+            _ => {}
+        }
+        e.session.queue.remove(index);
+        let waiting: Vec<String> = e.session.queue.iter().cloned().collect();
+        e.chat.set_queued(waiting.clone());
+        Ok(json!({"chat": e.chat.key, "queued": waiting}))
+    }
+
     /// `chat.flag`: a mark set or cleared; the list says so at once.
     fn flag_chat(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let name = args
@@ -1351,6 +1462,26 @@ impl Hub {
                         }
                         false
                     }
+                    // A compaction is one item, changed in place by its updates.
+                    AgentEvent::Other { update, .. }
+                        if update["sessionUpdate"] == "compaction_update" =>
+                    {
+                        if let Some(id) = update["compactionId"].as_str() {
+                            match e.session.compactions.get(id) {
+                                Some(&n) => {
+                                    e.chat.update_item(n, |i| compaction::merge(i, &update))
+                                }
+                                None => {
+                                    e.chat.close_open();
+                                    let mut item = compaction::fresh(id);
+                                    compaction::merge(&mut item, &update);
+                                    let (n, _) = e.chat.add_item(item);
+                                    e.session.compactions.insert(id.to_string(), n);
+                                }
+                            }
+                        }
+                        false
+                    }
                     AgentEvent::Other { update, .. }
                         if update["sessionUpdate"] == "available_commands_update" =>
                     {
@@ -1497,8 +1628,9 @@ impl Hub {
         Ok(e.chat.page_at(n("before"), n("after"), n("around"), limit))
     }
 
-    /// `chat.stop`: cancels the running turn (ACP `session/cancel`) and drops the messages
-    /// waiting for their turn. The turn ends when the agent answers the prompt.
+    /// `chat.stop`: cancels the running turn (ACP `session/cancel`). The turn ends when the agent
+    /// answers the prompt; then the next waiting message goes, as v2 sends it (the person who
+    /// wrote "stop, do this instead" and stopped does not lose it).
     fn stop_turn(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let name = args
             .get("chat")
@@ -1507,8 +1639,6 @@ impl Hub {
         let mut chats = self.chats.lock().unwrap();
         let e = Self::find(&mut chats, name)
             .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
-        e.session.queue.clear();
-        e.chat.set_queued(Vec::new());
         // ACP: a cancelled turn's open permission questions are answered "cancelled".
         cancel_perms(e);
         if e.session.busy
@@ -1629,10 +1759,11 @@ impl Handler for Hub {
             "chats.history" => Ok(self.history(&args)),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
+            "chat.unqueue" => self.unqueue(&args),
             "chat.option" => return me.set_option(conn, call.id, &args),
             "chat.forget" => self.forget_chat(&args),
             "permission.answer" => self.answer_permission(&args),
-            "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),
+            "accounts.list" => Ok(json!({"accounts": self.accounts()})),
             "test.emit" if self.test_ops => self.test_emit(&args),
             "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
@@ -1665,6 +1796,55 @@ impl Hub {
             .filter(|e| !e.chat.closed)
             .map(|e| e.chat.summary())
             .collect()
+    }
+
+    /// `accounts.list`'s rows: the account folders ([`agent::list_accounts`]), each with how many
+    /// of its chats are at work (`running`: starting, in a turn or asking) and the model and
+    /// effort choices a new agent of it can start on (`models`, `levels` as `{value, name}`;
+    /// `model`, `level`: the ones its agents were on), from the settings its agents offered last,
+    /// else another account's (all are Claude Code; v2's new agent dialog does the same).
+    fn accounts(&self) -> Vec<Value> {
+        let mut rows = agent::list_accounts(&self.root);
+        let chats = self.chats.lock().unwrap();
+        let latest = |account: Option<&str>| {
+            chats
+                .values()
+                .filter(|e| !e.chat.seen_options.is_empty())
+                .filter(|e| account.is_none_or(|a| e.chat.account == a))
+                .max_by_key(|e| e.chat.last_activity)
+                .map(|e| e.chat.seen_options.clone())
+        };
+        let any = latest(None).unwrap_or_default();
+        for row in &mut rows {
+            let id = row["id"].as_str().unwrap_or("").to_string();
+            let running = chats
+                .values()
+                .filter(|e| e.chat.account == id && !e.chat.closed)
+                .filter(|e| matches!(e.chat.state.as_str(), "starting" | "running" | "permission"))
+                .count();
+            let seen = latest(Some(&id)).unwrap_or_else(|| any.clone());
+            let model = seen.iter().find(|o| is_model_option(o));
+            let level = seen
+                .iter()
+                .find(|o| !is_model_option(o) && is_level_option(o));
+            let choices = |o: Option<&Value>, most: usize| -> Value {
+                let list: Vec<Value> = o
+                    .and_then(|o| o["choices"].as_array())
+                    .into_iter()
+                    .flatten()
+                    .take(most)
+                    .map(|c| json!({"value": c["value"], "name": c["name"]}))
+                    .collect();
+                Value::Array(list)
+            };
+            let current = |o: Option<&Value>| o.map_or(json!(""), |o| o["current"].clone());
+            row["running"] = json!(running);
+            row["models"] = choices(model, 30);
+            row["model"] = current(model);
+            row["levels"] = choices(level, 10);
+            row["level"] = current(level);
+        }
+        rows
     }
 
     /// The closed chats' rows, newest first.
@@ -1768,6 +1948,26 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_an_agent_cannot_work_in_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok = dir.path().join("work");
+        std::fs::create_dir_all(&ok).unwrap();
+        assert_eq!(check_folder(&ok), Ok(()));
+        let why = |p: &Path| check_folder(p).unwrap_err();
+        assert!(why(Path::new("")).contains("No folder was given"));
+        assert!(why(Path::new("work")).contains("is not a full path"));
+        let gone = dir.path().join("gone");
+        let w = why(&gone);
+        assert!(
+            w.contains("does not exist") && w.contains(&*gone.to_string_lossy()),
+            "{w}"
+        );
+        let file = dir.path().join("notes.md");
+        std::fs::write(&file, "x").unwrap();
+        assert!(why(&file).contains("is a file, not a folder"));
+    }
 
     #[test]
     fn a_cards_detail_is_the_first_text_input_in_v2s_order() {

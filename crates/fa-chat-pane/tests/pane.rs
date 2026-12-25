@@ -922,3 +922,30 @@ fn a_clicked_subagent_opens_in_the_chat() {
     // checks the drawn box).
     assert!(PANE_CSS.contains("#log > .step.shown > .sub"));
 }
+
+#[test]
+fn a_long_output_the_hub_cut_keeps_its_note_within_what_v2_shows() {
+    use fa_chat_pane::pane::{IO_SHOWN, page_item, page_output};
+    let note = "\n… (5000 more characters)";
+    let cut = format!("{}{note}", "0123456789".repeat(2000));
+    let page = page_output(&cut);
+    assert!(page.ends_with(note), "{}", &page[page.len() - 40..]);
+    assert_eq!(page.encode_utf16().count(), IO_SHOWN);
+    assert!(page.starts_with("0123456789"));
+    // Counted as the page counts (UTF-16): a wide character takes two.
+    let wide = format!("{}{note}", "𝄞".repeat(12_000));
+    let page = page_output(&wide);
+    assert!(page.ends_with(note));
+    assert!(page.encode_utf16().count() <= IO_SHOWN);
+    // What v2 shows whole, or an output the hub did not cut, stays as it is.
+    assert_eq!(page_output("short"), "short");
+    let plain = "x".repeat(IO_SHOWN + 10);
+    assert_eq!(page_output(&plain), plain);
+    // In the item the page gets.
+    let item = page_item(&json!({"id": "t", "kind": "tool", "output": cut}));
+    assert!(item["output"].as_str().unwrap().ends_with(note));
+    assert_eq!(
+        item["output"].as_str().unwrap().encode_utf16().count(),
+        IO_SHOWN
+    );
+}

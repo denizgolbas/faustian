@@ -575,6 +575,328 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
     r.end(steps, "quit");
 }
 
+/// What Claude's adapter sends besides answers (faustiand's stand-in, #314): its reasoning in two
+/// chunks is one thought box; a command that fails is a failed card with the compiler's error;
+/// a long output is cut where the hub cuts it and says how much more there was; a turn that
+/// fails midway leaves its tool call failed, says why and ends as interrupted ("Yarım kaldı").
+#[test]
+fn a_thought_a_failed_and_a_long_tool_call_and_a_failed_turn_are_drawn() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "think tool-error long-output")?;
+        drawn(&r, "echo: think tool-error long-output")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.bad", "text": "cargo build", "timeout_ms": 20000}),
+        )?;
+        // (The echo comes after the turn's tool calls; no wait on the long card, whose text
+        // the driver's answer would carry.)
+        let look = |r: &Run| -> Result<Value, String> {
+            let page = r.call(
+                "island.eval",
+                json!({"js": "const steps = [...document.querySelectorAll('#log > .step')]; \
+                  const thoughts = steps.map((n) => n.querySelector(':scope > .thought .body')) \
+                    .filter(Boolean).map((b) => b.textContent); \
+                  const cards = steps.filter((n) => n.querySelector(':scope > .head')) \
+                    .map((n) => ({ cls: n.className, text: n.textContent.slice(0, 300), \
+                      len: n.textContent.length, tail: n.textContent.slice(-60) })); \
+                  const notices = [...document.querySelectorAll('#log > .notice')].map((n) => n.textContent); \
+                  return JSON.stringify({ thoughts, cards, notices });"}),
+            )?;
+            serde_json::from_str(page.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {page}"))
+        };
+        let page = look(&r)?;
+        assert_eq!(
+            page["thoughts"],
+            json!(["Let me look at the code."]),
+            "{page}"
+        );
+        let cards = page["cards"].as_array().cloned().unwrap_or_default();
+        let card = |what: &str| {
+            cards
+                .iter()
+                .find(|c| c["text"].as_str().unwrap_or("").contains(what))
+                .cloned()
+                .ok_or(format!("no card with {what}: {page}"))
+        };
+        let failed = card("cargo build")?;
+        assert!(
+            failed["cls"].as_str().unwrap_or("").contains("bad"),
+            "{failed}"
+        );
+        assert!(
+            failed["text"]
+                .as_str()
+                .unwrap_or("")
+                .contains("cannot find value `x` in this scope"),
+            "{failed}"
+        );
+        let long = card("cat big.log")?;
+        assert!(
+            long["tail"]
+                .as_str()
+                .unwrap_or("")
+                .ends_with("… (5000 more characters)"),
+            "{long}"
+        );
+        assert!(
+            long["len"].as_u64().unwrap_or(u64::MAX) < 21_000,
+            "the output is cut: {long}"
+        );
+        assert!(
+            !long["cls"].as_str().unwrap_or("").contains("bad"),
+            "{long}"
+        );
+
+        // A turn that fails midway.
+        send(&r, "fail-midway")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .tail.outcome.interrupted", "text": "Yarım kaldı",
+                "timeout_ms": 20000}),
+        )?;
+        let page = look(&r)?;
+        let transcript = drawn(&r, "Working on it")?;
+        assert!(transcript.contains("Working on it"), "{transcript}");
+        assert!(
+            page["notices"].to_string().contains("Connection error"),
+            "{page}"
+        );
+        let bad = page["cards"]
+            .as_array()
+            .map(|c| {
+                c.iter()
+                    .filter(|c| c["cls"].as_str().unwrap_or("").contains("bad"))
+                    .count()
+            })
+            .unwrap_or(0);
+        assert_eq!(bad, 2, "the turn's tool call failed too: {page}");
+        let running = page["cards"]
+            .as_array()
+            .map(|c| {
+                c.iter()
+                    .filter(|c| {
+                        c["cls"]
+                            .as_str()
+                            .unwrap_or("")
+                            .split(' ')
+                            .any(|k| k == "run")
+                    })
+                    .count()
+            })
+            .unwrap_or(0);
+        assert_eq!(running, 0, "no card left running: {page}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The agent compacting the conversation (faustiand's compaction item, #323): done, it is one
+/// line ("Sohbet sıkıştırıldı") whose summary opens from its button; failed, it says why.
+#[test]
+fn a_compaction_is_one_line_whose_summary_opens_and_a_failed_one_says_why() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "compact-now compact-fail")?;
+        drawn(&r, "echo: compact-now compact-fail")?;
+        let look = |r: &Run| -> Result<Value, String> {
+            let page = r.call(
+                "island.eval",
+                json!({"js": "return JSON.stringify([...document.querySelectorAll('#log > .compaction')].map((n) => { \
+                    const b = n.querySelector('button.fa-fold-head'); const body = n.querySelector('.body'); \
+                    return { cls: n.className, text: n.textContent, button: b ? b.textContent : null, \
+                      expanded: b ? b.getAttribute('aria-expanded') : null, \
+                      open: !!body && getComputedStyle(body).display !== 'none', \
+                      body: body ? body.textContent : null }; }));"}),
+            )?;
+            serde_json::from_str(page.as_str().unwrap_or("[]")).map_err(|e| format!("{e}: {page}"))
+        };
+        let page = look(&r)?;
+        let lines = page.as_array().cloned().unwrap_or_default();
+        assert_eq!(lines.len(), 2, "{page}");
+        let done = &lines[0];
+        assert_eq!(done["cls"], "notice compaction", "{page}");
+        assert_eq!(done["button"], "Sohbet sıkıştırıldı", "{page}");
+        assert_eq!(
+            done["body"], "The user asked for a plan.\nTwo steps are done.",
+            "{page}"
+        );
+        assert_eq!(
+            (&done["open"], &done["expanded"]),
+            (&json!(false), &json!("false")),
+            "{page}"
+        );
+        let failed = &lines[1];
+        assert_eq!(failed["cls"], "notice compaction", "{page}");
+        assert_eq!(
+            failed["text"], "Sıkıştırma başarısız: The context could not be summarized",
+            "{page}"
+        );
+        // No compaction left drawn as running.
+        let running = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#log > .working.compaction').length;"}),
+        )?;
+        assert_eq!(running, 0);
+
+        // Its summary opens from its button.
+        r.call(
+            "island.click",
+            json!({"selector": "#log > .compaction button.fa-fold-head"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .compaction .thought.open", "timeout_ms": 10000}),
+        )?;
+        let page = look(&r)?;
+        assert_eq!(
+            (&page[0]["open"], &page[0]["expanded"]),
+            (&json!(true), &json!("true")),
+            "{page}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Three chats at work at once, from the top bar: the shell's list says how each one stands
+/// (writing, waiting on a permission: "İzin: …", done), and follows one that is not shown: stopped, it is
+/// "Yarım kaldı"; its row's "Devam et" sends it on while another chat is shown, and its row
+/// says "Bitti" once it has answered.
+#[test]
+fn the_list_follows_several_chats_at_work_and_one_not_shown() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let shell_wait = |selector: &str, text: Option<&str>| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{selector} {text:?}: {e}"))
+        };
+        // Each row: its name, its status line and its mark, and whether it is the shown one.
+        let rows = || -> Result<Value, String> {
+            let v = shell(
+                "return JSON.stringify(Object.fromEntries([...document.querySelectorAll('#root .ajan .list .it')] \
+                   .map((r) => [r.querySelector('.nm').textContent, { \
+                     line: (r.querySelector('.l3') || {}).textContent || '', \
+                     dot: ((r.querySelector('.l3 .dot') || {}).className || ''), \
+                     on: r.classList.contains('on') }])));",
+            )?;
+            serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
+        };
+        let click_row = |name: &str, what: &str| -> Result<(), String> {
+            let clicked = shell(&format!(
+                "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+                   .find((r) => r.querySelector('.nm').textContent === {}); \
+                 const t = r && {what}; if (!t) return 'none'; t.click(); return 'clicked';",
+                json!(name)
+            ))?;
+            assert_eq!(clicked, "clicked", "{name} {what}");
+            Ok(())
+        };
+
+        // Chat 1 writes a long answer; Chat 2 asks a permission; Chat 3 answers and is done.
+        let first = open_chat(&r)?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 2")?;
+        let second = open_chat(&r)?;
+        send(&r, "permission")?;
+        drawn(&r, "touch a file")?;
+        let third = chat(&r, "merhaba")?;
+        assert!(first != second && second != third && first != third);
+        shell_wait("#root .ajan .list", Some("İzin:"))?;
+        shell_wait("#root .ajan .list .it .l3 .dot.run", None)?;
+        shell_wait("#root .ajan .list .it.on .l3", Some("Bitti"))?;
+        let list = rows()?;
+        assert!(
+            list["Chat 1"]["dot"].as_str().unwrap_or("").contains("run"),
+            "{list}"
+        );
+        assert!(
+            list["Chat 2"]["dot"]
+                .as_str()
+                .unwrap_or("")
+                .contains("wait"),
+            "{list}"
+        );
+        assert!(
+            list["Chat 2"]["line"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("İzin: onayını bekliyor"),
+            "{list}"
+        );
+        assert_eq!(list["Chat 3"]["line"], "✓ Bitti", "{list}");
+        assert_eq!(list["Chat 3"]["on"], true, "{list}");
+
+        // Chat 1, shown again, is stopped: "Yarım kaldı" with its "Devam et".
+        let after = r.seq()?;
+        click_row("Chat 1", "r")?;
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"].as_str(), Some(first.as_str()), "{shown}");
+        const STOP: &str = "#go[data-act=\"cancel\"]";
+        r.call(
+            "island.wait_for",
+            json!({"selector": STOP, "timeout_ms": 10000}),
+        )?;
+        r.call("island.click", json!({"selector": STOP}))?;
+        shell_wait("#root .ajan .list .it .onward", Some("Devam et"))?;
+        let list = rows()?;
+        assert!(
+            list["Chat 1"]["line"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("Yarım kaldı"),
+            "{list}"
+        );
+
+        // Chat 3 shown; Chat 1's row sends it on, and its row follows it to the end.
+        let after = r.seq()?;
+        click_row("Chat 3", "r")?;
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"].as_str(), Some(third.as_str()), "{shown}");
+        let after = r.seq()?;
+        click_row("Chat 1", "r.querySelector('.onward')")?;
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (
+                call["method"].as_str(),
+                call["chat"].as_str(),
+                &call["error"]
+            ),
+            (Some("chat.send"), Some(first.as_str()), &Value::Null),
+            "{call}"
+        );
+        shell_wait("#root .ajan .list:not(:has(.onward))", None)?;
+        shell_wait("#root .ajan .list:not(:has(.dot.run))", None)?;
+        let list = rows()?;
+        assert_eq!(list["Chat 1"]["line"], "✓ Bitti", "{list}");
+        assert_eq!(list["Chat 1"]["on"], false, "{list}");
+        assert_eq!(list["Chat 3"]["on"], true, "{list}");
+        assert!(
+            list["Chat 2"]["line"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("İzin: onayını bekliyor"),
+            "{list}"
+        );
+        // The shown chat stayed Chat 3.
+        drawn(&r, "echo: merhaba")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An agent that dies in the middle of a turn: the page says why as the error box (the
 /// chat's last notice), the turn's working line goes, and the next message starts the agent
 /// again and is answered.
@@ -662,6 +984,10 @@ fn the_panes_wiring_works_in_the_window() {
         assert_ne!(
             foot["select"], "none",
             "the command can be selected: {foot}"
+        );
+        assert_eq!(
+            foot["ws"], "pre-line",
+            "the command stays on a line of its own: {foot}"
         );
         shell(
             "[...document.querySelectorAll('button')]\
@@ -968,6 +1294,116 @@ fn the_dialogs_pick_folder_reaches_the_window() {
         assert_eq!(started, "started");
         let chat = r.event("chat_started", after)?;
         assert_eq!(chat["folder"], picked, "{chat}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The new agent dialog's "Şuradan devam" (v2's `newEarlier`): it lists the account's closed
+/// chats in the dialog's folder, and starting with one picked opens that chat again (no new
+/// agent) with the task as its next message. The menu is still hidden by the app's rules, so
+/// its chip and option are clicked from a script.
+#[test]
+fn the_dialog_goes_on_with_an_earlier_chat_picked_there() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let first = chat(&r, "first task")?;
+        r.event("ready", 0)?;
+        // Closed from its row's X once its turn is over (else v2 asks first).
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l3", "text": "Bitti",
+                "timeout_ms": 20000}),
+        )?;
+        let after = r.seq()?;
+        let closed = shell(
+            "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+               .find(r => (r.querySelector('.nm') || {}).textContent === 'Chat 1'); \
+             const x = r && r.querySelector('button.x'); if (!x) return 'none'; x.click(); \
+             return 'closed';",
+        )?;
+        assert_eq!(closed, "closed");
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (call["method"].as_str(), call["chat"].as_str()),
+            (Some("chat.close"), Some(first.as_str())),
+            "{call}"
+        );
+
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .att > .menuwrap > button.chip",
+                "text": "Şuradan devam", "timeout_ms": 10000}),
+        )?;
+        let opened = shell(
+            "const b = document.querySelector('.na-modal .att > .menuwrap > button.chip'); \
+             b.click(); return 'opened';",
+        )?;
+        assert_eq!(opened, "opened");
+        let menu = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .att > .menuwrap > .menu",
+                "text": "first task", "timeout_ms": 10000}),
+        )?;
+        assert!(
+            menu["text"].as_str().unwrap_or("").contains("Yeni sohbet"),
+            "{menu}"
+        );
+        let picked = shell(
+            "const o = [...document.querySelectorAll('.na-modal .menuwrap .menu .o')]\
+               .find(o => o.textContent.includes('first task')); \
+             if (!o) return 'none'; o.click(); return 'picked';",
+        )?;
+        assert_eq!(picked, "picked");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .att > .menuwrap > button.chip",
+                "text": "first task", "timeout_ms": 10000}),
+        )?;
+
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'go on'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (
+                call["method"].as_str(),
+                call["chat"].as_str(),
+                &call["error"]
+            ),
+            (Some("chat.resume"), Some(first.as_str()), &Value::Null),
+            "{call}"
+        );
+        let ready = r.event("chat_ready", after)?;
+        assert_eq!(ready["chat"].as_str(), Some(first.as_str()), "{ready}");
+        drawn(&r, "echo: go on")?;
+        // No new agent was started for it.
+        let events = r.call("events", json!({}))?;
+        let started_after = events
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["seq"].as_u64().unwrap_or(0) > after && e["event"] == "chat_started")
+            .count();
+        assert_eq!(started_after, 0, "{events}");
         Ok(())
     })();
     r.end(steps, "quit");

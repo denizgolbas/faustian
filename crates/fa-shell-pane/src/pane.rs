@@ -136,6 +136,16 @@ enum Waiting {
     Continue(String),
     History,
     Resume(String),
+    /// `chats.history` for the dialog's "Şuradan devam" menu.
+    Earlier {
+        account: String,
+        cwd: String,
+    },
+    /// `chat.resume` from the new agent dialog; then `prompt` goes to the chat.
+    ResumeWith {
+        chat: String,
+        prompt: Option<String>,
+    },
 }
 
 #[derive(Debug)]
@@ -263,10 +273,17 @@ impl ShellPane {
     /// The state message, to a ready page.
     fn state(&self) -> Option<Out> {
         self.page_ready.then(|| {
-            post(
-                "shell.state",
-                json!({ "page": "v2", "data": self.shell.state() }),
-            )
+            let mut data = self.shell.state();
+            // Each account's sign-in command (`accounts[].signIn`, the app's own first screen
+            // shows it) says the home folder as `$HOME`, as the dialog's does.
+            if let (Some(home), Some(accounts)) = (&self.home, data["accounts"].as_array_mut()) {
+                for a in accounts {
+                    if let Some(c) = a["signIn"]["command"].as_str() {
+                        a["signIn"]["command"] = json!(state::from_home(c, home));
+                    }
+                }
+            }
+            post("shell.state", json!({ "page": "v2", "data": data }))
         })
     }
 
@@ -370,6 +387,38 @@ impl ShellPane {
             json!({ "chat": chat }),
             Waiting::Resume(chat.into()),
         )]
+    }
+
+    /// The new agent dialog started with an earlier chat picked in its "Şuradan devam": that
+    /// chat opens again (or is shown, when open) and the dialog closes; the task, if any, is
+    /// sent to it.
+    fn resume_with(&mut self, chat: &str, prompt: Option<String>) -> Vec<Out> {
+        if self.shell.chats.iter().any(|c| c["key"] == chat) {
+            return self.resumed(chat, prompt);
+        }
+        vec![self.call(
+            "chat.resume",
+            json!({ "chat": chat }),
+            Waiting::ResumeWith {
+                chat: chat.into(),
+                prompt,
+            },
+        )]
+    }
+
+    fn resumed(&mut self, key: &str, prompt: Option<String>) -> Vec<Out> {
+        self.shell.history.retain(|c| c["key"] != key);
+        self.shell.route = Route::Chat;
+        let mut out: Vec<Out> = self.to_page(state::new_done(None)).into_iter().collect();
+        out.extend(self.show(key));
+        if let Some(text) = prompt {
+            out.push(self.call(
+                "chat.send",
+                json!({ "chat": key, "text": text }),
+                Waiting::Continue(key.into()),
+            ));
+        }
+        out
     }
 
     /// Changes the view; the history is fetched again each time it opens.
@@ -498,6 +547,14 @@ impl ShellPane {
                 self.state().into_iter().collect()
             }
             Ask::Resume(chat) => self.resume(&chat),
+            Ask::Earlier { account, cwd } => {
+                vec![self.call(
+                    "chats.history",
+                    json!({}),
+                    Waiting::Earlier { account, cwd },
+                )]
+            }
+            Ask::ResumeWith { chat, prompt } => self.resume_with(&chat, prompt),
             Ask::Nothing => vec![],
         }
     }
@@ -601,6 +658,40 @@ impl ShellPane {
                         self.shell.route = Route::Chat;
                         let mut out = vec![called("chat.resume", &key, None)];
                         out.extend(self.show(&key));
+                        out
+                    }
+                    (Waiting::Earlier { account, cwd }, result) => {
+                        // As the history view reads it (a bare list, or under `list`/`chats`).
+                        let rows: Vec<Value> = result
+                            .ok()
+                            .and_then(|v| {
+                                v.get("list")
+                                    .or_else(|| v.get("chats"))
+                                    .unwrap_or(&v)
+                                    .as_array()
+                                    .cloned()
+                            })
+                            .unwrap_or_default();
+                        let folder = if cwd.is_empty() {
+                            self.folder.clone()
+                        } else {
+                            cwd.clone()
+                        };
+                        let msg = state::earlier(&rows, &account, &cwd, &folder);
+                        self.to_page(msg).into_iter().collect()
+                    }
+                    (Waiting::ResumeWith { chat, prompt }, Ok(v)) => {
+                        let key = key_in(&v, &chat);
+                        let mut out = vec![called("chat.resume", &key, None)];
+                        out.extend(self.resumed(&key, prompt));
+                        out
+                    }
+                    (Waiting::ResumeWith { chat, .. }, Err(e)) => {
+                        let mut out: Vec<Out> = self
+                            .to_page(state::new_done(Some(&e)))
+                            .into_iter()
+                            .collect();
+                        out.push(called("chat.resume", &chat, Some(e)));
                         out
                     }
                     (Waiting::Close(chat), Err(e)) => vec![called("chat.close", &chat, Some(e))],

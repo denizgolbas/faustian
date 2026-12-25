@@ -16,7 +16,8 @@
 //! Settings as Claude's adapter gives them (ACP `configOptions`, in the `session/new` and
 //! `session/load` answers): `mode` (default, acceptEdits, plan, bypassPermissions) and `model`
 //! (default, opus, haiku); `session/set_config_option` sets one and answers with them all. In a
-//! folder whose name contains "auto-mode" the session starts in bypassPermissions ("stuck-mode":
+//! folder whose name contains "with-effort" there is also an `effort` (thought_level: low, medium,
+//! high). In a folder whose name contains "auto-mode" the session starts in bypassPermissions ("stuck-mode":
 //! and the mode cannot be set). A prompt containing "options?" adds "[mode=… model=…]" to its
 //! echo; one containing "switch" first sends its own `config_option_update` (mode plan), then
 //! a subagent's (mode acceptEdits, to be ignored).
@@ -48,6 +49,11 @@
 //! starts a tool call (`toolu_mid`, in progress) and then fails its turn ("API Error: Connection
 //! error."); one containing "die-midway" does the same (its tool call `toolu_die`), then the
 //! process exits (code 3).
+//!
+//! Compaction: a prompt containing "compact-now" sends a compaction of the context as Claude's
+//! adapter reports it when asked to (`compaction_update` "cmp-1": in progress, then completed
+//! with a summary of two lines); one containing "compact-fail" sends one that fails ("cmp-2",
+//! in progress, then failed with an error).
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -60,9 +66,10 @@ fn send(v: &Value) {
     let _ = out.flush();
 }
 
-/// The stub's settings as ACP `configOptions`.
+/// The stub's settings as ACP `configOptions` (in a folder whose name contains "with-effort",
+/// also an effort: low, medium, high; medium now).
 fn config_options(mode: &str, model: &str) -> Value {
-    json!([
+    let mut all = json!([
         {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": mode,
          "options": [
             {"value": "default", "name": "Default"},
@@ -74,7 +81,19 @@ fn config_options(mode: &str, model: &str) -> Value {
             {"value": "default", "name": "Default (recommended)"},
             {"value": "opus", "name": "Opus"},
             {"value": "haiku", "name": "Haiku"}]}
-    ])
+    ]);
+    let here = std::env::current_dir().unwrap_or_default();
+    if here.to_string_lossy().contains("with-effort")
+        && let Some(list) = all.as_array_mut()
+    {
+        list.push(
+            json!({"id": "effort", "name": "Effort", "category": "thought_level",
+                "type": "select", "currentValue": "medium", "options": [
+                {"value": "low", "name": "Low"}, {"value": "medium", "name": "Medium"},
+                {"value": "high", "name": "High"}]}),
+        );
+    }
+    all
 }
 
 fn main() {
@@ -210,6 +229,25 @@ fn main() {
                             json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": t}}),
                         );
                     }
+                }
+                if text.contains("compact-now") {
+                    up(
+                        json!({"sessionUpdate": "compaction_update", "compactionId": "cmp-1", "status": "in_progress"}),
+                    );
+                    up(
+                        json!({"sessionUpdate": "compaction_update", "compactionId": "cmp-1", "status": "completed",
+                        "summary": [{"type": "text", "text": "The user asked for a plan."},
+                            {"type": "text", "text": "Two steps are done."}]}),
+                    );
+                }
+                if text.contains("compact-fail") {
+                    up(
+                        json!({"sessionUpdate": "compaction_update", "compactionId": "cmp-2", "status": "in_progress"}),
+                    );
+                    up(
+                        json!({"sessionUpdate": "compaction_update", "compactionId": "cmp-2", "status": "failed",
+                        "error": "The context could not be summarized"}),
+                    );
                 }
                 if text.contains("fail-midway") || text.contains("die-midway") {
                     up(

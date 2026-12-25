@@ -147,6 +147,13 @@ impl KeyTable {
             .collect()
     }
 
+    /// Every chord bound on `platform` with what it is bound to, sorted by chord.
+    pub fn bindings(&self, platform: Platform) -> impl Iterator<Item = (&str, &Binding)> {
+        self.map(platform)
+            .iter()
+            .map(|(chord, b)| (chord.as_str(), b))
+    }
+
     /// The first chord (in table order of spelling) bound to `action` on `platform`.
     pub fn chord_for(&self, platform: Platform, action: &str) -> Option<&str> {
         self.map(platform)
