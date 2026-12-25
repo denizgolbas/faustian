@@ -1,0 +1,371 @@
+//! What the chat page and the shell page say to a screen reader (h5mf9j), read through the test
+//! driver from the app's hidden window, against the real hub and the stand-in agent.
+//!
+//! VoiceOver is not started and no other process reads the app: an outside reader needs the
+//! Accessibility permission, and WebKit gives a page no way to ask for the role and name it
+//! computed. So the tests read the tree the page declares: [`AX_JS`] walks the DOM and works
+//! out each element's role and name by the rules a browser follows (an explicit `role`, else
+//! the element's own; `aria-labelledby`, `aria-label`, a `<label>`, the content for the roles
+//! named by it, `title`, `placeholder`), leaving out what is hidden. That is what WebKit hands
+//! to VoiceOver if it follows those rules; what VoiceOver then speaks is not tested here.
+
+#![cfg(all(target_os = "macos", feature = "automation", feature = "test-acp-stub"))]
+
+mod common;
+#[allow(dead_code)]
+#[path = "keys/driven.rs"]
+mod driven;
+
+use driven::{Driven, driven, press};
+use serde_json::{Value, json};
+
+/// The page's declared accessibility tree: `nodes` in document order, each with its `depth`,
+/// `role`, `name` (and where it is `from`), whether it is a Tab stop (`focusable`), its
+/// `aria-live` (`live`), its states (`st`) and the names of what it `owns` (`aria-owns`); and `bad`, the Tab stops and widgets that have
+/// no role or no name.
+const AX_JS: &str = r#"
+const hidden = (e) => e.getAttribute('aria-hidden') === 'true' || e.hidden || e.getClientRects().length === 0;
+function roleOf(e) {
+  const r = e.getAttribute('role'); if (r) return r.trim().split(/\s+/)[0];
+  const t = e.tagName;
+  if (t === 'BUTTON') return 'button';
+  if (t === 'A') return e.hasAttribute('href') ? 'link' : null;
+  if (t === 'TEXTAREA') return 'textbox';
+  if (t === 'SELECT') return 'combobox';
+  if (t === 'INPUT') { const y = (e.getAttribute('type') || 'text').toLowerCase(); return y === 'checkbox' ? 'checkbox' : y === 'radio' ? 'radio' : y === 'button' || y === 'submit' ? 'button' : y === 'search' ? 'searchbox' : 'textbox'; }
+  if (/^H[1-6]$/.test(t)) return 'heading';
+  if (t === 'MAIN') return 'main'; if (t === 'ASIDE') return 'complementary'; if (t === 'NAV') return 'navigation';
+  if (t === 'SECTION') return (e.hasAttribute('aria-label') || e.hasAttribute('aria-labelledby')) ? 'region' : null;
+  if (t === 'UL' || t === 'OL') return 'list'; if (t === 'LI') return 'listitem';
+  if (t === 'IMG') return e.getAttribute('alt') === '' ? null : 'img';
+  if (t === 'DIALOG') return 'dialog';
+  return null;
+}
+function textOf(e) {
+  let out = '';
+  for (const n of e.childNodes) {
+    if (n.nodeType === 3) out += n.nodeValue;
+    else if (n.nodeType === 1) {
+      if (n.getAttribute('aria-hidden') === 'true' || n.hidden) continue;
+      if (n.hasAttribute('aria-label')) out += ' ' + n.getAttribute('aria-label') + ' ';
+      else if (n.tagName === 'IMG') out += ' ' + (n.getAttribute('alt') || '') + ' ';
+      else out += ' ' + textOf(n) + ' ';
+    }
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+const FROM_CONTENT = new Set(['button', 'link', 'option', 'radio', 'menuitem', 'tab', 'switch', 'checkbox', 'heading']);
+function nameOf(e, role) {
+  const by = e.getAttribute('aria-labelledby');
+  if (by) { const t = by.split(/\s+/).map((id) => document.getElementById(id)).filter(Boolean).map(textOf).join(' ').trim(); if (t) return [t, 'labelledby']; }
+  const al = (e.getAttribute('aria-label') || '').trim(); if (al) return [al, 'aria-label'];
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.tagName)) {
+    const l = e.labels && e.labels[0] ? textOf(e.labels[0]) : ''; if (l) return [l, 'label'];
+  }
+  if (e.tagName === 'IMG' && e.getAttribute('alt')) return [e.getAttribute('alt'), 'alt'];
+  if (FROM_CONTENT.has(role)) { const t = textOf(e); if (t) return [t, 'content']; }
+  const ti = (e.getAttribute('title') || '').trim(); if (ti) return [ti, 'title'];
+  const ph = (e.getAttribute('placeholder') || '').trim(); if (ph) return [ph, 'placeholder'];
+  return ['', ''];
+}
+const WIDGET = new Set(['button', 'link', 'option', 'radio', 'menuitem', 'tab', 'switch', 'checkbox', 'textbox', 'searchbox', 'combobox']);
+const nodes = [];
+(function walk(e, depth) {
+  if (e !== document.body && hidden(e)) return;
+  const role = roleOf(e);
+  const focusable = e.matches("a[href], button, input, select, textarea, [tabindex], [contenteditable]") && e.tabIndex >= 0 && !e.disabled && !e.hasAttribute('data-faustian-sentinel');
+  const live = e.getAttribute('aria-live');
+  let d = depth;
+  if (role || focusable || live) {
+    const [name, from] = nameOf(e, role);
+    const st = {};
+    for (const a of ['aria-checked', 'aria-selected', 'aria-expanded', 'aria-pressed', 'aria-modal', 'aria-haspopup', 'aria-keyshortcuts']) if (e.hasAttribute(a)) st[a.slice(5)] = e.getAttribute(a);
+    const owns = (e.getAttribute('aria-owns') || '').split(/\s+/).filter(Boolean).map((id) => { const o = document.getElementById(id); return o ? nameOf(o, roleOf(o))[0] : null; });
+    nodes.push({ depth, role, name, from, focusable, live, st, owns, el: e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).join('.') : '') + (e.id ? '#' + e.id : '') });
+    d = depth + 1;
+  }
+  for (const c of e.children) walk(c, d);
+})(document.body, 0);
+const bad = nodes.filter((n) => (n.focusable || WIDGET.has(n.role)) && (!n.name || !n.role));
+return { nodes, bad };
+"#;
+
+/// The nodes of a tree with this role.
+fn with_role<'a>(tree: &'a Value, role: &str) -> Vec<&'a Value> {
+    tree["nodes"]
+        .as_array()
+        .map(|n| n.iter().filter(|n| n["role"] == role).collect())
+        .unwrap_or_default()
+}
+
+/// The names of the nodes with this role.
+fn names(tree: &Value, role: &str) -> Vec<String> {
+    with_role(tree, role)
+        .iter()
+        .map(|n| n["name"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+/// The node with this role whose name starts with `name`.
+fn node<'a>(tree: &'a Value, role: &str, name: &str) -> &'a Value {
+    with_role(tree, role)
+        .into_iter()
+        .find(|n| n["name"].as_str().is_some_and(|x| x.starts_with(name)))
+        .unwrap_or_else(|| {
+            panic!(
+                "no {role} named {name:?}; the {role}s are {:?}",
+                names(tree, role)
+            )
+        })
+}
+
+/// Every Tab stop and widget has a role and a name; the two regions that speak are there.
+fn sound(tree: &Value, what: &str) {
+    assert_eq!(tree["bad"], json!([]), "{what}: no role or no name");
+    assert_eq!(with_role(tree, "status")[0]["live"], "polite", "{what}");
+    assert_eq!(with_role(tree, "alert")[0]["live"], "assertive", "{what}");
+}
+
+/// The text of a live region, once it holds `want`.
+fn said(d: &Driven, island: &str, region: &str, want: &str) -> Result<String, String> {
+    let got = d.call(
+        "island.wait_for",
+        json!({"island": island, "selector": region, "text": want, "timeout_ms": 20000}),
+    )?;
+    Ok(got["text"].as_str().unwrap_or_default().to_string())
+}
+
+/// The chat page: the log, the messages and the composer have roles and names; a permission
+/// request is a named group and is said in the polite region with its answers; the agent's
+/// answer is said there when its turn is over.
+#[test]
+fn the_chat_page_says_what_a_screen_reader_needs() {
+    driven(|d| {
+        d.start_chat()?;
+        // The page speaks the system's language (Turkish or English).
+        let tr = d.chat("return window.STR.lang;")? == "tr";
+        let word = |tr_word: &'static str, en: &'static str| if tr { tr_word } else { en };
+
+        let tree = d.chat(AX_JS)?;
+        sound(&tree, "an empty chat");
+        let log = node(&tree, "log", word("Sohbet", "Conversation"));
+        // Not live itself: v2 draws a message anew with every piece the agent writes.
+        assert_eq!(log["live"], "off", "{log}");
+        let composer = node(&tree, "textbox", word("Mesaj", "Message"));
+        assert_eq!(composer["focusable"], true, "{composer}");
+
+        // A permission request.
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "permission please"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.there("chat", "button[data-act=\"decide\"]")?;
+        let line = said(d, "chat", "#fa-live", "touch a file")?;
+        let tree = d.chat(AX_JS)?;
+        sound(&tree, "a chat that asks for permission");
+        let answers = names(&tree, "button");
+        let card = with_role(&tree, "group")
+            .into_iter()
+            .find(|n| {
+                n["name"]
+                    .as_str()
+                    .is_some_and(|x| x.ends_with(": touch a file"))
+            })
+            .unwrap_or_else(|| panic!("the card is no named group: {:?}", names(&tree, "group")));
+        assert!(
+            line.starts_with(card["name"].as_str().unwrap()),
+            "the request was not said as it is named: {line:?}"
+        );
+        for option in d
+            .chat("return [...document.querySelectorAll('button[data-act=\"decide\"]')].map((b) => b.textContent);")?
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+        {
+            let option = option.as_str().unwrap_or_default();
+            assert!(answers.iter().any(|a| a == option), "{option} is no named button");
+            assert!(line.contains(option), "{option:?} was not said: {line:?}");
+        }
+        // The user's message is an article named by who wrote it.
+        node(&tree, "article", word("Sen", "You"));
+        // The card's box of what is asked opens from the keyboard: its label is a button.
+        let details = word("Adım ayrıntısı", "Step details");
+        let toggle = node(&tree, "button", details);
+        assert!(
+            toggle["focusable"] == true && toggle["st"]["expanded"] == "false",
+            "{toggle}"
+        );
+        d.chat(
+            "document.querySelector('.io > .row > .lab[role=\"button\"]').focus(); return true;",
+        )?;
+        assert_eq!(d.chat(&press("Enter", "Enter", ""))?, true);
+        let tree = d.chat(AX_JS)?;
+        assert_eq!(node(&tree, "button", details)["st"]["expanded"], "true");
+        assert_eq!(
+            d.chat("return document.querySelector('.io').classList.contains('open');")?,
+            true
+        );
+        // The box itself is no button: what it holds stays text a reader can read.
+        assert_eq!(
+            d.chat("return document.querySelector('.io').getAttribute('role');")?,
+            Value::Null
+        );
+
+        // Answered: the agent's answer is said when its turn is over, and is an article.
+        d.chat("document.querySelector('button[data-act=\"decide\"][data-option=\"allow\"]').click(); return true;")?;
+        let line = said(d, "chat", "#fa-live", "echo: permission please")?;
+        assert!(
+            line.starts_with(word("Ajan: ", "Agent: ")),
+            "the answer was not said as the agent's: {line:?}"
+        );
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        let tree = d.chat(AX_JS)?;
+        sound(&tree, "a chat with an answer");
+        assert_eq!(
+            names(&tree, "article").len(),
+            2,
+            "{:?}",
+            names(&tree, "article")
+        );
+        node(&tree, "article", word("Ajan", "Agent"));
+        Ok(())
+    });
+}
+
+/// The shell page: v2's whole-page live region is off; the columns, the list, its rows, the
+/// search box, a row's menu and the new agent dialog have roles and names; a chat that is not
+/// the shown one is announced when it asks for permission and when it stops working.
+#[test]
+fn the_shell_page_says_what_a_screen_reader_needs() {
+    driven(|d| {
+        d.start_chat()?;
+        let tree = d.shell(AX_JS)?;
+        sound(&tree, "the shell with a chat");
+        // v2 marks the whole page as a live region and draws it anew on every state.
+        assert_eq!(with_role(&tree, "main")[0]["live"], "off");
+        node(&tree, "complementary", "Sohbetler");
+        node(&tree, "complementary", "Bağlam");
+        node(&tree, "region", "Sohbet");
+        node(&tree, "listbox", "Açık sohbetler");
+        // The list's heading ("Bugün", or "Çalışıyor · 1" while the new chat starts) is a
+        // group that owns the rows under it.
+        let owns_chat = |g: &&&Value| {
+            g["owns"].as_array().is_some_and(|o| {
+                o.iter()
+                    .any(|n| n.as_str().is_some_and(|n| n.starts_with("Chat 1, ")))
+            })
+        };
+        let groups = with_role(&tree, "group");
+        let group = groups
+            .iter()
+            .find(owns_chat)
+            .unwrap_or_else(|| panic!("no group owns the chat's row: {groups:?}"));
+        assert!(
+            group["name"]
+                .as_str()
+                .is_some_and(|n| n.chars().count() >= 5),
+            "the group has no name: {group}"
+        );
+        // The context panel's tabs.
+        node(&tree, "tablist", "Bağlam sekmeleri");
+        let tabs = with_role(&tree, "tab");
+        assert_eq!(tabs.len(), 4, "{:?}", names(&tree, "tab"));
+        assert_eq!(
+            tabs.iter()
+                .filter(|t| t["st"]["selected"] == "true" && t["focusable"] == true)
+                .count(),
+            1,
+            "one tab is shown, and it is the Tab stop: {tabs:?}"
+        );
+        // Named by what it searches, not by its key hint ("⌘⌥J").
+        let search = node(&tree, "textbox", "Ajanlarda ve sohbetlerde ara");
+        assert_eq!(search["st"]["keyshortcuts"], "Meta+Alt+J", "{search}");
+        // A row: the chat's name first, not its avatar's letters; it is the shown one.
+        let row = node(&tree, "option", "Chat 1, ");
+        assert_eq!(row["st"]["selected"], "true", "{row}");
+        assert_eq!(row["st"]["haspopup"], "menu", "{row}");
+        // A key hint is not part of a button's name.
+        let new = with_role(&tree, "button")
+            .into_iter()
+            .find(|n| n["name"] == "+ Yeni ajan")
+            .unwrap_or_else(|| panic!("{:?}", names(&tree, "button")));
+        assert_eq!(new["st"]["keyshortcuts"], "Meta+J", "{new}");
+
+        // A row's menu.
+        d.shell("document.querySelector('#root .inbox .list > .it').focus(); return true;")?;
+        assert_eq!(d.shell(&press("F10", "F10", "shiftKey: true,"))?, true);
+        let tree = d.shell(AX_JS)?;
+        sound(&tree, "a row's menu");
+        node(&tree, "menu", "Sohbet menüsü");
+        assert!(!names(&tree, "menuitem").is_empty());
+        d.shell(&press("Escape", "Escape", ""))?;
+
+        // The new agent dialog.
+        d.shell(
+            "const b = [...document.querySelectorAll('#root .inbox button')]\
+             .find((x) => x.textContent.includes('Yeni ajan')); b.focus(); b.click(); return true;",
+        )?;
+        d.there("shell", "textarea.txt")?;
+        let tree = d.shell(AX_JS)?;
+        sound(&tree, "the new agent dialog");
+        let dialog = node(&tree, "dialog", "Yeni ajan");
+        assert_eq!(dialog["st"]["modal"], "true", "{dialog}");
+        node(&tree, "textbox", "Yeni ajan · ne yapılsın?");
+        for group in ["Hangi hesapla", "Nerede", "Çalışma yeri", "Çalışma şekli"] {
+            node(&tree, "radiogroup", group);
+        }
+        assert!(
+            with_role(&tree, "radio").len() >= 6,
+            "{:?}",
+            names(&tree, "radio")
+        );
+        let switch = with_role(&tree, "switch")[0];
+        assert!(
+            switch["name"].as_str().is_some_and(|n| n.len() > 10),
+            "{switch}"
+        );
+        let start = node(&tree, "button", "Başlat");
+        assert_eq!(start["name"], "Başlat", "{start}");
+        assert_eq!(start["st"]["keyshortcuts"], "Meta+Enter", "{start}");
+
+        // A second chat, started from the dialog: it is the one shown now.
+        let t = d.last_seq()?;
+        d.shell(
+            "const ta = document.querySelector('textarea.txt'); ta.value = 'ikinci'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); \
+             ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', \
+               metaKey: true, bubbles: true, cancelable: true })); return true;",
+        )?;
+        d.event("chat_ready", t)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "chat", "selector": "#log", "text": "echo: ikinci", "timeout_ms": 20000}),
+        )?;
+        d.there("shell", "#root .inbox .list > .it + .it")?;
+        // Its turn is over in its page and in the list: v2 has nothing more to draw.
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        d.there("shell", "#root .inbox .list > .it.on .l3:not(:has(.dot))")?;
+        // What the first chat does meanwhile. The stand-in agent cannot be made to act in a
+        // chat that is not shown, so the test draws that chat's row as v2 draws it for each
+        // state; the page reads each one right after it is drawn.
+        let draw = |state: &str| {
+            d.shell(&format!(
+                "const row = [...document.querySelectorAll('#root .inbox .list > .it')]\
+                 .find((r) => r.querySelector('.nm').textContent === 'Chat 1'); \
+                 if (row.classList.contains('on')) throw new Error('Chat 1 is the shown chat'); \
+                 row.querySelector('.l3').innerHTML = {}; return true;",
+                json!(state)
+            ))
+        };
+        draw("<span class=\"dot run\"></span>Düşünüyor")?;
+        draw("<span class=\"dot wait\"></span>İzin: dosya yaz")?;
+        let line = said(d, "shell", "#fa-live", "izin istiyor")?;
+        assert_eq!(line, "Chat 1 izin istiyor: dosya yaz");
+        draw("<span class=\"dot run\"></span>Düşünüyor")?;
+        draw("✓ Bitti")?;
+        let line = said(d, "shell", "#fa-live", "Bitti")?;
+        assert_eq!(line, "Chat 1: Bitti");
+        Ok(())
+    });
+}

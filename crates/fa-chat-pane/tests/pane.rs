@@ -631,6 +631,71 @@ fn the_subscribe_call_asks_for_the_full_form_and_a_tail() {
 }
 
 #[test]
+fn tool_plan_subagent_and_thought_items_have_every_field_v2s_page_reads() {
+    use fa_chat_pane::pane::page_item;
+    // A tool item with what v2 reads without a check missing or wrong: filled in, bad rows out.
+    let t = page_item(
+        &json!({"id": "t1", "kind": "tool", "toolKind": "edit", "status": "completed",
+        "locations": [{"path": "/w/a.md", "line": 2}, {"line": 3}],
+        "diffs": [{"path": "/w/a.md", "oldText": null, "newText": "new"}, {"path": "/w/b.md"}]}),
+    );
+    for k in ["title", "input", "note", "output"] {
+        assert_eq!(t[k], "", "{k}");
+    }
+    assert_eq!(t["toolKind"], "edit");
+    assert_eq!(t["locations"], json!([{"path": "/w/a.md", "line": 2}]));
+    assert_eq!(
+        t["diffs"],
+        json!([{"path": "/w/a.md", "oldText": null, "newText": "new"}]),
+        "a diff without its new text is left out"
+    );
+    let bare = page_item(&json!({"id": "t2", "kind": "tool"}));
+    assert_eq!(
+        (bare["locations"].clone(), bare["diffs"].clone()),
+        (json!([]), json!([]))
+    );
+    assert_eq!(bare["status"], "");
+
+    // A plan in ACP's shape gets v2's; one already in v2's stays.
+    let p = page_item(&json!({"id": "p", "kind": "plan", "entries": [
+        {"content": "Read the code", "status": "completed", "priority": "high"},
+        {"content": "Fix it", "status": "in_progress"},
+        {"text": "Test it", "done": false},
+        {"status": "pending"}]}));
+    assert_eq!(
+        p["entries"],
+        json!([{"text": "Read the code", "done": true}, {"text": "Fix it", "done": false},
+            {"text": "Test it", "done": false}])
+    );
+    assert_eq!(
+        page_item(&json!({"id": "p", "kind": "plan"}))["entries"],
+        json!([])
+    );
+
+    // A sub-agent: its fields and its tools, each filled in as a tool.
+    let s = page_item(&json!({"id": "s", "kind": "subagent", "state": "running",
+        "tools": [{"id": "t", "toolKind": "read"}]}));
+    assert_eq!(s["state"], "running");
+    assert_eq!(
+        (s["title"].as_str(), s["report"].as_str()),
+        (Some(""), Some(""))
+    );
+    assert_eq!(s["tools"][0]["diffs"], json!([]));
+    assert_eq!(
+        page_item(&json!({"id": "s", "kind": "subagent"}))["tools"],
+        json!([])
+    );
+
+    // A thought without text draws empty; others pass as they are.
+    assert_eq!(
+        page_item(&json!({"id": "h", "kind": "thought"}))["text"],
+        ""
+    );
+    let agent = json!({"id": "a", "kind": "agent", "text": "hi", "extra": 1});
+    assert_eq!(page_item(&agent), agent);
+}
+
+#[test]
 fn faustiands_header_is_filled_in_to_what_v2s_page_reads() {
     use fa_chat_pane::pane::page_meta;
     let hub = json!({ "nickname": "Chat 1", "state": "idle", "cwd": "/w", "account": "claude-2" });

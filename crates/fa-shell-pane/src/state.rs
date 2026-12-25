@@ -155,13 +155,33 @@ fn history_pick(c: &Value) -> Value {
         _ => Value::Null,
     };
     let mut row = history_row(c);
+    // The model it worked with, as its settings say; "Default (recommended)" names none (v2's
+    // accounts panel skips it the same way).
+    let models: Vec<Value> = c["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|o| o["category"] == "model" || o["id"] == "model")
+        .filter_map(|o| o["currentName"].as_str().map(str::trim))
+        .filter(|n| !n.is_empty() && !n.to_lowercase().starts_with("default"))
+        .take(1)
+        .map(|n| json!(n))
+        .collect();
+    // Its first message: the hub's `first` when it gives one, else the title (that message's
+    // first line); a chat with none says so, not v2's "could not be read".
+    let first = c["first"]
+        .as_str()
+        .or_else(|| c["title"].as_str())
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or("Henüz mesaj yok.");
     let more = json!({
         "tool": if c["tool"].is_string() { s("tool") } else { "claude".into() },
-        "models": [],
+        "models": models,
         "cwd": s("folder"),
         "cost": 0,
         "stop": stop,
-        "first": "",
+        "first": first,
         "turns": 0,
         "tokens": 0,
     });
@@ -401,6 +421,59 @@ pub fn sign_in_text(sign_in: Option<&Value>) -> String {
         }
         None => "Bu hesabın oturumu kapalı; giriş komutunu hub söylemedi.".into(),
     }
+}
+
+/// The hub's sign-in command with the user's home folder said as `$HOME`, so the line on screen
+/// does not spell it out and still runs as it is: `CLAUDE_CONFIG_DIR='<home>/x' claude` becomes
+/// `CLAUDE_CONFIG_DIR="$HOME/x" claude`, PowerShell's `$env:CLAUDE_CONFIG_DIR='<home>\x'; claude`
+/// becomes `$env:CLAUDE_CONFIG_DIR="$HOME\x"; claude` (the rest escaped for double quotes). A
+/// command of another shape, or a folder outside `home`, is left as it is.
+pub fn from_home(command: &str, home: &str) -> String {
+    let home = home.trim_end_matches(['/', '\\']);
+    if home.is_empty() {
+        return command.to_string();
+    }
+    // (start, end, how the hub escapes a quote, how a double-quoted string escapes, folder case)
+    let forms: [(&str, &str, &str, char, bool); 2] = [
+        ("CLAUDE_CONFIG_DIR='", "' claude", r"'\''", '\\', false),
+        ("$env:CLAUDE_CONFIG_DIR='", "'; claude", "''", '`', true),
+    ];
+    for (start, end, quote, esc, any_case) in forms {
+        let Some(inner) = command
+            .strip_prefix(start)
+            .and_then(|c| c.strip_suffix(end))
+        else {
+            continue;
+        };
+        let dir = inner.replace(quote, "'");
+        let head = dir.get(..home.len());
+        let same = head.is_some_and(|h| {
+            if any_case {
+                h.eq_ignore_ascii_case(home)
+            } else {
+                h == home
+            }
+        });
+        let rest = &dir[if same { home.len() } else { 0 }..];
+        if !same || !(rest.is_empty() || rest.starts_with(['/', '\\'])) {
+            return command.to_string();
+        }
+        let special: &[char] = if esc == '`' {
+            &['`', '"', '$']
+        } else {
+            &['\\', '"', '$', '`']
+        };
+        let rest: String = rest
+            .chars()
+            .flat_map(|c| {
+                let e = special.contains(&c).then_some(esc);
+                e.into_iter().chain(std::iter::once(c))
+            })
+            .collect();
+        let var = &start[..start.len() - 1];
+        return format!("{var}\"$HOME{rest}\"{}", &end[1..]);
+    }
+    command.to_string()
 }
 
 /// A message for the agents area, as the host sends it (`shell.pageMsg {page: "v2", msg}`).

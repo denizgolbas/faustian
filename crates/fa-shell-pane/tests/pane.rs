@@ -697,6 +697,8 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
     assert_eq!(h["pick"]["cwd"], "/w");
     assert_eq!(h["pick"]["stop"], "end_turn");
     assert_eq!(h["pick"]["models"], json!([]));
+    // No message yet: its card says so (not v2's "İlk mesaj okunamadı").
+    assert_eq!(h["pick"]["first"], "Henüz mesaj yok.");
     let h =
         state_of(&p.on_page(&area(json!({"op": "historyDays", "days": 1}))))["areaData"]["history"]
             .clone();
@@ -969,6 +971,120 @@ fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
     assert_eq!(m["op"], "newAccounts");
     assert_eq!(m["accounts"][0]["signedIn"], true);
     assert!(m["best"].is_null());
+}
+
+#[test]
+fn the_sign_in_command_says_the_home_folder_as_home_and_still_runs() {
+    use fa_shell_pane::state::from_home;
+    // A made-up home: no real path in the test.
+    let home = "/home/u";
+    assert_eq!(
+        from_home(
+            "CLAUDE_CONFIG_DIR='/home/u/.faustian-preview/accounts/claude' claude",
+            home
+        ),
+        r#"CLAUDE_CONFIG_DIR="$HOME/.faustian-preview/accounts/claude" claude"#
+    );
+    assert_eq!(
+        from_home("CLAUDE_CONFIG_DIR='/home/u/' claude", "/home/u/"),
+        r#"CLAUDE_CONFIG_DIR="$HOME/" claude"#
+    );
+    // The hub's quoted quote, and what double quotes would expand, escaped.
+    assert_eq!(
+        from_home(
+            r"CLAUDE_CONFIG_DIR='/home/u/it'\''s $x `y` \z' claude",
+            home
+        ),
+        r#"CLAUDE_CONFIG_DIR="$HOME/it's \$x \`y\` \\z" claude"#
+    );
+    // PowerShell: $HOME is its own too; the folder's case does not count there.
+    assert_eq!(
+        from_home(
+            r"$env:CLAUDE_CONFIG_DIR='C:\Users\U\.f\accounts\it''s $a'; claude",
+            r"c:\users\u"
+        ),
+        r#"$env:CLAUDE_CONFIG_DIR="$HOME\.f\accounts\it's `$a"; claude"#
+    );
+    // Outside the home, a look-alike folder, another shape, no home: left as it is.
+    for c in [
+        "CLAUDE_CONFIG_DIR='/srv/accounts/claude' claude",
+        "CLAUDE_CONFIG_DIR='/home/user2/accounts/claude' claude",
+        "CLAUDE_CONFIG_DIR='/Home/U/accounts/claude' claude",
+        "claude --config /home/u/x",
+    ] {
+        assert_eq!(from_home(c, home), c);
+    }
+    assert_eq!(
+        from_home("CLAUDE_CONFIG_DIR='/home/u/x' claude", ""),
+        "CLAUDE_CONFIG_DIR='/home/u/x' claude"
+    );
+
+    // The dialog's line says $HOME, never the folder itself.
+    let list = json!({"accounts": [{"id": "claude", "label": "claude", "tool": "claude",
+        "signedIn": false, "signIn": {"command": "CLAUDE_CONFIG_DIR='/home/u/.fp/accounts/claude' claude", "then": "/login"}}]});
+    let mut p = ShellPane::new("/w", "/v2/tools/").with_home(Some(home.into()));
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list),
+    });
+    let out = p.on_page(&area(json!({"op": "newSignIn", "account": "claude"})));
+    let said = page_msg(&out)["msg"]["error"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    assert!(
+        said.ends_with("\nCLAUDE_CONFIG_DIR=\"$HOME/.fp/accounts/claude\" claude"),
+        "{said}"
+    );
+    assert!(!said.contains("/home/u"), "{said}");
+}
+
+#[test]
+fn a_picked_closed_chat_shows_its_first_message_and_its_model() {
+    let mut c = summary();
+    c["state"] = json!("idle");
+    c["outcome"] = json!("done");
+    c["title"] = json!("Fix the login page");
+    c["options"] = json!([
+        {"id": "mode", "category": "mode", "current": "default", "currentName": "Default"},
+        {"id": "model", "category": "model", "current": "opus", "currentName": "Opus 4.5"}
+    ]);
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    let out = p.on_page(&area(json!({"op": "route", "route": "history"})));
+    let tag = calls(&out)[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!([c.clone()])),
+    });
+    let pick = |p: &mut ShellPane| {
+        state_of(&p.on_page(&area(json!({"op": "historyPick", "id": "hub:3"}))))["areaData"]
+            ["history"]["pick"]
+            .clone()
+    };
+    let h = pick(&mut p);
+    assert_eq!(h["title"], "Fix the login page");
+    assert_eq!(
+        h["first"], "Fix the login page",
+        "the title, its first line"
+    );
+    assert_eq!(h["models"], json!(["Opus 4.5"]));
+
+    // The hub's whole first message when it gives one; "Default (recommended)" names no model.
+    c["first"] = json!("Fix the login page\nIt fails on Safari.");
+    c["options"][1]["currentName"] = json!("Default (recommended)");
+    let out = p.on_page(&area(json!({"op": "route", "route": "history"})));
+    let tag = calls(&out)[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!([c])),
+    });
+    let h = pick(&mut p);
+    assert_eq!(h["first"], "Fix the login page\nIt fails on Safari.");
+    assert_eq!(h["models"], json!([]));
 }
 
 #[test]
