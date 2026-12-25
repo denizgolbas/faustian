@@ -125,7 +125,7 @@ export function clipCheck() {
     if (!rects.length) continue;
     const txt = n.textContent.trim().slice(0, 60);
     const cls = typeof el.className === 'string' ? el.className.slice(0, 40) : el.tagName;
-    const push = why => { const key = why + '|' + txt; if (!seen.has(key)) { seen.add(key); out.push({ why, text: txt, cls }); } };
+    const push = (why, amt = 0) => { const key = why + '|' + txt; if (!seen.has(key)) { seen.add(key); out.push({ why, text: txt, cls, px: Math.round(amt) }); } };
     const cl = clippers(n); // metnin kendi öğesinden dışa doğru
     const own = getComputedStyle(el);
     const zEl = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1;
@@ -150,12 +150,12 @@ export function clipCheck() {
           const ellipsis = c.cs.textOverflow === 'ellipsis';
           const scroll = /auto|scroll/.test(c.cs.overflowX) || c.a.closest(SCROLLX) || el.closest(SCROLLX);
           if (ellipsis) { if (el.closest(ACTION) && !el.closest('.ell')) push('eylem adı kesildi (…)'); }
-          else if (!scroll) push('metin kabından taşıp kesiliyor (… yok)');
+          else if (!scroll) push('metin kabından taşıp kesiliyor (… yok)', Math.max(q.right - c.box.r, c.box.l - q.left));
         }
         if (cutY) {
           const scroll = /auto|scroll/.test(c.cs.overflowY) || c.a.closest('[data-scroll]');
           const clamp = c.cs.webkitLineClamp && c.cs.webkitLineClamp !== 'none';
-          if (!scroll && !clamp && c.box.b - c.box.t < 3 * lh) push('metin dikeyde kesiliyor');
+          if (!scroll && !clamp && c.box.b - c.box.t < 3 * lh) push('metin dikeyde kesiliyor', Math.max(q.bottom - c.box.b, c.box.t - q.top));
         }
         // dıştaki kaplar, bu kabın bıraktığı görünen kısma bakar
         if (c.ox) { q.left = Math.max(q.left, c.box.l); q.right = Math.min(q.right, c.box.r); }
@@ -171,7 +171,7 @@ export function clipCheck() {
       const b = ctl.getBoundingClientRect();
       const inner = cl.filter(c => ctl.contains(c.a));
       const vis = rects.map(q => inner.reduce((v, c) => ({ left: c.ox ? Math.max(v.left, c.box.l) : v.left, right: c.ox ? Math.min(v.right, c.box.r) : v.right, top: c.oy ? Math.max(v.top, c.box.t) : v.top, bottom: c.oy ? Math.min(v.bottom, c.box.b) : v.bottom }), { left: q.left, right: q.right, top: q.top, bottom: q.bottom })).filter(v => v.right > v.left && v.bottom > v.top);
-      if (vis.some(q => q.right > b.right + 1 || q.left < b.left - 1 || q.bottom > b.bottom + 2 || q.top < b.top - 2)) push('metin denetimin dışına taşıyor');
+      if (vis.some(q => q.right > b.right + 1 || q.left < b.left - 1 || q.bottom > b.bottom + 2 || q.top < b.top - 2)) push('metin denetimin dışına taşıyor', Math.max(0, ...vis.map(q => Math.max(q.right - b.right, b.left - q.left, q.bottom - b.bottom, b.top - q.top))));
     }
   }
   // denetim, kesen en yakın kabın kenarını geçiyor mu?
@@ -193,10 +193,10 @@ export function clipCheck() {
       if ((ox && (r.left >= b.right || r.right <= b.left)) || (oy && (r.top >= b.bottom || r.bottom <= b.top))) break;
       const sx = /auto|scroll/.test(cs.overflowX) || !!a.closest('[data-scroll-x]');
       const sy = /auto|scroll/.test(cs.overflowY) || !!a.closest('[data-scroll]') || b.height >= 3 * r.height;
-      if (ox && !sx && (r.right > b.right + 1 || r.left < b.left - 1)) { out.push({ why: 'denetim kabının kenarını geçiyor', text: name, cls }); break; }
+      if (ox && !sx && (r.right > b.right + 1 || r.left < b.left - 1)) { out.push({ why: 'denetim kabının kenarını geçiyor', text: name, cls, px: Math.round(Math.max(r.right - b.right, b.left - r.left)) }); break; }
       if (oy && !sy && (r.bottom > b.bottom + 1 || r.top < b.top - 1)) { out.push({ why: 'denetim kabının alt/üst kenarını geçiyor', text: name, cls }); break; }
     }
-    if (r.right > innerWidth + 1 && !el.closest('[data-scroll-x]')) out.push({ why: 'denetim pencerenin dışına taşıyor', text: name, cls });
+    if (r.right > innerWidth + 1 && !el.closest('[data-scroll-x]')) out.push({ why: 'denetim pencerenin dışına taşıyor', text: name, cls, px: Math.round(r.right - innerWidth) });
   }
   return out;
 }

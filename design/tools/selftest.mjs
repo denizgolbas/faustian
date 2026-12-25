@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { url } from './shoot.mjs';
-import { newAuditPage, auditPage, pageFailures } from './check.mjs';
+import { newAuditPage, auditPage, pageFailures, pseudoTranslated } from './check.mjs';
+import { createRequire } from 'node:module';
 import { lintComponents } from './lint-components.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -57,6 +58,7 @@ const CASES = [
   ['katalog: test_id deseni bozuk (Büyük_Harf)', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'test_id', { js: `document.querySelector('[data-test-id="katalog.button.default"]').setAttribute('data-test-id', 'Katalog_Button');` }],
   ['katalog: iki öğede aynı test_id', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'test_id', { js: `document.querySelector('[data-test-id="katalog.button.hover"]').setAttribute('data-test-id', 'katalog.button.default');` }],
   ['katalog: rol tanımdakiyle aynı değil (anahtar düğme oldu)', 'screen=katalog&state=girdiler&theme=dark&lang=tr', 'rol', { js: `document.querySelector('[data-test-id="katalog.toggle.default"]').setAttribute('role', 'button');` }],
+  ['sözde dil: düğme dar kaba sığmadı ve kesildi (UI-1.29)', 'screen=katalog&state=dugmeler&theme=dark&lang=pseudo', 'kırpma', { css: '.btn { max-width: 30px !important; overflow: hidden !important; }' }],
   ['katalog: ikon düğmesinin adı silindi', 'screen=katalog&state=dugmeler&theme=dark&lang=tr', 'rol', { js: `const b = document.querySelector('[data-test-id="katalog.icon-button.hover"]'); b.removeAttribute('aria-label'); b.removeAttribute('title');` }],
 ];
 
@@ -135,8 +137,56 @@ async function main() {
     rmSync(dir, { recursive: true, force: true });
   }
 
+  // sözde dil (v57vpn, UI-1.29): algoritma Rust'la aynı durumları vermeli; bütçe aşılırsa denetim kırmızı
+  {
+    const { pseudo } = createRequire(import.meta.url)(join(design, 'i18n', 'pseudo.js'));
+    const cases = JSON.parse(readFileSync(join(design, 'i18n', 'pseudo-cases.json'), 'utf8')).cases;
+    const wrong = cs => cs.filter(([en, want]) => pseudo(en) !== want).length;
+    const bent = cases.map(([en, want], i) => (i === 0 ? [en, want + 'x'] : [en, want]));
+    rows.push({ name: 'sözde dil: JavaScript algoritması Rust ile paylaşılan durumlardan saptı', kind: 'sözde dil', red: wrong(bent) > 0, clean: wrong(cases) === 0 });
+    const runKnown = known => { try { execFileSync(process.execPath, [join(here, 'check.mjs'), '--screen', 'ice-aktarma', '--lang', 'pseudo'], { env: { ...process.env, ...(known === null ? {} : { FAUSTIAN_PSEUDO_KNOWN: known }) }, stdio: 'pipe' }); return false; } catch { return true; } };
+    rows.push({ name: 'sözde dil: bilinenler listesinde olmayan YENİ kırpma', kind: 'sözde dil', red: runKnown('[]'), clean: !runKnown(null) });
+    // TR/EN ekranları tabanla aynı (B1): bozukluk yalnız ilgili birleşimde görünür; kapsamdaki her birleşim kırmızı vermeli
+    const same = (plant, extra = []) => { try { execFileSync(process.execPath, [join(here, 'same-as-base.mjs'), '--base', 'WORKTREE', '--screen', 'pano', ...(plant ? ['--plant-css', plant] : []), ...extra], { stdio: 'pipe', env: process.env }); return false; } catch { return true; } };
+    const cleanSame = !same('');
+    for (const [name, css] of [
+      ['ray satırı 22 → 24 px (her ekran)', '.subs { height: auto !important; min-height: 24px !important; }'],
+      ['yalnız koyu·EN', 'html[data-theme="dark"][lang="en"] .btn { margin-left: 2px !important; }'],
+      ['yalnız açık·TR', 'html[data-theme="light"][lang="tr"] .btn { margin-left: 2px !important; }'],
+      ['yalnız sıcak koyu·TR', 'html[data-theme="dark-warm"] .btn { margin-left: 2px !important; }'],
+      ['yalnız %125 büyük yazı', 'html[data-scale="125"] .btn { margin-left: 2px !important; }'],
+      ['yalnız sıkı yoğunluk', 'html[data-density="compact"] .btn { margin-left: 2px !important; }'],
+    ]) rows.push({ name: `TR/EN ekranı tabandan saptı: ${name}`, kind: 'tabanla aynı', red: same(css), clean: cleanSame });
+    // oynak sayfalar: listede olmayan oynaklık kırmızı; listedeyse maskelenir, ama maske içinde olmayan gerçek değişiklik yine kırmızı
+    const tmpd = mkdtempSync(join(tmpdir(), 'k4self-'));
+    const listed = join(tmpd, 'flaky.json');
+    writeFileSync(listed, JSON.stringify({ max: 1000, pages: ['pano/*'] }));
+    rows.push({ name: 'oynak sayfa listede yok', kind: 'tabanla aynı', red: same('', ['--plant-base-flaky']), clean: cleanSame });
+    const withList = (plant) => { try { execFileSync(process.execPath, [join(here, 'same-as-base.mjs'), '--base', 'WORKTREE', '--screen', 'pano', '--plant-base-flaky', ...(plant ? ['--plant-css', plant] : [])], { stdio: 'pipe', env: { ...process.env, FAUSTIAN_FLAKY_FILE: listed } }); return false; } catch { return true; } };
+    rows.push({ name: 'listedeki oynak sayfada gerçek değişiklik (maske dışı)', kind: 'tabanla aynı', red: withList('.btn { margin-left: 2px !important; }'), clean: !withList('') });
+    const small = join(tmpd, 'small.json');
+    writeFileSync(small, JSON.stringify({ max: 0, pages: JSON.parse(readFileSync(listed, 'utf8')).pages }));
+    rows.push({ name: 'oynak sayfa sayısı üst sınırı aştı', kind: 'tabanla aynı', red: (() => { try { execFileSync(process.execPath, [join(here, 'same-as-base.mjs'), '--base', 'WORKTREE', '--screen', 'pano', '--plant-base-flaky'], { stdio: 'pipe', env: { ...process.env, FAUSTIAN_FLAKY_FILE: small } }); return false; } catch { return true; } })(), clean: cleanSame });
+    // pseudo-known.json'a tabanda olmayan kayıt eklendi
+    const grownFile = join(tmpd, 'known.json');
+    writeFileSync(grownFile, JSON.stringify({ entries: [...JSON.parse(readFileSync(join(design, 'i18n', 'pseudo-known.json'), 'utf8')).entries, 'pano/normal|uydurma kayıt|x'] }));
+    rows.push({ name: 'pseudo-known.json\'a tabanda olmayan kayıt eklendi', kind: 'sözde dil', red: (() => { try { execFileSync(process.execPath, [join(here, 'same-as-base.mjs'), '--base', 'WORKTREE', '--screen', 'pano', '--quick'], { stdio: 'pipe', env: { ...process.env, FAUSTIAN_KNOWN_FILE: grownFile } }); return false; } catch { return true; } })(), clean: cleanSame });
+    // pseudo-known.json: artık görülmeyen (bayat) kayıt
+    const staleKnown = JSON.stringify([...JSON.parse(readFileSync(join(design, 'i18n', 'pseudo-known.json'), 'utf8')).entries, 'ajanlar/normal|uydurma bayat kayıt|y']);
+    rows.push({ name: 'sözde dil: bilinenler listesinde artık görülmeyen (bayat) kayıt', kind: 'sözde dil', red: (() => { try { execFileSync(process.execPath, [join(here, 'check.mjs'), '--lang', 'pseudo'], { stdio: 'pipe', env: { ...process.env, FAUSTIAN_PSEUDO_KNOWN: staleKnown } }); return false; } catch { return true; } })(), clean: true });
+    rmSync(tmpd, { recursive: true, force: true });
+  }
+
   const browser = await chromium.launch({ headless: true });
   const { page, cdp } = await newAuditPage(browser);
+  {
+    await page.goto(url('screen=pano&state=normal&theme=dark&lang=en'));
+    await page.waitForSelector('body[data-ready="1"]');
+    const enTranslated = await pseudoTranslated(page);
+    await page.goto(url('screen=pano&state=normal&theme=dark&lang=pseudo'));
+    await page.waitForSelector('body[data-ready="1"]');
+    rows.push({ name: 'sözde dil: sayfa sözde dile çevrilmedi (İngilizce kaldı)', kind: 'sözde dil', red: !enTranslated, clean: await pseudoTranslated(page) });
+  }
   const baseline = new Map();
   for (const [name, q, kind, mut] of CASES) {
     if (!baseline.has(q)) baseline.set(q, await pageCase(page, cdp, q, null));
