@@ -49,8 +49,8 @@
       return s;
     },
   });
-  // For the app's own page scripts (rowmenu.js): post as v2 does without taking the API, and
-  // the id of the chat drawn under a name.
+  // For the app's own page scripts (rowmenu.js, firstrun.js): post as v2 does without taking
+  // the API, the id of the chat drawn under a name, and the accounts drawn.
   Object.defineProperty(window, "faustianShell", {
     value: Object.freeze({
       post: (m) => api.postMessage(m),
@@ -58,6 +58,7 @@
         const c = drawn && Array.isArray(drawn.chats) ? drawn.chats.find((x) => x.name === name) : null;
         return c ? c.id : null;
       },
+      accounts: () => (drawn && Array.isArray(drawn.accounts) ? drawn.accounts : []),
     }),
   });
   let taken = false;

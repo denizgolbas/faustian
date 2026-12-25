@@ -1310,3 +1310,64 @@ fn the_stop_button_ends_a_long_answer_and_the_next_message_is_answered() {
     })();
     r.end(steps, "quit");
 }
+
+/// The first screen, no chat yet: while no account is signed in, the middle column says how to
+/// sign in (the hub's command, on a line of its own to copy) instead of "+ Yeni ajan"; once the
+/// account signed in and the window is active again (`window.activated`, as a hidden window is
+/// never activated), the accounts are read again and "+ Yeni ajan" is back. A picture of each
+/// goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let picture = |name: &str| {
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": look.join(name)}),
+            )
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root section.panel.chat > .none.fa-signin .fa-cmd",
+                "text": "CLAUDE_CONFIG_DIR=", "timeout_ms": 20000}),
+        )?;
+        let first = shell(
+            "const n = document.querySelector('#root section.panel.chat > .none'); \
+             const c = n.querySelector('.fa-cmd'); const st = getComputedStyle(c); \
+             return JSON.stringify({ text: n.textContent, cmd: c.textContent, \
+               select: st.userSelect || st.webkitUserSelect, buttons: n.querySelectorAll('button').length });",
+        )?;
+        let first: Value = serde_json::from_str(first.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {first}"))?;
+        let text = first["text"].as_str().unwrap_or("");
+        assert!(text.contains("Önce giriş yap") && text.contains("/login"), "{first}");
+        assert!(first["cmd"].as_str().unwrap_or("").contains("claude"), "{first}");
+        assert_ne!(first["select"], "none", "the command can be selected: {first}");
+        assert_eq!(first["buttons"], 0, "no \"+ Yeni ajan\" yet: {first}");
+        picture("first-signed-out.png")?;
+
+        s.sign_in("claude");
+        let after = r.seq()?;
+        r.call("window.activated", json!({}))?;
+        r.event("accounts_read", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root section.panel.chat > .none button",
+                "text": "Yeni ajan", "timeout_ms": 20000}),
+        )?;
+        let signs = shell("return document.querySelectorAll('.fa-signin').length;")?;
+        assert_eq!(signs, 0, "the sign-in text is gone");
+        picture("first-signed-in.png")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}

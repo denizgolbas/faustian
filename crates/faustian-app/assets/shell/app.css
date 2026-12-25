@@ -33,3 +33,20 @@
   outline: none;
 }
 .fa-rename input:focus { border-color: var(--ember); }
+
+/* The first screen while no account is signed in (firstrun.js): the sign-in command, to copy. */
+#root .none.fa-signin { max-width: 560px; }
+#root .none.fa-signin .fa-cmd {
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line2);
+  background: var(--bg1);
+  color: var(--tx);
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+  text-align: left;
+  user-select: text;
+  -webkit-user-select: text;
+}
