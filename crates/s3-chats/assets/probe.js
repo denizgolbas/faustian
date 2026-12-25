@@ -131,6 +131,7 @@
     const nav = entries("navigation")[0];
     return {
       notes,
+      ua: navigator.userAgent,
       href: location.href,
       origin: location.origin,
       secure: window.isSecureContext,

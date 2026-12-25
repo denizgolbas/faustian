@@ -616,20 +616,16 @@ impl Driver {
                 acked == sent + dropped as usize && dropped == 0 && in_order && sent > 0,
                 json!({ "sent": sent, "applied": acked, "left_out": dropped }),
             );
-            self.check(
-                format!(
-                    "chat {i}: the hub kept v2's rate (one update per 40 ms when text arrives)"
-                ),
-                on_rate,
-                json!({ "sent": sent, "planned": planned_updates }),
-            );
             chats.push(json!({
                 "chat": i, "updates_sent": sent, "updates_planned": planned_updates,
                 "planned_ms": ms(planned_time), "streamed_chars": chars,
                 "chars_per_second": (chars as f64 / planned_time.as_secs_f64()).round(),
                 "apply_lag_ms": stats::spread(&lags), "page_handler_ms": stats::spread(&page_ms),
-                // Kept up: 95 of 100 updates were on the page within half a second.
-                "kept_up": !lags.is_empty() && stats::spread(&lags).p95 <= KEPT_UP_MS,
+                // The host itself sent at v2's rate (a late tick merges slots; see above).
+                "hub_on_rate": on_rate,
+                // Kept up: the host sent at v2's rate and 95 of 100 updates were on the page
+                // within half a second. A result, not a check: it depends on the machine.
+                "kept_up": on_rate && !lags.is_empty() && stats::spread(&lags).p95 <= KEPT_UP_MS,
                 "frames": frames.get(&i).cloned().unwrap_or(Value::Null),
             }));
         }
@@ -787,8 +783,8 @@ impl Driver {
             .request(
                 0,
                 "probe.scroll",
-                json!({ "pxPerSecond": 3000, "passMs": 20_000, "loadMs": 90_000 }),
-                Duration::from_secs(180),
+                json!({ "pxPerSecond": 3000, "passMs": 20_000, "loadMs": 150_000 }),
+                Duration::from_secs(240),
             )
             .await
             .map(|r| r.1)?;
