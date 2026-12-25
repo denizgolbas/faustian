@@ -84,12 +84,35 @@ impl Store {
         let Some(n) = number_of(&chat.key) else {
             return Ok(());
         };
-        faustian_hub_life::paths::ensure_private_dir(&self.dir)?;
-        let path = self.path(n);
-        let tmp = self
-            .dir
-            .join(format!("{n}.json.{}.tmp", std::process::id()));
         let body = serde_json::to_vec(&chat.to_json()).map_err(io::Error::other)?;
+        self.write(&format!("{n}.json"), &body)
+    }
+
+    /// Deletes chat `n`; its number is kept as given ([`Store::last`]), so a later hub does not
+    /// give its key to another chat.
+    pub fn remove(&self, n: u64) -> io::Result<()> {
+        if n > self.last() {
+            self.write("last", n.to_string().as_bytes())?;
+        }
+        match std::fs::remove_file(self.path(n)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    /// The highest number of a chat removed (0: none).
+    pub fn last(&self) -> u64 {
+        std::fs::read_to_string(self.dir.join("last"))
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// Writes `name` in the folder (0700) as a 0600 file, through a temporary file and a rename.
+    fn write(&self, name: &str, body: &[u8]) -> io::Result<()> {
+        faustian_hub_life::paths::ensure_private_dir(&self.dir)?;
+        let path = self.dir.join(name);
+        let tmp = self.dir.join(format!("{name}.{}.tmp", std::process::id()));
         match std::fs::remove_file(&tmp) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => {}
@@ -103,7 +126,7 @@ impl Store {
                 o.mode(0o600);
             }
             let mut f = o.open(&tmp)?;
-            f.write_all(&body)?;
+            f.write_all(body)?;
             f.sync_all()?;
         }
         std::fs::rename(&tmp, &path).inspect_err(|_| {
@@ -145,6 +168,27 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_removed_chat_is_gone_and_its_number_stays_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        assert_eq!(store.last(), 0);
+        for n in [1, 2, 3] {
+            store.save(&chat(n)).unwrap();
+        }
+        store.remove(3).unwrap();
+        store.remove(1).unwrap();
+        let (left, skipped) = store.load_all();
+        assert_eq!(
+            left.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
+            ["hub:2"]
+        );
+        assert!(skipped.is_empty(), "the number file is not a chat");
+        assert_eq!(store.last(), 3, "the highest number removed");
+        store.remove(9).unwrap();
+        assert_eq!(store.last(), 9, "one never saved is no error");
+    }
 
     fn chat(n: u64) -> Saved {
         Saved {

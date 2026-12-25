@@ -609,6 +609,19 @@ pub struct ChatRenameData {
     pub nickname: String,
 }
 
+/// `chat.forget` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatForgetArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+}
+
+/// `chat.forget` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatForgetData {
+    pub chat: String,
+}
+
 /// `accounts.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AccountsListArgs {
@@ -2444,7 +2457,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::Path(&["events"]),
-        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone when a chat goes. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
         args: &[
             ArgInfo { name: "kinds", kind: "array", required: false, cli: false, description: "Only these events (all by default)." },
             ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume after this seq." },
@@ -2909,6 +2922,27 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "nickname", kind: "string", required: true, cli: false, description: "The new nickname (trimmed; not empty)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.forget",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::Path(&["forget"]),
+        description: "Deletes a chat: its agent ends, it leaves the Chats list (chat.gone) and its saved items are removed from disk. Its key is not given to another chat. It cannot be undone.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
         ],
         has_data: true,
     },

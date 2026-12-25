@@ -1086,6 +1086,43 @@
           "nickname"
         ]
       }
+    },
+    {
+      "name": "chat.forget",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "path": [
+          "forget"
+        ]
+      },
+      "description": "Deletes a chat: its agent ends, it leaves the Chats list (chat.gone) and its saved items are removed from disk. Its key is not given to another chat. It cannot be undone.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat"
+        ]
+      }
     }
   ]
 }

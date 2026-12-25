@@ -16,6 +16,8 @@
 //! - `chat.close {chat}` → `{chat, state, sleeping}`: as a tab's close button: the agent ends
 //!   (a running turn with it; waiting messages are dropped) and the chat stays, asleep; its next
 //!   message starts an agent that takes up its session again (`session/load`)
+//! - `chat.forget {chat}` → `{chat}`: deletes the chat (its agent ends, its file goes, `chat.gone`
+//!   to events subscribers); its key is not given again, by this hub or a later one
 //! - `chat.rename {chat, nickname}` → `{chat, nickname}`: trimmed, at most 200 characters; one
 //!   another chat has (as a nickname or a key) is refused, so a nickname names one chat
 //! - `permission.answer {chat, item, option}` → `{chat, decision, decidedBy}`: answers the
@@ -111,6 +113,9 @@ pub struct Hub {
     conns: Mutex<HashMap<String, Conn>>,
     /// Hub-wide events and their subscribers (locked after `chats`, never before).
     events: Mutex<crate::events::Events>,
+    /// Held while chats are written or deleted (before `chats`), so a save does not bring back
+    /// the file of a chat deleted meanwhile.
+    saving: Mutex<()>,
 }
 
 /// Why a chat with `account` cannot start: Claude Code was never signed in with its folder (the
@@ -221,6 +226,7 @@ impl Hub {
             server: std::sync::OnceLock::new(),
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
+            saving: Mutex::new(()),
         })
     }
 
@@ -299,12 +305,15 @@ impl Hub {
             let chat = Chat::from_saved(s, self.epoch);
             chats.insert(chat.key.clone(), Entry { chat, session });
         }
-        self.next_chat.fetch_max(top, Ordering::Relaxed);
+        // A deleted chat's number is not given again either.
+        self.next_chat
+            .fetch_max(top.max(self.store.last()), Ordering::Relaxed);
         chats.len()
     }
 
     /// Writes the chats that changed since they were last saved.
     pub fn save_dirty(&self) {
+        let _saving = self.saving.lock().unwrap();
         let todo: Vec<crate::store::Saved> = self
             .chats
             .lock()
@@ -583,6 +592,37 @@ impl Hub {
                 .as_ref()
                 .is_some_and(|a| Arc::ptr_eq(a, agent))
         }) == Some(true)
+    }
+
+    /// `chat.forget`: the file goes first (a chat that cannot be deleted stays as it was).
+    fn forget_chat(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.forget needs chat"))?;
+        let _saving = self.saving.lock().unwrap();
+        let mut chats = self.chats.lock().unwrap();
+        let key = Self::find(&mut chats, name)
+            .map(|e| e.chat.key.clone())
+            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        if let Some(n) = crate::store::number_of(&key) {
+            self.store
+                .remove(n)
+                .map_err(|e| HubError::new(ErrorCode::Failed, format!("the chat's file: {e}")))?;
+        }
+        let mut e = chats.remove(&key).expect("found above");
+        cancel_perms(&mut e);
+        let agent = e.session.agent.take();
+        {
+            let mut events = self.events.lock().unwrap();
+            events.gone(&key);
+            events.list(Self::summaries(&chats));
+        }
+        drop(chats);
+        if let Some(a) = agent {
+            tokio::spawn(async move { a.shutdown_with(Duration::from_secs(1)).await });
+        }
+        Ok(json!({"chat": key}))
     }
 
     /// `chat.rename`.
@@ -1000,6 +1040,7 @@ impl Handler for Hub {
             "chat.stop" => self.stop_turn(&args),
             "chat.close" => self.close_chat(&args),
             "chat.rename" => self.rename_chat(&args),
+            "chat.forget" => self.forget_chat(&args),
             "permission.answer" => self.answer_permission(&args),
             "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),
             "test.emit" if self.test_ops => self.test_emit(&args),

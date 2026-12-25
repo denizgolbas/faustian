@@ -1,6 +1,6 @@
 //! Hub-wide events (`events.subscribe {kinds?, since?}`, plan/11 §7.3): `chat.list {list}` when
-//! the chat list changes (the hub looks every 150 ms), so a client needs no polling. `chat.gone`
-//! is declared for a chat that goes; no op ends a chat yet, so it is not sent.
+//! the chat list changes (the hub looks every 150 ms), so a client needs no polling; `chat.gone
+//! {chat}` when a chat is deleted (`chat.forget`), before the list without it.
 //!
 //! The answer is `{sub, seq, list}`: the list now and the last seq. Seqs start at the hub's epoch
 //! (ms), so a `since` from an earlier hub is older than any seq here. With a `since` whose
@@ -91,6 +91,13 @@ impl Events {
     /// Whether every event after `since` is kept (and `since` is one of this hub's).
     fn can_resume(&self, since: u64) -> bool {
         (self.floor..=self.seq).contains(&since)
+    }
+
+    /// Chat `key` was deleted.
+    pub fn gone(&mut self, key: &str) {
+        let mut data = Map::new();
+        data.insert("chat".into(), json!(key));
+        self.push("chat.gone", data);
     }
 
     /// A new subscriber: the answer (in the chat lane), then the kept events after `since`.
