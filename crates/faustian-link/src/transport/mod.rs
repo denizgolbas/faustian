@@ -33,6 +33,14 @@ pub type DialFuture<'a> = Pin<Box<dyn Future<Output = Result<Dialed, LinkError>>
 /// `tokio::io::duplex`, a relay).
 pub trait Dial: Send + Sync {
     fn dial(&self) -> DialFuture<'_>;
+
+    /// Whether this dialer reaches a hub on this computer, so the link answers its cookie
+    /// challenge from [`crate::ConnectOpts::cookie`] (a local socket or pipe behind a wrapper that
+    /// starts the hub on demand, `faustian-hub-client`). Off by default: an in-process or relayed
+    /// stream never gets the cookie.
+    fn is_local(&self) -> bool {
+        false
+    }
 }
 
 /// An open byte stream, and how to explain its failure.
@@ -86,7 +94,11 @@ impl Target {
     /// Whether this target reaches a hub on this computer (its cookie is read here). Over ssh
     /// the far side answers the challenge itself, so the cookie never crosses the wire.
     pub fn is_local(&self) -> bool {
-        matches!(self, Target::Socket(_) | Target::Pipe(_))
+        match self {
+            Target::Socket(_) | Target::Pipe(_) => true,
+            Target::Ssh(_) => false,
+            Target::Custom(d) => d.is_local(),
+        }
     }
 
     /// Opens the byte stream.
