@@ -62,7 +62,7 @@ pub fn thread_switches() -> Option<Switches> {
     // SAFETY: an all-zero rusage is a valid value, and `ru` is a valid out pointer.
     let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
     let rc = unsafe { libc::getrusage(libc::RUSAGE_THREAD, &mut ru) };
-    (rc == 0).then(|| Switches {
+    (rc == 0).then_some(Switches {
         voluntary: ru.ru_nvcsw as u64,
         involuntary: ru.ru_nivcsw as u64,
     })
