@@ -14,7 +14,7 @@ on:
   # flaky-test issue is printed, not opened). Also how the file is exercised before the default
   # branch can dispatch it.
   pull_request:
-    paths: [".github/workflows/ci-nightly.yml"]
+    paths: [".github/workflows/ci-nightly.yml", "quarantine.toml"]
 
 permissions:
   contents: read
