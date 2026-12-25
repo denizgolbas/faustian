@@ -36,7 +36,8 @@
 //!   agent's open permission question (a `permission` item, state `open`; the chat's state is
 //!   `permission` meanwhile) with an "allow once" or "reject" option. Questions still open when
 //!   the turn stops or ends are answered "cancelled".
-//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn, signIn?}]}` (folders
+//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn, signIn?, plan?, running,
+//!   models, model, levels, level}]}` (folders
 //!   under `<root>/accounts`); one not signed in has `signIn: {command, then}`, the command to
 //!   paste in a terminal and what to type in it after (`/login`)
 //! - `chats.list` → `ChatSummary` rows of the open chats
@@ -328,6 +329,28 @@ fn end_subagents(e: &mut Entry) {
         e.chat.update_item(n, subagents::end);
     }
     count_subagents(e);
+}
+
+/// A model setting (v2's rule): category "model", or no category and "model" in its id.
+fn is_model_option(o: &Value) -> bool {
+    let id = o["id"].as_str().unwrap_or("").to_lowercase();
+    o["category"] == "model"
+        || (o["category"].as_str().unwrap_or("").is_empty() && id.contains("model"))
+}
+
+/// An effort setting (v2's rule): category "thought_level", or thought, effort or reason in its
+/// category or id.
+fn is_level_option(o: &Value) -> bool {
+    let both = format!(
+        "{} {}",
+        o["category"].as_str().unwrap_or(""),
+        o["id"].as_str().unwrap_or("")
+    )
+    .to_lowercase();
+    o["category"] == "thought_level"
+        || ["thought", "effort", "reason"]
+            .iter()
+            .any(|w| both.contains(w))
 }
 
 /// A turn ended on `error` (or its agent's last words): on the usage limit, or cut off.
@@ -1656,7 +1679,7 @@ impl Handler for Hub {
             "chat.option" => return me.set_option(conn, call.id, &args),
             "chat.forget" => self.forget_chat(&args),
             "permission.answer" => self.answer_permission(&args),
-            "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),
+            "accounts.list" => Ok(json!({"accounts": self.accounts()})),
             "test.emit" if self.test_ops => self.test_emit(&args),
             "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
@@ -1689,6 +1712,55 @@ impl Hub {
             .filter(|e| !e.chat.closed)
             .map(|e| e.chat.summary())
             .collect()
+    }
+
+    /// `accounts.list`'s rows: the account folders ([`agent::list_accounts`]), each with how many
+    /// of its chats are at work (`running`: starting, in a turn or asking) and the model and
+    /// effort choices a new agent of it can start on (`models`, `levels` as `{value, name}`;
+    /// `model`, `level`: the ones its agents were on), from the settings its agents offered last,
+    /// else another account's (all are Claude Code; v2's new agent dialog does the same).
+    fn accounts(&self) -> Vec<Value> {
+        let mut rows = agent::list_accounts(&self.root);
+        let chats = self.chats.lock().unwrap();
+        let latest = |account: Option<&str>| {
+            chats
+                .values()
+                .filter(|e| !e.chat.seen_options.is_empty())
+                .filter(|e| account.is_none_or(|a| e.chat.account == a))
+                .max_by_key(|e| e.chat.last_activity)
+                .map(|e| e.chat.seen_options.clone())
+        };
+        let any = latest(None).unwrap_or_default();
+        for row in &mut rows {
+            let id = row["id"].as_str().unwrap_or("").to_string();
+            let running = chats
+                .values()
+                .filter(|e| e.chat.account == id && !e.chat.closed)
+                .filter(|e| matches!(e.chat.state.as_str(), "starting" | "running" | "permission"))
+                .count();
+            let seen = latest(Some(&id)).unwrap_or_else(|| any.clone());
+            let model = seen.iter().find(|o| is_model_option(o));
+            let level = seen
+                .iter()
+                .find(|o| !is_model_option(o) && is_level_option(o));
+            let choices = |o: Option<&Value>, most: usize| -> Value {
+                let list: Vec<Value> = o
+                    .and_then(|o| o["choices"].as_array())
+                    .into_iter()
+                    .flatten()
+                    .take(most)
+                    .map(|c| json!({"value": c["value"], "name": c["name"]}))
+                    .collect();
+                Value::Array(list)
+            };
+            let current = |o: Option<&Value>| o.map_or(json!(""), |o| o["current"].clone());
+            row["running"] = json!(running);
+            row["models"] = choices(model, 30);
+            row["model"] = current(model);
+            row["levels"] = choices(level, 10);
+            row["level"] = current(level);
+        }
+        rows
     }
 
     /// The closed chats' rows, newest first.
