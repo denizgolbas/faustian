@@ -17,7 +17,7 @@ Komutları bu dizinde çalıştırın.
 | `kod_review` | inceleme defterini yeniden oynatma ve başsız hunk reddi (`replay` ikilisi) | ED-S4-12 |
 | `kod_select` | çoklu imleç | ED-S4-07 |
 | `kod_bigfile` | büyük dosya görüntüleyici çekirdeği (`pread`) | ED-S4-09 |
-| `kod_bench` | ölçüm takımı: plan/04 tur-1 §8 listesi, criterion duvar saati + valgrind komut sayımı, açılış belleği ve 2 GB arama sondaları (`scripts/instr-kit.sh`, `instr-compare.py`, `bench-table.py`, `search-2g.sh`) | ED-S4-11 |
+| `kod_bench` | ölçüm takımı: plan/04 tur-1 §8 listesi, criterion duvar saati + valgrind komut sayımı, açılış belleği ve 2 GB arama sondaları (`scripts/instr-kit.sh`, `instr-compare.py` + `instr-compare-selftest.py`, `bench-table.py`, `search-2g.sh`) | ED-S4-11 |
 
 `kod_rope`, `kod_text`, `kod_select`, `kod_bigfile` şimdilik boş kabuk. Yeni paket `crates/kod_<ad>/` altına
 açılır; `members = ["crates/*"]` onu kendiliğinden alır. Sum-tree'ye yalnız `kod_sum_tree` üzerinden erişilir.
@@ -51,4 +51,4 @@ scripts/verify-vendor.sh         # içe alınan paket crates.io'dakiyle bayt bay
 `cargo test -p kod_text --test fuzz_corpus` ile kararlı Rust'ta da koşar.
 
 CI: `.github/workflows/s4-kod.yml` (macOS, Windows, Linux); geri alma testleri ve fuzz: `s4-kod-undo.yml`;
-ölçüm takımı: `s4-bench.yml` (Linux ve Windows; komut sayımı üç koşu, yayılım ≤ %1 ve taban çizgisine karşı +%5 kapısı).
+ölçüm takımı: `s4-bench.yml` (komut sayımı üç koşu, Linux; yayılım ≤ %1, taban çizgisiyle aynı senaryo kümesi ve +%5 kapısı, önce kapının öz-sınaması; duvar saati ve 2 GB arama yalnız `v3`e itişte ve elle, Linux ve Windows).

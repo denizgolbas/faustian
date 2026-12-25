@@ -1,5 +1,7 @@
-//! The process memory plan/09 measures, per OS (the same probe as `kod_bigfile`'s 1 GB example):
-//! macOS `phys_footprint`, Linux PSS, Windows private bytes.
+//! Process memory per OS (the same probe as `kod_bigfile`'s 1 GB example): macOS
+//! `phys_footprint` and Linux PSS, as plan/09 measures them; on Windows **private bytes**
+//! (`PrivateUsage`, the commit charge), which is an upper bound of the private working set plan/09
+//! names: committed pages that are not resident count here too.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

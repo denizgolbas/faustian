@@ -1,6 +1,6 @@
 //! ED-S4-11, §8 "open 1 MB / 100 MB: time, RSS": opens a file from disk into a rope and reports
-//! the time and the process memory plan/09 measures (macOS phys_footprint, Linux PSS, Windows
-//! private bytes), so the memory includes what the allocator really holds, not only the rope's
+//! the time and the process memory (macOS phys_footprint, Linux PSS, Windows private bytes; see
+//! `kod_bench::mem` for how the Windows number differs from plan/09's), so the memory includes what the allocator really holds, not only the rope's
 //! own bytes (zw4cd2 counted those).
 //!
 //!     cargo run --release -p kod_bench --example open_mem -- <dir> [sizes in MiB, default 1,100]
@@ -74,7 +74,9 @@ fn parent(dir: &Path, sizes: &[usize]) {
 }
 
 fn child(path: &Path, mode: &str) {
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    // The pool `from_reader_parallel(.., 0, ..)` uses (the global rayon pool); the reading thread
+    // comes on top.
+    let threads = rayon::current_num_threads();
     let before = mem::bytes();
     let sampler = mem::Sampler::start();
     let t = Instant::now();
