@@ -1893,6 +1893,7 @@ name = "faustian-app"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "block2 0.6.2",
  "fa-chat-live",
  "fa-chat-pane",
  "fa-island-host",
@@ -1905,6 +1906,7 @@ dependencies = [
  "faustiand",
  "gpui",
  "gpui_platform",
+ "image",
  "objc2 0.6.5",
  "raw-window-handle",
  "s1-bridge",
