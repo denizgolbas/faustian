@@ -23,7 +23,8 @@
 //! A chat's `meta.state`: starting → idle ⇄ running; failed when the agent cannot start or exits.
 //!
 //! Chats are saved under the data root ([`crate::store`]) and come back when the hub starts
-//! again, idle with their items; the next message starts an agent with a new session.
+//! again, idle with their items. The next message starts an agent that takes up the saved
+//! session (ACP `session/load`) when it can; else a new session, and a notice says so.
 //!
 //! With `FAUSTIAN_TEST_OPS=1` (hub-client's suite runs against this hub so), also:
 //! - `test.emit {chat, n?, text?}` → `{seq, live}`: `n` deltas, each a text op on item 0 adding
@@ -463,6 +464,34 @@ impl Hub {
                 me.on_agent(&k, ev);
             }
         });
+        // A chat loaded from disk: take its agent session up again if the agent can.
+        let saved = self
+            .with_chat(&key, |e| e.session.saved_session.take())
+            .flatten();
+        if let Some(old) = saved {
+            let old = SessionId(old);
+            let why = if agent.can_load_session() {
+                match agent.load_session(&old, Path::new(&folder)).await {
+                    Ok(()) => {
+                        self.with_chat(&key, |e| {
+                            e.session.session_id = Some(old);
+                            e.chat.set_state("idle");
+                        });
+                        self.next_turn(&key);
+                        return;
+                    }
+                    Err(e) => format!("the agent could not take up its earlier session ({e})"),
+                }
+            } else {
+                "this agent cannot take up its earlier session".to_string()
+            };
+            self.with_chat(&key, |e| {
+                e.chat.add(
+                    "notice",
+                    &format!("{why}; it starts a new one, without the conversation above."),
+                );
+            });
+        }
         let sid = match agent
             .new_session(Path::new(&folder), &SessionOpts::default())
             .await

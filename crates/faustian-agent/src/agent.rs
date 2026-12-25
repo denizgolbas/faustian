@@ -253,6 +253,8 @@ struct Shared {
     /// Taken when the process has ended, so the receiver ends after [`AgentEvent::Exited`].
     events: Mutex<Option<mpsc::UnboundedSender<AgentEvent>>>,
     policy: PermissionPolicy,
+    /// Sessions being loaded: the history the agent replays for them is not reported.
+    loading: Mutex<std::collections::HashSet<String>>,
 }
 
 impl Shared {
@@ -342,6 +344,10 @@ impl Shared {
 
     fn session_update(&self, params: Value) {
         let session = SessionId(str_of(&params, "sessionId"));
+        // The replay of a session being loaded: the caller has that history already.
+        if self.loading.lock().unwrap().contains(&session.0) {
+            return;
+        }
         let update = params.get("update").cloned().unwrap_or(Value::Null);
         let kind = update
             .get("sessionUpdate")
@@ -533,6 +539,7 @@ impl Agent {
             stderr: Mutex::new(String::new()),
             events: Mutex::new(Some(ev_tx)),
             policy,
+            loading: Mutex::new(std::collections::HashSet::new()),
         });
 
         tokio::spawn(write_lines(stdin, out_rx));
@@ -633,6 +640,32 @@ impl Agent {
             .and_then(Value::as_str)
             .map(|s| SessionId(s.to_string()))
             .ok_or_else(|| AgentError::Protocol(format!("session/new gave no sessionId: {r}")))
+    }
+
+    /// Whether the agent can load a session it had before (`agentCapabilities.loadSession`).
+    pub fn can_load_session(&self) -> bool {
+        self.init["agentCapabilities"]["loadSession"] == true
+    }
+
+    /// Takes up `session` again (`session/load`), working in `cwd`. The history the agent
+    /// replays while loading is not reported (the caller has it). Check
+    /// [`Agent::can_load_session`] first.
+    pub async fn load_session(&self, session: &SessionId, cwd: &Path) -> Result<(), AgentError> {
+        self.shared
+            .loading
+            .lock()
+            .unwrap()
+            .insert(session.0.clone());
+        let r = self
+            .shared
+            .request(
+                "session/load",
+                json!({"sessionId": session.0, "cwd": cwd.to_string_lossy(), "mcpServers": []}),
+                None,
+            )
+            .await;
+        self.shared.loading.lock().unwrap().remove(&session.0);
+        r.map(|_| ())
     }
 
     /// Sends a message and waits for the turn to end. The answer streams as events meanwhile,

@@ -1,6 +1,7 @@
 //! Chats outlive the hub: a chat and its items are saved under the data root, come back when
-//! the hub is started again (idle), and the next message starts an agent with a new session;
-//! a new chat is numbered after the saved ones.
+//! the hub is started again (idle), and the next message starts an agent that takes up the saved
+//! session (its replayed history is not added again); when that fails, a new session and a
+//! notice. A new chat is numbered after the saved ones.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -158,7 +159,7 @@ async fn a_chat_comes_back_when_the_hub_starts_again() {
     );
     assert_ne!(page["epoch"], before["epoch"], "another hub, another epoch");
 
-    // The next message starts an agent (a new session) and the chat goes on.
+    // The next message starts an agent that takes up the saved session; the chat goes on.
     b.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
         .await
         .unwrap();
@@ -167,7 +168,21 @@ async fn a_chat_comes_back_when_the_hub_starts_again() {
         .call_raw("chat.page", json!({"chat": chat}))
         .await
         .unwrap();
-    assert_eq!(texts(&after).len(), 4);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("loaded")).unwrap(),
+        "stub-1",
+        "session/load with the saved session"
+    );
+    assert_eq!(
+        texts(&after),
+        vec![
+            ("user".into(), "hello".into()),
+            ("agent".into(), "echo: hello".into()),
+            ("user".into(), "again".into()),
+            ("agent".into(), "echo: again".into()),
+        ],
+        "the replayed history is not added again"
+    );
 
     // A new chat is numbered after the saved one.
     let next = b
@@ -181,4 +196,50 @@ async fn a_chat_comes_back_when_the_hub_starts_again() {
     drop(events);
     stop(b, &root).await;
     assert!(Path::new(&root.path().join("chats").join("2.json")).is_file());
+}
+
+/// The agent cannot take up the saved session: a new one, and a notice that says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_that_cannot_be_taken_up_gives_way_to_a_new_one() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // The stand-in agent's session/load fails in such a folder.
+    let folder = dir.path().join("no-load");
+    std::fs::create_dir_all(&folder).unwrap();
+    let a = HubClient::connect(opts(&root)).await.unwrap();
+    let started = a
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy()}),
+        )
+        .await
+        .unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let (_, mut events) = a.subscribe_chat(&chat).await.unwrap();
+    a.call_raw("chat.send", json!({"chat": chat, "text": "hello"}))
+        .await
+        .unwrap();
+    turn(&mut events).await;
+    drop(events);
+    stop(a, &root).await;
+
+    let b = HubClient::connect(opts(&root)).await.unwrap();
+    let (_, mut events) = b.subscribe_chat(&chat).await.unwrap();
+    b.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
+        .await
+        .unwrap();
+    assert_eq!(turn(&mut events).await, "echo: again");
+    let page = b
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert!(
+        texts(&page)
+            .iter()
+            .any(|(k, t)| k == "notice" && t.contains("could not take up its earlier session")),
+        "{:?}",
+        texts(&page)
+    );
+    drop(events);
+    stop(b, &root).await;
 }
