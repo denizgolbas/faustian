@@ -2,6 +2,8 @@
 
 *k4asqg ekranları çizerken belirteçleri tek yerde tuttu ve bileşenleri maket katmanında (`ui.css`) topladı. Bu belge, "Tasarım sistemi: belirteçler ve bileşenler" maddesinin (0mf43w) bunlardan neyi devralacağını yazar. k4asqg Rust üretimi, bileşen kataloğu ya da `test_id` kuralı yapmadı; onlar 0mf43w'nin.*
 
+> **0mf43w durumu:** Rust üretimi (`crates/faustian-tokens`), bileşen kataloğu (`app/screens/katalog.js`, `catalogue/components.json`), eksik durum denetimi, test_id lint'i ve kural metni ([components.md](components.md)) yapıldı. §2 tablosundaki "—" hücreleri katalogda çizildi. Yapılmayanlar: yüksek kontrast takımı, `hljs-theme.css`, ekranlara `test_id`, §4'teki ortak bileşen önerilerinin çoğu (katalog yalnız ui.css'teki bileşenleri kapsar).
+
 ## 1. Belirteçler
 
 - **Kaynak:** `design/tokens/tokens.json` (plan 03'ün adlandırdığı yol). İçinde: `font`, `type` (boyut/satır), `weight`, `space`, `radius`, `size` (boylar: üst çubuk, ray, bölme başlığı, sekme, denetim, satır, en küçük tıklama hedefi, palet genişliği…), `density.compact`, `motion`, `color.dark`, `color.light`, `color.dark-warm` (`$extends: dark`, varyant B), `contrastPairs`.

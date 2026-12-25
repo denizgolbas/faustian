@@ -12,7 +12,7 @@ const label = await (async () => {
 })();
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 let total = 0;
-const sections = cat.map(s => {
+const sections = cat.filter(s => !s.hidden).map(s => {
   const cards = s.states.map(st => {
     total++;
     const [tr, en] = label(s, st);

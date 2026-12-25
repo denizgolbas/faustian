@@ -1,0 +1,500 @@
+{
+ "$comment": "Bileşen kataloğunun makine okunur tanımı (0mf43w). Her bileşenin rolü, adının kaynağı, test_id'si ve altı durumu vardır. Durumların çizimi design/app/screens/katalog.js'tedir; tools/catalogue.mjs ve check.mjs ikisini karşılaştırır. Kural metni: components.md. Rust tablosu da buradan üretilir (tools/tokens.mjs).",
+ "version": 1,
+ "states": [
+  "default",
+  "hover",
+  "pressed",
+  "focused",
+  "disabled",
+  "error"
+ ],
+ "groups": {
+  "dugmeler": [
+   "Düğmeler",
+   "Buttons"
+  ],
+  "girdiler": [
+   "Girdiler",
+   "Inputs"
+  ],
+  "gezinme": [
+   "Gezinme ve listeler",
+   "Navigation and lists"
+  ],
+  "gosterim": [
+   "Gösterim ve kartlar",
+   "Display and cards"
+  ]
+ },
+ "testIdPattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\.[a-z0-9]+(-[a-z0-9]+)*){2,}$",
+ "components": [
+  {
+   "id": "button",
+   "title": [
+    "Düğme (normal)",
+    "Button (default)"
+   ],
+   "group": "dugmeler",
+   "role": "button",
+   "interactive": true,
+   "name": "text",
+   "testId": "button",
+   "gpui": {
+    "role": "Button",
+    "text": "label"
+   }
+  },
+  {
+   "id": "button-primary",
+   "title": [
+    "Düğme (birincil)",
+    "Button (primary)"
+   ],
+   "group": "dugmeler",
+   "role": "button",
+   "interactive": true,
+   "name": "text",
+   "testId": "button-primary",
+   "gpui": {
+    "role": "Button",
+    "text": "label"
+   }
+  },
+  {
+   "id": "button-ghost",
+   "title": [
+    "Düğme (hayalet)",
+    "Button (ghost)"
+   ],
+   "group": "dugmeler",
+   "role": "button",
+   "interactive": true,
+   "name": "text",
+   "testId": "button-ghost",
+   "gpui": {
+    "role": "Button",
+    "text": "label"
+   }
+  },
+  {
+   "id": "button-danger",
+   "title": [
+    "Düğme (tehlikeli)",
+    "Button (danger)"
+   ],
+   "group": "dugmeler",
+   "role": "button",
+   "interactive": true,
+   "name": "text",
+   "testId": "button-danger",
+   "gpui": {
+    "role": "Button",
+    "text": "label"
+   }
+  },
+  {
+   "id": "icon-button",
+   "title": [
+    "İkon düğmesi",
+    "Icon button"
+   ],
+   "group": "dugmeler",
+   "role": "button",
+   "interactive": true,
+   "name": "aria-label",
+   "testId": "icon-button",
+   "gpui": {
+    "role": "Button",
+    "text": "label"
+   }
+  },
+  {
+   "id": "chip-toggle",
+   "title": [
+    "Çip (açılır kapanır)",
+    "Chip (toggle)"
+   ],
+   "group": "dugmeler",
+   "role": "button",
+   "interactive": true,
+   "name": "text",
+   "testId": "chip-toggle",
+   "gpui": {
+    "role": "Button",
+    "text": "label"
+   }
+  },
+  {
+   "id": "segmented",
+   "title": [
+    "Bölümlü seçici",
+    "Segmented control"
+   ],
+   "group": "girdiler",
+   "role": "radiogroup",
+   "interactive": true,
+   "name": "aria-label",
+   "testId": "segmented",
+   "gpui": {
+    "role": "RadioGroup",
+    "text": "label"
+   }
+  },
+  {
+   "id": "text-field",
+   "title": [
+    "Metin alanı",
+    "Text field"
+   ],
+   "group": "girdiler",
+   "role": "textbox",
+   "interactive": true,
+   "name": "label",
+   "testId": "text-field",
+   "gpui": {
+    "role": "TextInput",
+    "text": "label"
+   }
+  },
+  {
+   "id": "select",
+   "title": [
+    "Açılır seçici",
+    "Select"
+   ],
+   "group": "girdiler",
+   "role": "button",
+   "interactive": true,
+   "name": "text",
+   "testId": "select",
+   "gpui": {
+    "role": "Button",
+    "text": "label"
+   }
+  },
+  {
+   "id": "toggle",
+   "title": [
+    "Anahtar",
+    "Toggle"
+   ],
+   "group": "girdiler",
+   "role": "switch",
+   "interactive": true,
+   "name": "aria-label",
+   "testId": "toggle",
+   "gpui": {
+    "role": "Switch",
+    "text": "label"
+   }
+  },
+  {
+   "id": "checkbox",
+   "title": [
+    "Onay kutusu",
+    "Checkbox"
+   ],
+   "group": "girdiler",
+   "role": "checkbox",
+   "interactive": true,
+   "name": "aria-label",
+   "testId": "checkbox",
+   "gpui": {
+    "role": "CheckBox",
+    "text": "label"
+   }
+  },
+  {
+   "id": "radio",
+   "title": [
+    "Radyo",
+    "Radio"
+   ],
+   "group": "girdiler",
+   "role": "radio",
+   "interactive": true,
+   "name": "aria-label",
+   "testId": "radio",
+   "gpui": {
+    "role": "RadioButton",
+    "text": "label"
+   }
+  },
+  {
+   "id": "option-card",
+   "title": [
+    "Seçenek kartı",
+    "Option card"
+   ],
+   "group": "girdiler",
+   "role": "radio",
+   "interactive": true,
+   "name": "text",
+   "testId": "option-card",
+   "gpui": {
+    "role": "RadioButton",
+    "text": "label"
+   }
+  },
+  {
+   "id": "nav-item",
+   "title": [
+    "Ray satırı",
+    "Rail item"
+   ],
+   "group": "gezinme",
+   "role": "button",
+   "interactive": true,
+   "name": "text",
+   "testId": "nav-item",
+   "gpui": {
+    "role": "Button",
+    "text": "label"
+   }
+  },
+  {
+   "id": "chat-row",
+   "title": [
+    "Sohbet satırı",
+    "Chat row"
+   ],
+   "group": "gezinme",
+   "role": "button",
+   "interactive": true,
+   "name": "text",
+   "testId": "chat-row",
+   "gpui": {
+    "role": "Button",
+    "text": "label"
+   }
+  },
+  {
+   "id": "tab",
+   "title": [
+    "Sekme",
+    "Tab"
+   ],
+   "group": "gezinme",
+   "role": "tab",
+   "interactive": true,
+   "name": "text",
+   "testId": "tab",
+   "gpui": {
+    "role": "Tab",
+    "text": "label"
+   }
+  },
+  {
+   "id": "list-row",
+   "title": [
+    "Liste satırı",
+    "List row"
+   ],
+   "group": "gezinme",
+   "role": "button",
+   "interactive": true,
+   "name": "text",
+   "testId": "list-row",
+   "gpui": {
+    "role": "Button",
+    "text": "label"
+   }
+  },
+  {
+   "id": "menu-item",
+   "title": [
+    "Menü öğesi",
+    "Menu item"
+   ],
+   "group": "gezinme",
+   "role": "option",
+   "interactive": true,
+   "name": "text",
+   "testId": "menu-item",
+   "gpui": {
+    "role": "ListBoxOption",
+    "text": "label"
+   },
+   "quirk": "zna5th: macOS'ta liste öğesi AXGroup çıkar; seçilebilir liste için ListBox/ListBoxOption kullan, ListItem değil"
+  },
+  {
+   "id": "kbd",
+   "title": [
+    "Kısayol tuşu",
+    "Key cap"
+   ],
+   "group": "gosterim",
+   "role": "none",
+   "interactive": false,
+   "name": "none",
+   "testId": "kbd",
+   "gpui": {
+    "role": "None",
+    "text": "none"
+   },
+   "na": {
+    "hover": "Yalnız gösterir; etkileşim yok",
+    "pressed": "Yalnız gösterir; etkileşim yok",
+    "focused": "Yalnız gösterir; etkileşim yok",
+    "disabled": "Yalnız gösterir; etkileşim yok",
+    "error": "Süs; hata göstermez"
+   }
+  },
+  {
+   "id": "badge",
+   "title": [
+    "Rozet",
+    "Badge"
+   ],
+   "group": "gosterim",
+   "role": "text",
+   "interactive": false,
+   "name": "none",
+   "testId": "badge",
+   "gpui": {
+    "role": "Label",
+    "text": "value"
+   },
+   "na": {
+    "hover": "Yalnız gösterir; etkileşim yok",
+    "pressed": "Yalnız gösterir; etkileşim yok",
+    "focused": "Yalnız gösterir; etkileşim yok",
+    "disabled": "Yalnız gösterir; etkileşim yok",
+    "error": "Hata varyantı yok; hata, etiket ya da şerit bileşeniyle gösterilir"
+   }
+  },
+  {
+   "id": "tag",
+   "title": [
+    "Etiket",
+    "Tag"
+   ],
+   "group": "gosterim",
+   "role": "text",
+   "interactive": false,
+   "name": "none",
+   "testId": "tag",
+   "gpui": {
+    "role": "Label",
+    "text": "value"
+   },
+   "na": {
+    "hover": "Yalnız gösterir; etkileşim yok",
+    "pressed": "Yalnız gösterir; etkileşim yok",
+    "focused": "Yalnız gösterir; etkileşim yok",
+    "disabled": "Yalnız gösterir; etkileşim yok"
+   }
+  },
+  {
+   "id": "status-pill",
+   "title": [
+    "Durum hapı",
+    "Status pill"
+   ],
+   "group": "gosterim",
+   "role": "text",
+   "interactive": false,
+   "name": "none",
+   "testId": "status-pill",
+   "gpui": {
+    "role": "Label",
+    "text": "value"
+   },
+   "na": {
+    "hover": "Yalnız gösterir; etkileşim yok",
+    "pressed": "Yalnız gösterir; etkileşim yok",
+    "focused": "Yalnız gösterir; etkileşim yok",
+    "disabled": "Yalnız gösterir; etkileşim yok"
+   }
+  },
+  {
+   "id": "avatar",
+   "title": [
+    "Avatar",
+    "Avatar"
+   ],
+   "group": "gosterim",
+   "role": "none",
+   "interactive": false,
+   "name": "none",
+   "testId": "avatar",
+   "gpui": {
+    "role": "None",
+    "text": "none"
+   },
+   "na": {
+    "hover": "Yalnız gösterir; etkileşim yok",
+    "pressed": "Yalnız gösterir; etkileşim yok",
+    "focused": "Yalnız gösterir; etkileşim yok",
+    "disabled": "Yalnız gösterir; etkileşim yok",
+    "error": "Süs; ajanın durumu yanındaki durum hapında yazılı"
+   }
+  },
+  {
+   "id": "meter",
+   "title": [
+    "Ölçer",
+    "Meter"
+   ],
+   "group": "gosterim",
+   "role": "meter",
+   "interactive": false,
+   "name": "aria-label",
+   "testId": "meter",
+   "gpui": {
+    "role": "Meter",
+    "text": "label"
+   },
+   "na": {
+    "hover": "Yalnız gösterir; etkileşim yok",
+    "pressed": "Yalnız gösterir; etkileşim yok",
+    "focused": "Yalnız gösterir; etkileşim yok",
+    "disabled": "Yalnız gösterir; etkileşim yok",
+    "error": "Hata varyantı yok; hata, şerit bileşeniyle gösterilir"
+   }
+  },
+  {
+   "id": "banner",
+   "title": [
+    "Şerit",
+    "Banner"
+   ],
+   "group": "gosterim",
+   "role": "status",
+   "interactive": false,
+   "name": "none",
+   "testId": "banner",
+   "gpui": {
+    "role": "Label",
+    "text": "value"
+   },
+   "na": {
+    "hover": "Yalnız gösterir; etkileşim yok",
+    "pressed": "Yalnız gösterir; etkileşim yok",
+    "focused": "Yalnız gösterir; etkileşim yok",
+    "disabled": "Yalnız gösterir; etkileşim yok"
+   }
+  },
+  {
+   "id": "permission-card",
+   "title": [
+    "İzin kartı",
+    "Permission card"
+   ],
+   "group": "gosterim",
+   "role": "group",
+   "interactive": false,
+   "name": "aria-label",
+   "testId": "permission-card",
+   "gpui": {
+    "role": "Group",
+    "text": "label"
+   },
+   "na": {
+    "hover": "Kartın kendisi hedef değil; hedefler içindeki düğmeler (button)",
+    "pressed": "Kartın kendisi hedef değil; hedefler içindeki düğmeler (button)"
+   }
+  }
+ ]
+}
