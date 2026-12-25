@@ -1,12 +1,15 @@
-//! `chat.close`, as a tab's close button: the chat's agent ends (a running turn with it) and the
-//! chat stays in the list, asleep. Its next message starts an agent that takes up the session
-//! again (ACP `session/load`), and nothing the closed agent still said reaches the chat.
+//! `chat.close`, as a tab's close button: the chat's agent ends and the chat leaves the open list
+//! (`chat.gone`) for the history (`chats.history`), saved so, also across a restart. A chat at
+//! work closes only with `stop: true`. `chat.resume`, or a message, opens it again: the agent
+//! that starts takes up the session (ACP `session/load`), and nothing the closed agent still said
+//! reaches the chat.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
-use faustian_link::{EventStream, StreamItem};
-use serde_json::{Value, json};
+use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
+use faustian_proto::ErrorCode;
+use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::time::Duration;
 
@@ -96,6 +99,25 @@ async fn stop(c: HubClient, root: &Root) {
     ends(pid).await;
 }
 
+/// Reads hub-wide events until `want` holds for one; that one.
+async fn hub_event(
+    events: &mut EventStream,
+    want: impl Fn(&str, &Value) -> bool,
+) -> (String, Value) {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let StreamItem::Event(ev) = events.next().await.expect("the stream goes on") {
+                let data = Value::Object(ev.data);
+                if want(&ev.event, &data) {
+                    return (ev.event, data);
+                }
+            }
+        }
+    })
+    .await
+    .expect("an event in time")
+}
+
 /// A chat with an agent that answered "hello"; its key, its deltas and its folder.
 async fn a_chat(c: &HubClient, dir: &Path) -> (String, EventStream, std::path::PathBuf) {
     let folder = dir.join("work");
@@ -121,8 +143,9 @@ async fn a_closed_chat_sleeps_and_its_next_message_takes_up_the_session() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     let c = HubClient::connect(opts(&root)).await.unwrap();
-    let (chat, mut events, folder) = a_chat(&c, dir.path()).await;
+    let (chat, events, folder) = a_chat(&c, dir.path()).await;
     let agent = stub_pid(&folder);
+    let (_, mut list) = c.subscribe(Subscription::events(Map::new())).await.unwrap();
 
     let closed = c
         .call_raw("chat.close", json!({"chat": "Chat 1"}))
@@ -130,17 +153,69 @@ async fn a_closed_chat_sleeps_and_its_next_message_takes_up_the_session() {
         .unwrap();
     assert_eq!(
         closed,
-        json!({"chat": chat, "state": "idle", "sleeping": true}),
+        json!({"chat": chat, "closed": true}),
         "by nickname too"
     );
+    // Events subscribers: chat.gone, then the open list without it.
+    let (event, data) = hub_event(&mut list, |e, _| e == "chat.gone").await;
+    assert_eq!((event.as_str(), &data["chat"]), ("chat.gone", &json!(chat)));
+    let (_, data) = hub_event(&mut list, |e, _| e == "chat.list").await;
+    assert_eq!(data["list"], json!([]));
     ends(agent).await;
-    let list = c.call_raw("chats.list", json!({})).await.unwrap();
     assert_eq!(
-        (&list[0]["key"], &list[0]["sleeping"]),
+        c.call_raw("chats.list", json!({})).await.unwrap(),
+        json!([])
+    );
+    let history = c.call_raw("chats.history", json!({})).await.unwrap();
+    assert_eq!(
+        (&history[0]["key"], &history[0]["sleeping"]),
         (&json!(chat), &json!(true)),
-        "it stays in the list, asleep"
+        "in the history, asleep"
+    );
+    let again = c
+        .call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(again["closed"], true, "closing a closed chat is no error");
+
+    // chat.resume: back in the open list, still asleep.
+    let resumed = c
+        .call_raw("chat.resume", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(
+        resumed,
+        json!({"chat": chat, "state": "idle", "sleeping": true})
+    );
+    let (_, data) = hub_event(&mut list, |e, d| {
+        e == "chat.list" && d["list"].as_array().is_some_and(|l| !l.is_empty())
+    })
+    .await;
+    assert_eq!(data["list"][0]["key"], json!(chat));
+    assert_eq!(
+        c.call_raw("chats.history", json!({})).await.unwrap(),
+        json!([])
     );
 
+    // Closed again, it stays closed across a restart.
+    c.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    drop((events, list));
+    stop(c, &root).await;
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    assert_eq!(
+        c.call_raw("chats.list", json!({})).await.unwrap(),
+        json!([])
+    );
+    let history = c
+        .call_raw("chats.history", json!({"limit": 5}))
+        .await
+        .unwrap();
+    assert_eq!(history[0]["key"], json!(chat), "saved as closed");
+
+    // A message to it opens it again; its agent takes up the session.
+    let (_, mut events) = c.subscribe_chat(&chat).await.unwrap();
     c.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
         .await
         .unwrap();
@@ -150,8 +225,12 @@ async fn a_closed_chat_sleeps_and_its_next_message_takes_up_the_session() {
         "stub-1",
         "the new agent took up the closed one's session"
     );
-    let list = c.call_raw("chats.list", json!({})).await.unwrap();
-    assert_eq!(list[0]["sleeping"], false, "awake again");
+    let open = c.call_raw("chats.list", json!({})).await.unwrap();
+    assert_eq!(
+        (&open[0]["key"], &open[0]["sleeping"]),
+        (&json!(chat), &json!(false)),
+        "open and awake again"
+    );
 
     let gone = c.call_raw("chat.close", json!({"chat": "hub:9"})).await;
     assert!(gone.is_err(), "no such chat");
@@ -174,11 +253,24 @@ async fn closing_a_running_turn_ends_it_with_nothing_after() {
         s == "running" && t.contains("slow line")
     })
     .await;
+    // At work: closing it needs stop: true.
+    let refused = c.call_raw("chat.close", json!({"chat": chat})).await;
+    assert!(
+        matches!(
+            refused,
+            Err(LinkError::Hub {
+                code: Some(ErrorCode::NeedsConfirm),
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
+    assert!(pid_alive(agent), "still at work");
     let closed = c
-        .call_raw("chat.close", json!({"chat": chat}))
+        .call_raw("chat.close", json!({"chat": chat, "stop": true}))
         .await
         .unwrap();
-    assert_eq!(closed["state"], "idle");
+    assert_eq!(closed["closed"], true);
 
     // At once the next message: a new agent works while the closed one is still ending (it
     // streams on until it is stopped), and what that one says last (its exit) must not reach
