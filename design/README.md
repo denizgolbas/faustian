@@ -41,9 +41,16 @@ Komutlar (`design/tools` içinde, bir kez `npm ci`):
 | `node gallery.mjs` | `index.html` |
 | `node check.mjs [--screen a,b] [--quick]` | denetim (tuşlar dahil: aşağıda); hata varsa çıkış 1. CI: `.github/workflows/design.yml` |
 | `node selftest.mjs` | denetimin sınanması: bilinen 29 bozukluğun her biri kırmızı vermeli; CI'da da koşar |
-| `node frame.mjs` → `python3 pack-screenshots.py` | cbs19b: beta ekran görüntüleri: `screenshots.txt`'teki ekranlar, koyu·TR ve açık·EN, macOS / Windows / Linux pencere çerçevesiyle (çerçeve HTML/CSS/SVG, kendi çizimimiz), ≥ 2560 px, `design/screenshots/<ekran>.<tema>.<dil>.<os>.webp` |
-| `node check-screenshots.mjs [--selftest]` | listedeki ekranın görüntüsü yok / 2560 px'ten dar / ad eşleşmiyor ise kırmızı; `--selftest` bilerek bozar |
+| `node regen-screenshots.mjs` | cbs19b: beta ekran görüntüleri, tek komut: `screenshots.txt`'teki ekranlar, koyu·TR ve açık·EN, macOS / Windows / Linux pencere çerçevesiyle (çerçeve HTML/CSS/SVG, kendi çizimimiz), ≥ 2560 px, `design/screenshots/<ekran>.<tema>.<dil>.<os>.webp`; sonunda girdi damgasını (`INPUT.sha256`) yazar. İçinde: `frame.mjs` (çizim), `pack-screenshots.py` (WebP, Pillow) |
+| `node check-screenshots.mjs [--selftest]` | listede karar verilmemiş ekran, eksik görüntü, 2560 px'ten dar, ad uyuşmazlığı, fazladan dosya ya da **eski görüntü** (girdi özeti damgayla aynı değil) ise kırmızı; `--selftest` bilerek bozar (WebP türleri, 2559/2560 sınırı, boş liste, çıkış kodu dahil) |
 | `node icons.mjs <lucide-static/icons>` | `icons/kaynak.json` → `icons.css` |
+
+**Beta ekran görüntüleri (cbs19b) nasıl çizilir.**
+- macOS karelerinin yazısı macOS'un sistem yazı tipidir (SF); görüntüler macOS'ta çizildiği için `--font-ui` yığınının ilk karşılığı odur ve bu kareler için istenen budur. Aynı makine ve sürümde aynı baytlar çıkar; başka macOS sürümünde yumuşatma farkı olabilir.
+- Windows ve Linux kareleri macOS'un yazı tipini göstermez: serbest lisanslı Noto Sans ve Noto Sans Mono (SIL OFL 1.1) ile çizilir (`tools/fonts/`, kaynak ve lisans `tools/fonts/KAYNAK.md`), Segoe UI ya da Apple yazı tipi yoktur. Bu iki işletim sistemi için tuş yazımı da KLAVYE.md'nin karşılık tablosundan çevrilir (⌘K → Ctrl+K; `tools/keymap-os.mjs`, tablonun örnekleri selftest'te kurallarla karşılaştırılır).
+- Görüntüler girdilerin özetiyle damgalıdır; tasarımda (listedeki ekranlar, `core.js`, `ui.css`, belirteçler, `KLAVYE.md`) ya da çerçeve aracında değişiklik olunca `check-screenshots.mjs` kırmızı olur. Düzeltme tek komut: `node design/tools/regen-screenshots.mjs`, çıkan dosyaları commit et.
+- Mağaza notu: Microsoft Store ekran görüntüsünü PNG ister; bu görüntüler WebP. Mağaza maddesi gelince araca bir PNG dışa aktarma seçeneği eklenir (PNG'ler depoya konmaz).
+- Görüntülerde Claude, Codex, DeepSeek, iPhone, Pixel gibi ürün adları yalnız düz yazı olarak geçer; logo ya da marka çizimi yoktur.
 
 Hiçbir araç pencere açmaz ve öne gelmez (Playwright headless).
 
