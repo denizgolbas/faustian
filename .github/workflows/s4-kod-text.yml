@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: s4-kod-text-${{ github.ref }}
+  group: s4-kod-text-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:

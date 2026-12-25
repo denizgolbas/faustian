@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nf7db4-cli-${{ github.ref }}
+  group: nf7db4-cli-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
