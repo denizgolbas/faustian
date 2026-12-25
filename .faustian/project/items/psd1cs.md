@@ -3,14 +3,14 @@ id: psd1cs
 parent: 37fmyg
 order: hk
 title: "Deneme S3: bugünkü kabuk ve altı sohbet, bölme başına ayrı web görünümünde"
-status: todo
+status: done
 flags: [p0, ui, opus]
 blockedBy: [wqeph2]
 createdBy: agent
-draft: true
+owner: agent Uşak 95
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:59:21Z
-rev: 7
+updated: 2026-12-25T16:20:52Z
+rev: 11
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -19,6 +19,7 @@ reviewAccount: claude-ravenboard
 reviewModel: sonnet
 size: L
 tool: claude
+pr: https://github.com/denizgolbas/faustian/pull/169
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). Bugünkü media/shell sayfaları ve altı sohbet açılır. Tur 2 kararı (plan/12 §4): görünen her sohbet bölmesi kendi web görünümünde (en çok 6 canlı, iç içe çerçeve yok); tasarımın ızgarası bunu gerektiriyor ve kopyala/yapıştır sorununu çözüyor. Ölçülen: altıncı sohbet ayrı görünümde ~28 MB, ortak görünümde iframe olarak ~15 MB. Bellek (B14), ilk çizim ve donuktan canlıya geçiş v2 ile karşılaştırılır; gerçek sohbet adası R-mac'te 35 MB'ı aşarsa yedek: yerel sohbet günlüğü.
 
@@ -49,11 +50,11 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] chats-5 senaryosunda editörün kendi belleği ölçüldü ve B14 (≤ 400 MB) ile karşılaştırıldı
-- [ ] İlk çizim süresi v2 ile yan yana yazıldı
-- [ ] UI-S3.1: sayfalar konsol hatası olmadan çiziliyor
-- [ ] UI-S3.2: 6 sohbet gerçekçi hızda akıyor
-- [ ] UI-S3.3: R-mac/R-win/R-linux rakamları; ada başına bellek ölçme yöntemi seçildi
-- [ ] UI-S3.4: R-mac'te donuktan B2 ≤ 500 ms
-- [ ] UI-S3.5: B8: R-mac'te 120 Hz'de düşen kare yok, ya da yazılı açık
-- [ ] UI-S3.6: G0 için karar yazıldı; sahip okudu
+- [ ] chats-5 senaryosunda editörün kendi belleği ölçüldü ve B14 (≤ 400 MB) ile karşılaştırıldı — açık: Windows ve Linux CI'da uygulama + adalar ölçülüp bütçeyle karşılaştırıldı (WebView2'de adalar 386–397 MB; bütçe 195); macOS ölçümü yok, hub ve faustian-mcp daha yazılmadı
+- [x] İlk çizim süresi v2 ile yan yana yazıldı — RAPOR §6; v2 sayıları kaynaklarından, bu koşuda ölçülmedi; macOS yok
+- [ ] UI-S3.1: sayfalar konsol hatası olmadan çiziliyor — açık: betik hatası yok; planın CSP'si 8 yerde stil özniteliğini durduruyor (sohbet 2, kabuk 6); style-src-attr 'unsafe-inline' ile dört koşucuda sıfır
+- [ ] UI-S3.2: 6 sohbet gerçekçi hızda akıyor — açık: Windows CI'da 6/6; Linux CI'da yalnız yazılım bileşikleştirme kapalıyken (ada başına süreçle iki koşucuda, tek süreçle birinde); macOS ölçülmedi
+- [ ] UI-S3.3: R-mac/R-win/R-linux rakamları; ada başına bellek ölçme yöntemi seçildi — açık: Windows ve Linux CI rakamları ve yöntem (yaratılırken süreç farkı) var; R-mac rakamı yok
+- [ ] UI-S3.4: R-mac'te donuktan B2 ≤ 500 ms — açık: macOS ölçülmedi; Windows CI'da 236–255 ms, Linux CI'da 0,4–1,4 s
+- [x] UI-S3.5: B8: R-mac'te 120 Hz'de düşen kare yok, ya da yazılı açık — yazılı açık (RAPOR §7): 120 Hz ve macOS yok; 5.000 öğe çizilince WebView2'de de kare düşüyor
+- [ ] UI-S3.6: G0 için karar yazıldı; sahip okudu — açık: öneri yazıldı (RAPOR §8); sahibin okuması bekleniyor

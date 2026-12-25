@@ -20,6 +20,7 @@ plan/12 §6: one source, in the repository, with code generated from it. Hand-wr
 | `../crates/faustian-proto/src/generated/` | Rust types, op table, exit table (`ErrorCode`, `ClientCode`, `BYE_CODES`), wire constants (`wire.rs`), validator tables | `cargo xtask schema` |
 | `gen/review-ledger.js`, `../crates/faustian-review-ledger/src/generated.rs` | the ledger's constants, string shapes and field order, for the hub's writer (`../hub/review-ledger`) and the Rust reader | `cargo xtask schema` |
 | `tests/golden.json`, `tests/samples.json` | cases every validator must answer the same way | `tools/golden.js` |
+| `update-feed.v1.json`, `update-keys.v1.json`, `update-progress.v1.json` | the signed update feed, `keys.json` and the `faustian update apply --json` lines (6z0rqg). Not part of the hub protocol: `cargo xtask schema` does not read them; `crates/faustian-update` is the reader and `cargo xtask feed` the writer; checked in `.github/workflows/update.yml` | hand |
 | `tests/review-ledger/` | ledger fixtures: golden segments, the torn-line corpus, newer versions (see its README) | `../hub/review-ledger/tools/fixtures.js` |
 
 ## Commands

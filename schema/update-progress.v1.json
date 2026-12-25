@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/denizgolbas/faustian/blob/v3/schema/update-progress.v1.json",
+  "title": "faustian update apply --json: one JSONL line",
+  "description": "The stream `faustian update apply --json` prints (plan/08-platforms-release-deep.md §4.4), made by crates/faustian-update/src/progress.rs. Every line has v, type and ok. update.progress comes at once and then every 250 ms (at most 4 a second) whether or not bytes arrive; the stream ends with update.staged or update.error. The hub event update.progress carries the same fields. To be folded into schema/cli-output.v1.json when that file exists.",
+  "oneOf": [
+    { "$ref": "#/$defs/check" },
+    { "$ref": "#/$defs/progress" },
+    { "$ref": "#/$defs/ask" },
+    { "$ref": "#/$defs/retry" },
+    { "$ref": "#/$defs/staged" },
+    { "$ref": "#/$defs/error" }
+  ],
+  "$defs": {
+    "version": { "type": "string", "minLength": 5 },
+    "check": {
+      "type": "object",
+      "required": ["v", "type", "ok", "channel", "installed", "offer", "state"],
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "update.check" },
+        "ok": { "const": true },
+        "channel": { "enum": ["stable", "preview", "nightly"] },
+        "installed": { "$ref": "#/$defs/version" },
+        "offer": { "type": ["string", "null"] },
+        "state": { "enum": ["offer", "up-to-date", "waiting"] },
+        "why": { "enum": ["newer", "installed-pulled", "pinned"] },
+        "consent": { "type": "array", "items": { "enum": ["major", "downgrade"] } },
+        "critical": { "type": "boolean" },
+        "intermediate": { "type": "boolean" },
+        "source": { "enum": ["full", "delta"] },
+        "heldBack": { "type": ["string", "null"] },
+        "majorAvailable": { "type": ["string", "null"] },
+        "until": { "type": "string" },
+        "newest": { "type": ["string", "null"] }
+      }
+    },
+    "progress": {
+      "type": "object",
+      "required": ["v", "type", "ok", "phase", "done", "total", "rateBps", "etaS", "retries", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "update.progress" },
+        "ok": { "const": true },
+        "phase": { "enum": ["checking", "downloading", "paused", "waiting", "verifying", "reconstructing", "staged", "failed"] },
+        "done": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 1 },
+        "rateBps": { "type": "integer", "minimum": 0 },
+        "etaS": { "type": ["integer", "null"], "minimum": 0 },
+        "retries": { "type": "integer", "minimum": 0 },
+        "source": { "enum": ["full", "delta"] },
+        "received": { "type": "integer", "minimum": 0, "description": "Body bytes this process received, including any thrown away." }
+      }
+    },
+    "ask": {
+      "type": "object",
+      "required": ["v", "type", "ok", "reason", "left"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "update.ask" },
+        "ok": { "const": true },
+        "reason": { "const": "metered" },
+        "left": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "retry": {
+      "type": "object",
+      "required": ["v", "type", "ok", "reason", "attempt"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "update.retry" },
+        "ok": { "const": true },
+        "reason": { "type": "string" },
+        "attempt": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "staged": {
+      "type": "object",
+      "required": ["v", "type", "ok", "version", "path", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "update.staged" },
+        "ok": { "const": true },
+        "version": { "$ref": "#/$defs/version" },
+        "path": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["v", "type", "ok", "code", "exit", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "const": "update.error" },
+        "ok": { "const": false },
+        "code": { "enum": ["bad-signature", "stale", "expired", "bad-feed", "bad-state", "stalled", "hash-mismatch", "size-mismatch", "no-space", "unsafe-path", "managed", "needs-confirmation", "interrupted", "not-available", "http", "io", "error"] },
+        "exit": { "enum": [1, 5, 130] },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}

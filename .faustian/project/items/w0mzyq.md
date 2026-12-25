@@ -5,12 +5,12 @@ order: zzyn
 title: "Kâhin düzeneği: v2 kara kutu hub testleri değiştirilmeden `--hub=node|rust`"
 status: done
 flags: [p0, hub, opus, test]
-blockedBy: [nbhdjh]
-createdBy: agent Planlayıcı
 owner: agent Sinsi Tahsin
+pr: https://github.com/denizgolbas/faustian/pull/132
+createdBy: agent Planlayıcı
 created: 2026-12-24T11:49:04Z
-updated: 2026-12-24T20:02:50Z
-rev: 13
+updated: 2026-12-25T14:30:59Z
+rev: 14
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -19,7 +19,6 @@ reviewAccount: claude-ravenbord
 reviewModel: fable
 size: M
 tool: claude
-pr: https://github.com/denizgolbas/faustian/pull/132
 ---
 Hub dili kararı (plan/13 'Karar: hub dili', plan/tartisma/hub-hakem-karari.md): kâhin, dilden bağımsız kabul düzeneğidir ve iki hub'ı aynı testlerle ölçer. v2'nin hub'a soketten bağlanan bütün kara kutu testleri (en az 29 dosya) değiştirilmeden `--hub=node|rust` ile koşar. Kalan ~30 birim test Rust testine ya da altın dosyaya çevrilir (kripto: `remote-vectors.json`). Ekransız uçtan uca hat ve `v2-parity.yaml`'ın CLI sütunu kâhine kayıtlıdır. Alfa Node SEA hub ile çıkar; kâhin geçiş kriterinin ölçüsüdür. S5'in parçası, G0'ı bekletir (plan/00 §5).
 
@@ -44,13 +43,4 @@ Kaynak: plan/13 'Karar: hub dili' ve plan/tartisma/hub-hakem-karari.md (Tur 4g).
 - [ ] `--hub=rust` aynı testleri Rust hub ikilisine karşı koşuyor; geçmeyen testler hata değil 'iletimde' olarak tabloya yazılıyor (her gece)
 - [ ] ~30 birim test Rust testine ya da altın dosyaya çevrildi; kripto vektörleri `remote-vectors.json`'dan iki tarafta aynı sonucu veriyor (test)
 - [x] Ekransız uçtan uca hat (6nq8bx) ve `v2-parity.yaml` CLI sütunu kâhin kümesine kayıtlı; `oracle report --json` hub başına yüzde ve iletim tablosunu veriyor
-- [x] Bir v2 testi değiştirilirse ya da karantinaya alınırsa kâhin kırmızı (değişmezlik denetimi)
-
-## Bilinen açıklar
-
-- Yalnız Unix'te koşan testler: `tests/cannot_be_fooled.rs`, `tests/hub_options.rs`, `tests/scratch_home.rs`, `tests/launch_stub.rs`. Windows'ta her biri görünür bir `skipped_on_windows` testi koşar. Windows oracle işi kural 2'yi gerçek 29 dosyada kanıtlar; `NODE_OPTIONS` geçişi, geçici HOME ve başlatma taklidi Windows'ta ölçülmez.
-- Kutu 2 kaldırıldı: gece koşusu v3 dalından tetiklenemiyor; Rust şeridi v3 push/PR işi ve Rust hub yokken görünür biçimde atlanıyor.
-- Kutu 3 açık: 28 birim test dosyası 2mwct1'i bekliyor; kripto testleri hub kodunu değil RustCrypto'yu sınıyor.
-- devices-hub, SEA ikilisinin `hub.js` mtime damgasına bağlı (5xfp0y).
-- 6nq8bx'in koşucusu yok; macOS CI henüz koşmadı.
-- İlk `discover` koşusu, kural gelmeden önce gerçek HOME altında 83 dosyayla koştu; ondan beri `discover` koşulmadı.
+- [x] Bir v2 testi değiştirilirse ya da karantinaya alınırsa kâhin kırmızı (değişmezlik denetimi) ## Bilinen açıklar - Yalnız Unix'te koşan testler: `tests/cannot_be_fooled.rs`, `tests/hub_options.rs`, `tests/scratch_home.rs`, `tests/launch_stub.rs`. Windows'ta her biri görünür bir `skipped_on_windows` testi koşar. Windows oracle işi kural 2'yi gerçek 29 dosyada kanıtlar; `NODE_OPTIONS` geçişi, geçici HOME ve başlatma taklidi Windows'ta ölçülmez. - Kutu 2 kaldırıldı: gece koşusu v3 dalından tetiklenemiyor; Rust şeridi v3 push/PR işi ve Rust hub yokken görünür biçimde atlanıyor. - Kutu 3 açık: 28 birim test dosyası 2mwct1'i bekliyor; kripto testleri hub kodunu değil RustCrypto'yu sınıyor. - devices-hub, SEA ikilisinin `hub.js` mtime damgasına bağlı (5xfp0y). - 6nq8bx'in koşucusu yok; macOS CI henüz koşmadı. - İlk `discover` koşusu, kural gelmeden önce gerçek HOME altında 83 dosyayla koştu; ondan beri `discover` koşulmadı.
