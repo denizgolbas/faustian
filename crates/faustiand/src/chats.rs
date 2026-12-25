@@ -368,6 +368,17 @@ impl Chat {
         self.open_thought = None;
     }
 
+    /// Another nickname: a delta with the meta (a name is no activity, so `lastActivity` stays).
+    pub fn rename(&mut self, nickname: &str) {
+        if self.nickname == nickname {
+            return;
+        }
+        self.nickname = nickname.into();
+        let last = self.last_activity;
+        self.emit(Vec::new(), true);
+        self.last_activity = last;
+    }
+
     pub fn set_state(&mut self, state: &str) {
         if self.state != state {
             self.state = state.into();

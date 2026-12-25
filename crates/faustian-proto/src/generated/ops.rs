@@ -593,6 +593,22 @@ pub struct ChatCloseArgs {
     pub chat: String,
 }
 
+/// `chat.rename` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatRenameArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// The new nickname (trimmed; not empty).
+    pub nickname: String,
+}
+
+/// `chat.rename` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatRenameData {
+    pub chat: String,
+    pub nickname: String,
+}
+
 /// `accounts.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AccountsListArgs {
@@ -2873,6 +2889,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
         ],
         has_data: false,
+    },
+    OpInfo {
+        name: "chat.rename",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::Path(&["rename"]),
+        description: "Gives a chat another nickname (it is how the chat is named in lists and may be used for it). A nickname another chat has is refused (CONFLICT).",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "nickname", kind: "string", required: true, cli: false, description: "The new nickname (trimmed; not empty)." },
+        ],
+        has_data: true,
     },
     OpInfo {
         name: "accounts.list",

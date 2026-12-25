@@ -5,7 +5,7 @@
 //!   `ifIdle: true` (the app's window closing) only when no other client is connected and no
 //!   agent is at work; else `{stopping: false, clients, working}` and the idle rule ends it later
 //! - `agent.start {account, folder, prompt?, nickname?}` → `{chat, nickname, state}`: a new chat
-//!   (named `Chat N` when no nickname is given); the agent starts in the background (ACP
+//!   (named `Chat N` when no nickname is given; one another chat has is refused); the agent starts in the background (ACP
 //!   `initialize`, `session/new`), then the prompt is sent
 //! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
 //!   message sent while the agent is starting or busy waits its turn
@@ -16,6 +16,8 @@
 //! - `chat.close {chat}` → `{chat, state, sleeping}`: as a tab's close button: the agent ends
 //!   (a running turn with it; waiting messages are dropped) and the chat stays, asleep; its next
 //!   message starts an agent that takes up its session again (`session/load`)
+//! - `chat.rename {chat, nickname}` → `{chat, nickname}`: trimmed, at most 200 characters; one
+//!   another chat has (as a nickname or a key) is refused, so a nickname names one chat
 //! - `permission.answer {chat, item, option}` → `{chat, decision, decidedBy}`: answers the
 //!   agent's open permission question (a `permission` item, state `open`; the chat's state is
 //!   `permission` meanwhile) with an "allow once" or "reject" option. Questions still open when
@@ -182,6 +184,15 @@ fn end_turn(e: &mut Entry) -> bool {
         e.chat.set_state("idle");
     }
     true
+}
+
+/// A nickname argument: trimmed, `None` when absent or empty, refused over 200 characters.
+fn nickname_arg(v: Option<&str>) -> Result<Option<&str>, HubError> {
+    let n = v.map(str::trim).filter(|n| !n.is_empty());
+    if n.is_some_and(|n| n.chars().count() > 200) {
+        return Err(bad("nickname is longer than 200 characters"));
+    }
+    Ok(n)
 }
 
 fn bad(msg: impl Into<String>) -> HubError {
@@ -402,9 +413,14 @@ impl Hub {
                 "folder {folder:?} is not an existing absolute folder"
             )));
         }
-        let nickname = s("nickname").map(str::trim).filter(|n| !n.is_empty());
-        if nickname.is_some_and(|n| n.chars().count() > 200) {
-            return Err(bad("nickname is longer than 200 characters"));
+        let nickname = nickname_arg(s("nickname"))?;
+        if let Some(n) = nickname
+            && Self::name_taken(&self.chats.lock().unwrap(), n, None)
+        {
+            return Err(HubError::new(
+                ErrorCode::Conflict,
+                format!("another chat is named {n:?}"),
+            ));
         }
         let n = self.next_chat.fetch_add(1, Ordering::Relaxed) + 1;
         let key = format!("hub:{n}");
@@ -567,6 +583,34 @@ impl Hub {
                 .as_ref()
                 .is_some_and(|a| Arc::ptr_eq(a, agent))
         }) == Some(true)
+    }
+
+    /// `chat.rename`.
+    fn rename_chat(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let s = |k: &str| args.get(k).and_then(Value::as_str);
+        let name = s("chat").ok_or_else(|| bad("chat.rename needs chat"))?;
+        let nickname = nickname_arg(s("nickname"))?
+            .ok_or_else(|| bad("chat.rename needs a nickname that is not empty"))?;
+        let mut chats = self.chats.lock().unwrap();
+        let key = Self::find(&mut chats, name)
+            .map(|e| e.chat.key.clone())
+            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        if Self::name_taken(&chats, nickname, Some(&key)) {
+            return Err(HubError::new(
+                ErrorCode::Conflict,
+                format!("another chat is named {nickname:?}"),
+            ));
+        }
+        let e = chats.get_mut(&key).expect("found above");
+        e.chat.rename(nickname);
+        Ok(json!({"chat": key, "nickname": nickname}))
+    }
+
+    /// Whether a chat other than `except` has `name` as its nickname or key.
+    fn name_taken(chats: &BTreeMap<String, Entry>, name: &str, except: Option<&str>) -> bool {
+        chats.values().any(|e| {
+            Some(e.chat.key.as_str()) != except && (e.chat.key == name || e.chat.nickname == name)
+        })
     }
 
     /// `chat.close`: the agent ends, the chat stays asleep with its session for the next start.
@@ -955,6 +999,7 @@ impl Handler for Hub {
             "chat.page" => self.page(&args),
             "chat.stop" => self.stop_turn(&args),
             "chat.close" => self.close_chat(&args),
+            "chat.rename" => self.rename_chat(&args),
             "permission.answer" => self.answer_permission(&args),
             "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),
             "test.emit" if self.test_ops => self.test_emit(&args),
