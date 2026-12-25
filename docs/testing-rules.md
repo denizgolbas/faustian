@@ -17,7 +17,7 @@ Short form of plan/10-testing.md §6 and §7. AGENTS.md points here. A CI lane e
 | Lane | Runs | What |
 |---|---|---|
 | `ci-pr-fast` | every PR, Linux, ≤ 8 min (drafts run only the rules and cargo-deny) | rules above, quarantine check with the 7-day limit, fmt, clippy, unit tests, cargo-deny, Node tests of touched `hub/` folders |
-| `ci-pr-full` | ready PRs and pushes to `v3`, Linux + Windows, ≤ 25 min | integration tests (Linux; every target on Windows and on pushes), Windows clippy, stand-alone crates, 2 retries, flaky report, 30x stress of changed crates (half under CPU load) |
+| `ci-pr-full` | ready PRs and pushes to `v3`, Linux + Windows, ≤ 25 min | integration tests (Linux; every target on Windows and on pushes), Windows clippy, stand-alone crates, 2 retries, flaky report, fmt and cargo-deny on pushes to `v3` (PRs get them from `ci-pr-fast`), 30x stress of changed crates (half under CPU load) |
 | `ci-nightly` | by hand (`gh workflow run ci-nightly.yml --ref v3`; no cron while `main` is the default branch), Linux + Windows + macOS, ≤ 3 h | everything, stress of the whole workspace, quarantined tests, flaky-test issue |
 
 No macOS job runs on pull requests. Tests run with `cargo nextest` (`--profile ci`: 2 retries, JUnit output). A test binary with `harness = false` cannot be listed by nextest: add it to `default-filter` in `.config/nextest.toml` **and** as a `cargo test --test` step in `ci-pr-full.yml` and `ci-nightly.yml` (today: `t02-headless::render_image`).
