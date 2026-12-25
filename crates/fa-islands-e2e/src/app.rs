@@ -492,8 +492,9 @@ impl Driver {
         // The manager freezes one island per memory sample: give it a sample for each one it
         // may still freeze, then one more to see the result.
         let need = self.samples_taken + WARM_MAX as u64 + 2;
+        // A frozen island's web view goes after its page saved or FREEZE_GRACE.
         self.until(Duration::from_secs(60), |d| {
-            d.samples_taken >= need && d.sched.is_idle()
+            d.samples_taken >= need && d.sched.is_idle() && d.mgr.freezing() == 0
         })
         .await;
         let views = match self.views() {

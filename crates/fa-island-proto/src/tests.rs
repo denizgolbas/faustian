@@ -344,3 +344,114 @@ fn policies_follow_the_allow_list() {
     );
     assert!(policy("web", true).is_none());
 }
+
+const HELLO_CHAT: &str =
+    r#"{"v":1,"t":"sys.hello","id":1,"b":{"proto":1,"kind":"chat","page":"1"}}"#;
+
+#[test]
+fn nothing_but_hello_is_taken_before_hello() {
+    let mut b = bridge("chat", false);
+    let now = Instant::now();
+    let send = r#"{"v":1,"t":"chat.send","b":{"text":"x","attachments":[],"mode":"queue"}}"#;
+    let ask = r#"{"v":1,"t":"chat.fetchEarlier","id":9,"b":{"before":"a","count":1}}"#;
+    assert_eq!(
+        b.receive(FROM_CHAT, send, now).inbound,
+        Inbound::Dropped(Refusal::Denied)
+    );
+    let r = b.receive(FROM_CHAT, ask, now);
+    assert_eq!(r.inbound, Inbound::Dropped(Refusal::Denied));
+    assert_eq!(
+        r.reply.and_then(|e| e.err).map(|e| e.code),
+        Some(ErrorCode::Denied)
+    );
+    let ready = r#"{"v":1,"t":"sys.ready","b":{"paintedMs":1}}"#;
+    assert_eq!(
+        b.receive(FROM_CHAT, ready, now).inbound,
+        Inbound::Dropped(Refusal::Denied)
+    );
+    assert!(matches!(
+        b.receive(FROM_CHAT, HELLO_CHAT, now).inbound,
+        Inbound::Hello(_)
+    ));
+    assert!(matches!(
+        b.receive(FROM_CHAT, send, now).inbound,
+        Inbound::App(_)
+    ));
+    assert!(matches!(
+        b.receive(FROM_CHAT, ready, now).inbound,
+        Inbound::Ready(_)
+    ));
+}
+
+#[test]
+fn link_open_takes_web_addresses_only() {
+    let mut b = bridge("chat", false);
+    let now = Instant::now();
+    b.receive(FROM_CHAT, HELLO_CHAT, now);
+    let open = |url: &str| {
+        json!({ "v": 1, "t": "link.open", "b": { "url": url, "where": "browser" } }).to_string()
+    };
+    for url in [
+        "https://example.com/a",
+        "HTTP://example.com",
+        "http://localhost:8080/x?y=1",
+    ] {
+        assert!(
+            matches!(
+                b.receive(FROM_CHAT, &open(url), now).inbound,
+                Inbound::App(_)
+            ),
+            "{url}"
+        );
+    }
+    for url in [
+        "javascript:alert(1)",
+        "JavaScript:alert(1)",
+        "java\tscript:alert(1)",
+        " https://example.com",
+        "file:///etc/passwd",
+        "mailto:a@example.com",
+        "data:text/html,x",
+        "https://exa mple.com",
+        "",
+    ] {
+        assert_eq!(
+            b.receive(FROM_CHAT, &open(url), now).inbound,
+            Inbound::Dropped(Refusal::BadBody),
+            "{url:?}"
+        );
+    }
+}
+
+#[test]
+fn init_carries_state_bind_and_visibility_and_a_saved_state_comes_back() {
+    let mut b = bridge("chat", false);
+    let now = Instant::now();
+    b.set_bind(Some("w1:c1"), None);
+    b.set_visibility("warm");
+    b.set_state(Some(json!({ "draft": "half a mess" })));
+    let init = b.receive(FROM_CHAT, HELLO_CHAT, now).reply.unwrap();
+    assert_eq!(check_typed_reply(&init), Verdict::Ok);
+    let body = init.b.unwrap();
+    assert_eq!(body["bind"]["chat"], "w1:c1");
+    assert_eq!(body["visibility"], "warm");
+    assert_eq!(body["state"]["draft"], "half a mess");
+    // The page saves; a reload's sys.init gives it back, and the host can keep it.
+    let save = r#"{"v":1,"t":"sys.stateSave","b":{"data":{"draft":"half a message"}}}"#;
+    assert!(matches!(
+        b.receive(FROM_CHAT, save, now).inbound,
+        Inbound::App(_)
+    ));
+    assert_eq!(b.state().unwrap()["draft"], "half a message");
+    let again = r#"{"v":1,"t":"sys.hello","id":2,"b":{"proto":1,"kind":"chat","page":"1"}}"#;
+    let init = b.receive(FROM_CHAT, again, now).reply.unwrap();
+    assert_eq!(init.b.unwrap()["state"]["draft"], "half a message");
+}
+
+#[test]
+fn web_url_is_strict_about_the_scheme() {
+    assert!(web_url("https://a.example"));
+    assert!(!web_url("httpx://a.example"));
+    assert!(!web_url("https:/\n/a.example"));
+    assert!(!web_url("ğhttps://a.example"));
+}
