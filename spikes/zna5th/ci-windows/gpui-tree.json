@@ -3,8 +3,8 @@
   "gpui_focus": "c",
   "active_descendant_focus": null,
   "frame": {
-    "rendered_at": "(removed)",
-    "frame_number": 6,
+    "rendered_at": "2026-12-25T02:38:03.443+00:00",
+    "frame_number": 5,
     "window_title": "Faustian S2 erişilebilirlik",
     "node_count": 16,
     "tab_stop_count": 6,
@@ -19,7 +19,7 @@
       "accesskit_id": "9253477884964790305",
       "element_id": "Name(\"heading\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:372:17",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:477:17",
       "aria": {
         "role": "Heading",
         "label": "Ekran okuyucu denemesi",
@@ -30,7 +30,7 @@
       "accesskit_id": "17195617297895066212",
       "element_id": "NamedInteger(\"agent\", 0)",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:231:17",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:310:17",
       "aria": {
         "role": "ListItem",
         "on_action": [
@@ -47,7 +47,7 @@
       "accesskit_id": "10906774343444717648",
       "element_id": "NamedInteger(\"agent\", 1)",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:231:17",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:310:17",
       "aria": {
         "role": "ListItem",
         "on_action": [
@@ -64,7 +64,7 @@
       "accesskit_id": "4617931388994369084",
       "element_id": "NamedInteger(\"agent\", 2)",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:231:17",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:310:17",
       "aria": {
         "role": "ListItem",
         "on_action": [
@@ -86,7 +86,7 @@
       ],
       "element_id": "Name(\"agent-list\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:220:20",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:295:20",
       "aria": {
         "role": "List",
         "label": "Ajanlar"
@@ -96,7 +96,7 @@
       "accesskit_id": "12211162591837404000",
       "element_id": "Name(\"message\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:252:21",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:335:21",
       "synthetic": true,
       "aria": {
         "role": "TextRun",
@@ -110,7 +110,7 @@
       ],
       "element_id": "Name(\"message\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:252:21",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:335:21",
       "aria": {
         "role": "TextInput",
         "on_action": [
@@ -126,7 +126,7 @@
       "accesskit_id": "13692923442237471739",
       "element_id": "Name(\"send\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:295:20",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:383:20",
       "aria": {
         "role": "Button",
         "on_action": [
@@ -140,7 +140,7 @@
       "accesskit_id": "5255957072762835387",
       "element_id": "Name(\"status\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:310:22",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:404:22",
       "aria": {
         "role": "Label",
         "value": "Gönderildi: merhaba ğüş"
@@ -150,7 +150,7 @@
       "accesskit_id": "7257373407599916279",
       "element_id": "Name(\"editor\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:319:22",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:419:22",
       "synthetic": true,
       "aria": {
         "role": "TextRun",
@@ -161,7 +161,7 @@
       "accesskit_id": "6465792724040114585",
       "element_id": "Name(\"editor\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:319:22",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:419:22",
       "synthetic": true,
       "aria": {
         "role": "TextRun",
@@ -172,7 +172,7 @@
       "accesskit_id": "3490265112456451815",
       "element_id": "Name(\"editor\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:319:22",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:419:22",
       "synthetic": true,
       "aria": {
         "role": "TextRun",
@@ -183,7 +183,7 @@
       "accesskit_id": "10020633487135518351",
       "element_id": "Name(\"editor\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:319:22",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:419:22",
       "synthetic": true,
       "aria": {
         "role": "TextRun",
@@ -200,7 +200,7 @@
       ],
       "element_id": "Name(\"editor\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:319:22",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:419:22",
       "aria": {
         "role": "MultilineTextInput",
         "on_action": [
@@ -214,7 +214,7 @@
       "accesskit_id": "2635172017983302563",
       "element_id": "Name(\"caret\")",
       "view": "s2_a11y::view::ProbeView",
-      "source_location": "crates\\s2-a11y\\src\\view.rs:351:21",
+      "source_location": "crates\\s2-a11y\\src\\view.rs:456:21",
       "aria": {
         "role": "Label",
         "value": "Satır 3, sütun 5: println!(\"merhaba {ad}\");"

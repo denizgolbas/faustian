@@ -1,0 +1,10 @@
+{"event":"mutation","name":"list-label","probe_exit":1,"caught":true,"failed_checks":"\"element:agent-list\" "}
+{"event":"mutation","name":"list-as-group","probe_exit":1,"caught":true,"failed_checks":"\"element:agent-list\" "}
+{"event":"mutation","name":"item-names","probe_exit":1,"caught":true,"failed_checks":"\"element:agent-0\" \"element:agent-1\" \"element:agent-2\" \"focus_action\" "}
+{"event":"mutation","name":"items-as-group","probe_exit":1,"caught":true,"failed_checks":"\"element:agent-0\" \"element:agent-1\" \"element:agent-2\" "}
+{"event":"mutation","name":"button-role","probe_exit":1,"caught":true,"failed_checks":"\"element:send\" \"button_press\" "}
+{"event":"mutation","name":"button-password","probe_exit":1,"caught":true,"failed_checks":"\"element:send\" \"button_press\" "}
+{"event":"mutation","name":"status-as-label","probe_exit":1,"caught":true,"failed_checks":"\"element:status\" \"button_press\" "}
+{"event":"mutation","name":"editor-label","probe_exit":1,"caught":true,"failed_checks":"\"element:editor\" "}
+{"event":"mutation","name":"caret-node","probe_exit":1,"caught":true,"failed_checks":"\"editor_line\" "}
+{"event":"mutation","name":"heading-label","probe_exit":1,"caught":true,"failed_checks":"\"element:heading\" "}

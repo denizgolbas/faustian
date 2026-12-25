@@ -1,0 +1,3 @@
+{"event":"break","os":"linux","pid":14192,"name":"editor-label"}
+{"event":"first_frame","os":"linux","pid":14192,"ms":386}
+{"event":"a11y_active","os":"linux","pid":14192,"active":true,"ms":566}
