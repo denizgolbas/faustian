@@ -5,7 +5,10 @@
 
 use std::{
     rc::Rc,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -101,7 +104,13 @@ struct SmokeChat {
     state: String,
     drawn: Arc<Mutex<Option<String>>>,
     ticks: u32,
+    /// A permission card's "allow once" was pressed.
+    allowed: Arc<AtomicBool>,
 }
+
+/// Presses the first open permission card's "allow once" button (`--smoke-chat`).
+const ALLOW_JS: &str = "(() => { const b = document.querySelector('button[data-act=\"decide\"].pri'); \
+     if (!b) return 'none'; b.click(); return 'clicked'; })()";
 
 fn report(event: &str, fields: serde_json::Value) {
     println!("{}", event_line(event, fields));
@@ -157,6 +166,7 @@ impl AppWindow {
                 state: String::new(),
                 drawn: Arc::default(),
                 ticks: 0,
+                allowed: Arc::default(),
             }),
         }
     }
@@ -242,6 +252,20 @@ impl AppWindow {
             return;
         }
         if sc.ticks.is_multiple_of(15) {
+            // A permission card on the page: press its "allow once" button the way a click
+            // would (the page's own handler sends `chat.decide`).
+            if pane.model().is_some_and(|m| {
+                m.items()
+                    .any(|i| i["kind"] == "permission" && i["state"] == "open")
+            }) && !sc.allowed.load(Ordering::Relaxed)
+            {
+                let (started, allowed) = (self.started, sc.allowed.clone());
+                page.island.read(ALLOW_JS, move |v| {
+                    if v.contains("clicked") && !allowed.swap(true, Ordering::Relaxed) {
+                        report("permission_allowed", json!({"ms": ms(started)}));
+                    }
+                });
+            }
             let slot = sc.drawn.clone();
             page.island
                 .read("document.getElementById('log').innerText", move |v| {
