@@ -155,13 +155,33 @@ fn history_pick(c: &Value) -> Value {
         _ => Value::Null,
     };
     let mut row = history_row(c);
+    // The model it worked with, as its settings say; "Default (recommended)" names none (v2's
+    // accounts panel skips it the same way).
+    let models: Vec<Value> = c["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|o| o["category"] == "model" || o["id"] == "model")
+        .filter_map(|o| o["currentName"].as_str().map(str::trim))
+        .filter(|n| !n.is_empty() && !n.to_lowercase().starts_with("default"))
+        .take(1)
+        .map(|n| json!(n))
+        .collect();
+    // Its first message: the hub's `first` when it gives one, else the title (that message's
+    // first line); a chat with none says so, not v2's "could not be read".
+    let first = c["first"]
+        .as_str()
+        .or_else(|| c["title"].as_str())
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or("Henüz mesaj yok.");
     let more = json!({
         "tool": if c["tool"].is_string() { s("tool") } else { "claude".into() },
-        "models": [],
+        "models": models,
         "cwd": s("folder"),
         "cost": 0,
         "stop": stop,
-        "first": "",
+        "first": first,
         "turns": 0,
         "tokens": 0,
     });
