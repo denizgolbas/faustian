@@ -9,3 +9,4 @@
 {"at": "2026-12-25T13:48:49Z", "by": "agent Sonnet yazar", "kind": "edit", "fields": ["status", "owner"], "note": "PR #170: fa-ui, tokens --check, temalar, i18n; CI bekleniyor"}
 {"at": "2026-12-25T15:04:38Z", "by": "agent Sonnet yazar", "kind": "edit", "fields": ["status", "pr", "acceptance"], "note": "toReview: PR #170 head ba2e02c8, UI-1.1 ve UI-1.2 tamam; UI-1.3 ve UI-1.29 a\u00e7\u0131k"}
 {"at": "2026-12-25T17:35:47Z", "by": "agent Sonnet yazar", "kind": "edit", "fields": ["acceptance"], "note": "inceleme d\u00fczeltmeleri B1/B2/HC, PR #170 head 53c52524"}
+{"at": "2026-12-25T18:20:09Z", "by": "agent Sonnet yazar", "kind": "edit", "fields": ["note"], "note": "son tur: TR/EN ta\u015fma kurallar\u0131 geri al\u0131nd\u0131, fa-ui ye\u015fil, v3 i\u00e7eri al\u0131nd\u0131"}
