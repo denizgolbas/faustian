@@ -1,7 +1,5 @@
-//! macOS: the app's run loop and the WKWebView island host (`host`). The window itself is
-//! `crate::window`, shared with the Linux and Windows hosts as they come.
-
-pub mod host;
+//! macOS: the app's run loop. The window itself is `crate::window`, shared with Linux and
+//! Windows; its islands are `fa-island-host`'s WKWebViews.
 
 use std::time::Instant;
 

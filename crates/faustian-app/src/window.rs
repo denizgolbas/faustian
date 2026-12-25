@@ -32,11 +32,8 @@ use s1_bridge::{envelope::Envelope, origin::Platform, session::Inbound};
 use serde_json::json;
 use tokio::sync::mpsc as tmpsc;
 
-#[cfg(any(target_os = "linux", windows))]
-use crate::child::host::{Inbox, Incoming, Island, Spec};
 use crate::drive;
-#[cfg(target_os = "macos")]
-use crate::mac::host::{Inbox, Incoming, Island, Spec};
+use fa_island_host::{Inbox, Incoming, Island, Spec};
 
 mod focus_glue;
 
@@ -222,14 +219,27 @@ fn report(event: &str, fields: serde_json::Value) {
     println!("{}", event_line(event, fields));
 }
 
+/// The shell page as the window hands it to the island host.
+fn shell_spec() -> Spec {
+    Spec::new(
+        shell::start(Platform::current()),
+        |url| shell::serve(url, Platform::current()),
+        |url| shell::allow(url, Platform::current()),
+    )
+}
+
+/// A chat's page as the window hands it to the island host.
+fn chat_spec() -> Spec {
+    Spec::new(
+        chat::start(Platform::current()),
+        |url| chat::serve(url, Platform::current()),
+        |url| chat::allow(url, Platform::current()),
+    )
+}
+
 impl AppWindow {
     pub fn new(args: &Args, started: Instant, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let spec = Spec {
-            start: shell::start(Platform::current()),
-            serve: |url| shell::serve(url, Platform::current()),
-            allow: |url| shell::allow(url, Platform::current()),
-        };
-        let shell = match Page::open(shell::KIND, spec, window, cx) {
+        let shell = match Page::open(shell::KIND, shell_spec(), window, cx) {
             Ok(p) => {
                 report("island_created", json!({"ms": ms(started)}));
                 focus_glue::reserve(&p.island);
@@ -376,6 +386,20 @@ impl AppWindow {
                         }
                     }
                     Inbound::App(env) if drive::on_page(&env) => {}
+                    // A web link from the page: the default browser opens it (http and https
+                    // only, `link_to_open`); under the test driver it is only reported.
+                    Inbound::App(env) if env.t == "link.open" => {
+                        match fa_chat_pane::pane::link_to_open(&env) {
+                            Some(url) => {
+                                let opened = !drive::active();
+                                if opened {
+                                    cx.open_url(&url);
+                                }
+                                report("open_link", json!({"url": url, "opened": opened}));
+                            }
+                            None => report("open_link_refused", json!({})),
+                        }
+                    }
                     // `focus.*` and `key.*` are the window's, not the pane's.
                     Inbound::App(env)
                         if self.focus_state.on_page(faustian_app::focus::CHAT, &env) => {}
@@ -697,12 +721,7 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut gpui::App,
     ) -> Option<Page> {
-        let spec = Spec {
-            start: chat::start(Platform::current()),
-            serve: |url| chat::serve(url, Platform::current()),
-            allow: |url| chat::allow(url, Platform::current()),
-        };
-        match Page::open(chat::KIND, spec, window, cx) {
+        match Page::open(chat::KIND, chat_spec(), window, cx) {
             Ok(mut page) => {
                 page.bridge.set_bind(Some(chat_key), None);
                 page.bridge.set_state(saved);
@@ -975,5 +994,41 @@ impl Render for AppWindow {
                     .children(chat_view),
             )
             .children(drive::frame_end())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use s1_bridge::origin;
+
+    use super::*;
+
+    /// Both pages as the window hands them to the island host (the same one on every OS):
+    /// each serves its own start page and not the other island's, under a CSP that lets
+    /// the page connect nowhere, and navigates only inside its own origin.
+    #[test]
+    fn each_island_serves_its_own_page_under_a_csp_that_does_not_connect() {
+        for (kind, spec, other) in [
+            (shell::KIND, shell_spec(), chat::KIND),
+            (chat::KIND, chat_spec(), shell::KIND),
+        ] {
+            let page = fa_island_host::respond(&spec, &spec.start);
+            assert_eq!(page.status().as_u16(), 200, "{}", spec.start);
+            let csp = page.headers()["content-security-policy"].to_str().unwrap();
+            assert!(csp.contains("connect-src 'none'"), "{kind}: {csp}");
+            assert_eq!(fa_island_host::csp_of(&spec), origin::CSP, "{kind}");
+            let theirs = origin::start_url(other, "/index.html");
+            assert_eq!(
+                fa_island_host::respond(&spec, &theirs).status().as_u16(),
+                404,
+                "{kind} serves {theirs}"
+            );
+            assert!((spec.allow)(&origin::url(
+                kind,
+                "/index.html",
+                Platform::current()
+            )));
+            assert!(!(spec.allow)("https://example.com/"), "{kind}");
+        }
     }
 }

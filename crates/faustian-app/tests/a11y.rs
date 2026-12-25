@@ -16,7 +16,7 @@ mod common;
 #[path = "keys/driven.rs"]
 mod driven;
 
-use driven::{Driven, driven, press};
+use driven::{Driven, WAIT_MS, driven, press};
 use serde_json::{Value, json};
 
 /// The page's declared accessibility tree: `nodes` in document order, each with its `depth`,
@@ -126,13 +126,45 @@ fn sound(tree: &Value, what: &str) {
     assert_eq!(with_role(tree, "alert")[0]["live"], "assertive", "{what}");
 }
 
-/// The text of a live region, once it holds `want`.
-fn said(d: &Driven, island: &str, region: &str, want: &str) -> Result<String, String> {
-    let got = d.call(
-        "island.wait_for",
-        json!({"island": island, "selector": region, "text": want, "timeout_ms": 20000}),
+/// Keeps every line a page's polite region says, from now on, in a hidden element of the
+/// page: a line can be replaced by the next one before the test looks.
+fn hear(d: &Driven, island: &str) -> Result<(), String> {
+    d.call(
+        "island.eval",
+        json!({"island": island, "js": "if (document.getElementById('said')) return false; \
+            const log = document.createElement('div'); log.id = 'said'; log.hidden = true; \
+            document.body.appendChild(log); \
+            const keep = (text) => { if (!text) return; const line = document.createElement('p'); \
+              line.textContent = text; log.appendChild(line); }; \
+            const live = document.getElementById('fa-live'); keep(live.textContent); \
+            new MutationObserver((records) => { for (const r of records) \
+              for (const n of r.addedNodes) keep(n.textContent); }) \
+              .observe(live, { childList: true }); return true;"}),
     )?;
-    Ok(got["text"].as_str().unwrap_or_default().to_string())
+    Ok(())
+}
+
+/// The line with `want` in it that the page's polite region said since [`hear`], once there
+/// is one.
+fn said(d: &Driven, island: &str, want: &str) -> Result<String, String> {
+    d.call(
+        "island.wait_for",
+        json!({"island": island, "selector": "#said", "text": want, "timeout_ms": WAIT_MS}),
+    )?;
+    let lines = d.call(
+        "island.eval",
+        json!({"island": island, "js": "return [...document.querySelectorAll('#said > p')].map((p) => p.textContent);"}),
+    )?;
+    lines
+        .as_array()
+        .and_then(|l| {
+            l.iter()
+                .rev()
+                .filter_map(Value::as_str)
+                .find(|l| l.contains(want))
+        })
+        .map(str::to_string)
+        .ok_or(format!("{want:?} was said and is gone: {lines}"))
 }
 
 /// The chat page: the log, the messages and the composer have roles and names; a permission
@@ -142,6 +174,7 @@ fn said(d: &Driven, island: &str, region: &str, want: &str) -> Result<String, St
 fn the_chat_page_says_what_a_screen_reader_needs() {
     driven(|d| {
         d.start_chat()?;
+        hear(d, "chat")?;
         // The page speaks the system's language (Turkish or English).
         let tr = d.chat("return window.STR.lang;")? == "tr";
         let word = |tr_word: &'static str, en: &'static str| if tr { tr_word } else { en };
@@ -161,7 +194,7 @@ fn the_chat_page_says_what_a_screen_reader_needs() {
         )?;
         d.call("island.click", json!({"selector": "#go"}))?;
         d.there("chat", "button[data-act=\"decide\"]")?;
-        let line = said(d, "chat", "#fa-live", "touch a file")?;
+        let line = said(d, "chat", "touch a file")?;
         let tree = d.chat(AX_JS)?;
         sound(&tree, "a chat that asks for permission");
         let answers = names(&tree, "button");
@@ -214,7 +247,7 @@ fn the_chat_page_says_what_a_screen_reader_needs() {
 
         // Answered: the agent's answer is said when its turn is over, and is an article.
         d.chat("document.querySelector('button[data-act=\"decide\"][data-option=\"allow\"]').click(); return true;")?;
-        let line = said(d, "chat", "#fa-live", "echo: permission please")?;
+        let line = said(d, "chat", "echo: permission please")?;
         assert!(
             line.starts_with(word("Ajan: ", "Agent: ")),
             "the answer was not said as the agent's: {line:?}"
@@ -340,32 +373,45 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         d.event("chat_ready", t)?;
         d.call(
             "island.wait_for",
-            json!({"island": "chat", "selector": "#log", "text": "echo: ikinci", "timeout_ms": 20000}),
+            json!({"island": "chat", "selector": "#log", "text": "echo: ikinci", "timeout_ms": WAIT_MS}),
         )?;
-        d.there("shell", "#root .inbox .list > .it + .it")?;
+        d.there("shell", "#root .inbox .list > .it ~ .it")?;
         // Its turn is over in its page and in the list: v2 has nothing more to draw.
         d.there("chat", "#go[data-act=\"send\"]")?;
         d.there("shell", "#root .inbox .list > .it.on .l3:not(:has(.dot))")?;
         // What the first chat does meanwhile. The stand-in agent cannot be made to act in a
         // chat that is not shown, so the test draws that chat's row as v2 draws it for each
         // state; the page reads each one right after it is drawn.
-        let draw = |state: &str| {
-            d.shell(&format!(
-                "const row = [...document.querySelectorAll('#root .inbox .list > .it')]\
-                 .find((r) => r.querySelector('.nm').textContent === 'Chat 1'); \
-                 if (row.classList.contains('on')) throw new Error('Chat 1 is the shown chat'); \
-                 row.querySelector('.l3').innerHTML = {}; return true;",
-                json!(state)
-            ))
+        hear(d, "shell")?;
+        const ROW: &str = "const row = [...document.querySelectorAll('#root .inbox .list > .it')]\
+             .find((r) => r.querySelector('.nm').textContent === 'Chat 1'); \
+             if (row.classList.contains('on')) throw new Error('Chat 1 is the shown chat'); \
+             const l3 = row.querySelector('.l3'); \
+             const run = '<span class=\"dot run\"></span>Düşünüyor';";
+        // The row says `then` after it said "run". v2 may draw the list anew at any moment (a
+        // late state from the hub) and take "run" away before the next state is drawn: then
+        // "run" is drawn again, until the page has read the two in a row.
+        let after_run = |then: &str| -> Result<(), String> {
+            d.shell(&format!("{ROW} l3.innerHTML = run; return true;"))?;
+            for _ in 0..100 {
+                let drawn = d.shell(&format!(
+                    "{ROW} if (!l3.querySelector('.dot.run')) {{ l3.innerHTML = run; return false; }} \
+                     l3.innerHTML = {}; return true;",
+                    json!(then)
+                ))?;
+                if drawn == true {
+                    return Ok(());
+                }
+            }
+            Err("v2 kept drawing the list anew".into())
         };
-        draw("<span class=\"dot run\"></span>Düşünüyor")?;
-        draw("<span class=\"dot wait\"></span>İzin: dosya yaz")?;
-        let line = said(d, "shell", "#fa-live", "izin istiyor")?;
+        after_run("<span class=\"dot wait\"></span>İzin: dosya yaz")?;
+        let line = said(d, "shell", "izin istiyor")?;
         assert_eq!(line, "Chat 1 izin istiyor: dosya yaz");
-        draw("<span class=\"dot run\"></span>Düşünüyor")?;
-        draw("✓ Bitti")?;
-        let line = said(d, "shell", "#fa-live", "Bitti")?;
-        assert_eq!(line, "Chat 1: Bitti");
+        after_run("✓ Bitti")?;
+        // (Lines of chats that stop are held back to one in five seconds, the names together.)
+        let line = said(d, "shell", "Chat 1: Bitti")?;
+        assert!(line.ends_with("Chat 1: Bitti"), "{line:?}");
         Ok(())
     });
 }

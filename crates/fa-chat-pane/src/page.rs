@@ -7,8 +7,9 @@
 /// The shim between v2's `chat.js` and bridge v1.
 pub const COMPAT_JS: &str = include_str!("../assets/chat-compat.js");
 
-/// fa-chat-pane's rules over v2's chat page (`assets/chat-pane.css`): it hides the composer's
-/// buttons no hub op answers yet ("+", "/", the work mode).
+/// fa-chat-pane's rules over v2's chat page (`assets/chat-pane.css`): it hides the buttons
+/// nothing answers yet (the composer's "+", "/" and work mode; a change's "Kodda aç" and
+/// "Geri al"), and a file path no longer looks like a link.
 pub const PANE_CSS: &str = include_str!("../assets/chat-pane.css");
 
 /// v2's chat stylesheets, in the order v2's shell gives them to a chat frame.
