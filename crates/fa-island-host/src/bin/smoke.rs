@@ -10,6 +10,9 @@
 //! `--swap` goes on after that: a second island takes the first one's place in the layout
 //! (as a chat takes the shell's), must become ready too, and the try then holds for two
 //! seconds so that a script can look at the windows (`swapped` is printed first).
+//!
+//! `--quit` ends by quitting the GPUI app while the island still exists, as an app does:
+//! the window goes first and the web view with it, and the exit code must still be 0.
 
 use std::time::{Duration, Instant};
 
@@ -30,10 +33,16 @@ const HIDDEN: bool = cfg!(target_os = "macos");
 const INDEX: &[u8] = b"<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
 <title>host smoke</title></head><body>\n<script src=\"/bridge.js\"></script>\n\
 <script src=\"/smoke.js\"></script>\n</body></html>\n";
-// No requestAnimationFrame: a page in a hidden window gets no animation frames.
-const SMOKE_JS: &[u8] = b"\"use strict\";\nwindow.faustianBridge\n  \
-.hello({ kind: \"probe\", page: \"host-smoke-0.1.0\", caps: [] })\n  \
-.then(() => window.faustianBridge.ready());\n";
+// Ready as the app's pages say it: after the first animation frame, or on the next task when
+// the page is hidden (a page in a hidden window gets no frames). `frame()` is for `--swap`:
+// the page answers when it has had a frame.
+const SMOKE_JS: &[u8] = b"\"use strict\";\n(() => {\n  const B = window.faustianBridge;\n  \
+window.frame = () => requestAnimationFrame(() => B.send(\"probe.frame\", {}));\n  \
+B.hello({ kind: \"probe\", page: \"host-smoke-0.2.0\", caps: [] }).then(() => {\n    \
+let said = false;\n    const ready = () => {\n      if (said) return;\n      said = true;\n      \
+B.ready();\n    };\n    if (document.visibilityState === \"hidden\") setTimeout(ready, 0);\n    \
+else {\n      document.addEventListener(\"visibilitychange\", () => setTimeout(ready, 0), { once: true });\n      \
+requestAnimationFrame(ready);\n    }\n  });\n})();\n";
 
 fn serve(url: &str) -> Option<Asset> {
     let path = origin::request_path(url, KIND)?;
@@ -63,6 +72,10 @@ struct Page {
 #[derive(Default)]
 struct Smoke {
     pages: Vec<Page>,
+    /// The page that is laid out; the others are left out of the layout.
+    shown: usize,
+    /// Pages that said they had an animation frame (`--swap`).
+    frames: Vec<usize>,
 }
 
 impl Smoke {
@@ -70,6 +83,7 @@ impl Smoke {
     fn drain(&mut self) -> bool {
         let newest = self.pages.len().saturating_sub(1);
         let mut ready = false;
+        let frames = &mut self.frames;
         for (n, page) in self.pages.iter_mut().enumerate() {
             for incoming in page.inbox.take() {
                 let Incoming::Message { at, from, raw } = incoming else {
@@ -86,6 +100,7 @@ impl Smoke {
                         println!("ready");
                         ready |= n == newest;
                     }
+                    Inbound::App(env) if env.t == "probe.frame" => frames.push(n),
                     _ => {}
                 }
             }
@@ -96,12 +111,12 @@ impl Smoke {
 
 impl Render for Smoke {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        // Only the newest island is laid out: the others are left out, as a window does
-        // with the shell while a chat is open.
+        // Only one island is laid out: the others are left out, as a window does with the
+        // shell while a chat is open.
         div()
             .size_full()
             .relative()
-            .children(self.pages.last().map(|page| page.island.element()))
+            .children(self.pages.get(self.shown).map(|page| page.island.element()))
     }
 }
 
@@ -157,8 +172,12 @@ fn main() {
                     smoke.pages.push(Page {
                         island,
                         inbox,
-                        session: Session::new(Policy::new(KIND, &[], false), Platform::current()),
+                        session: Session::new(
+                            Policy::new(KIND, &["probe"], false),
+                            Platform::current(),
+                        ),
                     });
+                    smoke.shown = smoke.pages.len() - 1;
                     cx.notify();
                     anyhow::Ok(())
                 });
@@ -190,7 +209,45 @@ fn main() {
                     cx.background_executor().timer(Duration::from_secs(2)).await;
                 }
             }
+            // The first island comes back into the layout and must draw again. Where the
+            // window is shown, the page has to get an animation frame after its return.
+            if swap && !HIDDEN {
+                let back = window.update(cx, |smoke, _, cx| {
+                    smoke.shown = 0;
+                    smoke.frames.clear();
+                    smoke.pages[0].island.post("window.frame()");
+                    cx.notify();
+                });
+                if back.is_err() {
+                    fail("the window is gone");
+                }
+                let asked = Instant::now();
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(16))
+                        .await;
+                    let framed = window.update(cx, |smoke, _, _| {
+                        smoke.drain();
+                        smoke.frames.contains(&0)
+                    });
+                    match framed {
+                        Ok(true) => break,
+                        Ok(false) => {}
+                        Err(_) => fail("the window is gone"),
+                    }
+                    if asked.elapsed() > Duration::from_secs(10) {
+                        fail("the island that came back got no animation frame");
+                    }
+                }
+                println!("back, with a frame");
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+            }
             println!("done in {} ms", started.elapsed().as_millis());
+            if std::env::args().any(|a| a == "--quit") {
+                // The window and its islands are torn down by GPUI, in its order.
+                cx.update(|cx| cx.quit());
+                return;
+            }
             std::process::exit(0);
         })
         .detach();
