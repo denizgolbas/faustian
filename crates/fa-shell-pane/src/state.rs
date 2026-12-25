@@ -203,6 +203,27 @@ pub fn outcome_text(
 }
 
 /// One chat row as v2's shell reads it (its `state.chats` entries).
+/// The question a chat waits on, as v2's row reads it (`ask {title, detail, item}`: "İzin:
+/// <title>" with the waiting mark, the "Seni bekliyor" group): none when it waits on none. The
+/// hub's row says only that it waits (`waitingPermission`, state `permission`, outcome
+/// `waiting`); a `permission {title, item}` there is read when it comes.
+pub fn permission_ask(c: &Value) -> Value {
+    let waits =
+        c["waitingPermission"] == true || c["state"] == "permission" || c["outcome"] == "waiting";
+    if !waits {
+        return Value::Null;
+    }
+    let title = c["permission"]["title"]
+        .as_str()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or(PERMISSION_WAITS);
+    json!({ "title": title, "detail": "", "item": c["permission"]["item"].clone() })
+}
+
+/// A permission question's words in the row when the hub gives no title for it.
+pub const PERMISSION_WAITS: &str = "onayını bekliyor";
+
 pub fn chat_row(c: &Value) -> Value {
     let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
     let last = c["lastActivity"].as_u64().unwrap_or(0);
@@ -237,10 +258,10 @@ pub fn chat_row(c: &Value) -> Value {
         "starred": c["starred"] == true,
         "important": c["important"] == true,
         "trail": [],
-        // A count (v2 writes "· N alt ajan" for a truthy one): none.
-        "subagents": 0,
+        // How many of its subagents run now (v2 writes "· N alt ajan" for a truthy one).
+        "subagents": c["subagents"].as_u64().unwrap_or(0),
         "live": null,
-        "ask": null,
+        "ask": permission_ask(c),
         "under": "",
         "orphan": false,
         "kids": 0,
