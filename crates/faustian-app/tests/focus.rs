@@ -106,9 +106,19 @@ fn a_chat_opens_with_its_composer_focused_and_f6_walks_on_to_the_top_bar() {
         assert_eq!(d.shell(&press("Home", "Home", ""))?, true);
         assert_eq!(d.shell(TAB_JS)?["text"], tab["text"]);
 
-        // F6 from there: the top bar, whose stop is the title.
+        // F6 from there: the top bar. Its account buttons stay with a chat open, so focus
+        // goes back to the stop it last had there (the button that started the chat), or to
+        // the title.
         assert_eq!(d.shell(&press("F6", "F6", ""))?, true);
-        d.owner(t, "title")?;
+        let e = d.call(
+            "wait_for",
+            json!({"cond": {"event": "focus", "after": t}, "timeout_ms": 20000}),
+        )?;
+        let owner = e["event"]["data"]["owner"].as_str().unwrap_or_default();
+        assert!(
+            owner == "title" || owner.starts_with("account:"),
+            "F6 did not reach the top bar: {e}"
+        );
         Ok(())
     });
 }
