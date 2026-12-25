@@ -11,13 +11,18 @@
 //   first 600 characters). Nothing is said for a chat's history as it loads.
 // - `#fa-alert` (role alert): why a chat failed.
 // - The composer is named "Mesaj"; the work mode button says what it is and its value.
+// - A step's box of input and output opens and closes on a click anywhere in it. Its first
+//   label ("IN") is made the button for that: a Tab stop with `aria-expanded`, Enter or Space
+//   toggles it. Not the box itself: a button's content is not read as text, and the box holds
+//   the command and its output.
 (() => {
   const log = document.getElementById("log");
   if (!log) return;
   const tr = !!(window.STR && window.STR.lang === "tr");
   const W = tr
-    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj" }
-    : { log: "Conversation", you: "You", agent: "Agent", message: "Message" };
+    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı" }
+    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details" };
+  const TOGGLE = '.io[data-act="toggle"] > .row:first-child > .lab';
   const set = (el, name, value) => {
     if (el.getAttribute(name) !== value) el.setAttribute(name, value);
   };
@@ -62,6 +67,12 @@
     for (const el of document.querySelectorAll(".perm")) {
       set(el, "role", "group");
       set(el, "aria-label", permName(el));
+    }
+    for (const el of document.querySelectorAll(TOGGLE)) {
+      set(el, "role", "button");
+      set(el, "tabindex", "0");
+      set(el, "aria-label", [W.details, clean(el.textContent)].filter(Boolean).join(": "));
+      set(el, "aria-expanded", el.closest(".io").classList.contains("open") ? "true" : "false");
     }
     for (const el of document.querySelectorAll("#log > .tail > i, button.mode > .bolt")) set(el, "aria-hidden", "true");
     for (const el of document.querySelectorAll("button.mode[title]")) {
@@ -109,6 +120,13 @@
     dress();
     announce();
   }
+  // The click goes up to the box, where v2 listens.
+  document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing || !e.target.matches || !e.target.matches(TOGGLE)) return;
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    e.target.click();
+  });
   new MutationObserver(changed).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "title"] });
   dress();
 })();
