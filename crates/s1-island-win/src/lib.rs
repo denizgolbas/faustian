@@ -1,6 +1,9 @@
 //! S1.3 spike: the parts of the Windows island host that need no window and no WebView2, so
 //! they are tested on every OS: arguments, logical → physical geometry, the page's messages
 //! and the resize-lag bookkeeping. The host itself is in `host.rs` and `app.rs` (Windows only).
+//!
+//! Since UI-S1.6 the page speaks bridge v0 from s1-bridge, the same envelope, `sys.*`
+//! messages, origin rule, CSP and `/bridge.js` as the macOS and Linux hosts.
 
 use std::{
     cell::{Cell, RefCell},
@@ -9,18 +12,49 @@ use std::{
     time::{Duration, Instant},
 };
 
+use s1_bridge::{
+    assets::{self, Asset},
+    origin::{self, Platform},
+    session::{Counts, Inbound, Policy, Session},
+    test_run::{self, Action, BridgeTest, Input},
+};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-/// The page the island shows. Served from the island's own origin, never from disk.
-pub const ISLAND_HTML: &str = include_str!("../assets/island.html");
+/// This host's page kind. Its origin is `faustian-island://probe`, which wry serves as
+/// `https://faustian-island.probe` on WebView2. The bridge test pages use
+/// [`assets::TEST_KIND`].
+pub const KIND: &str = "probe";
+pub const START: &str = "/index.html";
+const PLATFORM: Platform = Platform::Win;
 
-/// Scheme registered with the engine. wry maps it to `https://island.localhost/` on Windows.
-pub const ISLAND_SCHEME: &str = "island";
-pub const ISLAND_URL: &str = "island://localhost/index.html";
+const HTML: &str = "text/html; charset=utf-8";
 
-/// Inline script and style only, nothing from the network. S1.6 (bridge v0) tightens this.
-pub const ISLAND_CSP: &str =
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'";
+/// The probe page's files, compiled in. Every one gets the CSP header.
+pub fn asset(path: &str) -> Option<Asset> {
+    let (content_type, body): (_, &'static [u8]) = match path {
+        "/" | "/index.html" => (HTML, include_bytes!("../assets/index.html")),
+        "/island.css" => (
+            "text/css; charset=utf-8",
+            include_bytes!("../assets/island.css"),
+        ),
+        "/island.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../assets/island.js"),
+        ),
+        _ => return assets::shared(path),
+    };
+    Some(Asset {
+        content_type,
+        body,
+        csp_header: true,
+    })
+}
+
+/// What the scheme handler answers for `url` on the probe origin.
+pub fn serve_probe(url: &str) -> Option<Asset> {
+    origin::request_path(url, KIND).and_then(asset)
+}
 
 /// Height of the native top bar, in logical pixels.
 pub const TOP_BAR_HEIGHT: f32 = 40.0;
@@ -55,6 +89,8 @@ pub struct Args {
     /// Give the window keyboard focus when it opens. Off by default so a run never takes
     /// the foreground.
     pub focus: bool,
+    /// Run the scripted bridge test (s1-bridge) instead of the measurements.
+    pub bridge_test: bool,
 }
 
 impl Default for Args {
@@ -69,12 +105,14 @@ impl Default for Args {
             expect_scale: None,
             out: None,
             focus: false,
+            bridge_test: false,
         }
     }
 }
 
 pub const USAGE: &str = "usage: faustian-island-win [--resize-steps N] [--pings N] [--hold-ms N] \
-[--exit-after-ms N] [--frame-ms F] [--strict-lag] [--expect-scale F] [--out summary.json] [--focus]";
+[--exit-after-ms N] [--frame-ms F] [--strict-lag] [--expect-scale F] [--out summary.json] [--focus] \
+[--bridge-test]";
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     fn num<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T, String> {
@@ -106,6 +144,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
             "--out" => out.out = Some(PathBuf::from(it.next().ok_or("--out needs a path")?)),
             "--focus" => out.focus = true,
             "--strict-lag" => out.strict_lag = true,
+            "--bridge-test" => out.bridge_test = true,
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -134,42 +173,6 @@ pub fn to_physical(x: f32, y: f32, w: f32, h: f32, scale: f32) -> PhysRect {
         w: (right - left).max(0),
         h: (bottom - top).max(0),
     }
-}
-
-/// What the page sends to the host. One JSON object per message; the island id is never in
-/// it (each island has its own handler).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "t", rename_all = "camelCase")]
-pub enum PageMessage {
-    #[serde(rename_all = "camelCase")]
-    Ready {
-        ua: String,
-        href: String,
-        secure: bool,
-    },
-    /// The viewport's size in device pixels after a layout.
-    #[serde(rename_all = "camelCase")]
-    Size {
-        w: f64,
-        h: f64,
-        dpr: f64,
-        css_w: f64,
-        css_h: f64,
-        /// True when `w`/`h` come from `devicePixelContentBoxSize` (exact device pixels).
-        exact: bool,
-    },
-    Pong {
-        seq: u32,
-    },
-}
-
-pub fn parse_page_message(raw: &str) -> Result<PageMessage, String> {
-    serde_json::from_str(raw).map_err(|e| e.to_string())
-}
-
-/// The script the host evaluates to hand the page one message.
-pub fn ping_script(seq: u32) -> String {
-    format!("window.__island&&window.__island.recv({{\"t\":\"ping\",\"seq\":{seq}}})")
 }
 
 /// One island size the host asked for, waiting for the page to say it has laid it out.
@@ -376,21 +379,6 @@ impl ScaleCheck {
     }
 }
 
-/// The asset behind a path on the island origin: content type and body.
-pub fn island_asset(path: &str) -> Option<(&'static str, &'static [u8])> {
-    match path {
-        "/" | "/index.html" => Some(("text/html; charset=utf-8", ISLAND_HTML.as_bytes())),
-        _ => None,
-    }
-}
-
-/// True for URLs on the island's own origin, in either spelling the engine may report.
-pub fn is_island_url(url: &str) -> bool {
-    ["island://localhost/", "https://island.localhost/"]
-        .iter()
-        .any(|origin| url.starts_with(origin))
-}
-
 /// The WebView2 runtime's version, from the page's user agent (`… Edg/140.0.3485.54`).
 pub fn webview2_version(user_agent: &str) -> Option<&str> {
     let rest = user_agent.split("Edg/").nth(1)?;
@@ -398,6 +386,15 @@ pub fn webview2_version(user_agent: &str) -> Option<&str> {
     (!version.is_empty()).then_some(version)
 }
 
+/// What the probe page says about itself in `probe.state`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct PageState {
+    pub ua: String,
+    pub href: String,
+    pub secure: bool,
+}
+
+/// `sys.ready` and `probe.state` together.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ready {
     pub at: Duration,
@@ -406,50 +403,155 @@ pub struct Ready {
     pub secure: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The body of `probe.resize`: the viewport in device pixels after a layout.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SizeReport {
     pub w: f64,
     pub h: f64,
     pub dpr: f64,
     pub css_w: f64,
     pub css_h: f64,
+    /// True when `w`/`h` come from `devicePixelContentBoxSize` (exact device pixels).
     pub exact: bool,
 }
 
 /// State the page's message handler and the GPUI side both touch. Main thread only. No
 /// borrow is ever held across a call into the engine.
-#[derive(Debug)]
 pub struct Shared {
     pub started: Instant,
     /// Number of the GPUI frame being drawn (or last drawn).
     pub frame: Cell<u64>,
-    pub ready: RefCell<Option<Ready>>,
     pub last_size: Cell<Option<SizeReport>>,
     /// While true, size reports feed the lag tracker.
     pub tracking: Cell<bool>,
     pub tracker: RefCell<LagTracker>,
-    pub pongs: RefCell<Vec<(u32, Instant)>>,
-    pub bad_messages: Cell<u32>,
+    /// `sys.ready`, since start.
+    pub ready_at: Cell<Option<Duration>>,
+    pub state: RefCell<Option<PageState>>,
+    /// Round trip of each `sys.ping`, by its `n`.
+    pub rtts: RefCell<Vec<(u32, Duration)>>,
+    /// Page messages the bridge refused or the host could not read.
+    pub refused: Cell<u32>,
     pub blocked_navigations: Cell<u32>,
+    pub blocked_windows: Cell<u32>,
+    /// The bridge session of the probe page.
+    pub bridge: RefCell<Session>,
+    /// Set in `--bridge-test` mode: the island shows the bridge test pages instead.
+    pub test: Option<RefCell<BridgeTest>>,
 }
 
 impl Default for Shared {
     fn default() -> Self {
-        Self {
-            started: Instant::now(),
-            frame: Cell::new(0),
-            ready: RefCell::new(None),
-            last_size: Cell::new(None),
-            tracking: Cell::new(false),
-            tracker: RefCell::new(LagTracker::default()),
-            pongs: RefCell::new(Vec::new()),
-            bad_messages: Cell::new(0),
-            blocked_navigations: Cell::new(0),
-        }
+        Self::new(false)
     }
 }
 
 impl Shared {
+    pub fn new(bridge_test: bool) -> Self {
+        let started = Instant::now();
+        Self {
+            started,
+            frame: Cell::new(0),
+            last_size: Cell::new(None),
+            tracking: Cell::new(false),
+            tracker: RefCell::new(LagTracker::default()),
+            ready_at: Cell::new(None),
+            state: RefCell::new(None),
+            rtts: RefCell::new(Vec::new()),
+            refused: Cell::new(0),
+            blocked_navigations: Cell::new(0),
+            blocked_windows: Cell::new(0),
+            bridge: RefCell::new(Session::new(Policy::new(KIND, &["probe"], false), PLATFORM)),
+            test: bridge_test.then(|| RefCell::new(BridgeTest::new(PLATFORM, started))),
+        }
+    }
+
+    /// The island's kind, which is its origin.
+    pub fn kind(&self) -> &'static str {
+        if self.test.is_some() {
+            assets::TEST_KIND
+        } else {
+            KIND
+        }
+    }
+
+    /// The URL to give wry's builder (the canonical spelling; wry converts it).
+    pub fn start_url(&self) -> String {
+        if self.test.is_some() {
+            test_run::start_url()
+        } else {
+            origin::start_url(KIND, START)
+        }
+    }
+
+    /// The files of the island's origin.
+    pub fn server(&self) -> fn(&str) -> Option<Asset> {
+        if self.test.is_some() {
+            assets::serve_bridge_test
+        } else {
+            serve_probe
+        }
+    }
+
+    /// The navigation rule: the island's own origin; in the bridge test, the test's rule
+    /// (its origin and the stranger origin it loads in the last step).
+    pub fn navigation_allowed(&self, url: &str) -> bool {
+        if self.test.is_some() {
+            test_run::navigation_allowed(url, PLATFORM)
+        } else {
+            origin::navigation_allowed(url, self.kind(), PLATFORM)
+        }
+    }
+
+    pub fn on_navigation_denied(&self, url: String) -> Vec<Action> {
+        self.blocked_navigations
+            .set(self.blocked_navigations.get() + 1);
+        self.to_test(Input::NavigationDenied(url))
+    }
+
+    pub fn on_new_window_denied(&self, url: String) -> Vec<Action> {
+        self.blocked_windows.set(self.blocked_windows.get() + 1);
+        self.to_test(Input::NewWindowDenied(url))
+    }
+
+    fn to_test(&self, input: Input) -> Vec<Action> {
+        match &self.test {
+            Some(test) => test.borrow_mut().input(input, Instant::now()),
+            None => Vec::new(),
+        }
+    }
+
+    /// The `sys.ready` time and the page's `probe.state`, once both arrived.
+    pub fn ready(&self) -> Option<Ready> {
+        let at = self.ready_at.get()?;
+        let state = self.state.borrow().clone()?;
+        Some(Ready {
+            at,
+            ua: state.ua,
+            href: state.href,
+            secure: state.secure,
+        })
+    }
+
+    /// A `sys.ping`: its `n` and the script that hands it to the page.
+    pub fn ping(&self) -> (u32, String) {
+        let ping = self.bridge.borrow_mut().ping(Instant::now());
+        let n = ping.b.as_ref().and_then(|b| b["n"].as_u64()).unwrap_or(0) as u32;
+        (n, ping.to_page_script())
+    }
+
+    pub fn rtt(&self, n: u32) -> Option<Duration> {
+        self.rtts
+            .borrow()
+            .iter()
+            .find_map(|&(m, rtt)| (m == n).then_some(rtt))
+    }
+
+    pub fn counts(&self) -> Counts {
+        self.bridge.borrow().counts.clone()
+    }
+
     pub fn micros(&self) -> u64 {
         self.started.elapsed().as_micros() as u64
     }
@@ -463,52 +565,56 @@ impl Shared {
         }
     }
 
-    /// One message from the page, exactly as it arrived.
-    pub fn on_page_message(&self, raw: &str) {
-        match parse_page_message(raw) {
-            Ok(PageMessage::Ready { ua, href, secure }) => {
-                *self.ready.borrow_mut() = Some(Ready {
-                    at: self.started.elapsed(),
-                    ua,
-                    href,
-                    secure,
-                });
-            }
-            Ok(PageMessage::Size {
-                w,
-                h,
-                dpr,
-                css_w,
-                css_h,
-                exact,
-            }) => {
-                self.last_size.set(Some(SizeReport {
-                    w,
-                    h,
-                    dpr,
-                    css_w,
-                    css_h,
-                    exact,
-                }));
-                if self.tracking.get() {
-                    self.tracker.borrow_mut().acked(
-                        w.round() as i32,
-                        h.round() as i32,
-                        self.frame.get(),
-                        self.micros(),
-                    );
+    /// One message from the page, exactly as it arrived, with the URL of the page that
+    /// sent it. Returns what to hand the page or the engine; the caller runs it after this
+    /// returns, so no borrow is held across a call into the engine.
+    pub fn on_page_message(&self, from: &str, raw: &str) -> Vec<Action> {
+        let now = Instant::now();
+        if let Some(test) = &self.test {
+            let input = Input::Message {
+                from: from.into(),
+                raw: raw.into(),
+            };
+            return test.borrow_mut().input(input, now);
+        }
+        let got = self.bridge.borrow_mut().receive(from, raw, now);
+        match got.inbound {
+            Inbound::Ready(_) => self.ready_at.set(Some(self.started.elapsed())),
+            Inbound::Pong { n, rtt } => self.rtts.borrow_mut().push((n, rtt)),
+            Inbound::App(env) => {
+                let body = env.b.unwrap_or(Value::Null);
+                let read = match env.t.as_str() {
+                    "probe.state" => serde_json::from_value(body)
+                        .map(|state| *self.state.borrow_mut() = Some(state))
+                        .is_ok(),
+                    "probe.resize" => serde_json::from_value(body)
+                        .map(|size| self.on_size(size))
+                        .is_ok(),
+                    _ => false,
+                };
+                if !read {
+                    self.refused.set(self.refused.get() + 1);
                 }
             }
-            Ok(PageMessage::Pong { seq }) => self.pongs.borrow_mut().push((seq, Instant::now())),
-            Err(_) => self.bad_messages.set(self.bad_messages.get() + 1),
+            Inbound::Dropped(_) => self.refused.set(self.refused.get() + 1),
+            Inbound::Hello(_) | Inbound::Reply(_) => {}
         }
+        got.reply
+            .map(|reply| Action::Post(reply.to_page_script()))
+            .into_iter()
+            .collect()
     }
 
-    pub fn pong_at(&self, seq: u32) -> Option<Instant> {
-        self.pongs
-            .borrow()
-            .iter()
-            .find_map(|&(s, at)| (s == seq).then_some(at))
+    fn on_size(&self, size: SizeReport) {
+        self.last_size.set(Some(size));
+        if self.tracking.get() {
+            self.tracker.borrow_mut().acked(
+                size.w.round() as i32,
+                size.h.round() as i32,
+                self.frame.get(),
+                self.micros(),
+            );
+        }
     }
 }
 
@@ -570,6 +676,7 @@ mod tests {
             "--out",
             "o.json",
             "--focus",
+            "--bridge-test",
         ]))
         .unwrap();
         assert_eq!(a.resize_steps, 60);
@@ -579,6 +686,7 @@ mod tests {
         assert_eq!(a.expect_scale, Some(1.5));
         assert_eq!(a.out, Some(PathBuf::from("o.json")));
         assert!(a.focus);
+        assert!(a.bridge_test);
     }
 
     #[test]
@@ -659,54 +767,23 @@ mod tests {
     }
 
     #[test]
-    fn page_messages_parse() {
-        assert_eq!(
-            parse_page_message(
-                r#"{"t":"ready","ua":"Edg/140","href":"https://island.localhost/index.html","secure":true}"#
-            )
-            .unwrap(),
-            PageMessage::Ready {
-                ua: "Edg/140".into(),
-                href: "https://island.localhost/index.html".into(),
-                secure: true
-            }
-        );
-        assert_eq!(
-            parse_page_message(
-                r#"{"t":"size","w":960,"h":540,"dpr":1.5,"cssW":640,"cssH":360,"exact":true}"#
-            )
-            .unwrap(),
-            PageMessage::Size {
-                w: 960.0,
-                h: 540.0,
-                dpr: 1.5,
-                css_w: 640.0,
-                css_h: 360.0,
-                exact: true
-            }
-        );
-        assert_eq!(
-            parse_page_message(r#"{"t":"pong","seq":7}"#).unwrap(),
-            PageMessage::Pong { seq: 7 }
-        );
-        assert!(parse_page_message(r#"{"t":"other"}"#).is_err());
-        assert!(parse_page_message("not json").is_err());
-    }
-
-    #[test]
-    fn the_page_speaks_the_messages_the_host_parses() {
+    fn the_page_speaks_bridge_v0() {
+        let js = std::str::from_utf8(asset("/island.js").unwrap().body).unwrap();
         for needle in [
-            r#"t: "ready""#,
-            r#"t: "size""#,
-            r#"t: "pong""#,
+            "window.faustianBridge",
+            "bridge.hello(",
+            "bridge.ready()",
+            r#""probe.state""#,
+            r#""probe.resize""#,
             "cssW",
             "cssH",
-            "window.__island",
-            "window.ipc.postMessage",
         ] {
-            assert!(ISLAND_HTML.contains(needle), "island.html lacks {needle}");
+            assert!(js.contains(needle), "island.js lacks {needle}");
         }
-        assert!(ping_script(3).contains(r#"{"t":"ping","seq":3}"#));
+        let html = std::str::from_utf8(asset("/index.html").unwrap().body).unwrap();
+        assert_eq!(html.matches("<script").count(), 2, "no inline script");
+        assert!(!html.contains("<style"), "no inline style");
+        assert!(html.contains(r#"<script src="/bridge.js"></script>"#));
     }
 
     #[test]
@@ -893,32 +970,85 @@ mod tests {
     }
 
     #[test]
-    fn only_the_island_page_is_served_and_allowed() {
-        assert!(island_asset("/index.html").is_some());
-        assert!(island_asset("/").is_some());
-        assert!(island_asset("/../secret").is_none());
-        assert!(is_island_url(ISLAND_URL));
-        assert!(is_island_url("https://island.localhost/index.html"));
-        assert!(!is_island_url("https://island.localhost.example.com/"));
-        assert!(!is_island_url("https://example.com/"));
-        assert!(!is_island_url("file:///C:/Windows/win.ini"));
+    fn only_the_probe_files_are_served_and_allowed() {
+        for path in [
+            "/",
+            "/index.html",
+            "/island.css",
+            "/island.js",
+            "/bridge.js",
+        ] {
+            assert!(asset(path).is_some_and(|a| a.csp_header), "{path}");
+        }
+        assert!(asset("/../secret").is_none());
+        // wry hands the scheme handler the canonical spelling.
+        assert!(serve_probe("faustian-island://probe/index.html").is_some());
+        assert!(serve_probe("faustian-island://bridge/index.html").is_none());
+        let shared = Shared::default();
+        assert_eq!(shared.start_url(), "faustian-island://probe/index.html");
+        // The engine reports wry's https spelling to the navigation handler.
+        assert!(shared.navigation_allowed("https://faustian-island.probe/index.html"));
+        assert!(!shared.navigation_allowed("https://faustian-island.probe.example.com/"));
+        assert!(!shared.navigation_allowed("https://faustian-island.bridge/"));
+        assert!(!shared.navigation_allowed("https://example.com/"));
+        assert!(!shared.navigation_allowed("file:///C:/Windows/win.ini"));
+        assert_eq!(
+            shared.on_navigation_denied("https://example.com/".into()),
+            vec![]
+        );
+        assert_eq!(shared.blocked_navigations.get(), 1);
+    }
+
+    #[test]
+    fn bridge_test_mode_serves_the_shared_test_pages() {
+        let shared = Shared::new(true);
+        assert_eq!(shared.kind(), "bridge");
+        assert_eq!(shared.start_url(), "faustian-island://bridge/index.html");
+        assert!(shared.server()("faustian-island://bridge/meta.html").is_some());
+        assert!(shared.server()("faustian-island://probe/index.html").is_none());
+        assert!(shared.navigation_allowed("https://faustian-island.bridge/meta.html"));
+        // The last step loads a page on another kind's origin; its messages must be refused.
+        assert!(shared.server()("faustian-island://stranger/index.html").is_some());
+        assert!(shared.navigation_allowed("https://faustian-island.stranger/index.html"));
+        assert!(!shared.navigation_allowed("https://faustian-island.probe/index.html"));
+        assert!(!shared.navigation_allowed("https://example.com/"));
+    }
+
+    const FROM: &str = "https://faustian-island.probe/index.html";
+
+    fn hello(shared: &Shared) -> Vec<Action> {
+        shared.on_page_message(
+            FROM,
+            r#"{"v":1,"t":"sys.hello","id":1,"b":{"proto":1,"kind":"probe","page":"0.1.0","caps":[]}}"#,
+        )
     }
 
     #[test]
     fn shared_state_follows_the_page() {
         let shared = Shared::default();
-        shared.on_page_message(r#"{"t":"ready","ua":"u","href":"h","secure":true}"#);
-        assert!(shared.ready.borrow().as_ref().is_some_and(|r| r.secure));
+        let reply = hello(&shared);
+        assert!(
+            matches!(&reply[..], [Action::Post(s)] if s.contains(r#""t":"sys.init""#) && s.contains(r#""re":1"#)),
+            "{reply:?}"
+        );
+        assert!(shared.ready().is_none());
+        shared.on_page_message(FROM, r#"{"v":1,"t":"sys.ready","b":{"paintedMs":12}}"#);
+        assert!(shared.ready().is_none(), "probe.state still missing");
+        shared.on_page_message(
+            FROM,
+            r#"{"v":1,"t":"probe.state","b":{"ua":"u","href":"h","secure":true,"origin":"o","top":true}}"#,
+        );
+        assert!(shared.ready().is_some_and(|r| r.secure));
 
         // Not tracking yet: the size is remembered but not timed.
-        let size = r#"{"t":"size","w":960,"h":540,"dpr":1.5,"cssW":640,"cssH":360,"exact":true}"#;
+        let size = r#"{"v":1,"t":"probe.resize","b":{"w":960,"h":540,"dpr":1.5,"cssW":640,"cssH":360,"exact":true}}"#;
         shared.bounds_sent(PhysRect {
             x: 0,
             y: 60,
             w: 960,
             h: 540,
         });
-        shared.on_page_message(size);
+        shared.on_page_message(FROM, size);
         assert_eq!(shared.last_size.get().map(|s| s.dpr), Some(1.5));
         assert_eq!(shared.tracker.borrow().summary(F).samples, 0);
         assert_eq!(shared.tracker.borrow().summary(F).unmatched, 0);
@@ -932,14 +1062,24 @@ mod tests {
             h: 540,
         });
         shared.frame.set(9);
-        shared.on_page_message(size);
+        shared.on_page_message(FROM, size);
         assert_eq!(shared.tracker.borrow().summary(F).draws_max, Some(2));
 
-        shared.on_page_message(r#"{"t":"pong","seq":4}"#);
-        assert!(shared.pong_at(4).is_some());
-        assert!(shared.pong_at(5).is_none());
+        let (n, script) = shared.ping();
+        assert!(script.contains(r#""t":"sys.ping""#), "{script}");
+        assert!(shared.rtt(n).is_none());
+        shared.on_page_message(
+            FROM,
+            &format!(r#"{{"v":1,"t":"sys.pong","b":{{"n":{n}}}}}"#),
+        );
+        assert!(shared.rtt(n).is_some());
+        assert!(shared.rtt(n + 1).is_none());
 
-        shared.on_page_message("{");
-        assert_eq!(shared.bad_messages.get(), 1);
+        assert_eq!(shared.refused.get(), 0);
+        shared.on_page_message(FROM, "{");
+        shared.on_page_message("https://example.com/", r#"{"v":1,"t":"sys.ready","b":{}}"#);
+        shared.on_page_message(FROM, r#"{"v":1,"t":"probe.resize","b":{"w":"x"}}"#);
+        assert_eq!(shared.refused.get(), 3);
+        assert_eq!(shared.counts().foreign_origin, 1);
     }
 }

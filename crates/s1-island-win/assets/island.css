@@ -1,0 +1,10 @@
+html, body { margin: 0; height: 100%; background: #14151a; color: #f2f2f2;
+             font: 14px/1.4 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+#fill { position: fixed; inset: 0; }
+#frame { box-sizing: border-box; height: 100%; border: 2px solid #3e63dd;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+#size { font-size: 28px; font-variant-numeric: tabular-nums; }
+#meta { color: #a0a4ad; }
+/* A 1 device-pixel checker: blurry at a wrong rasterization scale, crisp at the right one. */
+#grid { width: 96px; height: 24px; image-rendering: pixelated;
+        background: repeating-conic-gradient(#f2f2f2 0 25%, #14151a 0 50%) 0 0 / calc(2px / var(--dpr, 1)) calc(2px / var(--dpr, 1)); }
