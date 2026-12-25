@@ -19,6 +19,9 @@ use s1_bridge::envelope::Envelope;
 use serde_json::{Value, json};
 
 /// What the dialog says when an agent is already starting.
+/// How many picked folders the dialog lists (v2 kept a short list of recent ones).
+const PICKED_MAX: usize = 8;
+
 pub const BUSY: &str = "Başka bir ajan başlıyor; biraz sonra yeniden dene.";
 
 /// A hub call: `op` with `args`; a tagged one is answered as [`HubIn::Reply`] with its tag.
@@ -66,6 +69,9 @@ pub enum App {
     /// command, to copy into a terminal; the app starts nothing itself). The window may report
     /// it, and sends `ShellIn::Accounts` when the accounts should be read again.
     SignIn(String),
+    /// "Klasör seç…" was pressed in the new agent dialog: the window opens its folder picker
+    /// and sends what was picked back ([`ShellPane::folder_picked`], `ShellIn::Folder`).
+    PickFolder,
     /// `agent.start` made this chat (it is shown too: an [`App::Show`] follows).
     Started { chat: String, start: Start },
     /// `agent.start` failed.
@@ -146,6 +152,8 @@ pub struct ShellPane {
     next_tag: u32,
     /// The user's home folder: the sign-in command says it as `$HOME` ([`state::from_home`]).
     home: Option<String>,
+    /// Folders picked for a new agent ("Klasör seç…"), newest first: the dialog lists them.
+    picked: Vec<String>,
 }
 
 fn called(method: &'static str, chat: &str, error: Option<String>) -> Out {
@@ -181,7 +189,24 @@ impl ShellPane {
             waiting: Vec::new(),
             next_tag: 1,
             home: None,
+            picked: Vec::new(),
         }
+    }
+
+    /// The folder the window's picker gave ("Klasör seç…"; none when the user gave up): the
+    /// open dialog lists it first and picks it (v2's `newPlace`), so the agent starts there;
+    /// the next dialog lists it too.
+    pub fn folder_picked(&mut self, path: Option<String>) -> Vec<Out> {
+        let Some(path) = path.filter(|p| !p.trim().is_empty()) else {
+            return vec![];
+        };
+        self.picked.retain(|p| *p != path);
+        self.picked.insert(0, path.clone());
+        self.picked.truncate(PICKED_MAX);
+        let place = state::place(&path);
+        self.to_page(state::area_msg(json!({ "op": "newPlace", "place": place })))
+            .into_iter()
+            .collect()
     }
 
     /// The user's home folder, so the sign-in command on screen says `$HOME` for it.
@@ -425,7 +450,7 @@ impl ShellPane {
         match ask {
             Ask::Show(chat) => self.show(&chat),
             Ask::NewAgent => {
-                let data = self.shell.new_agent(&self.folder);
+                let data = self.shell.new_agent_with(&self.folder, &self.picked);
                 let mut out: Vec<Out> = self
                     .to_page(state::area_msg(json!({ "op": "newAgent", "data": data })))
                     .into_iter()
@@ -456,6 +481,7 @@ impl ShellPane {
                 out.push(Out::App(App::SignIn(account)));
                 out
             }
+            Ask::Folder => vec![Out::App(App::PickFolder)],
             Ask::Start(s) => self.start_from(s, true),
             Ask::Close { chat, stop } => self.close(&chat, stop),
             Ask::Forget(chat) => self.forget(&self.key_of(&chat)),

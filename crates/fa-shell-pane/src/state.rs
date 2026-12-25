@@ -381,25 +381,41 @@ impl Shell {
     /// The new agent dialog's data (`areaMsg {op: "newAgent", data}`): the accounts, and the
     /// folder the app works in as the one place.
     pub fn new_agent(&self, folder: &str) -> Value {
+        self.new_agent_with(folder, &[])
+    }
+
+    /// [`Shell::new_agent`] with the folders picked earlier ("Klasör seç…", newest first)
+    /// before the app's.
+    pub fn new_agent_with(&self, folder: &str, picked: &[String]) -> Value {
         let accounts = self.dialog_accounts();
-        let path = folder.to_string();
-        let name = folder
-            .trim_end_matches(['/', '\\'])
-            .rsplit(['/', '\\'])
-            .next()
-            .filter(|n| !n.is_empty())
-            .unwrap_or(folder)
-            .to_string();
+        let mut places: Vec<Value> = picked
+            .iter()
+            .filter(|p| p.as_str() != folder)
+            .map(|p| place(p))
+            .collect();
+        places.push(place(folder));
         json!({
             "accounts": accounts,
             "best": null,
-            "places": [{"path": path, "name": name, "shown": path, "branch": "", "agents": 0}],
+            "places": places,
             "nickname": "",
             "machines": [],
             "here": "",
             "team": {"agents": true, "mayStart": true},
         })
     }
+}
+
+/// A folder as the new agent dialog lists it (v2's `places` entry; `newPlace {place}`): its path,
+/// its last name, the path shown; no branch or agents known.
+pub fn place(path: &str) -> Value {
+    let name = path
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|n| !n.is_empty())
+        .unwrap_or(path);
+    json!({"path": path, "name": name, "shown": path, "branch": "", "agents": 0})
 }
 
 /// What the new agent dialog says when "Giriş yap" is pressed for an account: how to sign it in
@@ -504,6 +520,8 @@ pub enum Ask {
     /// Sign this account in (the dialog's "Giriş yap" for a signed-out account): the dialog
     /// is told how ([`sign_in_text`]).
     SignIn(String),
+    /// Pick a folder for the new agent (the dialog's "Klasör seç…", ⌘O): the window's picker.
+    Folder,
     /// Close this chat (v2's row menu or X); `stop`: the owner agreed to stop its work.
     Close { chat: String, stop: bool },
     /// Delete this chat (the hub's `chat.forget`): a key or a nickname (the host's row menu
@@ -542,6 +560,7 @@ pub fn ask(m: &Value) -> Ask {
                 Some("show") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Show),
                 Some("newAgent") => Ask::NewAgent,
                 Some("newSignIn") => text(&a["account"]).map_or(Ask::Nothing, Ask::SignIn),
+                Some("newFolder") => Ask::Folder,
                 Some("close") => text(&a["chat"]).map_or(Ask::Nothing, |chat| Ask::Close {
                     chat,
                     stop: a["stop"] == true,

@@ -1088,6 +1088,58 @@ fn a_picked_closed_chat_shows_its_first_message_and_its_model() {
 }
 
 #[test]
+fn a_folder_picked_in_the_dialog_is_listed_first_and_the_agent_starts_there() {
+    let mut pane = ShellPane::new("/w/app", "/v2/tools/");
+    pane.on_page_ready();
+    pane.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    // "Klasör seç…" (or ⌘O): the window's picker, nothing else.
+    let out = pane.on_page(&area(json!({"op": "newFolder"})));
+    assert_eq!(apps(&out), vec![&App::PickFolder]);
+    assert!(calls(&out).is_empty() && posts(&out).is_empty());
+    // Given up: nothing changes.
+    assert!(pane.folder_picked(None).is_empty());
+    assert!(pane.folder_picked(Some("  ".into())).is_empty());
+
+    // Picked: the open dialog gets it as v2's `newPlace` (it lists it first and picks it).
+    let out = pane.folder_picked(Some("/w/other".into()));
+    let m = page_msg(&out);
+    assert_eq!(m["msg"]["op"], "newPlace");
+    assert_eq!(
+        m["msg"]["place"],
+        json!({"path": "/w/other", "name": "other", "shown": "/w/other", "branch": "", "agents": 0})
+    );
+    // The page then starts with it as `cwd`: the agent works there.
+    let out = pane.on_page(&area(
+        json!({"op": "newStart", "account": "work", "task": "do it", "cwd": "/w/other"}),
+    ));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, c[0].args["folder"].clone()),
+        ("agent.start", json!("/w/other"))
+    );
+
+    // The next dialog lists the picked folders, newest first, before the app's.
+    pane.folder_picked(Some("/w/third".into()));
+    pane.folder_picked(Some("/w/other".into()));
+    let out = pane.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let places: Vec<String> = page_msg(&out)["msg"]["data"]["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["path"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(places, ["/w/other", "/w/third", "/w/app"]);
+    // The app's own folder picked again is not listed twice.
+    pane.folder_picked(Some("/w/app".into()));
+    let out = pane.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let n = page_msg(&out)["msg"]["data"]["places"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(n, 3);
+}
+
+#[test]
 fn the_sign_in_text_has_the_hubs_command_on_its_own_and_makes_none_up() {
     use fa_shell_pane::state::sign_in_text;
     let t = sign_in_text(Some(

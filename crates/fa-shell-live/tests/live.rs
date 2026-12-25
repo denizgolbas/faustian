@@ -199,6 +199,23 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         };
         assert_eq!(dialog["msg"]["msg"]["op"], "newAgent");
         assert_eq!(dialog["msg"]["msg"]["data"]["places"][0]["path"], folder.as_str());
+        // "Klasör seç…": the window is asked for its picker; what it gives goes to the dialog.
+        to_shell.send(area(json!({"op": "newFolder"}))).unwrap();
+        loop {
+            match next(&mut out_rx).await {
+                ToWindow::App(App::PickFolder) => break,
+                other => seen.push(other),
+            }
+        }
+        to_shell.send(ShellIn::Folder(Some(folder.clone()))).unwrap();
+        let place = loop {
+            match next(&mut out_rx).await {
+                ToWindow::Post(env) if env.t == "shell.pageMsg" => break env.b.unwrap(),
+                other => seen.push(other),
+            }
+        };
+        assert_eq!(place["msg"]["msg"]["op"], "newPlace");
+        assert_eq!(place["msg"]["msg"]["place"]["path"], folder.as_str());
 
         // Started with a first message: the dialog is told, the window shows the chat.
         to_shell
