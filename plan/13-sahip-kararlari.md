@@ -488,7 +488,7 @@ Bugün depoda çalıştırılabilir tek bir uygulama yok; her parça ayrı denem
 Ü0'a hizmet etmeyen her iş (ses, CLI eşliği, LSP, editör çekirdeği, sürüm hattı, ölçüm raporları, kalan denemeler) Ü0 açılana
 kadar başlatılmaz. Ü0'dan sonra sıra: çoklu sohbet ve ray, hesaplar, kalıcılık, sonra planın geri kalanı.
 
-Parçalar ve sahipleri: uygulama + pencere + kabuk adası (ydm9g7, 6ywhky): Uşak 95. Sohbet bölmesi ve chat.* bağdaştırıcısı
+Parçalar ve sahipleri: uygulama + pencere + kabuk adası (ydm9g7, 6ywhky): c98tv5 yazarı (25 Aralık 18:44Z'de devredildi; Uşak 95 uygulamanın Linux ve Windows ada barındırıcılarını yazar). Sohbet bölmesi ve chat.* bağdaştırıcısı
 (g3y7t7): 3d71k6 yazarı. Oturumları çalıştıran hub (srgfc4): zzweap yazarı, c98tv5 yazarı istemci tarafında.
 
 ### Ajan bağdaştırıcısının lisansı (koordinatör kararı, 25 Aralık akşam)

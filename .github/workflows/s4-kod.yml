@@ -6,9 +6,9 @@ name: s4-kod
 on:
   push:
     branches: [v3]
-    paths: ["spikes/s4/**", ".github/workflows/s4-kod.yml"]
+    paths: ["spikes/s4/**", ".gitattributes", ".github/workflows/s4-kod.yml"]
   pull_request:
-    paths: ["spikes/s4/**", ".github/workflows/s4-kod.yml"]
+    paths: ["spikes/s4/**", ".gitattributes", ".github/workflows/s4-kod.yml"]
   workflow_dispatch:
 
 # Pull requests: a newer push to the PR replaces the run that is still going for it.

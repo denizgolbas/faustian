@@ -8,3 +8,4 @@
 {"at":"2026-12-25T18:42:26Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #194: refetch, permission.answer, draft survives freezing (#186 merged at 0c404bd6)"}
 {"at":"2026-12-25T19:39:10Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #197: fa-chat-live, pane against faustiand (e2e with stand-in agent); #194 merged at e9f56cd1"}
 {"at":"2026-12-25T19:40:40Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #199: faustiand meta filled in for v2 page (#197 merged)"}
+{"at":"2026-12-25T19:49:49Z","by":"agent Uşak 101","kind":"edit","fields":["pr"],"note":"PR #205: fa-chat-scene, pane in a real WebKitGTK view headless; 6/6 in local Linux container (send, streamed answer drawn, draft back after freeze)"}
