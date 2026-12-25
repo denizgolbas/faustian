@@ -11,7 +11,7 @@
 //! **Stand-in:** NDJSON only, and these ops (shapes from faustian-proto's generated types):
 //! - `hub.status` → `{protocol, pid, epoch, connections, resumes, resets}`
 //! - `hub.stop` → answers, then stops cleanly (`hub.json` `stopping`)
-//! - `chat.subscribe {chat, since?: {epoch, seq}}` → `{chat, epoch, seq, sub, items: []}`, then
+//! - `chat.subscribe {chat, form?, since?: {epoch, seq}}` → `{chat, epoch, seq, sub, form, items: []}`, then
 //!   the deltas after `since` from the chat's ring; `reset: true` when the epoch differs or `since`
 //!   left the ring. Every chat name exists (it is made on first use).
 //! - `chat.unsubscribe {sub}`
@@ -39,10 +39,10 @@ use faustian_link::codec::{Incoming, MsgReader, MsgWriter};
 use faustian_link::discover::Address;
 use faustian_link::transport::BoxIo;
 use faustian_proto::generated::ops::{
-    ChatSendArgs, ChatSendData, ChatStopArgs, ChatStopData, ChatSubscribeArgs, ChatUnsubscribeArgs,
-    ChatUnsubscribeData, HubStatusData,
+    ChatSendArgs, ChatSendData, ChatStopArgs, ChatStopData, ChatSubscribeArgs,
+    ChatSubscribeArgsForm, ChatUnsubscribeArgs, ChatUnsubscribeData, HubStatusData,
 };
-use faustian_proto::generated::types::{ChatDelta, ChatPage, DeltaOp, DeltaText};
+use faustian_proto::generated::types::{ChatDelta, ChatPage, ChatPageForm, DeltaOp, DeltaText};
 use faustian_proto::{Bye, CallResult, ErrorCode, Event, Framing, Msg, Welcome};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -639,7 +639,11 @@ fn on_call(
                 next_before: None,
                 meta: None,
                 open_cards: None,
-                form: None,
+                // The form asked for, as a hub says which one it sent.
+                form: a.form.map(|f| match f {
+                    ChatSubscribeArgsForm::Full => ChatPageForm::Full,
+                    _ => ChatPageForm::Light,
+                }),
                 sub: Some(sub.clone()),
                 reset: None,
             };
