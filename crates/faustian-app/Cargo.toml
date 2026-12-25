@@ -40,6 +40,7 @@ required-features = ["test-acp-stub"]
 
 [dependencies]
 anyhow = "1"
+fa-chat-live = { path = "../fa-chat-live" }
 fa-chat-pane = { path = "../fa-chat-pane" }
 fa-island-proto = { path = "../fa-island-proto" }
 faustian-hub-client = { path = "../faustian-hub-client" }

@@ -9,10 +9,10 @@
 //! (`AppHub::opts`).
 
 use crate::last;
-use fa_chat_pane::{Call, HubIn};
+use fa_chat_live::PageIn;
 use faustian_hub_client::{Account, AppHub, ConnectError, HubOpts, HubProgram};
-use faustian_link::{StreamItem, Subscription};
-use serde_json::{Value, json};
+use s1_bridge::envelope::Envelope;
+use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use tokio::sync::mpsc as tmpsc;
@@ -31,8 +31,6 @@ pub enum FromHub {
     Chat { chat: String },
     /// `agent.start` failed.
     StartFailed { why: String },
-    /// For the chat pane ([`fa_chat_pane::ChatPane::on_hub`]).
-    Pane(HubIn),
     /// [`ToHub::Reopen`]: the hub no longer has the last chat (or none was kept).
     NothingToReopen,
     /// [`ToHub::Close`] is done: the hub was asked to stop if idle, the connection closed.
@@ -40,12 +38,17 @@ pub enum FromHub {
 }
 
 /// What the window asks of the hub thread.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum ToHub {
     /// `agent.start {account, folder}`, answered with [`FromHub::Chat`].
     StartChat { account: String, folder: PathBuf },
-    /// A chat pane's call ([`fa_chat_pane::Out::Hub`]); its answers come as [`FromHub::Pane`].
-    Pane(Call),
+    /// Runs `chat`'s pane against the hub (`fa_chat_live::run`) until `page` closes: what its
+    /// island says goes in on `page`, the envelopes to post to it come out on `post`.
+    Live {
+        chat: String,
+        page: tmpsc::UnboundedReceiver<PageIn>,
+        post: tmpsc::UnboundedSender<Envelope>,
+    },
     /// The last chat ([`crate::last`]) if the hub still has it: [`FromHub::Chat`], else
     /// [`FromHub::NothingToReopen`].
     Reopen,
@@ -159,23 +162,10 @@ fn failed(e: &dyn ErrorWord) -> FromHub {
     }
 }
 
-/// The pane's `chat.subscribe` args as a subscription, every arg kept (`chat`, `tail`, …) and
-/// `form: "full"`, so the page carries what v2's chat draws.
-pub(crate) fn chat_subscription(args: &Value) -> Subscription {
-    let mut s = Subscription::chat(args.get("chat").and_then(Value::as_str).unwrap_or_default());
-    if let Some(m) = args.as_object() {
-        for (k, v) in m {
-            s.args.insert(k.clone(), v.clone());
-        }
-    }
-    s.arg("form", "full")
-}
-
-/// One request: `agent.start`, or a chat pane's call as `fa_chat_pane`'s table says
-/// (`chat.subscribe` → `open_chat_with(full)` and its deltas; `chat.send`; `chat.stop`;
-/// `chat.page`, `permission.answer` → `call_raw`).
+/// One request: `agent.start` (the chat is kept as the last one), a chat's pane, or the last
+/// chat again.
 async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<FromHub>) {
-    let call = match what {
+    match what {
         ToHub::StartChat { account, folder } => {
             let msg = match app.start_chat(&account, &folder, None).await {
                 Ok(c) => {
@@ -192,9 +182,10 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
                 Err(e) => FromHub::StartFailed { why: e.to_string() },
             };
             let _ = tx.send(msg);
-            return;
         }
-        ToHub::Pane(call) => call,
+        ToHub::Live { chat, page, post } => {
+            fa_chat_live::run(app.clone(), chat, page, post).await;
+        }
         ToHub::Reopen => {
             let found = match last::load(root) {
                 Some(kept) => match app.hub().call_raw("chats.list", json!({})).await {
@@ -207,81 +198,9 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
                 Some(chat) => FromHub::Chat { chat },
                 None => FromHub::NothingToReopen,
             });
-            return;
         }
         // The ask loop handles it.
-        ToHub::Close => return,
-    };
-    let pane = |h: HubIn| tx.send(FromHub::Pane(h)).is_ok();
-    let fail = |msg: String| {
-        pane(HubIn::Failed {
-            op: call.op.to_string(),
-            tag: call.tag,
-            msg,
-        })
-    };
-    let chat = call
-        .args
-        .get("chat")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    match call.op {
-        "chat.subscribe" => {
-            // Raw, not `open_chat_with`: the typed `ChatPage` would drop v2's extra fields.
-            let (page, mut events) = match app.hub().subscribe(chat_subscription(&call.args)).await
-            {
-                Ok(o) => o,
-                Err(e) => {
-                    fail(e.to_string());
-                    return;
-                }
-            };
-            if !pane(HubIn::Page(page)) {
-                return;
-            }
-            while let Some(item) = events.next().await {
-                let ok = match item {
-                    StreamItem::Event(e) if e.event == "chat.delta" => {
-                        pane(HubIn::Delta(Value::Object(e.data)))
-                    }
-                    StreamItem::Reset(page)
-                    | StreamItem::Resumed {
-                        exact: false,
-                        data: page,
-                    } => pane(HubIn::Page(page)),
-                    StreamItem::End(_) => break,
-                    _ => true,
-                };
-                if !ok {
-                    break;
-                }
-            }
-        }
-        "chat.send" => {
-            let text = call
-                .args
-                .get("text")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            if let Err(e) = app.send(chat, text).await {
-                fail(e.to_string());
-            }
-        }
-        "chat.stop" => {
-            if let Err(e) = app.stop(chat).await {
-                fail(e.to_string());
-            }
-        }
-        op => match app.hub().call_raw(op, call.args.clone()).await {
-            Ok(page) => {
-                if let Some(tag) = call.tag {
-                    pane(HubIn::Paged { tag, page });
-                }
-            }
-            Err(e) => {
-                fail(e.to_string());
-            }
-        },
+        ToHub::Close => {}
     }
 }
 
@@ -328,15 +247,6 @@ mod tests {
             tool: None,
             raw: json!({}),
         }
-    }
-
-    #[test]
-    fn the_chat_subscription_keeps_the_panes_args_and_asks_for_the_full_page() {
-        let s = chat_subscription(&json!({"chat": "hub:3", "tail": 50, "form": "lite"}));
-        assert_eq!(s.op, "chat.subscribe");
-        assert_eq!(s.args.get("chat"), Some(&json!("hub:3")));
-        assert_eq!(s.args.get("tail"), Some(&json!(50)));
-        assert_eq!(s.args.get("form"), Some(&json!("full")));
     }
 
     #[test]

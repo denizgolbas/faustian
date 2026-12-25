@@ -1893,6 +1893,7 @@ name = "faustian-app"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "fa-chat-live",
  "fa-chat-pane",
  "fa-island-proto",
  "faustian-hub-client",
