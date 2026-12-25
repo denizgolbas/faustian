@@ -482,6 +482,99 @@ fn a_changes_card_shows_no_button_that_does_nothing() {
     r.end(steps, "quit");
 }
 
+/// A subagent is one box with its head line ("Alt ajan · Find the start", its type, how it
+/// ended); clicked, it opens in the chat with its task and its report (v2 showed it in a
+/// preview panel). The bar counts the chat's subagents. One still running when its agent
+/// exits is drawn as stopped.
+#[test]
+fn a_subagent_is_one_box_that_opens_in_the_chat() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "run-subagent")?;
+        drawn(&r, "echo: run-subagent")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.ok > .sub-head", "timeout_ms": 20000}),
+        )?;
+        let look = |r: &Run| -> Result<Value, String> {
+            let page = r.call(
+                "island.eval",
+                json!({"js": "const boxes = [...document.querySelectorAll('#log > .step')] \
+                    .filter((n) => n.querySelector(':scope > .sub-head')); \
+                  const pill = document.querySelector('#bar [data-act=\"subs\"]'); \
+                  return JSON.stringify({ boxes: boxes.map((n) => { const sub = n.querySelector(':scope > .sub'); \
+                    return { cls: n.className, head: n.querySelector('.sub-head').textContent, \
+                      open: getComputedStyle(sub).display !== 'none', body: sub.textContent }; }), \
+                    pill: pill && getComputedStyle(pill).display !== 'none' ? pill.textContent : null, \
+                    reads: [...document.querySelectorAll('#log > .step > .head .path')].map((p) => p.textContent) });"}),
+            )?;
+            serde_json::from_str(page.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {page}"))
+        };
+        let page = look(&r)?;
+        let boxes = page["boxes"].as_array().cloned().unwrap_or_default();
+        assert_eq!(boxes.len(), 1, "{page}");
+        let head = boxes[0]["head"].as_str().unwrap_or("");
+        assert!(
+            head.contains("Alt ajan") && head.contains("Find the start"),
+            "{page}"
+        );
+        assert!(head.contains("Explore"), "{page}");
+        assert_eq!(boxes[0]["open"], false, "{page}");
+        // Its own tool call is inside it, not a card of the chat's.
+        assert!(!page["reads"].to_string().contains("main.rs"), "{page}");
+        let pill = page["pill"].as_str().unwrap_or("");
+        assert!(
+            pill.contains("1 alt ajan") && pill.contains("bitti"),
+            "{page}"
+        );
+
+        r.call(
+            "island.click",
+            json!({"selector": "#log > .step.ok > .sub-head"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.shown > .sub", "timeout_ms": 10000}),
+        )?;
+        let page = look(&r)?;
+        let b = &page["boxes"][0];
+        assert_eq!(b["open"], true, "{page}");
+        let body = b["body"].as_str().unwrap_or("");
+        assert!(
+            body.contains("Görev") && body.contains("Find where the hub starts"),
+            "{page}"
+        );
+        assert!(
+            body.contains("Sonuç") && body.contains("It starts in main.rs"),
+            "{page}"
+        );
+
+        // Left running, then its agent exits: stopped.
+        send(&r, "run-subagent leave-running")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.run > .sub-head", "timeout_ms": 20000}),
+        )?;
+        send(&r, "exit")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.bad > .sub-head", "timeout_ms": 20000}),
+        )?;
+        let page = look(&r)?;
+        assert_eq!(page["boxes"].as_array().map(Vec::len), Some(2), "{page}");
+        let pill = page["pill"].as_str().unwrap_or("");
+        assert!(
+            pill.contains("2 alt ajan") && pill.contains("bitti"),
+            "{page}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An agent that dies in the middle of a turn: the page says why as the error box (the
 /// chat's last notice), the turn's working line goes, and the next message starts the agent
 /// again and is answered.
