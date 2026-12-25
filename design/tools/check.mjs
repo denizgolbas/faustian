@@ -191,6 +191,7 @@ async function main() {
   const budget = process.env.FAUSTIAN_PSEUDO_BUDGET !== undefined ? Number(process.env.FAUSTIAN_PSEUDO_BUDGET) : JSON.parse(readFileSync(join(design, 'i18n', 'pseudo-budget.json'), 'utf8')).clip;
   for (const r of pseudo) if (!r.pseudoOk) failures.push({ where: `${r.screen}/${r.state}/pseudo`, what: 'sözde dil çevrilmedi (metin köşeli parantezli ve aksanlı değil)' });
   if (pseudoClip.length > budget) failures.push({ where: 'sözde dil', what: `kırpılan metin ${pseudoClip.length} > bütçe ${budget} (design/i18n/pseudo-budget.json); yeni kırpma getirmeyin ya da düzeltin` });
+  for (const l of pseudoClip) console.log(`SÖZDE ${l}`);
   if (!arg('lang') || arg('lang').includes('pseudo')) console.log(`sözde dil: ${pseudo.length} sayfa, ${pseudoClip.length} kırpılan metin (bütçe ${budget})`);
   const info = results.filter(r => r.info && !r.pseudo);
   const warnings = info.flatMap(r => pageFailures(r, `${r.screen}/${r.extra}`).map(f => `${f.where}: ${f.what}`));
