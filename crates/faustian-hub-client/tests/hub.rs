@@ -1088,3 +1088,39 @@ async fn the_app_starts_a_chat_and_reads_the_answer_as_it_streams() {
     assert_eq!(stopped.chat, chat);
     stop_hub(app.hub(), &scratch).await;
 }
+
+/// `open_chat_with`: the page is in the form asked for, and so is the page of the re-open after
+/// a drop (the link sends the same arguments again, with `since`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_form_asked_for_is_kept_across_a_reconnect() {
+    use faustian_proto::generated::ops::ChatSubscribeArgsForm;
+    use faustian_proto::generated::types::ChatPageForm;
+    let scratch = Scratch::new();
+    let app = AppHub::open_with(scratch.opts(true)).await.unwrap();
+    let other = HubClient::connect(scratch.opts(false)).await.unwrap();
+    let mut open = app
+        .open_chat_with("form-chat", Some(5), Some(ChatSubscribeArgsForm::Full))
+        .await
+        .unwrap();
+    assert_eq!(open.page.form, Some(ChatPageForm::Full));
+
+    let dropped = other
+        .call_raw("test.drop", json!({"client": app.hub().welcome().client}))
+        .await
+        .unwrap();
+    assert_eq!(dropped["dropped"], true);
+    match next(&mut open.events).await {
+        StreamItem::Disconnected(_) => {}
+        other => panic!("expected Disconnected, got {other:?}"),
+    }
+    match next(&mut open.events).await {
+        StreamItem::Resumed { data, .. } | StreamItem::Reset(data) => {
+            assert_eq!(
+                data["form"], "full",
+                "the re-open asked for another form: {data}"
+            );
+        }
+        other => panic!("expected the re-open's page, got {other:?}"),
+    }
+    stop_hub(&other, &scratch).await;
+}
