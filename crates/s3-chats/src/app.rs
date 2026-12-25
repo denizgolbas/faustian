@@ -822,7 +822,7 @@ impl Driver {
         let mut chats5 = Value::Null;
         let mut six = Value::Null;
         for i in 0..CHATS {
-            self.create_chat(i, self.feed(i, CHAT_ITEMS, 1))?;
+            self.create_chat(i, self.feed(i, self.args.chat_items, 1))?;
             if !self.rendered(&[i], Duration::from_secs(90)).await {
                 self.check(format!("chat {i} drew its chat"), false, self.times(i));
                 return Err(format!("chat {i} did not draw"));
@@ -893,7 +893,20 @@ impl Driver {
         steps.push(json!({ "step": "six chats and the shell", "memory": with_shell.summary(),
                            "new_web_processes": mem::new_since(&last, &with_shell), "shell_loaded": shell_loaded,
                            "processes": with_shell.procs }));
-        // Freeze three panes: what comes back?
+        // Warm: three panes hidden, with the engine's low memory level where it has one
+        // (WebView2). What comes back while the web views are kept?
+        let mut low = 0;
+        for id in [3, 4, 5] {
+            self.hosts.set_visible(id, false);
+            low += usize::from(self.hosts.set_memory_low(id, true));
+        }
+        self.pause(self.args.settle * 2).await;
+        let warm = self.sample();
+        steps.push(
+            json!({ "step": "three chats warm (hidden)", "memory": warm.summary(),
+                           "low_memory_level_set": low, "processes": warm.procs }),
+        );
+        // Frozen: the same three panes' web views destroyed.
         for id in [3, 4, 5] {
             self.destroy(id);
         }
@@ -928,7 +941,7 @@ impl Driver {
             "sharing": if self.args.shared { "shared" } else { "separate" },
             "settle_ms": self.args.settle.as_millis() as u64, "steps": steps, "per_chat": own,
             "chats_with_exactly_one_new_web_process": attributed, "chats5": chats5, "six_chats": six,
-            "chat_items": CHAT_ITEMS,
+            "chat_items": self.args.chat_items,
         }))
     }
 

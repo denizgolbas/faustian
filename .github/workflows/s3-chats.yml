@@ -96,7 +96,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: crates/s3-chats/ci/prepare.sh v2/extension out/strings.json
 
-      # One process per scenario, headless (Xvfb, no window manager).
+      # One process per scenario, headless (Xvfb, no window manager). The runs named -nocomp
+      # repeat a scenario with WebKitGTK's accelerated compositing off (see run-linux.sh).
       - name: scenarios
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -105,12 +106,14 @@ jobs:
 
       # Self-test of the checks, with a test-hooks build: one run per deliberate fault
       # (src/mutate.rs). A fault the checks miss fails this step.
-      - name: self-check (five faults on purpose, test-hooks build)
+      - name: self-check (five faults on purpose, six runs, test-hooks build)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           cargo build --locked --release -p s3-chats --features test-hooks
+          mkdir -p out/faults
+          set -o pipefail
           crates/s3-chats/ci/mutations.sh target/release/faustian-s3-chats v2/extension/media \
-            out/strings.json out/faults
+            out/strings.json out/faults | tee out/faults/result.txt
 
       - name: summary
         if: always()
@@ -119,7 +122,7 @@ jobs:
             echo "### ${{ matrix.target }} (${{ matrix.runner }})"
             python3 crates/s3-chats/ci/summary.py out/runs || echo "no summary"
             echo "#### self-check"
-            echo '```'; grep -h -E '^(CAUGHT|MISSED)' out/faults/*.txt 2>/dev/null || true; echo '```'
+            echo '```'; cat out/faults/result.txt 2>/dev/null || echo "no result"; echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

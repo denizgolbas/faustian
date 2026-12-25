@@ -6,7 +6,7 @@ use crate::{mutate::Fault, safe_origin};
 
 pub const USAGE: &str = "usage: faustian-s3-chats --scenario <origin|render|stream|switch|scroll|memory> \
 --pages <v2 extension/media dir> --out <dir> [--strings <json>] [--sharing separate|shared] [--suffix .localhost] \
-[--origin-mode strict|open] [--csp plan|style-attr] [--exit-after-ms N] [--settle-ms N] [--steady-ms N] [--verbose] \
+[--origin-mode strict|open] [--csp plan|style-attr] [--chat-items N] [--exit-after-ms N] [--settle-ms N] [--steady-ms N] [--verbose] \
 [--mutate <fault>]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +66,9 @@ pub struct Args {
     /// Serve the pages with `style-src-attr 'unsafe-inline'` added to the plan's CSP: the
     /// debt plan/03 §4.5 allows for reused code that sets `style="…"`.
     pub style_attr: bool,
+    /// Items in each synthetic chat of the memory scenario (300; a few shows the engine's
+    /// own cost per island).
+    pub chat_items: usize,
     pub exit_after: Duration,
     /// How long memory may settle after an island is ready, before it is sampled.
     pub settle: Duration,
@@ -88,6 +91,7 @@ pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         suffix: safe_origin::CHOSEN.into(),
         origin_open: false,
         style_attr: false,
+        chat_items: 300,
         exit_after: Duration::from_secs(300),
         settle: Duration::from_secs(3),
         steady: Duration::from_secs(30),
@@ -139,6 +143,13 @@ pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                     v => return Err(format!("bad --csp: {v} (plan or style-attr)")),
                 }
             }
+            "--chat-items" => {
+                args.chat_items = value("--chat-items")?
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| (1..=20_000).contains(n))
+                    .ok_or("--chat-items needs a number from 1 to 20000")?;
+            }
             "--exit-after-ms" => args.exit_after = ms("--exit-after-ms", it.next())?,
             "--settle-ms" => args.settle = ms("--settle-ms", it.next())?,
             "--steady-ms" => args.steady = ms("--steady-ms", it.next())?,
@@ -182,6 +193,14 @@ mod tests {
                 .style_attr
         );
         assert!(p("--scenario render --pages m --out o --csp none").is_err());
+        assert_eq!(
+            p("--scenario memory --pages m --out o --chat-items 4")
+                .unwrap()
+                .chat_items,
+            4
+        );
+        assert_eq!(a.chat_items, 300);
+        assert!(p("--scenario memory --pages m --out o --chat-items 0").is_err());
         assert_eq!(a.suffix, "");
         for bad in [
             "--pages m --out o",

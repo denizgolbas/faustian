@@ -205,6 +205,11 @@ impl Hosts {
         });
     }
 
+    /// WebKitGTK has no memory level for a web view (plan/03 §4.2): always false.
+    pub fn set_memory_low(&self, _id: usize, _low: bool) -> bool {
+        false
+    }
+
     /// Host → page: evaluates one bridge envelope's script.
     pub fn post(&self, id: usize, script: String) {
         run(id, vec![Action::Post(script)]);

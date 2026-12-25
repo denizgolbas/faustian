@@ -8,7 +8,7 @@ param(
     [Parameter(Mandatory)][string]$Media,
     [Parameter(Mandatory)][string]$Strings,
     [Parameter(Mandatory)][string]$Out,
-    [string[]]$Runs = @('render', 'render-style-attr', 'stream', 'switch', 'scroll', 'memory-shared', 'memory-separate'),
+    [string[]]$Runs = @('render', 'render-style-attr', 'stream', 'switch', 'scroll', 'memory-shared', 'memory-separate', 'memory-small'),
     [string]$Mutate = '',
     [string[]]$Extra = @()
 )
@@ -31,6 +31,7 @@ foreach ($run in $Runs) {
     switch ($run) {
         'memory-shared'   { $runArgs = @('--scenario', 'memory', '--sharing', 'shared') }
         'memory-separate' { $runArgs = @('--scenario', 'memory', '--sharing', 'separate') }
+        'memory-small'    { $runArgs = @('--scenario', 'memory', '--sharing', 'shared', '--chat-items', '4') }
         'render-style-attr' { $runArgs = @('--scenario', 'render', '--csp', 'style-attr') }
         default           { $runArgs = @('--scenario', $run) }
     }

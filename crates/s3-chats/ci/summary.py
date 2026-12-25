@@ -110,7 +110,7 @@ def scroll(d):
 
 
 def memory(d):
-    print(f"sharing: {d['sharing']}; settle {d['settle_ms']} ms; metric(s): "
+    print(f"sharing: {d['sharing']}; {d.get('chat_items')} items per chat; settle {d['settle_ms']} ms; metric(s): "
           f"{', '.join(d['steps'][-1]['memory']['metrics'])}\n")
     table(["step", "total MB", "app MB", "engine MB", "web MB", "web processes", "browser MB", "GPU MB", "network MB", "helper MB", "processes"])
     for s in d["steps"]:
@@ -139,8 +139,8 @@ def origin(d):
             ws = c.get("own_socket")
             row(mode, c["host"], c["looked_up"], c["in_packets"], c["in_dns_log"], c["works"], c["hello_ms"],
                 f"{ws['outcome']} ({ws['ms']} ms)" if ws else "-", "; ".join(c.get("csp") or []))
-        row(mode, "controls", f"os {m['os_control_seen']}, engine {m['engine_control_seen']}", m["os_control_in_packets"], "", "", "",
-            f"pktmon started {m['pktmon_started']}, etl {m['etl_bytes']} bytes", f"exit {m['exit']}")
+        row(mode, "controls (must be seen)", f"os {m['os_control_seen']}, engine {m['engine_control_seen']}", m["os_control_in_packets"], "", "", "",
+            f"pktmon started {m['pktmon_started']}, pcapng {m.get('pcap_bytes')} bytes", f"exit {m['exit']}")
     print(f"\nchosen: `{d.get('chosen')}`; problems: {d.get('problems')}")
 
 

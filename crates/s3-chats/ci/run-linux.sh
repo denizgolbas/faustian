@@ -5,7 +5,8 @@
 #   run-linux.sh <binary> <v2 extension/media> <strings.json> <out-dir> [run ...]
 #
 # Runs (default: all): origin render render-style-attr stream switch scroll memory-shared memory-separate,
-# and stream, switch, scroll and the two memory runs again as <run>-nocomp.
+# memory-small (chats of 4 items: the engine's own cost per island), and stream, switch, scroll
+# and the memory runs again as <run>-nocomp.
 # render-style-attr is render with `style-src-attr 'unsafe-inline'` added to the plan's CSP.
 # MUTATE=<fault> adds `--mutate <fault>` (a test-hooks build only). EXTRA adds more arguments.
 # Each run writes <out-dir>/<run>/{report.json,run.jsonl,stderr.txt,exit}. Exit 1 if a run failed.
@@ -26,6 +27,7 @@ if [ "${1:-}" = "--inner" ]; then
     case "$base" in
       memory-shared)   args=(--scenario memory --sharing shared) ;;
       memory-separate) args=(--scenario memory --sharing separate) ;;
+      memory-small)    args=(--scenario memory --sharing shared --chat-items 4) ;;
       render-style-attr) args=(--scenario render --csp style-attr) ;;
       *)               args=(--scenario "$base") ;;
     esac
@@ -48,7 +50,8 @@ fi
 
 bin=$(realpath "$1"); media=$(realpath "$2"); strings=$(realpath "$3"); out="$4"; shift 4
 [ $# -gt 0 ] || set -- origin render render-style-attr stream switch scroll memory-shared memory-separate \
-  stream-nocomp switch-nocomp scroll-nocomp memory-shared-nocomp memory-separate-nocomp
+  memory-small stream-nocomp switch-nocomp scroll-nocomp memory-shared-nocomp memory-separate-nocomp \
+  memory-small-nocomp
 mkdir -p "$out"; out=$(realpath "$out")
 self=$(realpath "$0")
 

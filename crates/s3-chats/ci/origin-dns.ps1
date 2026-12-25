@@ -6,7 +6,8 @@
 # independent witnesses record DNS traffic:
 #   - pktmon: every packet on port 53 (Chromium's own resolver and the system's alike);
 #   - the DNS Client event log: every name asked of the system resolver.
-# Names are read out of the capture in DNS wire format (length-prefixed labels).
+# Names are read out of the capture (converted to pcapng) in DNS wire format (length-prefixed
+# labels).
 #
 # The detector is itself checked: a name looked up by the system (os control) must be seen,
 # and in "open" mode the name the page fetches (engine control) must be seen. Without those
@@ -100,8 +101,10 @@ foreach ($mode in @('strict', 'open')) {
     & pktmon etl2pcap $etl --out (Join-Path $dir 'dns.pcapng') 2>&1 | Out-File (Join-Path $dir 'pktmon-pcap.txt')
     & wevtutil sl $Log /e:false /q:true 2>$null
 
+    # The .etl holds the packets compressed; the names are read from the pcapng made of it.
+    $pcap = Join-Path $dir 'dns.pcapng'
     $firsts = @('faustian-island', 's3-origin-control', 's3-origin-os-control')
-    $wire = Find-Names $etl $firsts
+    $wire = @(Find-Names $pcap $firsts)
     $logged = @()
     try {
         $events = Get-WinEvent -LogName $Log -Oldest -ErrorAction Stop
@@ -111,7 +114,9 @@ foreach ($mode in @('strict', 'open')) {
     } catch {
         $logged = @()
     }
-    $seen = @($wire + $logged | Sort-Object -Unique)
+    $logged = @($logged)
+    # @() on both sides: a single name is a string, and string + array would be one string.
+    $seen = @(@($wire) + @($logged) | Sort-Object -Unique)
 
     $report = $null
     $reportPath = Join-Path $dir 'report.json'
@@ -136,9 +141,9 @@ foreach ($mode in @('strict', 'open')) {
     $summary[$mode] = [ordered]@{
         exit                 = $code
         pktmon_started       = $pktmonStarted
-        etl_bytes            = if (Test-Path $etl) { (Get-Item $etl).Length } else { 0 }
-        names_in_packets     = $wire
-        names_in_dns_log     = $logged
+        pcap_bytes           = if (Test-Path $pcap) { (Get-Item $pcap).Length } else { 0 }
+        names_in_packets     = @($wire)
+        names_in_dns_log     = @($logged)
         os_control_seen      = ($seen -contains $OsControl)
         os_control_in_packets = ($wire -contains $OsControl)
         engine_control_seen  = ($seen -contains $EngineControl)

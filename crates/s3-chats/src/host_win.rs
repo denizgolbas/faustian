@@ -27,8 +27,8 @@ use raw_window_handle::{
 };
 use s1_bridge::{origin::SCHEME, test_run::Action};
 use wry::{
-    NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
-    WebViewExtWindows,
+    MemoryUsageLevel, NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder,
+    WebViewBuilderExtWindows, WebViewExtWindows,
     dpi::{PhysicalPosition, PhysicalSize},
 };
 
@@ -171,6 +171,20 @@ impl Hosts {
         {
             eprintln!("s3-chats: island {id}: set_visible failed: {e}");
         }
+    }
+
+    /// The warm state of plan/03 §4.8: WebView2's `MemoryUsageTargetLevel`, `Low` while the
+    /// island is hidden. True: the engine has such a level and took it.
+    pub fn set_memory_low(&self, id: usize, low: bool) -> bool {
+        let level = if low {
+            MemoryUsageLevel::Low
+        } else {
+            MemoryUsageLevel::Normal
+        };
+        self.views
+            .borrow()
+            .get(&id)
+            .is_some_and(|view| view.set_memory_usage_level(level).is_ok())
     }
 
     /// Host → page: evaluates one bridge envelope's script.
