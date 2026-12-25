@@ -374,3 +374,11 @@ Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit)
 
 - `0BSD` hiçbir yükümlülük getirmez (atıf şartı bile yok); copyleft değildir. Genel izin listesine girer. Şu an `interprocess` üzerinden gelen `doctest-file` ve `recvmsg` paketlerinde görülüyor (`spikes/cdm56e`).
 - GitHub `schedule` yalnız varsayılan dalda (`main`, v2) çalışır; `main`'e dokunulmaz. Bu yüzden T2 gibi gece işleri v3'te `workflow_dispatch` ile elle tetiklenir. "Her gece çalışıyor" kutuları v3 varsayılan dal olana kadar açık kalır.
+
+## Karar: Windows boru adının özeti (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: PR #155 (vymb19) ile PR #164 (vmsjzd) boru adını farklı türetiyordu; plan/05 §2.2 yalnız v2'nin `platform.js:23-29` kuralına atıf yapıyor.
+
+- Veri kökü değiştirilmemişse (varsayılan) ad, v2'nin `hubSocket()` kuralıyla bayt bayt aynıdır (özet ev klasöründen); böylece v2 istemcileri hub'ı bulmaya devam eder. Bunu v2'nin kendi çıktısıyla karşılaştıran bir test gösterir.
+- Veri kökü `FAUSTIAN_HOME` ile değiştirilmişse özet veri kökünden alınır; aynı kullanıcının iki ayrı veri kökü (testler, CI) Windows'ta çakışmaz.
+- Kuralın tek sahibi `faustian_link::discover`'dır; hub tarafı (`faustian-hub-life`) aynı işlevi kullanır, kendi kopyasını tutmaz. Preview ayrımı `-preview` ekiyle sürer.

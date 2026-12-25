@@ -3,14 +3,15 @@ id: zna5th
 parent: 37fmyg
 order: fo
 title: "Deneme S2: GPUI ile ekran okuyucu"
-status: running
+status: toReview
 flags: [p0, ui, opus]
 blockedBy: [gnqk3g]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T22:33:19Z
-rev: 9
+updated: 2026-12-25T01:28:28Z
+rev: 10
 owner: agent Maraba Faik
+pr: https://github.com/denizgolbas/faustian/pull/151
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -49,9 +50,9 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] Üç işletim sisteminde sonuç yazıldı
-- [ ] Sahip için bir sayfalık özet: üç sistemde okunan ve okunmayan öğe sayısı ve öneri
-- [ ] T-0.8: işletim sistemi erişilebilirlik ağacı betikle okundu; B test paketinin olup olmayacağına karar verildi
+- [x] Üç işletim sisteminde sonuç yazıldı
+- [x] Sahip için bir sayfalık özet: üç sistemde okunan ve okunmayan öğe sayısı ve öneri
+- [x] T-0.8: işletim sistemi erişilebilirlik ağacı betikle okundu; B test paketinin olup olmayacağına karar verildi
 - [ ] UI-S2.1: VoiceOver liste, düğme ve metin alanını rol ve adıyla okuyor
 - [ ] UI-S2.2: aynı denetimler Narrator ve NVDA'da geçiyor
 - [ ] UI-S2.3: aynı denetimler Orca'da geçiyor

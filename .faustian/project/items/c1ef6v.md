@@ -3,12 +3,13 @@ id: c1ef6v
 parent: sks0er
 order: cj
 title: "Rust çalışma alanı, lisans kuralları ve performans CI"
-status: running
+status: toReview
+pr: https://github.com/denizgolbas/faustian/pull/156
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T23:07:57Z
-rev: 7
+updated: 2026-12-25T01:21:37Z
+rev: 8
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -36,8 +37,8 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] cargo-deny CI içinde çalışıyor
-- [ ] Kural AGENTS.md / CLAUDE.md içinde
+- [x] cargo-deny CI içinde çalışıyor
+- [x] Kural AGENTS.md / CLAUDE.md içinde
 - [ ] T1 her PR'da, T2 her gece çalışıyor
 - [ ] Arayüz bekçisi (B17) debug derlemelerde açık
 - [ ] T-1.8: T1 ve T2 çalışıyor; B1–B3 ve B13 her gece ölçülüyor

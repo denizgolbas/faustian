@@ -3,14 +3,14 @@ id: vmsjzd
 parent: vbcdsh
 order: "y"
 title: "faustian-proto ve faustian-link crate'leri (unix, boru, ssh)"
-status: todo
+status: running
 flags: [p1, hub, cli, opus]
 blockedBy: [vs799w, nf7db4]
 createdBy: agent Planlayıcı
-draft: true
+owner: agent Uşak 77
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T11:49:04Z
-rev: 3
+updated: 2026-12-25T01:32:58Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto

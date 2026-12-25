@@ -3,15 +3,15 @@ id: 6z0rqg
 parent: sks0er
 order: su
 title: "Güncelleyici: imzalı akış, kanallar, sürdürülebilir indirme ve ilerleme"
-status: running
+status: toReview
 owner: agent Opus (6z0rqg)
 pr: https://github.com/denizgolbas/faustian/pull/158
 flags: [p1, release, cli, opus]
 blockedBy: [wbs1te]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T23:29:21Z
-rev: 10
+updated: 2026-12-25T01:07:58Z
+rev: 11
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -52,7 +52,7 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] T-1.5: güncelleyici testleri (iyi güncelleme, kötü imza, yarım indirme, geri dönüş, ana sürüm atlamama)
 - [ ] T-1.6: panik, hub öldürme ve takılma için çökme raporu testi üç işletim sisteminde
 - [ ] REL-1.4: `schema/update-feed.v1.json` exists. `xtask feed add|pull|rollout` edits and re-signs. Clients verify the `keys.json` chain; expired and revoked keys are refused (tests). The key ceremony is written down and done once.
-- [ ] REL-1.5: Unit tests cover the channel moves, the rollout bucket (stable per install, 10% ± 1% over 100k ids), pulled versions, the major gate and the managed install kinds (each gives `managed`).
+- [x] REL-1.5: Unit tests cover the channel moves, the rollout bucket (stable per install, 10% ± 1% over 100k ids), pulled versions, the major gate and the managed install kinds (each gives `managed`).
 - [ ] REL-1.6: Throttled to 1 Mbit/s, the app notice shows MB, rate and ETA within 1 s, and Pause/Cancel work. Quitting at 60% resumes at the next start. `faustian update apply --json` streams `update.progress`. Metered networks wait or ask.
 - [ ] Güncelleme kanalı (kararlı / beta) Ayarlar'dan ve `faustian update channel` ile seçiliyor; kullanılan kanal Hakkında'da ve `faustian update status`'ta görünüyor (test)
 - [ ] Güncelleme denetim aralığı (6 sa) ve denetim açık/kapalı limit kaydında (test)
