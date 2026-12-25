@@ -84,6 +84,14 @@ pub struct Chat {
     /// came back from disk); with "limit", when the limit opens again (ms), if the agent said.
     pub stop: Option<&'static str>,
     pub resets_at: Option<i64>,
+    /// The user's messages waiting for the running turn to end (the hub's queue, as the meta
+    /// says it).
+    pub queued: Vec<String>,
+    /// How much of the agent's context the session uses (`{used, size}`), once it said.
+    pub usage: Option<Value>,
+    /// The agent's slash commands (`{name, description}`), as it last said; none while no agent
+    /// runs.
+    pub commands: Vec<Value>,
 }
 
 impl Chat {
@@ -110,6 +118,9 @@ impl Chat {
             options: Vec::new(),
             stop: None,
             resets_at: None,
+            queued: Vec::new(),
+            usage: None,
+            commands: Vec::new(),
         }
     }
 
@@ -145,13 +156,55 @@ impl Chat {
     }
 
     pub fn meta(&self) -> Value {
-        json!({
+        let mut m = json!({
             "nickname": self.nickname,
             "state": self.state,
             "cwd": self.folder,
             "account": self.account,
             "options": self.options,
-        })
+            "queued": self.queued,
+            "commands": self.commands,
+            "outcome": self.outcome(),
+        });
+        if let Some(u) = &self.usage {
+            m["usage"] = u.clone();
+        }
+        if let Some(at) = self.resets_at.filter(|_| self.outcome() == "limit") {
+            m["resetsAt"] = json!(at);
+        }
+        m
+    }
+
+    /// The meta changed but nothing happened in the chat: a delta with it, `lastActivity` kept.
+    fn meta_changed(&mut self) {
+        let last = self.last_activity;
+        self.emit(Vec::new(), true);
+        self.last_activity = last;
+    }
+
+    /// The messages waiting now (a delta with the meta when they changed).
+    pub fn set_queued(&mut self, queued: Vec<String>) {
+        if self.queued != queued {
+            self.queued = queued;
+            self.meta_changed();
+        }
+    }
+
+    /// The context the session uses now: `{used, size}` (a delta with the meta when it changed).
+    pub fn set_usage(&mut self, used: u64, size: u64) {
+        let usage = json!({"used": used, "size": size});
+        if self.usage.as_ref() != Some(&usage) {
+            self.usage = Some(usage);
+            self.meta_changed();
+        }
+    }
+
+    /// The agent's slash commands now (a delta with the meta when they changed).
+    pub fn set_commands(&mut self, commands: Vec<Value>) {
+        if self.commands != commands {
+            self.commands = commands;
+            self.meta_changed();
+        }
     }
 
     pub fn summary(&self) -> Value {

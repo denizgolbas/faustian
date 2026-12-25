@@ -41,3 +41,10 @@
   outline-offset: 2px;
   border-radius: 3px;
 }
+
+/* A queued message's ✕ and ↑: faustiand has no op to take a message off the queue or send it at
+   once yet. */
+#queue button[data-act="unqueue"],
+#queue button[data-act="steerQueued"] {
+  display: none !important;
+}

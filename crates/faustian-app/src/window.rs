@@ -804,7 +804,7 @@ pub fn ms(since: Instant) -> f64 {
 
 impl Render for AppWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Before a chat: one button per account (a new root has none: `claude`, the folder
+        // One button per account (a new root has none: `claude`, the folder
         // agent.start makes; sign it in with `CLAUDE_CONFIG_DIR=<root>/accounts/claude claude`).
         let mut ids: Vec<(String, String)> = self
             .accounts
@@ -828,32 +828,31 @@ impl Render for AppWindow {
             })
             .collect();
         let title = self.focus_state.handle(faustian_app::focus::TITLE, cx);
-        let buttons = if self.chat.is_none() {
-            ids.into_iter()
-                .zip(stops)
-                .map(|((id, label), stop)| {
-                    let text = format!("＋ {label}");
-                    let test_id = format!("app.button.account-{id}");
-                    drive::tag(div(), test_id, &text)
-                        .track_focus(&stop)
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(rgb(0x3a3d47))
-                        .focus(|style| style.border_color(rgb(FOCUS_RING)))
-                        .bg(rgb(0x3a3d47))
-                        .cursor_pointer()
-                        .child(text)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| this.start_chat(id.clone(), cx)),
-                        )
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        // Drawn with a chat open too: each starts a new chat with its account, beside the
+        // app's name.
+        let buttons: Vec<_> = ids
+            .into_iter()
+            .zip(stops)
+            .map(|((id, label), stop)| {
+                let text = format!("＋ {label}");
+                let test_id = format!("app.button.account-{id}");
+                drive::tag(div(), test_id, &text)
+                    .track_focus(&stop)
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(rgb(0x3a3d47))
+                    .focus(|style| style.border_color(rgb(FOCUS_RING)))
+                    .bg(rgb(0x3a3d47))
+                    .cursor_pointer()
+                    .child(text)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| this.start_chat(id.clone(), cx)),
+                    )
+            })
+            .collect();
         // The hub could not be reached: what happened, what to do, and the detail (with the
         // hub log's last lines), under the top bar.
         let failure = match &self.hub_state {

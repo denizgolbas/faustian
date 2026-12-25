@@ -926,13 +926,39 @@ pub struct ChatMeta {
     pub account: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<serde_json::Value>,
+    /// The user's messages waiting for the running turn to end, oldest first (empty when none).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued: Option<Vec<String>>,
+    /// The agent's slash commands (ACP available_commands_update), as it last said, without login and logout; empty while no agent runs or before it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<Vec<ChatMetaCommands>>,
     #[serde(rename = "autoApprove")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_approve: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sleeping: Option<bool>,
+    /// How much of the agent's context the session uses (ACP usage_update): used and size in tokens; absent until the agent says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<ChatMetaUsage>,
+    /// Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, limit or ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say.
+    #[serde(rename = "resetsAt")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMetaCommands {
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMetaUsage {
+    pub used: u64,
+    pub size: u64,
 }
 
 /// A part of a chat (chat.subscribe, chat.page). items are oldest first.

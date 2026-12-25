@@ -224,6 +224,23 @@ fn plan_entries(update: &Value) -> Value {
     Value::Array(entries)
 }
 
+/// An ACP `available_commands_update`'s commands as the meta's: `{name, description}`. Sign-in
+/// commands are left out (as v2 does): accounts are signed in from the accounts list.
+fn commands(update: &Value) -> Vec<Value> {
+    update["availableCommands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let name = c["name"].as_str()?;
+            let sign_in = name.eq_ignore_ascii_case("login") || name.eq_ignore_ascii_case("logout");
+            (!sign_in).then(
+                || json!({"name": name, "description": c["description"].as_str().unwrap_or("")}),
+            )
+        })
+        .collect()
+}
+
 /// A turn ended on `error` (or its agent's last words): on the usage limit, or cut off.
 fn stopped_by(e: &mut Entry, error: &str) {
     if limit::is_limit_error(error) {
@@ -536,6 +553,7 @@ impl Hub {
             chat.add("user", p);
             queue.push_back(p.to_string());
         }
+        chat.queued = queue.iter().cloned().collect();
         self.chats.lock().unwrap().insert(
             key.clone(),
             Entry {
@@ -991,11 +1009,14 @@ impl Hub {
         s.closes += 1;
         s.busy = false;
         s.queue.clear();
+        e.chat.queued.clear();
+        let s = &mut e.session;
         if let Some(sid) = s.session_id.take() {
             s.saved_session = Some(sid.0);
         }
         e.chat.close_open();
         e.chat.options.clear();
+        e.chat.commands.clear();
         e.chat.set_state("idle");
         e.chat.asleep = true;
         e.chat.closed = true;
@@ -1022,6 +1043,9 @@ impl Hub {
                 return None;
             }
             let text = s.queue.pop_front()?;
+            let waiting = s.queue.iter().cloned().collect();
+            e.chat.set_queued(waiting);
+            let s = &mut e.session;
             s.busy = true;
             // A new turn: its plan is a new item.
             s.plan = None;
@@ -1154,7 +1178,22 @@ impl Hub {
                     };
                     e.chat.add("notice", &text);
                     e.chat.set_options(Vec::new());
+                    e.chat.set_commands(Vec::new());
                     e.chat.set_state("failed");
+                    false
+                }
+                AgentEvent::Other { update, .. } if update["sessionUpdate"] == "usage_update" => {
+                    if let (Some(used), Some(size)) =
+                        (update["used"].as_u64(), update["size"].as_u64())
+                    {
+                        e.chat.set_usage(used, size);
+                    }
+                    false
+                }
+                AgentEvent::Other { update, .. }
+                    if update["sessionUpdate"] == "available_commands_update" =>
+                {
+                    e.chat.set_commands(commands(&update));
                     false
                 }
                 AgentEvent::Other { update, .. } if update["sessionUpdate"] == "plan" => {
@@ -1230,6 +1269,12 @@ impl Hub {
             .with_chat(&key, |e| e.session.busy || e.session.session_id.is_none())
             .unwrap_or(false);
         self.next_turn(&key);
+        // What still waits, once the chat's state says why (starting, or a turn running): a
+        // message sent at once never shows as waiting.
+        self.with_chat(&key, |e| {
+            let waiting = e.session.queue.iter().cloned().collect();
+            e.chat.set_queued(waiting);
+        });
         Ok(json!({"chat": key, "status": "sent", "queued": queued}))
     }
 
@@ -1301,6 +1346,7 @@ impl Hub {
         let e = Self::find(&mut chats, name)
             .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
         e.session.queue.clear();
+        e.chat.set_queued(Vec::new());
         // ACP: a cancelled turn's open permission questions are answered "cancelled".
         cancel_perms(e);
         if e.session.busy

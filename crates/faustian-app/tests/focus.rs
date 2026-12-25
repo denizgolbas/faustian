@@ -106,9 +106,19 @@ fn a_chat_opens_with_its_composer_focused_and_f6_walks_on_to_the_top_bar() {
         assert_eq!(d.shell(&press("Home", "Home", ""))?, true);
         assert_eq!(d.shell(TAB_JS)?["text"], tab["text"]);
 
-        // F6 from there: the top bar, whose stop is the title.
+        // F6 from there: the top bar. Its account buttons stay with a chat open, so focus
+        // goes back to the stop it last had there (the button that started the chat), or to
+        // the title.
         assert_eq!(d.shell(&press("F6", "F6", ""))?, true);
-        d.owner(t, "title")?;
+        let e = d.call(
+            "wait_for",
+            json!({"cond": {"event": "focus", "after": t}, "timeout_ms": 20000}),
+        )?;
+        let owner = e["event"]["data"]["owner"].as_str().unwrap_or_default();
+        assert!(
+            owner == "title" || owner.starts_with("account:"),
+            "F6 did not reach the top bar: {e}"
+        );
         Ok(())
     });
 }
@@ -423,7 +433,25 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
         } else {
             "ArrowUp"
         };
-        assert_eq!(shell(&press(arrow, arrow, ""))?, true);
+        // In a list too short to show both rows, the row the arrow goes to is scrolled into view.
+        let seen = shell(&format!(
+            "const list = document.querySelector('#root .inbox .list'); \
+             Object.assign(list.style, {{ flex: 'none', height: '70px', overflow: 'auto' }}); \
+             list.scrollTop = '{arrow}' === 'ArrowDown' ? 0 : list.scrollHeight; \
+             const e = new KeyboardEvent('keydown', {{ key: '{arrow}', code: '{arrow}', \
+               bubbles: true, cancelable: true }}); \
+             document.activeElement.dispatchEvent(e); \
+             const box = list.getBoundingClientRect(); \
+             const row = document.activeElement.getBoundingClientRect(); \
+             const mid = (row.top + row.bottom) / 2; \
+             Object.assign(list.style, {{ flex: '', height: '', overflow: '' }}); \
+             return [e.defaultPrevented, mid > box.top && mid < box.bottom];"
+        ))?;
+        assert_eq!(
+            seen,
+            json!([true, true]),
+            "the row is not scrolled into view"
+        );
         let rows = shell(ROWS_JS)?;
         assert_eq!(rows["focused"], first_name, "{rows}");
         assert_eq!(rows["stop"], json!([first_name]), "{rows}");
