@@ -23,7 +23,7 @@ const CLAUDE_COLOR: &str = "#d97757";
 
 /// An account as `accounts.list` gives it: its id (what `agent.start {account}` takes), the
 /// name the user gave it, its sign-in and its tool when the hub says.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Account {
     pub id: String,
     pub label: Option<String>,
@@ -34,6 +34,32 @@ pub struct Account {
     /// `signIn {command, then}` for one signed out: the command to paste into a terminal, and
     /// what to type in the tool once it opens (`/login`).
     pub sign_in: Option<Value>,
+    /// `plan`: the sign-in's plan ("Claude Max"), when the hub can tell.
+    pub plan: Option<String>,
+    /// `running`: how many of its open chats are at work (starting, running, permission).
+    pub running: u64,
+    /// `models: [{value, name}]`, `model`: the models its agents offered last and the one they
+    /// were on (`""`: none known); `levels`, `level` the same for the reasoning effort.
+    pub models: Vec<Value>,
+    pub model: String,
+    pub levels: Vec<Value>,
+    pub level: String,
+}
+
+/// A `[{value, name}]` list of choices: those with a string value (named by it when nameless).
+fn choices(list: &Value) -> Vec<Value> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let value = c["value"].as_str()?;
+            let name = c["name"]
+                .as_str()
+                .filter(|n| !n.is_empty())
+                .unwrap_or(value);
+            Some(json!({ "value": value, "name": name }))
+        })
+        .collect()
 }
 
 impl Account {
@@ -48,6 +74,12 @@ impl Account {
             signed_in: row["signedIn"].as_bool(),
             tool: s("tool").filter(|t| !t.is_empty()),
             sign_in: row.get("signIn").filter(|v| v.is_object()).cloned(),
+            plan: s("plan").filter(|p| !p.trim().is_empty()),
+            running: row["running"].as_u64().unwrap_or(0),
+            models: choices(&row["models"]),
+            model: s("model").unwrap_or_default(),
+            levels: choices(&row["levels"]),
+            level: s("level").unwrap_or_default(),
         })
     }
 
@@ -397,14 +429,34 @@ impl Shell {
     /// sign-in the hub does not report is not read (`read: false`), so the dialog does not
     /// refuse to start; one signed out (`signedIn: false`) gets "Giriş yap" instead of
     /// "Başlat" (`newSignIn`, [`Ask::SignIn`]).
+    ///
+    /// Its plan, how many of its agents work now, and the models and reasoning levels its agents
+    /// offered last (the hub's): the dialog's model chip is a menu of them, and what is picked
+    /// goes to `agent.start` ([`Ask::StartWith`]). `model` is the current one's name, as v2's
+    /// chip and card say it.
     pub fn dialog_accounts(&self) -> Vec<Value> {
         accounts_or_claude(&self.accounts)
             .into_iter()
             .map(|(id, label, signed, tool)| {
+                let a = self.accounts.iter().find(|a| a.id == id);
+                let models = a.map(|a| a.models.clone()).unwrap_or_default();
+                let current = a.map(|a| a.model.as_str()).unwrap_or("");
+                let model = models
+                    .iter()
+                    .find(|m| m["value"] == current)
+                    .map(|m| m["name"].clone())
+                    .or_else(|| (!current.is_empty()).then(|| json!(current)))
+                    .unwrap_or(Value::Null);
                 json!({
-                    "id": id, "tool": tool, "label": label, "plan": "",
+                    "id": id, "tool": tool, "label": label,
+                    "plan": a.and_then(|a| a.plan.clone()).unwrap_or_default(),
                     "signedIn": signed.unwrap_or(true), "read": signed.is_some(),
-                    "color": CLAUDE_COLOR, "running": 0, "models": [], "levels": [],
+                    "color": CLAUDE_COLOR,
+                    "running": a.map_or(0, |a| a.running),
+                    "models": models,
+                    "model": model,
+                    "levels": a.map(|a| a.levels.clone()).unwrap_or_default(),
+                    "level": a.map(|a| a.level.clone()).unwrap_or_default(),
                 })
             })
             .collect()
@@ -549,6 +601,13 @@ pub enum Ask {
     NewAgent,
     /// Start an agent.
     Start(Start),
+    /// Start an agent on the model or reasoning level picked in the dialog's model menu (v2's
+    /// `newStart {model, level}`; `agent.start {model, effort}`).
+    StartWith {
+        start: Start,
+        model: Option<String>,
+        level: Option<String>,
+    },
     /// Sign this account in (the dialog's "Giriş yap" for a signed-out account): the dialog
     /// is told how ([`sign_in_text`]).
     SignIn(String),
@@ -653,12 +712,22 @@ pub fn ask(m: &Value) -> Ask {
                     prompt: text(&a["task"]),
                 },
                 Some("newStart") => match text(&a["account"]) {
-                    Some(account) => Ask::Start(Start {
-                        account,
-                        folder: text(&a["cwd"]),
-                        prompt: text(&a["task"]),
-                        nickname: text(&a["nickname"]),
-                    }),
+                    Some(account) => {
+                        let start = Start {
+                            account,
+                            folder: text(&a["cwd"]),
+                            prompt: text(&a["task"]),
+                            nickname: text(&a["nickname"]),
+                        };
+                        match (text(&a["model"]), text(&a["level"])) {
+                            (None, None) => Ask::Start(start),
+                            (model, level) => Ask::StartWith {
+                                start,
+                                model,
+                                level,
+                            },
+                        }
+                    }
                     None => Ask::Nothing,
                 },
                 _ => Ask::Nothing,

@@ -19,6 +19,11 @@
 //   tabs (a tablist, in focus-start.js) are named.
 // - The history view: its columns, its list ("Eski sohbetler"), a chat's card, the days as
 //   groups, the account filter and the period as named groups of choices, the search box.
+// - Focus is seen where v2 resets an element wholesale (`all: unset`, which takes the focus
+//   ring with it): the search boxes, and in the new agent dialog the task box, "Klasör seç…",
+//   the branch box and the switch get the ring v2 gives its other buttons. With the system's
+//   "reduce motion" on, animations and transitions end at once. Both from a style sheet made
+//   in script (the island CSP allows no inline style; the page's style files are v2's).
 // - In the new agent dialog: the task box, the switch, the groups of choices (account, folder,
 //   work place, work mode) and a menu are named.
 (() => {
@@ -43,6 +48,16 @@
     Object.assign(el.style, { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" });
     document.body.appendChild(el);
     return el;
+  }
+  try {
+    const sheet = new CSSStyleSheet();
+    const ring = [".ajanlar .switch", ".ajanlar .na-modal .linkbtn", ".ajanlar .na-modal .na-task .txt", ".ajanlar .na-modal .wt .in input", ".ajanlar.ajan .search input", ".ajanlar.hs .srch input"]
+      .map((sel) => `${sel}:focus-visible`)
+      .join(", ");
+    sheet.replaceSync(`${ring} { outline: 2px solid var(--ember); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  } catch (e) {
+    // An engine without such sheets: the page stays as v2 styled it.
   }
   const polite = region("fa-live", "status", "polite");
   const alert = region("fa-alert", "alert", "assertive");

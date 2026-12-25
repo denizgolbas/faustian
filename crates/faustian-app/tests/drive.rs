@@ -1299,6 +1299,136 @@ fn the_dialogs_pick_folder_reaches_the_window() {
     r.end(steps, "quit");
 }
 
+/// The new agent dialog's model chip (faustiand's `accounts.list` `models`, `levels`, #326):
+/// before any agent of the account it is a label; once one offered its settings it is a menu of
+/// them, and what is picked there is what "Başlat" starts with.
+#[test]
+fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // The stand-in offers a reasoning level only in a folder named so.
+    let folder = s.work().join("with-effort");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = folder.display().to_string();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let open_dialog = || -> Result<(), String> {
+            let after = r.seq()?;
+            let pressed = shell(
+                "const b = [...document.querySelectorAll('#root button')]\
+                   .find(b => b.textContent.includes('Yeni ajan')); \
+                 if (!b) return 'none'; b.click(); return 'pressed';",
+            )?;
+            assert_eq!(pressed, "pressed");
+            r.event("new_agent_dialog", after)?;
+            Ok(())
+        };
+        let start = |task: &str| -> Result<Value, String> {
+            let after = r.seq()?;
+            let started = shell(&format!(
+                "const ta = document.querySelector('.na-modal textarea.txt'); \
+                 const go = [...document.querySelectorAll('.na-modal .foot button')]\
+                   .find(b => b.textContent.trim().startsWith('Başlat')); \
+                 if (!ta || !go) return 'none'; ta.value = {}; \
+                 ta.dispatchEvent(new Event('input', {{ bubbles: true }})); go.click(); \
+                 return 'started';",
+                json!(task)
+            ))?;
+            assert_eq!(started, "started");
+            let chat = r.event("chat_started", after)?;
+            r.event("chat_ready", after)?;
+            Ok(chat)
+        };
+        let chip = "[...document.querySelectorAll('.na-modal .menuwrap > button.chip')]\
+            .find(b => !b.closest('.att'))";
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+
+        // No agent yet: "Varsayılan model", no menu. The first one works in the folder picked.
+        open_dialog()?;
+        let label = shell(&format!(
+            "const c = {chip}; return c ? c.className + '|' + c.textContent : 'none';"
+        ))?;
+        assert_eq!(label, "chip still|Varsayılan model");
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": folder}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+                "text": "with-effort", "timeout_ms": 10000}),
+        )?;
+        start("first")?;
+        // Its settings are known once its page shows them.
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#bar [data-act=\"settings\"]", "text": "Medium", "timeout_ms": 20000}),
+        )?;
+
+        // The next dialog offers them: the current ones on the chip, all in its menu.
+        open_dialog()?;
+        // (The accounts are read again as the dialog opens: the chip is a menu once they came.)
+        let chip_now = r.call(
+            "island.wait_for",
+            json!({"island": "shell",
+                "selector": ".na-modal :not(.att) > .menuwrap > button.chip:not(.still)",
+                "timeout_ms": 10000}),
+        )?;
+        assert_eq!(
+            chip_now["text"], "Default (recommended)Medium▾",
+            "{chip_now}"
+        );
+        let pick = |name: &str| -> Result<(), String> {
+            let picked = shell(&format!(
+                "const c = {chip}; if (!c) return 'no chip'; c.click(); \
+                 const o = [...document.querySelectorAll('.na-modal .menu .o')]\
+                   .find(o => o.querySelector('.grow').textContent === {}); \
+                 if (!o) return 'none: ' + [...document.querySelectorAll('.na-modal .menu .o')]\
+                   .map(o => o.textContent).join(', '); \
+                 o.click(); return 'picked';",
+                json!(name)
+            ))?;
+            assert_eq!(picked, "picked", "{name}");
+            Ok(())
+        };
+        let menu = shell(&format!(
+            "const c = {chip}; c.click(); \
+             const m = [...document.querySelectorAll('.na-modal .menu .o')].map(o => o.querySelector('.grow').textContent); \
+             c.click(); return m;"
+        ))?;
+        assert_eq!(
+            menu,
+            json!([
+                "Default (recommended)",
+                "Opus",
+                "Haiku",
+                "Low",
+                "Medium",
+                "High"
+            ])
+        );
+        pick("Opus")?;
+        pick("High")?;
+        let label = shell(&format!("return {chip}.textContent;"))?;
+        assert_eq!(label, "OpusHigh▾");
+        let chat = start("second")?;
+        assert!(chat["chat"].is_string(), "{chat}");
+        // (That the new chat then runs on them is faustiand's: its agent.start takes `model`
+        // and `effort`, which it does not apply yet. The pane's call is checked in
+        // fa-shell-pane's tests.)
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's "Şuradan devam" (v2's `newEarlier`): it lists the account's closed
 /// chats in the dialog's folder, and starting with one picked opens that chat again (no new
 /// agent) with the task as its next message. The menu is still hidden by the app's rules, so

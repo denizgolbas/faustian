@@ -22,6 +22,7 @@ fn account(id: &str, signed_in: Option<bool>) -> Account {
         signed_in,
         tool: None,
         sign_in: None,
+        ..Account::default()
     }
 }
 
@@ -1354,4 +1355,76 @@ fn the_states_account_rows_say_how_to_sign_in_with_home_as_home() {
     let s = Shell::default().state();
     assert_eq!(s["accounts"][0]["id"], "claude");
     assert_eq!(s["accounts"][0]["signIn"], Value::Null);
+}
+
+#[test]
+fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_picked_ones() {
+    let list = json!({"accounts": [{"id": "work", "label": "Work", "tool": "claude",
+        "signedIn": true, "plan": "Claude Max", "running": 2,
+        "models": [{"value": "default", "name": "Default (recommended)"},
+                   {"value": "opus", "name": "Opus"}, {"value": 7}],
+        "model": "default",
+        "levels": [{"value": "low", "name": "Low"}, {"value": "high"}],
+        "level": "low"}]});
+    let a = &Account::list(&list)[0];
+    assert_eq!(a.plan.as_deref(), Some("Claude Max"));
+    assert_eq!(
+        (a.running, a.model.as_str(), a.level.as_str()),
+        (2, "default", "low")
+    );
+    // A choice without a string value is left out; one without a name is named by its value.
+    assert_eq!(a.models.len(), 2);
+    assert_eq!(a.levels[1], json!({"value": "high", "name": "high"}));
+
+    let shell = Shell {
+        accounts: Account::list(&list),
+        ..Shell::default()
+    };
+    let d = &shell.dialog_accounts()[0];
+    assert_eq!(d["plan"], "Claude Max");
+    assert_eq!(d["running"], 2);
+    // The chip and the card say the current model's name; the level is its value.
+    assert_eq!(d["model"], "Default (recommended)");
+    assert_eq!(d["level"], "low");
+    assert_eq!(d["models"][1], json!({"value": "opus", "name": "Opus"}));
+    // None known yet: no menu, v2's "Varsayılan model".
+    let bare = Shell {
+        accounts: vec![account("home", Some(true))],
+        ..Shell::default()
+    };
+    let d = &bare.dialog_accounts()[0];
+    assert_eq!(
+        (&d["models"], &d["model"], &d["plan"]),
+        (&json!([]), &Value::Null, &json!(""))
+    );
+
+    // Started on what was picked: agent.start's model and effort.
+    let pick = |m: Value| ask(&json!({"type": "areaMsg", "area": AREA, "msg": m}));
+    assert_eq!(
+        pick(json!({"op": "newStart", "account": "work", "model": "opus", "level": "high"})),
+        Ask::StartWith {
+            start: Start {
+                account: "work".into(),
+                folder: None,
+                prompt: None,
+                nickname: None
+            },
+            model: Some("opus".into()),
+            level: Some("high".into())
+        }
+    );
+    assert!(matches!(
+        pick(json!({"op": "newStart", "account": "work", "model": null, "level": null})),
+        Ask::Start(_)
+    ));
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.on_page_ready();
+    let out = p.on_page(&area(
+        json!({"op": "newStart", "account": "work", "task": "go",
+        "model": "opus", "level": "high"}),
+    ));
+    assert_eq!(
+        calls(&out)[0].args,
+        json!({"account": "work", "folder": "/w", "prompt": "go", "model": "opus", "effort": "high"})
+    );
 }
