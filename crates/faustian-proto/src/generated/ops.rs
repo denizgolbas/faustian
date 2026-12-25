@@ -387,6 +387,38 @@ pub struct AgentStartArgs {
     pub session_id: Option<String>,
 }
 
+/// `places.list` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacesListArgs {
+    /// At most this many (6 by default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u64>,
+}
+
+/// `places.list` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacesListData {
+    pub places: Vec<PlacesListDataPlaces>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacesListDataPlaces {
+    /// The folder, a full path.
+    pub path: String,
+    /// Its last name, at most 40 characters.
+    pub name: String,
+    /// The path as shown: the home said as ~, its last 80 characters.
+    pub shown: String,
+    /// The git branch checked out there; empty when detached. Absent when the folder is not a repository's top folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Open chats working in it.
+    pub agents: u64,
+    /// When a chat last worked in it (ms since the epoch); 0 for a found repository.
+    #[serde(rename = "lastUsed")]
+    pub last_used: u64,
+}
+
 /// `chat.setOption` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatSetOptionArgs {
@@ -2839,6 +2871,27 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "sessionId", kind: "string", required: false, cli: true, description: "Continue this earlier chat of the account instead of starting a new one." },
         ],
         has_data: false,
+    },
+    OpInfo {
+        name: "places.list",
+        area: "chats",
+        grant: "read",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the new agent dialog's folder list only"),
+        description: "The folders to start an agent in, as the new agent dialog offers them: those the hub's chats worked in (open or closed, still there), the most recently used first, then git repositories found one or two levels under the home's code folders (Projects, Code, src, dev, Developer, workspace, repos…; worktrees and hidden folders left out). Each says its branch and how many open chats work in it.",
+        args: &[
+            ArgInfo { name: "limit", kind: "integer", required: false, cli: false, description: "At most this many (6 by default)." },
+        ],
+        has_data: true,
     },
     OpInfo {
         name: "chat.setOption",

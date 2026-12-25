@@ -982,6 +982,79 @@
     },
     {
       "area": "chats",
+      "name": "places.list",
+      "grant": "read",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the new agent dialog's folder list only"
+      },
+      "description": "The folders to start an agent in, as the new agent dialog offers them: those the hub's chats worked in (open or closed, still there), the most recently used first, then git repositories found one or two levels under the home's code folders (Projects, Code, src, dev, Developer, workspace, repos…; worktrees and hidden folders left out). Each says its branch and how many open chats work in it.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "At most this many (6 by default)."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The folder, a full path."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Its last name, at most 40 characters."
+                },
+                "shown": {
+                  "type": "string",
+                  "description": "The path as shown: the home said as ~, its last 80 characters."
+                },
+                "branch": {
+                  "type": "string",
+                  "description": "The git branch checked out there; empty when detached. Absent when the folder is not a repository's top folder."
+                },
+                "agents": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Open chats working in it."
+                },
+                "lastUsed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "When a chat last worked in it (ms since the epoch); 0 for a found repository."
+                }
+              },
+              "required": [
+                "path",
+                "name",
+                "shown",
+                "agents",
+                "lastUsed"
+              ]
+            }
+          }
+        },
+        "required": [
+          "places"
+        ]
+      }
+    },
+    {
+      "area": "chats",
       "name": "chat.setOption",
       "grant": "message",
       "tool": "set_chat_option",

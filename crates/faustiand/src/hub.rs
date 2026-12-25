@@ -22,6 +22,8 @@
 //! - `chat.close {chat, stop?}` → `{chat, closed}`: as a tab's close button: the agent ends and
 //!   the chat leaves the open list (`chat.gone`) for the history; a chat at work needs
 //!   `stop: true` (its turn ends, waiting messages are dropped), else `NEEDS_CONFIRM`
+//! - `places.list {limit?}` → `{places}`: the folders to start an agent in ([`crate::places`]),
+//!   each with its branch and open chats
 //! - `chats.history {limit?}` → `ChatSummary` rows of the closed chats, newest first, each with
 //!   `first` (its first message, cut at 2000 characters)
 //! - `chat.resume {chat}` → `{chat, state, sleeping}`: a closed chat is open again, asleep (a
@@ -70,6 +72,7 @@ use crate::chats::{Chat, Sub, TAIL, delta};
 use crate::compaction;
 use crate::limit;
 use crate::options;
+use crate::places;
 use crate::subagents;
 use crate::tools;
 use faustian_agent::{
@@ -1865,6 +1868,7 @@ impl Handler for Hub {
             "chat.close" => self.close_chat(&args),
             "chat.resume" => self.resume_chat(&args),
             "chats.history" => Ok(self.history(&args)),
+            "places.list" => Ok(self.places(&args)),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
             "chat.unqueue" => self.unqueue(&args),
@@ -1979,6 +1983,41 @@ impl Hub {
                 })
                 .collect(),
         )
+    }
+
+    /// `places.list`: the folders to start an agent in ([`places`]): those chats worked in, the
+    /// most recently used first, then repositories found under the home's code folders.
+    fn places(&self, args: &Map<String, Value>) -> Value {
+        let limit = args
+            .get("limit")
+            .and_then(Value::as_u64)
+            .map_or(6, |l| l.clamp(1, 50) as usize);
+        let (used, open) = {
+            let chats = self.chats.lock().unwrap();
+            let mut used: BTreeMap<String, u64> = BTreeMap::new();
+            let mut open: BTreeMap<String, usize> = BTreeMap::new();
+            for e in chats.values().filter(|e| !e.chat.folder.is_empty()) {
+                let last = used.entry(e.chat.folder.clone()).or_default();
+                *last = (*last).max(e.chat.last_activity);
+                if !e.chat.closed {
+                    *open.entry(e.chat.folder.clone()).or_default() += 1;
+                }
+            }
+            (used.into_iter().collect::<Vec<_>>(), open)
+        };
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+            .filter(|h| !h.is_empty())
+            .map(std::path::PathBuf::from);
+        // The home's code folders are looked through only when the used ones do not fill the list.
+        let found = match &home {
+            Some(h) if used.len() < limit => places::discover(h),
+            _ => Vec::new(),
+        };
+        let rows: Vec<Value> = places::offer(&used, &found, limit)
+            .iter()
+            .map(|p| places::row(p, home.as_deref(), open.get(&p.path).copied().unwrap_or(0)))
+            .collect();
+        json!({"places": rows})
     }
 
     /// `chat.resume`: a closed chat is open again (asleep). `false` when it was not closed.
