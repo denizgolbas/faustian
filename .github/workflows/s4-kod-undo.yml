@@ -24,6 +24,7 @@ on:
       # kod_text must run the lock check here, not surface later on an unrelated push.
       - "spikes/s4/Cargo.toml"
       - "spikes/s4/Cargo.lock"
+      - ".gitattributes"
       - ".github/workflows/s4-kod-undo.yml"
   pull_request:
     paths:
@@ -37,6 +38,7 @@ on:
       # kod_text must run the lock check here, not surface later on an unrelated push.
       - "spikes/s4/Cargo.toml"
       - "spikes/s4/Cargo.lock"
+      - ".gitattributes"
       - ".github/workflows/s4-kod-undo.yml"
   workflow_dispatch:
     inputs:
