@@ -9,7 +9,6 @@
 mod common;
 
 use common::{Scratch, events};
-use serde_json::json;
 
 #[test]
 fn the_app_starts_its_own_hub_and_lists_the_accounts() {
@@ -152,7 +151,10 @@ fn a_stuck_hub_process_is_named_with_how_to_end_it() {
     assert_eq!(out.status.code(), Some(1), "{ev}");
     assert_eq!(
         (&ev["event"], &ev["word"]),
-        (&json!("hub_failed"), &json!("timeout"))
+        (
+            &serde_json::json!("hub_failed"),
+            &serde_json::json!("timeout")
+        )
     );
     let why = ev["why"].as_str().unwrap();
     let said = why.lines().next().unwrap();

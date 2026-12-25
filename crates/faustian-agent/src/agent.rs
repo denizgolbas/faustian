@@ -715,6 +715,31 @@ impl Agent {
         Ok(self.config_options(session))
     }
 
+    /// Whether the agent takes a message into a running turn (`_meta.steering.supported` in
+    /// its `initialize` answer).
+    pub fn can_steer(&self) -> bool {
+        self.init["_meta"]["steering"]["supported"] == true
+    }
+
+    /// Puts `text` into `session`'s running turn (`_session/steering`). True when the agent
+    /// took it in; false when it did not (no turn running, say), and then the message is
+    /// still the caller's to send. Check [`Agent::can_steer`] first.
+    pub async fn steer(&self, session: &SessionId, text: &str) -> Result<bool, AgentError> {
+        let r = self
+            .shared
+            .request(
+                "_session/steering",
+                json!({
+                    "sessionId": session.0,
+                    "prompt": [{"type": "text", "text": text}],
+                    "_meta": {"steering": {"idleBehavior": "promptRequired"}},
+                }),
+                None,
+            )
+            .await?;
+        Ok(r["outcome"] == "injected")
+    }
+
     /// Whether the agent can load a session it had before (`agentCapabilities.loadSession`).
     pub fn can_load_session(&self) -> bool {
         self.init["agentCapabilities"]["loadSession"] == true

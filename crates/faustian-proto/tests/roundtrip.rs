@@ -265,6 +265,25 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "a place is not below 0"
     );
+    // A waiting message sent into the running turn.
+    let steered = serde_json::json!({"chat": "hub:1", "outcome": "injected", "queued": []});
+    same::<faustian_proto::generated::ops::ChatSteerData>(&steered, "chat.steer");
+    assert_eq!(check_data("chat.steer", Some(&steered)), "");
+    assert_ne!(
+        check_data(
+            "chat.steer",
+            Some(&serde_json::json!({"chat": "hub:1", "outcome": "lost", "queued": []}))
+        ),
+        "",
+        "injected or queued only"
+    );
+    assert_eq!(
+        check_args(
+            "chat.steer",
+            Some(&serde_json::json!({"chat": "hub:1", "index": 0}))
+        ),
+        ""
+    );
     assert_eq!(
         check_args(
             "agent.start",
