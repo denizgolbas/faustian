@@ -23,7 +23,7 @@ function sliceRatio(A, B, W, x0, x1, y0, y1) {
     const i = (y * W + x) * 4;
     if (diffAt(A, B, i) >= GLYPH) vals.push(ratioAt(A, B, i));
   }
-  if (vals.length < 3) return null;
+  if (vals.length < 12) return null; // nokta, virgül, harf kırıntısı: kenar yumuşatması yanıltır
   vals.sort((p, q) => q - p);
   return { r: vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.08))], n: vals.length };
 }
@@ -52,7 +52,7 @@ export async function pixelContrast(page) {
     }
     // görünür alanda olduğu hâlde hiç yazı pikseli yok: yazı zeminle aynı renkte ya da üstü tamamen örtülmüş (ör. koyu gölge).
     // Harf ya da rakam içeriyorsa hata (oran 1); tek başına noktalama yanıltır, sayılmaz.
-    if (!isFinite(worst)) { if (/[\p{L}\p{N}]/u.test(it.text)) res.push({ text: it.text, sel: it.sel, kind: it.kind, min: it.min, px: it.px, ratio: 1, glyphs: 0 }); continue; }
+    if (!isFinite(worst)) { if (!it.ellipsized && /[\p{L}\p{N}]/u.test(it.text)) res.push({ text: it.text, sel: it.sel, kind: it.kind, min: it.min, px: it.px, ratio: 1, glyphs: 0 }); continue; }
     res.push({ text: it.text, sel: it.sel, kind: it.kind, min: it.min, px: it.px, ratio: Math.round(worst * 100) / 100, glyphs });
   }
   return { measured: res, skipped, candidates: items.length };

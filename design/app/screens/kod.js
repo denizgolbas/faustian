@@ -108,7 +108,7 @@
     const authors = o.authors || [['', t('Sen', 'You')], ['c1', D.chat('odeme').name], ['c2', D.chat('test').name]];
     return `<div class="kcrumb"><span class="mono tx-2 nowrap">${o.path || 'src › sepet › <b class="tx-1">sepet.ts</b>'}</span>
       <span class="kauthors" aria-label="${t('Bu dosyanın yazarları', 'Authors of this file')}" role="group">${authors.map(([c, n]) => `<span class="kau ${c}"><i aria-hidden="true"></i>${n}</span>`).join('')}</span>
-      <span class="ml-auto row t-meta tx-2 nowrap" style="gap:10px">${o.lang || `TypeScript · ${t('LSP hazır', 'LSP ready')}`}</span></div>`;
+      <span class="ml-auto row t-meta tx-2 nowrap" style="gap:10px;min-width:0;flex:0 1 auto">${o.lang || `<span class="ell">TypeScript · ${t('LSP hazır', 'LSP ready')}</span>`}</span></div>`;
   }
 
   /* ---- yan sohbet ---- */
@@ -194,7 +194,7 @@
     return F.win({
       rail: { active: 'kod', current: 'odeme' }, titlebar: { bell: 3 }, bar: bar({ meta: t('1 dosyada çakışma', 'Conflict in 1 file') }),
       body: layout({
-        tree: tree(), tabs: tabs(TABS()), crumbs: crumbs({ lang: `<span class="ink-halt row" style="gap:4px">${ic('alert', 'xs')}TypeScript · ${t('LSP yeniden başladı (2/3)', 'LSP restarted (2/3)')}</span>` }),
+        tree: tree(), tabs: tabs(TABS()), crumbs: crumbs({ lang: `<span class="ink-halt row" style="gap:4px;min-width:0">${ic('alert', 'xs')}<span class="ell">TypeScript · ${t('LSP yeniden başladı (2/3)', 'LSP restarted (2/3)')}</span></span>` }),
         banner: `<div class="banner err" role="alert">${ic('alert', 'sm')}<span><b>${t('sepet.ts diskte değişti.', 'sepet.ts changed on disk.')}</b> ${t('Bu sırada Ödeme akışı aynı dosyaya yazıyordu; ajanı bu dosyada durdurdum. Hangisi kalsın?', 'Checkout flow was writing to the same file, so I paused the agent in this file. Which one should stay?')}</span>
           <span class="end">${btn(t('Farkı göster', 'Show diff'), { sm: true, kbd: '⌥⌘D' })}${btn(t('Diskteki kalsın', 'Keep disk version'), { sm: true })}${btn(t('Editördeki kalsın', 'Keep editor version'), { sm: true, kind: 'primary' })}</span></div>
           <div class="banner halt" role="status">${ic('pause', 'sm')}<span>${t('Ajanın bu dosyadaki 2 parçası incelemede bekliyor; hangisini seçersen seç kaybolmaz.', 'The agent\'s 2 hunks in this file wait in Review; nothing is lost whichever you choose.')}</span><span class="end">${btn(t('Dil sunucusu kaydı', 'Language server log'), { sm: true, kind: 'ghost' })}</span></div>`,

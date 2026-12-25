@@ -101,7 +101,7 @@
         ${F.select(t('Kip', 'Mode'), t('Düzenlemeleri onayla', 'Ask before edits'), { hideLabel: true })}</div>
       <div class="row t-ui" style="gap:10px"><span class="av sm ${c.c}" aria-hidden="true">${c.ini}</span><div class="col"><span class="w-med">${c.name}</span><span class="t-meta tx-2">${t('Çalışıyor · 12 dk', 'Running · 12 min')}</span></div><span class="grow"></span>${btn(t('Sohbete git', 'Go to chat'), { sm: true, kbd: '⌘1' })}</div>
       <div class="row t-meta tx-2">${ic('link', 'xs')}<span>${t('Bunu bekleyen: p4c7wz İndirim kodu olayları', 'Blocking: p4c7wz Discount code events')}</span></div>
-      ${o.give !== false ? `<div class="row">${btn(t('Başka ajana da ver', 'Also give to another agent'), { kbd: '⌘↵' })}${btn(t('İncelemeye gönder', 'Send to review'), { kind: 'ghost' })}</div>` : ''}
+      ${o.give !== false ? `<div class="row wrap">${btn(t('Başka ajana da ver', 'Also give to another agent'), { kbd: '⌘↵' })}${btn(t('İncelemeye gönder', 'Send to review'), { kind: 'ghost' })}</div>` : ''}
     </div></aside>`;
   }
 

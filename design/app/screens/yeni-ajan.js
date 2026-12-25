@@ -43,7 +43,7 @@
       model: pick(t('Model', 'Model'), `opus-5.5`, { badge: F.tag(t('hesabın varsayılanı', 'account default')), help: t('Kişisel · Claude için varsayılan', 'default for Personal · Claude') }),
       effort: pick(t('Efor', 'Effort'), t('yüksek', 'high')),
       mode: pick(t('Kip', 'Mode'), t('Düzenlemeleri onayla', 'Ask before edits'), { icon: 'shield' }),
-      where: `<div class="col gap-1"><span class="label">${t('Çalıştığı yer', 'Runs')}</span>${F.seg(t('Çalıştığı yer', 'Runs'), [['here', t('Bu bilgisayarda', 'On this computer'), 'laptop'], ['box', t('Konteynerde', 'In a container'), 'docker']], 'here')}</div>`,
+      where: `<div class="col gap-1"><span class="label">${t('Çalıştığı yer', 'Runs')}</span>${F.seg(t('Çalıştığı yer', 'Runs'), [['here', t('Bu bilgisayarda', 'On this computer'), 'laptop'], ['box', t('Konteynerde', 'In a container'), 'docker']], 'here').replace('class="seg"', 'class="seg" style="flex-wrap:wrap;height:auto;row-gap:2px"')}</div>`,
     }, o.sel || {});
     const wt = o.wt || 'auto';
     const W = [

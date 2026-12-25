@@ -66,7 +66,13 @@ export function textItems() {
     }).filter(Boolean);
     if (!rects.length) { skipped.invisible++; continue; }
     if (rects.some(q => { const y = (q.t + q.b) / 2; for (let x = q.l + 2; x < q.r - 1; x += 6) if (opaqueOver(el, x, y)) return true; return false; })) { skipped.covered++; continue; }
-    items.push({ text: s.trim().slice(0, 60), min: need(cs), px: parseFloat(cs.fontSize), lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3, rects, sel: path(el), kind: 'text' });
+    // üç noktayla kısaltılan bir kabın içinde mi? (üç noktadan sonrası çizilmez; o kısmın pikseli yoktur)
+    let ellipsized = false;
+    for (let a = el; a && a !== document.body; a = a.parentElement) {
+      const acs = a === el ? cs : getComputedStyle(a);
+      if (acs.textOverflow === 'ellipsis' && acs.overflowX !== 'visible' && a.scrollWidth > a.clientWidth + 1) { ellipsized = true; break; }
+    }
+    items.push({ ellipsized, text: s.trim().slice(0, 60), min: need(cs), px: parseFloat(cs.fontSize), lh: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3, rects, sel: path(el), kind: 'text' });
   }
   for (const el of document.querySelectorAll('input[placeholder], textarea[placeholder]')) {
     if (el.value || !el.placeholder || el.closest('[inert], .sr-only') || el.disabled) continue;
