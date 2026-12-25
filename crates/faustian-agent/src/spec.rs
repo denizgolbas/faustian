@@ -64,6 +64,9 @@ pub struct AgentSpec {
     /// Things worth showing once (the adapter is not the pinned version, or comes from v2's
     /// install); the agent runs anyway.
     pub notes: Vec<String>,
+    /// The adapter's entry point when it was taken from v2's install (`~/.faustian/adapters`,
+    /// read only), for a log line; `None` otherwise. The note says it in words too.
+    pub adapter_fallback: Option<PathBuf>,
 }
 
 impl AgentSpec {
@@ -76,6 +79,7 @@ impl AgentSpec {
             env: Vec::new(),
             cwd: cwd.into(),
             notes: Vec::new(),
+            adapter_fallback: None,
         }
     }
 }
@@ -253,6 +257,7 @@ pub fn claude_spec_in(
     spec.notes
         .extend(version_note(adapter_version(&entry).as_deref()));
     if Some(&dir) == v2_adapters.as_ref() {
+        spec.adapter_fallback = Some(entry.clone());
         spec.notes.push(format!(
             "using v2's adapter install at {} (read only); install one for v3 with: {}",
             dir.display(),
