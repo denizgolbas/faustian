@@ -2,10 +2,13 @@
    are). Buttons of the agents area with nothing behind them in the app yet are hidden rather
    than left dead; each comes back when the shell pane (fa-shell-pane) can do what it asks:
    - the chat header's "Devret" and "Kodda aç": no hand-over, no editor yet;
-   - a row's way on after its turn ("Devam et", "Başka hesapla"): v2's `act` is not carried
-     out yet. */
+   - "Başka hesapla" on a row stopped by the limit (after its red dot): no hand-over;
+   - the history's "Başka hesapla devam et" and "İş olarak kaydet" (`resumeOther`, `saveJob`)
+     and the note about the first. */
 #root .ajan .chead > .row:first-child > button.sm,
-#root .ajan .it .onward {
+#root .ajan .it .dot.err ~ .onward,
+#root .hs .acts > button:not(.primary),
+#root .hs .end > .aj-note {
   display: none !important;
 }
 

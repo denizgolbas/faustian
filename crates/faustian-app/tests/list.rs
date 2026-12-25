@@ -47,6 +47,8 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     drv.write_auth_file().unwrap();
+    // The stand-in agent needs no sign-in; the dialog asks `accounts.list`, which reads it.
+    s.sign_in("claude");
     let listener = Listener::bind().unwrap();
     std::fs::create_dir_all(s.work()).unwrap();
     let mut app = Command::new(env!("CARGO_BIN_EXE_faustian-app"))
@@ -236,6 +238,31 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .hs-list .items", "text": "Chat 1",
                 "timeout_ms": 10000}),
+        )?;
+        // A click shows the chat's card: only its own way back is shown, not the hand-over
+        // or "İş olarak kaydet", which have nothing behind them yet.
+        let picked = in_shell(
+            "const h = [...document.querySelectorAll('#root .hs-list .items .hc')]\
+               .find(h => h.textContent.includes('Chat 1')); if (!h) return 'none'; \
+             h.click(); return 'picked';"
+                .into(),
+        )?;
+        assert_eq!(picked, "picked");
+        call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .hs .acts", "text": "devam et",
+                "timeout_ms": 10000}),
+        )?;
+        let shown = in_shell(
+            "return [...document.querySelectorAll('#root .hs .acts > button, #root .hs .end > .aj-note')]\
+               .filter(e => e.offsetParent !== null).map(e => e.textContent);"
+                .into(),
+        )?;
+        assert_eq!(shown, json!(["Kaldığı yerden devam et"]), "{shown}");
+        // Under 1120 px v2 puts the card below the two columns: brought into view for the picture.
+        in_shell(
+            "document.querySelector('#root .hs .acts').scrollIntoView({ block: 'end' }); return 1;"
+                .into(),
         )?;
         look("5-history.png")?;
         let before = last_seq()?;

@@ -26,3 +26,22 @@ fn a_hidden_island_loads_and_shakes_hands() {
     assert_eq!(lines[3], "ready", "{said}");
     assert!(!said.contains("refused"), "{said}");
 }
+
+/// An app quits with its islands still alive: the window is destroyed first, the web view
+/// with it, and that must not turn the exit code into a failure (on Linux GDK ends the
+/// process on the X error a vanished child window causes; the host traps those).
+#[test]
+fn quitting_with_a_live_island_ends_cleanly() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_fa-island-host-smoke"))
+        .arg("--quit")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{said}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(said.contains("ready") && said.contains("done in"), "{said}");
+}

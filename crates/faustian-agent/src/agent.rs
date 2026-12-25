@@ -255,6 +255,20 @@ struct Shared {
     policy: PermissionPolicy,
     /// Sessions being loaded: the history the agent replays for them is not reported.
     loading: Mutex<std::collections::HashSet<String>>,
+    /// Each session's settings as the agent last gave them (ACP `configOptions`).
+    options: Mutex<HashMap<String, Value>>,
+}
+
+impl Shared {
+    /// Keeps `result`'s `configOptions` (a session/new, session/load or set answer) for `session`.
+    fn keep_options(&self, session: &str, result: &Value) {
+        if let Some(o) = result.get("configOptions").filter(|o| o.is_array()) {
+            self.options
+                .lock()
+                .unwrap()
+                .insert(session.to_string(), o.clone());
+        }
+    }
 }
 
 impl Shared {
@@ -373,7 +387,15 @@ impl Shared {
                 status: opt_str(&update, "status"),
                 title: opt_str(&update, "title"),
             },
-            _ => AgentEvent::Other { session, update },
+            _ => {
+                // Settings changed by the agent itself (not by a subagent's tool call).
+                if kind == "config_option_update"
+                    && update["_meta"]["claudeCode"]["parentToolUseId"].is_null()
+                {
+                    self.keep_options(&session.0, &update);
+                }
+                AgentEvent::Other { session, update }
+            }
         };
         self.emit(event);
     }
@@ -540,6 +562,7 @@ impl Agent {
             events: Mutex::new(Some(ev_tx)),
             policy,
             loading: Mutex::new(std::collections::HashSet::new()),
+            options: Mutex::new(HashMap::new()),
         });
 
         tokio::spawn(write_lines(stdin, out_rx));
@@ -636,10 +659,47 @@ impl Agent {
             params["_meta"] = json!({"claudeCode": {"options": {"persistSession": false}}});
         }
         let r = self.shared.request("session/new", params, None).await?;
-        r.get("sessionId")
+        let id = r
+            .get("sessionId")
             .and_then(Value::as_str)
             .map(|s| SessionId(s.to_string()))
-            .ok_or_else(|| AgentError::Protocol(format!("session/new gave no sessionId: {r}")))
+            .ok_or_else(|| AgentError::Protocol(format!("session/new gave no sessionId: {r}")))?;
+        self.shared.keep_options(&id.0, &r);
+        Ok(id)
+    }
+
+    /// The session's settings (model, mode, effort) as the agent last gave them: ACP
+    /// `configOptions` from opening or loading it, or from [`Agent::set_config_option`]; `Null`
+    /// when it gave none. A `config_option_update` it sends later is kept too (and comes as
+    /// [`AgentEvent::Other`]).
+    pub fn config_options(&self, session: &SessionId) -> Value {
+        self.shared
+            .options
+            .lock()
+            .unwrap()
+            .get(&session.0)
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
+    /// Sets one of the session's settings (`session/set_config_option`); the settings as they
+    /// are now (the agent's `configOptions`).
+    pub async fn set_config_option(
+        &self,
+        session: &SessionId,
+        config_id: &str,
+        value: &str,
+    ) -> Result<Value, AgentError> {
+        let r = self
+            .shared
+            .request(
+                "session/set_config_option",
+                json!({"sessionId": session.0, "configId": config_id, "value": value}),
+                None,
+            )
+            .await?;
+        self.shared.keep_options(&session.0, &r);
+        Ok(self.config_options(session))
     }
 
     /// Whether the agent can load a session it had before (`agentCapabilities.loadSession`).
@@ -665,7 +725,9 @@ impl Agent {
             )
             .await;
         self.shared.loading.lock().unwrap().remove(&session.0);
-        r.map(|_| ())
+        let r = r?;
+        self.shared.keep_options(&session.0, &r);
+        Ok(())
     }
 
     /// Sends a message and waits for the turn to end. The answer streams as events meanwhile,

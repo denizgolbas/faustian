@@ -188,7 +188,7 @@ impl Sim {
     fn page_said(&mut self, messages: Vec<Envelope>) {
         for env in messages {
             self.test.input(Input::Page(env.clone()));
-            let effects = self.handover.page(&env);
+            let effects = self.handover.page(test_run::ISLAND, &env);
             self.apply(effects);
         }
     }
@@ -205,7 +205,7 @@ impl Sim {
                     }
                     self.test.input(Input::NativeFocus(Some(stop)));
                 }
-                Effect::FocusIsland { entry } => {
+                Effect::FocusIsland { entry, .. } => {
                     self.test.input(Input::NativeFocus(None));
                     if !mutate::on(Mutation::NoKeyboardIn) {
                         self.keyboard = Keyboard::WebView;

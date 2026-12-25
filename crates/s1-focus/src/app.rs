@@ -27,7 +27,7 @@ use s1_focus::{
     args::Args,
     assets,
     chord::Chord,
-    handover::{Effect, Handover, Owner},
+    handover::{Effect, Handover},
     keymap::KeyTable,
     msg,
     mutate::{self, Mutation},
@@ -188,7 +188,7 @@ impl FocusView {
         let Some(chord) = chord_of(&event.keystroke) else {
             return;
         };
-        if *self.handover.owner() == Owner::Island {
+        if self.handover.owner().on_island().is_some() {
             // Only where GPUI sees keys while the web view has the keyboard (macOS): a
             // reserved chord offered before the view, or a key the view left.
             emit("key_while_island", json!({ "chord": chord.to_string() }));
@@ -225,7 +225,7 @@ impl FocusView {
         match got.inbound {
             Inbound::Hello(hello) => {
                 emit("hello", json!({ "page": hello.page, "kind": hello.kind }));
-                let effects = self.handover.page_loaded();
+                let effects = self.handover.page_loaded(test_run::ISLAND);
                 self.apply(effects, window, cx);
             }
             Inbound::Ready(ready) => {
@@ -235,7 +235,7 @@ impl FocusView {
             Inbound::App(env) => {
                 emit("page", json!({ "t": env.t, "b": env.b }));
                 self.observe(Input::Page(env.clone()));
-                let effects = self.handover.page(&env);
+                let effects = self.handover.page(test_run::ISLAND, &env);
                 self.apply(effects, window, cx);
             }
             Inbound::Dropped(why) => emit("bridge_refused", json!({ "why": why })),
@@ -271,7 +271,7 @@ impl FocusView {
                         window.focus(handle, cx);
                     }
                 }
-                Effect::FocusIsland { entry } => {
+                Effect::FocusIsland { entry, .. } => {
                     emit("effect", json!({ "focus_island": entry }));
                     let Some(island) = &self.island else { continue };
                     if mutate::on(Mutation::NoKeyboardIn) {

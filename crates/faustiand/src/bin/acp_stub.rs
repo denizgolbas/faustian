@@ -12,6 +12,18 @@
 //! `session/new` is never answered (an agent that hangs).
 //! A prompt containing "slow" streams a long answer, one numbered line every 50 ms for at most
 //! 30 s, until a `session/cancel` comes; it then ends its turn with `stopReason` "cancelled".
+//!
+//! Settings as Claude's adapter gives them (ACP `configOptions`, in the `session/new` and
+//! `session/load` answers): `mode` (default, acceptEdits, plan, bypassPermissions) and `model`
+//! (default, opus, haiku); `session/set_config_option` sets one and answers with them all. In a
+//! folder whose name contains "auto-mode" the session starts in bypassPermissions ("stuck-mode":
+//! and the mode cannot be set). A prompt containing "options?" adds "[mode=… model=…]" to its
+//! echo; one containing "switch" first sends its own `config_option_update` (mode plan), then
+//! a subagent's (mode acceptEdits, to be ignored).
+//!
+//! The usage limit: a prompt containing "hit-limit" is answered (as an ordinary end of turn)
+//! "You've hit your limit · resets 7pm (Europe/Istanbul)"; one containing "quota-error" fails its
+//! turn with "Claude AI usage limit reached|1767225600".
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -22,6 +34,23 @@ fn send(v: &Value) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{v}");
     let _ = out.flush();
+}
+
+/// The stub's settings as ACP `configOptions`.
+fn config_options(mode: &str, model: &str) -> Value {
+    json!([
+        {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": mode,
+         "options": [
+            {"value": "default", "name": "Default"},
+            {"value": "acceptEdits", "name": "Accept Edits"},
+            {"value": "plan", "name": "Plan Mode"},
+            {"value": "bypassPermissions", "name": "Bypass Permissions"}]},
+        {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": model,
+         "options": [
+            {"value": "default", "name": "Default (recommended)"},
+            {"value": "opus", "name": "Opus"},
+            {"value": "haiku", "name": "Haiku"}]}
+    ])
 }
 
 fn main() {
@@ -42,6 +71,11 @@ fn main() {
     // Lines that came during a slow answer and were not its cancel.
     let mut held: std::collections::VecDeque<String> = Default::default();
     let mut next = 1000u64;
+    let (mut mode, mut model) = ("default".to_string(), "default".to_string());
+    let stuck = here.to_string_lossy().contains("stuck-mode");
+    if here.to_string_lossy().contains("auto-mode") || stuck {
+        mode = "bypassPermissions".into();
+    }
     while let Some(line) = held.pop_front().or_else(|| lines.recv().ok()) {
         let Ok(m) = serde_json::from_str::<Value>(&line) else {
             continue;
@@ -67,7 +101,10 @@ fn main() {
                         &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "no session here"}}),
                     );
                 } else {
-                    send(&json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "stub-1"}}))
+                    send(
+                        &json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "stub-1",
+                        "configOptions": config_options(&mode, &model)}}),
+                    )
                 }
             }
             // Replays a line of history, writes the session it took up to `loaded` in the
@@ -90,7 +127,35 @@ fn main() {
                     std::path::Path::new(cwd).join("loaded"),
                     sid.as_str().unwrap_or(""),
                 );
-                send(&json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+                send(
+                    &json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": config_options(&mode, &model)}}),
+                );
+            }
+            "session/set_config_option" => {
+                let p = &m["params"];
+                let value = p["value"].as_str().unwrap_or("").to_string();
+                let modes = ["default", "acceptEdits", "plan", "bypassPermissions"];
+                let models = ["default", "opus", "haiku"];
+                let ok = match p["configId"].as_str() {
+                    Some("mode") if !stuck && modes.contains(&value.as_str()) => {
+                        mode = value;
+                        true
+                    }
+                    Some("model") if models.contains(&value.as_str()) => {
+                        model = value;
+                        true
+                    }
+                    _ => false,
+                };
+                if ok {
+                    send(
+                        &json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": config_options(&mode, &model)}}),
+                    );
+                } else {
+                    send(
+                        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "not a setting here"}}),
+                    );
+                }
             }
             "session/prompt" => {
                 let sid = m["params"]["sessionId"].clone();
@@ -100,10 +165,32 @@ fn main() {
                     .flatten()
                     .filter_map(|p| p["text"].as_str())
                     .collect();
+                if text.contains("quota-error") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Claude AI usage limit reached|1767225600"}}),
+                    );
+                    continue;
+                }
                 if text.contains("exit") {
                     std::process::exit(3);
                 }
                 let mut answer = String::new();
+                if text.contains("switch") {
+                    mode = "plan".into();
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "config_option_update", "configOptions": config_options(&mode, &model)}}}),
+                    );
+                    let sub = config_options("acceptEdits", &model);
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "config_option_update", "configOptions": sub,
+                            "_meta": {"claudeCode": {"parentToolUseId": "toolu_1"}}}}}),
+                    );
+                }
+                if text.contains("options?") {
+                    answer = format!(" [mode={mode} model={model}]");
+                }
                 if text.contains("permission") {
                     next += 1;
                     send(
@@ -134,7 +221,11 @@ fn main() {
                     send(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": stop}}));
                     continue;
                 }
-                let reply = format!("echo: {text}{answer}");
+                let reply = if text.contains("hit-limit") {
+                    "You've hit your limit · resets 7pm (Europe/Istanbul)".to_string()
+                } else {
+                    format!("echo: {text}{answer}")
+                };
                 let third = reply.len().div_ceil(3);
                 let chars: Vec<char> = reply.chars().collect();
                 for part in chars.chunks(third.max(1)) {

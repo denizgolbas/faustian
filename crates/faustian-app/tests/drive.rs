@@ -41,6 +41,11 @@ struct Run {
 
 impl Run {
     fn start(s: &Scratch, drv: &client::Scratch) -> Run {
+        Run::start_with(s, drv, &[])
+    }
+
+    /// [`Run::start`] with more variables for the app (`LANG`, …).
+    fn start_with(s: &Scratch, drv: &client::Scratch, env: &[(&str, &str)]) -> Run {
         drv.write_auth_file().unwrap();
         let listener = Listener::bind().unwrap();
         std::fs::create_dir_all(s.work()).unwrap();
@@ -58,6 +63,7 @@ impl Run {
             .env("FAUSTIAN_HOME", s.home())
             .env("FAUSTIAN_TEST_ACP", ACP)
             .env_remove("FAUSTIAN_HUBD")
+            .envs(env.iter().copied())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -178,6 +184,113 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let steps = chat(&r, "merhaba").map(drop);
+    r.end(steps, "quit");
+}
+
+/// The chat page as the user sees it: the agent's mark before its answer (its initials and
+/// Claude's logo, drawn from the chat's header), the composer's buttons no hub op answers
+/// hidden ("+", "/", the work mode) and v2's strings in Turkish for a Turkish user.
+#[test]
+fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turkish() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", "")]);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const css = getComputedStyle(document.documentElement); \
+                const av = css.getPropertyValue('--agent-av'); \
+                const b64 = (av.match(/base64,([^\"')]+)/) || [])[1]; \
+                const shown = (a) => { const b = document.querySelector(`#bar [data-act=\"${a}\"]`); \
+                  return b ? getComputedStyle(b).display : 'missing'; }; \
+                return JSON.stringify({ name: css.getPropertyValue('--agent-name').trim(), \
+                  mark: b64 ? atob(b64) : '', attach: shown('attach'), commands: shown('commands'), \
+                  mode: shown('mode'), go: getComputedStyle(document.getElementById('go')).display, \
+                  placeholder: document.getElementById('input').placeholder });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        let name = seen["name"]
+            .as_str()
+            .unwrap_or("")
+            .trim_matches('"')
+            .to_string();
+        assert!(!name.is_empty(), "no agent name: {seen}");
+        let mark = seen["mark"].as_str().unwrap_or("");
+        let initials: String = name
+            .split_whitespace()
+            .filter_map(|w| w.chars().next())
+            .take(2)
+            .collect::<String>()
+            .to_uppercase();
+        assert!(
+            mark.contains(&format!(">{initials}</text>")),
+            "no initials in {mark}"
+        );
+        assert!(mark.contains("<image"), "no logo in the mark: {mark}");
+        for b in ["attach", "commands", "mode"] {
+            assert_eq!(seen[b], "none", "{b} is shown: {seen}");
+        }
+        assert_ne!(seen["go"], "none", "the send button stays: {seen}");
+        assert_eq!(
+            seen["placeholder"],
+            format!("{name} ajanına yaz…"),
+            "v2's Turkish strings"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A chat whose agent cannot start ends failed with the hub's reason and what to do in its last
+/// notice; the page draws that one as an error (not v2's small faint notice), selectable.
+#[test]
+fn a_chat_whose_agent_cannot_start_shows_why_as_an_error() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let missing = s.dir.path().join("no-such-agent");
+    let missing = missing.to_str().unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ACP", missing)]);
+    let steps = (|| {
+        open_chat(&r)?;
+        let failed = r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .notice.fa-failed", "text": "send your message again",
+                "timeout_ms": 20000}),
+        )?;
+        let text = failed["text"].as_str().unwrap_or_default().to_string();
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const ns = document.querySelectorAll('#log > .notice'); \
+                const n = ns[ns.length - 1]; const c = getComputedStyle(n); \
+                return JSON.stringify({ marked: n.classList.contains('fa-failed'), \
+                  others: document.querySelectorAll('#log > .notice.fa-failed').length, \
+                  color: c.color, border: c.borderTopStyle, select: c.userSelect || c.webkitUserSelect, \
+                  size: c.fontSize });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(seen["marked"], true, "the last notice: {seen}; {text}");
+        assert_eq!(seen["others"], 1, "only the reason: {seen}");
+        assert_eq!(seen["border"], "solid", "{seen}");
+        assert_eq!(seen["size"], "13px", "{seen}");
+        assert_ne!(seen["select"], "none", "{seen}");
+        // Not v2's faint notice colour: red more than anything else.
+        let rgb: Vec<u32> = seen["color"]
+            .as_str()
+            .unwrap_or("")
+            .trim_start_matches("rgb(")
+            .trim_end_matches(')')
+            .split(',')
+            .filter_map(|x| x.trim().parse().ok())
+            .collect();
+        assert!(
+            rgb.len() >= 3 && rgb[0] > rgb[1] + 40 && rgb[0] > rgb[2] + 40,
+            "{seen}"
+        );
+        Ok(())
+    })();
     r.end(steps, "quit");
 }
 

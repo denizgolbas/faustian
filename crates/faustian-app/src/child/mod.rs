@@ -1,5 +1,5 @@
-//! Linux and Windows: the island host (`host`) for the shared window (`crate::window`), and
-//! until that window is built here, a smoke run of the host with the shell page.
+//! Linux and Windows: the app's run loop and the island host (`host`) for the shared window
+//! (`crate::window`).
 //!
 //! On these two the web view is a child window of the GPUI window (WebKitGTK on X11,
 //! WebView2), from the shared `fa-island-host` crate; `host` gives it the interface the
@@ -7,199 +7,126 @@
 
 pub mod host;
 
-use std::{
-    rc::Rc,
-    sync::mpsc,
-    time::{Duration, Instant},
-};
+use std::time::Instant;
 
-use fa_island_proto::IslandBridge;
-use faustian_app::{Args, TOP_BAR_HEIGHT, event_line, shell};
-use gpui::{
-    App, AppContext as _, Bounds, Context, IntoElement, ParentElement, Render, Styled, Window,
-    WindowBounds, WindowOptions, div, px, rgb, size,
-};
-use host::{Inbox, Incoming, Island, Spec};
-use s1_bridge::{origin::Platform, session::Inbound};
+use crate::drive;
+use crate::window::{AppWindow, ms};
+use faustian_app::{Args, TOP_BAR_HEIGHT};
+use gpui::{App, AppContext as _, Bounds, Window, WindowBounds, WindowOptions, px, size};
 use serde_json::json;
 
-const TICK: Duration = Duration::from_millis(16);
-/// A smoke run without `--exit-after-ms` ends after this long.
-const SMOKE_LIMIT: Duration = Duration::from_secs(60);
-
-fn report(event: &str, fields: serde_json::Value) {
-    println!("{}", event_line(event, fields));
-}
-
-fn ms(since: Instant) -> f64 {
-    (since.elapsed().as_secs_f64() * 10_000.0).round() / 10.0
-}
-
-/// The shell island under a top bar, as the window lays it out.
-struct ShellOnly {
-    island: Island,
-    inbox: Inbox,
-    bridge: IslandBridge,
-}
-
-impl ShellOnly {
-    /// What the page said since the last tick. True once it said it is ready.
-    fn take(&mut self) -> bool {
-        let incoming = std::mem::take(&mut *self.inbox.borrow_mut());
-        let mut ready = false;
-        for item in incoming {
-            match item {
-                Incoming::Message { at, from, raw } => {
-                    let got = self.bridge.receive(&from, &raw, at);
-                    if let Some(reply) = &got.reply {
-                        self.island.post(&reply.to_page_script());
-                    }
-                    ready |= matches!(got.inbound, Inbound::Ready(_));
-                }
-                Incoming::NavigationDenied(url) => report("navigation_denied", json!({"url": url})),
-                Incoming::NewWindowDenied(url) => report("new_window_denied", json!({"url": url})),
-            }
-        }
-        ready
-    }
-}
-
-impl Render for ShellOnly {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(rgb(0x1e1f24))
-            .child(div().h(px(TOP_BAR_HEIGHT)).flex_none().bg(rgb(0x2a2c33)))
-            .child(div().flex_1().relative().child(self.island.view.clone()))
-    }
-}
-
-/// The shell page as this OS's island: its files and its navigation rule, under the plan's
-/// island CSP.
-fn shell_spec() -> Spec {
-    Spec::new(
-        shell::start(Platform::current()),
-        |url| shell::serve(url, Platform::current()),
-        |url| shell::allow(url, Platform::current()),
-    )
-}
-
-/// `--smoke` on Linux and Windows: a window with the shell island, through `host`. Exit 0
-/// when the shell page said `sys.ready` over the bridge and its title was read back, 1 when
-/// that did not happen in time. The window is a real one (the web view is its child
-/// window): for CI runners and Xvfb.
-///
-/// Anything else is not there yet: the app's window is built for macOS only (exit 3).
+/// Opens the window and runs until it is closed, the exit timer fires, or a smoke run is
+/// done (exit 0). A window that cannot open, or a smoke run not ready before the exit
+/// timer, exits 1. The same as `mac::run`, except for hidden runs: here the web view is a
+/// child window, and a page in a window that is not shown gets no frames and never says it
+/// is ready (seen with WebKitGTK: it still calls itself visible). So a hidden run on Linux
+/// and Windows shows the window without giving it the focus, and says so (`shown_anyway`).
+/// Hidden runs here are for CI runners and Xvfb, not for a desk.
 pub fn run(args: Args) -> i32 {
-    if !args.smoke {
-        report(
-            "unsupported",
-            json!({"msg": "the app's window is macOS-only so far; --smoke tries the island host"}),
+    let started = Instant::now();
+    // The test driver connects before any window exists: a refused run draws nothing.
+    if let Err(e) = drive::start(&args) {
+        println!(
+            "{}",
+            faustian_app::event_line("error", json!({"stage": "automation", "msg": e}))
         );
         return 3;
     }
-    let started = Instant::now();
-    let limit = args.exit_after.unwrap_or(SMOKE_LIMIT);
+    let exit_after = args.effective_exit_after();
+    let smoke =
+        args.smoke || args.smoke_chat.is_some() || args.smoke_reopen || args.smoke_shell.is_some();
     gpui_platform::application().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(900.0), px(600.0 + TOP_BAR_HEIGHT)), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            ..Default::default()
-        };
-        let opened = cx.open_window(options, move |window: &mut Window, cx: &mut App| {
-            report("window_open", json!({"ms": ms(started)}));
-            let platform = Platform::current();
-            let spec = shell_spec();
-            let inbox: Inbox = Rc::default();
-            // Inside the update, as the shared window calls it.
-            let island = match Island::create(spec, inbox.clone(), window, cx) {
-                Ok(island) => island,
-                Err(e) => {
-                    report("error", json!({"stage": "island", "msg": e.to_string()}));
-                    std::process::exit(1);
-                }
-            };
-            island.view.set_background(rgb(0x0e0e11), cx);
-            report("island_created", json!({"ms": ms(started)}));
-            let bridge = IslandBridge::new(shell::KIND, platform, false)
-                .expect("the schema knows the shell kind");
-            cx.new(|_| ShellOnly {
-                island,
-                inbox,
-                bridge,
-            })
-        });
-        cx.spawn(async move |cx| {
-            let window = match opened.await {
-                Ok(window) => window,
-                Err(e) => {
-                    report(
-                        "error",
-                        json!({"stage": "open_window", "msg": e.to_string()}),
-                    );
-                    std::process::exit(1);
-                }
-            };
-            // The page's answer to a read may come on the engine's thread.
-            let (title_tx, title_rx) = mpsc::channel::<String>();
-            let mut ready = false;
-            loop {
-                cx.background_executor().timer(TICK).await;
-                let tx = title_tx.clone();
-                let now_ready = window.update(cx, |shell, _, _| {
-                    let ready = shell.take();
-                    if ready {
-                        shell.island.read("document.title", move |json| {
-                            let _ = tx.send(json);
-                        });
-                    }
-                    ready
-                });
-                match now_ready {
-                    Ok(true) => {
-                        ready = true;
-                        report("ready", json!({"ms": ms(started)}));
-                    }
-                    Ok(false) => {}
-                    Err(_) => std::process::exit(1),
-                }
-                if let Ok(title) = title_rx.try_recv() {
-                    report("page_read", json!({"ms": ms(started), "title": title}));
-                    std::process::exit(if ready { 0 } else { 1 });
-                }
-                if started.elapsed() > limit {
-                    report("timeout_quit", json!({"ms": ms(started)}));
-                    std::process::exit(1);
-                }
+        // The last window closed: the app ends (the window has told the hub by then).
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
             }
         })
         .detach();
+        let bounds = Bounds::centered(None, size(px(1100.0), px(720.0 + TOP_BAR_HEIGHT)), cx);
+        if args.hidden {
+            println!(
+                "{}",
+                faustian_app::event_line(
+                    "shown_anyway",
+                    json!({"msg": "a hidden run shows its window on this OS, without focus"})
+                )
+            );
+        }
+        let mut options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            show: true,
+            focus: !args.hidden,
+            ..Default::default()
+        };
+        drive::window_options(&mut options);
+        let opened = cx.open_window(options, move |window: &mut Window, cx: &mut App| {
+            println!(
+                "{}",
+                faustian_app::event_line("window_open", json!({"ms": ms(started)}))
+            );
+            cx.new(|cx| AppWindow::new(&args, started, window, cx))
+        });
+        cx.spawn(async move |_cx| {
+            if let Err(e) = opened.await {
+                println!(
+                    "{}",
+                    faustian_app::event_line(
+                        "error",
+                        json!({"stage": "open_window", "msg": e.to_string()})
+                    )
+                );
+                // GPUI's quit ends the process with 0: a failure exits here.
+                std::process::exit(1);
+            }
+        })
+        .detach();
+        if let Some(after) = exit_after {
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(after).await;
+                println!(
+                    "{}",
+                    faustian_app::event_line("timeout_quit", json!({"ms": ms(started)}))
+                );
+                if smoke {
+                    // Not ready in time; GPUI's quit would end the process with 0.
+                    std::process::exit(1);
+                }
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        }
     });
     0
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use faustian_app::shell;
+    use s1_bridge::origin::{self, Platform};
 
-    /// What the smoke run gives the host: the shell's own start page is served, another
-    /// island's is not, and the page may not connect anywhere.
+    use fa_island_host::Spec;
+
+    /// The shell page as this OS's island, as the window hands it to the host: its own start
+    /// page is served, another island's is not, and the page may not connect anywhere.
     #[test]
     fn the_shell_spec_serves_its_start_page_under_a_csp_that_does_not_connect() {
-        let spec = shell_spec();
+        let spec = Spec::new(
+            shell::start(Platform::current()),
+            |url| shell::serve(url, Platform::current()),
+            |url| shell::allow(url, Platform::current()),
+        );
         let page = fa_island_host::respond(&spec, &spec.start);
         assert_eq!(page.status().as_u16(), 200, "{}", spec.start);
         let csp = page.headers()["content-security-policy"].to_str().unwrap();
         assert!(csp.contains("connect-src 'none'"), "{csp}");
-        assert_eq!(fa_island_host::csp_of(&spec), s1_bridge::origin::CSP);
-        let other = s1_bridge::origin::start_url("chat", "/index.html");
+        assert_eq!(fa_island_host::csp_of(&spec), origin::CSP);
+        let other = origin::start_url("chat", "/index.html");
         assert_eq!(
             fa_island_host::respond(&spec, &other).status().as_u16(),
             404
         );
-        assert!((spec.allow)(&s1_bridge::origin::url(
+        assert!((spec.allow)(&origin::url(
             shell::KIND,
             "/index.html",
             Platform::current()

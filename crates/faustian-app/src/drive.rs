@@ -364,16 +364,13 @@ mod on {
                     return;
                 };
                 let js = script(&m, &p, re);
-                // `island` names one (`shell`, `chat`); else the one shown in front.
-                let name = p["island"].as_str().map(str::to_string);
-                let sent = this.update(cx, |w, _| {
-                    match name.as_deref().map_or(w.island(), |n| w.island_named(n)) {
-                        Some(island) => {
-                            island.read(&js, move |v| answers.lock().unwrap().push((re, v)));
-                            true
-                        }
-                        None => false,
+                // "island": "shell" | "chat" names one; without it, the one in front.
+                let sent = this.update(cx, |w, _| match w.island_named(p["island"].as_str()) {
+                    Some(island) => {
+                        island.read(&js, move |v| answers.lock().unwrap().push((re, v)));
+                        true
                     }
+                    None => false,
                 });
                 if !matches!(sent, Ok(true)) {
                     with(|d| d.answer_island(re, json!({"err": "no island"}).to_string()));
@@ -394,7 +391,7 @@ mod on {
                 let path = PathBuf::from(p["path"].as_str().unwrap_or_default());
                 let sent = this.update(cx, |w, _| {
                     let place = w.chat_place();
-                    let Some(island) = w.island_named(&name) else {
+                    let Some(island) = w.island_named(Some(&name)) else {
                         return false;
                     };
                     island.snapshot(move |png| {

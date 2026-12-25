@@ -1,0 +1,264 @@
+//! A chat's settings (model, mode) as its agent offers them (ACP `configOptions`): they are in
+//! the chat's row and meta while its agent runs, `chat.option` sets one on the agent, and the
+//! agent's own changes show (a subagent's do not). A mode that lets the agent act without
+//! asking is set only when confirmed, and a chat whose agent starts in one is set back to a
+//! mode that asks before its first message goes (an agent that cannot be set back is stopped).
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use faustian_link::LinkError;
+use faustian_proto::ErrorCode;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fo")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+fn code(r: Result<Value, LinkError>) -> Option<ErrorCode> {
+    match r {
+        Err(LinkError::Hub { code, .. }) => code,
+        other => panic!("expected the hub's error, got {other:?}"),
+    }
+}
+
+/// Reads the chat's page until `want` holds for it; that page.
+async fn page_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let page = c
+                .call_raw("chat.page", json!({"chat": chat}))
+                .await
+                .unwrap();
+            if want(&page) {
+                return page;
+            }
+        }
+    })
+    .await
+    .expect("in time")
+}
+
+fn texts(page: &Value, kind: &str) -> Vec<String> {
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == kind)
+        .map(|i| i["text"].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
+/// The current value of the option `id` in a list of option rows.
+fn current<'a>(options: &'a Value, id: &str) -> &'a Value {
+    options
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == id)
+        .map(|o| &o["current"])
+        .unwrap_or(&Value::Null)
+}
+
+async fn ends(pid: u32) {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the process ends within 10 s");
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    ends(pid).await;
+}
+
+async fn start(c: &HubClient, folder: &Path, prompt: Option<&str>) -> String {
+    std::fs::create_dir_all(folder).unwrap();
+    let mut args = json!({"account": "claude", "folder": folder.to_string_lossy()});
+    if let Some(p) = prompt {
+        args["prompt"] = json!(p);
+    }
+    let r = c.call_raw("agent.start", args).await.unwrap();
+    r["chat"].as_str().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_lists_its_agents_settings_and_sets_them() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let chat = start(&c, &dir.path().join("work"), None).await;
+    let page = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle"
+            && p["meta"]["options"]
+                .as_array()
+                .is_some_and(|o| !o.is_empty())
+    })
+    .await;
+    let options = &page["meta"]["options"];
+    assert_eq!(current(options, "mode"), "default");
+    assert_eq!(options[1]["choices"].as_array().unwrap().len(), 3);
+    assert_eq!(options[0]["currentName"], "Default");
+    let rows = c.call_raw("chats.list", json!({})).await.unwrap();
+    assert_eq!(&rows[0]["options"], options, "the row has them too");
+
+    let set = |option: &str, value: &str, confirmed: Option<&str>| {
+        let mut args = json!({"chat": chat, "option": option, "value": value});
+        if let Some(y) = confirmed {
+            args["confirmed"] = json!(y);
+        }
+        c.call_raw("chat.option", args)
+    };
+    let r = set("model", "opus", None).await.unwrap();
+    assert_eq!(current(&r["options"], "model"), "opus");
+    let r = set("mode", "plan", None).await.unwrap();
+    assert_eq!(current(&r["options"], "mode"), "plan");
+
+    // Acting without asking: only when confirmed.
+    for (value, confirmed) in [
+        ("bypassPermissions", None),
+        ("acceptEdits", None),
+        ("bypassPermissions", Some("no")),
+    ] {
+        assert_eq!(
+            code(set("mode", value, confirmed).await),
+            Some(ErrorCode::NeedsConfirm),
+            "{value} with {confirmed:?}"
+        );
+    }
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(
+        current(&page["meta"]["options"], "mode"),
+        "plan",
+        "unchanged"
+    );
+    assert_eq!(
+        code(set("mode", "nope", None).await),
+        Some(ErrorCode::BadArgs)
+    );
+    assert_eq!(
+        code(set("effort", "high", None).await),
+        Some(ErrorCode::NotFound)
+    );
+    let r = set("mode", "bypassPermissions", Some("yes")).await.unwrap();
+    assert_eq!(current(&r["options"], "mode"), "bypassPermissions");
+    let r = set("mode", "acceptEdits", Some("acceptEdits"))
+        .await
+        .unwrap();
+    assert_eq!(
+        current(&r["options"], "mode"),
+        "acceptEdits",
+        "or its value typed"
+    );
+
+    // The agent has them: its echo says so.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "options?"}))
+        .await
+        .unwrap();
+    page_until(&c, &chat, |p| {
+        texts(p, "agent")
+            .iter()
+            .any(|t| t.contains("[mode=acceptEdits model=opus]"))
+    })
+    .await;
+
+    // The agent's own change shows; a subagent's (sent after it) does not.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "switch"}))
+        .await
+        .unwrap();
+    let page = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle" && texts(p, "agent").iter().any(|t| t == "echo: switch")
+    })
+    .await;
+    assert_eq!(current(&page["meta"]["options"], "mode"), "plan");
+
+    // No agent, no settings.
+    c.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let history = c.call_raw("chats.history", json!({})).await.unwrap();
+    assert_eq!(history[0]["options"], json!([]));
+    assert_eq!(
+        code(set("model", "haiku", None).await),
+        Some(ErrorCode::NotFound)
+    );
+    stop(c, &root).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_that_starts_acting_without_asking_is_set_to_a_mode_that_asks() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+
+    let chat = start(&c, &dir.path().join("auto-mode"), Some("options?")).await;
+    let page = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle" && texts(p, "agent").iter().any(|t| t.starts_with("echo:"))
+    })
+    .await;
+    assert_eq!(
+        texts(&page, "agent"),
+        ["echo: options? [mode=default model=default]"]
+    );
+    let notices = texts(&page, "notice");
+    assert!(
+        notices
+            .iter()
+            .any(|n| n.contains("Bypass Permissions") && n.contains("set to Default")),
+        "{notices:?}"
+    );
+    assert_eq!(current(&page["meta"]["options"], "mode"), "default");
+
+    // One that cannot be set back is stopped before the message goes.
+    let folder = dir.path().join("stuck-mode");
+    let chat = start(&c, &folder, Some("options?")).await;
+    let page = page_until(&c, &chat, |p| p["meta"]["state"] == "failed").await;
+    assert!(texts(&page, "agent").is_empty(), "the message did not go");
+    let notices = texts(&page, "notice");
+    assert!(
+        notices
+            .iter()
+            .any(|n| n.contains("could not be set to Default")),
+        "{notices:?}"
+    );
+    assert_eq!(page["meta"]["options"], json!([]));
+    let pid: u32 = std::fs::read_to_string(folder.join("stub.pid"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    ends(pid).await;
+    stop(c, &root).await;
+}

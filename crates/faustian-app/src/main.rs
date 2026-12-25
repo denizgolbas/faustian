@@ -3,11 +3,11 @@
 //! event per line on stdout. `--hub-check` connects to the hub (starting it) without a window;
 //! `--hubd` is the hub itself (faustiand), as the app starts it.
 
-// The Linux and Windows island host, and a smoke run of it with the shell page.
+// Linux and Windows: the run loop and the island host.
 #[cfg(any(target_os = "linux", windows))]
 mod child;
-/// The test driver (`--automation`, cargo feature `automation`; macOS only so far).
-// Until `child::run` opens the shared window, the Linux and Windows builds only compile it.
+/// The test driver (`--automation`, cargo feature `automation`; its hooks are macOS-only so
+/// far, so parts of it and of the window are unused on Linux and Windows).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod drive;

@@ -339,7 +339,8 @@ impl AppWindow {
                 }
                 // The driver's `island.wait_for` answers from either page.
                 Inbound::App(env) if drive::on_page(&env) => {}
-                Inbound::App(env) if self.focus_state.on_page(&env) => {}
+                Inbound::App(env) if self.focus_state.on_page(faustian_app::focus::SHELL, &env) => {
+                }
                 Inbound::App(env) => {
                     let _ = self.to_shell.send(ShellIn::App(env));
                 }
@@ -376,7 +377,8 @@ impl AppWindow {
                     }
                     Inbound::App(env) if drive::on_page(&env) => {}
                     // `focus.*` and `key.*` are the window's, not the pane's.
-                    Inbound::App(env) if self.focus_state.on_page(&env) => {}
+                    Inbound::App(env)
+                        if self.focus_state.on_page(faustian_app::focus::CHAT, &env) => {}
                     Inbound::App(env) => {
                         let _ = c.to_pane.send(PageIn::App(env));
                     }
@@ -558,16 +560,6 @@ impl AppWindow {
         }
     }
 
-    /// One island by name, for the driver's pictures: `shell`, or `chat` (none while frozen).
-    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
-    pub(crate) fn island_named(&self, name: &str) -> Option<&Island> {
-        match name {
-            "shell" => self.shell.as_ref().map(|p| &p.island),
-            "chat" => self.chat.as_ref()?.page.as_ref().map(|p| &p.island),
-            _ => None,
-        }
-    }
-
     /// Where the chat island is drawn in the island area: `None` when no chat is drawn,
     /// `Some(None)` over the whole area (before the shell said where), else the shell's slot
     /// (logical px: x, y, w, h).
@@ -638,12 +630,25 @@ impl AppWindow {
                     report("chat_hidden", json!({"ms": ms(self.started), "chat": chat}));
                 }
             }
-            PaneApp::Failed { op, chat, why } => {
+            // A call on a chat was answered; an error shows in the status line.
+            PaneApp::Called {
+                method,
+                chat,
+                error,
+            } => {
                 report(
-                    "chat_call_failed",
-                    json!({"op": op, "chat": chat, "why": why}),
+                    "chat_call",
+                    json!({"method": method, "chat": chat, "error": error}),
                 );
-                self.status = format!("{op}: {why}");
+                if let Some(why) = error {
+                    self.status = format!("{method}: {why}");
+                }
+            }
+            // The dialog's "Giriş yap": the app has no sign-in of its own yet, so it says so
+            // (the agent's own sign-in, as v2 opened it, comes with the accounts work).
+            PaneApp::SignIn(account) => {
+                report("sign_in", json!({"account": account}));
+                self.status = format!("{account}: giriş uygulamada henüz yok");
             }
         }
         cx.notify();

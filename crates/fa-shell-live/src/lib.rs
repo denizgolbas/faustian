@@ -48,6 +48,10 @@ pub enum ShellIn {
     Resume(String),
     /// The app sets or clears a mark on a chat.
     Flag { chat: String, flag: Flag, on: bool },
+    /// The app goes on with a chat's interrupted turn.
+    Continue(String),
+    /// A sign-in was done (after `App::SignIn`): the accounts are read again.
+    Accounts,
 }
 
 /// What the shell pane asks of the window.
@@ -109,6 +113,8 @@ pub async fn run(
                 Some(ShellIn::Rename { chat, nickname }) => outs = pane.rename(&chat, &nickname),
                 Some(ShellIn::Resume(chat)) => outs = pane.resume(&chat),
                 Some(ShellIn::Flag { chat, flag, on }) => outs = pane.flag(&chat, flag, on),
+                Some(ShellIn::Continue(chat)) => outs = pane.go_on(&chat),
+                Some(ShellIn::Accounts) => outs = pane.read_accounts(),
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {

@@ -14,6 +14,9 @@
 //   host → page
 //   shell.state {page: "v2", data}   {type: "state", …data}
 //   shell.pageMsg {page: "v2", msg}  msg as it is ({type: "areaMsg", area, msg}, …)
+//   shell.pageMsg {page: <other>, msg}  a "faustian-page" event on window, detail {page, msg}:
+//                                    for this app's own scripts on the page (focus-start.js
+//                                    listens for page "focus")
 //
 // The agents area lays a chat over its middle column (`#root .ajan .slot`); here the chat is a
 // native island, so its place is sent to the host whenever it may have moved:
@@ -100,7 +103,12 @@
     tell();
   });
   B.on("shell.pageMsg", (env) => {
-    if (env.b && env.b.page === "v2" && env.b.msg) deliver(env.b.msg);
+    if (!env.b || typeof env.b.page !== "string") return;
+    if (env.b.page === "v2") {
+      if (env.b.msg) deliver(env.b.msg);
+    } else if (env.b.page !== "layout") {
+      window.dispatchEvent(new CustomEvent("faustian-page", { detail: { page: env.b.page, msg: env.b.msg } }));
+    }
   });
   B.hello({ kind: "shell", page: "faustian-app-shell-0.1.0", caps: [] }).then(
     () => {

@@ -26,6 +26,11 @@
 //!   `important` (saved with the chat; its row says so)
 //! - `chat.rename {chat, nickname}` → `{chat, nickname}`: trimmed, at most 200 characters; one
 //!   another chat has (as a nickname or a key) is refused, so a nickname names one chat
+//! - `chat.option {chat, option, value, confirmed?}` → `{chat, options}`: sets one of the chat's
+//!   settings (its row's and meta's `options`, the agent's ACP `configOptions`) on its running
+//!   agent ([`crate::options`]); a mode that acts without asking needs `confirmed` ("yes" or the
+//!   value), else `NEEDS_CONFIRM`. A chat whose agent starts in such a mode is set back to one
+//!   that asks, with a notice, before its first message goes.
 //! - `permission.answer {chat, item, option}` → `{chat, decision, decidedBy}`: answers the
 //!   agent's open permission question (a `permission` item, state `open`; the chat's state is
 //!   `permission` meanwhile) with an "allow once" or "reject" option. Questions still open when
@@ -53,12 +58,15 @@
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
 use crate::chats::{Chat, Sub, TAIL, delta};
+use crate::limit;
+use crate::options;
 use faustian_agent::{
     self as agent, Agent, AgentEvent, ClaudeOpts, PermAnswer, PermissionId, PermissionPolicy,
     SessionId, SessionOpts, StopReason,
 };
 use faustian_hub_wire::{Conn, Handler, HubError, Lane};
 use faustian_proto::{Call, ErrorCode};
+use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -189,6 +197,16 @@ fn cancel_perms(e: &mut Entry) {
     if e.chat.state == "permission" {
         e.chat
             .set_state(if e.session.busy { "running" } else { "idle" });
+    }
+}
+
+/// A turn ended on `error` (or its agent's last words): on the usage limit, or cut off.
+fn stopped_by(e: &mut Entry, error: &str) {
+    if limit::is_limit_error(error) {
+        e.chat
+            .set_stop("limit", limit::resets_at(error, Timestamp::now()));
+    } else {
+        e.chat.set_stop("interrupted", None);
     }
 }
 
@@ -609,15 +627,7 @@ impl Hub {
                     return;
                 };
                 match loaded {
-                    Ok(()) => {
-                        self.with_chat(&key, |e| {
-                            e.session.session_id = Some(old);
-                            e.session.saved_session = None;
-                            e.chat.set_state("idle");
-                        });
-                        self.next_turn(&key);
-                        return;
-                    }
+                    Ok(()) => return self.session_opened(&key, &agent, old).await,
                     Err(e) => format!("the agent could not take up its earlier session ({e})"),
                 }
             } else {
@@ -656,12 +666,162 @@ impl Hub {
                 return;
             }
         };
-        self.with_chat(&key, |e| {
+        self.session_opened(&key, &agent, sid).await;
+    }
+
+    /// The agent's session is open: the chat takes its settings, set back first from a mode
+    /// that acts without asking (the hub never starts a chat in one; an agent that cannot be set
+    /// back is stopped), and its waiting message goes.
+    async fn session_opened(self: &Arc<Self>, key: &str, agent: &Arc<Agent>, sid: SessionId) {
+        let rows = options::parse(&agent.config_options(&sid));
+        let mut notice = None;
+        if let Some((id, value, from, to)) = options::safe_start(&rows) {
+            let set =
+                tokio::time::timeout(start_limit(), agent.set_config_option(&sid, &id, &value))
+                    .await;
+            if !self.is_current(key, agent) {
+                return;
+            }
+            let still = match &set {
+                Ok(Ok(now)) => options::safe_start(&options::parse(now)).is_some(),
+                _ => true,
+            };
+            if still {
+                let why = match set {
+                    Ok(Err(e)) => format!(" ({e})"),
+                    _ => String::new(),
+                };
+                self.with_chat(key, |e| e.session.agent = None);
+                self.with_chat(key, |e| {
+                    e.chat.close_open();
+                    e.chat.add(
+                        "notice",
+                        &format!(
+                            "The agent started in {from}, which acts without asking, and could \
+                             not be set to {to}{why}; it was stopped. Send your message again to \
+                             start it anew."
+                        ),
+                    );
+                    e.chat.set_state("failed");
+                });
+                agent.shutdown_with(Duration::from_secs(1)).await;
+                return;
+            }
+            notice = Some(format!(
+                "The agent started in {from}, which acts without asking; the chat is set to \
+                 {to}. Choose another mode in the chat's settings."
+            ));
+        }
+        let rows = options::parse(&agent.config_options(&sid));
+        self.with_chat(key, |e| {
+            if let Some(n) = &notice {
+                e.chat.add("notice", n);
+            }
+            e.chat.set_options(rows);
             e.session.session_id = Some(sid);
             e.session.saved_session = None;
             e.chat.set_state("idle");
         });
-        self.next_turn(&key);
+        self.next_turn(key);
+    }
+
+    /// `chat.option`: sets one of the chat's settings on its agent (answered once the agent
+    /// has). A mode that acts without asking needs `confirmed` ("yes" or its value).
+    fn set_option(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let go = (|| {
+            let name = args
+                .get("chat")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("chat.option needs chat"))?;
+            let option = args
+                .get("option")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("chat.option needs option"))?;
+            let value = args
+                .get("value")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("chat.option needs value"))?;
+            let mut chats = self.chats.lock().unwrap();
+            let e = Self::find(&mut chats, name)
+                .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+            let row = e
+                .chat
+                .options
+                .iter()
+                .find(|o| o["id"] == option)
+                .ok_or_else(|| {
+                    HubError::new(
+                        ErrorCode::NotFound,
+                        format!(
+                            "the chat has no setting {option:?} (its agent may not be running)"
+                        ),
+                    )
+                })?;
+            let choice = row["choices"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|c| c["value"] == value)
+                .ok_or_else(|| bad(format!("{value:?} is not a choice of {option:?}")))?;
+            if options::is_automatic(row, value) {
+                let confirmed = args.get("confirmed").and_then(Value::as_str);
+                if !matches!(confirmed, Some(c) if c == "yes" || c == value) {
+                    let label = choice["name"].as_str().unwrap_or(value);
+                    return Err(HubError::new(
+                        ErrorCode::NeedsConfirm,
+                        format!(
+                            "{label} lets the agent act without asking; send confirmed: \"yes\" \
+                             to choose it"
+                        ),
+                    ));
+                }
+            }
+            let (Some(agent), Some(sid)) = (e.session.agent.clone(), e.session.session_id.clone())
+            else {
+                return Err(HubError::new(
+                    ErrorCode::Failed,
+                    "the chat's agent is not running",
+                ));
+            };
+            Ok((
+                e.chat.key.clone(),
+                agent,
+                sid,
+                option.to_string(),
+                value.to_string(),
+            ))
+        })();
+        let (key, agent, sid, option, value) = match go {
+            Ok(go) => go,
+            Err(e) => return conn.reply(id, Err(e)),
+        };
+        let me = self.arc();
+        let conn = conn.clone();
+        tokio::spawn(async move {
+            let set = tokio::time::timeout(
+                start_limit(),
+                agent.set_config_option(&sid, &option, &value),
+            )
+            .await;
+            let r = match set {
+                Ok(Ok(now)) => {
+                    let rows = options::parse(&now);
+                    if me.is_current(&key, &agent) {
+                        me.with_chat(&key, |e| e.chat.set_options(rows.clone()));
+                    }
+                    Ok(json!({"chat": key, "options": rows}))
+                }
+                Ok(Err(e)) => Err(HubError::new(
+                    ErrorCode::Failed,
+                    format!("the agent did not take it: {e}"),
+                )),
+                Err(_) => Err(HubError::new(
+                    ErrorCode::Failed,
+                    "the agent did not answer in time",
+                )),
+            };
+            conn.reply(id, r);
+        });
     }
 
     /// Whether `agent` is still the chat's (not closed since).
@@ -806,6 +966,7 @@ impl Hub {
             s.saved_session = Some(sid.0);
         }
         e.chat.close_open();
+        e.chat.options.clear();
         e.chat.set_state("idle");
         e.chat.asleep = true;
         e.chat.closed = true;
@@ -906,6 +1067,19 @@ impl Hub {
                 AgentEvent::TurnEnded { stop, .. } => {
                     cancel_perms(e);
                     e.chat.close_open();
+                    // Claude says the usage limit as an ordinary answer.
+                    match stop {
+                        StopReason::EndTurn | StopReason::Refusal => {
+                            let reply = e.chat.last_reply();
+                            if limit::is_limit_reply(&reply) {
+                                e.chat
+                                    .set_stop("limit", limit::resets_at(&reply, Timestamp::now()));
+                            } else {
+                                e.chat.set_stop("done", None);
+                            }
+                        }
+                        _ => e.chat.set_stop("interrupted", None),
+                    }
                     if !matches!(stop, StopReason::EndTurn | StopReason::Cancelled) {
                         let why = match stop.as_str() {
                             "" => "the turn ended with no reason given".to_string(),
@@ -918,12 +1092,16 @@ impl Hub {
                 AgentEvent::TurnFailed { error, .. } => {
                     cancel_perms(e);
                     e.chat.close_open();
+                    stopped_by(e, &error);
                     e.chat.add("notice", &format!("the turn failed: {error}"));
                     end_turn(e)
                 }
                 // Ended by the hub (it is stopping, or the session never opened): nothing to say.
                 AgentEvent::Exited { .. } if e.session.agent.is_none() => false,
                 AgentEvent::Exited { code, stderr_tail } => {
+                    if e.session.busy || limit::is_limit_error(&stderr_tail) {
+                        stopped_by(e, &stderr_tail);
+                    }
                     cancel_perms(e);
                     e.session.agent = None;
                     e.session.busy = false;
@@ -939,7 +1117,17 @@ impl Hub {
                         format!("{why}: {tail}. Send your message again to start it anew.")
                     };
                     e.chat.add("notice", &text);
+                    e.chat.set_options(Vec::new());
                     e.chat.set_state("failed");
+                    false
+                }
+                AgentEvent::Other { update, .. }
+                    if update["sessionUpdate"] == "config_option_update" =>
+                {
+                    // The agent keeps what it sent (unless a subagent's tool call sent it).
+                    if let (Some(a), Some(sid)) = (&e.session.agent, &e.session.session_id) {
+                        e.chat.set_options(options::parse(&a.config_options(sid)));
+                    }
                     false
                 }
                 _ => false,
@@ -1180,6 +1368,7 @@ impl Handler for Hub {
             "chats.history" => Ok(self.history(&args)),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
+            "chat.option" => return me.set_option(conn, call.id, &args),
             "chat.forget" => self.forget_chat(&args),
             "permission.answer" => self.answer_permission(&args),
             "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),

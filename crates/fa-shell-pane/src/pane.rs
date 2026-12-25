@@ -7,7 +7,9 @@
 //! the area's `newAgent` open the new agent dialog (`shell.pageMsg {page: "v2", msg}` with its
 //! data); its `newStart` becomes `agent.start`, answered `newDone`; `shell.pageMsg {page:
 //! "layout", msg: {slot}}` says where the chat's island goes. A row's `close` becomes
-//! `chat.close`, `forget` `chat.forget`, `rename` `chat.rename`, `flag` `chat.flag`; `route: "history"` fetches
+//! `chat.close`, `forget` `chat.forget`, `rename` `chat.rename` (both by key or by name),
+//! `flag` `chat.flag`, `act: "continue"` `chat.send "Devam et"`; each answered call is said to
+//! the window ([`App::Called`]); `route: "history"` fetches
 //! `chats.history` and draws it, `historyPick` / `historyDays` redraw it, `resume` opens a
 //! closed chat again (`chat.resume`) and shows it. Hub side: the chat list and the accounts
 //! redraw the page; `chat.gone` takes a shown chat that closed away ([`App::Hide`]).
@@ -60,19 +62,24 @@ pub enum App {
     Slot(Option<Slot>),
     /// The new agent dialog opened.
     Dialog,
+    /// Sign this account in (the dialog's "Giriş yap"): the window opens its sign-in (as v2
+    /// did, Claude Code with the account's folder as `CLAUDE_CONFIG_DIR`), then sends
+    /// `ShellIn::Accounts` so the accounts are read again.
+    SignIn(String),
     /// `agent.start` made this chat (it is shown too: an [`App::Show`] follows).
     Started { chat: String, start: Start },
     /// `agent.start` failed.
     StartFailed(String),
     /// The shown chat closed or was deleted: its island goes (nothing is shown over the slot).
     Hide(String),
-    /// A call on a chat failed (`op`: `chat.close`, `chat.forget`, `chat.rename`,
-    /// `chat.flag`, `chat.resume`); `why` as the hub said (`NEEDS_CONFIRM` for a chat at work closed
-    /// without `stop`).
-    Failed {
-        op: &'static str,
+    /// A call on a chat was answered (`method`: `chat.close`, `chat.forget`, `chat.rename`,
+    /// `chat.flag`, `chat.resume`, `chat.send` for "Devam et"): `error` as the hub said, none
+    /// when it was done (`NEEDS_CONFIRM` for a chat at work closed without `stop`). The window
+    /// reports it (`chat_call`) and shows an error in its status.
+    Called {
+        method: &'static str,
         chat: String,
-        why: String,
+        error: Option<String>,
     },
 }
 
@@ -101,12 +108,26 @@ pub enum HubIn {
 /// A tagged call waiting for its answer.
 #[derive(Debug, Clone)]
 enum Waiting {
-    Accounts,
-    Start { start: Start, dialog: bool },
+    /// `dialog`: the new agent dialog is told the accounts too (`newAccounts`).
+    Accounts {
+        dialog: bool,
+    },
+    Start {
+        start: Start,
+        dialog: bool,
+    },
     Close(String),
     Forget(String),
-    Rename { chat: String, nickname: String },
-    Flag { chat: String, flag: Flag, on: bool },
+    Rename {
+        chat: String,
+        nickname: String,
+    },
+    Flag {
+        chat: String,
+        flag: Flag,
+        on: bool,
+    },
+    Continue(String),
     History,
     Resume(String),
 }
@@ -125,8 +146,17 @@ pub struct ShellPane {
     next_tag: u32,
 }
 
-fn failed(op: &'static str, chat: String, why: String) -> Vec<Out> {
-    vec![Out::App(App::Failed { op, chat, why })]
+fn called(method: &'static str, chat: &str, error: Option<String>) -> Out {
+    Out::App(App::Called {
+        method,
+        chat: chat.to_string(),
+        error,
+    })
+}
+
+/// The key the hub answered with, else what was asked (a key or a name).
+fn key_in(v: &Value, asked: &str) -> String {
+    v["chat"].as_str().unwrap_or(asked).to_string()
 }
 
 fn post(t: &str, b: Value) -> Out {
@@ -158,7 +188,11 @@ impl ShellPane {
 
     /// The hub calls to make first: the chat list as a stream, the accounts.
     pub fn start(&mut self) -> Vec<Out> {
-        let accounts = self.call("accounts.list", json!({}), Waiting::Accounts);
+        let accounts = self.call(
+            "accounts.list",
+            json!({}),
+            Waiting::Accounts { dialog: false },
+        );
         vec![
             Out::Hub(Call {
                 op: "events.subscribe",
@@ -224,6 +258,37 @@ impl ShellPane {
             args["stop"] = json!(true);
         }
         vec![self.call("chat.close", args, Waiting::Close(chat.into()))]
+    }
+
+    /// Goes on with `chat`'s interrupted turn (a row's "Devam et"): the message v2's host sent.
+    pub fn go_on(&mut self, chat: &str) -> Vec<Out> {
+        vec![self.call(
+            "chat.send",
+            json!({ "chat": chat, "text": "Devam et" }),
+            Waiting::Continue(chat.into()),
+        )]
+    }
+
+    /// The key of the chat named `name` (a nickname: the hub keeps them unique), open or
+    /// closed; `name` itself when none is known (the hub takes a nickname too).
+    pub fn key_of(&self, name: &str) -> String {
+        self.shell
+            .chats
+            .iter()
+            .chain(self.shell.history.iter())
+            .find(|c| c["key"] == name || c["nickname"] == name)
+            .and_then(|c| c["key"].as_str())
+            .unwrap_or(name)
+            .to_string()
+    }
+
+    /// Reads the accounts again (a sign-in done): the page and the new agent dialog get them.
+    pub fn read_accounts(&mut self) -> Vec<Out> {
+        vec![self.call(
+            "accounts.list",
+            json!({}),
+            Waiting::Accounts { dialog: true },
+        )]
     }
 
     /// Deletes `chat` (open or closed).
@@ -357,12 +422,16 @@ impl ShellPane {
                     .into_iter()
                     .collect();
                 out.push(Out::App(App::Dialog));
+                // A sign-in may have changed since the list was read.
+                out.extend(self.read_accounts());
                 out
             }
+            Ask::SignIn(account) => vec![Out::App(App::SignIn(account))],
             Ask::Start(s) => self.start_from(s, true),
             Ask::Close { chat, stop } => self.close(&chat, stop),
-            Ask::Forget(chat) => self.forget(&chat),
-            Ask::Rename { chat, nickname } => self.rename(&chat, &nickname),
+            Ask::Forget(chat) => self.forget(&self.key_of(&chat)),
+            Ask::Rename { chat, nickname } => self.rename(&self.key_of(&chat), &nickname),
+            Ask::Continue(chat) => self.go_on(&chat),
             Ask::Flag { chat, flag, on } => self.flag(&chat, flag, on),
             Ask::Route(r) => self.route(r),
             Ask::HistoryPick(chat) => {
@@ -390,12 +459,19 @@ impl ShellPane {
                     return vec![];
                 };
                 match (self.waiting.remove(at).1, result) {
-                    (Waiting::Accounts, Ok(v)) => {
+                    (Waiting::Accounts { dialog }, Ok(v)) => {
                         self.shell.accounts = Account::list(&v);
-                        self.state().into_iter().collect()
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        if dialog {
+                            let accounts = self.shell.dialog_accounts();
+                            out.extend(self.to_page(state::area_msg(
+                                json!({ "op": "newAccounts", "accounts": accounts, "best": null }),
+                            )));
+                        }
+                        out
                     }
                     // No accounts: the page offers `claude` (a new root).
-                    (Waiting::Accounts, Err(_)) => vec![],
+                    (Waiting::Accounts { .. }, Err(_)) => vec![],
                     (Waiting::History, Ok(v)) => {
                         self.shell.history = v
                             .get("list")
@@ -408,21 +484,32 @@ impl ShellPane {
                     }
                     // The history stays as it was.
                     (Waiting::History, Err(_)) => vec![],
-                    (Waiting::Close(chat), Ok(_)) => self.hide(&chat),
-                    (Waiting::Forget(chat), Ok(_)) => {
-                        self.shell.history.retain(|c| c["key"] != chat.as_str());
-                        if self.shell.pick.as_deref() == Some(chat.as_str()) {
+                    (Waiting::Close(chat), Ok(v)) => {
+                        let key = key_in(&v, &chat);
+                        let mut out = vec![called("chat.close", &key, None)];
+                        out.extend(self.hide(&key));
+                        out
+                    }
+                    (Waiting::Forget(chat), Ok(v)) => {
+                        let key = key_in(&v, &chat);
+                        self.shell.history.retain(|c| c["key"] != key.as_str());
+                        if self.shell.pick.as_deref() == Some(key.as_str()) {
                             self.shell.pick = None;
                         }
-                        let mut out = self.hide(&chat);
-                        if out.is_empty() {
+                        let mut out = vec![called("chat.forget", &key, None)];
+                        let hid = self.hide(&key);
+                        if hid.is_empty() {
                             out.extend(self.state());
                         }
+                        out.extend(hid);
                         out
+                    }
+                    (Waiting::Continue(chat), Ok(v)) => {
+                        vec![called("chat.send", &key_in(&v, &chat), None)]
                     }
                     // The hub sends no new list for a nickname: the rows change here.
                     (Waiting::Rename { chat, nickname }, Ok(v)) => {
-                        let key = v["chat"].as_str().unwrap_or(&chat).to_string();
+                        let key = key_in(&v, &chat);
                         let nickname = v["nickname"].as_str().unwrap_or(&nickname).to_string();
                         for c in self
                             .shell
@@ -434,32 +521,43 @@ impl ShellPane {
                                 c["nickname"] = json!(nickname);
                             }
                         }
-                        self.state().into_iter().collect()
+                        let mut out = vec![called("chat.rename", &key, None)];
+                        out.extend(self.state());
+                        out
                     }
                     // Drawn at once (the hub's list follows with it).
                     (Waiting::Flag { chat, flag, on }, Ok(v)) => {
-                        let key = v["chat"].as_str().unwrap_or(&chat).to_string();
+                        let key = key_in(&v, &chat);
                         for c in self.shell.chats.iter_mut() {
                             if c["key"] == key.as_str() {
                                 c[flag.name()] = json!(on);
                             }
                         }
-                        self.state().into_iter().collect()
+                        let mut out = vec![called("chat.flag", &key, None)];
+                        out.extend(self.state());
+                        out
                     }
                     (Waiting::Resume(chat), Ok(v)) => {
-                        let key = v["chat"].as_str().unwrap_or(&chat).to_string();
+                        let key = key_in(&v, &chat);
                         self.shell.history.retain(|c| c["key"] != key.as_str());
                         if self.shell.pick.as_deref() == Some(key.as_str()) {
                             self.shell.pick = None;
                         }
                         self.shell.route = Route::Chat;
-                        self.show(&key)
+                        let mut out = vec![called("chat.resume", &key, None)];
+                        out.extend(self.show(&key));
+                        out
                     }
-                    (Waiting::Close(chat), Err(why)) => failed("chat.close", chat, why),
-                    (Waiting::Forget(chat), Err(why)) => failed("chat.forget", chat, why),
-                    (Waiting::Rename { chat, .. }, Err(why)) => failed("chat.rename", chat, why),
-                    (Waiting::Resume(chat), Err(why)) => failed("chat.resume", chat, why),
-                    (Waiting::Flag { chat, .. }, Err(why)) => failed("chat.flag", chat, why),
+                    (Waiting::Close(chat), Err(e)) => vec![called("chat.close", &chat, Some(e))],
+                    (Waiting::Forget(chat), Err(e)) => vec![called("chat.forget", &chat, Some(e))],
+                    (Waiting::Rename { chat, .. }, Err(e)) => {
+                        vec![called("chat.rename", &chat, Some(e))]
+                    }
+                    (Waiting::Resume(chat), Err(e)) => vec![called("chat.resume", &chat, Some(e))],
+                    (Waiting::Flag { chat, .. }, Err(e)) => {
+                        vec![called("chat.flag", &chat, Some(e))]
+                    }
+                    (Waiting::Continue(chat), Err(e)) => vec![called("chat.send", &chat, Some(e))],
                     (Waiting::Start { start, dialog }, result) => {
                         self.starting = false;
                         let chat = result.and_then(|v| {
