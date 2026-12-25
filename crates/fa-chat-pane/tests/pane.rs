@@ -915,3 +915,10 @@ fn the_pane_hides_a_changes_buttons_that_nothing_answers() {
         assert!(PANE_CSS.contains(rule), "{rule}");
     }
 }
+
+#[test]
+fn a_clicked_subagent_opens_in_the_chat() {
+    // v2's shell showed it in a preview panel there is none of here (the window's drive test
+    // checks the drawn box).
+    assert!(PANE_CSS.contains("#log > .step.shown > .sub"));
+}
