@@ -1968,9 +1968,18 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
         let first: Value = serde_json::from_str(first.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {first}"))?;
         let text = first["text"].as_str().unwrap_or("");
-        assert!(text.contains("Önce giriş yap") && text.contains("/login"), "{first}");
-        assert!(first["cmd"].as_str().unwrap_or("").contains("claude"), "{first}");
-        assert_ne!(first["select"], "none", "the command can be selected: {first}");
+        assert!(
+            text.contains("Önce giriş yap") && text.contains("/login"),
+            "{first}"
+        );
+        assert!(
+            first["cmd"].as_str().unwrap_or("").contains("claude"),
+            "{first}"
+        );
+        assert_ne!(
+            first["select"], "none",
+            "the command can be selected: {first}"
+        );
         assert_eq!(first["buttons"], 0, "no \"+ Yeni ajan\" yet: {first}");
         picture("first-signed-out.png")?;
 
