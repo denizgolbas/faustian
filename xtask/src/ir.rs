@@ -464,7 +464,7 @@ fn check_row(file: &str, name: &str, row: &Map<String, Value>) -> Result<(), Str
     Ok(())
 }
 
-fn text_of(v: &Value, key: &str) -> String {
+pub fn text_of(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
@@ -487,7 +487,7 @@ const NOTE_KEYS: &[&str] = &[
 ];
 
 /// One schema object as a node. `at` says where it is, for errors.
-fn node(v: &Value, file: &str, at: &str) -> Result<Node, String> {
+pub fn node(v: &Value, file: &str, at: &str) -> Result<Node, String> {
     let o = v
         .as_object()
         .ok_or(format!("{at}: a schema must be an object"))?;

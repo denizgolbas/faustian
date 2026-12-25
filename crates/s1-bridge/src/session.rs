@@ -119,6 +119,8 @@ pub struct Session {
     next_id: u32,
     requests_out: HashSet<u32>,
     recent: VecDeque<Instant>,
+    /// `sys` types beyond v0's own that pass through as [`Inbound::App`] (bridge v1, 3d71k6).
+    sys_pass: Vec<String>,
 }
 
 impl Session {
@@ -135,7 +137,15 @@ impl Session {
             next_id: 0,
             requests_out: HashSet::new(),
             recent: VecDeque::new(),
+            sys_pass: Vec::new(),
         }
+    }
+
+    /// Lets these `sys` page → host types through as [`Inbound::App`] instead of refusing them
+    /// as unknown. Bridge v1 (`fa-island-proto`) adds `sys.painted`, `sys.stateSave`,
+    /// `sys.log` and `sys.error`; v0's own three stay handled here.
+    pub fn pass_sys_types(&mut self, types: impl IntoIterator<Item = String>) {
+        self.sys_pass.extend(types);
     }
 
     pub fn kind(&self) -> &str {
@@ -243,6 +253,10 @@ impl Session {
             sys::HELLO | sys::READY | sys::PONG => {
                 self.refuse(&env, Refusal::BadShape, ErrorCode::BadBody)
             }
+            t if self.sys_pass.iter().any(|x| x == t) => Received {
+                inbound: Inbound::App(env),
+                reply: None,
+            },
             _ => self.refuse(&env, Refusal::UnknownType, ErrorCode::UnknownType),
         }
     }
