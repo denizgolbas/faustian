@@ -245,6 +245,13 @@ for session in "$@"; do
   dir="$out/$session"; mkdir -p "$dir"
   if [ -e "$dir/done" ]; then echo "$dir already has results; give a new out dir"; exit 2; fi
   pids=""
+  # Each session starts with empty config, cache and data directories. kwin writes kwinrc on its
+  # first run; in CI a second kwin_x11 on the same runner (the bridge step after the probe step)
+  # never set _NET_SUPPORTING_WM_CHECK, on both runners. Not seen in a local container, so the
+  # cause is not proven; a fresh state removes the one thing the two starts did not share.
+  home=$(mktemp -d "$XDG_RUNTIME_DIR/home-$session.XXXXXX")
+  export XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache" XDG_DATA_HOME="$home/data"
+  mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
   inner=("$self" --inner "$session" "$bin" "$dir")
   echo "== $session"
   case "$session" in
