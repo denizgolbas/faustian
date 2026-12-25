@@ -126,6 +126,9 @@ async fn wait_for_stop(
     idle: Duration,
 ) -> &'static str {
     let mut tick = tokio::time::interval(Duration::from_millis(500));
+    // The chat list for events subscribers, at most one `chat.list` per 150 ms.
+    let mut list_tick = tokio::time::interval(Duration::from_millis(150));
+    list_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut quiet_since = tokio::time::Instant::now();
     loop {
         tokio::select! {
@@ -135,6 +138,7 @@ async fn wait_for_stop(
                 return "hub.stop";
             }
             _ = terminated() => return "signal",
+            _ = list_tick.tick() => ops.publish_list(),
             _ = tick.tick() => {
                 ops.save_dirty();
                 // No client and no agent at work: idle (the window closed, say). Idle chats do not
