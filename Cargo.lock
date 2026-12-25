@@ -1984,6 +1984,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "faustiand"
+version = "0.0.0"
+dependencies = [
+ "faustian-hub-client",
+ "faustian-hub-life",
+ "faustian-hub-wire",
+ "faustian-link",
+ "faustian-proto",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "fax"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

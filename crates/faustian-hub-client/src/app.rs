@@ -22,9 +22,9 @@
 
 use crate::client::{ConnectError, HubClient, HubOpts};
 use faustian_hub_life::Root;
-use faustian_link::{EventStream, LinkError};
+use faustian_link::{EventStream, LinkError, Subscription};
 use faustian_proto::generated::ops::{
-    AgentStartArgs, ChatSendArgs, ChatSendData, ChatStopArgs, ChatStopData,
+    AgentStartArgs, ChatSendArgs, ChatSendData, ChatStopArgs, ChatStopData, ChatSubscribeArgsForm,
 };
 use faustian_proto::generated::types::ChatPage;
 use serde_json::{Value, json};
@@ -133,9 +133,28 @@ impl AppHub {
         started_of(v)
     }
 
-    /// `chat.subscribe {chat}`: the last items and the chat's deltas from then on.
+    /// `chat.subscribe {chat}`: the last items (the hub's defaults: 50, light) and the chat's
+    /// deltas from then on.
     pub async fn open_chat(&self, chat: &str) -> Result<OpenChat, LinkError> {
-        let (page, events) = self.hub.subscribe_chat(chat).await?;
+        self.open_chat_with(chat, None, None).await
+    }
+
+    /// `chat.subscribe {chat, tail?, form?}`: `tail` items, `full` (nothing cut) or `light`. A
+    /// re-open after a drop sends the same `tail` and `form`.
+    pub async fn open_chat_with(
+        &self,
+        chat: &str,
+        tail: Option<u64>,
+        form: Option<ChatSubscribeArgsForm>,
+    ) -> Result<OpenChat, LinkError> {
+        let mut s = Subscription::chat(chat);
+        if let Some(t) = tail {
+            s = s.arg("tail", t);
+        }
+        if let Some(f) = form {
+            s = s.arg("form", f.as_str());
+        }
+        let (page, events) = self.hub.subscribe(s).await?;
         let page = serde_json::from_value(page).map_err(|e| bad_answer("chat.subscribe", e))?;
         Ok(OpenChat { page, events })
     }

@@ -323,6 +323,41 @@ mod tests {
         assert!(feed.items.iter().all(|i| i["status"] != "in_progress"));
     }
 
+    /// The plan's numbers, written out. Every other rate check (the test above, the
+    /// scenario's "the hub kept its rate") measures the hub against these two constants, so
+    /// a changed constant would pass them all; this test is the one it does not pass.
+    #[test]
+    fn the_planned_rate_is_40_ms_and_240_characters_a_second() {
+        assert_eq!(CADENCE, Duration::from_millis(40));
+        assert_eq!(CHARS_PER_SECOND, 240);
+        // And the stream really moves at that rate: no update adds more streamed text than
+        // 240 characters a second allow in one 40 ms slot (9.6, so 9).
+        let mut feed = Feed::new(meta(), 4, "c4", 5).with_stream(4, "c4", 1);
+        let start = Instant::now();
+        feed.start(start);
+        let mut t = start;
+        let mut lengths = std::collections::HashMap::<String, usize>::new();
+        let (mut grew, mut most) = (0, 0);
+        while !feed.finished() {
+            if let Some(update) = feed.tick(t) {
+                for item in update["items"].as_array().unwrap() {
+                    if item["kind"] != "agent" {
+                        continue;
+                    }
+                    let id = item["id"].as_str().unwrap().to_string();
+                    let now = item["text"].as_str().unwrap().chars().count();
+                    if let Some(before) = lengths.insert(id, now) {
+                        grew += 1;
+                        most = most.max(now.saturating_sub(before));
+                    }
+                }
+            }
+            t += Duration::from_millis(40);
+        }
+        assert!(grew > 50, "{grew}");
+        assert!((1..=10).contains(&most), "{most} characters in one update");
+    }
+
     #[test]
     fn a_late_tick_merges_what_was_due() {
         let mut feed = Feed::new(meta(), 3, "c3", 5).with_stream(3, "c3", 1);

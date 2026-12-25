@@ -40,9 +40,10 @@ pub fn allow(url: &str) -> bool {
     origin::navigation_allowed(url, KIND, Platform::Mac)
 }
 
-/// What the scheme handler answers for `url` on the probe origin.
+/// What the scheme handler answers for `url` on the probe origin. This host is the macOS
+/// one, so the request has the macOS spelling whatever OS this code is tested on.
 pub fn serve(url: &str) -> Option<Asset> {
-    origin::request_path(url, KIND).and_then(asset)
+    origin::request_path_on(url, KIND, Platform::Mac).and_then(asset)
 }
 
 #[cfg(test)]
@@ -65,6 +66,9 @@ mod tests {
             assets::BRIDGE_JS
         );
         for url in [
+            // This host has no host names: the WebView2 spelling is not its origin.
+            "faustian-island://probe.localhost/island.js",
+            "https://faustian-island.probe.localhost/island.js",
             "faustian-island://probe/../Cargo.toml",
             "faustian-island://probe/other.js",
             "faustian-island://chat/index.html",

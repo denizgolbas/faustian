@@ -9,8 +9,9 @@ flags: [p1, hub, fable]
 blockedBy: [zzweap]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-25T18:23:53Z
-rev: 6
+updated: 2026-12-25T18:33:10Z
+pr: https://github.com/denizgolbas/faustian/pull/185
+rev: 7
 account: claude-altay-ea-claude
 effort: high
 mode: auto
