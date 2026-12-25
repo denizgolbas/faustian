@@ -9,8 +9,8 @@ blockedBy: [wqeph2]
 createdBy: agent
 owner: agent Uşak 95
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-25T11:06:02Z
-rev: 8
+updated: 2026-12-25T12:21:23Z
+rev: 9
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -19,6 +19,7 @@ reviewAccount: claude-ravenboard
 reviewModel: sonnet
 size: L
 tool: claude
+pr: https://github.com/denizgolbas/faustian/pull/169
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). Bugünkü media/shell sayfaları ve altı sohbet açılır. Tur 2 kararı (plan/12 §4): görünen her sohbet bölmesi kendi web görünümünde (en çok 6 canlı, iç içe çerçeve yok); tasarımın ızgarası bunu gerektiriyor ve kopyala/yapıştır sorununu çözüyor. Ölçülen: altıncı sohbet ayrı görünümde ~28 MB, ortak görünümde iframe olarak ~15 MB. Bellek (B14), ilk çizim ve donuktan canlıya geçiş v2 ile karşılaştırılır; gerçek sohbet adası R-mac'te 35 MB'ı aşarsa yedek: yerel sohbet günlüğü.
 
