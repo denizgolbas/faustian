@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# cargo-deny for every Cargo workspace outside the root one (the root is checked by crates.yml).
+# Licence guards for every stand-alone Cargo workspace under crates/, and cargo-deny for the nested
+# ones. The root workspace and crates/<name> are run by cargo-deny in ci-pr-fast.
 #   - a stand-alone workspace under crates/ at any depth (its Cargo.toml has [workspace], e.g.
 #     crates/x and crates/x/fuzz) MUST have a deny.toml next to it that is not looser than the root
 #     one (deny_policy.py), and passes cargo-deny with it. A missing file fails: no product crate may sit
@@ -37,6 +38,12 @@ done
 for manifest in "${standalone[@]}"; do
   dir=$(dirname "$manifest")
   [ -f "$dir/deny.toml" ] || continue
+  # crates/<name> is run by ci-pr-fast (root workspace and every crates/*/deny.toml); only the
+  # deeper ones, such as crates/<name>/fuzz, are run here. The guards above cover all depths.
+  if [[ "$dir" =~ ^crates/[^/]+$ ]]; then
+    echo "| $dir | guards ok; cargo-deny runs in ci-pr-fast |" >>"$summary"
+    continue
+  fi
   echo "== $dir"
   if cargo deny --manifest-path "$manifest" --locked check licenses bans sources advisories; then
     echo "| $dir | ok |" >>"$summary"

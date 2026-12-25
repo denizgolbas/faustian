@@ -1,7 +1,9 @@
 name: deny
 
-# cargo-deny for the Cargo workspaces the root check (crates.yml) cannot see: every stand-alone
-# workspace under crates/ must carry a deny.toml and pass it. Linux only, small, no macOS.
+# What only this job does: every stand-alone workspace under crates/ (any depth) must carry a
+# deny.toml that is not looser than the root one (deny_policy.py), nested workspaces such as
+# crates/x/fuzz are run through cargo-deny, and planted faults prove the guard goes red. The root
+# workspace and crates/<name> cargo-deny run in ci-pr-fast, not here. Linux only, small.
 on:
   push:
     branches: [v3]
