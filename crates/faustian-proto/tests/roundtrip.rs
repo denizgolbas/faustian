@@ -238,6 +238,22 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "agent.start takes a nickname"
     );
 
+    // A chat's meta: what waits, and how full the agent's context is.
+    let meta = serde_json::json!({"nickname": "Notes", "state": "running",
+        "queued": ["second", "third"], "usage": {"used": 52000, "size": 200000},
+        "outcome": "limit", "resetsAt": 1767225600000u64});
+    same::<ChatMeta>(&meta, "a chat's meta");
+    let page = serde_json::json!({"chat": "hub:1", "epoch": 1, "seq": 2, "total": 0, "first": 0,
+        "items": [], "meta": meta});
+    assert_eq!(check_data("chat.page", Some(&page)), "");
+    let mut bad = page.clone();
+    bad["meta"]["usage"] = serde_json::json!({"used": 5});
+    assert_ne!(
+        check_data("chat.page", Some(&bad)),
+        "",
+        "usage has used and size"
+    );
+
     // A chat's settings: set one, and the settings as they are now.
     let option = op("chat.option").unwrap();
     assert!(option.has_data);

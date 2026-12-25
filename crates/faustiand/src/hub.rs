@@ -536,6 +536,7 @@ impl Hub {
             chat.add("user", p);
             queue.push_back(p.to_string());
         }
+        chat.queued = queue.iter().cloned().collect();
         self.chats.lock().unwrap().insert(
             key.clone(),
             Entry {
@@ -991,6 +992,8 @@ impl Hub {
         s.closes += 1;
         s.busy = false;
         s.queue.clear();
+        e.chat.queued.clear();
+        let s = &mut e.session;
         if let Some(sid) = s.session_id.take() {
             s.saved_session = Some(sid.0);
         }
@@ -1022,6 +1025,9 @@ impl Hub {
                 return None;
             }
             let text = s.queue.pop_front()?;
+            let waiting = s.queue.iter().cloned().collect();
+            e.chat.set_queued(waiting);
+            let s = &mut e.session;
             s.busy = true;
             // A new turn: its plan is a new item.
             s.plan = None;
@@ -1157,6 +1163,14 @@ impl Hub {
                     e.chat.set_state("failed");
                     false
                 }
+                AgentEvent::Other { update, .. } if update["sessionUpdate"] == "usage_update" => {
+                    if let (Some(used), Some(size)) =
+                        (update["used"].as_u64(), update["size"].as_u64())
+                    {
+                        e.chat.set_usage(used, size);
+                    }
+                    false
+                }
                 AgentEvent::Other { update, .. } if update["sessionUpdate"] == "plan" => {
                     let entries = plan_entries(&update);
                     match e.session.plan {
@@ -1230,6 +1244,12 @@ impl Hub {
             .with_chat(&key, |e| e.session.busy || e.session.session_id.is_none())
             .unwrap_or(false);
         self.next_turn(&key);
+        // What still waits, once the chat's state says why (starting, or a turn running): a
+        // message sent at once never shows as waiting.
+        self.with_chat(&key, |e| {
+            let waiting = e.session.queue.iter().cloned().collect();
+            e.chat.set_queued(waiting);
+        });
         Ok(json!({"chat": key, "status": "sent", "queued": queued}))
     }
 
@@ -1301,6 +1321,7 @@ impl Hub {
         let e = Self::find(&mut chats, name)
             .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
         e.session.queue.clear();
+        e.chat.set_queued(Vec::new());
         // ACP: a cancelled turn's open permission questions are answered "cancelled".
         cancel_perms(e);
         if e.session.busy

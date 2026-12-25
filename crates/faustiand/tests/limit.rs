@@ -1,6 +1,7 @@
 //! A chat's outcome after its turn: `limit` when the account's usage limit stopped it (said as
 //! an ordinary answer, or in the turn's error), with `resetsAt` when the agent said when it
-//! opens again; `interrupted` when the turn was stopped; `done` when it finished.
+//! opens again; `interrupted` when the turn was stopped; `done` when it finished. The chat's
+//! meta (what its page reads) says the same.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -49,6 +50,17 @@ async fn row_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) -> 
     })
     .await
     .expect("in time")
+}
+
+/// The chat page's meta says the same as its row: the outcome, and resetsAt with a limit.
+async fn meta_agrees(c: &HubClient, chat: &str, row: &Value) {
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let meta = &page["meta"];
+    assert_eq!(meta["outcome"], row["outcome"], "{meta}");
+    assert_eq!(meta.get("resetsAt"), row.get("resetsAt"), "{meta}");
 }
 
 async fn send(c: &HubClient, chat: &str, text: &str) {
@@ -100,15 +112,18 @@ async fn a_turn_stopped_by_the_usage_limit_says_so_and_when_it_opens() {
     let at = row["resetsAt"].as_i64().expect("resetsAt");
     assert!(at > now && at <= now + 24 * 3_600_000, "{at} after {now}");
     assert_eq!(at % 3_600_000, 0, "on the hour (Istanbul is UTC+3)");
+    meta_agrees(&c, &chat, &row).await;
 
     send(&c, &chat, "hello").await;
     let row = row_until(&c, &chat, |r| r["outcome"] == "done").await;
     assert!(row.get("resetsAt").is_none(), "{row}");
+    meta_agrees(&c, &chat, &row).await;
 
     // In the turn's error, with the time as seconds.
     send(&c, &chat, "quota-error").await;
     let row = row_until(&c, &chat, |r| r["outcome"] == "limit").await;
     assert_eq!(row["resetsAt"], 1_767_225_600_000i64);
+    meta_agrees(&c, &chat, &row).await;
 
     // Stopped: cut off.
     send(&c, &chat, "slow").await;
@@ -132,6 +147,7 @@ async fn a_turn_stopped_by_the_usage_limit_says_so_and_when_it_opens() {
         .unwrap();
     let row = row_until(&c, &chat, |r| r["outcome"] == "interrupted").await;
     assert!(row.get("resetsAt").is_none());
+    meta_agrees(&c, &chat, &row).await;
 
     // A refusal is the agent's finished answer.
     send(&c, &chat, "refuse").await;
