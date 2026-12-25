@@ -327,7 +327,13 @@ impl Hub {
             .await
         {
             Ok(sid) => sid,
-            Err(e) => return fail(&self, format!("the agent could not open a session: {e}")),
+            Err(e) => {
+                // The process (and the Claude Code under it) must not outlive the failed chat.
+                self.with_chat(&key, |e| e.session.agent = None);
+                fail(&self, format!("the agent could not open a session: {e}"));
+                agent.shutdown_with(Duration::from_secs(1)).await;
+                return;
+            }
         };
         self.with_chat(&key, |e| {
             e.session.session_id = Some(sid);
@@ -412,8 +418,11 @@ impl Hub {
                     cancel_perms(e);
                     e.chat.close_open();
                     if !matches!(stop, StopReason::EndTurn | StopReason::Cancelled) {
-                        e.chat
-                            .add("notice", &format!("the turn ended: {}", stop.as_str()));
+                        let why = match stop.as_str() {
+                            "" => "the turn ended with no reason given".to_string(),
+                            r => format!("the turn ended: {r}"),
+                        };
+                        e.chat.add("notice", &why);
                     }
                     end_turn(e)
                 }
@@ -423,6 +432,8 @@ impl Hub {
                     e.chat.add("notice", &format!("the turn failed: {error}"));
                     end_turn(e)
                 }
+                // Ended by the hub (it is stopping, or the session never opened): nothing to say.
+                AgentEvent::Exited { .. } if e.session.agent.is_none() => false,
                 AgentEvent::Exited { code, stderr_tail } => {
                     cancel_perms(e);
                     e.session.agent = None;
