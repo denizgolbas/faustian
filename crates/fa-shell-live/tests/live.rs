@@ -239,6 +239,15 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
             .unwrap();
         state_until(&mut out_rx, &mut seen, |s| rows(s, "chats").iter().any(|c| c["name"] == "Bea")).await;
 
+        // Starred from the row: the list has it so.
+        to_shell
+            .send(area(json!({"op": "flag", "chat": chat, "flag": "starred", "on": true})))
+            .unwrap();
+        state_until(&mut out_rx, &mut seen, |s| {
+            rows(s, "chats").iter().any(|c| c["starred"] == true)
+        })
+        .await;
+
         to_shell.send(area(json!({"op": "close", "chat": chat}))).unwrap();
         let hidden = loop {
             match next(&mut out_rx).await {

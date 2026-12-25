@@ -1,7 +1,9 @@
 use fa_island_proto::check_host;
 use fa_shell_pane::{
     App, Call, HubIn, Out, ShellPane, Slot, Start,
-    state::{AREA, Account, Ask, Route, Shell, area_msg, ask, chat_row, history_row, new_done},
+    state::{
+        AREA, Account, Ask, Flag, Route, Shell, area_msg, ask, chat_row, history_row, new_done,
+    },
 };
 use s1_bridge::envelope::Envelope;
 use serde_json::{Value, json};
@@ -482,7 +484,12 @@ fn a_closed_row_has_what_v2s_history_reads() {
         assert!(r.get(k).is_some(), "{k} missing: {r}");
     }
     assert_eq!(r["id"], "hub:3");
-    assert_eq!(r["title"], "Chat 3");
+    // No message yet: v2's empty-chat words; then the hub's title.
+    assert_eq!(r["title"], "Henüz mesaj yok");
+    assert_eq!(r["name"], "Chat 3");
+    let mut c = closed();
+    c["title"] = json!("Fix the login page");
+    assert_eq!(history_row(&c)["title"], "Fix the login page");
     assert_eq!(r["at"], 1_700_000_000_000u64);
     assert_eq!(r["open"], false);
 }
@@ -693,4 +700,60 @@ fn a_deleted_chat_leaves_the_history_and_its_island() {
     });
     assert!(apps(&out).is_empty());
     state_of(&out);
+}
+
+#[test]
+fn a_mark_on_a_row_goes_to_the_hub_and_is_drawn() {
+    let a = |m: Value| ask(&area_msg(m));
+    assert_eq!(
+        a(json!({"op": "flag", "chat": "hub:3", "flag": "starred", "on": true})),
+        Ask::Flag {
+            chat: "hub:3".into(),
+            flag: Flag::Starred,
+            on: true
+        }
+    );
+    assert_eq!(
+        a(json!({"op": "flag", "chat": "hub:3", "flag": "pinned", "on": true})),
+        Ask::Nothing
+    );
+    assert_eq!(
+        a(json!({"op": "flag", "chat": "hub:3", "flag": "important"})),
+        Ask::Nothing
+    );
+
+    let mut p = showing();
+    let out = p.on_page(&area(
+        json!({"op": "flag", "chat": "hub:3", "flag": "important", "on": true}),
+    ));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "chat.flag",
+            &json!({"chat": "hub:3", "flag": "important", "on": true})
+        )
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:3", "flag": "important", "on": true})),
+    });
+    let row = state_of(&out)["chats"][0].clone();
+    assert_eq!(
+        (row["important"].clone(), row["starred"].clone()),
+        (json!(true), json!(false))
+    );
+
+    let out = p.flag("hub:3", Flag::Starred, true);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Err("NOT_FOUND".into()),
+    });
+    assert!(matches!(
+        apps(&out)[..],
+        [App::Failed {
+            op: "chat.flag",
+            ..
+        }]
+    ));
 }
