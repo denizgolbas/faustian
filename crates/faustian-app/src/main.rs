@@ -3,15 +3,20 @@
 //! event per line on stdout. `--hub-check` connects to the hub (starting it) without a window;
 //! `--hubd` is the hub itself (faustiand), as the app starts it.
 
-// The Linux and Windows island host, and a smoke run of it with the shell page. The shared
-// window (`window`) is still built for macOS only.
+// The Linux and Windows island host, and a smoke run of it with the shell page.
 #[cfg(any(target_os = "linux", windows))]
 mod child;
+/// The test driver (`--automation`, cargo feature `automation`; macOS only so far).
+// Until `child::run` opens the shared window, the Linux and Windows builds only compile it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod drive;
 #[cfg(target_os = "macos")]
 mod mac;
-/// The window: the top bar and the islands, on the platform's island host (`mac::host`; the
-/// Linux and Windows hosts give the same interface).
-#[cfg(target_os = "macos")]
+/// The window: the top bar and the islands, on the platform's island host (`mac::host`, or
+/// `child::host` on Linux and Windows: the same interface).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod window;
 
 use fa_chat_live::PageIn;
