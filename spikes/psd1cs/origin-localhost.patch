@@ -1,0 +1,234 @@
+diff --git a/crates/s1-bridge/src/origin.rs b/crates/s1-bridge/src/origin.rs
+index 77524bd9..f9e2c9c8 100644
+--- a/crates/s1-bridge/src/origin.rs
++++ b/crates/s1-bridge/src/origin.rs
+@@ -2,15 +2,23 @@
+ //!
+ //! Each island kind is its own origin, `faustian-island://<kind>/`. One engine needs another
+ //! spelling: WebView2 only serves a custom scheme through wry's workaround, which turns
+-//! `faustian-island://<kind>/` into `https://faustian-island.<kind>/` (wry 0.58.2,
+-//! `custom_protocol_workaround`, with `with_https_scheme(true)`). wry converts only the
+-//! builder's start URL; `load_url`, the navigation handler and the IPC handler all see the
+-//! https spelling. So every host asks this module for its URLs and checks, and the rule is
+-//! the same everywhere: a page may only reach documents of its own kind's origin.
++//! `faustian-island://<host>/` into `https://faustian-island.<host>/` (wry 0.58.2,
++//! `custom_protocol_workaround`, with `with_https_scheme(true)`). The host there is
++//! `<kind>.localhost`, never the bare kind: a bare kind would be the top-level domain of a
++//! public host name, and `chat`, `shell` and `web` are delegated TLDs, so
++//! `faustian-island.chat` is a name anyone can register. `.localhost` is reserved (RFC 6761)
++//! and Chromium resolves it to loopback itself, without a DNS query (spikes/psd1cs/RAPOR.md).
++//! wry converts only the builder's start URL; `load_url`, the navigation handler and the IPC
++//! handler all see the https spelling. So every host asks this module for its URLs and
++//! checks, and the rule is the same everywhere: a page may only reach documents of its own
++//! kind's origin.
+ 
+ /// The scheme all three hosts register.
+ pub const SCHEME: &str = "faustian-island";
+ 
++/// What follows the kind in the island's host name on WebView2 (see the module comment).
++pub const WIN_HOST_SUFFIX: &str = ".localhost";
++
+ /// The CSP from plan §4.5. Sent as a response header; [`csp_meta`] is the `<meta>` form.
+ pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
+ img-src 'self' data: blob: faustian-file:; font-src 'self'; media-src 'self' blob:; \
+@@ -54,7 +62,7 @@ pub fn valid_kind(kind: &str) -> bool {
+ pub fn origin(kind: &str, platform: Platform) -> String {
+     debug_assert!(valid_kind(kind));
+     match platform {
+-        Platform::Win => format!("https://{SCHEME}.{kind}"),
++        Platform::Win => format!("https://{SCHEME}.{kind}{WIN_HOST_SUFFIX}"),
+         Platform::Mac | Platform::Linux => format!("{SCHEME}://{kind}"),
+     }
+ }
+@@ -66,10 +74,19 @@ pub fn url(kind: &str, path: &str, platform: Platform) -> String {
+     format!("{}{path}", origin(kind, platform))
+ }
+ 
+-/// The start URL to give wry's builder. wry converts this one itself on Windows, so it is
+-/// the canonical spelling everywhere.
++/// The start URL to give wry's builder on this OS.
+ pub fn start_url(kind: &str, path: &str) -> String {
+-    format!("{SCHEME}://{kind}{path}")
++    start_url_on(kind, path, Platform::current())
++}
++
++/// The start URL to give wry's builder on `platform`. wry converts this one itself on
++/// Windows (`faustian-island://<host>/` to `https://faustian-island.<host>/`), so the host
++/// carries [`WIN_HOST_SUFFIX`] there.
++pub fn start_url_on(kind: &str, path: &str, platform: Platform) -> String {
++    match platform {
++        Platform::Win => format!("{SCHEME}://{kind}{WIN_HOST_SUFFIX}{path}"),
++        Platform::Mac | Platform::Linux => format!("{SCHEME}://{kind}{path}"),
++    }
+ }
+ 
+ /// True when `url` is on `kind`'s origin on `platform`: the origin itself, or the origin
+@@ -94,14 +111,24 @@ pub fn navigation_allowed(url: &str, kind: &str, platform: Platform) -> bool {
+     same_origin(url, kind, platform)
+ }
+ 
+-/// Turns a request URL as the scheme handler sees it into a path on `kind`'s origin.
+-/// wry hands the handler the canonical spelling on every engine (it reverts the Windows
+-/// workaround first). `None` for another scheme or kind. Query and fragment are dropped.
++/// Turns a request URL as the scheme handler sees it on this OS into a path on `kind`'s
++/// origin. `None` for another scheme or kind. Query and fragment are dropped.
+ pub fn request_path<'a>(url: &'a str, kind: &str) -> Option<&'a str> {
++    request_path_on(url, kind, Platform::current())
++}
++
++/// [`request_path`] for `platform`. wry hands the handler `faustian-island://<host>/…` on
++/// every engine (it reverts the Windows workaround first); the host is the kind, followed by
++/// [`WIN_HOST_SUFFIX`] on Windows.
++pub fn request_path_on<'a>(url: &'a str, kind: &str, platform: Platform) -> Option<&'a str> {
+     let rest = url
+         .strip_prefix(SCHEME)?
+         .strip_prefix("://")?
+         .strip_prefix(kind)?;
++    let rest = match platform {
++        Platform::Win => rest.strip_prefix(WIN_HOST_SUFFIX)?,
++        Platform::Mac | Platform::Linux => rest,
++    };
+     let path = match rest.as_bytes().first() {
+         None => "/",
+         Some(b'/') => rest,
+@@ -137,16 +164,25 @@ mod tests {
+         );
+         assert_eq!(
+             origin("bridge", Platform::Win),
+-            "https://faustian-island.bridge"
++            "https://faustian-island.bridge.localhost"
+         );
+         assert_eq!(
+             url("bridge", "/meta.html", Platform::Win),
+-            "https://faustian-island.bridge/meta.html"
++            "https://faustian-island.bridge.localhost/meta.html"
+         );
+         assert_eq!(
+-            start_url("bridge", "/index.html"),
++            start_url_on("bridge", "/index.html", Platform::Linux),
+             "faustian-island://bridge/index.html"
+         );
++        // What wry turns into the Windows origin above.
++        assert_eq!(
++            start_url_on("bridge", "/index.html", Platform::Win),
++            "faustian-island://bridge.localhost/index.html"
++        );
++        assert_eq!(
++            start_url("bridge", "/index.html"),
++            start_url_on("bridge", "/index.html", Platform::current())
++        );
+     }
+ 
+     #[test]
+@@ -170,16 +206,26 @@ mod tests {
+                 "https://faustian-island.bridge.evil/",
+                 "https://faustian-island.bridgex/",
+                 "http://faustian-island.bridge/",
++                "http://faustian-island.bridge.localhost/",
++                "https://faustian-island.bridge.localhost./",
++                "https://faustian-island.bridge.localhost.evil/",
++                "https://faustian-island.bridge.localhost:8443/",
++                "https://faustian-island.probe.localhost/",
+             ] {
+                 assert!(!navigation_allowed(u, "bridge", p), "{p:?} {u}");
+             }
+         }
+-        // Each platform accepts only its own spelling.
++        // Each platform accepts only its own spelling, and the kind as a bare TLD is nobody's.
+         assert!(!navigation_allowed(
+-            "https://faustian-island.bridge/",
++            "https://faustian-island.bridge.localhost/",
+             "bridge",
+             Platform::Mac
+         ));
++        assert!(!navigation_allowed(
++            "https://faustian-island.bridge/",
++            "bridge",
++            Platform::Win
++        ));
+         assert!(!navigation_allowed(
+             "faustian-island://bridge/",
+             "bridge",
+@@ -189,25 +235,51 @@ mod tests {
+ 
+     #[test]
+     fn request_paths() {
++        let l = Platform::Linux;
+         assert_eq!(
+-            request_path("faustian-island://bridge/index.html", "bridge"),
++            request_path_on("faustian-island://bridge/index.html", "bridge", l),
+             Some("/index.html")
+         );
+         assert_eq!(
+-            request_path("faustian-island://bridge", "bridge"),
++            request_path_on("faustian-island://bridge", "bridge", l),
+             Some("/")
+         );
+         assert_eq!(
+-            request_path("faustian-island://bridge/a.js?x=1#y", "bridge"),
++            request_path_on("faustian-island://bridge/a.js?x=1#y", "bridge", l),
+             Some("/a.js")
+         );
+         for bad in [
+             "faustian-island://bridgex/index.html",
+             "faustian-island://probe/index.html",
++            "faustian-island://bridge.localhost/index.html",
+             "https://faustian-island.bridge/index.html",
+             "other://bridge/index.html",
+         ] {
+-            assert_eq!(request_path(bad, "bridge"), None, "{bad}");
++            assert_eq!(request_path_on(bad, "bridge", l), None, "{bad}");
++        }
++        // Windows: the handler sees the host wry was given, kind and suffix.
++        let w = Platform::Win;
++        assert_eq!(
++            request_path_on("faustian-island://bridge.localhost/a.js?x", "bridge", w),
++            Some("/a.js")
++        );
++        assert_eq!(
++            request_path_on("faustian-island://bridge.localhost", "bridge", w),
++            Some("/")
++        );
++        for bad in [
++            "faustian-island://bridge/index.html",
++            "faustian-island://bridge.localhost.evil/index.html",
++            "faustian-island://bridge.localhostx/index.html",
++            "faustian-island://probe.localhost/index.html",
++        ] {
++            assert_eq!(request_path_on(bad, "bridge", w), None, "{bad}");
++        }
++        // Every start URL comes back as its path on its own platform, and only there.
++        for p in ALL {
++            let start = start_url_on("bridge", "/index.html", p);
++            assert_eq!(request_path_on(&start, "bridge", p), Some("/index.html"));
++            assert!(same_origin(&url("bridge", "/index.html", p), "bridge", p));
+         }
+     }
+ 
+diff --git a/crates/s1-bridge/src/session.rs b/crates/s1-bridge/src/session.rs
+index 49f2b3a9..bda5a270 100644
+--- a/crates/s1-bridge/src/session.rs
++++ b/crates/s1-bridge/src/session.rs
+@@ -599,12 +599,19 @@ mod tests {
+     fn windows_spelling_of_the_origin() {
+         let mut s = Session::new(Policy::new("bridge", &[], false), Platform::Win);
+         let r = s.receive(
+-            "https://faustian-island.bridge/index.html",
++            "https://faustian-island.bridge.localhost/index.html",
+             &hello(1),
+             Instant::now(),
+         );
+         assert!(matches!(r.inbound, Inbound::Hello(_)));
+-        let r = s.receive(FROM, &hello(2), Instant::now());
+-        assert_eq!(r.inbound, Inbound::Dropped(Refusal::ForeignOrigin));
++        // The other platforms' spelling, and the kind as a bare top-level domain.
++        for from in [FROM, "https://faustian-island.bridge/index.html"] {
++            let r = s.receive(from, &hello(2), Instant::now());
++            assert_eq!(
++                r.inbound,
++                Inbound::Dropped(Refusal::ForeignOrigin),
++                "{from}"
++            );
++        }
+     }
+ }
