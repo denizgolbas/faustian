@@ -694,6 +694,77 @@ fn a_thought_a_failed_and_a_long_tool_call_and_a_failed_turn_are_drawn() {
     r.end(steps, "quit");
 }
 
+/// The agent compacting the conversation (faustiand's compaction item, #323): done, it is one
+/// line ("Sohbet sıkıştırıldı") whose summary opens from its button; failed, it says why.
+#[test]
+fn a_compaction_is_one_line_whose_summary_opens_and_a_failed_one_says_why() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "compact-now compact-fail")?;
+        drawn(&r, "echo: compact-now compact-fail")?;
+        let look = |r: &Run| -> Result<Value, String> {
+            let page = r.call(
+                "island.eval",
+                json!({"js": "return JSON.stringify([...document.querySelectorAll('#log > .compaction')].map((n) => { \
+                    const b = n.querySelector('button.fa-fold-head'); const body = n.querySelector('.body'); \
+                    return { cls: n.className, text: n.textContent, button: b ? b.textContent : null, \
+                      expanded: b ? b.getAttribute('aria-expanded') : null, \
+                      open: !!body && getComputedStyle(body).display !== 'none', \
+                      body: body ? body.textContent : null }; }));"}),
+            )?;
+            serde_json::from_str(page.as_str().unwrap_or("[]")).map_err(|e| format!("{e}: {page}"))
+        };
+        let page = look(&r)?;
+        let lines = page.as_array().cloned().unwrap_or_default();
+        assert_eq!(lines.len(), 2, "{page}");
+        let done = &lines[0];
+        assert_eq!(done["cls"], "notice compaction", "{page}");
+        assert_eq!(done["button"], "Sohbet sıkıştırıldı", "{page}");
+        assert_eq!(
+            done["body"], "The user asked for a plan.\nTwo steps are done.",
+            "{page}"
+        );
+        assert_eq!(
+            (&done["open"], &done["expanded"]),
+            (&json!(false), &json!("false")),
+            "{page}"
+        );
+        let failed = &lines[1];
+        assert_eq!(failed["cls"], "notice compaction", "{page}");
+        assert_eq!(
+            failed["text"], "Sıkıştırma başarısız: The context could not be summarized",
+            "{page}"
+        );
+        // No compaction left drawn as running.
+        let running = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#log > .working.compaction').length;"}),
+        )?;
+        assert_eq!(running, 0);
+
+        // Its summary opens from its button.
+        r.call(
+            "island.click",
+            json!({"selector": "#log > .compaction button.fa-fold-head"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .compaction .thought.open", "timeout_ms": 10000}),
+        )?;
+        let page = look(&r)?;
+        assert_eq!(
+            (&page[0]["open"], &page[0]["expanded"]),
+            (&json!(true), &json!("true")),
+            "{page}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An agent that dies in the middle of a turn: the page says why as the error box (the
 /// chat's last notice), the turn's working line goes, and the next message starts the agent
 /// again and is answered.
