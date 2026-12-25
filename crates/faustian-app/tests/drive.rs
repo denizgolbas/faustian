@@ -1513,6 +1513,18 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
                 "High"
             ])
         );
+        // Until faustiand applies the pick, the open menu says so under its choices.
+        let note = shell(&format!(
+            "const c = {chip}; c.click(); \
+             const m = document.querySelector('.na-modal :not(.att) > .menuwrap > .menu'); \
+             const n = m ? getComputedStyle(m, '::after').content : 'no menu'; \
+             c.click(); return n;"
+        ))?;
+        assert!(
+            note.as_str()
+                .is_some_and(|n| n.contains("henüz uygulanmıyor")),
+            "{note}"
+        );
         pick("Opus")?;
         pick("High")?;
         let label = shell(&format!("return {chip}.textContent;"))?;
