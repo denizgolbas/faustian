@@ -1882,6 +1882,7 @@ name = "fa-shell-pane"
 version = "0.0.0"
 dependencies = [
  "fa-island-proto",
+ "jiff",
  "s1-bridge",
  "serde_json",
 ]

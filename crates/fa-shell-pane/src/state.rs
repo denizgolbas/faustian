@@ -12,6 +12,7 @@
 //! {chat | name, nickname}` and `forget {chat | name}` are read too, as the host's row menu
 //! (`assets/shell/rowmenu.js`) sends them.
 
+use jiff::{Timestamp, tz::TimeZone};
 use serde_json::{Value, json};
 
 /// The agents area: the only area drawn so far.
@@ -170,6 +171,46 @@ fn history_pick(c: &Value) -> Value {
     row
 }
 
+/// The list line under an outcome v2's row tags (`OUTCOME_TAG`: "YARIM KALDI", "LİMİT DOLDU"),
+/// in v2's words (`chatoutcome.js` `words`): "Yarım kaldı"; "Limit doldu · 07:00'de açılır" when
+/// the hub says when the limit opens (`resetsAt`, ms), "Limit doldu" when it does not. Empty for
+/// the others: v2 draws their line from the state.
+pub fn outcome_text(
+    outcome: &str,
+    resets_at: Option<i64>,
+    now: Timestamp,
+    tz: &TimeZone,
+) -> String {
+    match outcome {
+        "interrupted" => "Yarım kaldı".into(),
+        "limit" => match resets_at.and_then(|ms| Timestamp::from_millisecond(ms).ok()) {
+            Some(at) => format!("Limit doldu · {}'de açılır", opens_at(at, now, tz)),
+            None => "Limit doldu".into(),
+        },
+        _ => String::new(),
+    }
+}
+
+/// When the limit opens, as v2 says it (`chatoutcome.js` `opensAt`): "07:00" today (or in the
+/// past), "yarın 07:00", else "2 Oca 07:00".
+fn opens_at(at: Timestamp, now: Timestamp, tz: &TimeZone) -> String {
+    const MONTHS: [&str; 12] = [
+        "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara",
+    ];
+    let (at, now) = (at.to_zoned(tz.clone()), now.to_zoned(tz.clone()));
+    let hm = format!("{:02}:{:02}", at.hour(), at.minute());
+    let days = now
+        .date()
+        .until(at.date())
+        .map(|span| span.get_days())
+        .unwrap_or(0);
+    match days {
+        ..=0 => hm,
+        1 => format!("yarın {hm}"),
+        _ => format!("{} {} {hm}", at.day(), MONTHS[(at.month() - 1) as usize]),
+    }
+}
+
 /// One chat row as v2's shell reads it (its `state.chats` entries).
 pub fn chat_row(c: &Value) -> Value {
     let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
@@ -195,7 +236,12 @@ pub fn chat_row(c: &Value) -> Value {
         "since": last,
         "last": last,
         "outcome": s("outcome"),
-        "outcomeText": "",
+        "outcomeText": outcome_text(
+            &s("outcome"),
+            c["resetsAt"].as_i64(),
+            Timestamp::now(),
+            &TimeZone::system(),
+        ),
         "resumable": c["sleeping"] == true,
         "starred": c["starred"] == true,
         "important": c["important"] == true,
