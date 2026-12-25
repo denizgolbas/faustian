@@ -7,12 +7,14 @@
 //!   rule and the CSP;
 //! - [`session`]: the host side of one island's bridge (checks, allow-list, rate, replies);
 //! - [`assets`]: `bridge.js` (the page side) and the bridge test pages;
-//! - [`test_run`]: the scripted bridge test every host runs with `--bridge-test`.
+//! - [`test_run`]: the scripted bridge test every host runs with `--bridge-test`;
+//! - [`mutate`]: deliberate faults (cargo feature `test-hooks` only) that the test must catch.
 //!
 //! No GUI dependency: everything here is tested on every OS.
 
 pub mod assets;
 pub mod envelope;
+pub mod mutate;
 pub mod origin;
 pub mod session;
 pub mod sys;

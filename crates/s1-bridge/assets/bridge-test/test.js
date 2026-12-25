@@ -66,7 +66,7 @@
       JSON.stringify({ v: 1, t: "sys.hello", id: 91, island: 1 }),
       JSON.stringify({ v: 1, t: "probe.big", b: "x".repeat(1 << 20) }),
     ];
-    raw.forEach((text) => bridge.postRaw(text));
+    raw.forEach((text) => window.__faustianTest.postRaw(text));
     out.rawSent = raw.length;
     return out;
   }

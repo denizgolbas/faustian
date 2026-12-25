@@ -10,10 +10,11 @@
 //! never leaves it.
 //!
 //! The bridge (s1-bridge) is the same on every OS. This host only feeds it: every IPC message
-//! with the URL of the page that sent it, and every navigation or new window it refused.
+//! with the URL wry gives for it, and every navigation or new window it refused. On WebKitGTK
+//! that URL is the web view's current URL (wry passes `webview.uri()`), not the sending
+//! frame's; subframes are kept out by the CSP (`frame-src 'none'`).
 
 use std::{
-    borrow::Cow,
     cell::RefCell,
     sync::{Arc, mpsc},
     thread,
@@ -22,13 +23,12 @@ use std::{
 
 use gtk::glib;
 use s1_bridge::{
-    assets::Asset,
-    origin::{self, CSP, Platform},
+    assets::{self, Asset},
+    origin,
 };
 use wry::{
     NewWindowResponse, Rect, WebView, WebViewBuilder,
     dpi::{PhysicalPosition, PhysicalSize},
-    http::{Response, StatusCode, header},
     raw_window_handle::{
         HandleError, HasWindowHandle, RawWindowHandle, WindowHandle, XlibWindowHandle,
     },
@@ -43,8 +43,10 @@ pub struct IslandSpec {
     pub kind: &'static str,
     /// Path of the start page on that origin.
     pub start: &'static str,
-    /// The files of that origin.
+    /// The file behind a request URL, as the scheme handler sees it.
     pub serve: fn(&str) -> Option<Asset>,
+    /// The navigation rule: true for URLs the island may go to.
+    pub allow: fn(&str) -> bool,
 }
 
 /// What the engine reported. Runs on the island thread.
@@ -278,30 +280,10 @@ fn build(
         .with_bounds(to_wry(rect))
         .with_incognito(true)
         .with_custom_protocol(origin::SCHEME.into(), move |_id, request| {
-            let uri = request.uri().to_string();
-            let asset = origin::request_path(&uri, kind).and_then(spec.serve);
-            let mut response = Response::builder().header(header::CACHE_CONTROL, "no-store");
-            let body: &'static [u8] = match asset {
-                Some(a) => {
-                    response = response
-                        .status(StatusCode::OK)
-                        .header(header::CONTENT_TYPE, a.content_type);
-                    if a.csp_header {
-                        response = response.header(header::CONTENT_SECURITY_POLICY, CSP);
-                    }
-                    a.body
-                }
-                None => {
-                    response = response
-                        .status(StatusCode::NOT_FOUND)
-                        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8");
-                    b"not found"
-                }
-            };
-            response.body(Cow::Borrowed(body)).expect("static response")
+            assets::response((spec.serve)(&request.uri().to_string()))
         })
         .with_navigation_handler(move |url| {
-            let allowed = origin::navigation_allowed(&url, kind, Platform::Linux);
+            let allowed = (spec.allow)(&url);
             if !allowed {
                 dispatch(&on_nav, HostEvent::NavigationDenied(url));
             }

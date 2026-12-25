@@ -230,7 +230,9 @@ start_xvfb() {
       # Services the bus starts (kwin_x11 asks for kglobalaccel) need the display. Without it
       # kglobalaccel aborts and kwin asks again, about 150 times; on a CI runner that pushed
       # kwin_x11 past the 30 s wait_wm limit (runs 51686605961 and 51702669539).
-      dbus-update-activation-environment DISPLAY || echo "could not pass DISPLAY to the session bus"
+      if ! dbus-update-activation-environment DISPLAY; then
+        echo "could not pass DISPLAY to the session bus"; return 1
+      fi
       return 0
     fi
     sleep 0.1

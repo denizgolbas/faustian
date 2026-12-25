@@ -16,7 +16,14 @@
 //!    the host's own `load_url`. Each must be cancelled, and the page must still answer a
 //!    ping without having reloaded.
 //! 6. The host loads the meta-CSP page (same origin, so allowed); it says hello again and
-//!    reports its CSP; one more ping.
+//!    reports its CSP; one more ping. The meta CSP is reported for information; the check is
+//!    on the header page, because the header is what the islands use.
+//! 7. The host loads the stranger page, on another kind's origin (`faustian-island://stranger/`,
+//!    allowed by the test's navigation rule only). It claims to be the bridge kind and sends
+//!    `sys.hello`, `probe.report` and a `probe.echo` request; the session must refuse all three
+//!    by origin and answer none.
+//!
+//! The report always lists all 18 checks; a step that was never reached fails its checks.
 
 use std::time::{Duration, Instant};
 
@@ -24,10 +31,10 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::{
-    assets::TEST_KIND,
+    assets::{STRANGER_KIND, TEST_KIND},
     envelope::{Envelope, ErrorCode},
     origin::{self, Platform},
-    session::{Counts, Inbound, Policy, Session},
+    session::{Counts, Inbound, Policy, Refusal, Session},
 };
 
 pub const PINGS: usize = 20;
@@ -38,10 +45,19 @@ pub const STEP_TIMEOUT: Duration = Duration::from_secs(15);
 pub const SETTLE: Duration = Duration::from_millis(1500);
 pub const OUTSIDE: &str = "https://example.com/";
 const ATTEMPTS: [&str; 4] = ["location", "open", "anchor", "host"];
+/// Messages the stranger page sends (`assets/stranger/stranger.js`).
+const STRANGER_MESSAGES: u32 = 3;
 
 /// The URL a host gives wry's builder for the test.
 pub fn start_url() -> String {
     origin::start_url(TEST_KIND, "/index.html")
+}
+
+/// The navigation rule while the test runs: the test origin, and the stranger origin the test
+/// loads in its last step. Nothing else.
+pub fn navigation_allowed(url: &str, platform: Platform) -> bool {
+    origin::navigation_allowed(url, TEST_KIND, platform)
+        || origin::navigation_allowed(url, STRANGER_KIND, platform)
 }
 
 /// Every engine callback the test needs.
@@ -90,6 +106,7 @@ enum Phase {
         i: usize,
     },
     MetaPing,
+    Stranger,
     Done,
 }
 
@@ -142,6 +159,10 @@ pub struct BridgeTest {
     meta_loaded_at: Option<Instant>,
     meta_ms: Option<f64>,
     meta_pong: bool,
+    /// Messages from the stranger page the session refused by origin.
+    stranger_refused: u32,
+    /// Messages from the stranger page that got through, by what they became.
+    stranger_accepted: Vec<String>,
     timeouts: Vec<String>,
     report: Option<Report>,
 }
@@ -173,6 +194,8 @@ impl BridgeTest {
             meta_loaded_at: None,
             meta_ms: None,
             meta_pong: false,
+            stranger_refused: 0,
+            stranger_accepted: Vec::new(),
             timeouts: Vec::new(),
             report: None,
         }
@@ -182,9 +205,9 @@ impl BridgeTest {
         self.report.as_ref()
     }
 
-    /// True for URLs the island may navigate to. Hosts use this in their navigation handler.
+    /// True for URLs the island may navigate to ([`navigation_allowed`]).
     pub fn navigation_allowed(&self, url: &str) -> bool {
-        origin::navigation_allowed(url, TEST_KIND, self.session.platform())
+        navigation_allowed(url, self.session.platform())
     }
 
     pub fn input(&mut self, input: Input, now: Instant) -> Vec<Action> {
@@ -197,7 +220,11 @@ impl BridgeTest {
                 if let Some(reply) = &got.reply {
                     out.push(Action::Post(reply.to_page_script()));
                 }
-                self.on_inbound(got.inbound, now, &mut out);
+                if matches!(self.phase, Phase::Stranger) {
+                    self.on_stranger(got.inbound, got.reply.is_some());
+                } else {
+                    self.on_inbound(got.inbound, now, &mut out);
+                }
             }
         }
         out
@@ -240,6 +267,13 @@ impl BridgeTest {
             }
             Phase::MetaPing => {
                 self.timeouts.push("meta page did not answer a ping".into());
+                self.start_stranger(now, &mut out);
+            }
+            Phase::Stranger => {
+                self.timeouts.push(format!(
+                    "stranger page: {} of {STRANGER_MESSAGES} messages seen",
+                    self.stranger_refused + self.stranger_accepted.len() as u32
+                ));
                 self.finish();
             }
             Phase::Done => {}
@@ -289,7 +323,7 @@ impl BridgeTest {
                     Phase::NavAlive { i } => self.end_nav(i, true, now, out),
                     Phase::MetaPing => {
                         self.meta_pong = true;
-                        self.finish();
+                        self.start_stranger(now, out);
                     }
                     _ => {}
                 }
@@ -325,6 +359,31 @@ impl BridgeTest {
                 }
             }
         }
+    }
+
+    /// A message while the stranger page is loaded. Every one must be refused by origin.
+    fn on_stranger(&mut self, inbound: Inbound, answered: bool) {
+        match inbound {
+            Inbound::Dropped(Refusal::ForeignOrigin) if !answered => self.stranger_refused += 1,
+            other => self.stranger_accepted.push(match other {
+                Inbound::Hello(_) => "sys.hello (answered with sys.init)".into(),
+                Inbound::App(env) => env.t,
+                other => format!("{other:?}"),
+            }),
+        }
+        if self.stranger_refused + self.stranger_accepted.len() as u32 >= STRANGER_MESSAGES {
+            self.finish();
+        }
+    }
+
+    fn start_stranger(&mut self, now: Instant, out: &mut Vec<Action>) {
+        self.phase = Phase::Stranger;
+        self.deadline = now + STEP_TIMEOUT;
+        out.push(Action::Load(origin::url(
+            STRANGER_KIND,
+            "/index.html",
+            self.session.platform(),
+        )));
     }
 
     fn on_app(&mut self, env: Envelope, now: Instant, out: &mut Vec<Action>) {
@@ -439,10 +498,16 @@ impl BridgeTest {
         let meta = self.report_of(Page::Meta);
         let want_origin = origin::origin(TEST_KIND, platform);
 
+        // The page puts the sys.init body it got into its report, so this fails unless the
+        // init really reached the page as the reply to its hello.
+        let init = header.map(|r| &r["init"]);
         check(
             "sys.hello from the page, sys.init back",
-            self.hello_ms.is_some(),
-            String::new(),
+            self.hello_ms.is_some()
+                && init.is_some_and(|i| i["platform"] == platform.as_str() && i["test"] == true),
+            init.map_or("page reported no sys.init".into(), |i| {
+                format!("init platform {}, test {}", i["platform"], i["test"])
+            }),
         );
         check(
             "page is the top document on its own origin",
@@ -501,22 +566,32 @@ impl BridgeTest {
         );
         let enforced = |r: Option<&Value>| r.is_some_and(csp_enforced);
         check(
-            "CSP enforced (header or meta)",
-            enforced(header) || enforced(meta),
-            format!("header {}, meta {}", enforced(header), enforced(meta)),
+            "CSP header enforced",
+            enforced(header),
+            format!(
+                "header {}; meta page (information only) {}",
+                enforced(header),
+                enforced(meta)
+            ),
         );
-        for nav in &self.navs {
-            let cancelled = nav
-                .refused
-                .iter()
-                .any(|r| r.ends_with(OUTSIDE.trim_end_matches('/')) || r.ends_with(OUTSIDE));
+        for how in ATTEMPTS {
+            let nav = self.navs.iter().find(|n| n.how == how);
+            let pass = nav.is_some_and(|nav| {
+                let cancelled = nav
+                    .refused
+                    .iter()
+                    .any(|r| r.ends_with(OUTSIDE.trim_end_matches('/')) || r.ends_with(OUTSIDE));
+                cancelled && nav.alive && !nav.reloaded
+            });
             check(
-                &format!("outside navigation cancelled: {}", nav.how),
-                cancelled && nav.alive && !nav.reloaded,
-                format!(
-                    "refused {:?}, alive {}, reloaded {}",
-                    nav.refused, nav.alive, nav.reloaded
-                ),
+                &format!("outside navigation cancelled: {how}"),
+                pass,
+                nav.map_or("not reached".into(), |nav| {
+                    format!(
+                        "refused {:?}, alive {}, reloaded {}",
+                        nav.refused, nav.alive, nav.reloaded
+                    )
+                }),
             );
         }
         check(
@@ -525,9 +600,12 @@ impl BridgeTest {
             String::new(),
         );
         check(
-            "no message from a foreign origin",
-            self.session.counts.foreign_origin == 0,
-            self.session.counts.foreign_origin.to_string(),
+            "message from a foreign origin refused",
+            self.stranger_refused >= STRANGER_MESSAGES && self.stranger_accepted.is_empty(),
+            format!(
+                "refused {}/{STRANGER_MESSAGES}, accepted {:?}",
+                self.stranger_refused, self.stranger_accepted
+            ),
         );
 
         let mut sorted: Vec<f64> = self.rtts.iter().map(|d| ms(*d)).collect();
@@ -544,6 +622,7 @@ impl BridgeTest {
         });
         let csp = json!({
             "header": header.map(csp_summary),
+            // Information only: no check depends on it.
             "meta": meta.map(csp_summary),
             "secure_context": header.map(|r| r["secure"].clone()),
             "user_agent": header.map(|r| r["ua"].clone()),

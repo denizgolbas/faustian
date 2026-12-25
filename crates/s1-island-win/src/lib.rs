@@ -494,8 +494,14 @@ impl Shared {
         }
     }
 
+    /// The navigation rule: the island's own origin; in the bridge test, the test's rule
+    /// (its origin and the stranger origin it loads in the last step).
     pub fn navigation_allowed(&self, url: &str) -> bool {
-        origin::navigation_allowed(url, self.kind(), PLATFORM)
+        if self.test.is_some() {
+            test_run::navigation_allowed(url, PLATFORM)
+        } else {
+            origin::navigation_allowed(url, self.kind(), PLATFORM)
+        }
     }
 
     pub fn on_navigation_denied(&self, url: String) -> Vec<Action> {
@@ -1001,6 +1007,11 @@ mod tests {
         assert!(shared.server()("faustian-island://bridge/meta.html").is_some());
         assert!(shared.server()("faustian-island://probe/index.html").is_none());
         assert!(shared.navigation_allowed("https://faustian-island.bridge/meta.html"));
+        // The last step loads a page on another kind's origin; its messages must be refused.
+        assert!(shared.server()("faustian-island://stranger/index.html").is_some());
+        assert!(shared.navigation_allowed("https://faustian-island.stranger/index.html"));
+        assert!(!shared.navigation_allowed("https://faustian-island.probe/index.html"));
+        assert!(!shared.navigation_allowed("https://example.com/"));
     }
 
     const FROM: &str = "https://faustian-island.probe/index.html";

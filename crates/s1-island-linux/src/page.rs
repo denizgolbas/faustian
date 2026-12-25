@@ -2,13 +2,26 @@
 //! (`faustian-island://probe/`, plan/03 §4.5). No file or network access is involved. The
 //! origin rule, the CSP and `/bridge.js` come from s1-bridge, as on the other two hosts.
 
-use s1_bridge::assets::{self, Asset};
+use s1_bridge::{
+    assets::{self, Asset},
+    origin::{self, Platform},
+};
 
 /// This host's own page kind (the bridge test uses `s1_bridge::assets::TEST_KIND`).
 pub const KIND: &str = "probe";
 pub const START: &str = "/index.html";
 
 const HTML: &str = "text/html; charset=utf-8";
+
+/// The file behind a request URL: only on the probe origin.
+pub fn serve(url: &str) -> Option<Asset> {
+    origin::request_path(url, KIND).and_then(asset)
+}
+
+/// The navigation rule of the probe page: its own origin only.
+pub fn allow(url: &str) -> bool {
+    origin::navigation_allowed(url, KIND, Platform::Linux)
+}
 
 /// The file behind a path on the probe origin. Every file gets the CSP header.
 pub fn asset(path: &str) -> Option<Asset> {
@@ -47,6 +60,11 @@ mod tests {
             assert!(asset(path).is_some_and(|a| a.csp_header), "{path}");
         }
         assert_eq!(asset("/bridge.js").unwrap().body, assets::BRIDGE_JS);
+        assert!(serve("faustian-island://probe/island.js").is_some());
+        assert!(serve("faustian-island://bridge/index.html").is_none());
+        assert!(allow("faustian-island://probe/index.html"));
+        assert!(!allow("faustian-island://stranger/index.html"));
+        assert!(!allow("https://example.com/"));
         assert!(asset("/../Cargo.toml").is_none());
         assert!(asset("/other.js").is_none());
     }

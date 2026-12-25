@@ -16,6 +16,10 @@ pub const MAX_ERR_MSG: usize = 500;
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Envelope {
+    /// Any JSON value is taken here so that a wrong version (`2`, `257`, `1.0`, `"1"`) is a
+    /// version error rather than a JSON error; anything that is not a whole number 0–255
+    /// reads as 0.
+    #[serde(deserialize_with = "any_version")]
     pub v: u8,
     pub t: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -28,6 +32,11 @@ pub struct Envelope {
     pub err: Option<BridgeError>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub b: Option<Value>,
+}
+
+fn any_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let v = Value::deserialize(d)?;
+    Ok(v.as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(0))
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -203,6 +212,21 @@ mod tests {
         assert!(matches!(
             parse(&"x".repeat(MAX_MESSAGE + 1)),
             Err(ParseError::TooLarge(_))
+        ));
+        assert_eq!(
+            parse(r#"{"v":2,"t":"sys.hello"}"#),
+            Err(ParseError::Version(2))
+        );
+        for v in ["257", "1.0", "\"1\"", "-1", "null", "[1]"] {
+            assert_eq!(
+                parse(&format!(r#"{{"v":{v},"t":"sys.hello"}}"#)),
+                Err(ParseError::Version(0)),
+                "v = {v}"
+            );
+        }
+        assert!(matches!(
+            parse(r#"{"t":"sys.hello"}"#),
+            Err(ParseError::Json(_))
         ));
         assert_eq!(
             parse(r#"{"v":2,"t":"sys.hello"}"#),

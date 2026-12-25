@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use serde_json::json;
 
 use super::*;
-use crate::envelope;
+use crate::{assets::STRANGER_KIND, envelope};
 
 const PREFIX: &str = "window.__faustian&&window.__faustian.receive(";
 
@@ -19,12 +19,30 @@ struct Engine {
     blocks_navigation: bool,
     /// The CSP header is honoured on the custom scheme.
     header_csp: bool,
+    /// Reports every message with the test page's URL, whichever page sent it (a host that
+    /// gets the sender wrong).
+    one_origin_for_all: bool,
+}
+
+const GOOD: Engine = Engine {
+    platform: Platform::Linux,
+    blocks_navigation: true,
+    header_csp: true,
+    one_origin_for_all: false,
+};
+
+/// Which page the simulated engine shows: the test's two, or the stranger page.
+#[derive(Clone, Copy, PartialEq)]
+enum Shown {
+    Test(Page),
+    Stranger,
 }
 
 struct FakePage {
     engine: Engine,
-    page: Page,
+    page: Shown,
     next_id: u32,
+    init: Value,
     /// Requests sent by the page, by id: (type, what to record the reply under).
     waiting: Vec<(u32, &'static str)>,
     results: serde_json::Map<String, Value>,
@@ -36,8 +54,9 @@ impl FakePage {
     fn new(engine: Engine) -> Self {
         Self {
             engine,
-            page: Page::Header,
+            page: Shown::Test(Page::Header),
             next_id: 0,
+            init: Value::Null,
             waiting: Vec::new(),
             results: serde_json::Map::new(),
             hello_id: 0,
@@ -46,11 +65,13 @@ impl FakePage {
     }
 
     fn from(&self) -> String {
-        let path = match self.page {
-            Page::Header => "/index.html",
-            Page::Meta => "/meta.html",
+        let (kind, path) = match self.page {
+            _ if self.engine.one_origin_for_all => (TEST_KIND, "/index.html"),
+            Shown::Test(Page::Header) => (TEST_KIND, "/index.html"),
+            Shown::Test(Page::Meta) => (TEST_KIND, "/meta.html"),
+            Shown::Stranger => (STRANGER_KIND, "/index.html"),
         };
-        origin::url(TEST_KIND, path, self.engine.platform)
+        origin::url(kind, path, self.engine.platform)
     }
 
     fn msg(&self, raw: String) -> Input {
@@ -73,16 +94,24 @@ impl FakePage {
             "hello",
         );
         self.hello_id = self.next_id;
-        vec![hello]
+        if self.page != Shown::Stranger {
+            return vec![hello];
+        }
+        // assets/stranger/stranger.js: hello, a report and an echo request, all at once.
+        let report =
+            self.msg(Envelope::event("probe.report", Some(json!({"page": "stranger"}))).to_json());
+        let echo = self.request("probe.echo", Some(json!({"s": "stranger"})), "ignore");
+        vec![hello, report, echo]
     }
 
     fn csp_report(&self) -> Value {
         let enforced = match self.page {
-            Page::Header => self.engine.header_csp,
-            Page::Meta => true,
+            Shown::Test(Page::Header) => self.engine.header_csp,
+            _ => true,
         };
         json!({
-            "page": match self.page { Page::Header => "header", Page::Meta => "meta" },
+            "page": match self.page { Shown::Test(Page::Header) => "header", _ => "meta" },
+            "init": self.init,
             "inlineRan": !enforced, "evalRan": !enforced, "functionRan": !enforced,
             "inlineStyle": !enforced, "fetchFailed": true, "violations": [],
             "origin": origin::origin(TEST_KIND, self.engine.platform),
@@ -111,9 +140,13 @@ impl FakePage {
                 (_, Some(e)) => serde_json::to_value(e.code).unwrap(),
                 _ => json!(null),
             };
+            if self.page == Shown::Stranger {
+                return out;
+            }
             match record {
                 "hello" => {
                     assert_eq!(env.t, "sys.init");
+                    self.init = env.b.clone().unwrap_or(Value::Null);
                     out.push(self.msg(
                         Envelope::event("sys.ready", Some(json!({"paintedMs": 9.5}))).to_json(),
                     ));
@@ -188,11 +221,14 @@ impl FakePage {
         if url == OUTSIDE {
             return self.navigate(url, false);
         }
-        assert_eq!(
-            url,
-            origin::url(TEST_KIND, "/meta.html", self.engine.platform)
-        );
-        self.page = Page::Meta;
+        let platform = self.engine.platform;
+        assert!(navigation_allowed(url, platform), "{url}");
+        self.page = if url == origin::url(TEST_KIND, "/meta.html", platform) {
+            Shown::Test(Page::Meta)
+        } else {
+            assert_eq!(url, origin::url(STRANGER_KIND, "/index.html", platform));
+            Shown::Stranger
+        };
         self.gone = false;
         self.waiting.clear();
         self.start()
@@ -239,12 +275,10 @@ fn failed(r: &Report) -> Vec<&str> {
 #[test]
 fn passes_against_a_well_behaved_engine_on_each_platform() {
     for platform in [Platform::Mac, Platform::Win, Platform::Linux] {
-        let r = run(Engine {
-            platform,
-            blocks_navigation: true,
-            header_csp: true,
-        });
+        let r = run(Engine { platform, ..GOOD });
         assert!(r.pass, "{platform:?}: {:?} {:?}", failed(&r), r.timeouts);
+        assert_eq!(r.checks.len(), 18);
+        assert_eq!(r.counts.foreign_origin, 3);
         assert_eq!(r.platform, platform.as_str());
         assert_eq!(r.navigations.len(), 4);
         assert_eq!(r.numbers["ping_ms"]["n"], PINGS);
@@ -255,25 +289,35 @@ fn passes_against_a_well_behaved_engine_on_each_platform() {
 }
 
 #[test]
-fn a_meta_only_csp_still_passes_and_is_reported() {
+fn a_missing_csp_header_fails_even_if_the_meta_page_is_enforced() {
     let r = run(Engine {
         platform: Platform::Win,
-        blocks_navigation: true,
         header_csp: false,
+        ..GOOD
     });
-    assert!(r.pass, "{:?}", failed(&r));
+    assert_eq!(failed(&r), ["CSP header enforced"]);
     assert_eq!(r.csp["header"]["enforced"], false);
     assert_eq!(r.csp["meta"]["enforced"], true);
 }
 
 #[test]
+fn a_host_that_misattributes_the_sender_fails_the_foreign_origin_check() {
+    let r = run(Engine {
+        one_origin_for_all: true,
+        ..GOOD
+    });
+    assert_eq!(failed(&r), ["message from a foreign origin refused"]);
+    assert_eq!(r.counts.foreign_origin, 0);
+}
+
+#[test]
 fn an_engine_that_lets_navigation_through_fails() {
     let r = run(Engine {
-        platform: Platform::Linux,
         blocks_navigation: false,
-        header_csp: true,
+        ..GOOD
     });
     assert!(!r.pass);
+    assert_eq!(r.checks.len(), 18);
     let failed = failed(&r);
     assert!(
         failed.contains(&"outside navigation cancelled: location"),
@@ -296,4 +340,7 @@ fn no_page_means_a_report_with_timeouts() {
     let r = test.finished().unwrap();
     assert!(!r.pass);
     assert_eq!(r.timeouts, ["Header page did not finish its start"]);
+    // Every check is still listed, and every one fails.
+    assert_eq!(r.checks.len(), 18);
+    assert!(r.checks.iter().all(|c| !c.pass), "{:?}", r.checks);
 }

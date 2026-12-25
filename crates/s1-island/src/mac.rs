@@ -6,7 +6,6 @@
 //! adds the view to GPUI's NSView, and we move it out so GPUI can put it in its container.
 
 use std::{
-    borrow::Cow,
     cell::{Cell, OnceCell, RefCell},
     ptr::NonNull,
     rc::{Rc, Weak},
@@ -18,20 +17,17 @@ use objc2::{msg_send, rc::Retained, runtime::AnyObject};
 use objc2_core_foundation::CGSize;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use s1_bridge::{
-    assets::Asset,
-    origin::{self, CSP, Platform, SCHEME},
+    assets::{self, Asset},
+    origin::SCHEME,
     test_run::Action,
 };
 use s1_island::lag::Size;
-use wry::{
-    NewWindowResponse, WebView, WebViewBuilder, WebViewExtMacOS, WryWebView,
-    http::{Response, StatusCode, header},
-};
+use wry::{NewWindowResponse, WebView, WebViewBuilder, WebViewExtMacOS, WryWebView};
 
 /// What the engine reported. AppKit delivers it on the main thread, outside any GPUI update.
 pub enum Incoming {
-    /// A page → host message and the URL of the page that sent it. The bridge session
-    /// checks the origin.
+    /// A page → host message and the URL wry gives for it (WKWebView: the sending frame's
+    /// request URL). The bridge session checks the origin.
     Message {
         at: Instant,
         from: String,
@@ -48,11 +44,13 @@ pub type Inbox = Rc<RefCell<Vec<Incoming>>>;
 /// the handler has let go of its borrows.
 pub type Handler = Rc<dyn Fn(Incoming) -> Vec<Action>>;
 
-/// Which page the island shows: its kind (which is its origin), start URL and files.
+/// Which page the island shows: its start URL, its files and its navigation rule.
 pub struct Spec {
-    pub kind: &'static str,
     pub start: String,
+    /// The file behind a request URL, as the scheme handler sees it.
     pub serve: fn(&str) -> Option<Asset>,
+    /// True for URLs the island may navigate to.
+    pub allow: fn(&str) -> bool,
 }
 
 pub struct Island {
@@ -73,7 +71,11 @@ impl Island {
     ) -> anyhow::Result<Self> {
         let navigations_denied = Rc::new(Cell::new(0));
         let denied = navigations_denied.clone();
-        let Spec { kind, start, serve } = spec;
+        let Spec {
+            start,
+            serve,
+            allow,
+        } = spec;
         let slot: Rc<OnceCell<Weak<WebView>>> = Rc::default();
         let (nav_slot, window_slot, ipc_slot) = (slot.clone(), slot.clone(), slot.clone());
         let (nav_handler, window_handler) = (handler.clone(), handler.clone());
@@ -87,30 +89,10 @@ impl Island {
             .with_incognito(true)
             .with_devtools(false)
             .with_custom_protocol(SCHEME.into(), move |_id, request| {
-                let mut response = Response::builder().header(header::CACHE_CONTROL, "no-store");
-                let body: &'static [u8] = match serve(&request.uri().to_string()) {
-                    Some(asset) => {
-                        response = response
-                            .status(StatusCode::OK)
-                            .header(header::CONTENT_TYPE, asset.content_type);
-                        if asset.csp_header {
-                            response = response.header(header::CONTENT_SECURITY_POLICY, CSP);
-                        }
-                        asset.body
-                    }
-                    None => {
-                        response = response
-                            .status(StatusCode::NOT_FOUND)
-                            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8");
-                        b""
-                    }
-                };
-                response
-                    .body(Cow::Borrowed(body))
-                    .expect("static headers are valid")
+                assets::response(serve(&request.uri().to_string()))
             })
             .with_navigation_handler(move |url| {
-                let ok = origin::navigation_allowed(&url, kind, Platform::Mac);
+                let ok = allow(&url);
                 if !ok {
                     denied.set(denied.get() + 1);
                     run(&nav_slot, nav_handler(Incoming::NavigationDenied(url)));

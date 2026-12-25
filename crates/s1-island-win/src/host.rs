@@ -1,7 +1,6 @@
 //! The WebView2 island: a child window of the GPUI window, created with wry.
 
 use std::{
-    borrow::Cow,
     cell::{Cell, OnceCell},
     num::NonZeroIsize,
     path::PathBuf,
@@ -11,16 +10,11 @@ use std::{
 use raw_window_handle::{
     HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
 };
-use s1_bridge::{
-    assets::Asset,
-    origin::{CSP, SCHEME},
-    test_run::Action,
-};
+use s1_bridge::{assets, origin::SCHEME, test_run::Action};
 use s1_island_win::{PhysRect, Shared};
 use wry::{
     NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
     dpi::{PhysicalPosition, PhysicalSize},
-    http::{Request, Response, StatusCode, header},
 };
 
 /// The GPUI window's HWND, as wry wants it.
@@ -73,7 +67,7 @@ impl Host {
             // https spelling, the scheme handler the canonical one (s1_bridge::origin).
             .with_https_scheme(true)
             .with_custom_protocol(SCHEME.into(), move |_id, request| {
-                serve(&request, serve_with)
+                assets::response(serve_with(&request.uri().to_string()))
             })
             .with_url(start)
             .with_ipc_handler(move |request| {
@@ -177,31 +171,4 @@ fn to_wry(rect: PhysRect) -> Rect {
         position: PhysicalPosition::new(rect.x, rect.y).into(),
         size: PhysicalSize::new(rect.w.max(0) as u32, rect.h.max(0) as u32).into(),
     }
-}
-
-fn serve(
-    request: &Request<Vec<u8>>,
-    serve_with: fn(&str) -> Option<Asset>,
-) -> Response<Cow<'static, [u8]>> {
-    let mut response = Response::builder().header(header::CACHE_CONTROL, "no-store");
-    let body: &'static [u8] = match serve_with(&request.uri().to_string()) {
-        Some(asset) => {
-            response = response
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, asset.content_type);
-            if asset.csp_header {
-                response = response.header(header::CONTENT_SECURITY_POLICY, CSP);
-            }
-            asset.body
-        }
-        None => {
-            response = response
-                .status(StatusCode::NOT_FOUND)
-                .header(header::CONTENT_TYPE, "text/plain; charset=utf-8");
-            b"not found"
-        }
-    };
-    response
-        .body(Cow::Borrowed(body))
-        .unwrap_or_else(|_| Response::new(Cow::Borrowed(&b""[..])))
 }

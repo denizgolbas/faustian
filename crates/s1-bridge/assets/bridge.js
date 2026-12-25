@@ -12,8 +12,9 @@
 //   request(t, b?, timeoutMs?)     → Promise<reply envelope> (ok true or false); rejects on timeout
 //   on(t, fn)                      → handle a host message; for a request, fn's return value
 //                                    (or Promise) is the ok reply's body, a throw is `failed`
-//   postRaw(text)                  → test only: posts text as is
 // sys.ping is answered with sys.pong here; a host request nobody handles gets unknown_type.
+// Only when sys.init says test: true (automation builds), window.__faustianTest appears with
+// postRaw(text), which posts text as is (the bridge test's malformed messages).
 (() => {
   const V = 1;
   const g = globalThis;
@@ -61,6 +62,9 @@
     const reply = await request("sys.hello", { proto: 1, kind: body.kind, page: body.page, caps: body.caps || [] });
     if (reply.ok !== true || reply.t !== "sys.init") {
       throw new Error(`hello refused: ${reply.err ? reply.err.code : reply.t}`);
+    }
+    if (reply.b && reply.b.test === true && !("__faustianTest" in g)) {
+      Object.defineProperty(g, "__faustianTest", { value: Object.freeze({ postRaw }) });
     }
     return reply.b;
   }
@@ -111,6 +115,6 @@
 
   Object.defineProperty(g, "__faustian", { value: Object.freeze({ receive }) });
   Object.defineProperty(g, "faustianBridge", {
-    value: Object.freeze({ hello, ready, send, request, on, postRaw }),
+    value: Object.freeze({ hello, ready, send, request, on }),
   });
 })();

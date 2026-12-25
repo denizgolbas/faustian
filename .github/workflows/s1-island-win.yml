@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A new push to the same pull request cancels its older runs; pushes to v3 never cancel.
+  group: s1-island-win-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"

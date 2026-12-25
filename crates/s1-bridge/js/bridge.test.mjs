@@ -58,6 +58,20 @@ test("hello resolves with the host's sys.init body", async () => {
   const init = await hello;
   assert.equal(init.platform, "linux");
   assert.equal(init.test, true);
+  // test: true opens the raw sender, and only then.
+  assert.equal(typeof p.ctx.__faustianTest.postRaw, "function");
+  p.ctx.__faustianTest.postRaw("{");
+  assert.equal(p.sent.at(-1), "{");
+});
+
+test("no raw sender in the public object, nor without test: true", async () => {
+  const p = page();
+  assert.equal(p.bridge.postRaw, undefined);
+  assert.deepEqual(Object.keys(p.bridge).sort(), ["hello", "on", "ready", "request", "send"]);
+  const hello = p.bridge.hello({ kind: "bridge", page: "0.1.0" });
+  p.run('window.__faustian.receive({"v":1,"t":"sys.init","re":1,"ok":true,"b":{"platform":"win","test":false}});');
+  assert.equal((await hello).test, false);
+  assert.equal("__faustianTest" in p.ctx, false);
 });
 
 test("a refused hello rejects", async () => {

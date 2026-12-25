@@ -1,9 +1,19 @@
-//! Pages and scripts every host serves from the binary, never from disk.
+//! Pages and scripts every host serves from the binary, never from disk, and the one
+//! response every host's scheme handler sends for them.
 
-use crate::origin;
+use std::borrow::Cow;
+
+use http::{Response, StatusCode, header};
+
+use crate::{
+    mutate::{self, Mutation},
+    origin,
+};
 
 /// The island kind of the bridge test pages. Its own origin, apart from each host's page.
 pub const TEST_KIND: &str = "bridge";
+/// A second kind the bridge test loads to send messages from a foreign origin.
+pub const STRANGER_KIND: &str = "stranger";
 
 /// The page-side bridge, served at `/bridge.js` on every island origin.
 pub const BRIDGE_JS: &[u8] = include_bytes!("../assets/bridge.js");
@@ -54,9 +64,52 @@ pub fn bridge_test(path: &str) -> Option<Asset> {
     })
 }
 
-/// What a host's scheme handler answers for `url` when it serves the bridge test.
+/// The stranger page, on the [`STRANGER_KIND`] origin.
+pub fn stranger(path: &str) -> Option<Asset> {
+    let (content_type, body): (_, &'static [u8]) = match path {
+        "/" | "/index.html" => (HTML, include_bytes!("../assets/stranger/index.html")),
+        "/stranger.js" => (JS, include_bytes!("../assets/stranger/stranger.js")),
+        _ => return shared(path),
+    };
+    Some(Asset {
+        content_type,
+        body,
+        csp_header: true,
+    })
+}
+
+/// What a host's scheme handler answers for `url` when it serves the bridge test: the test
+/// pages on their origin, the stranger page on its own.
 pub fn serve_bridge_test(url: &str) -> Option<Asset> {
-    origin::request_path(url, TEST_KIND).and_then(bridge_test)
+    match origin::request_path(url, TEST_KIND) {
+        Some(path) => bridge_test(path),
+        None => origin::request_path(url, STRANGER_KIND).and_then(stranger),
+    }
+}
+
+/// A scheme handler's response body.
+pub type Body = Cow<'static, [u8]>;
+
+/// The one response every host's scheme handler sends: the file with its content type, the
+/// CSP header (left out only for the meta-CSP test page) and `no-store`; or a plain 404.
+pub fn response(asset: Option<Asset>) -> Response<Body> {
+    let builder = Response::builder().header(header::CACHE_CONTROL, "no-store");
+    match asset {
+        Some(a) => {
+            let mut builder = builder
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, a.content_type);
+            if a.csp_header && !mutate::on(Mutation::NoCspHeader) {
+                builder = builder.header(header::CONTENT_SECURITY_POLICY, origin::CSP);
+            }
+            builder.body(Cow::Borrowed(a.body))
+        }
+        None => builder
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .body(Cow::Borrowed(&b"not found"[..])),
+    }
+    .expect("static headers are valid")
 }
 
 #[cfg(test)]
@@ -90,11 +143,36 @@ mod tests {
     }
 
     #[test]
-    fn served_only_on_the_test_origin() {
+    fn served_only_on_the_test_origins() {
         assert!(serve_bridge_test("faustian-island://bridge/index.html").is_some());
         assert!(serve_bridge_test("faustian-island://bridge/meta.html?x").is_some());
         assert!(serve_bridge_test("faustian-island://probe/index.html").is_none());
+        let page = serve_bridge_test("faustian-island://stranger/").unwrap();
+        assert!(page.csp_header);
+        assert!(text(page).contains(r#"<script src="/stranger.js"></script>"#));
+        assert!(serve_bridge_test("faustian-island://stranger/test.js").is_none());
+        assert!(serve_bridge_test("faustian-island://stranger/bridge.js").is_some());
+        assert!(serve_bridge_test("faustian-island://bridge/stranger.js").is_none());
         assert_eq!(shared("/bridge.js").map(|a| a.body), Some(BRIDGE_JS));
         assert_eq!(shared("/index.html"), None);
+    }
+
+    #[test]
+    fn one_response_for_every_host() {
+        let ok = response(bridge_test("/index.html"));
+        assert_eq!(ok.status(), StatusCode::OK);
+        assert_eq!(ok.headers()[header::CONTENT_SECURITY_POLICY], origin::CSP);
+        assert_eq!(ok.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(ok.headers()[header::CONTENT_TYPE], HTML);
+        let meta = response(bridge_test("/meta.html"));
+        assert_eq!(meta.status(), StatusCode::OK);
+        assert!(
+            meta.headers()
+                .get(header::CONTENT_SECURITY_POLICY)
+                .is_none()
+        );
+        let missing = response(None);
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        assert_eq!(missing.body().as_ref(), b"not found");
     }
 }

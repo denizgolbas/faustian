@@ -4,7 +4,7 @@
 
 use s1_bridge::{
     assets::{self, Asset},
-    origin,
+    origin::{self, Platform},
 };
 
 /// This host's page kind (the bridge test uses `s1_bridge::assets::TEST_KIND`).
@@ -33,6 +33,11 @@ pub fn asset(path: &str) -> Option<Asset> {
         body,
         csp_header: true,
     })
+}
+
+/// The navigation rule of the probe page: its own origin only.
+pub fn allow(url: &str) -> bool {
+    origin::navigation_allowed(url, KIND, Platform::Mac)
 }
 
 /// What the scheme handler answers for `url` on the probe origin.

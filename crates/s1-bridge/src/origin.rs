@@ -86,6 +86,11 @@ pub fn same_origin(url: &str, kind: &str, platform: Platform) -> bool {
 
 /// The navigation rule: a navigation is allowed only inside the island's own origin.
 pub fn navigation_allowed(url: &str, kind: &str, platform: Platform) -> bool {
+    if crate::mutate::on(crate::mutate::Mutation::AllowOutside)
+        && url.starts_with(crate::test_run::OUTSIDE)
+    {
+        return true;
+    }
     same_origin(url, kind, platform)
 }
 

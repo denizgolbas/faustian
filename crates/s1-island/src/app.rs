@@ -122,15 +122,15 @@ impl IslandApp {
         .detach();
         let spec = if args.bridge_test {
             Spec {
-                kind: assets::TEST_KIND,
                 start: test_run::start_url(),
                 serve: assets::serve_bridge_test,
+                allow: |url| test_run::navigation_allowed(url, Platform::Mac),
             }
         } else {
             Spec {
-                kind: page::KIND,
                 start: origin::start_url(page::KIND, page::START),
                 serve: page::serve,
+                allow: page::allow,
             }
         };
         let test = args

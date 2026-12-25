@@ -3,7 +3,10 @@
 //! posts back what it returns.
 //!
 //! Order of checks for each page → host message, cheapest first: origin of the sender, size,
-//! rate, JSON, version, type, shape, the kind's allow-list, then the body.
+//! rate, JSON, version, type, shape, the kind's allow-list, then the body. Origin, size and
+//! rate come before any JSON work: a message over the rate is dropped unparsed, so it has no
+//! `id` to answer (plan §4.3: dropped with a rate error and a log line; the log line is the
+//! `rate_limited` counter).
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -15,6 +18,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     envelope::{self, Envelope, ErrorCode, MAX_MESSAGE, ParseError},
+    mutate::{self, Mutation},
     origin::{self, Platform},
     sys::{self, Bind, Hello, Init, PROTO, Ping, Ready, Theme},
 };
@@ -161,17 +165,24 @@ impl Session {
         }
     }
 
-    /// One page → host message. `from` is the URL of the page that sent it, as the engine
-    /// reported it.
+    /// One page → host message. `from` is the URL the engine gives with it, which is not the
+    /// same thing on every engine: WKWebView gives the sending frame's request URL, WebView2
+    /// the sending document's `Source`, and wry's WebKitGTK the web view's current URL
+    /// (`webview.uri()`), whichever frame sent it. Subframes are blocked by the CSP
+    /// (`frame-src 'none'`), not by this check.
     pub fn receive(&mut self, from: &str, raw: &str, now: Instant) -> Received {
         self.counts.received += 1;
-        if !origin::same_origin(from, &self.policy.kind, self.platform) {
+        if !origin::same_origin(from, &self.policy.kind, self.platform)
+            && !mutate::on(Mutation::NoOriginCheck)
+        {
             return self.drop(Refusal::ForeignOrigin);
         }
         if raw.len() > MAX_MESSAGE {
             return self.drop(Refusal::TooLarge);
         }
-        let over_rate = self.over_rate(now);
+        if self.over_rate(now) {
+            return self.drop(Refusal::Rate);
+        }
         let env = match envelope::parse(raw) {
             Ok(env) => env,
             Err(e) => {
@@ -184,9 +195,6 @@ impl Session {
                 });
             }
         };
-        if over_rate {
-            return self.refuse(&env, Refusal::Rate, ErrorCode::Rate);
-        }
         let area = env.t.split_once('.').map_or("", |(a, _)| a);
         if !self.policy.areas.iter().any(|a| a == area) {
             return self.refuse(&env, Refusal::Denied, ErrorCode::Denied);
@@ -269,9 +277,13 @@ impl Session {
         self.hello = Some(hello.clone());
         self.ready = None;
         let init = serde_json::to_value(self.init_body()).expect("init serializes");
+        let mut reply = Envelope::reply_ok(&env, sys::INIT, Some(init));
+        if mutate::on(Mutation::WrongInit) {
+            reply.re = reply.re.map(|re| re.wrapping_add(1000));
+        }
         Received {
             inbound: Inbound::Hello(hello),
-            reply: Some(Envelope::reply_ok(&env, sys::INIT, Some(init))),
+            reply: Some(reply),
         }
     }
 
@@ -536,8 +548,9 @@ mod tests {
             r#"{"v":1,"t":"probe.tick","id":9}"#,
             t0 + Duration::from_millis(5),
         );
+        // Dropped before parsing: there is no id to answer.
         assert_eq!(r.inbound, Inbound::Dropped(Refusal::Rate));
-        assert_eq!(r.reply.unwrap().err.unwrap().code, ErrorCode::Rate);
+        assert_eq!(r.reply, None);
         let r = s.receive(
             FROM,
             r#"{"v":1,"t":"probe.tick"}"#,
@@ -545,6 +558,41 @@ mod tests {
         );
         assert!(matches!(r.inbound, Inbound::App(_)));
         assert_eq!(s.counts.rate_limited, 1);
+    }
+
+    /// The reviewer's case: a flood of broken messages in one instant. Only the first 500
+    /// reach the JSON parser; the rest are dropped by the rate check.
+    #[test]
+    fn a_flood_is_rate_limited_before_parsing() {
+        let mut s = session();
+        let t0 = Instant::now();
+        for _ in 0..10_000 {
+            let r = s.receive(FROM, "{", t0);
+            assert_eq!(r.reply, None);
+        }
+        assert_eq!(s.counts.received, 10_000);
+        assert_eq!(s.counts.bad_json, RATE_PER_SECOND as u32);
+        assert_eq!(s.counts.rate_limited, 10_000 - RATE_PER_SECOND as u32);
+        // Valid but over-rate messages of nearly 1 MiB are not parsed either.
+        let big = format!(
+            r#"{{"v":1,"t":"probe.big","id":1,"b":"{}"}}"#,
+            "x".repeat(MAX_MESSAGE - 64)
+        );
+        let r = s.receive(FROM, &big, t0);
+        assert_eq!(
+            (r.inbound, r.reply),
+            (Inbound::Dropped(Refusal::Rate), None)
+        );
+        // A foreign origin is refused before it can use up the island's rate.
+        let mut s = session();
+        for _ in 0..1_000 {
+            s.receive("https://example.com/", "{", t0);
+        }
+        assert_eq!(s.counts.foreign_origin, 1_000);
+        assert!(matches!(
+            s.receive(FROM, r#"{"v":1,"t":"probe.tick"}"#, t0).inbound,
+            Inbound::App(_)
+        ));
     }
 
     #[test]

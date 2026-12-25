@@ -20,7 +20,7 @@ use s1_bridge::{
     assets::{self, TEST_KIND},
     origin::Platform,
     session::{Inbound, Policy, Session as BridgeSession},
-    test_run::{Action, BridgeTest, Input},
+    test_run::{self, Action, BridgeTest, Input},
 };
 use s1_island_linux::{
     TOP_BAR_HEIGHT, WINDOW_TITLE,
@@ -190,13 +190,15 @@ impl IslandView {
             IslandSpec {
                 kind: TEST_KIND,
                 start: "/index.html",
-                serve: assets::bridge_test,
+                serve: assets::serve_bridge_test,
+                allow: |url| test_run::navigation_allowed(url, Platform::Linux),
             }
         } else {
             IslandSpec {
                 kind: page::KIND,
                 start: page::START,
-                serve: page::asset,
+                serve: page::serve,
+                allow: page::allow,
             }
         };
         let spawned = IslandHost::spawn(xid, rect, spec, move |event| {
@@ -329,6 +331,11 @@ pub fn main() {
             std::process::exit(2);
         }
     };
+    #[cfg(feature = "test-hooks")]
+    if let Some(m) = args.mutate {
+        s1_bridge::mutate::set(m);
+        eprintln!("faustian-island-linux: fault on purpose: {}", m.name());
+    }
     let shared = Arc::new(Shared {
         started,
         pending_bounds: Mutex::new(None),

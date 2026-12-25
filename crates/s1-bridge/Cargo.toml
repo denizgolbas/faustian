@@ -6,6 +6,11 @@ license.workspace = true
 publish.workspace = true
 description = "UI-S1.6 spike: bridge v0 shared by the three island hosts (envelope, sys.hello/init/ready/ping, origin and CSP rules, page-side bridge.js, scripted bridge test)"
 
+[features]
+# Deliberate faults for the bridge test's self-check (`mutate`). Off in a normal build.
+test-hooks = []
+
 [dependencies]
+http = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

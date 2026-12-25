@@ -11,9 +11,9 @@ name = "faustian-island-linux"
 path = "src/main.rs"
 
 [features]
-# Test-only hooks (`--close-stall-ms`). Off in a normal build, so no normal binary can reach
-# them; CI builds them in only for its quit-race step.
-test-hooks = []
+# Test-only hooks (`--close-stall-ms`, `--mutate`). Off in a normal build, so no normal binary
+# can reach them; CI builds them in only for its quit-race and bridge self-test steps.
+test-hooks = ["s1-bridge/test-hooks"]
 
 [dependencies]
 s1-bridge = { path = "../s1-bridge" }
