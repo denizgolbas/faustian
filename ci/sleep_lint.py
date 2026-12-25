@@ -7,9 +7,13 @@ Files listed in ci/sleep-allowlist.txt are exempt; that list may only shrink (--
 when a line was added compared with REF).
 
 A sleep that really needs time (a fake server that throttles on purpose, a "nothing happens while
-paused" check) carries a reason in a comment on the same line or the line above:
-    // sleep-ok: the fake server throttles on purpose
-The reason must have at least 8 characters; a bare `sleep-ok:` does not count.
+paused" check) carries a reason in a comment:
+    tokio::time::sleep(d).await; // sleep-ok: the fake server throttles on purpose
+    // sleep-ok: the fake server throttles on purpose      <- a comment line of its own, directly above
+The marker counts only (a) in the comment at the end of the sleep's own line, or (b) on the line
+directly above when that line is only a comment. The reason has at least 8 characters and at least two
+words with letters. Every honoured marker is printed as `file:line: reason` with a total; with --base
+the markers a change adds are listed again (log and step summary) so a reviewer sees them.
 """
 import argparse
 import os
@@ -35,7 +39,7 @@ JS = [
     re.compile(r"\bsetTimeout\s*\(.*,\s*[\w.]+\s*\)"),
     re.compile(r"\bsleep\s*\(\s*\d"),
 ]
-SLEEP_OK = re.compile(r"(?://|/\*)\s*sleep-ok:\s*\S.{6,}")
+SLEEP_OK = re.compile(r"sleep-ok:(.*)$")
 JS_TEST = re.compile(r"(?:\.test\.(?:js|mjs|cjs|ts)$|/(?:helpers?|test-?utils?)\.(?:js|mjs|cjs|ts)$)")
 
 
@@ -58,10 +62,44 @@ def whole_file_is_test(p):
             or TEST_HELPER.search(p) is not None)
 
 
-def scan_text(path, text):
-    hits = []
-    pats = JS if is_js_scope(path) else RUST
-    in_test = is_js_scope(path) or whole_file_is_test(path)
+def code_and_comment(line, js):
+    """Split a line at the first `//` or `/*` that is outside a string literal."""
+    quotes = "\"'`" if js else "\""
+    q = None
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if q:
+            if c == "\\":
+                i += 1
+            elif c == q:
+                q = None
+        elif c in quotes:
+            q = c
+        elif line.startswith("//", i) or line.startswith("/*", i):
+            return line[:i], line[i:]
+        i += 1
+    return line, ""
+
+
+def marker_reason(comment):
+    """The reason of a valid `sleep-ok:` marker in a comment, else None."""
+    m = SLEEP_OK.search(comment)
+    if not m:
+        return None
+    reason = m.group(1).strip().rstrip("*/").strip()
+    words = [w for w in reason.split() if any(ch.isalpha() for ch in w)]
+    if len(reason) >= 8 and len(words) >= 2:
+        return reason
+    return None
+
+
+def scan(path, text):
+    """(hits, markers): sleeps that fail, and honoured markers as (line, reason)."""
+    hits, markers = [], []
+    js = is_js_scope(path)
+    pats = JS if js else RUST
+    in_test = js or whole_file_is_test(path)
     if pats is RUST:
         pats = list(RUST)
         for m in SLEEP_IMPORT.finditer(text):
@@ -74,12 +112,24 @@ def scan_text(path, text):
             in_test = True
         if not in_test:
             continue
-        code = line if is_js_scope(path) else line.split("//", 1)[0]
-        if any(p.search(code) for p in pats):
-            if SLEEP_OK.search(line) or (no > 1 and SLEEP_OK.search(lines[no - 2].strip())):
-                continue
+        code, comment = code_and_comment(line, js)
+        if not any(p.search(code) for p in pats):
+            continue
+        reason = marker_reason(comment) if comment else None
+        if reason is None and no > 1:
+            above = lines[no - 2].strip()
+            above_code, above_comment = code_and_comment(above, js)
+            if not above_code.strip() and above_comment:
+                reason = marker_reason(above_comment)
+        if reason:
+            markers.append((no, reason))
+        else:
             hits.append((no, line.strip()))
-    return hits
+    return hits, markers
+
+
+def scan_text(path, text):
+    return scan(path, text)[0]
 
 
 def read_allowlist(root):
@@ -107,6 +157,37 @@ def allowlist_growth(root, base):
     return sorted(cur - prev)
 
 
+def base_reasons(root, base, path):
+    old = subprocess.run(["git", "show", f"{base}:{path}"], cwd=root, capture_output=True, text=True)
+    if old.returncode != 0:
+        return []
+    return [r for _, r in scan(path, old.stdout)[1]]
+
+
+def report_markers(a, markers):
+    """Print every honoured `sleep-ok` marker with its reason, and (with --base) the ones this change adds."""
+    out = [f"sleep-ok markers honoured: {len(markers)}"]
+    out += [f"  {p}:{no}: {reason}" for p, no, reason in markers]
+    added = []
+    if a.base:
+        seen = {}
+        for p, no, reason in markers:
+            if p not in seen:
+                seen[p] = list(base_reasons(a.root, a.base, p))
+            if reason in seen[p]:
+                seen[p].remove(reason)
+            else:
+                added.append((p, no, reason))
+        out.append(f"sleep-ok markers added by this change: {len(added)}")
+        out += [f"  {p}:{no}: {reason}" for p, no, reason in added]
+    print("\n".join(out))
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write("### sleep-ok markers\n\n" + "\n".join(
+                ("- " + l.strip()) if l.startswith("  ") else l + "\n" for l in out) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=ROOT)
@@ -119,16 +200,21 @@ def main():
                   f"fix the sleep instead (docs/testing-rules.md rule 3).")
             bad += 1
     allow = read_allowlist(a.root)
+    all_markers = []
     for p in tracked(a.root):
         if not (is_rust_scope(p) or is_js_scope(p)) or p in allow:
             continue
         full = os.path.join(a.root, p)
         if not os.path.isfile(full):
             continue
-        for no, line in scan_text(p, open(full, encoding="utf-8", errors="replace").read()):
+        text = open(full, encoding="utf-8", errors="replace").read()
+        found, marks = scan(p, text)
+        all_markers += [(p, no, reason) for no, reason in marks]
+        for no, line in found:
             print(f"ERROR {p}:{no}: fixed sleep in test code: {line}\n"
                   f"      Wait on a condition or use a fake clock (docs/testing-rules.md rule 3).")
             bad += 1
+    report_markers(a, all_markers)
     if bad:
         print(f"sleep lint: {bad} problem(s)")
         return 1

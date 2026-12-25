@@ -75,14 +75,30 @@ class SleepLintScan(unittest.TestCase):
         self.assertEqual(self.hits("crates/a/tests/t.rs", "use std::thread::sleep as nap;\nfn t() { nap(d); }"), [2])
         self.assertEqual(self.hits("crates/a/tests/t.rs", "use tokio::time::{sleep, Duration};\nasync fn t() { sleep(d).await; }"), [2])
 
-    def test_sleep_ok_marker_needs_a_reason(self):
+    def test_sleep_ok_marker_rules(self):
         f = "crates/a/tests/t.rs"
-        self.assertEqual(self.hits(f, "// sleep-ok: fake server throttles on purpose\ntokio::time::sleep(d).await;"), [])
-        self.assertEqual(self.hits(f, "tokio::time::sleep(d).await; // sleep-ok: nothing may happen while paused"), [])
-        self.assertEqual(self.hits(f, "// sleep-ok:\ntokio::time::sleep(d).await;"), [2])
-        self.assertEqual(self.hits(f, "// sleep-ok: short\ntokio::time::sleep(d).await;"), [2])
-        self.assertEqual(self.hits(f, "// sleep-ok: fake server throttles on purpose\n\ntokio::time::sleep(d).await;"), [3])
-        self.assertEqual(self.hits(f, "let s = \"sleep-ok: fake server throttles\"; tokio::time::sleep(d).await;"), [1])
+        S = "tokio::time::sleep(d).await;"
+        ok = "sleep-ok: the fake server throttles on purpose"
+        # valid: end of the same line, or a comment line of its own directly above
+        self.assertEqual(self.hits(f, f"{S} // {ok}"), [])
+        self.assertEqual(self.hits(f, f"// {ok}\n{S}"), [])
+        self.assertEqual(self.hits(f, f"    /* {ok} */\n{S}"), [])
+        # reason: at least 8 characters and two words with letters
+        self.assertEqual(self.hits(f, f"// sleep-ok:\n{S}"), [2])
+        self.assertEqual(self.hits(f, f"// sleep-ok: abcdefg\n{S}"), [2])
+        self.assertEqual(self.hits(f, f"// sleep-ok: xxxxxxxx\n{S}"), [2])
+        self.assertEqual(self.hits(f, f"// sleep-ok: 1234 5678\n{S}"), [2])
+        self.assertEqual(self.hits(f, f"// sleep-ok: ab cdef\n{S}"), [2])  # 7 characters
+        self.assertEqual(self.hits(f, f"// sleep-ok: ab cdefg\n{S}"), [])  # 8
+        # a blank line between, or a marker below, does not count
+        self.assertEqual(self.hits(f, f"// {ok}\n\n{S}"), [3])
+        self.assertEqual(self.hits(f, f"{S}\n// {ok}"), [1])
+        # a marker at the end of a sleep line does not cover the sleep below it
+        self.assertEqual(self.hits(f, f"{S} // {ok}\n{S}"), [2])
+        # a marker inside a string literal is no marker
+        self.assertEqual(self.hits(f, f'let s = "// {ok}"; {S}'), [1])
+        self.assertEqual(self.hits(f, f'let s = "// {ok}";\n{S}'), [2])
+        self.assertEqual(self.hits(f, f'{S} let s = "x"; // {ok}'), [])
 
     def test_scope(self):
         src = "fn run() { std::thread::sleep(d); }\n#[cfg(test)]\nmod t { fn x() { thread::sleep(d); } }\n"
@@ -104,6 +120,21 @@ class SleepLintScan(unittest.TestCase):
 
 
 class SleepLintMain(unittest.TestCase):
+    def test_sleep_ok_markers_are_listed(self):
+        r = Repo({"crates/a/tests/t.rs": "fn t() {}\n"})
+        r.git("branch", "base")
+        r.write({"crates/a/tests/t.rs": "fn t() {\n    // sleep-ok: the fake server paces on purpose\n    tokio::time::sleep(d).await;\n}\n"})
+        r.commit()
+        out = run("sleep_lint.py", "--root", r.d, "--base", "base", cwd=r.d)
+        self.assertEqual(out.returncode, 0, out.stdout)
+        self.assertIn("sleep-ok markers honoured: 1", out.stdout)
+        self.assertIn("crates/a/tests/t.rs:3: the fake server paces on purpose", out.stdout)
+        self.assertIn("sleep-ok markers added by this change: 1", out.stdout)
+        # the same marker already on the base is listed but not "added"
+        r.git("branch", "base2")
+        out = run("sleep_lint.py", "--root", r.d, "--base", "base2", cwd=r.d)
+        self.assertIn("sleep-ok markers added by this change: 0", out.stdout)
+
     def test_exit_codes_and_allowlist(self):
         r = Repo({"crates/a/tests/t.rs": "fn t() { cx.run_until_parked(); }\n", "ci/sleep-allowlist.txt": "# none\n"})
         self.assertEqual(run("sleep_lint.py", "--root", r.d, cwd=r.d).returncode, 0)
