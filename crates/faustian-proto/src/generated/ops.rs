@@ -808,6 +808,30 @@ pub struct ChatRestartData {
     pub state: String,
 }
 
+/// `chat.handover` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatHandoverArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// The account to go on with (accounts.list id), not the chat's own.
+    pub account: String,
+    /// The new chat's nickname (Chat N when not given).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
+}
+
+/// `chat.handover` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatHandoverData {
+    /// The new chat.
+    pub chat: String,
+    pub nickname: String,
+    /// starting.
+    pub state: String,
+    /// The chat handed over.
+    pub from: String,
+}
+
 /// `chat.forget` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatForgetArgs {
@@ -3275,6 +3299,29 @@ pub const OPS: &[OpInfo] = &[
         description: "Starts a failed chat's agent again now and continues the same chat (the agent takes up its session), as v2's Start again: no message is needed. Only a failed chat that is not closed; else BAD_ARGS.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.handover",
+        area: "chats",
+        grant: "start",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's Devret and Başka hesapla buttons only"),
+        description: "The chat's work goes on with another account (v2's handover with the transcript; it uses nothing of the chat's own account, so it works when that one is at its limit). A new chat starts in the same folder with account, its first message the old chat's transcript (what the user asked and the agent answered, the files changed; a long one keeps its beginning and its latest part). The new chat's meta handedFrom and the old one's handedTo link the two (saved with them), each chat says so in a notice, and the new one has the old one's title. The old chat stays as it is. The chat's own account, or a chat with no messages yet: BAD_ARGS.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "account", kind: "string", required: true, cli: false, description: "The account to go on with (accounts.list id), not the chat's own." },
+            ArgInfo { name: "nickname", kind: "string", required: false, cli: false, description: "The new chat's nickname (Chat N when not given)." },
         ],
         has_data: true,
     },

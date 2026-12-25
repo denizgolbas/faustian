@@ -278,6 +278,24 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "at least one"
     );
+    // A chat handed over to another account, and the two links in the chats' metas.
+    let handed = serde_json::json!({"chat": "hub:2", "nickname": "Chat 2", "state": "starting",
+        "from": "hub:1"});
+    same::<faustian_proto::generated::ops::ChatHandoverData>(&handed, "chat.handover");
+    assert_eq!(check_data("chat.handover", Some(&handed)), "");
+    assert_ne!(
+        check_args("chat.handover", Some(&serde_json::json!({"chat": "hub:1"}))),
+        "",
+        "chat.handover needs account"
+    );
+    let meta: faustian_proto::generated::types::ChatMeta =
+        serde_json::from_value(serde_json::json!({
+            "handedFrom": {"chat": "hub:1", "name": "Chat 1", "title": "Fix it", "account": "a"},
+            "handedTo": {"chat": "hub:3", "name": "Chat 3", "account": "b"}
+        }))
+        .unwrap();
+    assert_eq!(meta.handed_from.unwrap().title, "Fix it");
+    assert_eq!(meta.handed_to.unwrap().chat, "hub:3");
     // A waiting message sent into the running turn.
     let steered = serde_json::json!({"chat": "hub:1", "outcome": "injected", "queued": []});
     same::<faustian_proto::generated::ops::ChatSteerData>(&steered, "chat.steer");

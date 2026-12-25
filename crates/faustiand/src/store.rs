@@ -28,6 +28,9 @@ pub struct Saved {
     /// Its marks (`chat.flag`).
     pub starred: bool,
     pub important: bool,
+    /// The chats it was handed over from and to (`chat.handover`).
+    pub handed_from: Option<Value>,
+    pub handed_to: Option<Value>,
 }
 
 impl Saved {
@@ -53,6 +56,14 @@ impl Saved {
                 v[k] = json!(true);
             }
         }
+        for (k, link) in [
+            ("handedFrom", &self.handed_from),
+            ("handedTo", &self.handed_to),
+        ] {
+            if let Some(l) = link {
+                v[k] = l.clone();
+            }
+        }
         v
     }
 
@@ -72,6 +83,8 @@ impl Saved {
             closed: v["closed"].as_bool() == Some(true),
             starred: v["starred"].as_bool() == Some(true),
             important: v["important"].as_bool() == Some(true),
+            handed_from: v.get("handedFrom").filter(|l| l.is_object()).cloned(),
+            handed_to: v.get("handedTo").filter(|l| l.is_object()).cloned(),
         })
     }
 }
@@ -221,6 +234,11 @@ mod tests {
             closed: n == 2,
             starred: n == 1,
             important: n == 3,
+            handed_from: (n == 2).then(
+                || json!({"chat": "hub:1", "name": "Chat 1", "title": "Fix it", "account": "a"}),
+            ),
+            handed_to: (n == 10)
+                .then(|| json!({"chat": "hub:11", "name": "Chat 11", "account": "b"})),
         }
     }
 

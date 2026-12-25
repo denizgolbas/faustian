@@ -1504,6 +1504,67 @@
       }
     },
     {
+      "name": "chat.handover",
+      "grant": "start",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the chat page's Devret and Başka hesapla buttons only"
+      },
+      "description": "The chat's work goes on with another account (v2's handover with the transcript; it uses nothing of the chat's own account, so it works when that one is at its limit). A new chat starts in the same folder with account, its first message the old chat's transcript (what the user asked and the agent answered, the files changed; a long one keeps its beginning and its latest part). The new chat's meta handedFrom and the old one's handedTo link the two (saved with them), each chat says so in a notice, and the new one has the old one's title. The old chat stays as it is. The chat's own account, or a chat with no messages yet: BAD_ARGS.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "account": {
+            "type": "string",
+            "description": "The account to go on with (accounts.list id), not the chat's own.",
+            "maxLength": 100
+          },
+          "nickname": {
+            "type": "string",
+            "description": "The new chat's nickname (Chat N when not given).",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat",
+          "account"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The new chat."
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "starting."
+          },
+          "from": {
+            "type": "string",
+            "description": "The chat handed over."
+          }
+        },
+        "required": [
+          "chat",
+          "nickname",
+          "state",
+          "from"
+        ]
+      }
+    },
+    {
       "name": "chat.forget",
       "grant": "control",
       "agents": false,
