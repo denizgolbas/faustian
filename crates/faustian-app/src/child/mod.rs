@@ -39,6 +39,8 @@ pub fn run(args: Args) -> i32 {
             }
         })
         .detach();
+        // The menu bar (macOS's; GPUI keeps it on the others for their keys).
+        crate::window::menus::install(cx);
         // Where it was when it last closed, else 1280 × 800 in the middle (`opening_bounds`).
         if args.hidden {
             println!(

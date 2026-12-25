@@ -982,6 +982,49 @@ fn an_agent_that_dies_mid_turn_is_shown_as_an_error_and_the_next_message_is_answ
     r.end(steps, "quit");
 }
 
+/// A chat whose agent died offers "Yeniden başlat" (faustiand's `chat.restart`, #335): it starts
+/// the agent again on the same chat, the offer goes, and the next message is answered.
+#[test]
+fn a_failed_chats_start_again_brings_its_agent_back() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        // Not offered while the agent is there.
+        let none = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#bar .pill.restart').length;"}),
+        )?;
+        assert_eq!(none, 0);
+        send(&r, "exit")?;
+        let pill = r.call(
+            "island.wait_for",
+            json!({"selector": "#bar .pill.restart", "text": "Yeniden başlat", "timeout_ms": 20000}),
+        )?;
+        assert!(
+            pill["text"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Yeniden başlat"),
+            "{pill}"
+        );
+        r.call("island.click", json!({"selector": "#bar .pill.restart"}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#bar:not(:has(.pill.restart))", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the offer stays: {e}"))?;
+        send(&r, "tekrar")?;
+        drawn(&r, "echo: tekrar")?;
+        // The same chat: its earlier messages are still there.
+        let log = drawn(&r, "echo: merhaba")?;
+        assert!(log.contains("echo: tekrar"), "{log}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// What the shell and chat panes wire, end to end in the window (what `tests/list.rs` does not
 /// cover): the new agent dialog's "Giriş yap" for a signed-out account shows the hub's sign-in
 /// command as a line to copy; a model picked on the chat page reaches the agent; a chat whose
@@ -1475,6 +1518,138 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
         // (That the new chat then runs on them is faustiand's: its agent.start takes `model`
         // and `effort`, which it does not apply yet. The pane's call is checked in
         // fa-shell-pane's tests.)
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The new agent dialog's account cards show no usage bars: the 5-hour and weekly limits are
+/// not read, so v2's empty bars ("—"), their header note and "kullanımı okunamıyor" are not
+/// shown; the account's name and the model it starts on are.
+#[test]
+fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .nacc .m", "timeout_ms": 10000}),
+        )?;
+        let card = shell(
+            "const shown = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0; \
+             const c = document.querySelector('.na-modal .nacc'); \
+             const seen = (e) => shown(e) ? e.textContent : null; \
+             return JSON.stringify({ \
+               bars: [...c.querySelectorAll('.b')].map(shown), \
+               note: [...document.querySelectorAll('.na-modal .nsec .hd .faint')].filter(shown).map((e) => e.textContent), \
+               m: [...c.querySelectorAll('.m > span')].map(seen), \
+               title: seen(c.querySelector('.t')), \
+               drawn: c.textContent });",
+        )?;
+        let card: Value = serde_json::from_str(card.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {card}"))?;
+        // v2 draws them; none is shown.
+        assert!(
+            card["drawn"]
+                .as_str()
+                .unwrap_or("")
+                .contains("kullanımı okunamıyor"),
+            "{card}"
+        );
+        assert_eq!(card["bars"], json!([false]), "{card}");
+        assert!(!card["note"].to_string().contains("çubuklar"), "{card}");
+        assert_eq!(card["m"][0], Value::Null, "{card}");
+        assert_eq!(card["m"][1], "varsayılan model", "{card}");
+        assert!(
+            card["title"].as_str().unwrap_or("").contains("claude"),
+            "{card}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A folder that will not do (faustiand's `agent.start` says why, #328): picked, then gone
+/// before "Başlat", the dialog stays open and its foot says why, and no chat starts.
+#[test]
+fn the_dialog_says_why_a_picked_folder_will_not_do() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let gone = s.work().join("gitti");
+    std::fs::create_dir_all(&gone).unwrap();
+    let path = gone.display().to_string();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": path}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+                "text": "gitti", "timeout_ms": 10000}),
+        )?;
+        // Gone before the start.
+        std::fs::remove_dir(&gone).map_err(|e| e.to_string())?;
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'merhaba'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        let failed = r.event("chat_start_failed", after)?;
+        assert!(failed.to_string().contains("does not exist"), "{failed}");
+        let foot = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .err", "text": "does not exist",
+                "timeout_ms": 10000}),
+        )?;
+        assert!(
+            foot["text"].as_str().unwrap_or("").contains("gitti"),
+            "{foot}"
+        );
+        let events = r.call("events", json!({}))?;
+        let started = events
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["seq"].as_u64().unwrap_or(0) > after && e["event"] == "chat_started")
+            .count();
+        assert_eq!(started, 0, "{events}");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -1995,6 +2170,81 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
         let signs = shell("return document.querySelectorAll('.fa-signin').length;")?;
         assert_eq!(signs, 0, "the sign-in text is gone");
         picture("first-signed-in.png")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The native menu bar: Faustian, Dosya, Düzen, Pencere. The app's items have the key table's
+/// chords (`app.quit`, `agent.new`, `pane.close`) and do what those do ("Yeni ajan" opens the
+/// new agent dialog); Düzen's send the system's cut/copy/paste/select-all to the page being
+/// typed in. "Hakkında" is only reported under the driver (no alert comes up).
+#[test]
+fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
+    use s1_bridge::origin::Platform;
+    use s1_focus::keymap::{DEFAULT, KeyTable};
+    let table = KeyTable::builtin(DEFAULT).unwrap();
+    let chord = |action: &str| table.chord_for(Platform::Mac, action).map(str::to_string);
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        let menus = r.call("menu.items", json!({}))?;
+        let item = |menu: &str, name: &str| -> Result<Value, String> {
+            menus
+                .as_array()
+                .and_then(|m| m.iter().find(|m| m["name"] == menu))
+                .and_then(|m| m["items"].as_array())
+                .and_then(|i| i.iter().find(|i| i["name"] == name))
+                .cloned()
+                .ok_or_else(|| format!("no {menu} > {name}: {menus}"))
+        };
+        let names: Vec<&str> = menus
+            .as_array()
+            .map(|m| m.iter().filter_map(|m| m["name"].as_str()).collect())
+            .unwrap_or_default();
+        assert_eq!(names, ["Faustian", "Dosya", "Düzen", "Pencere"], "{menus}");
+        assert_eq!(
+            item("Faustian", "Faustian'dan Çık")?["chord"],
+            json!(chord("app.quit"))
+        );
+        assert_eq!(
+            item("Dosya", "Yeni ajan")?["chord"],
+            json!(chord("agent.new"))
+        );
+        assert_eq!(
+            item("Dosya", "Pencereyi kapat")?["chord"],
+            json!(chord("pane.close"))
+        );
+        assert!(chord("agent.new").is_some(), "the table binds agent.new");
+        for (name, system, key) in [
+            ("Kes", "cut", "cmd-x"),
+            ("Kopyala", "copy", "cmd-c"),
+            ("Yapıştır", "paste", "cmd-v"),
+            ("Tümünü seç", "selectAll", "cmd-a"),
+        ] {
+            let it = item("Düzen", name)?;
+            assert_eq!(it["system"], system, "{it}");
+            assert_eq!(it["chord"], key, "{it}");
+        }
+        item("Pencere", "Küçült")?;
+        item("Faustian", "Faustian Hakkında")?;
+
+        let after = r.seq()?;
+        r.call("menu.run", json!({"name": "Yeni ajan"}))?;
+        let ran = r.event("menu", after)?;
+        assert_eq!(ran["action"], "agent.new", "{ran}");
+        r.event("new_agent_dialog", after)?;
+
+        let after = r.seq()?;
+        r.call("menu.run", json!({"name": "Faustian Hakkında"}))?;
+        let about = r.event("menu", after)?;
+        assert_eq!(about["action"], "about", "{about}");
+        assert!(
+            about["version"].as_str().is_some_and(|v| !v.is_empty()),
+            "{about}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");

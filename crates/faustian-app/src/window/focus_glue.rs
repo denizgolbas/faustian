@@ -289,7 +289,7 @@ impl AppWindow {
     }
 
     /// Runs an action of the key table, if the app has something for it today.
-    fn focus_run(&mut self, action: &str, args: Option<&Value>, window: &mut Window) {
+    pub(super) fn focus_run(&mut self, action: &str, args: Option<&Value>, window: &mut Window) {
         match focus::app_action(action, args) {
             Some(AppAction::StopTurn) => {
                 self.focus_stop_turn();

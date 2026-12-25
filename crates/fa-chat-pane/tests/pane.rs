@@ -984,3 +984,25 @@ fn a_waiting_messages_x_takes_it_back_with_its_text() {
         json!({"chat": CHAT, "index": 1, "text": "second"})
     );
 }
+
+#[test]
+fn a_failed_chat_offers_to_start_its_agent_again() {
+    use fa_chat_pane::pane::page_meta;
+    assert_eq!(page_meta(&json!({"state": "failed"}))["restartable"], true);
+    for state in ["idle", "running", "starting", "ended"] {
+        assert_eq!(
+            page_meta(&json!({ "state": state }))["restartable"],
+            false,
+            "{state}"
+        );
+    }
+    // A v2 header (the replay's) keeps its own.
+    assert_eq!(
+        page_meta(&json!({"state": "idle", "restartable": true}))["restartable"],
+        true
+    );
+    let mut pane = ChatPane::new(CHAT);
+    let out = pane.on_page(&Envelope::event("chat.restart", Some(json!({}))));
+    assert_eq!(calls(&out)[0].op, "chat.restart");
+    assert_eq!(calls(&out)[0].args, json!({ "chat": CHAT }));
+}

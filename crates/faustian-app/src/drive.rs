@@ -484,6 +484,27 @@ mod on {
                     })
                 })
             }
+            // The menu bar as set (each item's name, chord and system action), and an item of
+            // the app's run as choosing it does.
+            "menu.items" => {
+                let items = cx.update(|_, cx| crate::window::menus::items(cx));
+                with(|d| {
+                    d.send(match items {
+                        Ok(items) => Response::ok(re, items),
+                        Err(e) => Response::err(re, "gone", e.to_string()),
+                    })
+                })
+            }
+            "menu.run" => {
+                let name = p["name"].as_str().unwrap_or_default().to_string();
+                let ran = cx.update(|_, cx| crate::window::menus::run(&name, cx));
+                with(|d| {
+                    d.send(match ran {
+                        Ok(true) => Response::ok(re, json!({})),
+                        _ => Response::err(re, "no_item", format!("no menu item {name:?}")),
+                    })
+                })
+            }
             "quit" => {
                 with(|d| {
                     d.send(Response::ok(re, json!({})));
