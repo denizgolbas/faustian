@@ -6572,6 +6572,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "t01-driver"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "gpui",
+ "gpui_platform",
+ "libc",
+ "objc2 0.6.5",
+ "raw-window-handle",
+ "s1-bridge",
+ "s1-island-linux",
+ "serde",
+ "serde_json",
+ "wry",
+]
+
+[[package]]
 name = "t02-headless"
 version = "0.0.0"
 dependencies = [

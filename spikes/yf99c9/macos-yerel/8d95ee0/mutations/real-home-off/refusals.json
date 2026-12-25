@@ -1,0 +1,37 @@
+{
+  "os": "macos",
+  "arch": "aarch64",
+  "mutate": "real-home-off",
+  "checks": [
+    {
+      "name": "non-loopback address refused",
+      "pass": true,
+      "ms": 67.79804200000001,
+      "detail": "exit 2: faustian-t01: fault on purpose: real-home-off\nfaustian-t01: --automation 0.0.0.0:63468: only a loopback address is allowed"
+    },
+    {
+      "name": "runner without the app's token refused",
+      "pass": true,
+      "ms": 101.772167,
+      "detail": "exit 3: faustian-t01: fault on purpose: real-home-off\nfaustian-t01: driver: the runner did not prove itself (wrong or missing auth line); the call got `closed`"
+    },
+    {
+      "name": "no runner token refused",
+      "pass": true,
+      "ms": 57.912584,
+      "detail": "exit 3: faustian-t01: fault on purpose: real-home-off\nfaustian-t01: no runner token (runner-token): token: No such file or directory (os error 2)"
+    },
+    {
+      "name": "not a scratch home refused",
+      "pass": true,
+      "ms": 35.683958000000004,
+      "detail": "exit 3: faustian-t01: fault on purpose: real-home-off\nfaustian-t01: <out>/mutations/real-home-off/not-scratch is not a scratch home (no .faustian-scratch); refusing automation"
+    },
+    {
+      "name": "real home refused",
+      "pass": false,
+      "ms": 86.437,
+      "detail": "want exit 3 saying \"real ~/.faustian\"; got Some(3): faustian-t01: fault on purpose: real-home-off\nfaustian-t01: driver: connect: Connection refused (os error 61)"
+    }
+  ]
+}
