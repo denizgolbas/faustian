@@ -609,7 +609,10 @@ impl AppWindow {
                 }
             }
             PaneApp::Started { chat, start } => {
-                report("chat_started", json!({"chat": chat}));
+                report(
+                    "chat_started",
+                    json!({"chat": chat, "folder": start.folder}),
+                );
                 self.status = "hazır".into();
                 self.hub.ask(ToHub::KeepLast(faustian_app::last::Last {
                     chat,
@@ -652,11 +655,39 @@ impl AppWindow {
                     json!({"ms": ms(self.started), "account": account}),
                 );
             }
-            // "Klasör seç…": the folder picker is not here yet (the window's author wires it;
-            // what it picks goes back as `ShellIn::Folder`).
-            PaneApp::PickFolder => report("pick_folder", json!({"ms": ms(self.started)})),
+            // "Klasör seç…" (or ⌘O in the dialog): the system's folder picker; what it gives goes
+            // to the pane ([`Self::folder_picked`]). Under the test driver no panel opens: the
+            // driver's `folder.pick` gives the folder instead.
+            PaneApp::PickFolder => {
+                report("pick_folder", json!({"ms": ms(self.started)}));
+                if !drive::active() {
+                    let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+                        files: false,
+                        directories: true,
+                        multiple: false,
+                        prompt: Some("Seç".into()),
+                    });
+                    cx.spawn(async move |this, cx| {
+                        let path = match paths.await {
+                            Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                            _ => None,
+                        };
+                        let _ = this.update(cx, |w, _| {
+                            w.folder_picked(path.map(|p| p.display().to_string()))
+                        });
+                    })
+                    .detach();
+                }
+            }
         }
         cx.notify();
+    }
+
+    /// The folder picked for a new agent (none when the picker was closed): the pane lists it
+    /// in the dialog and picks it, so `agent.start` gets it as the chat's folder.
+    pub(crate) fn folder_picked(&mut self, path: Option<String>) {
+        report("folder_picked", json!({"path": path}));
+        let _ = self.to_shell.send(ShellIn::Folder(path));
     }
 
     /// A chat island's page, bound to `chat_key`, its `sys.init.state` `saved`.

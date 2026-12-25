@@ -152,8 +152,8 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         )?;
         assert_eq!(pressed, "pressed");
         event("new_agent_dialog", before)?;
-        // The dialog shows only what the app can do: no attachments, earlier chats, folder
-        // picker or saved jobs yet.
+        // The dialog shows only what the app can do: the folder picker, no attachments,
+        // earlier chats or saved jobs yet.
         call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".na-modal .foot", "text": "Başlat",
@@ -168,7 +168,6 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         for dead in [
             "Dosya ya da görsel ekle",
             "Şuradan devam",
-            "Klasör seç",
             "İş olarak kaydet",
         ] {
             assert!(
@@ -176,6 +175,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
                 "{dead} is shown: {shown:?}"
             );
         }
+        assert!(shown.iter().any(|b| b.contains("Klasör seç")), "{shown:?}");
         assert!(shown.iter().any(|b| b.starts_with("Başlat")), "{shown:?}");
         let started = in_shell(
             "const ta = document.querySelector('textarea.txt'); \

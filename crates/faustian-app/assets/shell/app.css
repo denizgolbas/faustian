@@ -6,7 +6,7 @@
    - the history's "Başka hesapla devam et" and "İş olarak kaydet" (`resumeOther`, `saveJob`)
      and the note about the first;
    - in the new agent dialog: "+ Dosya ya da görsel ekle" (`newAttach`), "Şuradan devam"
-     (`newEarlier`), "Klasör seç…" (`newFolder`) and "İş olarak kaydet, zamanla…" (`saveJob`);
+     (`newEarlier`) and "İş olarak kaydet, zamanla…" (`saveJob`);
    - a chat's "Hepsini incele" (`act: reviewAll`): no review yet. */
 #root .ajan .chead > .row:first-child > button.sm,
 #root .ajan .it .dot.err ~ .onward,
@@ -14,7 +14,6 @@
 #root .hs .end > .aj-note,
 .ajanlar .na-modal .att > button.chip,
 .ajanlar .na-modal .att > .menuwrap,
-.ajanlar .na-modal .nsec .hd > button.linkbtn,
 .ajanlar .na-modal .foot > button.btn.ghost,
 #root .ajan .files .hd > button.sm,
 #root .ajan .pane > .row > button.sm {
