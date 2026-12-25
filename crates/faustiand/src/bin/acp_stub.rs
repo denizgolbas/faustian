@@ -29,7 +29,8 @@
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
 //! output in a console fence) and an edit (one `tool_call`, completed, with a diff and where).
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
-//! done (each turn the same: a turn's plan is one item).
+//! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
+//! `usage_update` (52 000 of 200 000 tokens).
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -192,6 +193,12 @@ fn main() {
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
                         "update": {"sessionUpdate": "config_option_update", "configOptions": sub,
                             "_meta": {"claudeCode": {"parentToolUseId": "toolu_1"}}}}}),
+                    );
+                }
+                if text.contains("usage?") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "usage_update", "used": 52000, "size": 200000}}}),
                     );
                 }
                 if text.contains("make-plan") {
