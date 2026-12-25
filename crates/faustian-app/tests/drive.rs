@@ -40,8 +40,10 @@ struct Run {
 }
 
 impl Run {
+    /// For a Turkish user: these tests read the pages' Turkish words, and the chat page's
+    /// follow the user's language (the chat pane's limit and interrupted lines too).
     fn start(s: &Scratch, drv: &client::Scratch) -> Run {
-        Run::start_with(s, drv, &[])
+        Run::start_with(s, drv, &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", "")])
     }
 
     /// [`Run::start`] with more variables for the app (`LANG`, …).

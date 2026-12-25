@@ -224,14 +224,15 @@ fn history_pick(c: &Value) -> Value {
 }
 
 /// The list line under an outcome v2's row tags (`OUTCOME_TAG`: "YARIM KALDI", "LİMİT DOLDU"):
-/// the chat page's words for it ([`fa_chat_pane::outcome::words`]).
+/// the chat page's words for it ([`fa_chat_pane::outcome::words_in`]), in Turkish: v2's shell
+/// page has no other language.
 pub fn outcome_text(
     outcome: &str,
     resets_at: Option<i64>,
     now: Timestamp,
     tz: &TimeZone,
 ) -> String {
-    fa_chat_pane::outcome::words(outcome, resets_at, now, tz)
+    fa_chat_pane::outcome::words_in(fa_chat_pane::outcome::Lang::Tr, outcome, resets_at, now, tz)
 }
 
 /// One chat row as v2's shell reads it (its `state.chats` entries).

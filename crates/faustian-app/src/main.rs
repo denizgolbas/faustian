@@ -150,6 +150,8 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some(HUBD_ARG) {
         std::process::exit(run_hub());
     }
+    // The app's own words in the user's language (`faustian_app::lang`).
+    faustian_app::lang::apply();
     let args = match faustian_app::parse_args(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {

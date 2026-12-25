@@ -33,10 +33,22 @@
     if (el && el.getAttribute(name) !== value) el.setAttribute(name, value);
   };
   const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  // The text of what is shown in `el` (v2 keeps buttons in a row that the app's styles hide).
+  const shownText = (el) =>
+    clean(
+      Array.from(el.childNodes)
+        .map((n) => (n.nodeType === 3 ? n.nodeValue : n.nodeType === 1 && n.getClientRects().length ? shownText(n) : ""))
+        .join(" "),
+    );
   const textOf = (scope, sel) => {
     const el = scope.querySelector(sel);
-    return el ? clean(el.textContent) : "";
+    return el ? shownText(el) : "";
   };
+  // The names this script gives, in the page's language. v2's shell page is written in Turkish
+  // only (`<html lang="tr">`); the English ones are for the day it is not.
+  const W = (document.documentElement.lang || "tr").toLowerCase().startsWith("tr")
+    ? { chats: "Sohbetler", open: "Açık sohbetler", chat: "Sohbet", context: "Bağlam", tabs: "Bağlam sekmeleri", menu: "Sohbet menüsü", history: "Geçmiş sohbetler", picked: "Seçili sohbet", old: "Eski sohbetler", account: "Hesap", project: "Proje", period: "Dönem", asks: "izin istiyor" }
+    : { chats: "Chats", open: "Open chats", chat: "Chat", context: "Context", tabs: "Context tabs", menu: "Chat menu", history: "Earlier chats", picked: "The picked chat", old: "Earlier chats", account: "Account", project: "Project", period: "Period", asks: "asks for permission" };
 
   function region(id, role, live) {
     const el = document.createElement("div");
@@ -99,38 +111,38 @@
   function history() {
     const hs = root.querySelector(":scope > .hs");
     if (!hs) return;
-    set(hs.querySelector("aside.hs-list"), "aria-label", "Geçmiş sohbetler");
+    set(hs.querySelector("aside.hs-list"), "aria-label", W.history);
     const middle = hs.querySelector("section.hs-cen");
     set(middle, "role", "region");
     set(middle, "aria-label", middle ? textOf(middle, "h1") : "");
-    set(hs.querySelector("aside.hs-rp"), "aria-label", "Seçili sohbet");
+    set(hs.querySelector("aside.hs-rp"), "aria-label", W.picked);
     const list = hs.querySelector(".hs-list .items");
-    set(list, "aria-label", "Eski sohbetler");
+    set(list, "aria-label", W.old);
     for (const card of hs.querySelectorAll(".hs-list .items > .hc")) {
       set(card, "aria-label", [textOf(card, ".n"), textOf(card, ".s"), textOf(card, ".t")].filter(Boolean).join(", "));
     }
     groups(list);
     const filter = hs.querySelector(".hs-list .flt");
     set(filter, "role", "radiogroup");
-    set(filter, "aria-label", "Hesap");
-    set(hs.querySelector(".hs-list .flt select"), "aria-label", "Proje");
+    set(filter, "aria-label", W.account);
+    set(hs.querySelector(".hs-list .flt select"), "aria-label", W.project);
     for (const seg of hs.querySelectorAll(".seg")) {
       set(seg, "role", "radiogroup");
-      set(seg, "aria-label", "Dönem");
+      set(seg, "aria-label", W.period);
     }
   }
 
   function dress() {
     set(root, "aria-live", "off");
     const inbox = root.querySelector("aside.panel.inbox");
-    set(inbox, "aria-label", "Sohbetler");
-    set(root.querySelector(".inbox .list"), "aria-label", "Açık sohbetler");
+    set(inbox, "aria-label", W.chats);
+    set(root.querySelector(".inbox .list"), "aria-label", W.open);
     const chat = root.querySelector("section.panel.chat");
     if (chat) {
       set(chat, "role", "region");
-      set(chat, "aria-label", ["Sohbet", textOf(chat, ".chead h1")].filter(Boolean).join(": "));
+      set(chat, "aria-label", [W.chat, textOf(chat, ".chead h1")].filter(Boolean).join(": "));
     }
-    set(root.querySelector("aside.panel.ctxp"), "aria-label", "Bağlam");
+    set(root.querySelector("aside.panel.ctxp"), "aria-label", W.context);
     for (const search of root.querySelectorAll("label.search input, label.srch input")) {
       set(search, "aria-label", search.placeholder.replace(/…$/, ""));
       const hint = search.parentElement.querySelector(".kbd");
@@ -146,8 +158,8 @@
     for (const row of root.querySelectorAll(".inbox .list > .it")) set(row, "aria-label", rowName(row));
     groups(root.querySelector(".inbox .list"));
     history();
-    set(root.querySelector(".ctxp .aj-tabs"), "aria-label", "Bağlam sekmeleri");
-    set(root.querySelector(".rowmenu"), "aria-label", "Sohbet menüsü");
+    set(root.querySelector(".ctxp .aj-tabs"), "aria-label", W.tabs);
+    set(root.querySelector(".rowmenu"), "aria-label", W.menu);
 
     const modal = document.querySelector(".na-modal");
     if (!modal) return;
@@ -197,13 +209,13 @@
     for (const row of root.querySelectorAll(".inbox .list > .it")) {
       const name = textOf(row, ".nm");
       const l3 = row.querySelector(".l3");
-      const text = l3 ? clean(l3.textContent).replace(/^✓\s*/, "") : "";
+      const text = l3 ? shownText(l3).replace(/^✓\s*/, "") : "";
       const dot = l3 && l3.querySelector(".dot");
       const kind = dot && dot.classList.contains("wait") && text.startsWith("İzin:") ? "ask" : dot && dot.classList.contains("run") ? "run" : dot && dot.classList.contains("err") ? "err" : "idle";
       const was = states.get(name);
       states.set(name, kind);
       if (!primed || was === kind || was === undefined || row.classList.contains("on")) continue;
-      if (kind === "ask") polite.textContent = `${name} izin istiyor: ${clean(text.slice(5))}`;
+      if (kind === "ask") polite.textContent = `${name} ${W.asks}: ${clean(text.slice(5))}`;
       else if (kind === "err") alert.textContent = `${name}: ${text}`;
       else if (kind === "idle" && was === "run") sayLater(`${name}: ${text}`);
     }
