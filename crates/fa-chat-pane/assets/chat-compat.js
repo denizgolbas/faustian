@@ -125,8 +125,50 @@
   window.addEventListener("message", (e) => {
     if (e.source === window && e.data && e.data.faustianChat === true && e.data.msg) api.postMessage(e.data.msg);
   });
+  // The agent's name and mark before each answer (v2's chat-skin.css reads --agent-name and
+  // --agent-av). v2's shell wrote window.AGENT into each chat's page; an island's page is one
+  // for every chat, so the mark is drawn here from the chat's header when it comes or changes:
+  // the nickname's initials on the agent's colour, the tool's logo in a corner.
+  let drawn = "";
+  const HEX = /^#[0-9a-f]{3,8}$/i;
+  const drawAgent = (meta) => {
+    const name = String(meta.nickname || "").slice(0, 40);
+    const acc = meta.account && typeof meta.account === "object" ? meta.account : {};
+    const color = HEX.test(acc.color || "") ? acc.color : "";
+    const logo = typeof acc.logoSvg === "string" && /^\s*<svg[\s>]/.test(acc.logoSvg) ? acc.logoSvg : "";
+    const key = JSON.stringify([name, color, logo.length]);
+    if (key === drawn) return;
+    drawn = key;
+    const css = getComputedStyle(document.documentElement);
+    const token = (n) => {
+      const v = css.getPropertyValue(n).trim();
+      return HEX.test(v) ? v : "";
+    };
+    const ink = color || token("--a-violet") || "#a78bfa";
+    const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const b64 = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t)));
+    const initials = name.split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toLocaleUpperCase("tr");
+    const corner = logo
+      ? `<rect x="15.5" y="15.5" width="15" height="15" rx="5" fill="${token("--bg1")}"/>` +
+        `<image x="18.5" y="18.5" width="9" height="9" href="data:image/svg+xml;base64,${b64(logo)}"/>`
+      : "";
+    const mark =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30">` +
+      `<rect x="0.5" y="0.5" width="25" height="25" rx="7.5" fill="${token("--bg2")}"/>` +
+      `<rect x="0.5" y="0.5" width="25" height="25" rx="7.5" fill="${ink}" fill-opacity=".16" stroke="${ink}" stroke-opacity=".35"/>` +
+      `<text x="13" y="17" text-anchor="middle" font-family="-apple-system,'SF Pro Text','Inter','Segoe UI',sans-serif" font-size="10.5" font-weight="600" fill="${ink}">${esc(initials)}</text>` +
+      `${corner}</svg>`;
+    const root = document.documentElement.style;
+    root.setProperty("--agent-name", JSON.stringify(name));
+    root.setProperty("--agent-av", `url("data:image/svg+xml;base64,${b64(mark)}")`);
+    root.setProperty("--agent-color", ink);
+    window.AGENT = { name, color: ink, logo };
+  };
   B.on("chat.update", (env) => {
-    if (env.b && env.b.meta) autoApprove = !!env.b.meta.autoApprove;
+    if (env.b && env.b.meta) {
+      autoApprove = !!env.b.meta.autoApprove;
+      drawAgent(env.b.meta);
+    }
     deliver({ type: "update", ...env.b });
   });
   B.on("chat.insert", (env) => deliver({ type: "insert", ...env.b }));

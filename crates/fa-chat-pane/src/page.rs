@@ -7,6 +7,10 @@
 /// The shim between v2's `chat.js` and bridge v1.
 pub const COMPAT_JS: &str = include_str!("../assets/chat-compat.js");
 
+/// fa-chat-pane's rules over v2's chat page (`assets/chat-pane.css`): it hides the composer's
+/// buttons no hub op answers yet ("+", "/", the work mode).
+pub const PANE_CSS: &str = include_str!("../assets/chat-pane.css");
+
 /// v2's chat stylesheets, in the order v2's shell gives them to a chat frame.
 pub const CHAT_CSS: [&str; 4] = [
     "shared/tokens.css",
@@ -34,6 +38,8 @@ pub struct Urls<'a> {
     pub boot: &'a [&'a str],
     /// Stylesheets before v2's (the theme's variables).
     pub css: &'a [&'a str],
+    /// [`PANE_CSS`], after v2's stylesheets, e.g. `/chat/pane.css`.
+    pub pane_css: &'a str,
 }
 
 fn attr(s: &str) -> String {
@@ -48,7 +54,8 @@ pub fn chat_html(urls: &Urls) -> String {
         .css
         .iter()
         .map(|s| s.to_string())
-        .chain(CHAT_CSS.iter().map(|f| format!("{}{f}", urls.v2)));
+        .chain(CHAT_CSS.iter().map(|f| format!("{}{f}", urls.v2)))
+        .chain([urls.pane_css.to_string()]);
     let js = ["/bridge.js", urls.compat]
         .into_iter()
         .chain(urls.boot.iter().copied())

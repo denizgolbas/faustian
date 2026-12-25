@@ -62,6 +62,8 @@ s1-bridge = { path = "../s1-bridge" }
 s1-focus = { path = "../s1-focus" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The system's preferred language for v2's strings (chat.rs `language`).
+sys-locale = "0.3"
 t01-driver = { path = "../t01-driver", optional = true }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "macros"] }
 

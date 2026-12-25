@@ -400,8 +400,13 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
         compat: "/chat/compat.js",
         boot: &["/chat/boot.js"],
         css: &["/chat/theme.css"],
+        pane_css: "/chat/pane.css",
     });
     let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} missing"));
+    assert!(
+        at("/v2/chat.css") < at("/chat/pane.css"),
+        "the pane's rules over v2's"
+    );
     assert!(at("/bridge.js") < at("/chat/compat.js"));
     assert!(at("/chat/compat.js") < at("/chat/boot.js"));
     assert!(at("/chat/boot.js") < at("/v2/chat.js"));
@@ -423,6 +428,11 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
         // 'unsafe-inline'; fa-chat-scene checks the colour in WebKitGTK).
         "MutationObserver",
         "style.cssText",
+        // The agent's name and mark, from the chat's header (one page for every chat).
+        "--agent-name",
+        "--agent-av",
+        "nickname",
+        "logoSvg",
     ] {
         assert!(COMPAT_JS.contains(t), "{t}");
     }
@@ -623,9 +633,21 @@ fn faustiands_header_is_filled_in_to_what_v2s_page_reads() {
     for k in ["options", "peers", "queued", "commands"] {
         assert_eq!(m[k], json!([]), "{k}");
     }
+    // A Claude account brings its colour and logo: the agent's avatar and the bar draw them.
     assert_eq!(
         m["account"],
-        json!({ "id": "claude-2", "tool": "claude", "label": "claude-2" })
+        json!({ "id": "claude-2", "tool": "claude", "label": "claude-2",
+            "color": "#d97757", "logoSvg": fa_chat_pane::pane::CLAUDE_SVG })
+    );
+    assert!(
+        fa_chat_pane::pane::CLAUDE_SVG
+            .trim_start()
+            .starts_with("<svg")
+    );
+    let other = page_meta(&json!({ "account": "codex-1" }));
+    assert_eq!(
+        other["account"],
+        json!({ "id": "codex-1", "tool": "codex", "label": "codex-1" })
     );
     assert_eq!(
         (m["nickname"].as_str(), m["state"].as_str()),
