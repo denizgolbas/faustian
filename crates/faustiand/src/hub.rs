@@ -9,6 +9,8 @@
 //!   `chat.delta` events; `chat.unsubscribe {sub}`
 //! - `chat.page {chat, before?|after?|around?, limit?}` → `ChatPage`
 //! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn, drops waiting messages
+//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn}]}` (folders under
+//!   `<root>/accounts`)
 //! - `chats.list` → `ChatSummary` rows
 //!
 //! A chat's `meta.state`: starting → idle ⇄ running; failed when the agent cannot start or exits.
@@ -415,6 +417,7 @@ impl Handler for Hub {
             "chat.unsubscribe" => self.unsubscribe(conn, &args),
             "chat.page" => self.page(&args),
             "chat.stop" => self.stop_turn(&args),
+            "accounts.list" => Ok(json!({"accounts": agent::list_accounts(&self.root)})),
             "chats.list" => Ok(Value::Array(
                 self.chats
                     .lock()
