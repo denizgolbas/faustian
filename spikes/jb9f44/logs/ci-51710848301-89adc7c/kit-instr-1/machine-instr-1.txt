@@ -1,0 +1,7 @@
+runner: ubuntu-24.04, instruction run 1
+commit: a228d20f8899409d3e27758154842f90f96a2253
+rustc 1.100.1 (20ddd0171 2026-11-25)
+valgrind-3.22.0
+model name	: AMD EPYC 7763 64-Core Processor
+4
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.14) 2.39

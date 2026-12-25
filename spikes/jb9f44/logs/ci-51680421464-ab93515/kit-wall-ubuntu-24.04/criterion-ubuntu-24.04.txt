@@ -1,0 +1,213 @@
+warning: resolver for the non root package will be ignored, specify resolver at the workspace root:
+package:   /home/runner/work/faustian/faustian/spikes/s4/crates/kod_sum_tree/vendor/gpui_sum_tree/Cargo.toml
+workspace: /home/runner/work/faustian/faustian/spikes/s4/Cargo.toml
+ Downloading crates ...
+  Downloaded autocfg v1.5.2
+  Downloaded cfg-if v1.0.5
+  Downloaded anstyle v1.0.15
+  Downloaded anes v0.1.6
+  Downloaded num-traits v0.2.19
+  Downloaded proc-macro2 v1.0.107
+  Downloaded quote v1.0.47
+  Downloaded same-file v1.0.6
+  Downloaded serde v1.0.230
+  Downloaded serde_core v1.0.230
+  Downloaded serde_derive v1.0.230
+  Downloaded serde_json v1.0.157
+  Downloaded syn v2.0.119
+  Downloaded syn v3.0.10
+  Downloaded unicode-ident v1.0.27
+  Downloaded zerocopy v0.8.66
+  Downloaded zmij v1.0.23
+  Downloaded cast v0.3.0
+  Downloaded clap_lex v1.1.2
+  Downloaded criterion-plot v0.6.0
+  Downloaded half v2.7.1
+  Downloaded criterion v0.7.0
+  Downloaded clap_builder v4.6.10
+  Downloaded itoa v1.0.19
+  Downloaded clap v4.6.10
+  Downloaded oorandom v11.1.5
+  Downloaded itertools v0.13.0
+  Downloaded tinytemplate v1.2.1
+  Downloaded walkdir v2.5.1
+  Downloaded ciborium v0.2.2
+  Downloaded ciborium-io v0.2.2
+  Downloaded zerocopy-derive v0.8.66
+  Downloaded ciborium-ll v0.2.2
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling either v1.19.0
+   Compiling serde_core v1.0.230
+   Compiling zerocopy v0.8.66
+   Compiling rayon v1.12.0
+   Compiling serde v1.0.230
+   Compiling zmij v1.0.23
+   Compiling syn v2.0.119
+   Compiling syn v3.0.10
+   Compiling gpui_sum_tree v0.3.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_sum_tree/vendor/gpui_sum_tree)
+   Compiling autocfg v1.5.2
+   Compiling serde_derive v1.0.230
+   Compiling cfg-if v1.0.5
+   Compiling serde_json v1.0.157
+   Compiling num-traits v0.2.19
+   Compiling kod_sum_tree v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_sum_tree)
+   Compiling kod_rope v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_rope)
+   Compiling ciborium-io v0.2.2
+   Compiling kod_text v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_text)
+   Compiling zerocopy-derive v0.8.66
+   Compiling itoa v1.0.19
+   Compiling anstyle v1.0.15
+   Compiling clap_lex v1.1.2
+   Compiling clap_builder v4.6.10
+   Compiling kod_select v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_select)
+   Compiling kod_syntax v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_syntax)
+   Compiling half v2.7.1
+   Compiling ciborium-ll v0.2.2
+   Compiling itertools v0.13.0
+   Compiling same-file v1.0.6
+   Compiling cast v0.3.0
+   Compiling walkdir v2.5.1
+   Compiling criterion-plot v0.6.0
+   Compiling kod_bench v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_bench)
+   Compiling ciborium v0.2.2
+   Compiling clap v4.6.10
+   Compiling tinytemplate v1.2.1
+   Compiling anes v0.1.6
+   Compiling oorandom v11.1.5
+   Compiling criterion v0.7.0
+    Finished `bench` profile [optimized] target(s) in 17.46s
+     Running benches/s4.rs (target/release/build/kod_bench/fd6bbe2c6549057d/out/s4-fd6bbe2c6549057d)
+Benchmarking s4/open_1mb
+Benchmarking s4/open_1mb: Warming up for 500.00 ms
+Benchmarking s4/open_1mb: Collecting 10 samples in estimated 3.0169 s (1230 iterations)
+Benchmarking s4/open_1mb: Analyzing
+s4/open_1mb             time:   [2.3642 ms 2.3661 ms 2.3683 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+
+Benchmarking s4/open_10mb
+Benchmarking s4/open_10mb: Warming up for 500.00 ms
+Benchmarking s4/open_10mb: Collecting 10 samples in estimated 3.2838 s (100 iterations)
+Benchmarking s4/open_10mb: Analyzing
+s4/open_10mb            time:   [31.898 ms 31.956 ms 32.013 ms]
+
+Benchmarking s4/open_100mb
+Benchmarking s4/open_100mb: Warming up for 500.00 ms
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 3.4s.
+Benchmarking s4/open_100mb: Collecting 10 samples in estimated 3.4310 s (10 iterations)
+Benchmarking s4/open_100mb: Analyzing
+s4/open_100mb           time:   [334.95 ms 336.34 ms 337.89 ms]
+
+Benchmarking s4/open_100mb_parallel
+Benchmarking s4/open_100mb_parallel: Warming up for 500.00 ms
+Benchmarking s4/open_100mb_parallel: Collecting 10 samples in estimated 3.4602 s (20 iterations)
+Benchmarking s4/open_100mb_parallel: Analyzing
+s4/open_100mb_parallel  time:   [164.15 ms 165.60 ms 167.33 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+
+Benchmarking s4/rope_insert_random_1mb
+Benchmarking s4/rope_insert_random_1mb: Warming up for 500.00 ms
+Benchmarking s4/rope_insert_random_1mb: Collecting 10 samples in estimated 3.3443 s (40 iterations)
+Benchmarking s4/rope_insert_random_1mb: Analyzing
+s4/rope_insert_random_1mb
+                        time:   [83.329 ms 83.800 ms 84.480 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+
+Benchmarking s4/buffer_insert_random_1mb
+Benchmarking s4/buffer_insert_random_1mb: Warming up for 500.00 ms
+Benchmarking s4/buffer_insert_random_1mb: Collecting 10 samples in estimated 3.8563 s (20 iterations)
+Benchmarking s4/buffer_insert_random_1mb: Analyzing
+s4/buffer_insert_random_1mb
+                        time:   [190.03 ms 190.47 ms 190.98 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+
+Benchmarking s4/buffer_insert_random_10mb
+Benchmarking s4/buffer_insert_random_10mb: Warming up for 500.00 ms
+Benchmarking s4/buffer_insert_random_10mb: Collecting 10 samples in estimated 5.1087 s (20 iterations)
+Benchmarking s4/buffer_insert_random_10mb: Analyzing
+s4/buffer_insert_random_10mb
+                        time:   [237.99 ms 239.45 ms 241.08 ms]
+
+Benchmarking s4/multi_cursor_100_fresh
+Benchmarking s4/multi_cursor_100_fresh: Warming up for 500.00 ms
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 3.2s.
+Benchmarking s4/multi_cursor_100_fresh: Collecting 10 samples in estimated 3.1699 s (10 iterations)
+Benchmarking s4/multi_cursor_100_fresh: Analyzing
+s4/multi_cursor_100_fresh
+                        time:   [304.07 ms 305.86 ms 308.57 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+
+Benchmarking s4/multi_cursor_100_edited
+Benchmarking s4/multi_cursor_100_edited: Warming up for 500.00 ms
+
+Warning: Unable to complete 10 samples in 3.0s. You may wish to increase target time to 6.6s.
+Benchmarking s4/multi_cursor_100_edited: Collecting 10 samples in estimated 6.5595 s (10 iterations)
+Benchmarking s4/multi_cursor_100_edited: Analyzing
+s4/multi_cursor_100_edited
+                        time:   [397.48 ms 398.45 ms 399.59 ms]
+
+Benchmarking s4/snapshot_clone_1mb
+Benchmarking s4/snapshot_clone_1mb: Warming up for 500.00 ms
+Benchmarking s4/snapshot_clone_1mb: Collecting 10 samples in estimated 3.0025 s (11k iterations)
+Benchmarking s4/snapshot_clone_1mb: Analyzing
+s4/snapshot_clone_1mb   time:   [261.97 µs 262.04 µs 262.11 µs]
+
+Benchmarking s4/snapshot_clone_edited
+Benchmarking s4/snapshot_clone_edited: Warming up for 500.00 ms
+Benchmarking s4/snapshot_clone_edited: Collecting 10 samples in estimated 3.0004 s (11k iterations)
+Benchmarking s4/snapshot_clone_edited: Analyzing
+s4/snapshot_clone_edited
+                        time:   [265.27 µs 265.32 µs 265.37 µs]
+
+Benchmarking s4/edit_with_snapshot_held_1mb
+Benchmarking s4/edit_with_snapshot_held_1mb: Warming up for 500.00 ms
+Benchmarking s4/edit_with_snapshot_held_1mb: Collecting 10 samples in estimated 3.8950 s (20 iterations)
+Benchmarking s4/edit_with_snapshot_held_1mb: Analyzing
+s4/edit_with_snapshot_held_1mb
+                        time:   [193.59 ms 193.95 ms 194.49 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+
+Benchmarking s4/anchors_10k_sorted
+Benchmarking s4/anchors_10k_sorted: Warming up for 500.00 ms
+Benchmarking s4/anchors_10k_sorted: Collecting 10 samples in estimated 3.0267 s (660 iterations)
+Benchmarking s4/anchors_10k_sorted: Analyzing
+s4/anchors_10k_sorted   time:   [4.5952 ms 4.6026 ms 4.6101 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high mild
+
+Benchmarking s4/anchors_10k_mixed
+Benchmarking s4/anchors_10k_mixed: Warming up for 500.00 ms
+Benchmarking s4/anchors_10k_mixed: Collecting 10 samples in estimated 3.0188 s (450 iterations)
+Benchmarking s4/anchors_10k_mixed: Analyzing
+s4/anchors_10k_mixed    time:   [6.7027 ms 6.7137 ms 6.7270 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+
+Benchmarking s4/ts_full_parse_50kloc
+Benchmarking s4/ts_full_parse_50kloc: Warming up for 500.00 ms
+Benchmarking s4/ts_full_parse_50kloc: Collecting 10 samples in estimated 4.7376 s (20 iterations)
+Benchmarking s4/ts_full_parse_50kloc: Analyzing
+s4/ts_full_parse_50kloc time:   [266.46 ms 270.43 ms 274.52 ms]
+
+Benchmarking s4/ts_reparse_50kloc
+Benchmarking s4/ts_reparse_50kloc: Warming up for 500.00 ms
+Benchmarking s4/ts_reparse_50kloc: Collecting 10 samples in estimated 5.5718 s (20 iterations)
+Benchmarking s4/ts_reparse_50kloc: Analyzing
+s4/ts_reparse_50kloc    time:   [65.015 ms 65.415 ms 65.815 ms]
+
+Benchmarking s4/diff_10kloc_200hunks
+Benchmarking s4/diff_10kloc_200hunks: Warming up for 500.00 ms
+Benchmarking s4/diff_10kloc_200hunks: Collecting 10 samples in estimated 3.0159 s (1820 iterations)
+Benchmarking s4/diff_10kloc_200hunks: Analyzing
+s4/diff_10kloc_200hunks time:   [1.6497 ms 1.6583 ms 1.6679 ms]
+
