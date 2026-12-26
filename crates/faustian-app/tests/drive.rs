@@ -240,8 +240,8 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 
 /// The chat page as the user sees it: the agent's mark before its answer (its initials and
 /// Claude's logo, drawn from the chat's header), the composer's buttons no hub op answers
-/// hidden ("+"; "/" while the agent named no commands; the work mode is shown, wired) and v2's strings in Turkish for a Turkish
-/// user.
+/// hidden ("/" while the agent named no commands; "+" and the work mode are shown, wired) and
+/// v2's strings in Turkish for a Turkish user.
 #[test]
 fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turkish() {
     let s = Scratch::new();
@@ -281,9 +281,12 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
             "no initials in {mark}"
         );
         assert!(mark.contains("<image"), "no logo in the mark: {mark}");
-        for b in ["attach", "commands"] {
-            assert_eq!(seen[b], "none", "{b} is shown: {seen}");
-        }
+        // "/" with no commands named; "+" is wired (attach.pick): shown.
+        assert_eq!(seen["commands"], "none", "commands is shown: {seen}");
+        assert_ne!(
+            seen["attach"], "none",
+            "the attach button is hidden: {seen}"
+        );
         // The work mode is wired (chat.option): shown, the agent offering its modes.
         assert_ne!(seen["mode"], "none", "the work mode is hidden: {seen}");
         assert_ne!(seen["go"], "none", "the send button stays: {seen}");
@@ -520,6 +523,79 @@ fn a_pasted_image_goes_with_the_message() {
         )?;
         let echo = echo.as_str().unwrap_or_default();
         assert_eq!(echo.matches("[image ").count(), 1, "one image went: {echo}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The composer's "+" (shown) opens the system's file picker (`attach.pick`, reported as
+/// `pick_files`); under the driver no panel opens and `files.pick` gives the paths instead. A
+/// picker closed with nothing picked changes nothing. Each file picked is a chip at once, of
+/// any size (it goes by its path: the hub reads it), and goes with the next message: the agent
+/// gets each as a link to it (the hub gives a file by its path so, an image too). A folder
+/// picked is not taken, and the box says why.
+#[test]
+fn files_picked_with_the_plus_go_with_the_message_by_their_path() {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.work()).unwrap();
+    let big = s.work().join("big.pdf");
+    std::fs::write(&big, vec![0u8; 20 * 1024 * 1024]).unwrap();
+    let shot = s.work().join("shot.png");
+    std::fs::write(&shot, [137, 80, 78, 71, 13, 10, 26, 10]).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let after = r.seq()?;
+        let pressed = r.call(
+            "island.eval",
+            json!({"js": "const b = document.querySelector('#bar [data-act=attach]'); \
+                if (!b) return 'none'; if (b.offsetParent === null) return 'hidden'; \
+                b.click(); return 'pressed';"}),
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_files", after)?;
+        r.call("files.pick", json!({"paths": []}))?;
+        let picked = r.event("files_picked", after)?;
+        assert_eq!(picked["count"], 0, "{picked}");
+        let after = r.seq()?;
+        let folder = s.work().display().to_string();
+        r.call(
+            "files.pick",
+            json!({"paths": [big.display().to_string(), shot.display().to_string(), folder]}),
+        )?;
+        let picked = r.event("files_picked", after)?;
+        assert_eq!(picked["count"], 3, "{picked}");
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach",
+                "until": "return document.querySelectorAll('#composer .fa-attach .fa-chip.ready').length === 2 || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no chips for the picked files: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
+                "text": "Klasör eklenemez", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the box does not say a folder is not taken: {e}"))?;
+        let chips = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify([...document.querySelectorAll('#composer .fa-attach .fa-chip')]\
+                .map(c => c.textContent));"}),
+        )?;
+        assert_eq!(chips, json!("[\"▤big.pdf✕\",\"▤shot.png✕\"]"));
+        send(&r, "seçtim")?;
+        let echo = drawn(&r, "[link shot.png file://")?;
+        assert!(
+            echo.contains("echo: seçtim [link big.pdf file://"),
+            "{echo}"
+        );
+        let left = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#composer .fa-attach .fa-chip').length;"}),
+        )?;
+        assert_eq!(left, 0);
         Ok(())
     })();
     r.end(steps, "quit");

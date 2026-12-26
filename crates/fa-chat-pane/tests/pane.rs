@@ -1579,3 +1579,45 @@ fn an_image_handed_over_goes_with_the_next_message() {
         json!({"name": "11.png", "mime": "image/png", "size": 4}),
     );
 }
+
+/// A file picked with the page's "+" (the host's picker after `attach.pick`) is kept by its
+/// path: the page is told its token (`attach.added`), and the next message naming it takes it
+/// to the hub as `{path}`, beside one handed over by its bytes.
+#[test]
+fn a_picked_file_goes_with_the_next_message_by_its_path() {
+    let mut pane = ChatPane::new(CHAT);
+    let out = pane.picked(&[("/w/big.zip".into(), Ok(40 * 1024 * 1024))]);
+    let token = match out.as_slice() {
+        [Out::Page(env)] if env.t == "attach.added" => {
+            let f = &env.b.as_ref().unwrap()["files"][0];
+            assert_eq!((&f["name"], &f["mime"]), (&json!("big.zip"), &json!("")));
+            f["token"].as_str().unwrap().to_string()
+        }
+        _ => panic!("{out:?}"),
+    };
+    assert!(
+        fa_island_proto::check_host(&match &out[0] {
+            Out::Page(env) => env.clone(),
+            _ => unreachable!(),
+        })
+        .is_ok()
+    );
+    let out = pane.on_page(&Envelope::event(
+        "chat.send",
+        Some(json!({"text": "bak", "attachments": [token]})),
+    ));
+    match out.as_slice() {
+        [Out::Hub(c)] => {
+            assert_eq!(c.args["attachments"], json!([{"path": "/w/big.zip"}]));
+            assert!(c.tag.is_some(), "a refusal brings the text back");
+        }
+        _ => panic!("{out:?}"),
+    }
+    // Sent, it is no longer kept; a picker closed with nothing picked says nothing.
+    let again = pane.on_page(&Envelope::event(
+        "chat.send",
+        Some(json!({"text": "yine", "attachments": [token]})),
+    ));
+    assert!(matches!(again.as_slice(), [Out::Hub(c)] if c.args.get("attachments").is_none()));
+    assert!(pane.picked(&[]).is_empty());
+}

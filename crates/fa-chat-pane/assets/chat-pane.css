@@ -1,9 +1,8 @@
 /* fa-chat-pane's own rules over v2's chat page (v2's files stay as they are), linked after
-   v2's stylesheets. The composer's "+" (pick a file to attach) is hidden: the app opens no file
-   picker for it yet; files are added by pasting or dropping them.
+   v2's stylesheets. The composer's "+" opens the system's file picker (attach.pick); files are
+   also added by pasting or dropping them.
    "/" (the agent's commands, faustiand's meta `commands`) only when the agent named some (the
    shim marks the page otherwise); a picked one goes as the message's text. */
-#bar [data-act="attach"],
 .fa-no-commands #bar [data-act="commands"] {
   display: none !important;
 }
