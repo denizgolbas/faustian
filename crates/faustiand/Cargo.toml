@@ -27,6 +27,7 @@ jiff = "0.2"
 regex = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "time", "sync", "macros", "signal", "process"] }
+notify = "8"
 
 [dev-dependencies]
 tempfile = "3"

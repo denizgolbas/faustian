@@ -99,6 +99,20 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
             }
             Err(e) => (say)("team.unavailable", json!({"error": e.to_string()})),
         }
+        // Signed in or out in a terminal: seen as it happens ([`crate::signins`]).
+        let (seen_tx, mut seen) = tokio::sync::mpsc::unbounded_channel();
+        let watch = crate::signins::watch(root.path(), seen_tx);
+        if watch.is_none() {
+            (say)("accounts.unwatched", json!({}));
+        }
+        let me = ops.clone();
+        tokio::spawn(async move {
+            while seen.recv().await.is_some() {
+                // A burst of writes is looked at once.
+                while seen.try_recv().is_ok() {}
+                me.accounts_seen();
+            }
+        });
         let loaded = ops.load();
         if loaded > 0 {
             (say)("chats.loaded", json!({"chats": loaded}));
