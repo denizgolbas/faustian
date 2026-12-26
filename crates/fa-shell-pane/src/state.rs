@@ -398,6 +398,8 @@ pub fn chat_row(c: &Value) -> Value {
         "resumable": c["sleeping"] == true,
         "starred": c["starred"] == true,
         "important": c["important"] == true,
+        // Its team is on ("Ekip"; `assets/shell/team.js` says so in its header). Not v2's.
+        "team": c["team"] == true,
         "trail": [],
         // How many of its subagents run now (v2 writes "· N alt ajan" for a truthy one).
         "subagents": c["subagents"].as_u64().unwrap_or(0),
@@ -986,6 +988,12 @@ pub enum Ask {
     Continue(String),
     /// Set or clear a mark (`starred` or `important`) on this chat.
     Flag { chat: String, flag: Flag, on: bool },
+    /// Turn this chat's team off (the chat header's "Ekip açık" menu, `assets/shell/team.js`:
+    /// `teamOff {chat}`; `chat.team {on: false}`).
+    TeamOff(String),
+    /// Stop this chat's team: it and every chat its agents started, down the chain (the same
+    /// menu's "Ekibi durdur", `teamStop {chat}`; `team.stop`).
+    TeamStop(String),
     /// Change the view (v2's `route`).
     Route(Route),
     /// Pick a closed chat in the history.
@@ -1086,6 +1094,8 @@ pub fn ask(m: &Value) -> Ask {
                 Some("act") if a["act"] == "handover" => {
                     text(&a["chat"]).map_or(Ask::Nothing, Ask::Handover)
                 }
+                Some("teamOff") => text(&a["chat"]).map_or(Ask::Nothing, Ask::TeamOff),
+                Some("teamStop") => text(&a["chat"]).map_or(Ask::Nothing, Ask::TeamStop),
                 Some("flag") => {
                     let flag = match a["flag"].as_str() {
                         Some("starred") => Some(Flag::Starred),

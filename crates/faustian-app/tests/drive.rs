@@ -3568,6 +3568,57 @@ fn files_dropped_on_the_shell_go_to_the_open_new_agent_dialog() {
     r.end(steps, "quit");
 }
 
+/// A sign-in done in a terminal while the app runs (Claude Code's `/login` writes the account's
+/// `.claude.json`) is seen as it happens (the hub's `accounts.changed`): with the new agent
+/// dialog open, its "Giriş yap" becomes "Başlat" and the account is no longer "Oturum kapalı",
+/// with no need to come back to the window (nothing activates it here).
+#[test]
+fn a_sign_in_in_a_terminal_turns_the_open_dialogs_sign_in_into_start() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        // The foot's main button: "Giriş yap" for an account signed out, else "Başlat".
+        let foot = |text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".na-modal .foot",
+                    "until": format!("return [...document.querySelectorAll('.na-modal .foot button')]\
+                      .some(b => b.textContent.trim().startsWith({})) || null;", json!(text)),
+                    "timeout_ms": 20000}),
+            )
+        };
+        foot("Giriş yap").map_err(|e| format!("the dialog does not ask to sign in: {e}"))?;
+        let after = r.seq()?;
+        s.sign_in("claude");
+        foot("Başlat").map_err(|e| format!("the open dialog still asks to sign in: {e}"))?;
+        let changed = r.event("accounts_changed", after)?;
+        assert_eq!(changed["signedIn"], json!(["claude"]), "{changed}");
+        let off = shell(
+            "return document.querySelector('.na-modal').textContent.includes('Oturum kapalı');",
+        )?;
+        assert_eq!(off, false, "the account is still said to be signed out");
+        // The top bar has the account's button.
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.button.account-claude", "exists": true}, "timeout_ms": 10000}),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's "Ekip" is off when it opens, and says what it gives: "Bu ajan diğer
 /// ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir." Turned on, the agent
 /// starts with its team (`agent.start {team: true}`): it has the team's tools (the stand-in's
@@ -3630,6 +3681,100 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
             "echo: team-tools [tools list_chats,read_chat,send_message,start_agent]",
         )
         .map_err(|e| format!("the agent started without its team: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A team chat's header says its team is on ("Ekip açık"), and its menu turns it off or stops
+/// it. "Ekibi kapat": the chip goes, the header says the team is off, and the agent's team tools
+/// open nothing (the stand-in's `team-call` is refused, `team_off`). "Ekibi durdur" on a chat
+/// whose agent started another: the header says how many chats stopped (both).
+#[test]
+fn a_team_chats_header_turns_its_team_off_or_stops_it() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let in_shell = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("shell {selector} {text:?}: {e}"))
+        };
+        // A team chat started from the dialog with `task`, shown.
+        let start = |task: &str| -> Result<(), String> {
+            let after = r.seq()?;
+            let pressed = shell(
+                "const b = [...document.querySelectorAll('#root button')]\
+                   .find(b => b.textContent.includes('Yeni ajan')); \
+                 if (!b) return 'none'; b.click(); return 'pressed';",
+            )?;
+            assert_eq!(pressed, "pressed");
+            r.event("new_agent_dialog", after)?;
+            in_shell(".na-modal .team [role=switch]", "")?;
+            let js = format!(
+                "document.querySelector('.na-modal .team [role=switch]').click(); \
+                 const ta = document.querySelector('.na-modal textarea.txt'); \
+                 const go = [...document.querySelectorAll('.na-modal .foot button')]\
+                   .find(b => b.textContent.trim().startsWith('Başlat')); \
+                 if (!ta || !go) return 'none'; ta.value = {}; \
+                 ta.dispatchEvent(new Event('input', {{ bubbles: true }})); go.click(); \
+                 return 'started';",
+                json!(task)
+            );
+            assert_eq!(shell(&js)?, "started");
+            r.event("chat_started", after)?;
+            r.event("chat_ready", after)?;
+            Ok(())
+        };
+        let pick = |item: &str| -> Result<(), String> {
+            in_shell("#root .ajan .chead .row.chips .fa-team", "Ekip açık")?;
+            let js = format!(
+                "document.querySelector('#root .ajan .chead .fa-team').click(); \
+                 const b = [...document.querySelectorAll('.fa-team-menu [role=menuitem]')]\
+                   .find(b => b.textContent.startsWith({})); \
+                 if (!b) return 'none'; b.click(); return 'picked';",
+                json!(item)
+            );
+            assert_eq!(shell(&js)?, "picked");
+            Ok(())
+        };
+        let chip_gone = || {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .chead",
+                    "until": "return document.querySelector('#root .ajan .chead .fa-team') ? null : true;",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the chip is still there: {e}"))
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+
+        start("bir")?;
+        drawn(&r, "echo: bir")?;
+        pick("Ekibi kapat")?;
+        in_shell(
+            "#root .ajan .chead .fa-team-note[role=status]",
+            "Ekip kapatıldı.",
+        )?;
+        chip_gone()?;
+        send(&r, "team-call list_chats {}")?;
+        drawn(&r, "[team list_chats refused: team_off")
+            .map_err(|e| format!("the agent's team tools still open: {e}"))?;
+
+        start(r#"team-call start_agent {"prompt": "yardım"}"#)?;
+        drawn(&r, "[team start_agent: ")?;
+        pick("Ekibi durdur")?;
+        in_shell(
+            "#root .ajan .chead .fa-team-note[role=status]",
+            "Ekip durduruldu: 2 sohbet.",
+        )?;
+        chip_gone()?;
         Ok(())
     })();
     r.end(steps, "quit");
