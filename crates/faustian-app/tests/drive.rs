@@ -3464,6 +3464,100 @@ fn a_step_to_install_has_its_command_on_its_own_and_the_done_one_goes() {
     r.end(steps, "quit");
 }
 
+/// Notices that no longer hold are not left in the chat: how to sign in, once signed in and the
+/// agent started (the hub's `resolved`), and the note that the installed adapter is another
+/// version than Faustian is tried with, said at each start of the agent: only the last of those.
+#[cfg(unix)]
+#[test]
+fn a_notice_that_no_longer_holds_is_not_shown() {
+    let s = Scratch::new();
+    let mut env = s.bare();
+    env.push(("FAUSTIAN_TEST_ACP", "".into()));
+    for what in ["claude", "node", "adapter"] {
+        s.install(what, std::path::Path::new(ACP));
+    }
+    let env: Vec<(&str, String)> = env
+        .iter()
+        .map(|(k, v)| (*k, v.to_string_lossy().into_owned()))
+        .collect();
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &env);
+    // The notices of `code` in the chat, and which of them are shown.
+    let notices = |code: &str| {
+        r.call(
+            "island.eval",
+            json!({"js": format!("const ns = [...document.querySelectorAll('#log > .notice[data-code=\"{code}\"]')]; \
+                return JSON.stringify(ns.map((n) => getComputedStyle(n).display !== 'none'));")}),
+        )
+        .and_then(|v| serde_json::from_str::<Value>(v.as_str().unwrap_or("[]")).map_err(|e| e.to_string()))
+    };
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "merhaba")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .notice[data-code=\"sign_in_needed\"]", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no notice to sign in: {e}"))?;
+        assert_eq!(notices("sign_in_needed")?, json!([true]));
+        // Signed in: the message that waited goes, and the agent answers.
+        s.sign_in("claude");
+        drawn(&r, "echo: merhaba")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .notice[data-code=\"sign_in_needed\"][data-resolved]",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the sign-in notice is not said to be past: {e}"))?;
+        assert_eq!(notices("sign_in_needed")?, json!([false]));
+        assert_eq!(notices("adapter_version")?, json!([true]));
+
+        // Closed and opened again from the history: its agent starts again on the next
+        // message, and the adapter's note is said again.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it[aria-label*=\"Bitti\"]",
+                "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .list .it button.x"}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell",
+                "selector": "#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .hs-list .items .hc", "timeout_ms": 20000}),
+        )?;
+        let after = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "document.querySelector('#root .hs-list .items .hc')\
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return true;"}),
+        )?;
+        r.event("chat_ready", after)?;
+        send(&r, "tekrar")?;
+        drawn(&r, "echo: tekrar")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "until": "return document.querySelectorAll('#log > .notice[data-code=\"adapter_version\"]').length === 2 || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the adapter's note is not said again: {e} {:?}", notices("adapter_version")))?;
+        assert_eq!(
+            notices("adapter_version")?,
+            json!([false, true]),
+            "only the last"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A message another agent of the team sent waits in the chat's queue saying who sent it
 /// ("Sırada · <name>", the hub's `queuedFrom`), with no ↑ (`queuedSteerable` false: it goes in a
 /// turn of its own); the user's beside it keeps its ↑. Once it goes, its line in the chat says who
@@ -4946,7 +5040,8 @@ fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
 /// in: the new agent dialog says what to install first in the hub's order, `claude` (the
 /// sign-in command runs it), with its command and its "Kopyala", and "Yeniden denetle" in place
 /// of "Giriş yap"; the account's card says what is lacking, not that it is signed out. With
-/// `claude` there, looking again says Node.js is next.
+/// `claude` there, looking again says Node.js is next; with Node.js too, the adapter, and the
+/// card's words for it and its model both stay in the card.
 #[cfg(unix)]
 #[test]
 fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
@@ -5055,6 +5150,42 @@ fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
                 "text": "Node.js kurulmalı", "timeout_ms": 10000}),
         )
         .map_err(|e| format!("looking again does not go on to Node.js: {e} {:?}", foot()))?;
+
+        // Node.js there too: the adapter is next. The card's longest "Kurulum gerekli · …" and
+        // its model both stay in the card (the model goes under it when they do not fit side by
+        // side), neither cut.
+        let node = bin.join("node");
+        std::fs::write(&node, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        shell(
+            "[...document.querySelectorAll('.na-modal .foot button')]\
+               .find((b) => b.textContent === 'Yeniden denetle').click(); return true;",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .nacc .m .err",
+                "text": "Kurulum gerekli · bağdaştırıcı", "timeout_ms": 10000}),
+        )
+        .map_err(|e| {
+            format!(
+                "the card does not say the adapter is lacking: {e} {:?}",
+                foot()
+            )
+        })?;
+        let fits = shell(
+            "const c = document.querySelector('.na-modal .nacc'); const r = c.getBoundingClientRect(); \
+             const m = [...c.querySelectorAll('.m > span')].filter((s) => getComputedStyle(s).display !== 'none'); \
+             return JSON.stringify({ text: m.map((s) => s.textContent), \
+               out: m.filter((s) => { const q = s.getBoundingClientRect(); return q.right > r.right || q.left < r.left; }) \
+                 .map((s) => s.textContent), \
+               cut: m.filter((s) => s.scrollWidth > s.clientWidth).map((s) => s.textContent) });",
+        )?;
+        let fits: Value =
+            serde_json::from_str(fits.as_str().unwrap_or("{}")).map_err(|e| e.to_string())?;
+        assert_eq!(
+            fits,
+            json!({"text": ["Kurulum gerekli · bağdaştırıcı", "varsayılan model"], "out": [], "cut": []}),
+        );
         Ok(())
     })();
     r.end(steps, "quit");

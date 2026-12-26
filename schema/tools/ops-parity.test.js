@@ -1,6 +1,7 @@
 // CLI-0.2: v2's Link op table (extension/link/ops.js with its sub-tables) and the v3 schema
 // (schema/hub/ops/*.json, generated into schema/ops.json and schema/gen/proto.js) have the same
-// ops, grants and arguments. Also: every op name the v2 CLI calls has a `cli` path.
+// ops, grants and arguments, but for what v3 adds on purpose, each named in V3_ADDS below: a v2
+// caller is still served as v2 served it. Also: every op name the v2 CLI calls has a `cli` path.
 //
 //   FAUSTIAN_V2=<v2 extension dir> node --test schema/tools/ops-parity.test.js
 'use strict';
@@ -16,6 +17,49 @@ const machines = require(path.join(V2, 'link', 'machines'));
 const table = JSON.parse(fs.readFileSync(path.join(SCHEMA, 'ops.json'), 'utf8'));
 const gen = require(path.join(SCHEMA, 'gen', 'proto.js'));
 const fromV2 = table.ops.filter((o) => o.since === 'v2');
+
+// What v3 adds to a v2 op, on purpose. Only additions a v2 caller does not notice:
+//   description: v3's description is v2's (its last period may become a comma or more words)
+//                and then says more: new fields of the answer, new refusals of new cases;
+//   args:        new arguments, never required, so a v2 call is still a call (v2's keep their
+//                order among themselves; arguments go by name, so where a new one sits is free).
+// An op whose meaning for a v2 caller changed (what it does, what it refuses) is not listed here
+// but in V3_CHANGES, with why: its description may then differ from v2's altogether.
+const V3_ADDS = {
+  'accounts.list': { description: true }, // rateLimit, signedIn/auth, signIn, setup
+  'chat.send': { description: true, args: ['attachments'] },
+  'chat.stop': { description: true },
+  'agent.start': { description: true, args: ['nickname', 'worktree', 'attachments', 'team'] },
+  'chat.option': { description: true }, // on the running agent; NEEDS_CONFIRM for a mode that does not ask
+  'chat.close': { args: ['stop'] },
+};
+// Ops whose meaning for a v2 caller v3 changed on purpose, each with why (a decision, not drift).
+const V3_CHANGES = {
+  'chat.close': 'v3 decided (coordinator, 26 Dec): a closed chat leaves the open list and comes back with chat.resume, and closing one at work needs stop: true (the window asks the same), else NEEDS_CONFIRM.',
+};
+for (const [name, why] of Object.entries(V3_CHANGES)) {
+  assert.ok(typeof why === 'string' && why.trim().split(/\s+/).length >= 8, `${name}: V3_CHANGES needs a sentence saying why`);
+}
+const addsOf = (name) => V3_ADDS[name] || {};
+/** v3's description, or v2's when v3's only goes on from it (V3_ADDS). */
+function v2Description(name, v2Text, v3Text) {
+  if (V3_CHANGES[name]) return v2Text;
+  if (!addsOf(name).description || typeof v3Text !== 'string') return v3Text;
+  const stem = v2Text.replace(/\.$/, '');
+  assert.ok(v3Text.startsWith(stem) && v3Text.length > stem.length,
+    `${name}: V3_ADDS says its description only goes on from v2's, but it does not start with it`);
+  return v2Text;
+}
+/** v3's arguments without the ones V3_ADDS names, each of which must be there and not required. */
+function withoutAdds(name, entries, required) {
+  const added = addsOf(name).args || [];
+  const names = entries.map(([n]) => n);
+  for (const n of added) {
+    assert.ok(names.includes(n), `${name}.${n}: V3_ADDS names an argument v3 does not have`);
+    assert.ok(!required.includes(n), `${name}.${n}: an argument v3 adds is never required`);
+  }
+  return entries.filter(([n]) => !added.includes(n));
+}
 
 /** A v2 arg spec with ops.js check()'s implicit limits written out, as the export does. */
 function v2Arg(spec) {
@@ -63,7 +107,9 @@ test('every op: the same grant, tool, agents, agentsIf, agentGrant, flags and de
       grant: o.grant, tool: o.tool, agents: o.agents !== false, agentsIf: o.agentsIf, agentGrant: o.agentGrant,
       readOnly: !!o.readOnly, destructive: !!o.destructive, confirm: o.confirm, description: o.description,
     });
-    assert.deepEqual(pick(j), pick(op), op.name);
+    const mine = pick(j);
+    mine.description = v2Description(op.name, op.description, mine.description);
+    assert.deepEqual(mine, pick(op), op.name);
     assert.equal(!!j.routable, machines.ROUTABLE.has(op.name), `${op.name} routable`);
   }
 });
@@ -73,7 +119,8 @@ test('every op: the same arguments, in the same order, with the same types and l
   for (const op of v2.OPS) {
     const j = table.ops.find((o) => o.name === op.name);
     const v2Args = Object.entries(op.args).map(([n, s]) => [n, clean(v2Arg(s))]);
-    const jArgs = Object.entries(j.args.properties).map(([n, s]) => [n, clean(jsonArg(n, s, j.args.required))]);
+    const jArgs = withoutAdds(op.name, Object.entries(j.args.properties), j.args.required)
+      .map(([n, s]) => [n, clean(jsonArg(n, s, j.args.required))]);
     assert.deepEqual(jArgs, v2Args, op.name);
     assert.equal(j.args.additionalProperties, false, op.name);
     args += v2Args.length;
@@ -88,7 +135,8 @@ test('the generated JS table (schema/gen/proto.js) is the same table', () => {
     assert.equal(g.grant, op.grant, op.name);
     assert.equal(g.tool, op.tool, op.name);
     assert.equal(g.agents, op.agents, op.name);
-    assert.deepEqual(Object.keys(g.args), Object.keys(op.args), op.name);
+    const gArgs = withoutAdds(op.name, Object.entries(g.args), Object.keys(g.args).filter((n) => g.args[n].required));
+    assert.deepEqual(gArgs.map(([n]) => n), Object.keys(op.args), op.name);
     for (const [n, s] of Object.entries(op.args)) {
       const want = clean({ ...s, maxLength: s.type === 'string' ? (s.maxLength || 10000) : undefined });
       assert.deepEqual(clean(g.args[n]), want, `${op.name}.${n}`);

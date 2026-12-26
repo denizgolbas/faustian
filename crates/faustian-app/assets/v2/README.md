@@ -53,6 +53,8 @@ again. v2 itself (`main`) is not touched.
   to reinstall the adapter), that goes under the line on its own (`pre.cmd`), with v2's code
   block "Kopyala" (`copyCode`); and its hub `code` is its `data-code` (`chat-pane.css` shows only
   the last of the steps to install or sign in).
+- `chat.js`, a notice the hub says is past (`resolved: true`: a set-up step done, the agent
+  started or a later step said) has `data-resolved`; `chat-pane.css` hides it.
 - `areas/ajanlar.js`, the new agent dialog's foot: an account whose `setup` says what this
   computer lacks first (the shell pane's, in the hub's order: `claude` while signed out,
   Node.js, the adapter) gets that step on the foot (`.fa-setup-step`, its command on its own,
