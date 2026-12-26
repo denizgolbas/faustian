@@ -967,6 +967,20 @@ fn reinstall_hint(root: &Path) -> String {
 }
 
 /// What to do when the agent started but could not open a session (a sign-in that expired, say).
+/// A turn the agent failed with ACP's `authRequired`: the account's sign-in ended (it expired,
+/// or the account was signed out); how to sign in again, and to send the message again then.
+fn sign_in_again(root: &Path, account: &str, error: &str) -> Notice {
+    let dir = agent::account_dir(root, account);
+    Notice::new(
+        "sign_in_again",
+        json!({"account": account, "command": agent::sign_in_command(&dir), "error": error}),
+        format!(
+            "The account \"{account}\" is no longer signed in to Claude Code. Sign in again in a terminal: {}. Then send your message again.",
+            agent::sign_in_hint(&dir)
+        ),
+    )
+}
+
 fn session_hint(root: &Path, account: &str) -> String {
     format!(
         "If the account's sign-in expired, sign in again in a terminal: {}. Then send your message again.",
@@ -2561,17 +2575,29 @@ impl Hub {
                         team_ops::answer_out(e, reply);
                         end_turn(e)
                     }
-                    AgentEvent::TurnFailed { error, data, .. } => {
+                    AgentEvent::TurnFailed {
+                        error,
+                        data,
+                        sign_in,
+                        ..
+                    } => {
                         cancel_perms(e);
                         e.chat.close_open();
                         stopped_by(e, &error, &data);
                         end_tools(e);
-                        let n = Notice::new(
-                            "turn_failed",
-                            json!({"error": error}),
-                            format!("the turn failed: {error}"),
-                        );
-                        e.chat.notice(&at_the_limit(&e.chat, n, &error));
+                        if sign_in {
+                            // The account's sign-in ended (expired, or signed out): how to sign
+                            // in again, not the agent's bare "Authentication required".
+                            e.chat
+                                .notice(&sign_in_again(&self.root, &e.chat.account, &error));
+                        } else {
+                            let n = Notice::new(
+                                "turn_failed",
+                                json!({"error": error}),
+                                format!("the turn failed: {error}"),
+                            );
+                            e.chat.notice(&at_the_limit(&e.chat, n, &error));
+                        }
                         team_ops::answer_out(e, format!("(the turn failed: {error})"));
                         end_turn(e)
                     }
