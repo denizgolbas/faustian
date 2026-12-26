@@ -616,7 +616,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       else { pane.append(el('div', 'empty', 'Bu sohbette değişen dosya yok.')); }
     } else if (rightTab === 'subs') {
       d.subagents.forEach((x, i) => {
-        const row = el('div', 'file');
+        const row = el('div', 'file fa-sub');
+        if (x.id) { row.addEventListener('click', () => post({ op: 'openSub', chat: c.id, item: x.id })); }
         const a = el('div', 'av xs', `A${d.subagents.length - i}`);
         if (c) { a.style.setProperty('--c', c.color); }
         const g = el('span', 'grow ell');

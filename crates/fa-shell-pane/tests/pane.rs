@@ -2389,8 +2389,8 @@ fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn(
 fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends() {
     use fa_shell_pane::state::subagents;
     let sub = |n: u64, title: &str, state: &str, tools: usize| {
-        json!({"kind": "subagent", "n": n, "title": title, "agentType": "Explore", "state": state,
-            "tools": vec![json!({}); tools]})
+        json!({"kind": "subagent", "n": n, "id": format!("s{n}"), "title": title, "agentType": "Explore",
+            "state": state, "tools": vec![json!({}); tools]})
     };
     // The newest first, with its tool calls as steps (all of them when the item is light).
     let mut light = sub(9, "", "running", 3);
@@ -2403,9 +2403,9 @@ fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends()
             sub(5, "Fix it", "failed", 0),
         ])),
         json!([
-            {"title": "Explore", "steps": 12, "state": "running"},
-            {"title": "Fix it", "steps": 0, "state": "failed"},
-            {"title": "Find the start", "steps": 1, "state": "completed"},
+            {"title": "Explore", "steps": 12, "state": "running", "id": "s9"},
+            {"title": "Fix it", "steps": 0, "state": "failed", "id": "s5"},
+            {"title": "Find the start", "steps": 1, "state": "completed", "id": "s2"},
         ])
     );
 
@@ -2417,7 +2417,22 @@ fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends()
     });
     assert_eq!(
         state_of(&out)["areaData"]["detail"]["subagents"],
-        json!([{"title": "Look around", "steps": 1, "state": "running"}])
+        json!([{"title": "Look around", "steps": 1, "state": "running", "id": "s4"}])
+    );
+    // Its row clicked (`openSub`): the chat shows its box; one not listed, or of another chat, not.
+    let open = |chat: &str, item: &str| area(json!({"op": "openSub", "chat": chat, "item": item}));
+    assert_eq!(
+        apps(&p.on_page(&open("hub:3", "s4"))),
+        vec![&App::Reveal {
+            chat: "hub:3".into(),
+            item: "s4".into()
+        }]
+    );
+    assert!(p.on_page(&open("hub:3", "s9")).is_empty());
+    assert!(p.on_page(&open("hub:4", "s4")).is_empty());
+    assert_eq!(
+        ask(&area_msg(json!({"op": "openSub", "chat": "hub:3"}))),
+        Ask::Nothing
     );
     // While the chat works, a subagent ending (the row's running count) has it read again.
     let mut row = summary();

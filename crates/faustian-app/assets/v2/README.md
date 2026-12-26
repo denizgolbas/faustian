@@ -60,6 +60,9 @@ again. v2 itself (`main`) is not touched.
   starts nothing then. v2's dialog only knew a signed-out account. The command has a
   "Kopyala" beside it (`.fa-cmd-box > button.copy`, "Komutu kopyala" to a reader; shell/dialog.js
   copies), and the account's card says "Kurulum gerekli · <the step>" in place of "Oturum kapalı".
+- `areas/ajanlar.js`, the right panel's "Alt ajanlar": a subagent's row (`.fa-sub`) shows its box
+  in the chat on a click (`openSub {chat, item}`, its item's id from the shell pane), as a
+  changed file's row shows its last change; v2's row took no click.
 - `areas/ajanlar.js`, the history's search box: what it holds goes to the shell pane as well
   (`historySearch {text}`; the hub's `chats.search`, in the closed chats' names and messages).
   Once the pane has the hub's answer for that text (`history.found {text, rows}`), the list keeps
