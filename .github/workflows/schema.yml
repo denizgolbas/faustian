@@ -71,9 +71,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: schema
+      # xtask schema --check also checks the golden cases (golden.rs), with the v2 checked out above.
       - name: generated files match schema/ (cargo xtask schema --check)
+        env:
+          FAUSTIAN_V2: ${{ github.workspace }}/v2/extension
         run: cargo xtask schema --check
       - name: an edit to schema/ without regenerating is caught
+        env:
+          FAUSTIAN_V2: ${{ github.workspace }}/v2/extension
         run: |
           sed -i 's/"description": "A page of a chat/"description": "Drift: a page of a chat/' schema/hub/ops/chats.json
           if cargo xtask schema --check; then echo "drift was not caught"; exit 1; fi
