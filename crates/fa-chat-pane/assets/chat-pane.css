@@ -98,3 +98,30 @@
 /* An adapter of another version is said at each start of the agent (the hub's `adapter_version`):
    only the last is shown, not one per start piled up in a long chat. */
 #log > .notice[data-code="adapter_version"]:has(~ .notice[data-code="adapter_version"]) { display: none; }
+
+/* design/ (ajanlar · the chat): your message is a bubble on the right, the agent's words come with
+   no head of their own (v2's skin put "SN Sen" and the agent's mark over every turn), and its
+   tool calls are a line of steps, the verb and what it worked on, a dot each (live while it runs).
+   Over shell/chat-skin.css's rules, the same selectors after it. */
+#log { padding: 16px 16px 0; }
+#log > * { margin-top: 12px; }
+#log > .more { margin-left: 0; flex-basis: 100%; }
+#log > .user { display: flex; flex-direction: column; align-items: flex-end; margin: 12px 0 0; padding-left: 0; flex-basis: 100%; }
+#log > .user:first-child { margin-top: 0; }
+#log > .user::before, #log > .user::after { content: none; display: none; }
+#log > .user > time { display: none; }
+#log > .user .box { max-width: 82%; margin: 0; background: var(--bg4); border: 0; border-radius: 12px 12px 4px 12px; padding: 8px 12px; font-size: 14px; line-height: 22px; color: var(--tx); }
+.md { font-size: 14px; line-height: 22px; color: var(--tx); }
+#log > .step:has(> .head:not(.sub-head)):not(:has(> .diff)) { flex: 0 0 calc(100% - 7px); position: relative; display: flex; align-items: center; gap: 8px; height: auto; min-height: 24px; margin: 0 0 0 7px; padding: 1px 0 1px 14px; border: 0; border-left: 1px solid var(--line2); border-radius: 0; background: none; font-size: 11.5px; line-height: 16px; color: var(--tx3); white-space: nowrap; }
+#log > :not(.step:has(> .head:not(.sub-head)):not(:has(> .diff))) + .step:has(> .head:not(.sub-head)):not(:has(> .diff)) { margin-top: 12px; }
+#log > .step:has(> .head:not(.sub-head)):not(:has(> .diff))::before,
+#log > .step.ok:has(> .head:not(.sub-head)):not(:has(> .diff))::before,
+#log > .step.bad:has(> .head:not(.sub-head)):not(:has(> .diff))::before { content: ""; position: absolute; left: -4px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: var(--bg1); box-shadow: inset 0 0 0 1.5px var(--tx3); }
+#log > .step.run:has(> .head:not(.sub-head)):not(:has(> .diff))::before { background: var(--ember); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ember) 25%, transparent); }
+#log > .step.bad:has(> .head:not(.sub-head)):not(:has(> .diff))::before { background: var(--err); box-shadow: none; }
+#log > .step > .head b { color: var(--tx2); font-weight: 500; }
+#log > .step > .head:not(.sub-head) .sum, #log > .step > .head .path, #log > .step > .head .skin-more { color: var(--tx2); font: 11.5px var(--mono); overflow: hidden; text-overflow: ellipsis; }
+/* A change: its step ("Düzenledi" and the file) on the line of steps, its diff under it. */
+#log > .step:has(> .diff) > .head { position: relative; display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 0 0 8px 7px; padding: 1px 0 1px 14px; border-left: 1px solid var(--line2); font-size: 11.5px; line-height: 16px; color: var(--tx3); white-space: nowrap; }
+#log > .step:has(> .diff) > .head::before { content: ""; position: absolute; left: -4px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: var(--bg1); box-shadow: inset 0 0 0 1.5px var(--tx3); }
+#log > .step.run:has(> .diff) > .head::before { background: var(--ember); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ember) 25%, transparent); }
