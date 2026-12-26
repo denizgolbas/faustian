@@ -257,9 +257,26 @@ impl ShellPane {
     /// [`Self::folder_picked`], the host having looked whether the folder is in a git repository
     /// (`git`): one that is offers a new worktree in the dialog.
     pub fn folder_picked_in(&mut self, path: Option<String>, git: bool) -> Vec<Out> {
+        self.folder_picked_real(path, git, None)
+    }
+
+    /// [`Self::folder_picked_in`], with the folder's real path too, as the host read it (`real`:
+    /// links resolved, as git names the repository of the hub's worktrees): the worktrees still
+    /// standing of its repository are found by either path.
+    pub fn folder_picked_real(
+        &mut self,
+        path: Option<String>,
+        git: bool,
+        real: Option<String>,
+    ) -> Vec<Out> {
         let Some(path) = path.filter(|p| !p.trim().is_empty()) else {
             return vec![];
         };
+        self.shell.real_paths.retain(|(p, _)| *p != path);
+        if let Some(real) = real.filter(|r| *r != path && !r.is_empty()) {
+            self.shell.real_paths.insert(0, (path.clone(), real));
+            self.shell.real_paths.truncate(PICKED_MAX);
+        }
         self.shell.git_picked.retain(|p| *p != path);
         if git {
             self.shell.git_picked.insert(0, path.clone());

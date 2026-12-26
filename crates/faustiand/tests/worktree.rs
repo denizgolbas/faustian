@@ -111,6 +111,7 @@ async fn a_new_chat_can_work_in_a_new_worktree_the_hub_picks() {
     o.starter.program = Some(
         git_env(&home).into_iter().fold(
             HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+                .own_home()
                 .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
             |p, (k, v)| p.env(k, v),
         ),

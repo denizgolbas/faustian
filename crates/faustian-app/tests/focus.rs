@@ -176,6 +176,7 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
             "600000",
         ])
         .env("FAUSTIAN_HOME", s.home())
+        .envs(s.own_env())
         .env("FAUSTIAN_TEST_ACP", ACP)
         .env_remove("FAUSTIAN_HUBD")
         .stdout(Stdio::piped())
@@ -324,6 +325,7 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
             "600000",
         ])
         .env("FAUSTIAN_HOME", s.home())
+        .envs(s.own_env())
         .env("FAUSTIAN_TEST_ACP", ACP)
         .env_remove("FAUSTIAN_HUBD")
         .stdout(Stdio::piped())

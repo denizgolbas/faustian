@@ -27,6 +27,7 @@ async fn a_first_message_given_at_start_is_on_the_chat_and_its_title() {
     let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
     o.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
     let c = HubClient::connect(o).await.unwrap();

@@ -1023,14 +1023,10 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
         std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
         let bin = s.dir.path().join("bin");
         let adapters = s.dir.path().join("adapters");
-        // (A home of its own: the adapter is also looked for in the user's `~/.faustian`.)
-        let home = s.dir.path().join("user");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(&adapters).unwrap();
-        std::fs::create_dir_all(&home).unwrap();
         let drv = t01_driver::client::Scratch::new(s.dir.path()).unwrap();
         let env = [
-            ("HOME", home.to_str().unwrap()),
             ("FAUSTIAN_TEST_ACP", ""),
             ("FAUSTIAN_TEST_PROGRAM_DIRS", bin.to_str().unwrap()),
             ("FAUSTIAN_ACP_ADAPTERS", adapters.to_str().unwrap()),

@@ -960,19 +960,8 @@ fn in_a_new_worktree(w: &Words) {
     let plain = s.work().join("duz");
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::create_dir_all(&plain).unwrap();
-    for args in [
-        vec!["init", "-q"],
-        vec!["commit", "-q", "--allow-empty", "-m", "first"],
-    ] {
-        let done = std::process::Command::new("git")
-            .arg("-C")
-            .arg(&repo)
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args(&args)
-            .output()
-            .unwrap();
-        assert!(done.status.success(), "git {args:?}: {done:?}");
-    }
+    s.git(&repo, &["init", "-q"]);
+    s.git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     // "Çalışma yeri" as a reader gets it: the group's name, and its choices with the one on.
     let place = |d: &Driven| {
@@ -1175,7 +1164,11 @@ fn not_signed_in(w: &Words) {
     let s = Scratch::new();
     std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    let no_stand_in = [("FAUSTIAN_TEST_ACP", "")];
+    // No stand-in: the real agent's path, with what an agent runs on standing installed in the
+    // test's own folders (the hub looks nowhere else), so that only the sign-in is missing.
+    let tools = s.tools();
+    let mut no_stand_in = vec![("FAUSTIAN_TEST_ACP", "")];
+    no_stand_in.extend(tools.iter().map(|(k, v)| (*k, v.to_str().unwrap())));
     driven_with(&s, &drv, Some(w.locale), &no_stand_in, "quit", |d| {
         event(d, "hub_ready", 0)?;
         event(d, "ready", 0)?;

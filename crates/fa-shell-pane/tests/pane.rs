@@ -1983,6 +1983,66 @@ fn a_chat_in_a_worktree_shows_its_repository_and_branch() {
     assert!(other.state()["areaData"]["detail"].get("branch").is_none());
 }
 
+/// The dialog's folder of a repository the hub made worktrees of lists them (the app's
+/// `worktree.js` shows them under "Çalışma yeri"): name, branch, work not committed, commits only
+/// on its branch, open chats in it. A folder of another repository, or of none, has no list.
+#[test]
+fn a_repositorys_folder_lists_the_worktrees_still_standing() {
+    let s = Shell {
+        places: vec![
+            json!({"path": "/w/app", "name": "app", "shown": "~/w/app", "branch": "main", "agents": 0}),
+            json!({"path": "/w/app/src", "name": "src", "shown": "~/w/app/src", "branch": "main", "agents": 0}),
+            json!({"path": "/w/apps", "name": "apps", "shown": "~/w/apps", "branch": "", "agents": 0}),
+        ],
+        worktrees: vec![
+            json!({"folder": "/root/worktrees/app-1", "branch": "faustian/app-1", "repo": "/w/app",
+                "chats": 1, "uncommitted": true, "unmerged": 2}),
+            json!({"folder": "/root/worktrees/app-2/", "branch": "faustian/app-2", "repo": "/w/app/",
+                "chats": 0, "uncommitted": false, "unmerged": 0}),
+            json!({"folder": "/root/worktrees/notes-1", "branch": "faustian/notes-1",
+                "repo": "/w/notes", "chats": 0, "uncommitted": false, "unmerged": 0}),
+        ],
+        ..Shell::default()
+    };
+    let app = json!([
+        {"name": "app-1", "folder": "/root/worktrees/app-1", "branch": "faustian/app-1",
+            "uncommitted": true, "unmerged": 2, "chats": 1},
+        {"name": "app-2", "folder": "/root/worktrees/app-2/", "branch": "faustian/app-2",
+            "uncommitted": false, "unmerged": 0, "chats": 0},
+    ]);
+    assert_eq!(s.place_card("/w/app")["worktrees"], app);
+    // A folder in the repository: the same.
+    assert_eq!(s.place_card("/w/app/src")["worktrees"], app);
+    // Not the repository's: a name that only begins like it, or a folder picked elsewhere.
+    assert!(s.place_card("/w/apps").get("worktrees").is_none());
+    assert!(s.place_card("/elsewhere").get("worktrees").is_none());
+    // A folder picked through a link: found by the real path the host read (git names the
+    // repository so).
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    let out = p.background();
+    assert_eq!(calls(&out)[0].op, "places.list");
+    p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"places": [], "worktrees": s.worktrees.clone()})),
+    });
+    let out = p.folder_picked_real(Some("/link/app".into()), true, Some("/w/app".into()));
+    assert_eq!(page_msg(&out)["msg"]["place"]["worktrees"], app);
+    let out = p.folder_picked_in(Some("/link/other".into()), true);
+    assert!(page_msg(&out)["msg"]["place"].get("worktrees").is_none());
+    // The dialog's data carries them.
+    let data = s.new_agent("/w/app");
+    let card = data["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["path"] == "/w/app")
+        .unwrap()
+        .clone();
+    assert_eq!(card["worktrees"], app);
+}
+
 #[test]
 fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn() {
     use fa_shell_pane::state::{changes, diff_lines};

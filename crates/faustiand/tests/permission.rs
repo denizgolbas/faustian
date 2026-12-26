@@ -90,6 +90,7 @@ async fn a_permission_question_is_an_item_answered_by_permission_answer() {
     let mut opts = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
     opts.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
     let a = HubClient::connect(opts).await.unwrap();

@@ -31,6 +31,9 @@ fn ask_with(home: &Path, folder: &Path, flags: &[&str], text: &str) -> (i32, Str
         .arg(folder)
         .arg(text)
         .env("FAUSTIAN_HOME", home)
+        // (A home of the test's own: nothing of who runs it is looked at.)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
         .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
         .output()
         .unwrap();

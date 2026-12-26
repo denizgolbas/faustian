@@ -68,6 +68,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             "120000",
         ])
         .env("FAUSTIAN_HOME", s.home())
+        .envs(s.own_env())
         .env("FAUSTIAN_TEST_ACP", ACP)
         .env_remove("FAUSTIAN_HUBD")
         .stdout(Stdio::piped())

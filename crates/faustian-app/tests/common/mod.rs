@@ -30,6 +30,76 @@ impl Scratch {
         self.dir.path().join("h")
     }
 
+    /// A home folder of the test's own.
+    pub fn user(&self) -> PathBuf {
+        let user = self.dir.path().join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        user
+    }
+
+    /// The environment of every process a test starts: [`Scratch::user`] as its home (`HOME`,
+    /// `USERPROFILE`), and git kept off the user's and the system's settings. Nothing of who
+    /// runs the test is looked at (the adapter v2 installed in `~/.faustian`, `~/.gitconfig`,
+    /// the folders under the home). The app's hub, and the hub's git, inherit it.
+    pub fn own_env(&self) -> Vec<(&'static str, std::ffi::OsString)> {
+        let user = self.user();
+        let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        vec![
+            ("HOME", user.clone().into()),
+            ("USERPROFILE", user.clone().into()),
+            ("XDG_CONFIG_HOME", user.join(".config").into()),
+            ("GIT_CONFIG_GLOBAL", null.into()),
+            ("GIT_CONFIG_NOSYSTEM", "1".into()),
+        ]
+    }
+
+    /// What an agent runs on, as installed for this test, and the environment that makes the
+    /// hub find it there and nowhere else: files the program search takes for `node` and
+    /// `claude` (never run) and the adapter's entry point, as npm puts it. For a test on the
+    /// real agent's path (no stand-in) that is not about what is missing.
+    #[cfg(unix)]
+    pub fn tools(&self) -> Vec<(&'static str, std::ffi::OsString)> {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = self.dir.path().join("bin");
+        let adapters = self.dir.path().join("adapters");
+        let dist = adapters.join("node_modules/@agentclientprotocol/claude-agent-acp/dist");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&dist).unwrap();
+        std::fs::write(dist.join("index.js"), "").unwrap();
+        for name in ["node", "claude"] {
+            let p = bin.join(name);
+            std::fs::write(&p, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        vec![
+            ("FAUSTIAN_TEST_PROGRAM_DIRS", bin.into()),
+            ("FAUSTIAN_ACP_ADAPTERS", adapters.into()),
+        ]
+    }
+
+    /// Runs git in `dir` with [`Scratch::own_env`] (and a name to commit with); its output.
+    pub fn git(&self, dir: &std::path::Path, args: &[&str]) -> String {
+        let done = Command::new("git")
+            .envs(self.own_env())
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}: {done:?}");
+        String::from_utf8_lossy(&done.stdout).to_string()
+    }
+
     /// The folder the app runs in, so a chat's agent works there (the stand-in agent writes
     /// its `stub.pid` in it).
     pub fn work(&self) -> PathBuf {
@@ -66,6 +136,7 @@ impl Scratch {
         c.args(args)
             .current_dir(self.work())
             .env("FAUSTIAN_HOME", self.home())
+            .envs(self.own_env())
             .env_remove("FAUSTIAN_HUBD")
             .env_remove("FAUSTIAN_TEST_ACP");
         for (k, v) in env {

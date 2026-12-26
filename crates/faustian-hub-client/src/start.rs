@@ -57,6 +57,8 @@ pub struct HubProgram {
     pub args: Vec<OsString>,
     /// Extra environment (`FAUSTIAN_HOME` is always set to the data root).
     pub env: Vec<(OsString, OsString)>,
+    /// The hub's home folder is one of its own in the data root ([`HubProgram::own_home`]).
+    pub own_home: bool,
 }
 
 impl HubProgram {
@@ -65,7 +67,17 @@ impl HubProgram {
             path: path.into(),
             args: Vec::new(),
             env: Vec::new(),
+            own_home: false,
         }
+    }
+
+    /// The hub gets a home folder of its own, `home` in its data root, as `HOME` and
+    /// `USERPROFILE` (made when it is started), instead of the user's: a hub of a test never
+    /// looks at the home of who runs the test (the adapter v2 installed there, the folders
+    /// under it), and the git it runs reads no settings of the user's or the system's. What [`HubProgram::env`] sets comes after, and wins.
+    pub fn own_home(mut self) -> Self {
+        self.own_home = true;
+        self
     }
 
     pub fn arg(mut self, a: impl Into<OsString>) -> Self {
@@ -142,7 +154,7 @@ impl fmt::Display for StartError {
 
 fn tail(f: &mut fmt::Formatter<'_>, log_tail: &str) -> fmt::Result {
     if log_tail.trim().is_empty() {
-        Ok(())
+        write!(f, "; it wrote nothing to its log")
     } else {
         write!(f, "; last log lines:\n{}", log_tail.trim_end())
     }
@@ -253,9 +265,10 @@ impl Starter {
                 }
             }
             if Instant::now() >= deadline {
+                let waited = begun.elapsed();
                 return Err(StartError::Timeout {
-                    waited: begun.elapsed(),
-                    log_tail: log_tail(&self.root),
+                    waited,
+                    log_tail: last_words(&self.root, child.as_ref()).await,
                 });
             }
             tokio::time::sleep(POLL).await;
@@ -383,6 +396,26 @@ fn spawn_detached(program: &HubProgram, root: &Root) -> Result<Spawned, StartErr
     Ok(Spawned { pid, status })
 }
 
+/// The home of its own a hub asked for ([`HubProgram::own_home`]), made in its data root: what
+/// it gets as `HOME` and `USERPROFILE`, and what keeps the git it runs off the user's and the
+/// system's settings.
+fn own_home(program: &HubProgram, root: &Root) -> io::Result<Vec<(OsString, OsString)>> {
+    if !program.own_home {
+        return Ok(Vec::new());
+    }
+    let home = root.path().join("home");
+    std::fs::create_dir_all(&home)?;
+    let config = home.join(".config");
+    let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    Ok(vec![
+        ("HOME".into(), home.clone().into()),
+        ("USERPROFILE".into(), home.into()),
+        ("XDG_CONFIG_HOME".into(), config.into()),
+        ("GIT_CONFIG_GLOBAL".into(), null.into()),
+        ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
+    ])
+}
+
 /// Waits for a spawned process and gives its exit status (on the reaper thread).
 type Wait = Box<dyn FnOnce() -> Option<ExitStatus> + Send>;
 
@@ -394,6 +427,9 @@ fn spawn_process(program: &HubProgram, root: &Root, err: File) -> io::Result<(u3
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::from(err));
+    for (k, v) in own_home(program, root)? {
+        cmd.env(k, v);
+    }
     for (k, v) in &program.env {
         cmd.env(k, v);
     }
@@ -409,6 +445,7 @@ fn spawn_process(program: &HubProgram, root: &Root, err: File) -> io::Result<(u3
         faustian_link::discover::HOME_ENV.into(),
         root.path().as_os_str().to_owned(),
     )];
+    env.extend(own_home(program, root)?);
     env.extend(program.env.iter().cloned());
     let (pid, process) = win::spawn(&program.path, &program.args, &env, err)?;
     Ok((pid, Box::new(move || win::wait(&process))))
@@ -677,6 +714,26 @@ fn open_private_truncated(path: &Path) -> io::Result<std::fs::File> {
         o.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     o.open(path)
+}
+
+/// How long a timed-out start waits for the first log line of the hub it spawned, while that
+/// process still runs and has written nothing: one slow to come up (the first start of a newly
+/// installed binary is checked by the system first) says what it is doing a moment later, and
+/// the error quotes that instead of nothing. Readiness is not waited for any longer.
+const LOG_GRACE: Duration = Duration::from_secs(1);
+
+/// [`log_tail`] at the end of a timed-out start: read once more, and while the logs are empty
+/// and our process still runs, again until it writes or [`LOG_GRACE`] has passed.
+async fn last_words(root: &Root, child: Option<&Spawned>) -> String {
+    let until = Instant::now() + LOG_GRACE;
+    loop {
+        let tail = log_tail(root);
+        let running = child.is_some_and(|c| c.exited().is_none());
+        if !tail.is_empty() || !running || Instant::now() >= until {
+            return tail;
+        }
+        tokio::time::sleep(POLL).await;
+    }
 }
 
 /// The last lines of `remote/hub.log` and of `run/start.err`, for an error message.

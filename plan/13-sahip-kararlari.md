@@ -520,3 +520,18 @@ değişti (hiç başlamamış sohbetin "Başlamadı" satırı).
 - Her değişiklik `assets/v2/README.md`'deki "Burada değişenler" listesine yazılır (dosya, ne, hangi PR); v2'den yeniden
   kopyalama yapılırsa bu liste yeniden uygulanır.
 - v2'nin kendisine (`main`) dokunulmaz.
+
+### "Ekip": ajanların birbirine yazması ve ajan başlatması (koordinatör kararı, 26 Aralık)
+
+Hub yazarının (srgfc4) tasarımı onaylandı; üç PR hâlinde gelir (okuma, ileti, ajan başlatma ve durdurma).
+
+- Yalnız "Ekip" açık başlatılan sohbetler araç alır; öbür sohbetler ajanlara hiç görünmez (var oldukları da belli olmaz).
+- Ajanlar hub'a ayrı bir yerel kanaldan bağlanır; orada yalnız dört işlem vardır: listele, oku, yaz, ajan başlat. Kip ya da ayar
+  değiştiren işlem bu kanalda yoktur; sormadan çalışan kip hiçbir yoldan verilmez; izin istekleri yalnız kullanıcıya gider.
+- Bir ajanın başlattığı ajan, başlatanın hesabı ve klasörüyle (ya da alt klasörüyle) sınırlıdır.
+- Sınırlar: 8 atlama, sohbet başına dakikada 10 ileti/başlatma, 3 çocuk, derinlik 2, hub'da aynı anda 8 ajan-başlatmalı sohbet.
+  Sayaç dolunca zincir durur ve not düşer; kullanıcı yazınca sıfırlanır.
+- Kapalı sohbete ajan yazamaz; kapalı sohbeti yalnız kullanıcı açar.
+- Kullanıcı durdurur: tek sohbeti her zamanki gibi, bir ekibi "Ekibi durdur" ile (o sohbet ve başlattıkları).
+- Bu bir kum havuzu değildir: ajan kullanıcının kendi hesabıyla çalışır; sınır, ajana sunulan araçlardadır. v2'de de böyleydi.
+- Sonraki dilimlere kalan: kullanıcıya sorma ("şu sohbete yazsın mı", "devam etsin mi"), dış MCP istemcileri.
