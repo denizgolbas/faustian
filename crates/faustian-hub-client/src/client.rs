@@ -205,6 +205,8 @@ struct LocalDial {
     dials: AtomicU64,
     /// Failed starts since the last connection that worked.
     failed_starts: AtomicU32,
+    /// When the first of them failed, and why the last one did: the give-up note says both.
+    failing: std::sync::Mutex<Option<(std::time::Instant, String)>>,
     /// Why there is no hub, while a reconnect found none and will not start one (it stopped on
     /// purpose, starting is not allowed, or [`MAX_RESTARTS`] starts failed); `None` while
     /// connected or starting. Calls fail at once while it is set.
@@ -214,7 +216,16 @@ struct LocalDial {
 impl LocalDial {
     fn connected(&self) {
         self.failed_starts.store(0, Ordering::Relaxed);
+        *self.failing.lock().unwrap() = None;
         self.no_hub.send_replace(None);
+    }
+
+    /// A start failed with `error`: counted, with when the first one failed.
+    fn start_failed(&self, error: String) {
+        self.failed_starts.fetch_add(1, Ordering::Relaxed);
+        let mut f = self.failing.lock().unwrap();
+        let since = f.as_ref().map_or_else(std::time::Instant::now, |(t, _)| *t);
+        *f = Some((since, error));
     }
 
     fn gone(&self, why: String) -> LinkError {
@@ -231,9 +242,17 @@ impl LocalDial {
             return Err(self.gone(why));
         };
         if self.failed_starts.load(Ordering::Relaxed) >= MAX_RESTARTS {
+            // How long it tried and why the last start failed, so the note says what to fix.
+            let (secs, last) = self
+                .failing
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|(t, e)| (t.elapsed().as_secs_f64().ceil() as u64, e.clone()))
+                .unwrap_or_default();
             return Err(self.gone(format!(
-                "{why}; {MAX_RESTARTS} starts failed, so this client starts no more (run \
-                 ensure_running)"
+                "{why}; {MAX_RESTARTS} starts failed in {secs} s (the last: {last}), so this \
+                 client starts no more (run ensure_running)"
             )));
         }
         // Many clients see the crash at once: spread them, and look again first.
@@ -249,7 +268,7 @@ impl LocalDial {
             }
             Ok(Err(e)) => Err(e),
             Err(e) => {
-                self.failed_starts.fetch_add(1, Ordering::Relaxed);
+                self.start_failed(e.to_string());
                 // Retryable: the link backs off and dials (and so starts) again.
                 Err(self.gone(format!("{why}; {e}")))
             }
@@ -319,6 +338,7 @@ async fn ensure(opts: &HubOpts) -> Result<(Link, Arc<LocalDial>), ConnectError> 
         armed: AtomicBool::new(false),
         dials: AtomicU64::new(0),
         failed_starts: AtomicU32::new(0),
+        failing: std::sync::Mutex::new(None),
         no_hub: watch::channel(None).0,
     });
     let mut lo = opts.link.clone();
