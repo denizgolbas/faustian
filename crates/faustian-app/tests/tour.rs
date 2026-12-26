@@ -551,6 +551,40 @@ const EN: Words = Words {
     signed_out: "is not signed in",
 };
 
+/// Waits until the hub wrote down that exactly `texts` wait in a chat (`queued` in one of
+/// `<root>/chats/<n>.json`). The hub writes a chat a moment after it answered: one killed
+/// before that comes back without the messages, so a test that kills it waits for this first.
+fn waits_on_disk(s: &Scratch, texts: &[&str]) -> Result<(), String> {
+    let chats = s.home().join("chats");
+    let written = || {
+        std::fs::read_dir(&chats)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|f| {
+                std::fs::read_to_string(f.path())
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                    .is_some_and(|v| v["queued"] == json!(texts))
+            })
+    };
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let limit = std::time::Duration::from_millis(WAIT_MS);
+    rt.block_on(async {
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
+        tokio::time::timeout(limit, async {
+            while !written() {
+                tick.tick().await;
+            }
+        })
+        .await
+        .map_err(|_| format!("the hub did not write that {texts:?} wait"))
+    })
+}
+
 /// On an English chat page nothing the user sees or a reader is told is left in Turkish: no
 /// shown text, name, title or placeholder has a Turkish letter (what the user and the agent
 /// wrote is theirs, and is not looked at).
@@ -805,6 +839,7 @@ fn what_goes_wrong(w: &Words) {
         d.chat(&press("Enter", "Enter", ""))?;
         text_in(d, "chat", "#queue .q", "bekleyen")?;
         text_in(d, "chat", "#log", "slow line 2")?;
+        waits_on_disk(&s, &["bekleyen"])?;
         let hub = s.hub_pid().ok_or("no hub runs")?;
         let t = d.last_seq()?;
         let killed = std::process::Command::new("kill")
@@ -851,6 +886,38 @@ fn what_goes_wrong(w: &Words) {
         start(d, "ikinci")?;
         text_in(d, "chat", "#log", "echo: ikinci")?;
         assert_eq!(rows(d)?.0.len(), 2, "both chats are in the list");
+
+        // 7. A call on a chat that the hub refuses (closing one it does not have, as a chat
+        // another window closed meanwhile): an alert line at the page's foot says what did not
+        // happen, in the page's words and then the hub's, without the hub call's name. It takes
+        // no focus; Escape closes it, and focus is where it was.
+        d.shell(&format!("{} row.focus(); return true;", row("Chat 1")))?;
+        let t = d.last_seq()?;
+        d.shell(
+            "window.faustianShell.post({ type: 'areaMsg', area: 'ajanlar', \
+               msg: { op: 'close', chat: 'hub:999' } }); return true;",
+        )?;
+        event(d, "chat_call", t)?;
+        let refused = text_in(
+            d,
+            "shell",
+            ".fa-notice[role=\"alert\"] span",
+            "Sohbet kapanmadı: ",
+        )?;
+        assert!(
+            !refused.contains("chat.close") && refused.len() > "Sohbet kapanmadı: ".len(),
+            "what did not happen, then the hub's words: {refused}"
+        );
+        let focus = "const a = document.activeElement; \
+             return [a.matches('#root .inbox .list > .it'), a.querySelector('.nm').textContent];";
+        assert_eq!(
+            d.shell(focus)?,
+            json!([true, "Chat 1"]),
+            "the line took focus"
+        );
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        d.there("shell", "body:not(:has(.fa-notice))")?;
+        assert_eq!(d.shell(focus)?, json!([true, "Chat 1"]), "focus was lost");
         Ok(())
     });
 }
@@ -901,6 +968,7 @@ fn held_messages(w: &Words) {
         text_in(d, "chat", "#log", "slow line 1")?;
         queue(d, "bir")?;
         queue(d, "iki")?;
+        waits_on_disk(&s, &["bir", "iki"])?;
 
         let hub = s.hub_pid().ok_or("no hub runs")?;
         let t = d.last_seq()?;

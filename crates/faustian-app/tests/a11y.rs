@@ -16,7 +16,7 @@ mod common;
 #[path = "keys/driven.rs"]
 mod driven;
 
-use driven::{Driven, WAIT_MS, driven, driven_in, press};
+use driven::{Driven, WAIT_MS, driven, driven_in, driven_with, press};
 use serde_json::{Value, json};
 
 /// The page's declared accessibility tree: `nodes` in document order, each with its `depth`,
@@ -1003,6 +1003,127 @@ fn the_apps_own_words_follow_the_users_language() {
                     .is_some_and(|t| t.contains(interrupted)),
                 "{language}: {line}"
             );
+            Ok(())
+        });
+    }
+}
+
+/// The first screen on a computer that lacks what an agent runs on (Node.js, the adapter,
+/// `claude`; the app's `firstrun.js`), for a reader and a keyboard: a heading, then what to
+/// install in order, each a step with its place among them and its command, then that the
+/// sign-in comes after. The commands are stops of the chat column: F6 reaches the first, and
+/// one that has focus is selected, to be copied (the clipboard itself is not touched here).
+/// When something was installed and the window comes back, the next step is said. The shell
+/// page speaks Turkish to every user; both languages are run.
+#[test]
+fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reached() {
+    for language in ["tr_TR.UTF-8", "en_US.UTF-8"] {
+        let s = common::Scratch::new();
+        // An account the hub lists, not signed in; nothing an agent runs on is found.
+        std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
+        let bin = s.dir.path().join("bin");
+        let adapters = s.dir.path().join("adapters");
+        // (A home of its own: the adapter is also looked for in the user's `~/.faustian`.)
+        let home = s.dir.path().join("user");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&adapters).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let drv = t01_driver::client::Scratch::new(s.dir.path()).unwrap();
+        let env = [
+            ("HOME", home.to_str().unwrap()),
+            ("FAUSTIAN_TEST_ACP", ""),
+            ("FAUSTIAN_TEST_PROGRAM_DIRS", bin.to_str().unwrap()),
+            ("FAUSTIAN_ACP_ADAPTERS", adapters.to_str().unwrap()),
+        ];
+        driven_with(&s, &drv, Some(language), &env, "quit", |d| {
+            d.there(
+                "shell",
+                ".none.fa-setup .fa-need[data-what=claude] .fa-cmd[tabindex=\"0\"]",
+            )?;
+            hear(d, "shell")?;
+            let tree = d.shell(AX_JS)?;
+            sound(&tree, "the first screen");
+            node(&tree, "heading", "Önce kurulum");
+            let steps: Vec<String> = names(&tree, "group")
+                .into_iter()
+                .filter(|n| n.starts_with("Adım"))
+                .collect();
+            assert_eq!(steps, ["Adım 1/3", "Adım 2/3", "Adım 3/3"]);
+            let commands = names(&tree, "textbox")
+                .into_iter()
+                .filter(|n| n == "Terminal komutu")
+                .count();
+            assert_eq!(commands, 3, "{:?}", names(&tree, "textbox"));
+
+            // What a reader goes through, in order: install (Node.js, the adapter, claude),
+            // then the sign-in.
+            let read = d.shell(
+                "const t = document.querySelector('.none.fa-setup').textContent; \
+                 return ['Önce kurulum', 'Node.js (node)', 'ACP bağdaştırıcısı', \
+                   'Claude Code (claude)', 'giriş komutu burada çıkacak'].map((w) => t.indexOf(w));",
+            )?;
+            let at: Vec<i64> = read
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_i64).collect())
+                .unwrap_or_default();
+            assert!(
+                at.len() == 5 && at[0] >= 0 && at.windows(2).all(|w| w[0] < w[1]),
+                "the screen's order: {read}"
+            );
+
+            // F6 from the list column: the chat column's part is this screen, and focus is on
+            // its first command, selected whole.
+            // (The keyboard is the shell page's once the new agent dialog was opened from the
+            // menu bar and left with Escape: focus is in the list column then.)
+            let t = d.last_seq()?;
+            let new_agent = if language.starts_with("tr") {
+                "Yeni ajan"
+            } else {
+                "New Agent"
+            };
+            d.call("menu.run", json!({"name": new_agent}))?;
+            d.there("shell", ".na-modal")?;
+            let t = d.owner(t, "shell:inbox")?;
+            d.shell(&press("Escape", "Escape", ""))?;
+            d.there("shell", "body:not(:has(.na-modal:not([hidden])))")?;
+            assert_eq!(d.shell(&press("F6", "F6", ""))?, true);
+            d.owner(t, "shell:head")?;
+            let on = d.shell(
+                "const a = document.activeElement; const all = [...document.querySelectorAll('.none.fa-setup .fa-cmd')]; \
+                 return [all.indexOf(a), a.textContent, String(window.getSelection()), all.length];",
+            )?;
+            assert_eq!(on[0], 0, "focus is on the first command: {on}");
+            assert_eq!(on[1], on[2], "the command is selected: {on}");
+            assert!(on[1].as_str().is_some_and(|c| c.contains("node")), "{on}");
+            assert_eq!(on[3], 3, "{on}");
+            // Another command: it is the one selected.
+            let next = d.shell(
+                "const all = [...document.querySelectorAll('.none.fa-setup .fa-cmd')]; all[1].focus(); \
+                 return [document.activeElement === all[1], String(window.getSelection()) === all[1].textContent];",
+            )?;
+            assert_eq!(next, json!([true, true]));
+
+            // Node.js is installed (a file the search takes for it; never run) and the window
+            // comes back: two steps are left, and a reader is told the next one.
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let node = bin.join("node");
+                std::fs::write(&node, "#!/bin/sh\n").unwrap();
+                std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            d.call("window.activated", json!({}))?;
+            d.there(
+                "shell",
+                ".none.fa-setup:not(:has(.fa-need[data-what=node]))",
+            )?;
+            let line = said(d, "shell", "ACP bağdaştırıcısı")?;
+            assert!(line.starts_with("Önce kurulum. "), "{line}");
+            let tree = d.shell(AX_JS)?;
+            let steps: Vec<String> = names(&tree, "group")
+                .into_iter()
+                .filter(|n| n.starts_with("Adım"))
+                .collect();
+            assert_eq!(steps, ["Adım 1/2", "Adım 2/2"]);
             Ok(())
         });
     }
