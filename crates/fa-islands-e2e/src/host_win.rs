@@ -12,6 +12,9 @@
 //! - `ipc`: a page's message, taken from the island's inbox once a frame and handled here,
 //!   which is island work on the UI thread like every host call. As many as fit the frame's
 //!   budget are handled in it, the rest in the next frames, in order (`sched::Spread`).
+//!   Each one is given to the watchdog with the UI thread's CPU time in it (`cpu.rs`): one
+//!   that was mostly off the CPU is set down to the machine, and logged here as it happens
+//!   (`machine_call`).
 //!
 //! The islands' web views follow elements laid out in the scene's root view
 //! ([`Hosts::frame_hook`]), as in the app's window.
@@ -38,6 +41,7 @@ use s3_chats::{
     control::Controller,
     pages::{KINDS, OPEN_PAGES, Pages},
 };
+use serde_json::json;
 
 /// The pages every island is served from. The island host's `Spec` takes plain functions,
 /// so the pages are the process's ([`Hosts::new`] sets them once).
@@ -90,6 +94,9 @@ struct Inner {
     views: RefCell<HashMap<usize, Held>>,
     /// What the pages said that waits for a frame with room ([`Spread`]).
     mail: RefCell<Spread<(usize, Incoming)>>,
+    /// The UI thread's CPU clock, set once (`None`: Windows did not say; no call is then set
+    /// down to the machine).
+    cpu: Option<crate::cpu::ThreadClock>,
     errors: RefCell<Vec<String>>,
 }
 
@@ -132,12 +139,20 @@ impl Inner {
             match one {
                 Incoming::Message { at, from, raw } => {
                     // Not held across the work, as for every host call.
+                    let cpu_from = self.cpu.and_then(|c| c.now());
                     self.wd.borrow_mut().begin("ipc", Instant::now());
                     let actions = self.ctl.lock().unwrap().on_message(id, &from, &raw, at);
                     if let Some(held) = self.views.borrow().get(&id) {
                         apply(&held.web, actions);
                     }
-                    self.wd.borrow_mut().end(Instant::now());
+                    let end = Instant::now();
+                    let cpu = cpu_from
+                        .zip(self.cpu.and_then(|c| c.now()))
+                        .map(|(from, to)| to.saturating_sub(from));
+                    let long = self.wd.borrow_mut().end_cpu(end, cpu);
+                    if let Some(long) = long.filter(|l| l.machine) {
+                        crate::app::emit("machine_call", json!(long));
+                    }
                 }
                 Incoming::NavigationDenied(url) | Incoming::NewWindowDenied(url) => {
                     self.ctl.lock().unwrap().navigation_denied(id, url);
@@ -186,6 +201,9 @@ impl Hosts {
     ) -> Result<Self, String> {
         // One scene per process: the first pages stay.
         let _ = PAGES.set(pages);
+        // On the UI thread, which handles the pages' messages.
+        let cpu = crate::cpu::ThreadClock::calibrate();
+        crate::app::emit("cpu_clock", json!({ "set": cpu.is_some() }));
         Ok(Self {
             inner: Rc::new(Inner {
                 parent,
@@ -193,6 +211,7 @@ impl Hosts {
                 wd,
                 views: RefCell::default(),
                 mail: RefCell::default(),
+                cpu,
                 errors: RefCell::default(),
             }),
         })

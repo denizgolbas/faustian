@@ -6073,6 +6073,26 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         )?;
         let open = r.call("island.query", json!({"selector": ALLOW}))?;
         assert_eq!(open.as_array().map(Vec::len), Some(1), "{open}");
+        // The question is to write a file: its input is not said as a shell command ("$"),
+        // which only a command's is (a tool of the kind `execute`).
+        let mark = |kind: Option<&str>| -> Result<String, String> {
+            let set = kind.map_or(String::new(), |k| format!("card.dataset.kind = '{k}';"));
+            let seen = r.call(
+                "island.eval",
+                json!({"js": format!("const card = document.querySelector('#log .perm'); {set} \
+                    const lab = card.querySelector('.io .lab'); \
+                    return JSON.stringify([card.dataset.kind, getComputedStyle(lab, '::before').content]);")}),
+            )?;
+            Ok(seen.as_str().unwrap_or("").to_string())
+        };
+        let edit = mark(None)?;
+        assert!(
+            edit.starts_with("[\"edit\",") && !edit.contains('$'),
+            "{edit}"
+        );
+        let command = mark(Some("execute"))?;
+        assert!(command.contains('$'), "{command}");
+        mark(Some("edit"))?;
         // No answer before the decision.
         let before = drawn(&r, "permission please")?;
         assert!(
