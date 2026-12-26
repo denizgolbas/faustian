@@ -721,6 +721,11 @@ pub enum Ask {
     HistoryDays(u32),
     /// Open a closed chat again and show it ("Kaldığı yerden devam et"), or show an open one.
     Resume(String),
+    /// Hand this chat to another account: the chat's "Devret", "Başka hesapla" on a row stopped
+    /// by its limit (`act: "handover"`), the history's "Başka hesapla devam et"
+    /// (`resumeOther`). The chat is shown (opened again when closed) and its page offers the
+    /// accounts to pick from; nothing is handed over until the user picks one.
+    Handover(String),
     /// The new agent dialog's "Şuradan devam" menu: this account's earlier chats in this folder
     /// (v2's `newEarlier`; `cwd` empty for the dialog's default folder).
     Earlier { account: String, cwd: String },
@@ -767,6 +772,9 @@ pub fn ask(m: &Value) -> Ask {
                 Some("act") if a["act"] == "continue" => {
                     text(&a["chat"]).map_or(Ask::Nothing, Ask::Continue)
                 }
+                Some("act") if a["act"] == "handover" => {
+                    text(&a["chat"]).map_or(Ask::Nothing, Ask::Handover)
+                }
                 Some("flag") => {
                     let flag = match a["flag"].as_str() {
                         Some("starred") => Some(Flag::Starred),
@@ -789,6 +797,7 @@ pub fn ask(m: &Value) -> Ask {
                     _ => Ask::Nothing,
                 },
                 Some("resume") => text(&a["id"]).map_or(Ask::Nothing, Ask::Resume),
+                Some("resumeOther") => text(&a["id"]).map_or(Ask::Nothing, Ask::Handover),
                 Some("newEarlier") => match text(&a["account"]) {
                     Some(account) => Ask::Earlier {
                         account,
