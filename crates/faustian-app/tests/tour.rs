@@ -812,6 +812,93 @@ fn what_goes_wrong(w: &Words) {
     });
 }
 
+/// Two messages wait when the hub dies. Back, both are held in the order they were written,
+/// each with its ↑ and its ✕. ↑ sends only the one it is on (here the second, though the first
+/// waits before it), and ✕ takes the other back into the message box: it is never sent.
+#[test]
+fn held_messages_go_or_come_back_one_by_one() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    // What waits, as the page draws it: each message's text, whether it is marked held, and its
+    // buttons.
+    let waiting = |d: &Driven| {
+        d.chat(
+            "return [...document.querySelectorAll('#queue .q')].map((q) => \
+             [q.querySelector('span').textContent, q.hasAttribute('data-fa-held'), \
+              [...q.querySelectorAll('button')].map((b) => b.dataset.act)]);",
+        )
+    };
+    let queue = |d: &Driven, text: &str| -> Result<(), String> {
+        d.call("island.type", json!({"selector": "#input", "text": text}))?;
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        d.chat(&press("Enter", "Enter", ""))?;
+        text_in(d, "chat", "#queue .q:last-child", text)?;
+        Ok(())
+    };
+    driven_on(&s, &drv, Some(TR.locale), "quit", |d| {
+        event(d, "hub_ready", 0)?;
+        event(d, "ready", 0)?;
+        d.start_chat()?;
+        hear(d)?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "slow please"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        text_in(d, "chat", "#log", "slow line 1")?;
+        queue(d, "bir")?;
+        queue(d, "iki")?;
+
+        let hub = s.hub_pid().ok_or("no hub runs")?;
+        let t = d.last_seq()?;
+        let killed = std::process::Command::new("kill")
+            .args(["-9", &hub.to_string()])
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(killed, "kill -9 {hub}");
+        event(d, "hub_lost", t)?;
+        event(d, "hub_back", t)?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+
+        // Both are there, held, in their order, and a reader is told of both.
+        d.there("chat", "#queue .q[data-fa-held] ~ .q[data-fa-held]")?;
+        let both = ["steerQueued", "unqueue"];
+        assert_eq!(
+            waiting(d)?,
+            json!([["bir", true, both], ["iki", true, both]])
+        );
+        heard(d, "Gönderilmedi: bir, iki")?;
+
+        // ↑ on the second: it alone goes, and is answered; the first still waits, held.
+        d.chat(
+            "const b = document.querySelectorAll('#queue .q button[data-act=\"steerQueued\"]')[1]; \
+             b.focus(); b.click(); return true;",
+        )?;
+        text_in(d, "chat", "#log", "echo: iki")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        assert_eq!(waiting(d)?, json!([["bir", true, both]]));
+
+        // ✕ on the first: back in the message box, the queue is empty, and it was not sent.
+        d.chat(
+            "const b = document.querySelector('#queue .q button[data-act=\"unqueue\"]'); \
+             b.focus(); b.click(); return true;",
+        )?;
+        d.there("chat", "#queue:not(:has(.q))")?;
+        heard(d, "Metni yazı kutusunda")?;
+        assert_eq!(
+            d.chat("return document.getElementById('input').value;")?,
+            "bir"
+        );
+        let sent = d.chat(
+            "return [...document.querySelectorAll('#log > .user')]\
+             .map((u) => u.textContent).filter((t) => t.includes('bir')).length;",
+        )?;
+        assert_eq!(sent, 0, "the message taken back is not in the chat");
+        Ok(())
+    });
+}
+
 /// An account that is not signed in: the first screen says how to sign in, and a chat started
 /// anyway (the top bar's button) says it too, as an error with the command to run. (The hub
 /// checks the sign-in only for the real agent, so this run has no stand-in; it never gets as
