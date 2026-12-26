@@ -260,6 +260,14 @@ async fn a_real_agents_turns_come_out_of_the_subscription_as_their_items() {
         kept.items[from + 3]["text"],
         "the turn failed: the agent answered with error -32603: API Error: Connection error."
     );
+    // The window can say it in the user's language: a code, and the error as it came.
+    assert_eq!(
+        (&kept.items[from + 3]["code"], &kept.items[from + 3]["args"]),
+        (
+            &json!("turn_failed"),
+            &json!({"error": "the agent answered with error -32603: API Error: Connection error."})
+        )
+    );
     assert_eq!(kept.meta["outcome"], "interrupted");
     same_as_page(&c, &chat, &kept).await;
 
@@ -284,6 +292,8 @@ async fn a_real_agents_turns_come_out_of_the_subscription_as_their_items() {
         "{}",
         kept.items[from + 3]
     );
+    assert_eq!(kept.items[from + 3]["code"], "agent_exited");
+    assert_eq!(kept.items[from + 3]["args"]["code"], 3);
     same_as_page(&c, &chat, &kept).await;
     drop(events);
     stop(c, &root).await;
