@@ -234,6 +234,30 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         assert_eq!(place["msg"]["msg"]["op"], "newPlace");
         assert_eq!(place["msg"]["msg"]["place"]["path"], folder.as_str());
 
+        // "+ Dosya ya da görsel ekle": the window is asked for its file picker; a file picked
+        // is one of the dialog's files (v2's `newFiles`).
+        to_shell.send(area(json!({"op": "newAttach"}))).unwrap();
+        loop {
+            match next(&mut out_rx).await {
+                ToWindow::App(App::PickFiles) => break,
+                other => seen.push(other),
+            }
+        }
+        let picked = format!("{folder}/notes.pdf");
+        to_shell.send(ShellIn::Files(vec![(picked, Ok(7))])).unwrap();
+        let files = loop {
+            match next(&mut out_rx).await {
+                ToWindow::Post(env)
+                    if env.t == "shell.pageMsg"
+                        && env.b.as_ref().is_some_and(|b| b["msg"]["msg"]["op"] == "newFiles") =>
+                {
+                    break env.b.unwrap();
+                }
+                other => seen.push(other),
+            }
+        };
+        assert_eq!(files["msg"]["msg"]["files"][0]["name"], "notes.pdf");
+
         // Started with a first message: the dialog is told, the window shows the chat.
         to_shell
             .send(area(json!({"op": "newStart", "account": "claude", "task": "hello shell", "nickname": "Ada"})))

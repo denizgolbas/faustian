@@ -5,7 +5,9 @@
 // {files: [{name, path}]}`, its path the file's token), so v2 draws its chip, with ✕, and its
 // `newStart {files}` carries the tokens, which the pane sends the hub with `agent.start`, their
 // bytes with them. A line under the dialog's files says while one is being added, and when one
-// could not be (too large, too many). A paste that also has text pastes the text.
+// could not be (too large, too many). A paste that also has text pastes the text. Files picked
+// with v2's "+ Dosya ya da görsel ekle" (the window's file picker, by path) come to v2 from the
+// shell pane as its files; the line says why one was not taken (attach.added's `refused`).
 (() => {
   const T = window.faustianAttachTray;
   if (!T) return;
@@ -69,6 +71,11 @@
   const takeFiles = (list) => {
     for (const f of list) add(f);
   };
+
+  window.faustianBridge.on("attach.added", (env) => {
+    const why = T.refusal(env.b && env.b.refused);
+    if (modal()) say(why || "");
+  });
 
   // Before v2's handlers, and only while the dialog is open.
   const onDrag = (e) => {

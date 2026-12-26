@@ -2488,3 +2488,39 @@ fn a_repositorys_worktrees_are_found_whichever_way_its_path_is_written() {
     assert!(s.worktree_of(r"C:\Users\u\worktrees\repo-1\src").is_some());
     assert!(s.worktree_of(r"C:\Users\u\worktrees\repo-10").is_none());
 }
+
+/// The new agent dialog's "+ Dosya ya da görsel ekle" (v2's `newAttach`) asks the window for its
+/// file picker; the files picked are kept by their path, v2 is given them as the dialog's files
+/// (`newFiles`, each path the file's token), and the first message takes them to the hub as
+/// `{path}`. One not taken (a folder) is said to the shell page (`attach.added`'s `refused`).
+#[test]
+fn files_picked_in_the_new_agent_dialog_go_with_the_first_message_by_their_path() {
+    let mut pane = ShellPane::new("/w/app", "/v2/tools/");
+    pane.on_page_ready();
+    pane.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let out = pane.on_page(&area(json!({"op": "newAttach"})));
+    assert!(out.contains(&Out::App(App::PickFiles)), "{out:?}");
+    use fa_chat_pane::attach::Refused;
+    let out = pane.files_picked(&[
+        ("/w/big.pdf".into(), Ok(30 * 1024 * 1024)),
+        ("/w/docs".into(), Err(Refused::Folder)),
+    ]);
+    let p = posts(&out);
+    assert_eq!(p[0].t, "attach.added");
+    let b = p[0].b.clone().unwrap();
+    assert_eq!(b["refused"], "attachment_folder");
+    let token = b["files"][0]["token"].as_str().unwrap().to_string();
+    assert_eq!(
+        p[1].b.as_ref().unwrap()["msg"],
+        json!({"type": "areaMsg", "area": AREA,
+               "msg": {"op": "newFiles", "files": [{"name": "big.pdf", "path": token}]}})
+    );
+    let start =
+        area(json!({"op": "newStart", "account": "work", "task": "look", "files": [token]}));
+    let c = pane.on_page(&start);
+    let c = calls(&c);
+    assert_eq!(c[0].op, "agent.start");
+    assert_eq!(c[0].args["attachments"], json!([{"path": "/w/big.pdf"}]));
+    // A picker closed with nothing picked says nothing.
+    assert!(pane.files_picked(&[]).is_empty());
+}

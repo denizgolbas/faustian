@@ -55,6 +55,9 @@ pub enum ShellIn {
     /// The folder the picker gave after `App::PickFolder` (none when the user gave up): the
     /// new agent dialog lists it first and picks it.
     Folder(Option<String>),
+    /// The paths the picker gave after `App::PickFiles`, each with what is there
+    /// (`fa_chat_pane::attach::found`): files for the new agent dialog's first message.
+    Files(Vec<(String, fa_chat_pane::attach::Found)>),
 }
 
 /// What the shell pane asks of the window.
@@ -137,6 +140,7 @@ pub async fn run(
                     };
                     outs = pane.folder_picked_real(path, git, real)
                 }
+                Some(ShellIn::Files(files)) => outs = pane.files_picked(&files),
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {
