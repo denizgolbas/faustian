@@ -196,12 +196,10 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
                 .into(),
         )?;
         let shown: Vec<String> = serde_json::from_value(shown).map_err(|e| e.to_string())?;
-        for dead in ["İş olarak kaydet"] {
-            assert!(
-                !shown.iter().any(|b| b.contains(dead)),
-                "{dead} is shown: {shown:?}"
-            );
-        }
+        assert!(
+            !shown.iter().any(|b| b.contains("İş olarak kaydet")),
+            "İş olarak kaydet is shown: {shown:?}"
+        );
         assert!(shown.iter().any(|b| b.contains("Klasör seç")), "{shown:?}");
         assert!(
             shown.iter().any(|b| b.contains("Dosya ya da görsel ekle")),
