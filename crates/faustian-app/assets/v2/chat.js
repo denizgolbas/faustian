@@ -476,7 +476,7 @@
     if (meta.remote && meta.remote.readOnly) { input.disabled = true; input.placeholder = meta.remote.banner || ''; document.getElementById('go').disabled = true; queue.innerHTML = ''; return; }
     input.disabled = false;
     input.placeholder = busy() ? T(meta.canSteer && (meta.state === 'running' || meta.state === 'permission') ? 'placeholderSteer' : 'placeholderBusy') : T('placeholder', meta.nickname);
-    queue.innerHTML = meta.queued.map((q, i) => `<div class="q">${esc(T('queued'))}<span>${esc(q)}</span>${(meta.steerable || [])[i] ? `<button data-act="steerQueued" data-index="${i}" aria-label="${esc(T('aSteerQueued'))}" title="${esc(T('aSteerQueued'))}">↑</button>` : ''}<button data-act="unqueue" data-index="${i}" aria-label="${esc(T('aUnqueue'))}">✕</button></div>`).join('');
+    queue.innerHTML = meta.queued.map((q, i) => `<div class="q">${esc(T('queued'))}${((meta.queuedFrom || [])[i] || {}).name ? ` · <b class="from">${esc(meta.queuedFrom[i].name)}</b>` : ''}<span>${esc(q)}</span>${(meta.steerable || [])[i] ? `<button data-act="steerQueued" data-index="${i}" aria-label="${esc(T('aSteerQueued'))}" title="${esc(T('aSteerQueued'))}">↑</button>` : ''}<button data-act="unqueue" data-index="${i}" aria-label="${esc(T('aUnqueue'))}">✕</button></div>`).join('');
   }
 
   /** The computer the chat runs on, with its online dot: shown once another computer is linked. */

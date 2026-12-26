@@ -1058,6 +1058,25 @@ fn a_waiting_message_with_attachments_has_no_up_arrow_in_a_running_turn() {
     assert_eq!(none["steerable"], json!([true]));
 }
 
+/// A message another agent of the team sent waits without ↑ while a turn runs (the hub's
+/// `queuedSteerable` false: it goes in a turn of its own), the user's beside it keeps its own; the
+/// page gets who sent it (`queuedFrom`, its name drawn on the line).
+#[test]
+fn a_team_agents_waiting_message_has_no_up_arrow_and_says_who_sent_it() {
+    use fa_chat_pane::pane::page_meta;
+    let from = json!([{}, {"chat": "hub:2", "name": "Chat 2"}]);
+    let m = page_meta(
+        &json!({ "state": "running", "canSteer": true, "queued": ["a", "b"],
+        "queuedSteerable": [true, false], "queuedFrom": from }),
+    );
+    assert_eq!(m["steerable"], json!([true, false]));
+    assert_eq!(m["queuedFrom"], from);
+    // Held (no turn running): the hub sends it at once, whoever sent it.
+    let held = page_meta(&json!({ "state": "idle", "queued": ["a", "b"], "held": 2,
+        "queuedSteerable": [false, false] }));
+    assert_eq!(held["steerable"], json!([true, true]));
+}
+
 #[test]
 fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn_when_the_agent_can() {
     use fa_chat_pane::pane::page_meta;

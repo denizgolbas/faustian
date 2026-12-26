@@ -42,3 +42,5 @@ again. v2 itself (`main`) is not touched.
   dialog opens (`nw.team` false; v2 had it on), and its line says what it gives: "Bu ajan diğer
   ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir." (without "kendi
   klasöründe yardımcı ajan başlatabilir" when helpers may not be started). #516
+- `chat.js`, the queue above the composer: a message another agent of the team sent says who
+  sent it after "Sırada" ("Sırada · Chat 2", `meta.queuedFrom[i].name`, in a `b.from`). #PRNUM
