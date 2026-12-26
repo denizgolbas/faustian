@@ -1,6 +1,7 @@
-//! The oracle workflow fires where it lives. schedule and workflow_dispatch only run for workflow
-//! files on the default branch (main); oracle.yml is on v3 only, so a "nightly" Rust lane never
-//! ran. The Rust lane is a job on push / pull_request to v3, skipped (not green) without a hub.
+//! The oracle workflow fires where it lives. A schedule only runs for workflow files on the
+//! default branch (main); oracle.yml is on v3 only, so a "nightly" Rust lane never ran. On v3
+//! v3-heavy starts it (`workflow_dispatch` on v3, at most hourly, .github/v3-heavy.yml); a pull
+//! request that touches its paths starts it too. The Rust lane is skipped (not green) without a hub.
 
 fn workflow() -> String {
     lf(
@@ -35,9 +36,21 @@ fn triggers(w: &str) -> String {
 fn no_trigger_that_needs_the_default_branch() {
     let t = triggers(&workflow());
     assert!(!t.contains("schedule"), "{t}");
-    assert!(!t.contains("workflow_dispatch"), "{t}");
-    assert!(t.contains("branches: [v3]"), "{t}");
     assert!(t.contains("pull_request"), "{t}");
+}
+
+#[test]
+fn v3_heavy_starts_it_on_v3() {
+    let t = triggers(&workflow());
+    assert!(t.contains("workflow_dispatch"), "{t}");
+    let heavy = lf(&std::fs::read_to_string(
+        faustian_oracle::repo_root().join(".github/v3-heavy.yml"),
+    )
+    .unwrap());
+    assert!(
+        heavy.lines().any(|l| l == "oracle:"),
+        "oracle is not in .github/v3-heavy.yml"
+    );
 }
 
 #[test]
