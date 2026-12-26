@@ -425,24 +425,32 @@ fn setup_needed(root: &Path, account: &str) -> Option<Notice> {
         .into_iter()
         .filter(|w| *w != "claude" || !signed_in())
         .find_map(|w| needs.iter().find(|n| n.what == w))?;
+    // A command is followed by spaces, never by a period: copied with one it breaks (npm reads
+    // `@0.116.0.` as the version).
     let how = match (&need.command, need.url) {
-        (Some(c), _) => format!("Install it in a terminal: {c}"),
-        (None, Some(u)) => format!("Install it as {u} says"),
-        (None, None) => "Install it".into(),
+        (Some(c), Some(u)) => format!("Install it as {u} says, or in a terminal: {c}{THEN_AGAIN}"),
+        (Some(c), None) => format!("Install it in a terminal: {c}{THEN_AGAIN}"),
+        (None, Some(u)) => then_again(&format!("Install it as {u} says")),
+        (None, None) => then_again("Install it"),
     };
     let what = match need.what {
         "claude" => "Claude Code (the `claude` command) is not installed; signing in needs it.",
         "node" => "Node.js (`node`) was not found; Claude Code's adapter runs on it.",
         _ => "Claude Code's ACP adapter is not installed.",
     };
+    let looked = need
+        .looked
+        .map(|l| format!(" Looked in: {l}."))
+        .unwrap_or_default();
     Some(Notice::new(
         "setup_needed",
         json!({
             "what": need.what,
             "command": need.command.clone().unwrap_or_default(),
             "url": need.url.unwrap_or_default(),
+            "looked": need.looked.unwrap_or_default(),
         }),
-        then_again(&format!("{what} {how}")),
+        format!("{what}{looked} {how}"),
     ))
 }
 
@@ -954,6 +962,10 @@ fn places_home(home: Option<&Path>, root: &Path) -> Option<std::path::PathBuf> {
         .then(|| home.to_path_buf())
 }
 
+/// What follows a command to paste in a notice: spaces, then "Then send your message again."
+/// (a period right after the command would be copied with it).
+const THEN_AGAIN: &str = "   Then send your message again.";
+
 /// `text` as a sentence, then "Then send your message again."
 fn then_again(text: &str) -> String {
     let t = text.trim_end();
@@ -964,7 +976,7 @@ fn then_again(text: &str) -> String {
 /// What to do when the agent itself would not start or answer.
 fn reinstall_hint(root: &Path) -> String {
     format!(
-        "If it keeps happening, reinstall Claude Code's adapter: {}. Then send your message again.",
+        "If it keeps happening, reinstall Claude Code's adapter: {}{THEN_AGAIN}",
         agent::install_hint(root)
     )
 }
@@ -1691,6 +1703,21 @@ impl Hub {
             );
         }
         self.with_chat(&key, |e| {
+            if let Some(v) = &spec.version {
+                e.chat.notice(&Notice::new(
+                    "adapter_version",
+                    json!({
+                        "found": v.found,
+                        "tried": agent::ADAPTER_VERSION,
+                        "install": agent::install_hint(&self.root),
+                    }),
+                    format!(
+                        "{} If something does not work, install that one: {}",
+                        v.text(),
+                        agent::install_hint(&self.root)
+                    ),
+                ));
+            }
             for n in &spec.notes {
                 e.chat
                     .notice(&Notice::new("agent_note", json!({"note": n}), n.clone()));

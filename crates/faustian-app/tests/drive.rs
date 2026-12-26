@@ -5176,6 +5176,93 @@ fn stop_and_quit_ends_the_agent_and_the_hub_at_once() {
     );
 }
 
+/// The quit chord (⌘Q) typed while an agent is still starting (its `session/new` not answered
+/// yet) asks too: a starting agent is at work. "Durdur ve çık" then ends it and the hub within
+/// 10 s: no agent is left behind half started.
+#[test]
+fn the_quit_chord_while_an_agent_still_starts_asks_and_stop_ends_it() {
+    use s1_bridge::origin::Platform;
+    use s1_focus::keymap::{DEFAULT, KeyTable};
+    let table = KeyTable::builtin(DEFAULT).unwrap();
+    let quit = table
+        .chord_for(Platform::current(), "app.quit")
+        .expect("the table binds app.quit")
+        .to_string();
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // The stand-in never answers `session/new` in a folder named so: it stays starting.
+    let folder = s.work().join("no-answer");
+    std::fs::create_dir_all(&folder).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut pids = None;
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        let started = rt
+            .block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": folder.display().to_string()}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))?;
+        assert_eq!(started["state"], "starting", "{started}");
+        // The agent runs (it wrote its pid at `session/new`) and is not ready.
+        let agent = rt
+            .block_on(async {
+                let mut tick = tokio::time::interval(Duration::from_millis(20));
+                tokio::time::timeout(Duration::from_secs(20), async {
+                    loop {
+                        tick.tick().await;
+                        let pid = std::fs::read_to_string(folder.join("stub.pid"));
+                        if let Some(pid) = pid.ok().and_then(|p| p.trim().parse::<u32>().ok()) {
+                            return pid;
+                        }
+                    }
+                })
+                .await
+            })
+            .map_err(|_| "the agent wrote no pid in 20 s")?;
+        let status = rt
+            .block_on(hub.call_raw("hub.status", json!({})))
+            .map_err(|e| format!("hub.status: {e}"))?;
+        assert_eq!(
+            status["working"], 1,
+            "the starting agent is at work: {status}"
+        );
+        rt.block_on(hub.close());
+        pids = Some((agent, s.hub_pid().ok_or("no hub")?));
+        let after = r.seq()?;
+        r.call("key", json!({"keys": quit}))?;
+        let asked = leave_question(&r, after)?;
+        assert_eq!(asked["working"], 1, "{asked}");
+        r.call("key", json!({"keys": "tab"}))?;
+        // The app goes with the answer: what it chose is read from its lines.
+        let _ = r.call("key", json!({"keys": "enter"}));
+        Ok(())
+    })();
+    let lines = r.exited(steps);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("leave_chosen") && l.contains("\"stop\"")),
+        "{lines:#?}"
+    );
+    let (agent, hub) = pids.expect("the agent was starting");
+    assert!(
+        ends_within(agent, Duration::from_secs(10)),
+        "agent {agent} still runs 10 s after \"Durdur ve çık\""
+    );
+    assert!(
+        ends_within(hub, Duration::from_secs(10)),
+        "hub {hub} still runs 10 s after \"Durdur ve çık\""
+    );
+}
+
 /// "Arka planda bitsin" (Enter: the default), asked for ⌘Q's "Faustian'dan Çık" while an agent
 /// works: the app ends now, the hub lets the turn finish; the app opened again shows the chat
 /// with the whole answer. With nothing at work then, closing asks nothing.
@@ -5538,7 +5625,8 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
 /// The native menu bar: Faustian, Dosya, Düzen, Pencere. The app's items have the key table's
 /// chords (`app.quit`, `agent.new`, `pane.close`) and do what those do ("Yeni ajan" opens the
 /// new agent dialog); Düzen's send the system's cut/copy/paste/select-all to the page being
-/// typed in. "Hakkında" is only reported under the driver (no alert comes up).
+/// typed in. "Hakkında" is only reported under the driver (no alert comes up). The chords do
+/// the same when typed: "Yeni ajan"'s, and the quit chord quits.
 #[test]
 fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
     use s1_bridge::origin::Platform;
@@ -5618,9 +5706,22 @@ fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
             about["version"].as_str().is_some_and(|v| !v.is_empty()),
             "{about}"
         );
+
+        // The items' chords typed, not picked: a chord is dispatched inside the window, and
+        // its item runs once that is done (it did nothing before, though taken).
+        let after = r.seq()?;
+        let new = chord("agent.new").ok_or("no agent.new chord")?;
+        r.call("key", json!({"keys": new}))?;
+        let ran = r.event("action", after)?;
+        assert_eq!(ran["id"], "agent.new", "{ran}");
+        assert_eq!(ran["source"], "menu", "{ran}");
+        // The quit chord quits (no agent at work: nothing is asked).
+        let quit = chord("app.quit").ok_or("no app.quit chord")?;
+        r.call("key", json!({"keys": quit}))?;
         Ok(())
     })();
-    r.end(steps, "quit");
+    let lines = r.exited(steps);
+    assert!(lines.iter().any(|l| l.contains("\"closed\"")), "{lines:#?}");
 }
 
 /// An app whose stdout and stderr were closed (the terminal or the runner that started it
@@ -5839,9 +5940,10 @@ fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
 }
 
 /// The shell's page never asks for its first file (a web view that loads nothing, seen on
-/// macOS): the host loads it again three times, each said (`island_restarted`), then gives it
-/// up. The window does not keep saying "yükleniyor" over an empty pane: it says the page did
-/// not open, under the top bar, and its "Yeniden dene" makes the island again, which starts.
+/// macOS): the host gives it up and the window makes the island anew, once, which is said
+/// (`island_remade`); that one is given up too. The window does not keep saying "yükleniyor"
+/// over an empty pane: it says the page did not open, under the top bar, and its "Yeniden
+/// dene" makes the island again, which starts.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_shell_page_that_never_starts_is_said_and_tried_again() {
@@ -5851,14 +5953,21 @@ fn a_shell_page_that_never_starts_is_said_and_tried_again() {
     let steps = (|| {
         let gave_up = r.event("island_gave_up", 0)?;
         assert_eq!(gave_up["island"], "shell", "{gave_up}");
-        assert_eq!(gave_up["restarts"], 3, "{gave_up}");
+        assert_eq!(gave_up["remade"], 1, "{gave_up}");
+        let remade = r.event("island_remade", 0)?;
+        assert_eq!(
+            (&remade["island"], &remade["n"]),
+            (&json!("shell"), &json!(1))
+        );
         let said: Vec<String> = event_names(&r, 0)?;
-        let restarted = said.iter().filter(|e| *e == "island_restarted").count();
-        assert_eq!(restarted, 3, "each load again is said: {said:?}");
+        let count = |name: &str| said.iter().filter(|e| *e == name).count();
+        assert_eq!(count("island_remade"), 1, "made anew once: {said:?}");
+        assert_eq!(count("island_gave_up"), 1, "{said:?}");
+        assert_eq!(count("island_restarted"), 0, "never loaded again: {said:?}");
         assert!(!said.iter().any(|e| e == "ready"), "{said:?}");
         r.call(
             "wait_for",
-            json!({"cond": {"test_id": "app.label.page-failure", "text": "Faustian'ın sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı."}, "timeout_ms": 10000}),
+            json!({"cond": {"test_id": "app.label.page-failure", "text": "Faustian'ın sayfası açılamadı: bir kez yeniden denendi, yine başlamadı."}, "timeout_ms": 10000}),
         )
         .map_err(|e| format!("the window does not say the page did not open: {e}"))?;
         r.call(
@@ -5885,8 +5994,54 @@ fn a_shell_page_that_never_starts_is_said_and_tried_again() {
     r.end(steps, "quit");
 }
 
-/// The same for a chat's page: the chat opens, its page never starts, the window says so;
-/// "Yeniden dene" makes the chat's island again, bound to the same chat, and it is ready.
+/// The shell's first web view never asks for its page, and the one the window makes in its
+/// place does: the user is told nothing, the page is ready and works as any other.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "shell:once")]);
+    let steps = (|| {
+        let remade = r.event("island_remade", 0)?;
+        assert_eq!(
+            (&remade["island"], &remade["n"]),
+            (&json!("shell"), &json!(1))
+        );
+        let before: Vec<String> = event_names(&r, 0)?;
+        let at = |name: &str| before.iter().position(|e| e == name);
+        assert!(
+            at("ready").is_none_or(|ready| at("island_remade") < Some(ready)),
+            "the first web view never started: {before:?}"
+        );
+        r.event("ready", 0)
+            .map_err(|e| format!("the island made anew did not start: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root", "text": "Yeni ajan", "timeout_ms": 20000}),
+        )?;
+        let said: Vec<String> = event_names(&r, 0)?;
+        assert!(
+            !said
+                .iter()
+                .any(|e| e == "island_gave_up" || e == "announced"),
+            "nothing is said of a page that opened: {said:?}"
+        );
+        assert_eq!(
+            said.iter().filter(|e| *e == "island_remade").count(),
+            1,
+            "{said:?}"
+        );
+        let failure = r.call("query", json!({"test_id": "app.label.page-failure"}))?;
+        assert_eq!(failure, json!([]), "no failure line");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The same for a chat's page: the chat opens, its page never starts, not in the island the
+/// window makes anew either, and the window says so; "Yeniden dene" makes the chat's island
+/// again, bound to the same chat, and it is ready.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_chat_page_that_never_starts_is_said_and_tried_again() {
@@ -5911,13 +6066,20 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
         let chat = r.event("chat_started", after)?["chat"].clone();
         let gave_up = r.event("island_gave_up", after)?;
         assert_eq!(gave_up["island"], "chat", "{gave_up}");
+        assert_eq!(gave_up["remade"], 1, "{gave_up}");
+        let said = event_names(&r, after)?;
         assert!(
-            !event_names(&r, after)?.iter().any(|e| e == "chat_ready"),
+            !said.iter().any(|e| e == "chat_ready"),
             "the page never started"
+        );
+        assert_eq!(
+            said.iter().filter(|e| *e == "island_remade").count(),
+            1,
+            "made anew once before it is said: {said:?}"
         );
         r.call(
             "wait_for",
-            json!({"cond": {"test_id": "app.label.page-failure", "text": "Sohbetin sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı."}, "timeout_ms": 10000}),
+            json!({"cond": {"test_id": "app.label.page-failure", "text": "Sohbetin sayfası açılamadı: bir kez yeniden denendi, yine başlamadı."}, "timeout_ms": 10000}),
         )?;
         let again = r.seq()?;
         r.call("click", json!({"test_id": "app.button.page-retry"}))?;
@@ -5928,6 +6090,56 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
             "wait_for",
             json!({"cond": {"test_id": "app.label.page-failure", "exists": false}, "timeout_ms": 10000}),
         )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A chat's first web view never asks for its page, and the one the window makes in its
+/// place does: it is bound to the same chat and ready, and the user is told nothing.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_chat_page_that_did_not_start_is_made_anew_by_the_window() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "chat:once")]);
+    let steps = (|| {
+        let ready = r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let account = ready["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let button = format!("app.button.account-{account}");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        r.call("click", json!({"test_id": button}))?;
+        let chat = r.event("chat_started", after)?["chat"].clone();
+        let remade = r.event("island_remade", after)?;
+        assert_eq!(
+            (&remade["island"], &remade["n"]),
+            (&json!("chat"), &json!(1))
+        );
+        let ready = r
+            .event("chat_ready", after)
+            .map_err(|e| format!("the chat's island made anew did not start: {e}"))?;
+        assert_eq!(ready["chat"], chat, "bound to the same chat: {ready}");
+        let said = event_names(&r, 0)?;
+        assert!(
+            !said
+                .iter()
+                .any(|e| e == "island_gave_up" || e == "announced"),
+            "nothing is said of a page that opened: {said:?}"
+        );
+        let failure = r.call("query", json!({"test_id": "app.label.page-failure"}))?;
+        assert_eq!(failure, json!([]), "no failure line");
+        // The chat works: a message is answered in it.
+        send(&r, "selam")?;
+        drawn(&r, "selam")?;
         Ok(())
     })();
     r.end(steps, "quit");

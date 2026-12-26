@@ -231,7 +231,8 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             shown.iter().any(|b| b.contains("Dosya ya da görsel ekle")),
             "{shown:?}"
         );
-        // Nor the "Ekip" switch, which nothing takes yet, nor an empty "Ajanın adı:".
+        // The "Ekip" switch is shown (a chat started with it gets its team: tests/drive.rs and
+        // tests/tour.rs); an empty "Ajanın adı:" is not.
         let unwired = in_shell(
             "return [...document.querySelectorAll('.na-modal .opts > .k, .na-modal .opts > .team, \
                .na-modal .foot .nm')]\
@@ -239,7 +240,16 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
                .filter(t => /Ekip|yardımcı ajan|Ajanın adı/.test(t));"
                 .into(),
         )?;
-        assert_eq!(unwired, json!([]), "unwired controls are shown");
+        let unwired: Vec<String> = serde_json::from_value(unwired).map_err(|e| e.to_string())?;
+        assert!(
+            unwired.iter().any(|t| t == "Ekip")
+                && unwired.iter().any(|t| t.contains("yardımcı ajan")),
+            "the Ekip switch is not shown: {unwired:?}"
+        );
+        assert!(
+            !unwired.iter().any(|t| t.contains("Ajanın adı")),
+            "an empty name is shown: {unwired:?}"
+        );
         assert!(
             shown.iter().any(|b| b.contains("Şuradan devam")),
             "{shown:?}"

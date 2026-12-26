@@ -419,9 +419,24 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let lacks: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-3",
             "text": "Node.js (`node`) was not found.", "code": "setup_needed",
-            "args": {"what": "node", "command": "", "url": "https://nodejs.org"}}))
+            "args": {"what": "node", "command": "", "url": "https://nodejs.org",
+                "looked": "PATH, ~/.nvm/versions/node/<version>/bin"}}))
         .unwrap();
     assert_eq!(lacks.code.as_deref(), Some("setup_needed"));
+    // accounts.list's row of it says where the program was looked for, too.
+    same::<faustian_proto::generated::types::SetupNeed>(
+        &serde_json::json!({"what": "node", "url": "https://nodejs.org",
+            "looked": "PATH, ~/.nvm/versions/node/<version>/bin"}),
+        "a setup row that says where node was looked for",
+    );
+    // The installed adapter is another version: its own code, null when it does not say.
+    let version: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-5",
+            "text": "The adapter does not say its version.", "code": "adapter_version",
+            "args": {"found": null, "tried": "0.116.0", "install": "npm install x"}}))
+        .unwrap();
+    assert_eq!(version.code.as_deref(), Some("adapter_version"));
+    assert!(version.args.unwrap()["found"].is_null());
     // A turn failed because the account's sign-in ended: how to sign in again.
     let again: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-4",
