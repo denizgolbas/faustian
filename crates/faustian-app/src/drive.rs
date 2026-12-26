@@ -486,6 +486,14 @@ mod on {
             }
             // The menu bar as set (each item's name, chord and system action), and an item of
             // the app's run as choosing it does.
+            // The name and icon the Dock and the menu bar are given (macOS; `{}` elsewhere).
+            "app.identity" => {
+                #[cfg(target_os = "macos")]
+                let identity = crate::mac::identity::report();
+                #[cfg(not(target_os = "macos"))]
+                let identity = json!({});
+                with(|d| d.send(Response::ok(re, identity)))
+            }
             "menu.items" => {
                 let items = cx.update(|_, cx| crate::window::menus::items(cx));
                 with(|d| {

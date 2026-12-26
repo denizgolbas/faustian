@@ -82,6 +82,10 @@ sys-locale = "0.3"
 t01-driver = { path = "../t01-driver", optional = true }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "macros"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The app's name and v2's icon for a run with no `.app` around it (`src/mac/identity.rs`).
+objc2 = "0.6"
+
 [dev-dependencies]
 # `tests/look.rs` puts the islands' pictures together into one of the window.
 image = { version = "0.25", default-features = false, features = ["png"] }

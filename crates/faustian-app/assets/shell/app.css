@@ -84,3 +84,17 @@
 @media (max-width: 900px) {
   .ajanlar.ajan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(100vh - 20px); height: auto; }
 }
+
+/* The new agent dialog's model menu: faustiand's agent.start takes the picked model and level
+   but does not apply them yet, so the menu says so under its choices. Goes once it does. */
+.ajanlar .na-modal :not(.att) > .menuwrap > .menu::after {
+  content: "Seçim henüz uygulanmıyor: ajan varsayılan model ve düzeyle başlar.";
+  display: block;
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  opacity: 0.7;
+  white-space: normal;
+}
+:root:not(:lang(tr)) .ajanlar .na-modal :not(.att) > .menuwrap > .menu::after {
+  content: "Not applied yet: the agent starts on its default model and level.";
+}

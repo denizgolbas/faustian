@@ -1513,6 +1513,18 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
                 "High"
             ])
         );
+        // Until faustiand applies the pick, the open menu says so under its choices.
+        let note = shell(&format!(
+            "const c = {chip}; c.click(); \
+             const m = document.querySelector('.na-modal :not(.att) > .menuwrap > .menu'); \
+             const n = m ? getComputedStyle(m, '::after').content : 'no menu'; \
+             c.click(); return n;"
+        ))?;
+        assert!(
+            note.as_str()
+                .is_some_and(|n| n.contains("henüz uygulanmıyor")),
+            "{note}"
+        );
         pick("Opus")?;
         pick("High")?;
         let label = shell(&format!("return {chip}.textContent;"))?;
@@ -2307,6 +2319,31 @@ fn the_window_opens_where_it_was_when_it_closed() {
         r.event("ready", 0)?;
         let at = r.call("window.place", json!({}))?;
         assert_eq!(size(&at), (1280.0, 800.0), "{at}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// `cargo run` has no `.app` around the binary: the Dock and the menu bar still say
+/// "Faustian" (the process and the bundle name) and show v2's icon, not
+/// `faustian-app` and a command-line tool's icon.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_dock_and_the_menu_bar_say_faustian_with_v2s_icon() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        let id = r.call("app.identity", json!({}))?;
+        assert_eq!(id["process"], "Faustian", "{id}");
+        assert_eq!(id["bundle"], "Faustian", "{id}");
+        // AppKit's own icon for a command-line tool is far from v2's (tens); v2's, scaled by
+        // AppKit and drawn again, is within a few steps of it.
+        let distance = id["iconDistance"]
+            .as_f64()
+            .ok_or(format!("no icon: {id}"))?;
+        assert!(distance < 4.0, "the Dock's icon is not v2's: {id}");
         Ok(())
     })();
     r.end(steps, "quit");
