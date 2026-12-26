@@ -35,7 +35,12 @@
 //!
 //! The usage limit: a prompt containing "hit-limit" is answered (as an ordinary end of turn)
 //! "You've hit your limit · resets 7pm (Europe/Istanbul)"; one containing "quota-error" fails its
-//! turn with "Claude AI usage limit reached|1767225600".
+//! turn with "Claude AI usage limit reached|1767225600". Claude Code's rate limit events, as
+//! the adapter gives them: one containing "rate-warning" sends a `usage_update` whose `_meta`
+//! has `_claude/rateLimit` (allowed_warning, five_hour, utilization 0.8, resets at 1830297600);
+//! one containing "rate-rejected" fails its turn with "Internal error" and the data
+//! `{errorKind: "rate_limit", rateLimit: {status: rejected, seven_day, 1830297600}}` (no limit
+//! in its words).
 //!
 //! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
@@ -254,6 +259,14 @@ fn main() {
                     );
                     continue;
                 }
+                if cue.contains("rate-rejected") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "Internal error",
+                            "data": {"errorKind": "rate_limit", "rateLimit": {"status": "rejected",
+                                "rateLimitType": "seven_day", "resetsAt": 1830297600}}}}),
+                    );
+                    continue;
+                }
                 if cue.contains("exit") {
                     std::process::exit(3);
                 }
@@ -322,6 +335,14 @@ fn main() {
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
                         "update": {"sessionUpdate": "config_option_update", "configOptions": sub,
                             "_meta": {"claudeCode": {"parentToolUseId": "toolu_1"}}}}}),
+                    );
+                }
+                if cue.contains("rate-warning") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
+                            "_meta": {"_claude/rateLimit": {"status": "allowed_warning",
+                                "rateLimitType": "five_hour", "utilization": 0.8, "resetsAt": 1830297600}}}}}),
                     );
                 }
                 if cue.contains("usage?") {
