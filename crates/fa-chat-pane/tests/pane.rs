@@ -985,6 +985,34 @@ fn a_waiting_messages_x_takes_it_back_with_its_text() {
     );
 }
 
+/// The hub's answer to ✕ (#390: `{chat, text, queued}`) puts the message back in the box,
+/// before what is typed there, as v2 does.
+#[test]
+fn a_message_taken_back_goes_back_in_the_message_box() {
+    let mut pane = ChatPane::new(CHAT);
+    let out = pane.on_hub(HubIn::Unqueued(
+        json!({"chat": CHAT, "text": "geri al", "queued": ["kalsın"]}),
+    ));
+    match &out[..] {
+        [Out::Page(env)] => {
+            assert_eq!(env.t, "chat.draft");
+            assert_eq!(env.b, Some(json!({"text": "geri al", "prepend": true})));
+        }
+        _ => panic!("{out:?}"),
+    }
+    // Another chat's answer, or one with no text: nothing for this page.
+    for done in [
+        json!({"chat": "other", "text": "geri al", "queued": []}),
+        json!({"chat": CHAT, "text": "", "queued": []}),
+        json!({"chat": CHAT, "queued": []}),
+    ] {
+        assert!(
+            pane.on_hub(HubIn::Unqueued(done.clone())).is_empty(),
+            "{done}"
+        );
+    }
+}
+
 #[test]
 fn a_failed_chat_offers_to_start_its_agent_again() {
     use fa_chat_pane::pane::page_meta;
