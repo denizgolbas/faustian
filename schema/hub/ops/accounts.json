@@ -22,6 +22,10 @@
         "url": {
           "type": "string",
           "description": "The page that says how, where there is no one command."
+        },
+        "looked": {
+          "type": "string",
+          "description": "For node and claude: where the program was looked for (PATH, the version managers' folders, newest version first, and the usual install folders; folders in the home written with ~)."
         }
       },
       "required": [

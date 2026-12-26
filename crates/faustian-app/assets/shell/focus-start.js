@@ -232,7 +232,8 @@
   // The first screen's command lines (what to install, how to sign in: the app's firstrun.js)
   // are stops, so that a keyboard reaches them. One that has focus is selected whole: Copy (⌘C,
   // the Edit menu) then takes the command, with no mouse to drag over it.
-  const COMMANDS = "#root .none.fa-signin .fa-cmd";
+  // (Also the command of the new agent dialog's line that says what to install first.)
+  const COMMANDS = "#root .none.fa-signin .fa-cmd, .na-modal .fa-setup-step .fa-cmd";
   document.addEventListener("focusin", (e) => {
     if (!e.target.matches || !e.target.matches(COMMANDS)) return;
     window.getSelection().selectAllChildren(e.target);
