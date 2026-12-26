@@ -1604,6 +1604,40 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
     r.end(steps, "quit");
 }
 
+/// The new agent dialog's "Bilgisayar" names this computer ("Bu <its name>"), as v2 did, not
+/// "Bu bilgisayar".
+#[test]
+fn the_dialog_names_this_computer() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let here = shell(
+            "const k = [...document.querySelectorAll('.na-modal .opts > .k')]\
+               .find(k => k.textContent === 'Bilgisayar'); \
+             return k ? k.nextElementSibling.textContent : 'none';",
+        )?;
+        let here = here.as_str().unwrap_or_default();
+        assert!(
+            here.starts_with("Bu ") && here != "Bu bilgisayar",
+            "{here:?}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's model chip (faustiand's `accounts.list` `models`, `levels`, #326):
 /// before any agent of the account it is a label; once one offered its settings it is a menu of
 /// them, and what is picked there is what "Başlat" starts with: the new chat runs on it.

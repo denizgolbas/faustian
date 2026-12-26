@@ -1644,3 +1644,23 @@ fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends()
         "completed"
     );
 }
+
+#[test]
+fn the_page_says_this_computers_name() {
+    use fa_shell_pane::state::machine_name;
+    assert_eq!(machine_name("studio.local"), "studio");
+    assert_eq!(machine_name(" box \n"), "box");
+    assert_eq!(machine_name(&"x".repeat(60)).chars().count(), 40);
+    assert_eq!(machine_name(""), "");
+    let mut p = ShellPane::new("/w/app", "/v2/tools/").with_host("studio.local");
+    p.start();
+    let out = p.on_page_ready();
+    assert_eq!(state_of(&out)["machines"]["here"], "studio");
+    // The new agent dialog's "Bilgisayar": "Bu studio".
+    let out = p.on_page(&Envelope::event("shell.newChat", None));
+    assert_eq!(page_msg(&out)["msg"]["data"]["here"], "studio");
+    // Unknown: v2's "Bu bilgisayar".
+    let mut p = ShellPane::new("/w/app", "/v2/tools/");
+    p.start();
+    assert_eq!(state_of(&p.on_page_ready())["machines"]["here"], "");
+}

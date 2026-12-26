@@ -240,6 +240,12 @@ impl ShellPane {
             .collect()
     }
 
+    /// This computer's host name: the page says "Bu <name>" ([`state::machine_name`]).
+    pub fn with_host(mut self, host: &str) -> Self {
+        self.shell.here = state::machine_name(host);
+        self
+    }
+
     /// The user's home folder, so the sign-in command on screen says `$HOME` for it.
     pub fn with_home(mut self, home: Option<String>) -> Self {
         self.home = home.filter(|h| !h.is_empty());
