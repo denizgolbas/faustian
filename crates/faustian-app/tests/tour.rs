@@ -1101,10 +1101,16 @@ fn hand_over(d: &Driven, account: &str, way: &str) -> Result<(), String> {
         json!(account)
     ))?;
     d.there("shell", ".fa-handover button.o[data-way]")?;
-    d.shell(&format!(
-        "document.querySelector('.fa-handover button.o[data-way={}]').click(); return true;",
+    let pressed = d.shell(&format!(
+        "const b = document.querySelector('.fa-handover button.o[data-way={}]'); \
+         if (b.disabled) return b.textContent; b.click(); return true;",
         json!(way)
     ))?;
+    if pressed != true {
+        return Err(format!(
+            "the menu does not let {way:?} be pressed: {pressed}"
+        ));
+    }
     Ok(())
 }
 
@@ -1133,6 +1139,9 @@ fn handed_over_with_a_summary(w: &Words) {
         event(d, "ready", 0)?;
         d.start_chat()?;
         say(d, "merhaba", "echo: merhaba")?;
+        // (The list knows a moment after the chat's page that the turn is over; the menu, which
+        // is the list's page's, lets "Özetle" be pressed only then.)
+        d.there("shell", "#root .inbox .list > .it.on .l3:not(:has(.dot))")?;
 
         // 1. Its agent writes the summary: the new chat, on the other account, says whom it
         // took over from and that the summary is that chat's.
@@ -1205,6 +1214,7 @@ fn handed_over_with_a_summary(w: &Words) {
         )?;
         d.call("island.click", json!({"selector": "#go"}))?;
         d.there("chat", "#log > .notice.fa-failed")?;
+        text_in(d, "shell", "#root .inbox .list > .it.on .l3", "Yarım kaldı")?;
         let t = d.last_seq()?;
         hand_over(d, "claude", "summary")?;
         let called = event(d, "chat_call", t)?;
