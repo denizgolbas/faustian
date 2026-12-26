@@ -316,13 +316,16 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     else if (c.state === 'running' || c.state === 'starting') { l3.append(el('span', 'dot run'), document.createTextNode([c.live ? [c.live.verb, c.live.what].filter(Boolean).join(' ') : c.state === 'starting' ? 'Başlıyor' : 'Düşünüyor', c.subagents ? `${c.subagents} alt ajan` : ''].filter(Boolean).join(' · '))); }
     // Once its turn is over (chatoutcome.js): "Bitti" only for work that finished.
     else if (c.outcome === 'children') { l3.append(el('span', 'dot run'), document.createTextNode(c.outcomeText || `Alt işler yürütülüyor · ${c.childrenRunning}`)); }
-    else if (c.outcome === 'interrupted') { l3.append(el('span', 'dot wait'), document.createTextNode('Yarım kaldı'), outcomeBtn('Devam et', () => post({ op: 'act', act: 'continue', chat: c.id }))); }
-    else if (c.outcome === 'limit') { l3.append(el('span', 'dot err'), el('span', 'ell', c.outcomeText || 'Limit doldu'), outcomeBtn('Başka hesapla', () => post({ op: 'act', act: 'handover', chat: c.id }))); }
+    else if (c.outcome === 'interrupted') { l3.append(el('span', 'dot wait'), el('span', 'txt', 'Yarım kaldı'), outcomeBtn('Devam et', () => post({ op: 'act', act: 'continue', chat: c.id }))); }
+    else if (c.outcome === 'limit') { l3.append(el('span', 'dot err'), el('span', 'txt', c.outcomeText || 'Limit doldu'), outcomeBtn('Başka hesapla', () => post({ op: 'act', act: 'handover', chat: c.id }))); }
     // Its agent never started (the hub's notStarted says why; the chat's notice says the rest).
     else if (c.outcome === 'not_started') { l3.append(el('span', 'dot err'), el('span', 'ell', c.outcomeText || 'Başlamadı')); }
     else if (c.state === 'failed') { l3.append(el('span', 'dot err'), document.createTextNode('Hata')); }
     else if (c.state === 'sleeping') { l3.append(el('span', 'dot idle'), document.createTextNode('Uyuyor')); }
     else { const fin = c.outcome ? c.outcome === 'done' : !!c.title; l3.textContent = fin ? '✓ Bitti' : 'Mesajını bekliyor'; if (on && fin) { l3.classList.add('ok'); } }
+    // A line with a way on keeps its words whole: the button goes under them when both do not
+    // fit ("Limit doldu · 18:00'de açılır", then "Başka hesapla").
+    if (l3.querySelector('.onward')) { l3.classList.remove('ell'); l3.classList.add('wrap'); }
     g.append(l1, el('div', `l2 ell${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'), l3);
     // An agent's chat shown in the list itself (it waits for the owner): who started it.
     if (!kid && (c.under || c.orphan) && c.starter) { g.append(el('div', 'l4 ell', `↳ ${c.starter} başlattı`)); }

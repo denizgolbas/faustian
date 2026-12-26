@@ -736,8 +736,10 @@ fn cmd_j_starts_a_chat_with_the_defaults() {
         let t = d.start_chat()?;
         assert_eq!(d.chat(&press("j", "KeyJ", "metaKey: true,"))?, true);
         let started = said(d, "chat_started", t)?;
-        let ready = d.event("chat_ready", t)?;
-        d.owner(ready, "chat")?;
+        d.event("chat_ready", t)?;
+        // The keyboard goes back to the chat, before or after it is ready.
+        let at = d.event("chat_started", t)?;
+        d.owner(at, "chat")?;
         let since = d.call("events", json!({"after": t}))?;
         assert!(
             !since.to_string().contains("new_agent_dialog"),

@@ -587,6 +587,16 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
             json!({"selector": "#log > .tail.outcome.limit", "text": "Limit doldu", "timeout_ms": 20000}),
         )?;
         l.in_shell("#root .ajan .list .it .onward", "Başka hesapla")?;
+        // The list's line says when it opens, whole: "Başka hesapla" goes under it if need be.
+        let line = l.shell(
+            "const t = document.querySelector('#root .ajan .list .it .l3 .txt'); \
+             return { text: t.textContent, cut: t.scrollWidth > t.clientWidth };",
+        )?;
+        assert_eq!(line["cut"], false, "the limit's line is cut: {line}");
+        assert!(
+            line["text"].as_str().is_some_and(|t| t.contains("açılır")),
+            "{line}"
+        );
         l.look("5-limit.png")?;
 
         // 6. The list's "Başka hesapla": the account menu by that button, in the list's column
