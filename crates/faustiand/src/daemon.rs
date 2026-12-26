@@ -207,12 +207,16 @@ async fn wait_for_stop(
     // The chat list for events subscribers, at most one `chat.list` per 150 ms.
     let mut list_tick = tokio::time::interval(Duration::from_millis(150));
     list_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // A chat waiting for something to be installed starts once it is ([`Hub::setup_seen`]).
+    let mut setup_tick = tokio::time::interval(Duration::from_secs(1));
+    setup_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut quiet_since = tokio::time::Instant::now();
     loop {
         tokio::select! {
             _ = stop.changed() => return "hub.stop",
             _ = terminated() => return "signal",
             _ = list_tick.tick() => ops.publish_list(),
+            _ = setup_tick.tick() => ops.setup_seen(),
             _ = ops.save_wanted() => ops.save_dirty(),
             _ = tick.tick() => {
                 ops.save_dirty();

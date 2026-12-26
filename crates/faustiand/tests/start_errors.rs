@@ -277,9 +277,12 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         .unwrap();
     let n = &failed_notices(&c, &chat, 2).await[1];
     assert_eq!(n["args"]["then"], "/login", "{n}");
+    // The message sent waits (it reached no agent), and goes once signed in.
+    assert_eq!(n["args"]["queued"], true, "{n}");
     let text = n["text"].as_str().unwrap();
     assert!(
-        text.contains("then type /login") && text.ends_with("Then send your message again."),
+        text.contains("then type /login")
+            && text.ends_with("Your message waits and goes by itself once that is done."),
         "{n}"
     );
 
@@ -307,7 +310,10 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     let n = &notices[2];
     assert!(n.contains("adapter is not installed"), "{n}");
     assert!(n.contains("npm install --prefix"), "{n}");
-    assert!(n.ends_with("Then send your message again."), "{n}");
+    assert!(
+        n.ends_with("Your message waits and goes by itself once that is done."),
+        "the messages sent wait: {n}"
+    );
     let (said, why) = outcome(&c, &chat).await;
     assert_eq!(said, "not_started");
     assert_eq!(why, "setup_needed", "the reason is the latest start's");
@@ -344,7 +350,13 @@ async fn a_bare_computer_hears_of_claude_then_node_then_the_adapter_then_the_sig
         for other in [claude, npm, sign_in, "brew install", "winget install"] {
             assert_eq!(text.contains(other), other == mine, "{other}: {n}");
         }
-        assert!(text.ends_with("Then send your message again."), "{n}");
+        // A message waits (sent after the first notice): it goes by itself once done.
+        let tail = if n["args"]["queued"] == true {
+            "Your message waits and goes by itself once that is done."
+        } else {
+            "Then send your message again."
+        };
+        assert!(text.ends_with(tail), "{n}");
         // A command to copy is followed by spaces, not by a period that would be copied too.
         let command = n["args"]["command"].as_str().unwrap();
         if !command.is_empty() {
@@ -632,7 +644,7 @@ async fn the_first_message_sent_again_after_a_failed_start_goes_once() {
             .unwrap();
         let chat = r["chat"].as_str().unwrap().to_string();
         let n = &failed_with(&c, &chat, 1).await[0];
-        assert!(n.contains("send your message again"), "{n}");
+        assert!(n.contains("Your message waits"), "{n}");
         let page = c
             .call_raw("chat.page", json!({"chat": chat}))
             .await
@@ -896,5 +908,129 @@ async fn an_adapter_of_another_version_is_said_with_its_own_code() {
     assert_eq!(n["code"], "adapter_version", "{notices:?}");
     assert!(n["args"]["found"].is_null(), "{n}");
     assert_eq!(n["args"]["tried"], tried, "{n}");
+    stop(c, &root).await;
+}
+
+/// A message sent while something this computer lacks is missing waits (`queued: true` in the
+/// notice, which says so in place of "send your message again"), and goes by itself, once,
+/// when that is installed: the hub looks again while a chat waits so. A chat with no message
+/// waiting is told to send it again. (The `node` here starts the stand-in agent.)
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_waiting_for_an_install_goes_by_itself_once_it_is_done() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let empty = dir.path().join("empty");
+    let bin = dir.path().join("bin");
+    let adapters = dir.path().join("adapters");
+    std::fs::create_dir_all(&empty).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    program(&bin, "claude");
+    let node = bin.join("node");
+    std::fs::write(
+        &node,
+        format!(
+            "#!/bin/sh\nexec '{}' \"$@\"\n",
+            env!("CARGO_BIN_EXE_faustian-acp-stub")
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let account = root.path().join("accounts").join("claude");
+    std::fs::create_dir_all(&account).unwrap();
+    std::fs::write(
+        account.join(".claude.json"),
+        r#"{"oauthAccount": {"accountUuid": "test"}}"#,
+    )
+    .unwrap();
+    let program_env = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
+        .env("FAUSTIAN_TEST_ACP", "")
+        .env("FAUSTIAN_TEST_PROGRAM_DIRS", &bin)
+        .env("FAUSTIAN_ACP_ADAPTERS", &adapters)
+        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
+    let c = HubClient::connect(opts(&root, program_env)).await.unwrap();
+
+    // No message: nothing waits, send it again once installed.
+    let bare = start(&c, &dir.path().join("bare")).await;
+    let n = &failed_notices(&c, &bare, 1).await[0];
+    assert_eq!(
+        (&n["code"], &n["args"]["what"], &n["args"]["queued"]),
+        (&json!("setup_needed"), &json!("adapter"), &json!(false)),
+        "{n}"
+    );
+    assert!(
+        n["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("Then send your message again."),
+        "{n}"
+    );
+
+    // Its first message waits, and the notice says so.
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "hello"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    let n = &failed_notices(&c, &chat, 1).await[0];
+    assert_eq!(
+        (&n["code"], &n["args"]["queued"]),
+        (&json!("setup_needed"), &json!(true)),
+        "{n}"
+    );
+    let text = n["text"].as_str().unwrap();
+    assert!(!text.contains("send your message again"), "{n}");
+    assert!(
+        text.ends_with("Your message waits and goes by itself once that is done."),
+        "{n}"
+    );
+
+    // Installed in a terminal: the message goes, once, unasked.
+    adapter(&adapters);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let page = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let page = c
+                .call_raw("chat.page", json!({"chat": chat}))
+                .await
+                .unwrap();
+            if page["meta"]["state"] == "idle"
+                && page["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|i| i["kind"] == "agent")
+            {
+                return page;
+            }
+        }
+    })
+    .await
+    .expect("the waiting message goes once the adapter is installed");
+    let said = |kind: &str| -> Vec<Value> {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == kind)
+            .map(|i| i["text"].clone())
+            .collect()
+    };
+    assert_eq!(said("user"), [json!("hello")], "{page}");
+    assert_eq!(said("agent"), [json!("echo: hello")], "{page}");
+    // The chat with nothing waiting did not start by itself.
+    let page = c
+        .call_raw("chat.page", json!({"chat": bare}))
+        .await
+        .unwrap();
+    assert_eq!(page["meta"]["state"], "failed", "{page}");
     stop(c, &root).await;
 }
