@@ -258,7 +258,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     same::<ChatMeta>(
         &serde_json::json!({"nickname": "Helper", "state": "running",
             "queued": ["plain", "with"], "queuedAttachments": [0, 2],
-            "queuedSteerable": [true, false]}),
+            "queuedSteerable": [true, false],
+            "queuedFrom": [{}, {"chat": "hub:2", "name": "Chat 2"}]}),
         "a meta whose waiting message has attachments",
     );
     // A chat waiting on a permission question says which.

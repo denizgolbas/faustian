@@ -323,10 +323,11 @@ fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
     r.end(steps, "quit");
 }
 
-/// A file dropped on the chat or pasted into its message box that is not an image is not taken:
-/// the hub takes other files by their path only, which a web page cannot know, so the page does
-/// not look as if it took it (v2's "dropping") nor reads it, and says that only images can be
-/// attached. A paste of text still pastes. (Images are taken:
+/// A file dropped on the chat or pasted into its message box is not taken by v2's own page (which
+/// would read it whole in the same event and post it as `dropFile`, which nothing carries): the
+/// app's tray takes it instead, of any type, and it goes with the next message as data, the agent
+/// getting a link to the copy the hub kept. The page looks as if it takes it (v2's "dropping"); a
+/// paste of files alone pastes no text, one with text still pastes. (Images:
 /// `a_pasted_image_goes_with_the_message`.)
 #[test]
 fn the_chat_page_takes_no_dropped_or_pasted_file() {
@@ -342,7 +343,7 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
                 const dt = new DataTransfer(); dt.items.add(new Watched(['x'], 'a.txt', {type: 'text/plain'})); \
                 const fire = (kind) => { const e = new DragEvent(kind, {bubbles: true, cancelable: true, dataTransfer: dt}); \
                   document.getElementById('log').dispatchEvent(e); return e; }; \
-                fire('dragenter'); const over = fire('dragover'); \
+                fire('dragenter'); fire('dragover'); \
                 const dropping = document.body.classList.contains('dropping'); \
                 fire('drop'); \
                 const input = document.getElementById('input'); \
@@ -352,7 +353,7 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
                 both.items.add(new Watched(['y'], 'b.pdf', {type: 'application/pdf'})); \
                 const withText = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: both}); \
                 input.dispatchEvent(withText); \
-                return JSON.stringify({ files: dt.files.length, dropping, effect: over.dataTransfer.dropEffect, \
+                return JSON.stringify({ files: dt.files.length, dropping, \
                   pasteFiles: paste.clipboardData ? paste.clipboardData.files.length : -1, \
                   pastePrevented: paste.defaultPrevented, textPrevented: withText.defaultPrevented, \
                   textFiles: withText.clipboardData ? withText.clipboardData.files.length : -1, \
@@ -362,8 +363,7 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
         let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {seen}"))?;
         assert_eq!(seen["files"], 1, "the test's drag has its file: {seen}");
-        assert_eq!(seen["dropping"], false, "{seen}");
-        assert_eq!(seen["effect"], "none", "{seen}");
+        assert_eq!(seen["dropping"], true, "{seen}");
         // A paste of files alone does nothing; one with text pastes the text.
         assert_eq!(
             (&seen["pasteFiles"], &seen["textFiles"]),
@@ -372,15 +372,58 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
         );
         assert_eq!(seen["pastePrevented"], true, "{seen}");
         assert_eq!(seen["textPrevented"], false, "{seen}");
-        // v2 starts reading a file it takes at once, in the same event (to send it on).
+        // v2 starts reading a file it takes at once, in the same event (to send it on); the
+        // tray reads it only once the host gave it a token.
         assert_eq!(
             seen["read"], 0,
-            "the page read the file to send it on: {seen}"
+            "v2's page read the file to send it on: {seen}"
         );
-        assert!(
-            seen["note"].as_str().unwrap_or("").contains("yalnız resim"),
-            "the box says only images can be attached: {seen}"
+        assert_eq!(seen["note"], "", "the box refuses nothing: {seen}");
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach",
+                "until": "return document.querySelectorAll('#composer .fa-attach .fa-chip.ready').length === 3 || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the dropped and pasted files are not ready to go: {e}"))?;
+        send(&r, "dosyalar")?;
+        drawn(&r, "[link b.pdf ")?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const u = [...document.querySelectorAll('#log .user')].pop(); \
+                return JSON.stringify({ sent: [...u.querySelectorAll('.fa-sent .fa-chip')].map(c => c.textContent), \
+                  echo: [...document.querySelectorAll('#log .step .md')].map(n => n.textContent).join('\\n') });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(
+            seen["sent"],
+            json!(["▤a.txt", "▤a.txt", "▤b.pdf"]),
+            "{seen}"
         );
+        let echo = seen["echo"].as_str().unwrap_or_default();
+        assert_eq!(echo.matches("[link a.txt file://").count(), 2, "{echo}");
+        assert!(echo.contains(".pdf application/pdf]"), "{echo}");
+        // One larger than the hub keeps comes back, and the box says the hub's own most.
+        r.call(
+            "island.eval",
+            json!({"js": "const dt = new DataTransfer(); \
+                dt.items.add(new File([new Uint8Array(6 * 1024 * 1024)], 'big.pdf', {type: 'application/pdf'})); \
+                document.getElementById('input').dispatchEvent(new ClipboardEvent('paste', \
+                  {bubbles: true, cancelable: true, clipboardData: dt})); return true;"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-chip.ready", "text": "big.pdf",
+                "timeout_ms": 30000}),
+        )?;
+        send(&r, "büyük")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
+                "text": "\"big.pdf\" 6.0 MB; en çok 5 MB olabilir.", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the box does not say the hub's most: {e}"))?;
         Ok(())
     })();
     r.end(steps, "quit");
@@ -2820,7 +2863,8 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
 
 /// An image pasted into the new agent dialog's text is one of its files (v2's chip, with ✕) and
 /// goes with the first message: the new chat's agent gets it as an image (the stand-in says so
-/// after its echo). Another file is not taken, and the dialog says only images can be attached.
+/// after its echo). A file of another type is taken as well and goes beside it (a link to the copy
+/// the hub kept).
 #[test]
 fn an_image_pasted_in_the_new_agent_dialog_goes_with_its_first_message() {
     let s = Scratch::new();
@@ -2863,10 +2907,12 @@ fn an_image_pasted_in_the_new_agent_dialog_goes_with_its_first_message() {
         paste("notes.pdf", "application/pdf")?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .att > .fa-attach-note",
-                "text": "yalnız resim", "timeout_ms": 20000}),
+            json!({"island": "shell", "selector": ".na-modal .att",
+                "until": "return [...document.querySelectorAll('.na-modal .att > .chip')]\
+                  .some(c => c.textContent.includes('notes.pdf')) || null;",
+                "timeout_ms": 20000}),
         )
-        .map_err(|e| format!("the dialog does not say only images are taken: {e}"))?;
+        .map_err(|e| format!("the dialog has no chip for the pasted file: {e}"))?;
         let started = shell(
             "const ta = document.querySelector('.na-modal textarea.txt'); \
              const go = [...document.querySelectorAll('.na-modal .foot button')]\
@@ -2880,6 +2926,8 @@ fn an_image_pasted_in_the_new_agent_dialog_goes_with_its_first_message() {
         r.event("chat_ready", after)?;
         drawn(&r, "[image image/png, 8 bytes]")
             .map_err(|e| format!("the first message went without its image: {e}"))?;
+        drawn(&r, "[link notes.pdf file://")
+            .map_err(|e| format!("the first message went without its file: {e}"))?;
         Ok(())
     })();
     r.end(steps, "quit");

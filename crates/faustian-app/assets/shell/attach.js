@@ -1,12 +1,11 @@
 "use strict";
-// Images in the new agent dialog's first message: one pasted into its text or dropped on the
-// page while the dialog is open is handed to the host (attach-tray.js `upload`, bridge v1's
-// attach.*). The shell pane then gives v2 the image as one of the dialog's files (`newFiles
-// {files: [{name, path}]}`, its path the image's token), so v2 draws its chip, with ✕, and its
-// `newStart {files}` carries the tokens, which the pane sends the hub with `agent.start` as
-// images. Another file is not taken: the drag shows it cannot be dropped, and a line under the
-// dialog's files says only images can be attached; that line says too while an image is being
-// added, and when one could not be. A paste that also has text pastes the text.
+// Files in the new agent dialog's first message: one pasted into its text or dropped on the page
+// while the dialog is open (any type) is handed to the host (attach-tray.js `upload`, bridge
+// v1's attach.*). The shell pane then gives v2 the file as one of the dialog's files (`newFiles
+// {files: [{name, path}]}`, its path the file's token), so v2 draws its chip, with ✕, and its
+// `newStart {files}` carries the tokens, which the pane sends the hub with `agent.start`, their
+// bytes with them. A line under the dialog's files says while one is being added, and when one
+// could not be (too large, too many). A paste that also has text pastes the text.
 (() => {
   const T = window.faustianAttachTray;
   if (!T) return;
@@ -68,12 +67,7 @@
     }
   }
   const takeFiles = (list) => {
-    let other = false;
-    for (const f of list) {
-      if (T.isImage(f)) add(f);
-      else other = true;
-    }
-    if (other) say(W().only);
+    for (const f of list) add(f);
   };
 
   // Before v2's handlers, and only while the dialog is open.
@@ -81,7 +75,7 @@
     if (!modal() || !T.hasFiles(e.dataTransfer)) return;
     e.stopImmediatePropagation();
     e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = T.hasImages(e.dataTransfer) ? "copy" : "none";
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
   };
   for (const kind of ["dragenter", "dragover"]) window.addEventListener(kind, onDrag, true);
   window.addEventListener(

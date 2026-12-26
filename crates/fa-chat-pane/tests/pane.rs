@@ -1524,8 +1524,9 @@ fn an_image_handed_over_goes_with_the_next_message() {
         _ => panic!("{back:?}"),
     }
 
-    // What the hub would not take: another type, too large, too many; and pieces out of order,
-    // not base64, or more than it said.
+    // What could not go: an empty file, one larger than a hub call may carry, too many; and
+    // pieces out of order, not base64, or more than it said. (A file of any type is taken: the
+    // hub says what it will not keep.)
     let refused = |pane: &mut ChatPane, t: &str, b: Value| {
         let r = reply(&pane.on_page(&ask(9, t, b)));
         assert_eq!(r.ok, Some(false), "{r:?}");
@@ -1533,12 +1534,12 @@ fn an_image_handed_over_goes_with_the_next_message() {
     refused(
         &mut pane,
         "attach.begin",
-        json!({"name": "a.pdf", "mime": "application/pdf", "size": 4}),
+        json!({"name": "empty.txt", "mime": "text/plain", "size": 0}),
     );
     refused(
         &mut pane,
         "attach.begin",
-        json!({"name": "big.png", "mime": "image/png", "size": 5 * 1024 * 1024 + 1}),
+        json!({"name": "big.bin", "mime": "", "size": 11 * 1024 * 1024 + 1}),
     );
     let begin = |pane: &mut ChatPane| {
         let r = reply(&pane.on_page(&ask(
