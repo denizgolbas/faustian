@@ -11,6 +11,9 @@
 #   v3 changed none of its sources since then     not started
 #   otherwise, or no such run yet                 started on v3 (`gh api .../dispatches`)
 #
+# Before that: when the last run ended with a job GitHub found no machine for (no runner, no
+# step), that run's failed and cancelled jobs are run again at once, up to twice.
+#
 # Its sources are the paths that started it on every push before, kept in .github/v3-heavy.yml.
 #
 # First it tidies the queue: a pull request's run that is still waiting or running is cancelled
@@ -30,6 +33,8 @@ require "time"
 
 HEAVY = Psych.load_file(".github/v3-heavy.yml").freeze
 EVERY = 3600
+# How often a run whose job got no machine is run again (its first attempt and two more).
+RERUNS = 2
 # Those that also start on push to v3 (none: a run on v3 is only started here).
 ON_PUSH = %w[].freeze
 
@@ -137,6 +142,31 @@ HEAVY.each_key do |name|
     elsif tested && (files = changed(tested["head_sha"])) && files.none? { |f| sources(name).any? { |m| m.match?(f) } }
       "skip: none of its sources changed since #{tested['head_sha'][0, 8]}"
     end
+  # A job GitHub found no machine for ends "cancelled" with no runner and no step ("The job was
+  # not acquired by Runner of type hosted even after multiple attempts", mostly macOS arm64 when
+  # GitHub is short of them). That system tested nothing, so its run is run again: the failed and
+  # cancelled jobs, at once and not after the hour, at most RERUNS times. Such a run ends
+  # "failure"; a run someone cancelled ends "cancelled" and is left alone.
+  if !open && last && last["status"] == "completed" && last["conclusion"] == "failure" &&
+     last["run_attempt"].to_i <= RERUNS
+    jobs = JSON.parse(gh("-X", "GET", "repos/#{repo}/actions/runs/#{last['id']}/jobs", "-f", "per_page=100"))["jobs"]
+    unacquired = jobs.select { |j| j["conclusion"] == "cancelled" && j["runner_name"].to_s.empty? && j["steps"].to_a.empty? }
+    unless unacquired.empty?
+      names = unacquired.map { |j| j["name"] }.join(", ")
+      if dry
+        puts "#{name}: would run #{last['id']} again (no machine for #{names})"
+        next
+      end
+      begin
+        gh("-X", "POST", "repos/#{repo}/actions/runs/#{last['id']}/rerun-failed-jobs")
+        puts "#{name}: run #{last['id']} again (no machine for #{names})"
+      rescue RuntimeError => e
+        warn "#{name}: #{e.message}"
+        failed = true
+      end
+      next
+    end
+  end
   if why
     puts "#{name}: #{why}"
     next
