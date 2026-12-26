@@ -14,10 +14,14 @@
 //! to one action passed to `NativeView::reserve_action`, so GPUI takes them before the web
 //! view and the page cannot keep them (measured in UI-S1.7, spikes/h5mf9j/RAPOR.md).
 //!
-//! On Linux and Windows the island is a child window (`crate::child::host`) with neither:
-//! there the page's `focus.js` alone sends reserved chords back as `key.chord`, and focusing
-//! the island only tells the page where (moving the OS focus to the child window comes with
-//! the host's own focus call, later).
+//! On Linux and Windows the island is a child window (`fa-island-host`) with neither: there
+//! the page's `focus.js` alone sends reserved chords back as `key.chord`, and GPUI's focus
+//! has to be taken off a stop by hand when an island gets the keyboard, by the handover or
+//! by a click in it (left on the stop, the next tick reads it as a click on that stop and
+//! hands the keyboard back). The keyboard itself, the OS focus, is the child window's
+//! business: on Windows the host moves it into the web view and back (`Island::focus`,
+//! `Island::unfocus`); on Linux the host has no such call yet, so there the page is only
+//! told where. Each of these is said as a `focus_host` event, for the test driver.
 
 use std::collections::HashMap;
 
@@ -55,7 +59,7 @@ pub(super) fn reserve(_: &Island) {}
 
 /// Gives the island's web view the keyboard (macOS: its first responder through GPUI).
 #[cfg(target_os = "macos")]
-fn focus_view(island: &Island, window: &mut Window, cx: &mut App) {
+fn focus_view(island: &Island, _name: &str, window: &mut Window, cx: &mut App) {
     use gpui::Focusable as _;
     let handle = island.view.focus_handle(cx);
     window.focus(&handle, cx);
@@ -64,11 +68,18 @@ fn focus_view(island: &Island, window: &mut Window, cx: &mut App) {
 /// A child window's island: GPUI's focus leaves the stop it was on, as it does on macOS when
 /// the island's view takes it. Left on the stop, the next tick took it for a click on that
 /// stop and handed the keyboard straight back (seen on Linux: `focus` chat, then the account
-/// button again). The OS focus is not moved yet (see the module comment); the page is told
-/// where.
+/// button again). On Windows the host then gives the web view the keyboard; on Linux the
+/// page is only told where (see the module comment).
 #[cfg(not(target_os = "macos"))]
-fn focus_view(_: &Island, window: &mut Window, cx: &mut App) {
+fn focus_view(island: &Island, name: &str, window: &mut Window, cx: &mut App) {
     window.blur(cx);
+    #[cfg(windows)]
+    {
+        island.focus();
+        report("focus_host", json!({"call": "focus", "island": name}));
+    }
+    #[cfg(not(windows))]
+    let _ = (island, name);
 }
 
 pub(super) struct FocusState {
@@ -233,6 +244,18 @@ impl AppWindow {
         for effect in effects {
             match effect {
                 Effect::FocusNative { stop } => {
+                    // Windows: an island's web view may have the keyboard, and it is a
+                    // window of its own. The GPUI window takes it back first, or the stop
+                    // would look focused while the keys went on to the page.
+                    #[cfg(windows)]
+                    if self.focus_state.native.is_none()
+                        && let Some(island) = self
+                            .focus_island(focus::SHELL)
+                            .or_else(|| self.focus_island(focus::CHAT))
+                    {
+                        island.unfocus();
+                        report("focus_host", json!({"call": "unfocus"}));
+                    }
                     let handle = self.focus_state.handle(&stop, cx);
                     window.focus(&handle, cx);
                     self.focus_state.native = Some(stop);
@@ -242,15 +265,25 @@ impl AppWindow {
                     part,
                     entry,
                 } => {
-                    if let Some(island) = self.focus_island(&island) {
+                    let name = island;
+                    if let Some(island) = self.focus_island(&name) {
                         // The web view becomes first responder; then the page is told where.
-                        focus_view(island, window, cx);
+                        focus_view(island, &name, window, cx);
                         island.post(&Focus::enter(entry, part.as_deref()).to_page_script());
                     }
                     self.focus_state.native = None;
                 }
-                // A click in the island: GPUI focused the island view's handle itself.
-                Effect::BlurNative => self.focus_state.native = None,
+                // A click in the island. On macOS GPUI focused the island view's handle
+                // itself. A child window's island (Windows, Linux) took the keyboard without
+                // GPUI knowing: its focus is taken off the stop here, as in `focus_view`.
+                Effect::BlurNative => {
+                    self.focus_state.native = None;
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        window.blur(cx);
+                        report("focus_host", json!({"call": "blur"}));
+                    }
+                }
                 Effect::Run {
                     action,
                     args,

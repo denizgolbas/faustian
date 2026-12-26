@@ -108,7 +108,7 @@ jobs:
         run: |
           mkdir -p out
           dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" \
-            cargo test --locked -p faustian-app --all-features --test drive --test tour --no-fail-fast \
+            cargo test --locked -p faustian-app --all-features --test drive --test tour --test focus_other --no-fail-fast \
             -- --nocapture 2>&1 | tee out/driver.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
@@ -157,7 +157,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           mkdir -p out
-          cargo test --locked -p faustian-app --all-features --test drive --test tour --no-fail-fast \
+          cargo test --locked -p faustian-app --all-features --test drive --test tour --test focus_other --no-fail-fast \
             -- --nocapture 2>&1 | tee out/driver.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

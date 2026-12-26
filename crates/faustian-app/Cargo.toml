@@ -46,6 +46,12 @@ name = "focus"
 path = "tests/focus.rs"
 required-features = ["test-acp-stub", "automation"]
 
+# The handover where an island is a child window (Windows, Linux).
+[[test]]
+name = "focus_other"
+path = "tests/focus_other.rs"
+required-features = ["test-acp-stub", "automation"]
+
 [[test]]
 name = "look"
 path = "tests/look.rs"
