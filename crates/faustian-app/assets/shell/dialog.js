@@ -31,3 +31,26 @@
   };
   new MutationObserver(tidy).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 })();
+
+// The home's one card in the new agent dialog: v2's own "Ev klasörü" (no folder: a chat works in
+// the home). The shell pane lists no other card of the home (`Shell::new_agent_with`), so v2,
+// which opens on the first card it lists, would not open on it when the home comes first: the
+// pane says so (`newAgent {data: {home: true}}`), and the home picked with "Klasör seç…" is said
+// as `newPlace {home: true}` (no card), which v2 leaves alone. Either way "Ev klasörü" is picked
+// here, as a click on it picks it. v2's own listener (shell.js, loaded first) has drawn the
+// dialog by then.
+(() => {
+  const pickHome = () => {
+    const card = [...document.querySelectorAll(".na-modal .where .proj")].find((c) => {
+      const nm = c.querySelector(".nm");
+      return nm && nm.textContent === "Ev klasörü";
+    });
+    if (card && !card.classList.contains("on")) card.click();
+  };
+  window.addEventListener("message", (e) => {
+    const d = e.data;
+    if (!d || d.type !== "areaMsg" || !d.msg) return;
+    const m = d.msg;
+    if ((m.op === "newAgent" && m.data && m.data.home === true) || (m.op === "newPlace" && m.home === true)) pickHome();
+  });
+})();

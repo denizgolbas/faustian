@@ -328,10 +328,13 @@ impl ShellPane {
         self.picked.retain(|p| *p != path);
         self.picked.insert(0, path.clone());
         self.picked.truncate(PICKED_MAX);
-        let place = self.shell.place_card(&path);
-        self.to_page(state::area_msg(json!({ "op": "newPlace", "place": place })))
-            .into_iter()
-            .collect()
+        // The home has one card, v2's "Ev klasörü": that one is picked (`assets/shell/dialog.js`).
+        let home = self.home.as_deref().map(state::path_key);
+        let msg = match home == Some(state::path_key(&path)) {
+            true => json!({ "op": "newPlace", "home": true }),
+            false => json!({ "op": "newPlace", "place": self.shell.place_card(&path) }),
+        };
+        self.to_page(state::area_msg(msg)).into_iter().collect()
     }
 
     /// This computer's host name: the page says "Bu `<name>`" ([`state::machine_name`]).
@@ -847,7 +850,9 @@ impl ShellPane {
                 // A dialog opened anew has no files: the last one's images go.
                 self.attachments = Attachments::default();
                 self.dialog_open = true;
-                let data = self.shell.new_agent_with(&self.folder, &self.picked);
+                let data =
+                    self.shell
+                        .new_agent_with(&self.folder, &self.picked, self.home.as_deref());
                 let mut out: Vec<Out> = self
                     .to_page(state::area_msg(json!({ "op": "newAgent", "data": data })))
                     .into_iter()

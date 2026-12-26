@@ -482,10 +482,10 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
-    // The home, where a chat with no folder picked works, is a repository's top folder on
-    // `main` (what the hub's card of it reads).
-    std::fs::create_dir_all(s.user().join(".git")).unwrap();
-    std::fs::write(s.user().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    // A repository's top folder on `main` (what the hub's card of it reads), not the home: the
+    // home has v2's own card, "Ev klasörü", with no branch.
+    std::fs::create_dir_all(s.work().join(".git")).unwrap();
+    std::fs::write(s.work().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let mut l = Look::start(&s, &drv);
     let steps = (|| {
@@ -494,8 +494,22 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         l.in_shell("#root section.panel.chat > .none", "")?;
         l.look("1-empty.png")?;
 
-        // 2. A chat from the top bar, answered, in the shell's middle column.
+        // A chat that works in the repository, started on the hub: the dialog of step 3 has
+        // its folder's card (read again once step 2's chat is listed).
         let account = hub["accounts"][0].as_str().unwrap_or("claude").to_string();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let hub_client = s.client(&rt);
+        rt.block_on(hub_client.call_raw(
+            "agent.start",
+            json!({"account": account, "folder": s.work().display().to_string()}),
+        ))
+        .map_err(|e| e.to_string())?;
+        rt.block_on(hub_client.close());
+
+        // 2. A chat from the top bar, answered, in the shell's middle column.
         let button = format!("app.button.account-{account}");
         l.call(
             "wait_for",
@@ -518,7 +532,8 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         l.in_shell("#root .list", "Bitti")?;
         l.look("2-chat.png")?;
 
-        // 3. The new agent dialog, with the card of the folder the chat works in.
+        // 3. The new agent dialog: it opens on "Ev klasörü", where the chat works; the chat in
+        // the repository gives that folder a card, its branch and agents.
         let after = l.seq()?;
         let pressed = l.shell(
             "const b = [...document.querySelectorAll('#root button')]\
@@ -528,6 +543,7 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         assert_eq!(pressed, "pressed");
         l.event("new_agent_dialog", after)?;
         l.in_shell(".na-modal .where .proj .s", "main · 1 ajan")?;
+        l.in_shell(".na-modal .where .proj.on .nm", "Ev klasörü")?;
         l.look("3-new-agent.png")?;
         l.shell(
             "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); \
