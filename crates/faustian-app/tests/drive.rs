@@ -1422,6 +1422,12 @@ fn the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended() {
                 return b ? (b.offsetParent === null ? 'hidden' : 'shown') : 'none';"}),
         )?;
         assert_eq!(x, "shown", "its ✕ takes it back (chat.unqueue)");
+        // No ↑: this agent takes no message into a running turn (the meta's canSteer).
+        let up = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#queue button[data-act=\"steerQueued\"]').length;"}),
+        )?;
+        assert_eq!(up, 0, "no ↑ for an agent that cannot take it");
         // Stopped: what waited is kept (`chat.stop`, as v2) and goes once the stopped turn is
         // over; it leaves the queue and is answered.
         r.call(
@@ -1517,6 +1523,82 @@ fn the_dialogs_pick_folder_reaches_the_window() {
         assert_eq!(started, "started");
         let chat = r.event("chat_started", after)?;
         assert_eq!(chat["folder"], picked, "{chat}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A message waiting for a running turn goes into it with its ↑ (faustiand's `chat.steer`,
+/// #342) when the agent can take one (the meta's `canSteer`): it leaves the queue and the agent
+/// answers it within the turn.
+#[test]
+fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // The stand-in takes messages into a running turn only in a folder named so.
+    let folder = s.work().join("can-steer");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = folder.display().to_string();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": folder}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+                "text": "can-steer", "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'merhaba'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: merhaba")?;
+
+        send(&r, "slow")?;
+        drawn(&r, "slow line 1")?;
+        send(&r, "araya gir")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#queue .q button[data-act=\"steerQueued\"]", "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("no ↑ on the waiting message: {e}"))?;
+        r.call(
+            "island.click",
+            json!({"selector": "#queue .q button[data-act=\"steerQueued\"]"}),
+        )?;
+        drawn(&r, "steered: araya gir")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#queue:empty", "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("it stays in the queue: {e}"))?;
         Ok(())
     })();
     r.end(steps, "quit");
