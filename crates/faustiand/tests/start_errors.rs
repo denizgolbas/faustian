@@ -236,9 +236,11 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         n.contains("CLAUDE_CONFIG_DIR") && !n.contains("/login"),
         "{n}"
     );
-    // The command last but for "Then send…", after spaces: no period is copied with it.
+    // The command last but for "Then send…", after spaces: no period is copied with it. On
+    // Windows "(PowerShell)" says where to paste it, after spaces too, so it is not copied.
+    let shell = if cfg!(windows) { "   (PowerShell)" } else { "" };
     assert!(
-        n.ends_with(&format!("{command}   Then send your message again.")),
+        n.ends_with(&format!("{command}{shell}   Then send your message again.")),
         "{n}"
     );
     // Its code and args, for the window to say it in the user's language.
