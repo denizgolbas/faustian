@@ -845,6 +845,8 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
     );
     assert!(h["pick"].is_null());
     assert_eq!(h["days"], 7);
+    // The hub keeps no spending or turn counts: the page is told so, and draws no zeros.
+    assert_eq!(h["figures"], false);
 
     let h = state_of(&p.on_page(&area(json!({"op": "historyPick", "id": "hub:3"}))))["areaData"]["history"].clone();
     assert_eq!(h["pick"]["id"], "hub:3");

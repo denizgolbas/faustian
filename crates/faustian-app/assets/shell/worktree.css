@@ -50,3 +50,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The history's figures the hub does not keep yet: one line in their place (fa-shell-pane's
+   `figures: false`), not tiles of zeros. */
+.ajanlar.hs .hs-cen > .fa-nofig { margin: 14px 20px 0; }
