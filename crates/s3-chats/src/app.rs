@@ -760,9 +760,13 @@ impl Driver {
         let t0 = self.create_chat(0, self.feed(0, items, 0))?;
         let ids: Vec<usize> = (0..CHATS).collect();
         let drew = self.rendered(&ids, Duration::from_secs(120)).await;
-        self.check("the long chat and five others drew", drew, self.times(0));
+        // Every island's times, not only the long chat's: the one that did not draw may be
+        // any of the six, and an island that never started has only its life to show.
+        let detail: Vec<Value> = ids.iter().map(|i| self.times(*i)).collect();
+        self.check("the long chat and five others drew", drew, json!(detail));
         if !drew {
-            return Err("the long chat did not draw".into());
+            let missing = self.ctl.lock().unwrap().not_drawn(&ids);
+            return Err(format!("these chats did not draw: {missing:?}"));
         }
         let update_bytes = {
             let mut ctl = self.ctl.lock().unwrap();
