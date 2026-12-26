@@ -22,7 +22,7 @@ mod driven;
 use std::cell::RefCell;
 
 use common::Scratch;
-use driven::{Driven, WAIT_MS, driven_on, driven_with, press};
+use driven::{Driven, WAIT_MS, driven_on, driven_on_machine, driven_with, press};
 use serde_json::{Value, json};
 use t01_driver::client;
 
@@ -1194,6 +1194,64 @@ fn handed_over_with_a_summary(w: &Words) {
             "the new chat says who summarizes: {said:?}"
         );
         no_turkish_left(d, w, "in a chat that took another over")?;
+        Ok(())
+    });
+}
+
+/// A guard for the tests themselves: nothing of the machine a test runs on reaches the app.
+/// The app is started as on a machine that speaks English, whose home has v2's adapter
+/// installed (`~/.faustian/adapters`) and whose program search has `node` and `claude`; the
+/// test's own environment comes after it, as in every test. On the real agent's path the app
+/// must still speak Turkish and say that all three are missing: the language, the home and the
+/// programs are the test's, not the machine's.
+#[test]
+fn nothing_of_the_machine_reaches_the_app_of_a_test() {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
+    // The "machine": its home with the adapter in it, and its programs.
+    let machine_home = s.dir.path().join("machine");
+    let entry = machine_home
+        .join(".faustian/adapters/node_modules/@agentclientprotocol/claude-agent-acp/dist");
+    std::fs::create_dir_all(&entry).unwrap();
+    std::fs::write(entry.join("index.js"), "").unwrap();
+    let installed = s.tools();
+    let programs = installed
+        .iter()
+        .find(|(k, _)| *k == "FAUSTIAN_TEST_PROGRAM_DIRS")
+        .map(|(_, v)| v.to_str().unwrap().to_string())
+        .unwrap();
+    let home = machine_home.to_str().unwrap();
+    let machine = [
+        ("LANG", "en_US.UTF-8"),
+        ("LC_ALL", "en_US.UTF-8"),
+        ("LC_MESSAGES", "en_US.UTF-8"),
+        ("HOME", home),
+        ("USERPROFILE", home),
+        ("FAUSTIAN_TEST_PROGRAM_DIRS", programs.as_str()),
+    ];
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let no_stand_in = [("FAUSTIAN_TEST_ACP", "")];
+    driven_on_machine(&machine, &s, &drv, None, &no_stand_in, "quit", |d| {
+        event(d, "hub_ready", 0)?;
+        event(d, "ready", 0)?;
+        // Turkish, in the page and in the top bar.
+        text_in(
+            d,
+            "shell",
+            "#root section.panel.chat > .none.fa-setup",
+            "Önce kurulum",
+        )?;
+        d.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.hub", "text": "hub: hazır · claude"},
+                "timeout_ms": WAIT_MS}),
+        )?;
+        // Nothing an agent runs on is found: not the machine's programs, not its adapter.
+        let lacks = d.shell(
+            "return [...document.querySelectorAll('.none.fa-setup .fa-need')]\
+             .map((n) => n.dataset.what);",
+        )?;
+        assert_eq!(lacks, json!(["node", "adapter", "claude"]));
         Ok(())
     });
 }
