@@ -61,6 +61,19 @@ struct Page {
     gave_up: bool,
 }
 
+/// What the close question's two ways of leaving do, under its line.
+fn leave_more() -> &'static str {
+    lang::say(
+        "Arka planda bitsin: pencere kapanır, ajanlar işlerini bitirince her şey kendiliğinden kapanır. Durdur ve çık: işler yarıda kalır, hemen kapanır.",
+        "Let them finish: the window closes, and everything ends by itself once the agents are done. Stop and quit: their work stops and everything ends now.",
+    )
+}
+
+/// A button of the close question as a screen reader is told of it: its name, then what it is.
+fn leave_button(answer: Leave) -> String {
+    format!("{}, {}", answer.label(), lang::say("düğme", "button"))
+}
+
 /// What the window says under the top bar of a page the host gave up (`shell` or `chat`).
 fn page_failure_text(kind: &str) -> &'static str {
     if kind == "shell" {
@@ -1299,7 +1312,13 @@ impl AppWindow {
         if let Some(l) = self.leaving.as_mut()
             && !std::mem::replace(&mut l.focused, true)
         {
+            let working = l.working;
             window.focus(&self.leave_stops[0], cx);
+            // The question is the window's own, in no accessibility tree: it is said as it
+            // opens, with the button that has the keyboard.
+            let line = faustian_app::leave::working_line(working, lang::turkish());
+            let asked = format!("{line} {} {}", leave_more(), leave_button(Leave::ALL[0]));
+            self.say_line("leave", &asked);
         }
     }
 
@@ -1318,9 +1337,11 @@ impl AppWindow {
                 self.stop_all = true;
                 self.close(window);
             }
-            // Back as it was; the keyboard goes back to the window's ring.
+            // Back as it was; the keyboard goes back to the window's ring, to the stop or
+            // the page that had it before the question.
             Leave::Cancel => {
                 window.focus(&self.focus_state.root, cx);
+                self.focus_state.focus_again();
                 cx.notify();
             }
         }
@@ -1346,6 +1367,7 @@ impl AppWindow {
             "tab" => {
                 let next = if ks.modifiers.shift { at + 2 } else { at + 1 } % 3;
                 window.focus(&self.leave_stops[next % 3], cx);
+                self.say_line("leave", &leave_button(Leave::ALL[next % 3]));
             }
             _ => return,
         }
@@ -1616,10 +1638,7 @@ impl Render for AppWindow {
         // over it): what works, and the three answers.
         let question = self.leaving.as_ref().map(|l| {
             let line = faustian_app::leave::working_line(l.working, lang::turkish());
-            let more = lang::say(
-                "Arka planda bitsin: pencere kapanır, ajanlar işlerini bitirince her şey kendiliğinden kapanır. Durdur ve çık: işler yarıda kalır, hemen kapanır.",
-                "Let them finish: the window closes, and everything ends by itself once the agents are done. Stop and quit: their work stops and everything ends now.",
-            );
+            let more = leave_more();
             let buttons: Vec<_> = Leave::ALL
                 .iter()
                 .zip(self.leave_stops.iter())
@@ -1633,7 +1652,11 @@ impl Render for AppWindow {
                         .border_1()
                         .border_color(rgb(0x3a3d47))
                         .focus(|style| style.border_color(rgb(FOCUS_RING)))
-                        .bg(rgb(if answer == Leave::Finish { 0x2f5a8a } else { 0x3a3d47 }))
+                        .bg(rgb(if answer == Leave::Finish {
+                            0x2f5a8a
+                        } else {
+                            0x3a3d47
+                        }))
                         .cursor_pointer()
                         .child(label)
                         .on_mouse_down(
@@ -1658,7 +1681,11 @@ impl Render for AppWindow {
                         .max_w(px(460.0))
                         .rounded_md()
                         .bg(rgb(0x2a2c33))
-                        .child(drive::tag(div(), "app.label.leave".into(), &line).text_sm().child(line.clone()))
+                        .child(
+                            drive::tag(div(), "app.label.leave".into(), &line)
+                                .text_sm()
+                                .child(line.clone()),
+                        )
                         .child(div().text_xs().text_color(rgb(0xa0a4ad)).child(more))
                         .child(div().flex().gap_2().children(buttons)),
                 )

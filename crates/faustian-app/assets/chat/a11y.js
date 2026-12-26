@@ -340,6 +340,15 @@
   const copied = new WeakSet(); // the copy buttons that say "copied" now
   const failed = new WeakSet();
   const noticed = new Set(); // by place and text: v2 may draw the log's lines anew
+  // A notice as it is said: its line, and the command under it when it has one (a block of its
+  // own, to copy). Not its buttons ("Kopyala"), nor what it keeps closed (`MORE`, "Ayrıntı":
+  // said when it is opened).
+  const lineOf = (el) => {
+    const copy = el.cloneNode(true);
+    for (const x of copy.querySelectorAll("button, .thought")) x.remove();
+    for (const x of copy.querySelectorAll("pre")) x.before(" ");
+    return clean(copy.textContent);
+  };
   let working = false;
   let turned = false; // a turn ran while this page was open
   let ending = ""; // the outcome line that is shown
@@ -466,11 +475,11 @@
       if (el.classList.contains("fa-failed")) {
         if (failed.has(el)) return;
         failed.add(el);
-        noticed.add(`${i} ${clean(el.textContent)}`);
-        alert.textContent = clean(el.textContent);
+        noticed.add(`${i} ${lineOf(el)}`);
+        alert.textContent = lineOf(el);
         return;
       }
-      const text = clean(el.textContent);
+      const text = lineOf(el);
       if (noticed.has(`${i} ${text}`)) return;
       noticed.add(`${i} ${text}`);
       let after = el.nextElementSibling;
