@@ -78,6 +78,11 @@ pub struct ChatPane {
     next_tag: u32,
     /// `accounts.list`'s rows (`[]` until it answers).
     accounts: Vec<Value>,
+    /// `accounts.list` answered.
+    accounts_read: bool,
+    /// The shell asked for the account menu ([`ChatPane::pick_account`]): the next update
+    /// drawn with the accounts says so once (`meta.pickAccount`).
+    pick: bool,
 }
 
 /// The page's envelope (never posted to it; the window takes it) saying the chat was handed
@@ -85,18 +90,19 @@ pub struct ChatPane {
 pub const HANDED_OVER: &str = "chat.handedOver";
 
 /// The accounts v2's page offers to hand the chat to (its account pill's menu, "Başka hesapla" on
-/// a limit): `accounts.list`'s signed-in ones but the chat's own, as `{id, name, color,
-/// noCredit}` (`noCredit`: at its usage limit, `limit`).
+/// a limit): `accounts.list`'s but the chat's own, one signed out and one at its usage limit
+/// (`limit`: it could not go on either; v2's menu has no way to show one that cannot be
+/// picked), as `{id, name, color, noCredit: false}`.
 pub fn page_accounts(rows: &[Value], own: &str) -> Value {
     rows.iter()
-        .filter(|a| a["signedIn"] != json!(false))
+        .filter(|a| a["signedIn"] != json!(false) && a["limit"] != json!(true))
         .filter_map(|a| {
             let id = a["id"].as_str().filter(|id| !id.is_empty() && *id != own)?;
             let name = a["label"].as_str().filter(|l| !l.is_empty()).unwrap_or(id);
             let tool = a["tool"]
                 .as_str()
                 .unwrap_or_else(|| id.split(['-', '_', ':', '.']).next().unwrap_or(id));
-            let mut row = json!({ "id": id, "name": name, "noCredit": a["limit"] == json!(true) });
+            let mut row = json!({ "id": id, "name": name, "noCredit": false });
             if tool == "claude" {
                 row["color"] = json!(CLAUDE_COLOR);
             }
@@ -426,6 +432,8 @@ impl ChatPane {
             paging: Vec::new(),
             next_tag: 1,
             accounts: Vec::new(),
+            accounts_read: false,
+            pick: false,
         }
     }
 
@@ -449,12 +457,39 @@ impl ChatPane {
         ]
     }
 
+    /// Whether the page offers `account` to hand the chat to ([`page_accounts`]).
+    fn offers(&self, account: &str) -> bool {
+        let own = self
+            .model
+            .as_ref()
+            .map_or("", |m| m.meta["account"].as_str().unwrap_or(""));
+        page_accounts(&self.accounts, own)
+            .as_array()
+            .is_some_and(|a| a.iter().any(|r| r["id"] == account))
+    }
+
     /// The chat's header for the page: [`page_meta`], with the accounts it can be handed to.
     fn meta_for_page(&self, meta: &Value) -> Value {
         let mut out = page_meta(meta);
         let own = meta["account"].as_str().unwrap_or("");
         out["accounts"] = page_accounts(&self.accounts, own);
         out
+    }
+
+    /// The shell's "Devret", "Başka hesapla" on a row stopped by its limit, or the history's
+    /// "Başka hesapla devam et": the page opens its account menu (its pill's, the same one the
+    /// user picks from on the page) once, when it next draws the chat with the accounts read.
+    /// Nothing is handed over until the user picks an account there.
+    pub fn pick_account(&mut self) -> Vec<Out> {
+        self.pick = true;
+        self.partial(&[]).into_iter().collect()
+    }
+
+    /// Whether this update says `pickAccount` (and the ask is used up).
+    fn take_pick(&mut self) -> bool {
+        let take = self.pick && self.accounts_read && self.page_ready && self.model.is_some();
+        self.pick &= !take;
+        take
     }
 
     fn subscribe(&self) -> Out {
@@ -488,6 +523,10 @@ impl ChatPane {
         if !self.page_waiting {
             return vec![];
         }
+        if self.model.is_none() {
+            return vec![];
+        }
+        let pick = self.take_pick();
         let Some(m) = &self.model else {
             return vec![];
         };
@@ -505,26 +544,37 @@ impl ChatPane {
             .enumerate()
             .map(|(i, chunk)| {
                 // The page draws on the full update, so it comes last, with every item held.
+                let mut meta = self.meta_for_page(&m.meta);
+                if pick && i == last {
+                    meta["pickAccount"] = json!(true);
+                }
                 post(Envelope::event(
                     "chat.update",
-                    Some(json!({ "meta": self.meta_for_page(&m.meta), "order": order, "items": chunk, "full": i == last })),
+                    Some(
+                        json!({ "meta": meta, "order": order, "items": chunk, "full": i == last }),
+                    ),
                 ))
             })
             .collect()
     }
 
-    fn partial(&self, ids: &[String]) -> Option<Out> {
+    fn partial(&mut self, ids: &[String]) -> Option<Out> {
         // No page, or one not ready yet: its full update will carry these.
         if !self.page_ready {
             return None;
         }
+        let pick = self.take_pick();
         let m = self.model.as_ref()?;
         let items: Vec<Value> = ids
             .iter()
             .filter_map(|id| m.by_id(id))
             .map(page_item)
             .collect();
-        let b = json!({ "meta": self.meta_for_page(&m.meta), "order": m.order(), "items": items, "full": false });
+        let mut meta = self.meta_for_page(&m.meta);
+        if pick {
+            meta["pickAccount"] = json!(true);
+        }
+        let b = json!({ "meta": meta, "order": m.order(), "items": items, "full": false });
         Some(post(Envelope::event("chat.update", Some(b))))
     }
 
@@ -583,7 +633,7 @@ impl ChatPane {
             "chat.steerQueued" => self.queued_call("chat.steer", b),
             // The account pill's menu and a limit's "Başka hesapla": the chat goes on with the
             // account the user picked there (none picked: nothing).
-            "chat.handover" => match b["account"].as_str().filter(|a| !a.is_empty()) {
+            "chat.handover" => match b["account"].as_str().filter(|a| self.offers(a)) {
                 Some(account) => vec![Out::Hub(Call {
                     op: "chat.handover",
                     args: json!({ "chat": self.chat, "account": account }),
@@ -688,6 +738,7 @@ impl ChatPane {
             },
             HubIn::Accounts(list) => {
                 self.accounts = list["accounts"].as_array().cloned().unwrap_or_default();
+                self.accounts_read = true;
                 // Drawn already: its header again, now with them.
                 self.partial(&[]).into_iter().collect()
             }
