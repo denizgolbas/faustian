@@ -501,7 +501,16 @@ async fn the_pipe_is_first_instance_and_owner_only() {
     let sid = faustian_hub_wire::listen::user_sid().unwrap();
     assert!(sddl.starts_with("D:P"), "protected: {sddl}");
     assert_eq!(sddl.matches("(A;").count(), 1, "one allow ACE: {sddl}");
-    assert!(sddl.contains(&sid), "for our user {sid}: {sddl}");
+    // The ACE's account, last of its six fields; SDDL writes an alias (`LA` when the user is the
+    // built-in administrator, as on CI runners), so it is compared as the SID it stands for.
+    let ace = &sddl[sddl.find("(A;").unwrap() + 1..];
+    let ace = &ace[..ace.find(')').expect("the ACE ends")];
+    let who = ace.rsplit(';').next().unwrap();
+    let who_sid = faustian_hub_wire::listen::full_sid(who).unwrap();
+    assert_eq!(
+        who_sid, sid,
+        "for our user only, not {who} ({who_sid}): {sddl}"
+    );
     drop(client);
     hub.stop();
 }
