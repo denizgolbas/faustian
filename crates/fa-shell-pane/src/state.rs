@@ -975,6 +975,22 @@ pub enum Ask {
     Nothing,
 }
 
+/// The images of the new agent dialog's first message: v2's `newStart {files}`, each an image's
+/// token (the page's `attach.begin`; the pane gave v2 the image as a file, `newFiles`).
+pub fn dialog_images(m: &Value) -> Vec<String> {
+    let a = &m["msg"];
+    if m["type"] != "areaMsg" || m["area"] != AREA || a["op"] != "newStart" {
+        return Vec::new();
+    }
+    a["files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
+}
+
 /// Reads a v2 message from the page (the `msg` of `shell.pageMsg {page: "v2"}`).
 pub fn ask(m: &Value) -> Ask {
     let text = |v: &Value| {

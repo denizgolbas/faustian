@@ -16,6 +16,7 @@
 //! something last is shown instead, [`App::Show`]; [`App::Hide`] when none is left).
 
 use crate::state::{self, Account, Ask, Flag, Route, Shell, Start};
+use fa_chat_pane::attach::Attachments;
 use s1_bridge::envelope::Envelope;
 use serde_json::{Value, json};
 
@@ -132,6 +133,8 @@ enum Waiting {
     Accounts {
         dialog: bool,
     },
+    /// The dialog's images went with it: they go once the agent started and stay if it did not
+    /// (the dialog's "Başlat" may be pressed again).
     Start {
         start: Start,
         dialog: bool,
@@ -160,10 +163,11 @@ enum Waiting {
         account: String,
         cwd: String,
     },
-    /// `chat.resume` from the new agent dialog; then `prompt` goes to the chat.
+    /// `chat.resume` from the new agent dialog; then `prompt` goes to the chat, with `images`.
     ResumeWith {
         chat: String,
         prompt: Option<String>,
+        images: Vec<String>,
     },
     /// `places.list`: the new agent dialog's folders, for the next time it opens.
     Places,
@@ -205,6 +209,9 @@ pub struct ShellPane {
     /// `places.list` is due ([`ShellPane::background`]): at the start, after each dialog, after
     /// each agent started and when a new chat is listed.
     places_due: bool,
+    /// Images pasted or dropped in the new agent dialog ([`fa_chat_pane::attach`]): v2 has each
+    /// as a file whose path is its token, and its `newStart {files}` names them.
+    attachments: Attachments,
 }
 
 fn called(method: &'static str, chat: &str, error: Option<String>) -> Out {
@@ -243,6 +250,7 @@ impl ShellPane {
             picked: Vec::new(),
             changes_read: None,
             changes_due: None,
+            attachments: Attachments::default(),
             places_due: true,
         }
     }
@@ -609,9 +617,9 @@ impl ShellPane {
     /// The new agent dialog started with an earlier chat picked in its "Şuradan devam": that
     /// chat opens again (or is shown, when open) and the dialog closes; the task, if any, is
     /// sent to it.
-    fn resume_with(&mut self, chat: &str, prompt: Option<String>) -> Vec<Out> {
+    fn resume_with(&mut self, chat: &str, prompt: Option<String>, images: Vec<String>) -> Vec<Out> {
         if self.shell.chats.iter().any(|c| c["key"] == chat) {
-            return self.resumed(chat, prompt);
+            return self.resumed(chat, prompt, &images);
         }
         vec![self.call(
             "chat.resume",
@@ -619,21 +627,25 @@ impl ShellPane {
             Waiting::ResumeWith {
                 chat: chat.into(),
                 prompt,
+                images,
             },
         )]
     }
 
-    fn resumed(&mut self, key: &str, prompt: Option<String>) -> Vec<Out> {
+    fn resumed(&mut self, key: &str, prompt: Option<String>, images: &[String]) -> Vec<Out> {
         self.shell.history.retain(|c| c["key"] != key);
         self.shell.route = Route::Chat;
         let mut out: Vec<Out> = self.to_page(state::new_done(None)).into_iter().collect();
         out.extend(self.show(key));
         if let Some(text) = prompt {
-            out.push(self.call(
-                "chat.send",
-                json!({ "chat": key, "text": text }),
-                Waiting::Continue(key.into()),
-            ));
+            let mut args = json!({ "chat": key, "text": text });
+            let tokens: Vec<&str> = images.iter().map(String::as_str).collect();
+            let files = self.attachments.take(&tokens);
+            self.attachments.drop_ended();
+            if !files.is_empty() {
+                args["attachments"] = Value::Array(files);
+            }
+            out.push(self.call("chat.send", args, Waiting::Continue(key.into())));
         }
         out
     }
@@ -676,15 +688,16 @@ impl ShellPane {
 
     /// `agent.start` for the app (its own buttons): nothing when one is already starting.
     pub fn start_agent(&mut self, s: Start) -> Vec<Out> {
-        self.start_from(s, false)
+        self.start_from(s, false, Vec::new())
     }
 
-    fn start_from(&mut self, s: Start, dialog: bool) -> Vec<Out> {
-        self.start_on(s, dialog, None, None, None, false)
+    fn start_from(&mut self, s: Start, dialog: bool, images: Vec<String>) -> Vec<Out> {
+        self.start_on(s, dialog, None, None, None, false, images)
     }
 
     /// [`Self::start_from`] on a model, reasoning level or mode picked in the dialog, or in a new
-    /// worktree of the folder's repository.
+    /// worktree of the folder's repository; `images`, the dialog's, go with the first message.
+    #[allow(clippy::too_many_arguments)]
     fn start_on(
         &mut self,
         s: Start,
@@ -693,6 +706,7 @@ impl ShellPane {
         level: Option<String>,
         mode: Option<String>,
         worktree: bool,
+        images: Vec<String>,
     ) -> Vec<Out> {
         if self.starting {
             return match dialog {
@@ -729,12 +743,36 @@ impl ShellPane {
         if worktree {
             args["worktree"] = json!(true);
         }
+        let tokens: Vec<&str> = images.iter().map(String::as_str).collect();
+        let files = self.attachments.get(&tokens);
+        if !files.is_empty() {
+            args["attachments"] = Value::Array(files);
+        }
         vec![self.call("agent.start", args, Waiting::Start { start: s, dialog })]
     }
 
     /// A page → host envelope the island bridge let through (`Inbound::App`).
     pub fn on_page(&mut self, env: &Envelope) -> Vec<Out> {
+        // An image pasted or dropped in the new agent dialog, handed over: once whole, v2 is
+        // given it as one of the dialog's files (its path the token), which v2 draws as a chip.
+        if let Some(reply) = self.attachments.answer(env) {
+            let token = env.b.as_ref().and_then(|b| b["token"].as_str());
+            let file = match (env.t.as_str(), reply.ok, token) {
+                ("attach.end", Some(true), Some(token)) => self
+                    .attachments
+                    .name(token)
+                    .map(|n| json!({ "op": "newFiles", "files": [{ "name": n, "path": token }] })),
+                _ => None,
+            };
+            let mut out = vec![Out::Page(reply)];
+            out.extend(file.and_then(|f| self.to_page(state::area_msg(f))));
+            return out;
+        }
         let b = env.b.clone().unwrap_or(Value::Null);
+        let images = match (env.t.as_str(), b["page"].as_str()) {
+            ("shell.pageMsg", Some("v2")) => state::dialog_images(&b["msg"]),
+            _ => Vec::new(),
+        };
         let ask = match (env.t.as_str(), b["page"].as_str()) {
             ("shell.openChat", _) => match b["chat"].as_str() {
                 Some(chat) if !chat.is_empty() => Ask::Show(chat.to_string()),
@@ -760,6 +798,8 @@ impl ShellPane {
         match ask {
             Ask::Show(chat) => self.show(&chat),
             Ask::NewAgent => {
+                // A dialog opened anew has no files: the last one's images go.
+                self.attachments = Attachments::default();
                 let data = self.shell.new_agent_with(&self.folder, &self.picked);
                 let mut out: Vec<Out> = self
                     .to_page(state::area_msg(json!({ "op": "newAgent", "data": data })))
@@ -794,14 +834,14 @@ impl ShellPane {
                 out
             }
             Ask::Folder => vec![Out::App(App::PickFolder)],
-            Ask::Start(s) => self.start_from(s, true),
+            Ask::Start(s) => self.start_from(s, true, images),
             Ask::StartWith {
                 start,
                 model,
                 level,
                 mode,
                 worktree,
-            } => self.start_on(start, true, model, level, mode, worktree),
+            } => self.start_on(start, true, model, level, mode, worktree, images),
             Ask::Close { chat, stop } => self.close(&chat, stop),
             Ask::Forget(chat) => self.forget(&self.key_of(&chat)),
             Ask::Rename { chat, nickname } => self.rename(&self.key_of(&chat), &nickname),
@@ -834,7 +874,7 @@ impl ShellPane {
                     Waiting::Earlier { account, cwd },
                 )]
             }
-            Ask::ResumeWith { chat, prompt } => self.resume_with(&chat, prompt),
+            Ask::ResumeWith { chat, prompt } => self.resume_with(&chat, prompt, images),
             Ask::Nothing => vec![],
         }
     }
@@ -1058,10 +1098,17 @@ impl ShellPane {
                         let msg = state::earlier(&rows, &account, &cwd, &folder);
                         self.to_page(msg).into_iter().collect()
                     }
-                    (Waiting::ResumeWith { chat, prompt }, Ok(v)) => {
+                    (
+                        Waiting::ResumeWith {
+                            chat,
+                            prompt,
+                            images,
+                        },
+                        Ok(v),
+                    ) => {
                         let key = key_in(&v, &chat);
                         let mut out = vec![called("chat.resume", &key, None)];
-                        out.extend(self.resumed(&key, prompt));
+                        out.extend(self.resumed(&key, prompt, &images));
                         out
                     }
                     (Waiting::ResumeWith { chat, .. }, Err(e)) => {
@@ -1099,6 +1146,8 @@ impl ShellPane {
                         let mut out = Vec::new();
                         match chat {
                             Ok(chat) => {
+                                // Gone with it; the others whole were taken off the dialog.
+                                self.attachments.drop_ended();
                                 if dialog {
                                     out.extend(self.to_page(state::new_done(None)));
                                 }

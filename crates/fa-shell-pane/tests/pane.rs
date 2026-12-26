@@ -1544,6 +1544,85 @@ fn a_folder_picked_in_the_dialog_is_listed_first_and_the_agent_starts_there() {
     assert_eq!(n, 3);
 }
 
+/// An image pasted or dropped in the new agent dialog (attach.begin, attach.chunk, attach.end)
+/// becomes one of v2's dialog files (`newFiles`, its path the token), and the token in
+/// `newStart {files}` takes the image to the hub with `agent.start`. A start that fails keeps the
+/// image for "Başlat" again; one that starts takes it; a dialog opened anew has none.
+#[test]
+fn an_image_put_in_the_new_agent_dialog_goes_with_the_first_message() {
+    let mut pane = ShellPane::new("/w/app", "/v2/tools/");
+    pane.on_page_ready();
+    pane.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let ask = |id: u32, t: &str, b: Value| Envelope::request(t, id, Some(b));
+    let hand_over = |pane: &mut ShellPane, name: &str| {
+        let out = pane.on_page(&ask(
+            1,
+            "attach.begin",
+            json!({"name": name, "mime": "image/png", "size": 4}),
+        ));
+        let r = posts(&out)[0].clone();
+        assert_eq!((r.re, r.ok), (Some(1), Some(true)), "{r:?}");
+        let token = r.b.unwrap()["token"].as_str().unwrap().to_string();
+        let out = pane.on_page(&ask(
+            2,
+            "attach.chunk",
+            json!({"token": token, "seq": 0, "data": "AQIDBA=="}),
+        ));
+        assert_eq!(posts(&out)[0].ok, Some(true));
+        let out = pane.on_page(&ask(3, "attach.end", json!({"token": token})));
+        let p = posts(&out);
+        assert_eq!(
+            (p.len(), p[0].re, p[0].ok),
+            (2, Some(3), Some(true)),
+            "{p:?}"
+        );
+        // v2 is given it as a file of the dialog.
+        assert_eq!(
+            p[1].b.as_ref().unwrap()["msg"],
+            json!({"type": "areaMsg", "area": AREA,
+                   "msg": {"op": "newFiles", "files": [{"name": name, "path": token}]}})
+        );
+        token
+    };
+    let token = hand_over(&mut pane, "shot.png");
+    let image = json!([{"name": "shot.png", "mimeType": "image/png", "data": "AQIDBA=="}]);
+
+    let start =
+        area(json!({"op": "newStart", "account": "work", "task": "look", "files": [token]}));
+    let c = pane.on_page(&start);
+    let c = calls(&c);
+    assert_eq!(c[0].op, "agent.start");
+    assert_eq!(c[0].args["attachments"], image);
+    // Refused: the image is still there for the next "Başlat".
+    pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Err("no".into()),
+    });
+    let c = pane.on_page(&start);
+    let c = calls(&c);
+    assert_eq!(c[0].args["attachments"], image);
+    // Started: it went.
+    pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:7", "state": "starting"})),
+    });
+    let c = pane.on_page(&start);
+    let c = calls(&c);
+    assert!(c[0].args.get("attachments").is_none());
+    pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:8", "state": "starting"})),
+    });
+
+    // A dialog opened anew starts with no images.
+    let token = hand_over(&mut pane, "two.png");
+    pane.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let start = area(json!({"op": "newStart", "account": "work", "files": [token]}));
+    let c = pane.on_page(&start);
+    let c = calls(&c);
+    assert!(c[0].args.get("attachments").is_none(), "{:?}", c[0].args);
+}
+
 #[test]
 fn the_sign_in_text_has_the_hubs_command_on_its_own_and_makes_none_up() {
     use fa_shell_pane::state::sign_in_text;
