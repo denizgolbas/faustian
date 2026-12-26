@@ -2387,6 +2387,69 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
     r.end(steps, "quit");
 }
 
+/// The new agent dialog's work mode ("Çalışma şekli") is the one the new chat starts in: "Önce
+/// plan" starts in Claude Code's plan mode (the hub sets it before the first message, so the
+/// first turn already runs in it); "Otomatik" acts without asking, so the hub starts in the
+/// default and the chat says why.
+#[test]
+fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let start_in = |mode: &str, task: &str| -> Result<(), String> {
+            let after = r.seq()?;
+            let pressed = shell(
+                "const b = [...document.querySelectorAll('#root button')]\
+                   .find(b => b.textContent.includes('Yeni ajan')); \
+                 if (!b) return 'none'; b.click(); return 'pressed';",
+            )?;
+            assert_eq!(pressed, "pressed");
+            r.event("new_agent_dialog", after)?;
+            let picked = shell(&format!(
+                "const a = [...document.querySelectorAll('.na-modal .seg a')]\
+                   .find(a => a.textContent.trim() === {}); \
+                 if (!a) return 'none'; a.click(); \
+                 const on = [...document.querySelectorAll('.na-modal .seg a.on')]\
+                   .map(a => a.textContent.trim()); return on.includes({0}) ? 'picked' : on.join(', ');",
+                json!(mode)
+            ))?;
+            assert_eq!(picked, "picked", "{mode}");
+            let started = shell(&format!(
+                "const ta = document.querySelector('.na-modal textarea.txt'); \
+                 const go = [...document.querySelectorAll('.na-modal .foot button')]\
+                   .find(b => b.textContent.trim().startsWith('Başlat')); \
+                 if (!ta || !go) return 'none'; ta.value = {}; \
+                 ta.dispatchEvent(new Event('input', {{ bubbles: true }})); go.click(); \
+                 return 'started';",
+                json!(task)
+            ))?;
+            assert_eq!(started, "started");
+            r.event("chat_started", after)?;
+            r.event("chat_ready", after)?;
+            Ok(())
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        // The stand-in says the mode its turn ran in ("options?").
+        start_in("Önce plan", "options? planla")?;
+        // (Streamed: what is drawn may stop in the middle of the word, so the whole one.)
+        drawn(&r, "[mode=plan ")
+            .map_err(|e| format!("the first turn does not run in plan mode: {e}"))?;
+        start_in("Otomatik", "options? hemen")?;
+        drawn(&r, "[mode=default ")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "sormadan iş yapar", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the chat does not say why it is not automatic: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's account cards show no usage bars: the 5-hour and weekly limits are
 /// not read, so v2's empty bars ("—"), their header note and "kullanımı okunamıyor" are not
 /// shown; the account's name and the model it starts on are.
