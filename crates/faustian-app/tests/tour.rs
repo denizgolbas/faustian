@@ -545,6 +545,8 @@ struct Words {
     copied: &'static str,
     /// The sign-in notice of a fresh account folder: Claude Code opens on its sign-in.
     opens_sign_in: &'static str,
+    /// How the notice of an adapter of another version (0.100.0) begins.
+    old_adapter: &'static str,
 }
 
 const TR: Words = Words {
@@ -587,6 +589,7 @@ const TR: Words = Words {
     copy_command: "Komutu kopyala",
     copied: "Kopyalandı",
     opens_sign_in: "Claude giriş ekranını açar.",
+    old_adapter: "Claude Code'un kurulu ACP bağdaştırıcısı 0.100.0 sürümünde;",
 };
 
 const EN: Words = Words {
@@ -629,6 +632,7 @@ const EN: Words = Words {
     copy_command: "Copy the command",
     copied: "Copied",
     opens_sign_in: "Claude opens on its sign-in.",
+    old_adapter: "Claude Code's ACP adapter 0.100.0 is installed;",
 };
 
 /// Waits until the hub wrote down that exactly `texts` wait in a chat (`queued` in one of
@@ -1575,6 +1579,30 @@ fn from_a_bare_computer(w: &Words) {
         assert_eq!(chat["why"], json!([]), "{chat}");
         let said = text_of(d, "chat", "#fa-live")?;
         assert!(said.contains("echo: merhaba"), "{said}");
+        // The adapter installed is an older one than Faustian is tried with: the chat says so
+        // once, in the user's language, with the command that installs the one tried under
+        // it to copy (not in the line).
+        let old = d.chat(
+            "const n = [...document.querySelectorAll('#log > .notice')]\
+               .find((n) => n.textContent.includes('0.100.0')); \
+             if (!n) return null; const c = n.querySelector('pre.cmd'); \
+             const line = n.cloneNode(true); for (const x of line.querySelectorAll('pre')) x.remove(); \
+             return [line.textContent.trim(), c ? c.querySelector('code').textContent : null, \
+               !!(c && c.querySelector('button.copy'))];",
+        )?;
+        assert!(
+            old[0]
+                .as_str()
+                .is_some_and(|l| l.starts_with(w.old_adapter) && !l.contains("npm")),
+            "{old}"
+        );
+        assert!(
+            old[1]
+                .as_str()
+                .is_some_and(|c| c.starts_with("npm install --prefix")),
+            "{old}"
+        );
+        assert_eq!(old[2], true, "{old}");
         // The first screen is gone with the chat there.
         assert_eq!(
             d.shell(

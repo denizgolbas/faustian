@@ -58,7 +58,7 @@ pub struct Account {
     /// `tool` (`claude`, …).
     pub tool: Option<String>,
     /// `signIn {command, then}` for one signed out: the command to paste into a terminal, and
-    /// what to type in the tool once it opens (`/login`).
+    /// what to type in the tool once it opens (`/login`; none when it opens its sign-in by itself).
     pub sign_in: Option<Value>,
     /// `plan`: the sign-in's plan ("Claude Max"), when the hub can tell.
     pub plan: Option<String>,
@@ -940,18 +940,21 @@ pub fn sign_in_text(sign_in: Option<&Value>) -> String {
             .filter(|t| !t.is_empty())
     };
     match field("command") {
-        Some(command) => {
-            let then = field("then").unwrap_or("/login");
-            if language() == Lang::Tr {
-                format!(
-                    "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca {then} yaz, sonra kutuyu yeniden aç:\n{command}"
-                )
-            } else {
-                format!(
-                    "This account is signed out. Run this in a terminal, type {then} when Claude opens, then open the dialog again:\n{command}"
-                )
-            }
-        }
+        // `then` only when Claude does not open its sign-in by itself (a fresh account folder).
+        Some(command) => match (field("then"), language() == Lang::Tr) {
+            (Some(then), true) => format!(
+                "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca {then} yaz, sonra kutuyu yeniden aç:\n{command}"
+            ),
+            (Some(then), false) => format!(
+                "This account is signed out. Run this in a terminal, type {then} when Claude opens, then open the dialog again:\n{command}"
+            ),
+            (None, true) => format!(
+                "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır; Claude giriş ekranını açar. Sonra kutuyu yeniden aç:\n{command}"
+            ),
+            (None, false) => format!(
+                "This account is signed out. Run this in a terminal; Claude opens on its sign-in. Then open the dialog again:\n{command}"
+            ),
+        },
         None => say(
             "Bu hesabın oturumu kapalı; giriş komutu alınamadı.",
             "This account is signed out; how to sign in could not be read.",

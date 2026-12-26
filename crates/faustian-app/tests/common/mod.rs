@@ -118,7 +118,8 @@ impl Scratch {
 
     /// Installs one of the things an agent runs on in the folders of [`Scratch::bare`], as its
     /// owner would between two tries: `claude` (a file the program search takes for it, never
-    /// run), `adapter` (its entry point, as npm puts it) or `node`. `node` is a copy of
+    /// run), `adapter` (its entry point, as npm puts it, of an older version, 0.100.0, than
+    /// Faustian is tried with) or `node`. `node` is a copy of
     /// `stand_in`, the stand-in agent's program: the hub runs "node <the adapter>", which is
     /// then the stand-in agent, so a start on the real agent's path ends with an agent that
     /// answers.
@@ -139,6 +140,12 @@ impl Scratch {
                     .join("adapters/node_modules/@agentclientprotocol/claude-agent-acp/dist");
                 std::fs::create_dir_all(&dist).unwrap();
                 std::fs::write(dist.join("index.js"), "").unwrap();
+                // An older one than Faustian is tried with: the hub says so as a chat starts.
+                std::fs::write(
+                    dist.parent().unwrap().join("package.json"),
+                    r#"{"name": "@agentclientprotocol/claude-agent-acp", "version": "0.100.0"}"#,
+                )
+                .unwrap();
             }
             "node" => {
                 std::fs::copy(stand_in, program("node")).unwrap();
