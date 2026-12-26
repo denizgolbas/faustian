@@ -173,7 +173,7 @@ pub fn page_meta(meta: &Value) -> Value {
     if let Some(Value::Array(rows)) = out.get_mut("options") {
         for row in rows.iter_mut() {
             hold_back_automatic(row);
-            effort_words(row);
+            option_words(row);
         }
     }
     // faustiand's `outcome` (with `resetsAt` on a limit): v2's page draws an interrupted or
@@ -226,20 +226,19 @@ pub fn page_meta(meta: &Value) -> Value {
 }
 
 /// The reasoning effort's row (`category` "thought_level") with its levels in the user's
-/// language: the agent names them in English ("High"); the chip and the menu draw the names,
-/// the values stay what the agent is set with.
-fn effort_words(row: &mut Value) {
-    if row["category"] != "thought_level" {
-        return;
-    }
+/// language, and the model's ("model") with its default so named: the agent names them in
+/// English ("High", "Default (recommended)"); the chip and the menu draw the names, the values
+/// stay what the agent is set with.
+fn option_words(row: &mut Value) {
+    let name_of: fn(outcome::Lang, &str, &str) -> String = match row["category"].as_str() {
+        Some("thought_level") => crate::notice::effort_name,
+        Some("model") => crate::notice::model_name,
+        _ => return,
+    };
     let lang = outcome::language();
     let say = |value: &Value, name: &Value| {
         let value = value.as_str().unwrap_or("");
-        json!(crate::notice::effort_name(
-            lang,
-            value,
-            name.as_str().unwrap_or(value)
-        ))
+        json!(name_of(lang, value, name.as_str().unwrap_or(value)))
     };
     let current = say(&row["current"], &row["currentName"]);
     row["currentName"] = current;

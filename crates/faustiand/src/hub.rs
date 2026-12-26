@@ -1277,10 +1277,11 @@ impl Hub {
         self.save_wanted.notified().await;
     }
 
-    /// Writes the chats that changed since they were last saved.
+    /// Writes the chats that changed since they were last saved. One that cannot be written is
+    /// said so in it (`not_saved`) until it is written again.
     pub fn save_dirty(&self) {
         let _saving = self.saving.lock().unwrap();
-        let todo: Vec<crate::store::Saved> = self
+        let todo: Vec<(crate::store::Saved, bool)> = self
             .chats
             .lock()
             .unwrap()
@@ -1294,17 +1295,27 @@ impl Hub {
                     .as_ref()
                     .map(|s| s.0.clone())
                     .or_else(|| e.session.saved_session.clone());
-                e.chat.to_saved(sid)
+                (e.chat.to_saved(sid), e.chat.save_failing())
             })
             .collect();
-        for s in todo {
-            if let Err(e) = self.store.save(&s) {
-                // Tried again with the next change. The error names no content.
-                (self.say)(
-                    "chats.save_failed",
-                    json!({"chat": s.key, "error": e.to_string()}),
-                );
-                self.with_chat(&s.key, |e| e.chat.dirty = true);
+        for (s, failing) in todo {
+            match self.store.save(&s) {
+                Err(e) => {
+                    // Tried again with the next change. The error names no content.
+                    (self.say)(
+                        "chats.save_failed",
+                        json!({"chat": s.key, "error": e.to_string()}),
+                    );
+                    self.with_chat(&s.key, |c| {
+                        c.chat.not_saved(&e.to_string());
+                        c.chat.dirty = true;
+                    });
+                }
+                // Its notice is done with; that change is the next save's.
+                Ok(()) if failing => {
+                    self.with_chat(&s.key, |c| c.chat.saved_again());
+                }
+                Ok(()) => {}
             }
         }
     }

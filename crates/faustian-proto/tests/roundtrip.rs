@@ -463,6 +463,15 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(v2.code.as_deref(), Some("adapter_from_v2"));
     assert_eq!(v2.args.unwrap()["command"], "npm install x");
+    // The chat could not be written to its file: said once, resolved once it is written again.
+    let unsaved: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-5c",
+            "text": "This chat could not be saved (Permission denied (os error 13)).",
+            "code": "not_saved", "args": {"error": "Permission denied (os error 13)"},
+            "resolved": true}))
+        .unwrap();
+    assert_eq!(unsaved.code.as_deref(), Some("not_saved"));
+    assert_eq!(unsaved.resolved, Some(true));
     // A turn failed because the account's sign-in ended: how to sign in again.
     let again: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-4",

@@ -394,6 +394,104 @@ fn users(page: &Value) -> Vec<String> {
         .collect()
 }
 
+/// A chat that cannot be written (its folder made read-only) says so in it, once
+/// (`not_saved {error}`), and goes on in memory; once the folder can be written again the next
+/// try writes it, its notice done with (`resolved`).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_that_cannot_be_saved_says_so_until_it_is() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let chat = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy()}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    file_until(&root, 1, |v| v["key"] == chat.as_str()).await;
+    let chats = root.path().join("chats");
+    let mode = |m: u32| std::fs::set_permissions(&chats, std::fs::Permissions::from_mode(m));
+    mode(0o500).unwrap();
+    // A user the mode does not hold back (root) cannot see this.
+    if std::fs::write(chats.join("probe"), "").is_ok() {
+        let _ = std::fs::remove_file(chats.join("probe"));
+        mode(0o700).unwrap();
+        stop(c, &root).await;
+        return;
+    }
+    let not_saved = |p: &Value| {
+        p["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["code"] == "not_saved")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+
+    let (_, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    c.call_raw("chat.send", json!({"chat": chat, "text": "hello"}))
+        .await
+        .unwrap();
+    assert_eq!(turn(&mut events).await, "echo: hello");
+    let page = page_until(&c, &chat, |p| !not_saved(p).is_empty()).await;
+    let said = not_saved(&page);
+    assert_eq!(said.len(), 1, "once: {said:?}");
+    let n = &said[0];
+    assert!(!n["args"]["error"].as_str().unwrap().is_empty(), "{n}");
+    assert!(
+        n["text"].as_str().unwrap().contains("could not be saved"),
+        "{n}"
+    );
+    assert!(n.get("resolved").is_none(), "{n}");
+    // It goes on: another turn, still said once.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
+        .await
+        .unwrap();
+    assert_eq!(turn(&mut events).await, "echo: again");
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(not_saved(&page).len(), 1, "{page}");
+    let on_disk = std::fs::read(chats.join("1.json")).unwrap();
+    let on_disk: Value = serde_json::from_slice(&on_disk).unwrap();
+    assert_eq!(on_disk["items"].as_array().map(Vec::len), Some(0));
+
+    // Writable again: written by the next try, the notice done with.
+    mode(0o700).unwrap();
+    let saved = file_until(&root, 1, |v| {
+        v["items"].as_array().is_some_and(|i| {
+            i.iter()
+                .any(|i| i["code"] == "not_saved" && i["resolved"] == true)
+        })
+    })
+    .await;
+    let users: Vec<&str> = saved["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "user")
+        .filter_map(|i| i["text"].as_str())
+        .collect();
+    assert_eq!(users, ["hello", "again"], "nothing lost");
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(not_saved(&page)[0]["resolved"], true, "{page}");
+    drop(events);
+    stop(c, &root).await;
+}
+
 /// A message that waited when the hub died is not lost: it is saved at once, comes back in the
 /// queue held, and is not sent by itself; a new message goes past it; the user sends it
 /// (`chat.steer`) when they want.

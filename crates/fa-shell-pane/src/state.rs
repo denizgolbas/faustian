@@ -130,7 +130,16 @@ impl Account {
                 .filter(|p| !p.trim().is_empty())
                 .or_else(|| signed_in_as(&row["auth"])),
             running: row["running"].as_u64().unwrap_or(0),
-            models: choices(&row["models"]),
+            // "Varsayılan model" for the one the agent picks itself ("Default (recommended)").
+            models: choices(&row["models"])
+                .into_iter()
+                .map(|mut c| {
+                    let value = c["value"].as_str().unwrap_or("").to_string();
+                    let name = c["name"].as_str().unwrap_or("").to_string();
+                    c["name"] = json!(fa_chat_pane::notice::model_name(language(), &value, &name));
+                    c
+                })
+                .collect(),
             model: s("model").unwrap_or_default(),
             // The reasoning efforts in the user's language ("yüksek"; the agent says "High").
             levels: choices(&row["levels"])
