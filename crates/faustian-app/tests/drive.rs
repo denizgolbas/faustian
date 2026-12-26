@@ -263,7 +263,7 @@ fn a_chat_whose_agent_cannot_start_shows_why_as_an_error() {
         open_chat(&r)?;
         let failed = r.call(
             "island.wait_for",
-            json!({"selector": "#log > .notice.fa-failed", "text": "send your message again",
+            json!({"selector": "#log > .notice.fa-failed", "text": "mesajını yeniden gönder",
                 "timeout_ms": 20000}),
         )?;
         let text = failed["text"].as_str().unwrap_or_default().to_string();
