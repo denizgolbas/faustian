@@ -190,7 +190,7 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     // The tools; the team lists itself, not the chat outside it.
     let tools = said(&c, &mine, Some("team-tools"), "team-tools").await;
     assert!(
-        tools.ends_with(" [tools list_chats,read_chat,send_message]"),
+        tools.ends_with(" [tools list_chats,read_chat,send_message,start_agent]"),
         "{tools}"
     );
     let listed = said(
@@ -242,7 +242,10 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     #[cfg(unix)]
     {
         assert_eq!(hello(&root, &token)["ok"], true);
-        let forged = format!("{}0", &token[..63]);
+        // Its last digit changed (to another one: never the token itself).
+        let last = if token.ends_with('0') { '1' } else { '0' };
+        let forged = format!("{}{last}", &token[..63]);
+        assert_ne!(forged, token);
         for t in [forged.as_str(), ""] {
             let h = hello(&root, t);
             assert_eq!(h["error"]["code"], "team_off", "{h}");

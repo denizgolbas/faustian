@@ -83,7 +83,23 @@
           "description": "Its agent's settings, as the agent offers them (ACP configOptions): {id, name, category, current, currentName, choices: [{value, name, automatic?}]}; automatic: true marks a choice that lets the agent act without asking (chat.option sets it only when confirmed). None while no agent runs. chat.option sets one."
         },
         "startedBy": {
-          "type": "object"
+          "type": "object",
+          "description": "The team chat whose agent started this one (start_agent): {chat, name}, with closed: true while that chat is closed or deleted (then this one starts no agents).",
+          "properties": {
+            "chat": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "closed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "chat",
+            "name"
+          ]
         },
         "you": {
           "type": "boolean"
@@ -692,7 +708,7 @@
           },
           "team": {
             "type": "boolean",
-            "description": "Start with the team on (\"Ekip\"; false by default): its agent gets the hub's MCP server (list_chats, read_chat), through which it sees the other team chats; a chat without it sees none and is seen by none. Saved with the chat."
+            "description": "Start with the team on (\"Ekip\"; false by default): its agent gets the hub's MCP server (list_chats, read_chat, send_message, start_agent), through which it sees and writes to the other team chats and starts new ones; a chat without it sees none and is seen by none. Saved with the chat; chat.team turns it on or off later."
           }
         },
         "required": [
@@ -1748,6 +1764,96 @@
         },
         "required": [
           "chat"
+        ]
+      }
+    },
+    {
+      "name": "chat.team",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the chat page's Ekip switch only"
+      },
+      "description": "Turns a chat's team (\"Ekip\") on or off. On: its agent gets the team tools with its next session (note says so when one runs now). Off: at once its agent's team tools open nothing, what it waits for from other team chats ends and the team messages waiting in it are dropped. Saved with the chat; its row and meta (team) say so.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "on": {
+            "type": "boolean",
+            "description": "On (true) or off (false)."
+          }
+        },
+        "required": [
+          "chat",
+          "on"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "team": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat",
+          "team"
+        ]
+      }
+    },
+    {
+      "name": "team.stop",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the chat page's Ekibi durdur only"
+      },
+      "description": "Stops a team: the chat and every open chat its agents started (startedBy), down the chain. Their running turns stop, the team messages waiting in them and the answers they wait for end, and their team is off (chat.team turns it on again). The chats stay open.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "stopped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The chats stopped: this one first, then the ones started down its chain."
+          }
+        },
+        "required": [
+          "chat",
+          "stopped"
         ]
       }
     }

@@ -411,7 +411,7 @@ pub struct AgentStartArgs {
     /// What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image (at most 5 MiB); of any other type (application/octet-stream without one) a file kept by the hub, never executable (at most 5 MiB; a bigger one goes only by its path). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it (with its type when known) and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<AgentStartArgsAttachments>>,
-    /// Start with the team on ("Ekip"; false by default): its agent gets the hub's MCP server (list_chats, read_chat), through which it sees the other team chats; a chat without it sees none and is seen by none. Saved with the chat.
+    /// Start with the team on ("Ekip"; false by default): its agent gets the hub's MCP server (list_chats, read_chat, send_message, start_agent), through which it sees and writes to the other team chats and starts new ones; a chat without it sees none and is seen by none. Saved with the chat; chat.team turns it on or off later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<bool>,
 }
@@ -939,6 +939,39 @@ pub struct ChatForgetArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatForgetData {
     pub chat: String,
+}
+
+/// `chat.team` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatTeamArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// On (true) or off (false).
+    pub on: bool,
+}
+
+/// `chat.team` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatTeamData {
+    pub chat: String,
+    pub team: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// `team.stop` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamStopArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+}
+
+/// `team.stop` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TeamStopData {
+    pub chat: String,
+    /// The chats stopped: this one first, then the ones started down its chain.
+    pub stopped: Vec<String>,
 }
 
 /// `accounts.list` arguments.
@@ -3000,7 +3033,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "timeoutSeconds", kind: "integer", required: false, cli: false, description: "How long to wait (45 by default)." },
             ArgInfo { name: "sessionId", kind: "string", required: false, cli: true, description: "Continue this earlier chat of the account instead of starting a new one." },
             ArgInfo { name: "attachments", kind: "array", required: false, cli: false, description: "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image (at most 5 MiB); of any other type (application/octet-stream without one) a file kept by the hub, never executable (at most 5 MiB; a bigger one goes only by its path). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it (with its type when known) and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED)." },
-            ArgInfo { name: "team", kind: "boolean", required: false, cli: false, description: "Start with the team on (\"Ekip\"; false by default): its agent gets the hub's MCP server (list_chats, read_chat), through which it sees the other team chats; a chat without it sees none and is seen by none. Saved with the chat." },
+            ArgInfo { name: "team", kind: "boolean", required: false, cli: false, description: "Start with the team on (\"Ekip\"; false by default): its agent gets the hub's MCP server (list_chats, read_chat, send_message, start_agent), through which it sees and writes to the other team chats and starts new ones; a chat without it sees none and is seen by none. Saved with the chat; chat.team turns it on or off later." },
         ],
         has_data: false,
     },
@@ -3450,6 +3483,49 @@ pub const OPS: &[OpInfo] = &[
         feature: None,
         cli: Cli::Path(&["forget"]),
         description: "Deletes a chat: its agent ends, it leaves the Chats list (chat.gone) and its saved items are removed from disk. Its key is not given to another chat. It cannot be undone.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.team",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's Ekip switch only"),
+        description: "Turns a chat's team (\"Ekip\") on or off. On: its agent gets the team tools with its next session (note says so when one runs now). Off: at once its agent's team tools open nothing, what it waits for from other team chats ends and the team messages waiting in it are dropped. Saved with the chat; its row and meta (team) say so.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "on", kind: "boolean", required: true, cli: false, description: "On (true) or off (false)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "team.stop",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's Ekibi durdur only"),
+        description: "Stops a team: the chat and every open chat its agents started (startedBy), down the chain. Their running turns stop, the team messages waiting in them and the answers they wait for end, and their team is off (chat.team turns it on again). The chats stay open.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
         ],
