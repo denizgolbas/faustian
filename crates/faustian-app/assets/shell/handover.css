@@ -1,0 +1,10 @@
+/* The hand-over menu (handover.js), in the look of v2's row menu (ajanlar.css `.rowmenu`); it
+   sits on the body, outside the area v2 draws again. */
+.fa-handover { position: fixed; z-index: 60; min-width: 220px; max-width: 320px; padding: 4px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--line2); box-shadow: 0 10px 30px var(--shadow); display: flex; flex-direction: column; }
+.fa-handover .fa-h-title, .fa-handover .fa-h-none { padding: 6px 9px 4px; font-size: 11.5px; color: var(--tx3); }
+.fa-handover .o { all: unset; display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 7px; font-size: 12.5px; color: var(--tx); cursor: pointer; }
+.fa-handover .o:hover:not([disabled]), .fa-handover .o:focus-visible { background: var(--bg4); }
+.fa-handover .o[disabled] { cursor: default; color: var(--tx3); }
+.fa-handover .fa-h-dot { flex: none; font-size: 10px; }
+.fa-handover .fa-h-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-handover .fa-h-why { flex: none; font-size: 11px; color: var(--tx3); }

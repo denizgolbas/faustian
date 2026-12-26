@@ -1170,35 +1170,86 @@ fn the_shells_handover_opens_the_chats_account_menu() {
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        // The menu's rows as "name|why|disabled"; the menu is not where the chat's island lies
+        // over the shell (it would be covered).
+        let menu = || -> Result<Value, String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".fa-handover button.o", "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("no hand-over menu: {e}"))?;
+            let clear = shell(
+                "const m = document.querySelector('.fa-handover').getBoundingClientRect(); \
+                 const slot = document.querySelector('#root .ajan .slot'); \
+                 const s = slot ? slot.getBoundingClientRect() : null; \
+                 if (!s || s.width < 1) return 'no chat place'; \
+                 return m.left < s.right && m.right > s.left && m.top < s.bottom && m.bottom > s.top \
+                   ? 'under the chat' : 'clear';",
+            )?;
+            assert_eq!(clear, "clear");
+            shell(
+                "return [...document.querySelectorAll('.fa-handover button.o')].map((o) => \
+                   [o.querySelector('.fa-h-name').textContent, \
+                    (o.querySelector('.fa-h-why') || {}).textContent || '', o.disabled].join('|'));",
+            )
+        };
         let old = chat(&r, "merhaba")?;
-        let after = r.seq()?;
-        // The chat header's "Devret" (clicked as the page would: the app's stylesheet may still
-        // hide it).
-        let clicked = r.call(
-            "island.eval",
-            json!({"island": "shell", "js": "const b = [...document.querySelectorAll('#root .ajan .chead button')] \
-                .find((b) => b.textContent.trim() === 'Devret'); if (b) b.click(); return !!b;"}),
-        )?;
-        assert_eq!(clicked, true, "no \"Devret\" in the chat header");
-        let asked = r.event("chat_pick_account", after)?;
-        assert_eq!(asked["chat"], json!(old), "{asked}");
-        // The chat's own menu, to pick from: nothing is handed over before a pick.
+        send(&r, "hit-limit")?;
+        // "Başka hesapla" on the row stopped by its limit: the other account, to pick.
         r.call(
             "island.wait_for",
-            json!({"selector": "#menu:not([hidden]) [data-pick]", "timeout_ms": 20000}),
-        )
-        .map_err(|e| format!("no account menu on the chat: {e}"))?;
-        let offered = r.call(
-            "island.eval",
-            json!({"js": "return [...document.querySelectorAll('#menu [data-pick]')].map(i => i.textContent);"}),
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l3 .onward",
+                "text": "Başka hesapla", "timeout_ms": 20000}),
         )?;
-        assert_eq!(offered, json!(["●claude-2"]));
+        shell("document.querySelector('#root .ajan .list .it .l3 .onward').click(); return true;")?;
+        assert_eq!(menu()?, json!(["claude-2||false"]));
+        let after = r.seq()?;
+        shell(
+            "document.querySelector('.fa-handover button.o[data-account=\"claude-2\"]').click(); \
+             return true;",
+        )?;
+        let called = r.event("chat_call", after)?;
+        assert_eq!(
+            (&called["method"], &called["chat"], &called["error"]),
+            (&json!("chat.handover"), &json!(old), &Value::Null),
+            "{called}"
+        );
+        let shown = r.event("chat_ready", after)?;
+        let new = shown["chat"].as_str().unwrap_or_default().to_string();
+        assert!(
+            !new.is_empty() && new != old,
+            "the new chat is shown: {shown}"
+        );
+        // The new chat's "Devret": the account at its limit is there but cannot be picked.
         r.call(
-            "island.click",
-            json!({"selector": "#menu [data-pick=\"0\"]"}),
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .row button.sm.ghost",
+                "text": "Devret", "timeout_ms": 20000}),
         )?;
-        let handed = r.event("chat_handed_over", after)?;
-        assert_eq!(handed["from"], json!(old), "{handed}");
+        shell(
+            "document.querySelector('#root .ajan .chead .row button.sm.ghost').click(); return true;",
+        )?;
+        let rows = menu()?;
+        let row = rows[0].as_str().unwrap_or_default();
+        assert!(
+            row.starts_with("claude|Limit doldu") && row.ends_with("|true"),
+            "{rows}"
+        );
+        // Escape shuts it; nothing was handed over.
+        let after = r.seq()?;
+        shell(
+            "document.querySelector('.fa-handover button.o').dispatchEvent(\
+               new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); \
+             return !!document.querySelector('.fa-handover');",
+        )
+        .and_then(|v| {
+            (v == json!(false))
+                .then_some(())
+                .ok_or(format!("still open: {v}"))
+        })?;
+        let since = r.call("events", json!({ "after": after }))?;
+        assert!(!since.to_string().contains("chat_call"), "{since}");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -1443,6 +1494,13 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         chat(&r, "merhaba")?;
+        // A single account: nowhere to hand the chat to, no "Devret" (handover.js, app.css).
+        let devret = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const b = [...document.querySelectorAll('#root .ajan .chead button')] \
+                .find((b) => b.textContent.trim() === 'Devret'); return b ? getComputedStyle(b).display : 'not drawn';"}),
+        )?;
+        assert_eq!(devret, "none");
         // The panel opens on "Değişiklikler" (the app's `compat.js`; v2's "Önizleme" has
         // nothing behind it and is hidden).
         let none = r.call(
