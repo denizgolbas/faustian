@@ -82,6 +82,9 @@ fn focus_view(island: &Island, name: &str, window: &mut Window, cx: &mut App) {
     let _ = (island, name);
 }
 
+/// Whether [`focus_view`] moved the OS focus into the island's web view (Windows).
+const MOVES_KEYS: bool = cfg!(windows);
+
 pub(super) struct FocusState {
     focus: Focus,
     /// The window's root: keys of every stop bubble to its handler.
@@ -93,6 +96,10 @@ pub(super) struct FocusState {
     pending: Vec<Effect>,
     started: bool,
     reported: Option<Owner>,
+    /// Windows: an island's web view has the OS focus, because the window asked the host to
+    /// give it or the page said it was clicked. Only then is there a keyboard to take back.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    keys_in_island: bool,
 }
 
 impl FocusState {
@@ -118,6 +125,7 @@ impl FocusState {
             pending: Vec::new(),
             started: false,
             reported,
+            keys_in_island: false,
         }
     }
 
@@ -246,11 +254,12 @@ impl AppWindow {
         for effect in effects {
             match effect {
                 Effect::FocusNative { stop } => {
-                    // Windows: an island's web view may have the keyboard, and it is a
-                    // window of its own. The GPUI window takes it back first, or the stop
-                    // would look focused while the keys went on to the page.
+                    // Windows: if an island's web view has the keyboard (it is a window of
+                    // its own), the GPUI window takes it back first, or the stop would look
+                    // focused while the keys went on to the page. Not otherwise: at the
+                    // start no island has it, and there is nothing to take.
                     #[cfg(windows)]
-                    if self.focus_state.native.is_none()
+                    if std::mem::take(&mut self.focus_state.keys_in_island)
                         && let Some(island) = self
                             .focus_island(focus::SHELL)
                             .or_else(|| self.focus_island(focus::CHAT))
@@ -272,6 +281,7 @@ impl AppWindow {
                         // The web view becomes first responder; then the page is told where.
                         focus_view(island, &name, window, cx);
                         island.post(&Focus::enter(entry, part.as_deref()).to_page_script());
+                        self.focus_state.keys_in_island = MOVES_KEYS;
                     }
                     self.focus_state.native = None;
                 }
@@ -284,6 +294,8 @@ impl AppWindow {
                     {
                         window.blur(cx);
                         report("focus_host", json!({"call": "blur"}));
+                        // The click gave the web view the OS focus by itself.
+                        self.focus_state.keys_in_island = MOVES_KEYS;
                     }
                 }
                 Effect::Run {
