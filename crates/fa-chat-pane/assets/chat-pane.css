@@ -13,7 +13,7 @@
   display: none !important;
 }
 
-/* The work mode ("Çalışma şekli", chat.option): only when the chat's agent offers a mode (the
+/* The work mode ("Kip", chat.option): only when the chat's agent offers a mode (the
    shim marks the page otherwise); the menu's "Faustian" section (auto approval, no hub op) is
    left out by the shim. */
 .fa-no-mode #bar [data-act="mode"],

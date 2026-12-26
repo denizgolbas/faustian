@@ -4,7 +4,6 @@
    - the chat header's "Kodda aç" (the plain `button.sm`; "Devret" is the ghost one): no
      editor yet;
    - the history's "İş olarak kaydet" (`saveJob`, the ghost button);
-   - in the new agent dialog: "İş olarak kaydet, zamanla…" (`saveJob`);
    - a chat's "Hepsini incele" (`act: reviewAll`): no review yet.
    The hand-over buttons ("Devret", "Başka hesapla" on a row stopped by its limit, the history's
    "Başka hesapla devam et" and its note), which open the app's account menu (handover.js), are
@@ -16,7 +15,6 @@
 .fa-one-account #root .ajan .it .dot.err ~ .onward,
 .fa-one-account #root .hs .acts > button:not(.primary),
 .fa-one-account #root .hs .end > .aj-note,
-.ajanlar .na-modal .foot > button.btn.ghost,
 #root .ajan .files .hd > button.sm,
 #root .ajan .pane > .row > button.sm {
   display: none !important;
@@ -90,10 +88,8 @@
 /* The new agent dialog's account cards: no usage is read from the service (that needs the
    account's token); the bars show only what an account's agents last said of its rate limit
    (fa-shell-pane's `h5`, `week`). A card without it has no bars and no "kullanımı okunamıyor"
-   in their place, and with no card having any the "çubuklar: 5 saat · hafta" is not shown; a
-   signed-out or full account still says so. */
+   in their place; a signed-out or full account still says so. */
 .ajanlar .na-modal .nacc > .b:not(:has(.bar:not(.none))),
-.ajanlar .na-modal .nsec:not(:has(.nacc .bar:not(.none))) .hd > .h-label + .faint,
 .ajanlar .na-modal .nacc:not(:has(.bar:not(.none))) .m > span:first-child:not(.err) {
   display: none !important;
 }
@@ -124,28 +120,4 @@
 }
 @media (max-width: 900px) {
   .fa-nochat .ajanlar.ajan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(100vh - 20px); height: auto; }
-}
-
-/* The new agent dialog's "Çalışma yeri" (Ana klasör / Yeni worktree, v2 draws it for a git
-   folder): faustiand's agent.start makes the new worktree and names its branch itself
-   (`faustian/<repo>-<n>`, from HEAD), so v2's field for a branch name is not shown. */
-.ajanlar .na-modal .opts > .wt > label.in {
-  display: none !important;
-}
-
-/* The dialog foot's "Ajanın adı:" while the shell pane gives no name (the hub names a new chat
-   when it starts it): an empty label is not shown. */
-.ajanlar .na-modal .foot .nm:has(> b:empty) {
-  display: none !important;
-}
-
-/* The dialog's work modes that act without asking: "Otomatik" (v2's `auto`, Claude Code's
-   bypassPermissions) and "Düzenlemeleri onayla" (`edits`, acceptEdits). The hub does not start a
-   chat in either (it starts in the default and says why), so the dialog shows only the ones it
-   starts in: "Her şeyi sor" and "Önce plan". v2 draws the modes as "Her şeyi sor",
-   ("Düzenlemeleri onayla",) "Otomatik", ("Önce plan"): the bracketed two only for Claude. */
-.ajanlar .na-modal .opts > .row > .seg > a:nth-child(2):nth-last-child(3),
-.ajanlar .na-modal .opts > .row > .seg > a:nth-child(3):nth-last-child(2),
-.ajanlar .na-modal .opts > .row > .seg > a:nth-child(2):last-child {
-  display: none !important;
 }

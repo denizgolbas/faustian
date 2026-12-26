@@ -34,6 +34,7 @@
     star: [['polygon', { points: '12 2.5 15 8.6 21.7 9.6 16.8 14.3 18 21 12 17.8 6 21 7.2 14.3 2.3 9.6 9 8.6' }]],
     spark: [['path', { d: 'M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8z' }]],
     flag: [['path', { d: 'M5 21V4' }], ['path', { d: 'M5 4h11l-2 4 2 4H5' }]],
+    shield: [['path', { d: 'M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z' }]],
   };
   const icon = (name, size) => svg('svg', { width: size || 14, height: size || 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ICONS[name].map(([t, a]) => svg(t, a)));
   const btn = (text, cls, onClick) => { const b = el('button', `btn ${cls || ''}`.trim()); b.type = 'button'; if (text) { b.append(document.createTextNode(text)); } if (onClick) { b.addEventListener('click', onClick); } return b; };
@@ -242,8 +243,10 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     if (m.op === 'newAgent') { openNew(m.data || {}, m.text || ''); return; }
     if (m.op === 'newAccounts') { if (nw && Array.isArray(m.accounts)) { nw.data.accounts = m.accounts; nw.data.best = m.best || null; drawNew(); } return; }
     if (m.op === 'newEarlier') { if (nw) { nw.earlier = { key: `${m.account}|${m.cwd || ''}`, list: Array.isArray(m.list) ? m.list : [] }; drawNew(); } return; }
+    // The folders as the hub read them after the dialog opened: the one picked stays picked.
+    if (m.op === 'newPlaces') { if (nw && Array.isArray(m.places)) { const cur = nw.data.places.find((p) => p.path === nw.cwd); nw.data.places = cur && !m.places.some((p) => p.path === nw.cwd) ? [cur, ...m.places] : m.places; drawNew(); } return; }
     if (m.op === 'newFiles') { if (nw && Array.isArray(m.files)) { nw.files = [...nw.files, ...m.files].slice(0, 20); drawNew(); } return; }
-    if (m.op === 'newPlace') { if (nw && m.place) { nw.data.places = [m.place, ...nw.data.places.filter((p) => p.path !== m.place.path)]; nw.cwd = m.place.path; nw.worktree = false; drawNew(); } return; }
+    if (m.op === 'newPlace') { if (nw && m.place) { nw.data.places = [m.place, ...nw.data.places.filter((p) => p.path !== m.place.path)]; nw.cwd = m.place.path; nw.wt = 'auto'; nw.have = null; nw.resume = null; drawNew(); } else if (nw && m.home === true) { nw.cwd = null; nw.wt = 'auto'; nw.have = null; nw.resume = null; drawNew(); } return; }
     if (m.op === 'newDone') { if (!nw) { return; } if (m.ok) { closeNew(); } else { nw.busy = false; nw.error = m.error || 'Başlatılamadı.'; drawNew(); } }
   });
 
@@ -1178,16 +1181,26 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   document.body.append(scrim);
   const LIMIT_FULL = (a) => !!(a.full || a.opens);
 
+  const TOOL_NAMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', grok: 'Grok', opencode: 'OpenCode', deepseek: 'DeepSeek' };
+  const toolName = (t) => TOOL_NAMES[t] || (t ? t[0].toUpperCase() + t.slice(1) : '');
+  /**
+   * The modes ("Kip") the hub starts an agent in: [id, name, Claude Code's only]. It starts none in
+   * a mode that acts without asking ("Düzenlemeleri onayla", "Otomatik"), so those are not offered.
+   */
+  const MODES = [['ask', 'Her şeyi sor', false], ['plan', 'Önce plan', true]];
+  const TONES = ['--a-blue', '--ember', '--ok', '--a-pink', '--a-violet', '--a-amber'];
+
   function openNew(d, text) {
     const accounts = Array.isArray(d.accounts) ? d.accounts : [];
-    // A zero balance is not a limit: such an account stays usable, after those with credit.
-    const usable = accounts.filter((a) => a.signedIn && !LIMIT_FULL(a)).sort((x, y) => Number(!!x.noCredit) - Number(!!y.noCredit));
     nw = {
       data: { accounts, places: Array.isArray(d.places) ? d.places : [], machines: Array.isArray(d.machines) ? d.machines : [], here: d.here || '', nickname: d.nickname || '', best: d.best || null, team: d.team || { agents: true, mayStart: true } },
-      task: text || (nw && nw.task) || '', files: [], account: d.best || (usable[0] || accounts[0] || {}).id || null,
-      cwd: (d.places && d.places[0] && d.places[0].path) || null, worktree: false, branch: '', where: 'here', mode: 'ask', resume: null, earlier: null, menu: false, busy: false, error: '',
+      task: text || (nw && nw.task) || '', files: [], tool: null, autoAccount: true, account: null,
+      // The home comes first (`home: true`): the dialog opens on "Ev klasörü", the home's one choice.
+      cwd: d.home === true ? null : (d.places && d.places[0] && d.places[0].path) || null,
+      wt: 'auto', have: null, where: 'here', mode: 'ask', resume: null, earlier: null, menu: false, busy: false, error: '',
       model: null, level: null, team: false,
     };
+    nw.account = autoAccount();
     document.body.classList.add('na-open');
     scrim.hidden = false;
     placeChat();
@@ -1204,16 +1217,37 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   scrim.addEventListener('mousedown', (e) => { if (e.target === scrim && nw && !nw.busy) { closeNew(); } });
   document.addEventListener('keydown', (e) => {
     if (!nw) { return; }
-    if (e.key === 'Escape') { e.preventDefault(); if (nw.menu) { nw.menu = false; drawNew(); } else if (!nw.busy) { closeNew(); } }
+    if (e.key === 'Escape') { e.preventDefault(); if (nw.menu) { const was = nw.menu; nw.menu = false; drawNew(); opener(was); } else if (!nw.busy) { closeNew(); } }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); startNew(); }
     if (e.key.toLowerCase() === 'o' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); post({ op: 'newFolder' }); }
   }, true);
 
-  const slugOf = (t) => String(t).toLowerCase().replace(/[çÇ]/g, 'c').replace(/[ğĞ]/g, 'g').replace(/[ıİ]/g, 'i').replace(/[öÖ]/g, 'o').replace(/[şŞ]/g, 's').replace(/[üÜ]/g, 'u')
-    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').split('-').slice(0, 4).join('-').slice(0, 40);
-
   /** An account whose sign-in is read and is off: no agent starts with it until it signs in again. */
   const signedOut = (a) => !!a && a.read !== false && !a.signedIn;
+
+  /**
+   * The account "Otomatik" picks, of the tool picked if one is: the one the hub names as having
+   * the most limit left (`best`), else the first signed in and not at its limit (those with
+   * credit first), else the first.
+   */
+  function autoAccount() {
+    const of = nw.data.accounts.filter((a) => !nw.tool || a.tool === nw.tool);
+    const usable = of.filter((a) => a.signedIn && !LIMIT_FULL(a)).sort((x, y) => Number(!!x.noCredit) - Number(!!y.noCredit));
+    return (of.find((a) => a.id === nw.data.best) || usable[0] || of[0] || {}).id || null;
+  }
+
+  /**
+   * Where the agent works, as the worktree choice makes it: `{cwd, worktree}`. "Otomatik" makes a
+   * new worktree when the folder has open chats already, else uses the folder itself.
+   */
+  function workPlace() {
+    const place = nw.data.places.find((p) => p.path === nw.cwd) || null;
+    if (!place || place.branch === null || nw.resume || nw.where !== 'here') { return { cwd: nw.cwd, worktree: false }; }
+    if (nw.wt === 'new') { return { cwd: nw.cwd, worktree: true }; }
+    if (nw.wt === 'auto') { return { cwd: nw.cwd, worktree: place.agents > 0 }; }
+    if (nw.wt === 'have' && nw.have) { return { cwd: nw.have, worktree: false }; }
+    return { cwd: nw.cwd, worktree: false };
+  }
 
   function startNew() {
     if (!nw || nw.busy) { return; }
@@ -1226,62 +1260,209 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const chosen = nw.data.accounts.find((a) => a.id === nw.account) || {};
     // An account with a zero balance starts on the free model its tool offers, unless another was picked.
     const model = nw.model || (chosen.noCredit && chosen.freeModel ? chosen.freeModel : null);
-    post({ op: 'newStart', task: nw.task, files: nw.files.map((f) => f.path), account: nw.account, cwd: nw.cwd, branch: nw.worktree ? (nw.branch || `feat/${slugOf(nw.task) || 'is'}`) : '', where: nw.where, mode: nw.mode, resume: nw.resume, nickname: nw.data.nickname, model, level: nw.level, team: nw.team });
+    const at = workPlace();
+    post({ op: 'newStart', task: nw.task, files: nw.files.map((f) => f.path), account: nw.account, cwd: at.cwd, worktree: at.worktree, where: nw.where, mode: nw.mode, resume: nw.resume, nickname: nw.data.nickname, model, level: nw.level, team: nw.team });
     drawNew();
   }
 
+  /** Focus back on the button whose list was open: a list closes on a pick or Escape, as a select does. */
+  function opener(id) {
+    const sel = id === 'proj' ? '.na-modal .na-proj > button' : id === 'resume' ? '.na-modal .att .menuwrap > button' : `.na-modal .fld-${id} button.sel`;
+    const b = document.querySelector(sel);
+    if (b) { b.focus({ preventScroll: true }); }
+  }
+
+  /** A choice in one of the dialog's lists; picking it closes the list. */
+  function choice(label, on, fn, sub, cls) {
+    const o = el('div', `o${on ? ' on' : ''}${cls ? ` ${cls}` : ''}`);
+    if (sub) { const g = el('span', 'grow'); g.append(el('span', 'ell t1', label), el('span', 'd ell', sub)); o.append(g); } else { o.append(el('span', 'grow ell', label)); }
+    // (The choice says it is picked to a reader: `aria-selected`.)
+    const mark = el('span', 'faint', on ? '✓' : '');
+    mark.setAttribute('aria-hidden', 'true');
+    o.append(mark);
+    o.addEventListener('click', () => { const was = nw.menu; fn(); nw.menu = false; drawNew(); opener(was); });
+    return o;
+  }
+
   /**
-   * The model and level of the new agent, as its tool offers them (the choices its agents gave lately):
-   * a menu when there are choices, else the model it will use.
+   * A field of the grid (design/'s select): its label, a button that opens its list and says what
+   * is used, a tag ("otomatik"), a line under it. With nothing to choose (`still`), the button
+   * only says what is used and, in its title, why.
    */
-  function modelPicker(account) {
-    const wrap = el('span', 'menuwrap');
-    const models = account.models || [];
-    const levels = account.levels || [];
-    const model = models.find((x) => x.value === nw.model) || (account.noCredit && account.freeModel ? models.find((x) => x.value === account.freeModel) : null) || null;
-    const level = levels.find((x) => x.value === nw.level) || levels.find((x) => x.value === account.level) || null;
-    const pick = el('button', `chip${models.length || levels.length ? '' : ' still'}`);
-    pick.type = 'button';
-    pick.append(b(model ? model.name : account.model || 'Varsayılan model'));
-    if (level) { pick.append(document.createTextNode(level.name)); }
-    if (models.length || levels.length) {
-      pick.append(document.createTextNode('▾'));
-      pick.addEventListener('click', () => { nw.menu = nw.menu === 'model' ? false : 'model'; drawNew(); });
-    } else { pick.title = 'Modeller, bu araçla bir ajan açılınca burada seçilebilir.'; }
-    wrap.append(pick);
-    if (nw.menu === 'model') {
-      const menu = el('div', 'menu na-up');
-      const opt = (label, on, fn) => { const o = el('div', `o${on ? ' on' : ''}`); o.append(el('span', 'grow ell', label), el('span', 'faint', on ? '✓' : '')); o.addEventListener('click', () => { fn(); nw.menu = false; drawNew(); }); return o; };
-      if (models.length) { menu.append(el('div', 'h', 'Model'), ...models.map((x) => opt(x.free ? `${x.name} · ücretsiz` : x.name, model ? model.value === x.value : x.name === account.model, () => { nw.model = x.value; }))); }
-      if (levels.length) { menu.append(el('div', 'h', 'Düzey'), ...levels.map((x) => opt(x.name, level && level.value === x.value, () => { nw.level = x.value; }))); }
+  function field(id, label, value, o = {}) {
+    const f = el('div', `fld fld-${id}`);
+    const lab = el('span', 'lbl', label);
+    lab.id = `na-l-${id}`;
+    const wrap = el('div', 'menuwrap');
+    const s = el('button', `sel${o.still ? ' still' : ''}`);
+    s.type = 'button';
+    if (o.icon) { s.append(icon(o.icon, 13)); }
+    const v = el('span', 'v ell', value);
+    v.id = `na-v-${id}`;
+    s.append(v);
+    // Its name is what is drawn (the label, the value, the tag), so it reads as the page is shown.
+    let named = `${lab.id} ${v.id}`;
+    if (o.tag) { const tg = el('span', `tag${o.tagCls ? ` ${o.tagCls}` : ''}`, o.tag); tg.id = `na-t-${id}`; s.append(tg); named += ` ${tg.id}`; }
+    s.setAttribute('aria-labelledby', named);
+    if (o.still) {
+      s.setAttribute('aria-disabled', 'true');
+      if (o.why) { s.title = o.why; }
+    } else {
+      s.append(el('span', 'chev', '▾'));
+      s.setAttribute('aria-haspopup', 'listbox');
+      s.setAttribute('aria-expanded', String(nw.menu === id));
+      s.addEventListener('click', () => { nw.menu = nw.menu === id ? false : id; drawNew(); });
+    }
+    wrap.append(s);
+    if (nw.menu === id && !o.still) {
+      const menu = el('div', `menu${o.wide ? ' wide' : ''}`);
+      menu.setAttribute('aria-label', label);
+      menu.append(...o.items);
       wrap.append(menu);
     }
-    return wrap;
+    f.append(lab, wrap);
+    if (o.help) { f.append(el('span', `help${o.helpErr ? ' err' : ''}`, o.help)); }
+    return f;
+  }
+
+  /** What an account's card says of it: [the line, whether it is a fault]. */
+  function accountLine(a) {
+    const vals = a.h5 != null || a.week != null ? [a.h5, a.week] : (a.windows || []).map((w) => w.percent);
+    if (LIMIT_FULL(a)) { return [`Limit doldu${a.opens ? ` · ${SHORT_DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}'de açılır` : ''}`, true]; }
+    if (a.read === false) { return ['Okunuyor…', false]; }
+    // What this computer lacks first (`setup`): the sign-in is for after it.
+    if (nw.where === 'here' && a.setup) { return [`Kurulum gerekli · ${({ claude: 'Claude Code', node: 'Node.js', adapter: 'bağdaştırıcı' })[a.setup.what] || a.setup.what}`, true]; }
+    if (!a.signedIn) { return [a.expired ? 'Oturum kapalı · süresi doldu' : 'Oturum kapalı', true]; }
+    // A zero balance is said as it is, with what still works; the account stays usable.
+    if (a.noCredit) { return [a.balance || 'Bakiye 0 · ücretsiz modeller kullanılabilir', false]; }
+    if (vals[0] == null && vals[1] == null) { return ['kullanımı okunamıyor', false]; }
+    return [[a.running ? `${a.running} ajan çalışıyor` : 'Boşta', a.usageSeen && Date.now() - a.usageSeen > 600000 ? `son okuma ${hhmm(a.usageSeen)}` : ''].filter(Boolean).join(' · '), false];
+  }
+
+  /** An account in the "Hesap" list: its tool, name and plan, its two bars (5 hours, week), what it says. */
+  function accountChoice(a) {
+    const off = signedOut(a) || LIMIT_FULL(a);
+    const card = el('div', `o nacc${a.id === nw.account && !nw.autoAccount ? ' on' : ''}${off ? ' off' : ''}`);
+    const t = el('div', 't');
+    t.append(logo(a.tool), el('span', 'ell', a.label), el('span', 'pl', a.plan || ''));
+    if (a.id === nw.data.best) { t.append(el('span', 'best', 'EN BOŞ')); }
+    // The bars: the 5-hour window and the week, as the Accounts panel reads them; else the first two it has.
+    const bars = el('div', 'b');
+    const vals = a.h5 != null || a.week != null ? [a.h5, a.week] : (a.windows || []).map((w) => w.percent);
+    // Each bar with its percentage beside it; "—" where it cannot be read.
+    for (const v of [vals[0], vals[1]]) {
+      const w = el('div', 'bw');
+      const bar = el('div', `bar${v == null ? ' none' : ''}`);
+      const i = el('i');
+      i.style.width = `${v == null ? 0 : Math.max(2, Math.min(100, v))}%`;
+      i.style.background = v >= 100 ? 'var(--err)' : a.color;
+      bar.append(i);
+      w.append(bar, el('span', `pc${v == null ? ' none' : v >= 100 ? ' full' : ''}`, v == null ? '—' : `%${v}`));
+      bars.append(w);
+    }
+    const [line, bad] = accountLine(a);
+    const free = a.noCredit && a.freeModel ? (a.models || []).find((x) => x.value === a.freeModel) : null;
+    const m = el('div', 'm');
+    m.append(el('span', bad ? 'err' : null, line), el('span', a.modelKnown === false ? 'faint' : null, free ? `${free.name} · ücretsiz` : a.model || 'varsayılan model'));
+    card.append(t, bars, m);
+    card.addEventListener('click', () => { if (nw.account !== a.id) { nw.model = null; nw.level = null; } nw.account = a.id; nw.autoAccount = false; nw.resume = null; nw.menu = false; drawNew(); opener('account'); });
+    return card;
   }
 
   function drawNew(focus) {
     if (!nw) { return; }
     const D = nw.data;
+    if (nw.autoAccount) { const was = nw.account; nw.account = autoAccount(); if (was !== nw.account) { nw.model = null; nw.level = null; } }
     const place = D.places.find((p) => p.path === nw.cwd) || null;
     const account = D.accounts.find((a) => a.id === nw.account) || null;
     const earlierKey = account ? `${account.id}|${nw.cwd || ''}` : '';
     if (earlierKey && (!nw.earlier || nw.earlier.key !== earlierKey) && nw.askedEarlier !== earlierKey) { nw.askedEarlier = earlierKey; post({ op: 'newEarlier', account: account.id, cwd: nw.cwd || '' }); }
     const earlier = nw.earlier && nw.earlier.key === earlierKey ? nw.earlier.list : [];
     if (nw.resume && !earlier.some((x) => x.id === nw.resume)) { nw.resume = null; }
+    const toggle = (id) => () => { nw.menu = nw.menu === id ? false : id; drawNew(); };
     const modal = el('div', 'na-modal');
     modal.setAttribute('role', 'dialog');
-    modal.setAttribute('aria-label', 'Yeni ajan');
+    modal.setAttribute('aria-labelledby', 'na-h');
+
+    // The head: what this is, its key, the project it starts in, the way out.
+    const head = el('div', 'na-h');
+    const mark = el('span', 'ember');
+    mark.append(icon('spark', 16));
+    const h = el('h2', null, 'Yeni ajan');
+    h.id = 'na-h';
+    const key = kbd(MAC ? '⌘N' : 'Ctrl+N');
+    key.setAttribute('aria-hidden', 'true');
+    const pj = el('div', 'menuwrap na-proj');
+    const pb = el('button', 'chip');
+    pb.type = 'button';
+    const tone = place ? `var(${TONES[D.places.indexOf(place) % TONES.length]})` : 'var(--tx2)';
+    const fi = el('span', 'fi', place ? initials(place.name).slice(0, 1) || '?' : '~');
+    fi.style.setProperty('--c', tone);
+    const pname = place ? place.name : 'Ev klasörü';
+    const pn = el('span', 'nm ell', pname);
+    pn.id = 'na-v-proj';
+    pb.append(fi, pn, el('span', 'chev', '▾'));
+    pb.title = place ? place.shown : 'proje dışı';
+    pb.setAttribute('aria-labelledby', 'na-l-proj na-v-proj');
+    pb.setAttribute('aria-haspopup', 'listbox');
+    pb.setAttribute('aria-expanded', String(nw.menu === 'proj'));
+    pb.addEventListener('click', toggle('proj'));
+    pj.append(pb);
+    if (nw.menu === 'proj') {
+      const menu = el('div', 'menu wide');
+      menu.setAttribute('aria-label', 'Proje');
+      const where = el('div', 'where');
+      const pick = (card, fn) => { card.addEventListener('click', () => { fn(); nw.resume = null; nw.wt = 'auto'; nw.have = null; nw.menu = false; drawNew(); opener('proj'); }); return card; };
+      D.places.forEach((p, i) => {
+        const card = el('div', `o proj${p.path === nw.cwd ? ' on' : ''}`);
+        card.title = p.shown;
+        const f = el('div', 'fi', initials(p.name).slice(0, 1) || '?');
+        f.style.setProperty('--c', `var(${TONES[i % TONES.length]})`);
+        const g = el('div', 'grow');
+        g.append(el('div', 'nm ell', p.name), el('div', 's ell', [p.branch === null ? 'git yok' : p.branch || 'git', p.agents ? `${p.agents} ajan` : ''].filter(Boolean).join(' · ')));
+        card.append(f, g);
+        if (p.agents) { card.append(el('span', 'dot run')); }
+        where.append(pick(card, () => { nw.cwd = p.path; }));
+      });
+      const home = el('div', `o proj${!nw.cwd ? ' on' : ''}`);
+      const hfi = el('div', 'fi', '~');
+      hfi.style.setProperty('--c', 'var(--tx2)');
+      const hg = el('div', 'grow');
+      hg.append(el('div', 'nm', 'Ev klasörü'), el('div', 's', 'proje dışı'));
+      home.append(hfi, hg);
+      where.append(pick(home, () => { nw.cwd = null; }));
+      const choose = el('button', 'linkbtn');
+      choose.type = 'button';
+      choose.append(document.createTextNode('Klasör seç… '), kbd(MAC ? '⌘O' : 'Ctrl+O'));
+      choose.addEventListener('click', () => { nw.menu = false; drawNew(); post({ op: 'newFolder' }); });
+      menu.append(where, choose);
+      pj.append(menu);
+    }
+    const shut = el('button', 'x');
+    shut.type = 'button';
+    shut.title = 'Kapat (Esc)';
+    shut.setAttribute('aria-label', 'Kapat');
+    shut.append(icon('x', 14));
+    shut.addEventListener('click', () => { if (!nw.busy) { closeNew(); } });
+    const pl = el('span', 'k', 'Proje');
+    pl.id = 'na-l-proj';
+    head.append(mark, h, key, el('span', 'grow'), pl, pj, shut);
+    modal.append(head);
+
+    const body = el('div', 'na-b');
     // The task
     const ask = el('div', 'na-task');
-    const lbl = el('div', 'lbl');
-    lbl.append(el('span', 'ember', '✦'), document.createTextNode('Yeni ajan · ne yapılsın?'));
+    const lbl = el('label', 'lbl', 'Görev');
+    lbl.htmlFor = 'na-task';
     const ta = el('textarea', 'txt');
-    ta.rows = 2;
+    ta.id = 'na-task';
+    ta.rows = 3;
     ta.placeholder = 'Ajana ne yapacağını yaz…';
     ta.value = nw.task;
-    const fit = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(220, Math.max(56, ta.scrollHeight))}px`; };
+    const fit = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(220, Math.max(76, ta.scrollHeight))}px`; };
     ta.addEventListener('input', () => { nw.task = ta.value; fit(); });
     const att = el('div', 'att');
+    att.append(el('span', 'help', `${MAC ? '⌘↵' : 'Ctrl+↵'} başlatır.`));
     for (const f of nw.files) {
       const c = chip(icon('clip', 12), document.createTextNode(f.name));
       const x = el('button', 'x'); x.type = 'button'; x.title = 'Çıkar'; x.append(icon('x', 10));
@@ -1297,11 +1478,11 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       const pick = el('button', 'chip'); pick.type = 'button';
       const cur = earlier.find((x) => x.id === nw.resume);
       pick.append(document.createTextNode('Şuradan devam: '), b(cur ? cur.title : 'Yeni sohbet'), document.createTextNode(' ▾'));
-      pick.addEventListener('click', () => { nw.menu = nw.menu === 'resume' ? false : 'resume'; drawNew(); });
+      pick.addEventListener('click', toggle('resume'));
       wrap.append(pick);
       if (nw.menu === 'resume') {
         const menu = el('div', 'menu');
-        const opt = (id, title, at) => { const o = el('div', `o${nw.resume === id ? ' on' : ''}`); o.append(el('span', 'grow ell', title), el('span', 'faint', at ? agoLong(at) : '')); o.addEventListener('click', () => { nw.resume = id; nw.menu = false; if (id) { nw.worktree = false; } drawNew(); }); return o; };
+        const opt = (id, title, at) => { const o = el('div', `o${nw.resume === id ? ' on' : ''}`); o.append(el('span', 'grow ell', title), el('span', 'faint', at ? agoLong(at) : '')); o.addEventListener('click', () => { nw.resume = id; nw.menu = false; drawNew(); opener('resume'); }); return o; };
         menu.append(opt(null, 'Yeni sohbet', 0), ...earlier.map((x) => opt(x.id, x.title, x.at)));
         if (!earlier.length) { menu.append(el('div', 'none', `${account.label} hesabının ${place ? place.name : 'ev klasöründe'}${place ? '\'da' : ''} eski sohbeti yok.`)); }
         wrap.append(menu);
@@ -1309,50 +1490,62 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       att.append(wrap);
     }
     ask.append(lbl, ta, att);
-    modal.append(ask);
-    // Which account
-    const s1 = el('div', 'nsec');
-    const h1 = el('div', 'hd');
-    h1.append(el('span', 'h-label', 'Hangi hesapla'), el('span', 'faint', 'çubuklar: 5 saat · hafta'));
-    const accs = el('div', 'accs');
-    for (const a of D.accounts) {
-      const off = signedOut(a) || LIMIT_FULL(a);
-      const card = el('div', `nacc${a.id === nw.account ? ' on' : ''}${off ? ' off' : ''}`);
-      if (a.id === D.best) { card.append(el('span', 'best', 'EN BOŞ')); }
-      const t = el('div', 't');
-      t.append(logo(a.tool), el('span', 'ell', a.label), el('span', 'pl', a.plan || ''));
-      // The bars: the 5-hour window and the week, as the Accounts panel reads them; else the first two it has.
-      const bars = el('div', 'b');
-      const vals = a.h5 != null || a.week != null ? [a.h5, a.week] : (a.windows || []).map((w) => w.percent);
-      // Each bar with its percentage beside it; "—" where it cannot be read.
-      for (const v of [vals[0], vals[1]]) {
-        const w = el('div', 'bw');
-        const bar = el('div', `bar${v == null ? ' none' : ''}`);
-        const i = el('i');
-        i.style.width = `${v == null ? 0 : Math.max(2, Math.min(100, v))}%`;
-        i.style.background = v >= 100 ? 'var(--err)' : a.color;
-        bar.append(i);
-        w.append(bar, el('span', `pc${v == null ? ' none' : v >= 100 ? ' full' : ''}`, v == null ? '—' : `%${v}`));
-        bars.append(w);
-      }
-      const m = el('div', 'm');
-      const opens = a.opens ? `${SHORT_DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}` : '';
-      const left = LIMIT_FULL(a) ? el('span', 'err', 'Limit doldu')
-        : a.read === false ? el('span', null, 'Okunuyor…')
-          // What this computer lacks first (`setup`): the sign-in is for after it.
-          : nw.where === 'here' && a.setup ? el('span', 'err', `Kurulum gerekli · ${({ claude: 'Claude Code', node: 'Node.js', adapter: 'bağdaştırıcı' })[a.setup.what] || a.setup.what}`)
-          : !a.signedIn ? el('span', 'err', a.expired ? 'Oturum kapalı · süresi doldu' : 'Oturum kapalı')
-            // A zero balance is said as it is, with what still works; the card stays usable.
-            : a.noCredit ? el('span', null, a.balance || 'Bakiye 0 · ücretsiz modeller kullanılabilir')
-            : vals[0] == null && vals[1] == null ? el('span', null, 'kullanımı okunamıyor')
-              : el('span', null, [a.running ? `${a.running} ajan çalışıyor` : 'Boşta', a.usageSeen && Date.now() - a.usageSeen > 600000 ? `son okuma ${hhmm(a.usageSeen)}` : ''].filter(Boolean).join(' · '));
-      const free = a.noCredit && a.freeModel ? (a.models || []).find((x) => x.value === a.freeModel) : null;
-      const right = LIMIT_FULL(a) ? el('span', null, opens) : free ? el('span', null, `${free.name} · ücretsiz`) : el('span', a.modelKnown === false ? 'faint' : null, a.model || 'varsayılan model');
-      m.append(left, right);
-      card.append(t, bars, m);
-      card.addEventListener('click', () => { if (nw.account !== a.id) { nw.model = null; nw.level = null; } nw.account = a.id; nw.resume = null; drawNew(); });
-      accs.append(card);
+    body.append(ask);
+
+    // The grid: tool, account, model; effort, mode, where it runs.
+    const grid = el('div', 'na-grid');
+    const tools = [...new Set(D.accounts.map((a) => a.tool))];
+    const tool = nw.tool || (account ? account.tool : '');
+    grid.append(field('tool', 'Araç', toolName(tool) || '—', {
+      tag: nw.tool || !account ? '' : 'otomatik', tagCls: 'auto', help: nw.tool || !account ? '' : 'Otomatik: seçilen hesabın aracı', still: !tools.length,
+      items: [choice('Otomatik', !nw.tool, () => { nw.tool = null; }, 'seçilen hesabın aracı'), ...tools.map((t) => choice(toolName(t), nw.tool === t, () => { nw.tool = t; if (!account || account.tool !== t) { nw.autoAccount = true; } }))],
+    }));
+    const shownAccounts = D.accounts.filter((a) => !nw.tool || a.tool === nw.tool);
+    const accItems = [choice('Otomatik', nw.autoAccount, () => { nw.autoAccount = true; }, account && nw.autoAccount ? `şu an → ${account.label}` : 'en uygun hesap')];
+    const grouped = !nw.tool && tools.length > 1;
+    for (const t of grouped ? tools : [null]) {
+      if (t) { accItems.push(el('div', 'h', toolName(t))); }
+      accItems.push(...shownAccounts.filter((a) => !t || a.tool === t).map(accountChoice));
     }
+    const [aline, abad] = account ? accountLine(account) : ['', false];
+    const pct = account && account.h5 != null ? ` · %${account.h5}` : '';
+    grid.append(field('account', 'Hesap', account ? `${account.label}${pct}` : 'Hesap yok', {
+      tag: nw.autoAccount && account ? 'otomatik' : '', tagCls: 'auto', wide: true, still: !D.accounts.length,
+      help: !account ? '' : abad ? aline : nw.autoAccount ? (account.id === D.best ? 'Otomatik: en çok boş limiti olan' : 'Otomatik: oturumu açık ilk hesap') : aline,
+      helpErr: abad, items: accItems,
+    }));
+    if (nw.where === 'here') {
+      const models = account ? account.models || [] : [];
+      const levels = account ? account.levels || [] : [];
+      const model = models.find((x) => x.value === nw.model) || (account && account.noCredit && account.freeModel ? models.find((x) => x.value === account.freeModel) : null) || null;
+      const level = levels.find((x) => x.value === nw.level) || (account ? levels.find((x) => x.value === account.level) : null) || null;
+      const modelName = model ? model.name : (account && account.model) || 'Varsayılan model';
+      grid.append(field('model', 'Model', modelName, {
+        // A named model the account uses by default says so; "Varsayılan model" says it already.
+        tag: !account || nw.model ? '' : model ? 'ücretsiz' : modelName !== 'Varsayılan model' ? 'hesabın varsayılanı' : '', help: account && !nw.model && !model ? `${account.label} için varsayılan` : '',
+        still: !models.length, why: 'Modeller, bu araçla bir ajan açılınca burada seçilebilir.',
+        items: models.map((x) => choice(x.free ? `${x.name} · ücretsiz` : x.name, model ? model.value === x.value : x.name === account.model, () => { nw.model = x.value; })),
+      }));
+      grid.append(field('effort', 'Efor', level ? level.name : 'Varsayılan', {
+        still: !levels.length, why: 'Efor, bu araçla bir ajan açılınca burada seçilebilir.',
+        items: levels.map((x) => choice(x.name, !!level && level.value === x.value, () => { nw.level = x.value; })),
+      }));
+      const claude = !!account && account.tool === 'claude';
+      const modes = MODES.filter(([, , only]) => !only || claude);
+      if (!modes.some(([id]) => id === nw.mode)) { nw.mode = 'ask'; }
+      grid.append(field('mode', 'Kip', (modes.find(([id]) => id === nw.mode) || modes[0])[1], {
+        icon: 'shield', items: modes.map(([id, name]) => choice(name, nw.mode === id, () => { nw.mode = id; })),
+      }));
+    }
+    const seg = (items, on, pick) => { const sg = el('span', 'seg'); for (const [id, ...kids] of items) { const a = el('a', id === on ? 'on' : ''); a.append(...kids); a.addEventListener('click', () => pick(id)); sg.append(a); } return sg; };
+    const runs = el('div', 'fld fld-where');
+    const rl = el('span', 'lbl', 'Çalıştığı yer');
+    rl.id = 'na-l-where';
+    const rs = seg([['here', icon('mon', 12), document.createTextNode('Bu bilgisayarda')], ...D.machines.map((m) => [m.id, icon('mon', 12), document.createTextNode(m.name), el('span', 'dot run')])], nw.where, (v) => { nw.where = v; drawNew(); });
+    if (D.here) { rs.firstChild.title = D.here; }
+    runs.append(rl, rs);
+    grid.append(runs);
+    body.append(grid);
     if (!D.accounts.length) {
       // The way to add one, not only the words: Hesaplar opens over the area.
       const none = el('div', 'empty');
@@ -1360,64 +1553,12 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       add.type = 'button';
       add.addEventListener('click', () => { closeNew(); FS.openPanel('accounts'); });
       none.append(document.createTextNode('Henüz hesap yok — ekle. '), add);
-      accs.append(none);
+      body.append(none);
     }
-    s1.append(h1, accs);
-    modal.append(s1);
-    // Where
-    const s2 = el('div', 'nsec');
-    const h2 = el('div', 'hd');
-    const choose = el('button', 'linkbtn'); choose.type = 'button';
-    choose.append(document.createTextNode('Klasör seç… '), kbd(MAC ? '⌘O' : 'Ctrl+O'));
-    choose.addEventListener('click', () => post({ op: 'newFolder' }));
-    h2.append(el('span', 'h-label', 'Nerede'), choose);
-    const where = el('div', 'where');
-    const tones = ['--a-blue', '--ember', '--ok', '--a-pink', '--a-violet', '--a-amber'];
-    D.places.forEach((p, i) => {
-      const card = el('div', `proj${p.path === nw.cwd ? ' on' : ''}`);
-      card.title = p.shown;
-      const fi = el('div', 'fi', initials(p.name).slice(0, 1) || '?');
-      fi.style.setProperty('--c', `var(${tones[i % tones.length]})`);
-      const g = el('div', 'grow');
-      g.append(el('div', 'nm ell', p.name), el('div', 's ell', [p.branch === null ? 'git yok' : p.branch || 'git', p.agents ? `${p.agents} ajan` : ''].filter(Boolean).join(' · ')));
-      card.append(fi, g);
-      if (p.agents) { card.append(el('span', 'dot run')); }
-      card.addEventListener('click', () => { nw.cwd = p.path; nw.resume = null; if (p.branch === null) { nw.worktree = false; } drawNew(); });
-      where.append(card);
-    });
-    const home = el('div', `proj${!nw.cwd ? ' on' : ''}`);
-    const hfi = el('div', 'fi', '~'); hfi.style.setProperty('--c', 'var(--tx2)');
-    const hg = el('div', 'grow'); hg.append(el('div', 'nm', 'Ev klasörü'), el('div', 's', 'proje dışı'));
-    home.append(hfi, hg);
-    home.addEventListener('click', () => { nw.cwd = null; nw.worktree = false; nw.resume = null; drawNew(); });
-    where.append(home);
-    const opts = el('div', 'opts');
-    const seg = (items, on, pick) => { const sg = el('span', 'seg'); for (const [id, ...kids] of items) { const a = el('a', id === on ? 'on' : ''); a.append(...kids); a.addEventListener('click', () => pick(id)); sg.append(a); } return sg; };
-    if (place && place.branch !== null && !nw.resume) {
-      const wt = el('div', 'wt');
-      wt.append(seg([[false, document.createTextNode('Ana klasör')], [true, icon('branch', 12), document.createTextNode('Yeni worktree')]], nw.worktree, (v) => { nw.worktree = v; drawNew(); }));
-      if (nw.worktree) {
-        const inp = el('label', 'in');
-        const bi = el('input');
-        bi.value = nw.branch;
-        bi.placeholder = `feat/${slugOf(nw.task) || 'is'}`;
-        bi.spellcheck = false;
-        bi.addEventListener('input', () => { nw.branch = bi.value; });
-        inp.append(icon('branch', 12), bi);
-        wt.append(inp, el('span', 'faint', `${place.branch || 'HEAD'}'den`));
-      }
-      opts.append(el('span', 'k', 'Çalışma yeri'), wt);
-    }
-    opts.append(el('span', 'k', 'Bilgisayar'), el('div', null));
-    opts.lastChild.append(seg([['here', icon('mon', 12), document.createTextNode(`Bu ${D.here || 'bilgisayar'}`)], ...D.machines.map((m) => [m.id, icon('mon', 12), document.createTextNode(m.name), el('span', 'dot run')])], nw.where, (v) => { nw.where = v; drawNew(); }));
-    const modeRow = el('div', 'row');
-    const claude = account && account.tool === 'claude';
-    modeRow.append(seg([['ask', document.createTextNode('Her şeyi sor')], ...(claude ? [['edits', document.createTextNode('Düzenlemeleri onayla')]] : []), ['auto', document.createTextNode('Otomatik')], ...(claude ? [['plan', document.createTextNode('Önce plan')]] : [])], nw.mode, (v) => { nw.mode = v; drawNew(); }));
-    if (account) { modeRow.append(modelPicker(account)); }
-    if (nw.where !== 'here') { opts.append(el('span', 'k', ''), el('div', 'faint small', 'Diğer bilgisayarda hesap ve klasör orada sorulur.')); }
+    if (nw.where !== 'here') { body.append(el('div', 'faint small', 'Diğer bilgisayarda hesap ve klasör orada sorulur.')); }
     else {
-      opts.append(el('span', 'k', 'Çalışma şekli'), modeRow);
       // The team: the agent may message the other agents and start helpers (the faustian MCP server).
+      const opts = el('div', 'opts');
       const team = D.team || { agents: true, mayStart: true };
       const tg = el('div', 'team');
       const sw = el('button', `switch${nw.team && team.agents ? ' on' : ''}`);
@@ -1431,25 +1572,96 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       if (!team.agents) { tg.append(el('span', 'faint', '· ajanlar arası araç ayarlarda kapalı')); }
       else if (team.mayStart && account && account.group) { tg.append(el('span', 'faint', `· yalnız ${account.group} grubu hesaplarıyla`)); }
       opts.append(el('span', 'k', 'Ekip'), tg);
+      body.append(opts);
     }
-    s2.append(h2, where, opts);
-    modal.append(s2);
-    // The foot
+
+    // The worktree: for a folder in a git repository, a new chat (not one carried on).
+    if (place && place.branch !== null && !nw.resume && nw.where === 'here') {
+      const standing = Array.isArray(place.worktrees) ? place.worktrees : [];
+      if (nw.wt === 'have' && !standing.length) { nw.wt = 'auto'; }
+      if (nw.wt === 'have' && !standing.some((w) => w.folder === nw.have)) { nw.have = standing[0].folder; }
+      const sec = el('div', 'na-wts');
+      const wl = el('span', 'lbl', 'Worktree');
+      wl.id = 'na-l-wt';
+      const cards = el('div', 'na-wt');
+      cards.setAttribute('role', 'radiogroup');
+      cards.setAttribute('aria-labelledby', 'na-l-wt');
+      const card = (id, title, tag, desc, off) => {
+        const c = el('button', `opt${nw.wt === id ? ' on' : ''}`);
+        c.type = 'button';
+        c.setAttribute('role', 'radio');
+        c.setAttribute('aria-checked', String(nw.wt === id));
+        c.disabled = !!off;
+        const t = el('b', null, title);
+        if (tag) { t.append(el('span', 'tag', tag)); }
+        c.append(t, desc);
+        c.addEventListener('click', () => { nw.wt = id; drawNew(); });
+        return c;
+      };
+      const from = place.branch || 'HEAD';
+      cards.append(
+        card('auto', 'Otomatik', 'varsayılan', el('span', 'd', place.agents > 0 ? `→ yeni worktree (bu klasörde ${place.agents} açık sohbet var)` : '→ aynı klasör (bu klasörde açık sohbet yok)')),
+        card('same', 'Aynı klasör', '', el('span', 'd mono', place.shown || place.name)),
+        card('new', 'Yeni worktree', '', el('span', 'd', `${from}'den yeni dal; adını Faustian verir`)),
+        card('have', 'Var olan worktree', '', el('span', 'd', standing.length ? `${standing.length} worktree var` : 'henüz yok'), !standing.length),
+      );
+      sec.append(wl, cards);
+      if (nw.wt === 'have') {
+        // The worktrees the hub made of this repository, still on the disk: which one to work in.
+        const list = el('div', 'fa-wts');
+        list.setAttribute('role', 'radiogroup');
+        list.setAttribute('aria-label', 'Var olan worktree');
+        for (const w of standing) {
+          const row = el('button', `fa-wt${w.folder === nw.have ? ' on' : ''}`);
+          row.type = 'button';
+          row.setAttribute('role', 'radio');
+          row.setAttribute('aria-checked', String(w.folder === nw.have));
+          row.title = w.folder || '';
+          const notes = [w.uncommitted ? 'kaydedilmemiş iş var' : 'kaydedilmemiş iş yok'];
+          if (w.unmerged > 0) { notes.push(`${w.unmerged} commit yalnız bu dalda`); }
+          if (w.chats > 0) { notes.push(`${w.chats} sohbet`); }
+          const said = el('span', `fa-wt-s${w.uncommitted ? ' dirty' : ''}`);
+          notes.forEach((n, i) => { if (i) { said.append(document.createTextNode(' · ')); } said.append(el('span', null, n)); });
+          row.append(el('span', 'fa-wt-nm', w.name || ''), el('span', 'fa-wt-br', w.branch || ''), said);
+          row.addEventListener('click', () => { nw.have = w.folder; drawNew(); });
+          list.append(row);
+        }
+        sec.append(list);
+      }
+      body.append(sec);
+    }
+    modal.append(body);
+
+    // The foot: what will be used, or what stands in the way; "İptal", "Başlat".
     const foot = el('div', 'foot');
-    const job = btn('', 'ghost', () => { post({ op: 'saveJob', task: nw.task, account: nw.account, cwd: nw.cwd }); closeNew(); });
-    job.append(icon('clock', 13), document.createTextNode('İş olarak kaydet, zamanla…'));
-    const name = el('span', 'faint nm');
-    name.append(document.createTextNode('Ajanın adı: '), b(D.nickname));
     // A signed-out account starts nothing: the dialog offers its sign-in (the Accounts panel's) instead.
     // What this computer still lacks for it comes first (`setup`): the step, and a look again.
     const need = nw.where === 'here' && account && account.setup ? account.setup : null;
     const out = !need && nw.where === 'here' && signedOut(account);
     const go = need ? btn('Yeniden denetle', 'primary', () => post({ op: 'newSetupCheck' })) : out ? btn('Giriş yap', 'primary', () => post({ op: 'newSignIn', account: account.id })) : btn('', 'primary', startNew);
-    if (!out && !need) { go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘⏎' : 'Ctrl+⏎')])); }
+    if (!out && !need) { go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘↵' : 'Ctrl+↵')])); }
     go.disabled = nw.busy || !nw.account;
-    foot.append(job, el('span', 'grow'));
-    if (nw.error) { foot.append(el('span', 'err', nw.error)); } else if (need) { const st = el('div', 'err fa-setup-step', need.text); if (need.command) { const box = el('div', 'fa-cmd-box'); const cp = el('button', 'copy', 'Kopyala'); cp.type = 'button'; cp.setAttribute('aria-label', 'Komutu kopyala'); box.append(el('pre', 'fa-cmd', need.command), cp); st.append(box); } foot.append(st); } else if (out) { foot.append(el('span', 'err', 'Bu hesabın oturumu kapalı.')); }
-    foot.append(name, btn('Vazgeç', '', closeNew), go);
+    if (nw.error) { foot.append(el('span', 'err grow', nw.error)); }
+    else if (need) { const st = el('div', 'err fa-setup-step grow', need.text); if (need.command) { const box = el('div', 'fa-cmd-box'); const cp = el('button', 'copy', 'Kopyala'); cp.type = 'button'; cp.setAttribute('aria-label', 'Komutu kopyala'); box.append(el('pre', 'fa-cmd', need.command), cp); st.append(box); } foot.append(st); }
+    else if (out) { foot.append(el('span', 'err grow', 'Bu hesabın oturumu kapalı.')); }
+    else if (account) {
+      const sum = el('div', 'na-sum grow');
+      const at = workPlace();
+      const have = at.cwd !== nw.cwd && place ? (Array.isArray(place.worktrees) ? place.worktrees : []).find((w) => w.folder === at.cwd) : null;
+      const models = account.models || [];
+      const model = models.find((x) => x.value === nw.model) || (account.noCredit && account.freeModel ? models.find((x) => x.value === account.freeModel) : null);
+      const level = (account.levels || []).find((x) => x.value === (nw.level || account.level));
+      const parts = [toolName(account.tool), account.label, model ? model.name : account.model || 'Varsayılan model', level ? level.name : '', nw.where === 'here' ? 'bu bilgisayar' : (D.machines.find((m) => m.id === nw.where) || {}).name || ''];
+      sum.append(el('span', null, 'Kullanılacak:'));
+      parts.filter(Boolean).forEach((p, i) => { if (i) { sum.append(el('span', 'dot-sep', '·')); } sum.append(b(p)); });
+      const spot = have ? el('b', 'mono', have.branch || have.name) : at.worktree ? b('yeni worktree') : b(place ? place.name : 'ev klasörü');
+      sum.append(el('span', 'dot-sep', '·'), spot);
+      if (D.nickname) { sum.append(el('span', 'dot-sep', '·'), b(D.nickname)); }
+      foot.append(sum);
+    } else { foot.append(el('span', 'grow')); }
+    const cancel = btn('İptal ', 'ghost', () => { if (!nw.busy) { closeNew(); } });
+    cancel.append(el('span', 'k', 'Esc'));
+    foot.append(cancel, go);
     modal.append(foot);
     const keep = document.activeElement && scrim.contains(document.activeElement) ? document.activeElement.className : '';
     scrim.replaceChildren(modal);

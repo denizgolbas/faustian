@@ -876,7 +876,7 @@ fn a_chat_whose_agent_cannot_start_shows_why_as_an_error() {
     r.end(steps, "quit");
 }
 
-/// The work mode ("Çalışma şekli") on the chat page: shown once the agent offers its modes,
+/// The work mode ("Kip") on the chat page: shown once the agent offers its modes,
 /// its menu holds the ones that ask (not those that act without asking, nor Faustian's auto
 /// approval, which no hub op answers yet), and a pick reaches the agent (`chat.option`).
 #[test]
@@ -905,11 +905,7 @@ fn the_work_mode_is_picked_on_the_chat_page_and_reaches_the_agent() {
         let menu: Value = serde_json::from_str(menu.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {menu}"))?;
         assert_eq!(menu["open"], true, "{menu}");
-        assert_eq!(
-            menu["heads"],
-            json!(["Çalışma şekli"]),
-            "no Faustian section: {menu}"
-        );
+        assert_eq!(menu["heads"], json!(["Kip"]), "no Faustian section: {menu}");
         let items: Vec<String> = menu["items"]
             .as_array()
             .into_iter()
@@ -2789,7 +2785,7 @@ fn the_panes_wiring_works_in_the_window() {
         let closed = r.seq()?;
         shell(
             "[...document.querySelectorAll('button')]\
-               .find(b => b.textContent.trim() === 'Vazgeç').click(); return 'ok';",
+               .find(b => b.textContent.trim().startsWith('İptal')).click(); return 'ok';",
         )?;
         // The dialog took the chat's place; once that is given back, the chat's page has its size
         // again before its menu opens (a menu placed before the page is resized stays where it
@@ -3091,7 +3087,8 @@ fn the_dialogs_pick_folder_reaches_the_window() {
         new_agent(&r)?;
         let after = r.seq()?;
         let pressed = shell(
-            "const b = [...document.querySelectorAll('.na-modal button')]\
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             const b = [...document.querySelectorAll('.na-modal button')]\
                .find(b => b.textContent.includes('Klasör seç')); \
              if (!b) return 'none'; if (b.offsetParent === null) return 'hidden'; \
              b.click(); return 'pressed';",
@@ -3103,7 +3100,7 @@ fn the_dialogs_pick_folder_reaches_the_window() {
         assert_eq!(chosen["path"], picked);
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+            json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm",
                 "text": "proje", "timeout_ms": 10000}),
         )?;
         let after = r.seq()?;
@@ -3145,7 +3142,8 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
         new_agent(&r)?;
         let after = r.seq()?;
         let pressed = shell(
-            "const b = [...document.querySelectorAll('.na-modal button')]\
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             const b = [...document.querySelectorAll('.na-modal button')]\
                .find(b => b.textContent.includes('Klasör seç')); \
              if (!b) return 'none'; b.click(); return 'pressed';",
         )?;
@@ -3154,7 +3152,7 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
         r.call("folder.pick", json!({"path": folder}))?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+            json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm",
                 "text": "can-steer", "timeout_ms": 10000}),
         )?;
         let after = r.seq()?;
@@ -3706,12 +3704,16 @@ fn the_new_agent_dialog_opens_on_ev_klasoru() {
             new_agent(&r)?;
             r.call(
                 "island.wait_for",
-                json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "timeout_ms": 20000}),
+                json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm", "timeout_ms": 20000}),
             )?;
             shell(
-                "return JSON.stringify({on: [...document.querySelectorAll('.na-modal .where .proj.on .nm')]\
+                "const cards = () => { const open = () => document.querySelector('.na-modal .na-proj > .menu'); \
+                   const was = !!open(); if (!was) document.querySelector('.na-modal .na-proj > button').click(); \
+                   const c = [...document.querySelectorAll('.na-modal .where .proj .nm')].map(n => n.textContent); \
+                   if (!was) document.querySelector('.na-modal .na-proj > button').click(); return c; }; \
+                 return JSON.stringify({on: [...document.querySelectorAll('.na-modal .na-proj > button .nm')]\
                    .map(n => n.textContent), \
-                 cards: [...document.querySelectorAll('.na-modal .where .proj .nm')].map(n => n.textContent)});",
+                 cards: cards()});",
             )
             .and_then(|v| serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}")))
         };
@@ -3746,16 +3748,20 @@ fn the_new_agent_dialog_opens_on_ev_klasoru() {
         let work = s.work().file_name().unwrap().to_string_lossy().to_string();
         let picked = || -> Result<Value, String> {
             let v = shell(
-                "return JSON.stringify({on: [...document.querySelectorAll('.na-modal .where .proj.on .nm')]\
+                "const cards = () => { const open = () => document.querySelector('.na-modal .na-proj > .menu'); \
+                   const was = !!open(); if (!was) document.querySelector('.na-modal .na-proj > button').click(); \
+                   const c = [...document.querySelectorAll('.na-modal .where .proj .nm')].map(n => n.textContent); \
+                   if (!was) document.querySelector('.na-modal .na-proj > button').click(); return c; }; \
+                 return JSON.stringify({on: [...document.querySelectorAll('.na-modal .na-proj > button .nm')]\
                    .map(n => n.textContent), \
-                 cards: [...document.querySelectorAll('.na-modal .where .proj .nm')].map(n => n.textContent)});",
+                 cards: cards()});",
             )?;
             serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
         };
         let until_on = |name: &str| {
             r.call(
                 "island.wait_for",
-                json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "text": name,
+                json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm", "text": name,
                     "timeout_ms": 20000}),
             )
         };
@@ -3809,10 +3815,11 @@ fn a_chat_with_no_folder_picked_works_in_the_home_folder() {
         r.event("ready", 0)?;
         new_agent(&r)?;
         let chosen = shell(
-            "const h = [...document.querySelectorAll('.na-modal .where .proj')]\
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             const h = [...document.querySelectorAll('.na-modal .where .proj')]\
                .find(c => c.querySelector('.nm') && c.querySelector('.nm').textContent === 'Ev klasörü'); \
              if (!h) return 'none'; h.click(); \
-             const c = document.querySelector('.na-modal .where .proj.on .nm'); \
+             const c = document.querySelector('.na-modal .na-proj > button .nm'); \
              return c ? c.textContent : 'none';",
         )?;
         assert_eq!(chosen, "Ev klasörü");
@@ -3866,8 +3873,8 @@ fn a_chat_with_no_folder_picked_works_in_the_home_folder() {
     r.end(steps, "quit");
 }
 
-/// The new agent dialog's "Bilgisayar" names this computer ("Bu <its name>"), as v2 did, not
-/// "Bu bilgisayar".
+/// The new agent dialog's "Çalıştığı yer" says "Bu bilgisayarda", as design/ does; the choice's
+/// title names this computer.
 #[test]
 fn the_dialog_names_this_computer() {
     let s = Scratch::new();
@@ -3879,22 +3886,24 @@ fn the_dialog_names_this_computer() {
         r.event("ready", 0)?;
         new_agent(&r)?;
         let here = shell(
-            "const k = [...document.querySelectorAll('.na-modal .opts > .k')]\
-               .find(k => k.textContent === 'Bilgisayar'); \
-             return k ? k.nextElementSibling.textContent : 'none';",
+            "const a = document.querySelector('.na-modal .fld-where .seg a.on'); \
+             return a ? JSON.stringify({ text: a.textContent, title: a.title, \
+               label: a.closest('.fld').querySelector('.lbl').textContent }) : 'none';",
         )?;
-        let here = here.as_str().unwrap_or_default();
-        assert!(
-            here.starts_with("Bu ") && here != "Bu bilgisayar",
-            "{here:?}"
-        );
+        let here: Value = serde_json::from_str(here.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {here}"))?;
+        assert_eq!(here["label"], "Çalıştığı yer", "{here}");
+        assert_eq!(here["text"], "Bu bilgisayarda", "{here}");
+        let title = here["title"].as_str().unwrap_or_default();
+        assert!(!title.is_empty() && title != "bilgisayar", "{here}");
         Ok(())
     })();
     r.end(steps, "quit");
 }
 
 /// An account whose last turn stopped at its usage limit (faustiand's `accounts.list` `limit`,
-/// #355) is "Limit doldu" on the new agent dialog's card, with when it opens.
+/// #355) is "Limit doldu" in the new agent dialog, with when it opens: under "Hesap", where
+/// "Otomatik" could find no other.
 #[test]
 fn the_dialog_says_an_account_at_its_limit_is_full() {
     let s = Scratch::new();
@@ -3914,10 +3923,10 @@ fn the_dialog_says_an_account_at_its_limit_is_full() {
         let card = r
             .call(
                 "island.wait_for",
-                json!({"island": "shell", "selector": ".na-modal .nacc .m", "text": "Limit doldu",
+                json!({"island": "shell", "selector": ".na-modal .fld-account .help", "text": "Limit doldu",
                 "timeout_ms": 10000}),
             )
-            .map_err(|e| format!("the card does not say the limit: {e}"))?;
+            .map_err(|e| format!("the dialog does not say the limit: {e}"))?;
         let text = card["text"].as_str().unwrap_or_default();
         assert!(text.contains(':'), "when it opens: {text:?}");
         Ok(())
@@ -3950,7 +3959,8 @@ fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
         open_dialog()?;
         let after = r.seq()?;
         let pressed = shell(
-            "const b = [...document.querySelectorAll('.na-modal button')]\
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             const b = [...document.querySelectorAll('.na-modal button')]\
                .find(b => b.textContent.includes('Klasör seç')); \
              if (!b) return 'none'; b.click(); return 'pressed';",
         )?;
@@ -3959,7 +3969,7 @@ fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
         r.call("folder.pick", json!({"path": folder}))?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+            json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm",
                 "text": "placed", "timeout_ms": 10000}),
         )?;
         let after = r.seq()?;
@@ -3975,9 +3985,12 @@ fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
         r.event("chat_started", after)?;
         r.event("chat_ready", after)?;
         // The next dialog: the hub's card of the folder, an agent at work in it.
+        // (The cards are in "Proje"'s list.)
         let card = |js_name: &str| {
             shell(&format!(
-                "const c = [...document.querySelectorAll('.na-modal .where .proj')]\
+                "if (!document.querySelector('.na-modal .na-proj > .menu')) \
+                   document.querySelector('.na-modal .na-proj > button').click(); \
+                 const c = [...document.querySelectorAll('.na-modal .where .proj')]\
                    .find(c => c.querySelector('.nm') && c.querySelector('.nm').textContent === {js_name}); \
                  return c ? c.querySelector('.s').textContent : 'none';"
             ))
@@ -3989,12 +4002,20 @@ fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
         let picked = shell(
             "const c = [...document.querySelectorAll('.na-modal .where .proj')]\
                .find(c => c.querySelector('.nm') && c.querySelector('.nm').textContent === 'placed'); \
-             c.click(); const wt = document.querySelector('.na-modal .opts > .wt'); \
-             return wt ? getComputedStyle(wt).display : 'not drawn';",
+             c.click(); const wt = document.querySelector('.na-modal .na-wt'); \
+             return wt ? [...wt.querySelectorAll('.opt')].map(o => o.textContent).join(' | ') : 'not drawn';",
         )?;
-        // A git folder offers a new worktree (agent.start makes it, #426).
+        // A git folder offers a new worktree (agent.start makes it, #426); with a chat open
+        // in it, "Otomatik" makes one.
+        // ("Aynı klasör" shows the folder's path.)
+        let picked = picked.as_str().unwrap_or_default();
         assert!(
-            picked != "none" && picked != "not drawn",
+            picked.starts_with(
+                "Otomatikvarsayılan→ yeni worktree (bu klasörde 1 açık sohbet var) | Aynı klasör"
+            ) && picked.ends_with(
+                "placed | Yeni worktreefeat/x'den yeni dal; adını Faustian verir \
+                 | Var olan worktreehenüz yok"
+            ),
             "a git folder offers a new worktree: {picked}"
         );
         Ok(())
@@ -4002,9 +4023,10 @@ fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
     r.end(steps, "quit");
 }
 
-/// The new agent dialog's model chip (faustiand's `accounts.list` `models`, `levels`, #326):
-/// before any agent of the account it is a label; once one offered its settings it is a menu of
-/// them, and what is picked there is what "Başlat" starts with: the new chat runs on it.
+/// The new agent dialog's "Model" and "Efor" (faustiand's `accounts.list` `models`, `levels`,
+/// #326): before any agent of the account they only say what is used; once one offered its
+/// settings each opens a list of them, and what is picked there is what "Başlat" starts with:
+/// the new chat runs on it.
 #[test]
 fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had() {
     let s = Scratch::new();
@@ -4037,20 +4059,25 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
             r.event("chat_ready", after)?;
             Ok(chat)
         };
-        let chip = "[...document.querySelectorAll('.na-modal .menuwrap > button.chip')]\
-            .find(b => !b.closest('.att'))";
+        // design/'s "Model" and "Efor": each a field whose button opens its list.
+        let field = |id: &str| format!("document.querySelector('.na-modal .fld-{id} button.sel')");
+        let model = field("model");
+        let effort = field("effort");
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
 
-        // No agent yet: "Varsayılan model", no menu. The first one works in the folder picked.
+        // No agent yet: "Varsayılan model", no list; no effort. The first one works in the
+        // folder picked.
         open_dialog()?;
         let label = shell(&format!(
-            "const c = {chip}; return c ? c.className + '|' + c.textContent : 'none';"
+            "const m = {model}, e = {effort}; \
+             return [m.className, m.textContent, e.className, e.textContent].join('|');"
         ))?;
-        assert_eq!(label, "chip still|Varsayılan model");
+        assert_eq!(label, "sel still|Varsayılan model|sel still|Varsayılan");
         let after = r.seq()?;
         let pressed = shell(
-            "const b = [...document.querySelectorAll('.na-modal button')]\
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             const b = [...document.querySelectorAll('.na-modal button')]\
                .find(b => b.textContent.includes('Klasör seç')); \
              if (!b) return 'none'; b.click(); return 'pressed';",
         )?;
@@ -4059,7 +4086,7 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
         r.call("folder.pick", json!({"path": folder}))?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+            json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm",
                 "text": "with-effort", "timeout_ms": 10000}),
         )?;
         start("first")?;
@@ -4069,19 +4096,21 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
             json!({"selector": "#bar [data-act=\"settings\"]", "text": "orta", "timeout_ms": 20000}),
         )?;
 
-        // The next dialog offers them: the current ones on the chip, all in its menu.
+        // The next dialog offers them: the current ones on the fields, all in their lists.
         open_dialog()?;
-        // (The accounts are read again as the dialog opens: the chip is a menu once they came.)
-        let chip_now = r.call(
+        // (The accounts are read again as the dialog opens: the fields open lists once they came.)
+        r.call(
             "island.wait_for",
-            json!({"island": "shell",
-                "selector": ".na-modal :not(.att) > .menuwrap > button.chip:not(.still)",
+            json!({"island": "shell", "selector": ".na-modal .fld-effort button.sel:not(.still)",
                 "timeout_ms": 10000}),
         )?;
-        assert_eq!(chip_now["text"], "Varsayılan modelorta▾", "{chip_now}");
-        let pick = |name: &str| -> Result<(), String> {
+        let now = shell(&format!(
+            "return {model}.textContent + '|' + {effort}.textContent;"
+        ))?;
+        assert_eq!(now, "Varsayılan model▾|orta▾");
+        let pick = |sel: &str, name: &str| -> Result<(), String> {
             let picked = shell(&format!(
-                "const c = {chip}; if (!c) return 'no chip'; c.click(); \
+                "{sel}.click(); \
                  const o = [...document.querySelectorAll('.na-modal .menu .o')]\
                    .find(o => o.querySelector('.grow').textContent === {}); \
                  if (!o) return 'none: ' + [...document.querySelectorAll('.na-modal .menu .o')]\
@@ -4092,36 +4121,31 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
             assert_eq!(picked, "picked", "{name}");
             Ok(())
         };
-        // (Opening the menu draws the dialog again: the chip is found again to close it.)
-        let menu = shell(&format!(
-            "{chip}.click(); \
-             const m = [...document.querySelectorAll('.na-modal .menu .o')].map(o => o.querySelector('.grow').textContent); \
-             {chip}.click(); return m;"
-        ))?;
-        assert_eq!(
-            menu,
-            json!([
-                "Varsayılan model",
-                "Opus",
-                "Haiku",
-                // The agent's efforts as levels (it says "Low", "Medium", "High").
-                "düşük",
-                "orta",
-                "yüksek"
-            ])
-        );
-        // faustiand applies the pick (#363): the open menu has no note saying it does not.
+        // (Opening a list draws the dialog again: the button is found again to close it.)
+        let list = |sel: &str| {
+            shell(&format!(
+                "{sel}.click(); \
+                 const m = [...document.querySelectorAll('.na-modal .menu .o')].map(o => o.querySelector('.grow').textContent); \
+                 {sel}.click(); return m;"
+            ))
+        };
+        assert_eq!(list(&model)?, json!(["Varsayılan model", "Opus", "Haiku"]));
+        // The agent's efforts as levels (it says "Low", "Medium", "High").
+        assert_eq!(list(&effort)?, json!(["düşük", "orta", "yüksek"]));
+        // faustiand applies the pick (#363): the open list has no note saying it does not.
         let note = shell(&format!(
-            "{chip}.click(); \
-             const m = document.querySelector('.na-modal :not(.att) > .menuwrap > .menu'); \
+            "{model}.click(); \
+             const m = document.querySelector('.na-modal .fld-model .menu'); \
              const n = m ? getComputedStyle(m, '::after').content : 'no menu'; \
-             {chip}.click(); return n;"
+             {model}.click(); return n;"
         ))?;
         assert_eq!(note, "none", "{note}");
-        pick("Opus")?;
-        pick("yüksek")?;
-        let label = shell(&format!("return {chip}.textContent;"))?;
-        assert_eq!(label, "Opusyüksek▾");
+        pick(&model, "Opus")?;
+        pick(&effort, "yüksek")?;
+        let label = shell(&format!(
+            "return {model}.textContent + '|' + {effort}.textContent;"
+        ))?;
+        assert_eq!(label, "Opus▾|yüksek▾");
         let chat = start("second")?;
         assert!(chat["chat"].is_string(), "{chat}");
         // The new chat runs on them: its page's settings pill says so.
@@ -4138,12 +4162,11 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
     r.end(steps, "quit");
 }
 
-/// The new agent dialog's work mode ("Çalışma şekli") is the one the new chat starts in: "Önce
-/// plan" starts in Claude Code's plan mode (the hub sets it before the first message, so the
-/// first turn already runs in it), "Her şeyi sor" in its default one: each mode it shows. The
-/// dialog does not show "Otomatik" nor "Düzenlemeleri onayla" (app.css: they act without asking,
-/// so the hub would not start in them), for Claude nor for another tool; what the hub does with
-/// a chat asked for in one is faustiand's to test.
+/// The new agent dialog's mode ("Kip") is the one the new chat starts in: "Önce plan" starts in
+/// Claude Code's plan mode (the hub sets it before the first message, so the first turn already
+/// runs in it), "Her şeyi sor" in its default one: each mode it offers. It does not offer
+/// "Otomatik" nor "Düzenlemeleri onayla" (they act without asking, so the hub would not start in
+/// them); what the hub does with a chat asked for in one is faustiand's to test.
 #[test]
 fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
     let s = Scratch::new();
@@ -4154,37 +4177,28 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let start_in = |mode: &str, task: &str| -> Result<(), String> {
             let after = new_agent(&r)?;
-            // The modes shown: no "Otomatik" nor "Düzenlemeleri onayla", for Claude (four in v2's
-            // markup) and for another tool (two: v2 draws "Her şeyi sor" and "Otomatik" only; a
-            // copy of its markup).
-            let shown = shell(
-                "const shown = (sg) => [...sg.querySelectorAll(':scope > a')]\
-                   .filter(a => getComputedStyle(a).display !== 'none')\
-                   .map(a => a.textContent.trim()); \
-                 const sg = [...document.querySelectorAll('.na-modal .opts > .row > .seg')]\
-                   .find(sg => sg.textContent.includes('Her şeyi sor')); \
-                 if (!sg) return 'none'; \
-                 const row = document.createElement('div'); row.className = 'row'; \
-                 const two = document.createElement('span'); two.className = 'seg'; \
-                 for (const t of ['Her şeyi sor', 'Otomatik']) { \
-                   const a = document.createElement('a'); a.textContent = t; two.append(a); } \
-                 row.append(two); sg.closest('.opts').append(row); \
-                 const out = [shown(sg), shown(two)]; row.remove(); return out;",
-            )?;
+            // The modes offered: no "Otomatik" nor "Düzenlemeleri onayla".
+            let kip = "document.querySelector('.na-modal .fld-mode button.sel')";
+            let shown = shell(&format!(
+                "{kip}.click(); \
+                 const m = [...document.querySelectorAll('.na-modal .fld-mode .menu .o')]\
+                   .map(o => o.querySelector('.grow').textContent); \
+                 {kip}.click(); return m;"
+            ))?;
             assert_eq!(
                 shown,
-                json!([["Her şeyi sor", "Önce plan"], ["Her şeyi sor"]]),
-                "the dialog shows a mode the hub does not start in"
+                json!(["Her şeyi sor", "Önce plan"]),
+                "the dialog offers a mode the hub does not start in"
             );
             let picked = shell(&format!(
-                "const a = [...document.querySelectorAll('.na-modal .seg a')]\
-                   .find(a => a.textContent.trim() === {}); \
-                 if (!a) return 'none'; a.click(); \
-                 const on = [...document.querySelectorAll('.na-modal .seg a.on')]\
-                   .map(a => a.textContent.trim()); return on.includes({0}) ? 'picked' : on.join(', ');",
+                "{kip}.click(); \
+                 const o = [...document.querySelectorAll('.na-modal .fld-mode .menu .o')]\
+                   .find(o => o.querySelector('.grow').textContent === {}); \
+                 if (!o) return 'none'; o.click(); \
+                 return document.querySelector('.na-modal .fld-mode .v').textContent;",
                 json!(mode)
             ))?;
-            assert_eq!(picked, "picked", "{mode}");
+            assert_eq!(picked, json!(mode));
             let started = shell(&format!(
                 "const ta = document.querySelector('.na-modal textarea.txt'); \
                  const go = [...document.querySelectorAll('.na-modal .foot button')]\
@@ -4735,12 +4749,12 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
     r.end(steps, "quit");
 }
 
-/// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder; a folder in no
-/// repository has no such choice): the hub makes a new worktree of the folder's repository, with
-/// a branch of its own naming (so v2's field for a branch name is not shown), and the chat works
-/// there; its card names the repository and that branch, and its row in the list the branch.
-/// Opened again on the repository, the dialog lists the worktree still standing (its branch, its
-/// work not committed, its chat); nothing there removes it.
+/// The new agent dialog's "Worktree: Yeni worktree" (a git folder; a folder in no repository
+/// has no worktree cards): the hub makes a new worktree of the folder's repository, with a
+/// branch of its own naming, and the chat works there; its card names the repository and that
+/// branch, and its row in the list the branch. Opened again on the repository, "Var olan
+/// worktree" lists the worktree still standing (its branch, its work not committed, its chat),
+/// and a chat started on it works there; nothing there removes it.
 #[test]
 fn the_dialogs_new_worktree_is_where_the_chat_works() {
     let s = Scratch::new();
@@ -4763,20 +4777,21 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         new_agent(&r)?;
         let after = r.seq()?;
         let pressed = shell(
-            "const b = [...document.querySelectorAll('.na-modal button')]\
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             const b = [...document.querySelectorAll('.na-modal button')]\
                .find(b => b.textContent.includes('Klasör seç')); \
              if (!b) return 'none'; b.click(); return 'pressed';",
         )?;
         assert_eq!(pressed, "pressed");
         r.event("pick_folder", after)?;
-        // A folder in no repository first: no "Çalışma yeri" (a worktree is of a repository).
+        // A folder in no repository first: no worktree cards (a worktree is of a repository).
         r.call("folder.pick", json!({"path": plain.display().to_string()}))?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+            json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm",
                 "text": "plain", "timeout_ms": 10000}),
         )?;
-        let wt = shell("return !!document.querySelector('.na-modal .opts > .wt');")?;
+        let wt = shell("return !!document.querySelector('.na-modal .na-wt');")?;
         assert_eq!(
             wt, false,
             "a folder in no repository offers no new worktree"
@@ -4784,21 +4799,27 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         r.call("folder.pick", json!({"path": repo.display().to_string()}))?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .opts > .wt", "timeout_ms": 10000}),
+            json!({"island": "shell", "selector": ".na-modal .na-wt", "timeout_ms": 10000}),
         )?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+            json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm",
                 "text": "repo", "timeout_ms": 10000}),
         )?;
+        // No chat works in it yet: "Otomatik" would use the folder itself.
+        let auto = shell("return document.querySelector('.na-modal .na-wt .opt.on').textContent;")?;
+        assert_eq!(
+            auto,
+            "Otomatikvarsayılan→ aynı klasör (bu klasörde açık sohbet yok)"
+        );
         let picked = shell(
-            "const a = [...document.querySelectorAll('.na-modal .opts > .wt .seg a')]\
-               .find(a => a.textContent.trim() === 'Yeni worktree'); \
-             if (!a) return 'none'; a.click(); \
-             const name = document.querySelector('.na-modal .opts > .wt > label.in'); \
-             return name ? getComputedStyle(name).display : 'no field';",
+            "const c = [...document.querySelectorAll('.na-modal .na-wt .opt')]\
+               .find(c => c.querySelector('b').textContent === 'Yeni worktree'); \
+             if (!c) return 'none'; c.click(); \
+             return document.querySelector('.na-modal .foot .na-sum').textContent;",
         )?;
-        assert_eq!(picked, "none", "v2's branch name field is not shown");
+        let picked = picked.as_str().unwrap_or_default();
+        assert!(picked.ends_with("·yeni worktree"), "{picked}");
         let after = r.seq()?;
         let started = shell(&format!(
             "const ta = document.querySelector('.na-modal textarea.txt'); \
@@ -4847,50 +4868,98 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         )?;
         assert_eq!(lines, "1", "one chat works in a worktree");
 
-        // The dialog again, on the repository: the worktree still stands, listed under
-        // "Çalışma yeri" with its branch, its work not committed and its open chat. Only shown.
-        // The file is written just before the dialog opens, on what the hub said before; what
-        // it says as the dialog opens puts the list again.
+        // The dialog again, on the repository: the worktree still stands, under "Var olan
+        // worktree" with its branch, its work not committed and its open chat. The file is
+        // written just before the dialog opens, on what the hub said before; what it says as
+        // the dialog opens puts its card again.
         std::fs::write(std::path::Path::new(&folder).join("draft.txt"), "x").unwrap();
         new_agent(&r)?;
         let after = r.seq()?;
         shell(
-            "[...document.querySelectorAll('.na-modal button')]\
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             [...document.querySelectorAll('.na-modal button')]\
                .find(b => b.textContent.includes('Klasör seç')).click(); return 'pressed';",
         )?;
         r.event("pick_folder", after)?;
         r.call("folder.pick", json!({"path": repo.display().to_string()}))?;
+        // (The folder picked comes as the hub reads it then: "Var olan worktree" is picked again
+        // until the card says the work not committed.)
         let row = r
             .call(
                 "island.wait_for",
-                json!({"island": "shell", "selector": ".na-modal .opts > .wt + .fa-wts-k + .fa-wts .fa-wt",
-                    "text": "kaydedilmemiş iş var", "timeout_ms": 20000}),
+                json!({"island": "shell", "selector": ".na-modal .na-wt",
+                    "until": "const c = [...document.querySelectorAll('.na-modal .na-wt .opt')]\
+                       .find(c => c.querySelector('b').textContent === 'Var olan worktree'); \
+                     if (c && !c.disabled && !c.classList.contains('on')) c.click(); \
+                     const r = document.querySelector('.na-modal .fa-wts .fa-wt.on'); \
+                     return r && r.textContent.includes('kaydedilmemiş iş var') ? r.textContent : null;",
+                    "timeout_ms": 20000}),
             )
-            .map_err(|e| format!("the dialog does not list the worktree still standing: {e}"))?;
+            .map_err(|e| format!("the dialog does not offer the worktree still standing: {e}"))?;
         let row = row["text"].as_str().unwrap_or_default().to_string();
         assert!(
             row.starts_with("repo-")
+                && row.contains("faustian/repo-")
                 && row.contains("kaydedilmemiş iş var")
                 && row.contains("1 sohbet"),
             "{row}"
         );
-        let title =
-            shell("return document.querySelector('.na-modal .fa-wts .fa-wts-t').textContent;")?;
-        assert_eq!(title, "Duran worktree'ler");
-        let buttons =
-            shell("return document.querySelectorAll('.na-modal .fa-wts button').length;")?;
-        assert_eq!(buttons, 0, "nothing there removes a worktree");
+        let others = shell(
+            "return document.querySelectorAll('.na-modal .fa-wts button:not(.fa-wt)').length;",
+        )?;
+        assert_eq!(others, 0, "nothing there removes a worktree");
+        // A chat started on it works there.
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             ta.value = 'orada'; ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        let again = r.event("chat_started", after)?;
+        let there = |f: &str| std::fs::canonicalize(f).ok();
+        assert_eq!(
+            there(again["folder"].as_str().unwrap_or_default()),
+            there(&folder),
+            "the chat works in the worktree picked: {again}"
+        );
+        r.event("chat_ready", after)?;
+        new_agent(&r)?;
+        let after = r.seq()?;
+        shell(
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')).click(); return 'pressed';",
+        )?;
+        r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": repo.display().to_string()}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .na-wt", "text": "1 worktree var",
+                "timeout_ms": 20000}),
+        )?;
+        shell(
+            "[...document.querySelectorAll('.na-modal .na-wt .opt')]\
+               .find(c => c.querySelector('b').textContent === 'Var olan worktree').click(); return 'ok';",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .fa-wts", "timeout_ms": 10000}),
+        )?;
         // A folder in no repository: no list.
         let after = r.seq()?;
         shell(
-            "[...document.querySelectorAll('.na-modal button')]\
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             [...document.querySelectorAll('.na-modal button')]\
                .find(b => b.textContent.includes('Klasör seç')).click(); return 'pressed';",
         )?;
         r.event("pick_folder", after)?;
         r.call("folder.pick", json!({"path": plain.display().to_string()}))?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+            json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm",
                 "text": "plain", "timeout_ms": 10000}),
         )?;
         let listed = shell("return !!document.querySelector('.na-modal .fa-wts');")?;
@@ -4900,8 +4969,8 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
     r.end(steps, "quit");
 }
 
-/// The new agent dialog's account cards show no usage bars: the 5-hour and weekly limits are
-/// not read, so v2's empty bars ("—"), their header note and "kullanımı okunamıyor" are not
+/// The accounts in the new agent dialog's "Hesap" list show no usage bars: the 5-hour and
+/// weekly limits are not read, so v2's empty bars ("—") and "kullanımı okunamıyor" are not
 /// shown; the account's name and the model it starts on are.
 #[test]
 fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
@@ -4914,9 +4983,10 @@ fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
         new_agent(&r)?;
+        shell("document.querySelector('.na-modal .fld-account button.sel').click(); return 'ok';")?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .nacc .m", "timeout_ms": 10000}),
+            json!({"island": "shell", "selector": ".na-modal .fld-account .menu .nacc .m", "timeout_ms": 10000}),
         )?;
         let card = shell(
             "const shown = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0; \
@@ -4924,7 +4994,6 @@ fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
              const seen = (e) => shown(e) ? e.textContent : null; \
              return JSON.stringify({ \
                bars: [...c.querySelectorAll('.b')].map(shown), \
-               note: [...document.querySelectorAll('.na-modal .nsec .hd .faint')].filter(shown).map((e) => e.textContent), \
                m: [...c.querySelectorAll('.m > span')].map(seen), \
                title: seen(c.querySelector('.t')), \
                drawn: c.textContent });",
@@ -4940,7 +5009,6 @@ fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
             "{card}"
         );
         assert_eq!(card["bars"], json!([false]), "{card}");
-        assert!(!card["note"].to_string().contains("çubuklar"), "{card}");
         assert_eq!(card["m"][0], Value::Null, "{card}");
         assert_eq!(card["m"][1], "varsayılan model", "{card}");
         assert!(
@@ -5009,7 +5077,9 @@ fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
         );
         assert!(f["buttons"].to_string().contains("Yeniden denetle"), "{f}");
         assert!(!f["buttons"].to_string().contains("Giriş yap"), "{f}");
-        let card = shell("return document.querySelector('.na-modal .nacc .m').textContent;")?;
+        // (Under "Hesap", the account "Otomatik" picked: the only one.)
+        let card =
+            shell("return document.querySelector('.na-modal .fld-account .help').textContent;")?;
         let card = card.as_str().unwrap_or("");
         assert!(
             card.contains("Kurulum gerekli · Claude Code") && !card.contains("Oturum kapalı"),
@@ -5061,8 +5131,8 @@ fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
         )
         .map_err(|e| format!("looking again does not go on to Node.js: {e} {:?}", foot()))?;
 
-        // Node.js there too: the adapter is next. The card's longest "Kurulum gerekli · …" and
-        // its model both stay in the card (the model goes under it when they do not fit side by
+        // Node.js there too: the adapter is next. In the "Hesap" list, the card's longest
+        // "Kurulum gerekli · …" and its model both stay in the card (the model goes under it when they do not fit side by
         // side), neither cut.
         let node = bin.join("node");
         std::fs::write(&node, "#!/bin/sh\n").unwrap();
@@ -5073,7 +5143,7 @@ fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
         )?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .nacc .m .err",
+            json!({"island": "shell", "selector": ".na-modal .fld-account .help.err",
                 "text": "Kurulum gerekli · bağdaştırıcı", "timeout_ms": 10000}),
         )
         .map_err(|e| {
@@ -5083,7 +5153,8 @@ fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
             )
         })?;
         let fits = shell(
-            "const c = document.querySelector('.na-modal .nacc'); const r = c.getBoundingClientRect(); \
+            "document.querySelector('.na-modal .fld-account button.sel').click(); \
+             const c = document.querySelector('.na-modal .fld-account .menu .nacc'); const r = c.getBoundingClientRect(); \
              const m = [...c.querySelectorAll('.m > span')].filter((s) => getComputedStyle(s).display !== 'none'); \
              return JSON.stringify({ text: m.map((s) => s.textContent), \
                out: m.filter((s) => { const q = s.getBoundingClientRect(); return q.right > r.right || q.left < r.left; }) \
@@ -5119,7 +5190,8 @@ fn the_dialog_says_why_a_picked_folder_will_not_do() {
         new_agent(&r)?;
         let after = r.seq()?;
         let pressed = shell(
-            "const b = [...document.querySelectorAll('.na-modal button')]\
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             const b = [...document.querySelectorAll('.na-modal button')]\
                .find(b => b.textContent.includes('Klasör seç')); \
              if (!b) return 'none'; b.click(); return 'pressed';",
         )?;
@@ -5128,7 +5200,7 @@ fn the_dialog_says_why_a_picked_folder_will_not_do() {
         r.call("folder.pick", json!({"path": path}))?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+            json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm",
                 "text": "gitti", "timeout_ms": 10000}),
         )?;
         // Gone before the start.
@@ -6982,14 +7054,15 @@ fn the_dialogs_error_goes_once_another_folder_is_picked() {
         let pick = |folder: &std::path::Path, name: &str| -> Result<(), String> {
             let after = r.seq()?;
             shell(
-                "[...document.querySelectorAll('.na-modal button')]\
+                "document.querySelector('.na-modal .na-proj > button').click(); \
+                 [...document.querySelectorAll('.na-modal button')]\
                    .find((b) => b.textContent.includes('Klasör seç')).click(); return true;",
             )?;
             r.event("pick_folder", after)?;
             r.call("folder.pick", json!({"path": folder.display().to_string()}))?;
             r.call(
                 "island.wait_for",
-                json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "text": name,
+                json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm", "text": name,
                     "timeout_ms": 10000}),
             )?;
             Ok(())
@@ -7029,12 +7102,13 @@ fn the_dialogs_error_goes_once_another_folder_is_picked() {
         assert_eq!(seen()?, json!([]), "the old folder's error is still shown");
         // The gone one picked again (its card): the line is back.
         shell(
-            "[...document.querySelectorAll('.na-modal .where .proj')]\
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             [...document.querySelectorAll('.na-modal .where .proj')]\
                .find((c) => c.querySelector('.nm').textContent === 'gitti').click(); return true;",
         )?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "text": "gitti",
+            json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm", "text": "gitti",
                 "timeout_ms": 10000}),
         )?;
         let back = seen()?;
@@ -7044,7 +7118,8 @@ fn the_dialogs_error_goes_once_another_folder_is_picked() {
         );
         // The folder that is there: the chat starts.
         shell(
-            "[...document.querySelectorAll('.na-modal .where .proj')]\
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             [...document.querySelectorAll('.na-modal .where .proj')]\
                .find((c) => c.querySelector('.nm').textContent === 'burada').click(); return true;",
         )?;
         let after = start()?;
@@ -7056,7 +7131,8 @@ fn the_dialogs_error_goes_once_another_folder_is_picked() {
 
 /// The use an account's agents last said of its rate limit (faustiand's `accounts.list`
 /// `rateLimit`, #499; the stand-in agent's "rate-warning": the 5-hour window, 80% used) is the
-/// new agent dialog's card's bar, with its header note; the week it said nothing of is "—".
+/// bar of its card in the new agent dialog's "Hesap" list, and its percentage beside its name in
+/// the field; the week it said nothing of is "—".
 #[test]
 fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
     let s = Scratch::new();
@@ -7067,6 +7143,7 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         chat(&r, "rate-warning")?;
         new_agent(&r)?;
+        shell("document.querySelector('.na-modal .fld-account button.sel').click(); return 'ok';")?;
         // (The accounts are read again as the dialog opens.)
         r.call(
             "island.wait_for",
@@ -7082,7 +7159,7 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
                bars: [...c.querySelectorAll('.b')].map(shown), \
                pc: [...c.querySelectorAll('.b .pc')].map(seen), \
                width: (c.querySelector('.b .bar i') || {style: {}}).style.width, \
-               note: [...document.querySelectorAll('.na-modal .nsec .hd .faint')].filter(shown).map((e) => e.textContent), \
+               field: document.querySelector('.na-modal .fld-account .v').textContent, \
                m: [...c.querySelectorAll('.m > span')].map(seen) });",
         )?;
         let card: Value = serde_json::from_str(card.as_str().unwrap_or("{}"))
@@ -7090,7 +7167,7 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
         assert_eq!(card["bars"], json!([true]), "{card}");
         assert_eq!(card["pc"], json!(["%80", "—"]), "{card}");
         assert_eq!(card["width"], "80%", "{card}");
-        assert!(card["note"].to_string().contains("çubuklar"), "{card}");
+        assert_eq!(card["field"], "claude · %80", "{card}");
         // Said just now: no "son okuma".
         assert_eq!(card["m"][0], "Boşta", "{card}");
         Ok(())

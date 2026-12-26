@@ -1472,7 +1472,8 @@ pub fn ask(m: &Value) -> Ask {
                             nickname: text(&a["nickname"]),
                         };
                         let mode = a["mode"].as_str().and_then(start_mode).map(str::to_string);
-                        let worktree = text(&a["branch"]).is_some();
+                        // "Yeni worktree" (or "Otomatik" on a folder with open chats): `worktree`; v2 named a branch.
+                        let worktree = a["worktree"] == true || text(&a["branch"]).is_some();
                         match (text(&a["model"]), text(&a["level"]), mode, worktree) {
                             (None, None, None, false) => Ask::Start(start),
                             (model, level, mode, worktree) => Ask::StartWith {

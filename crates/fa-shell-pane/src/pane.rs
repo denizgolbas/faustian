@@ -1139,8 +1139,8 @@ impl ShellPane {
                         // A chat in one of them shows its repository and branch.
                         let mut out: Vec<Out> = self.state().into_iter().collect();
                         // The dialog opened on what was read before (it is read again as the
-                        // dialog opens): its cards again, for the worktrees it lists
-                        // (`assets/shell/worktree.js`); v2's dialog is left as it is.
+                        // dialog opens): its folders again (`newPlaces`), with their agents, the
+                        // worktrees standing and their work not committed.
                         if self.dialog_open {
                             let data = self.shell.new_agent_with(
                                 &self.folder,

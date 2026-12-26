@@ -662,15 +662,16 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
             "true"
         );
 
-        // Tab, until it is back on the task: every stop is in the dialog, and the account,
-        // the folder and the segments are among them.
+        // Tab, until it is back on the task: every stop is in the dialog, and the project,
+        // the fields that open a list and the segments are among them.
         let walk = d.shell(
             "const m = document.querySelector('.na-modal'); const seen = []; \
              for (let i = 0; i < 60; i++) { \
                document.activeElement.dispatchEvent(new KeyboardEvent('keydown', \
                  { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true })); \
                const a = document.activeElement; \
-               seen.push({ in: m.contains(a), tag: a.tagName, cls: a.className, role: a.getAttribute('role') }); \
+               seen.push({ in: m.contains(a), tag: a.tagName, cls: a.className, role: a.getAttribute('role'), \
+                 pop: a.getAttribute('aria-haspopup'), name: a.getAttribute('aria-labelledby') }); \
                if (a.tagName === 'TEXTAREA') break; } \
              return seen;",
         )?;
@@ -685,20 +686,43 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
             "TEXTAREA",
             "Tab did not come round: {walk}"
         );
-        let has = |cls: &str, role: &str| {
-            stops.iter().any(|s| {
-                s["cls"].as_str().unwrap_or("").split(' ').any(|c| c == cls) && s["role"] == role
-            })
-        };
-        assert!(has("nacc", "radio"), "the account is no Tab stop: {walk}");
-        assert!(has("proj", "radio"), "the folder is no Tab stop: {walk}");
+        let lists: Vec<&str> = stops
+            .iter()
+            .filter(|s| s["pop"] == "listbox")
+            .filter_map(|s| s["name"].as_str())
+            // ("Model" has a list once an agent of the account said its models: the chat's
+            // may have by now, or not.)
+            .filter(|n| !n.starts_with("na-l-model "))
+            .collect();
+        assert_eq!(
+            lists,
+            // (From the task on: "Proje", in the head, comes round last.)
+            [
+                "na-l-tool na-v-tool na-t-tool",
+                "na-l-account na-v-account na-t-account",
+                "na-l-mode na-v-mode",
+                "na-l-proj na-v-proj"
+            ],
+            "the project and the fields are no Tab stops: {walk}"
+        );
         assert!(
             stops
                 .iter()
                 .any(|s| s["tag"] == "A" && s["role"] == "radio"),
             "the segments are no Tab stops: {walk}"
         );
-        // Shift+Tab from the task: the dialog's last stop, "Başlat".
+        // Shift+Tab from the task: the head's stops ("Kapat", then "Proje"), then round to the
+        // dialog's last one, "Başlat".
+        assert_eq!(d.shell(&press("Tab", "Tab", "shiftKey: true,"))?, true);
+        assert_eq!(
+            d.shell("return document.activeElement.getAttribute('aria-label');")?,
+            "Kapat"
+        );
+        assert_eq!(d.shell(&press("Tab", "Tab", "shiftKey: true,"))?, true);
+        assert_eq!(
+            d.shell("return document.activeElement.getAttribute('aria-labelledby');")?,
+            "na-l-proj na-v-proj"
+        );
         assert_eq!(d.shell(&press("Tab", "Tab", "shiftKey: true,"))?, true);
         let a = d.shell(ACTIVE_JS)?;
         assert!(
@@ -706,16 +730,46 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
             "{a}"
         );
 
-        // A segment is picked with Enter; v2 draws the dialog again and focus stays on it.
+        // A field's list: its button opens it (a click is the browser's Enter on a button),
+        // Tab goes into it, Enter picks a choice; the list closes and focus is back on the
+        // button, which says the choice.
         d.shell(
-            "[...document.querySelectorAll('.na-modal .seg > a')]\
-             .find((x) => x.textContent === 'Önce plan').focus(); return true;",
+            "const b = document.querySelector('.na-modal .fld-mode button.sel'); b.focus(); b.click(); \
+             return true;",
         )?;
-        assert_eq!(d.shell(&press("Enter", "Enter", ""))?, true);
+        assert_eq!(d.shell(&press("Tab", "Tab", ""))?, true);
         let a = d.shell(ACTIVE_JS)?;
         assert!(
-            a["text"] == "Önce plan" && a["checked"] == "true" && a["inDialog"] == true,
-            "the choice was not made or focus was lost: {a}"
+            a["inDialog"] == true && a["text"].as_str().unwrap_or("").contains("Her şeyi sor"),
+            "Tab did not go into the list: {a}"
+        );
+        assert_eq!(d.shell(&press("Tab", "Tab", ""))?, true);
+        assert_eq!(d.shell(&press("Enter", "Enter", ""))?, true);
+        let a = d.shell(
+            "const a = document.activeElement; \
+             return JSON.stringify({ text: a.textContent, open: a.getAttribute('aria-expanded'), \
+               list: !!document.querySelector('.na-modal .menu') });",
+        )?;
+        let a: Value =
+            serde_json::from_str(a.as_str().unwrap_or("{}")).map_err(|e| e.to_string())?;
+        assert_eq!(
+            a,
+            json!({"text": "Önce plan▾", "open": "false", "list": false}),
+            "the choice was not made or focus was lost"
+        );
+        // Escape closes an open list first, focus back on its button; the dialog stays.
+        d.shell("document.querySelector('.na-modal .fld-mode button.sel').click(); return true;")?;
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        let a = d.shell(
+            "const a = document.activeElement; \
+             return JSON.stringify({ text: a.textContent, list: !!document.querySelector('.na-modal .menu'), \
+               dialog: !!document.querySelector('.na-modal') });",
+        )?;
+        let a: Value =
+            serde_json::from_str(a.as_str().unwrap_or("{}")).map_err(|e| e.to_string())?;
+        assert_eq!(
+            a,
+            json!({"text": "Önce plan▾", "list": false, "dialog": true})
         );
 
         // Escape closes the dialog; the chat is shown again, its composer has the keyboard.

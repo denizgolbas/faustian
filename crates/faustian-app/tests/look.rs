@@ -18,8 +18,11 @@
 //!     "Değişiklikler" by its path within that folder;
 //!   - `2-subagent.png`: a subagent the chat ran, in the right panel's "Alt ajanlar" and in the
 //!     chat;
-//!   - `3-new-agent.png`: the new agent dialog, with the hub's card of the folder the chat works
-//!     in;
+//!   - `3-new-agent.png`: the new agent dialog as design/ draws it, on the folder the chat works
+//!     in (the hub's card of it in "Proje"): the task, the fields, the four worktree cards, what
+//!     it will use;
+//!   - `3-new-agent-accounts.png`: its "Hesap" list open: "Otomatik", then each account with
+//!     its bars and what it says;
 //!   - `4-handover.png`: the chat header's "Devret": the shell's account menu (handover.js),
 //!     the other account to pick;
 //!   - `5-limit.png`: the chat at its usage limit ("Limit doldu", "Başka hesapla");
@@ -609,8 +612,9 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         // The chat's box: "A", "Explore", "1 araç"; the panel's row says the same.
         l.in_shell("#root .ctxp .fa-sub", "Find the startExplore1 araç")?;
 
-        // 3. The new agent dialog: it opens on "Ev klasörü", where the chat works; the chat in
-        // the repository gives that folder a card, its branch and agents.
+        // 3. The new agent dialog: it opens on "Ev klasörü"; "Proje" lists the folder the chat
+        // works in, with its branch and agents. Picked, it offers the four worktree cards: with
+        // a chat open there, "Otomatik" makes a new worktree.
         // (Its button is waited for: the list's column draws it in its own time.)
         l.call(
             "island.wait_for",
@@ -627,9 +631,62 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         )?;
         assert_eq!(pressed, "pressed");
         l.event("new_agent_dialog", after)?;
+        l.in_shell(".na-modal .na-proj > button .nm", "Ev klasörü")?;
+        l.shell("document.querySelector('.na-modal .na-proj > button').click(); return 'ok';")?;
         l.in_shell(".na-modal .where .proj .s", "main · 1 ajan")?;
-        l.in_shell(".na-modal .where .proj.on .nm", "Ev klasörü")?;
+        l.shell(
+            "const c = [...document.querySelectorAll('.na-modal .where .proj')]\
+               .find(c => c.textContent.includes('main · 1 ajan')); c.click(); \
+             const ta = document.querySelector('.na-modal textarea.txt'); \
+             ta.value = 'Ödeme sayfasına bir test ekle; önce planı göster.'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); return 'ok';",
+        )?;
+        l.in_shell(".na-modal .na-wt .opt.on", "→ yeni worktree")?;
+        l.in_shell(".na-modal .foot .na-sum", "yeni worktree")?;
+        // design/'s words: the fields, "Bu bilgisayarda", "İptal Esc", "Başlat ⌘↵".
+        let words = l.shell(
+            "const m = document.querySelector('.na-modal'); \
+             return JSON.stringify({ h: m.querySelector('#na-h').textContent, \
+               labels: [...m.querySelectorAll('.na-grid .lbl')].map(x => x.textContent), \
+               wt: [...m.querySelectorAll('.na-wt .opt > b')].map(x => x.textContent), \
+               here: m.querySelector('.fld-where .seg a.on').textContent, \
+               foot: [...m.querySelectorAll('.foot > button')].map(x => x.textContent) });",
+        )?;
+        let words: Value =
+            serde_json::from_str(words.as_str().unwrap_or("")).map_err(|e| e.to_string())?;
+        assert_eq!(words["h"], "Yeni ajan", "{words}");
+        assert_eq!(
+            words["labels"],
+            json!(["Araç", "Hesap", "Model", "Efor", "Kip", "Çalıştığı yer"]),
+            "{words}"
+        );
+        assert_eq!(
+            words["wt"],
+            json!([
+                "Otomatikvarsayılan",
+                "Aynı klasör",
+                "Yeni worktree",
+                "Var olan worktree"
+            ]),
+            "{words}"
+        );
+        assert_eq!(words["here"], "Bu bilgisayarda", "{words}");
+        assert_eq!(words["foot"], json!(["İptal Esc", "Başlat ⌘↵"]), "{words}");
         l.look("3-new-agent.png")?;
+        l.shell(
+            "document.querySelector('.na-modal .fld-account button.sel').click(); return 'ok';",
+        )?;
+        l.in_shell(".na-modal .fld-account .menu", "claude-2")?;
+        l.look("3-new-agent-accounts.png")?;
+        // Escape closes the list first, then the dialog.
+        l.shell(
+            "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); \
+             return document.querySelector('.na-modal .menu') ? 'open' : 'closed';",
+        )?;
+        assert_eq!(
+            l.shell("return !!document.querySelector('.na-modal');")?,
+            true
+        );
         l.shell(
             "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); \
              return 'ok';",
@@ -710,7 +767,8 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         l.event("new_agent_dialog", after)?;
         l.in_shell(".na-modal .team [role=switch]", "")?;
         let started = l.shell(
-            "const acc = [...document.querySelectorAll('.na-modal .nacc')]\
+            "document.querySelector('.na-modal .fld-account button.sel').click(); \
+             const acc = [...document.querySelectorAll('.na-modal .nacc')]\
                .find(a => a.textContent.includes('claude-2')); \
              if (!acc) return 'no account'; acc.click(); \
              document.querySelector('.na-modal .team [role=switch]').click(); \
