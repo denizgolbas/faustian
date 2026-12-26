@@ -131,8 +131,14 @@ fn menus() -> Vec<Menu> {
     ]
 }
 
-/// Runs `f` on the app's window (there is one).
-fn on_window(cx: &mut App, f: impl FnOnce(&mut AppWindow, &mut Window, &mut Context<AppWindow>)) {
+/// Runs `f` on the app's window (there is one), once the event that ran the action is done.
+/// A chord (⌘Q, ⌘N, ⌘W, ⌘M) is dispatched inside the window, which cannot be updated from
+/// there: run at once, the update failed and the chord, taken all the same, did nothing (the
+/// menu item, run from outside the window, worked).
+fn on_window(
+    cx: &mut App,
+    f: impl FnOnce(&mut AppWindow, &mut Window, &mut Context<AppWindow>) + 'static,
+) {
     let Some(w) = cx
         .windows()
         .into_iter()
@@ -140,7 +146,11 @@ fn on_window(cx: &mut App, f: impl FnOnce(&mut AppWindow, &mut Window, &mut Cont
     else {
         return;
     };
-    let _ = w.update(cx, |this, window, cx| f(this, window, cx));
+    cx.defer(move |cx| {
+        if let Err(e) = w.update(cx, |this, window, cx| f(this, window, cx)) {
+            report("error", json!({"stage": "menu", "msg": e.to_string()}));
+        }
+    });
 }
 
 /// The menu bar as set, for the test driver's `menu.items`: each menu's items with their

@@ -5455,7 +5455,8 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
 /// The native menu bar: Faustian, Dosya, Düzen, Pencere. The app's items have the key table's
 /// chords (`app.quit`, `agent.new`, `pane.close`) and do what those do ("Yeni ajan" opens the
 /// new agent dialog); Düzen's send the system's cut/copy/paste/select-all to the page being
-/// typed in. "Hakkında" is only reported under the driver (no alert comes up).
+/// typed in. "Hakkında" is only reported under the driver (no alert comes up). The chords do
+/// the same when typed: "Yeni ajan"'s, and the quit chord quits.
 #[test]
 fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
     use s1_bridge::origin::Platform;
@@ -5535,9 +5536,22 @@ fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
             about["version"].as_str().is_some_and(|v| !v.is_empty()),
             "{about}"
         );
+
+        // The items' chords typed, not picked: a chord is dispatched inside the window, and
+        // its item runs once that is done (it did nothing before, though taken).
+        let after = r.seq()?;
+        let new = chord("agent.new").ok_or("no agent.new chord")?;
+        r.call("key", json!({"keys": new}))?;
+        let ran = r.event("action", after)?;
+        assert_eq!(ran["id"], "agent.new", "{ran}");
+        assert_eq!(ran["source"], "menu", "{ran}");
+        // The quit chord quits (no agent at work: nothing is asked).
+        let quit = chord("app.quit").ok_or("no app.quit chord")?;
+        r.call("key", json!({"keys": quit}))?;
         Ok(())
     })();
-    r.end(steps, "quit");
+    let lines = r.exited(steps);
+    assert!(lines.iter().any(|l| l.contains("\"closed\"")), "{lines:#?}");
 }
 
 /// An app whose stdout and stderr were closed (the terminal or the runner that started it
