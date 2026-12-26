@@ -10,6 +10,10 @@
 //! {path}`), an image of a type the agents do not take (`attachment_bad_type {name,
 //! mimeType}`), not base64 (`attachment_bad_data {name}`), too large (`attachment_too_large
 //! {name, size, max}`); one that could not be kept is `attachment_save_failed {name, error}`.
+//!
+//! A kept image goes with the chat that named it (`chat.forget`, [`left_over`]) unless another
+//! chat still names it (a chat handed over says it in its transcript). A file given by its path
+//! is the user's own: never touched.
 
 use crate::chats::Notice;
 use base64::Engine as _;
@@ -91,6 +95,26 @@ pub fn take(root: &Path, list: Option<&Value>) -> Result<Vec<Value>, Notice> {
         }
     }
     Ok(out)
+}
+
+/// The images kept under `root` that a deleted chat named (`gone`) and no other chat names
+/// (`named`): what goes with it. Only the hub's own files there, never a link out of it.
+pub fn left_over(
+    root: &Path,
+    gone: impl Fn(&str) -> bool,
+    named: impl Fn(&str) -> bool,
+) -> Vec<PathBuf> {
+    let Ok(dir) = std::fs::read_dir(root.join("attachments")) else {
+        return Vec::new();
+    };
+    dir.flatten()
+        .filter(|d| d.file_type().is_ok_and(|t| t.is_file()))
+        .map(|d| d.path())
+        .filter(|p| {
+            let s = p.to_string_lossy();
+            gone(&s) && !named(&s)
+        })
+        .collect()
 }
 
 /// Removes the images [`take`] kept for a message that was then not taken.
@@ -286,5 +310,32 @@ mod tests {
         );
         // Taken, but its file gone: a link still.
         assert_eq!(blocks("look", &[a], true)[1]["type"], "resource_link");
+    }
+
+    #[test]
+    fn what_goes_with_a_deleted_chat_is_only_the_images_it_alone_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept = dir.path().join("attachments");
+        std::fs::create_dir_all(&kept).unwrap();
+        let mine = kept.join("1-0-mine.png");
+        let shared = kept.join("2-0-shared.png");
+        let other = kept.join("3-0-other.png");
+        for p in [&mine, &shared, &other] {
+            std::fs::write(p, b"x").unwrap();
+        }
+        let users = dir.path().join("notes.png");
+        std::fs::write(&users, b"x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&users, kept.join("4-0-link.png")).unwrap();
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let (m, sh, link) = (s(&mine), s(&shared), s(&kept.join("4-0-link.png")));
+        let gone = |p: &str| p == m || p == sh || p == link;
+        let named = |p: &str| p == sh;
+        assert_eq!(left_over(dir.path(), gone, named), vec![mine]);
+        assert_eq!(
+            left_over(&dir.path().join("none"), |_| true, |_| false),
+            Vec::<PathBuf>::new(),
+            "no folder: nothing"
+        );
     }
 }

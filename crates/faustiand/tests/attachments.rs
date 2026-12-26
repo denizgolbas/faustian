@@ -259,3 +259,81 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
     );
     stop(c, &root).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_deleted_chat_takes_the_images_it_alone_kept_and_no_file_of_the_user() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let notes = work.join("notes.txt");
+    std::fs::write(&notes, "remember\n").unwrap();
+    let data = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\n");
+    let image = |name: &str| json!({"name": name, "mimeType": "image/png", "data": data});
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let start = |prompt: &'static str, attachments: Value| {
+        let c = &c;
+        let work = work.clone();
+        async move {
+            let r = c
+                .call_raw(
+                    "agent.start",
+                    json!({"account": "claude", "folder": work.to_string_lossy(),
+                        "prompt": prompt, "attachments": attachments}),
+                )
+                .await
+                .unwrap();
+            let chat = r["chat"].as_str().unwrap().to_string();
+            answer(c, &chat, prompt).await;
+            let item = user_item(c, &chat, prompt).await;
+            let path = item["attachments"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["kind"] == "image")
+                .map(|a| std::path::PathBuf::from(a["path"].as_str().unwrap()))
+                .unwrap();
+            (chat, path)
+        }
+    };
+    let forget = |chat: String| {
+        let c = &c;
+        async move {
+            c.call_raw("chat.forget", json!({"chat": chat}))
+                .await
+                .unwrap();
+        }
+    };
+    let (alone, mine) = start(
+        "one",
+        json!([{"path": notes.to_string_lossy()}, image("a.png")]),
+    )
+    .await;
+    let (old, shared) = start("two", json!([image("b.png")])).await;
+    // Kept there by no chat (another hub's, say): not this delete's.
+    let stray = root.path().join("attachments").join("stray.png");
+    std::fs::write(&stray, b"x").unwrap();
+
+    // Handed over: the new chat's transcript says where the image is.
+    let r = c
+        .call_raw("chat.handover", json!({"chat": old, "account": "other"}))
+        .await
+        .unwrap();
+    let new = r["chat"].as_str().unwrap().to_string();
+    answer(&c, &new, "You are taking over work").await;
+
+    forget(alone).await;
+    assert!(!mine.exists(), "its own image goes");
+    assert!(notes.exists(), "a file attached by its path is the user's");
+    assert!(shared.exists() && stray.exists(), "not another chat's");
+
+    forget(old).await;
+    assert!(
+        shared.exists(),
+        "the chat it was handed over to still names it"
+    );
+    forget(new).await;
+    assert!(!shared.exists(), "named by none now");
+    assert!(stray.exists() && notes.exists());
+    stop(c, &root).await;
+}

@@ -416,9 +416,26 @@ impl Chat {
         Some(format!("{}…", cut.trim_end()))
     }
 
-    /// The chat so far as text for another agent (v2's `transcriptOf`): what the user asked and
-    /// what the agent answered (each at most 2000 characters), then the files it changed. A
-    /// long one keeps its first 3000 characters and its last part, [`HANDOVER_MAX`] in all.
+    /// Whether `s` is in any of its items or waiting messages (a text, an attachment's path):
+    /// a kept image another chat still names stays when a chat is deleted.
+    pub fn mentions(&self, s: &str) -> bool {
+        fn walk(v: &Value, s: &str) -> bool {
+            match v {
+                Value::String(t) => t.contains(s),
+                Value::Array(a) => a.iter().any(|v| walk(v, s)),
+                Value::Object(o) => o.values().any(|v| walk(v, s)),
+                _ => false,
+            }
+        }
+        self.items.iter().any(|v| walk(v, s))
+            || self.queued.iter().any(|t| t.contains(s))
+            || self.queued_attachments.iter().flatten().any(|v| walk(v, s))
+    }
+
+    /// The chat so far as text for another agent (v2's `transcriptOf`): what the user asked
+    /// (with the place of each attachment, so the agent can open it) and what the agent
+    /// answered (each at most 2000 characters), then the files it changed. A long one keeps its
+    /// first 3000 characters and its last part, [`HANDOVER_MAX`] in all.
     pub fn transcript(&self) -> String {
         let cut = |s: &str| s.chars().take(2000).collect::<String>();
         let mut lines = Vec::new();
@@ -427,7 +444,14 @@ impl Chat {
             let text = i["text"].as_str().unwrap_or("");
             match i["kind"].as_str() {
                 Some("user") if i.get("label").is_none() => {
-                    lines.push(format!("USER: {}", cut(text)))
+                    let mut line = format!("USER: {}", cut(text));
+                    for a in i["attachments"].as_array().into_iter().flatten() {
+                        if let Some(p) = a["path"].as_str() {
+                            let kind = a["kind"].as_str().unwrap_or("file");
+                            line.push_str(&format!("\n[attached {kind}: {p}]"));
+                        }
+                    }
+                    lines.push(line)
                 }
                 Some("agent") => lines.push(format!("AGENT: {}", cut(text))),
                 Some("tool") if i["toolKind"] == "edit" && i["status"] != "failed" => {
@@ -871,6 +895,37 @@ mod tests {
         let t = long.title().unwrap();
         assert_eq!(t.chars().count(), TITLE_MAX, "cut, with the ellipsis");
         assert!(t.ends_with('…'));
+    }
+
+    #[test]
+    fn a_transcript_says_where_the_attachments_are_and_a_chat_knows_what_it_names() {
+        let mut c = chat();
+        let att = vec![
+            json!({"kind": "file", "name": "notes.txt", "path": "/w/notes.txt"}),
+            json!({"kind": "image", "name": "shot.png", "mimeType": "image/png",
+                "path": "/h/attachments/1-0-shot.png", "size": 8}),
+        ];
+        c.add_with("user", "look", &att);
+        assert_eq!(
+            c.transcript(),
+            "USER: look\n[attached file: /w/notes.txt]\n[attached image: /h/attachments/1-0-shot.png]"
+        );
+        assert!(c.mentions("/h/attachments/1-0-shot.png"), "an attachment");
+        assert!(!c.mentions("/h/attachments/2-0-other.png"));
+        c.add("agent", "I opened /h/attachments/3-0-said.png");
+        assert!(c.mentions("/h/attachments/3-0-said.png"), "a text");
+        c.queued = vec!["see /h/attachments/4-0-waits.png".into()];
+        c.queued_attachments = vec![vec![
+            json!({"kind": "image", "path": "/h/attachments/5-0-q.png"}),
+        ]];
+        assert!(
+            c.mentions("/h/attachments/4-0-waits.png"),
+            "a waiting message"
+        );
+        assert!(
+            c.mentions("/h/attachments/5-0-q.png"),
+            "a waiting attachment"
+        );
     }
 
     #[test]

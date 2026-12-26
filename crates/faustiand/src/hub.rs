@@ -41,7 +41,9 @@
 //!   message to a closed chat does this too); its next message starts an agent that takes up
 //!   its session (`session/load`)
 //! - `chat.forget {chat}` → `{chat}`: deletes the chat (its agent ends, its file goes, `chat.gone`
-//!   to events subscribers); its key is not given again, by this hub or a later one
+//!   to events subscribers; the pasted images it kept go too, unless another chat still names
+//!   them; a file attached by its path is never touched); its key is not given again, by this
+//!   hub or a later one
 //! - `chat.flag {chat, flag, on}` → `{chat, flag, on}`: sets or clears a mark, `starred` or
 //!   `important` (saved with the chat; its row says so)
 //! - `chat.rename {chat, nickname}` → `{chat, nickname}`: trimmed, at most 200 characters; one
@@ -1886,7 +1888,16 @@ impl Hub {
             events.gone(&key);
             events.list(Self::summaries(&chats));
         }
+        // Its kept images go with it, but not one another chat still names.
+        let left_over = crate::attach::left_over(
+            &self.root,
+            |p| e.chat.mentions(p),
+            |p| chats.values().any(|o| o.chat.mentions(p)),
+        );
         drop(chats);
+        for p in left_over {
+            let _ = std::fs::remove_file(p);
+        }
         if let Some(a) = agent {
             tokio::spawn(async move { a.shutdown_with(Duration::from_secs(1)).await });
         }
