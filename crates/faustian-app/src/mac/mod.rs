@@ -18,7 +18,7 @@ pub fn run(args: Args) -> i32 {
     let started = Instant::now();
     // The test driver connects before any window exists: a refused run draws nothing.
     if let Err(e) = drive::start(&args) {
-        println!(
+        faustian_app::outln!(
             "{}",
             faustian_app::event_line("error", json!({"stage": "automation", "msg": e}))
         );
@@ -41,7 +41,7 @@ pub fn run(args: Args) -> i32 {
     // hangs, is ended a little later all the same (exit 1: it did not end as asked).
     if let Some(after) = exit_after {
         faustian_app::exit_backstop(after + faustian_app::BACKSTOP_GRACE, move || {
-            println!(
+            faustian_app::outln!(
                 "{}",
                 faustian_app::event_line("timeout_exit", json!({"ms": ms(started)}))
             );
@@ -68,7 +68,7 @@ pub fn run(args: Args) -> i32 {
         };
         drive::window_options(&mut options);
         let opened = cx.open_window(options, move |window: &mut Window, cx: &mut App| {
-            println!(
+            faustian_app::outln!(
                 "{}",
                 faustian_app::event_line("window_open", json!({"ms": ms(started)}))
             );
@@ -76,7 +76,7 @@ pub fn run(args: Args) -> i32 {
         });
         cx.spawn(async move |_cx| {
             if let Err(e) = opened.await {
-                println!(
+                faustian_app::outln!(
                     "{}",
                     faustian_app::event_line(
                         "error",
@@ -91,7 +91,7 @@ pub fn run(args: Args) -> i32 {
         if let Some(after) = exit_after {
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(after).await;
-                println!(
+                faustian_app::outln!(
                     "{}",
                     faustian_app::event_line("timeout_quit", json!({"ms": ms(started)}))
                 );

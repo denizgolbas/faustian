@@ -299,6 +299,17 @@ impl Client {
         self.send(m, p).wait(timeout)
     }
 
+    /// Closes the connection from this end, both ways, as a runner that went away would: the
+    /// app sees it closed (its reading thread here holds the socket, so dropping the client
+    /// alone does not).
+    pub fn close(&self) {
+        let _ = self
+            .writer
+            .lock()
+            .unwrap()
+            .shutdown(std::net::Shutdown::Both);
+    }
+
     /// Waits up to `timeout` for the app to close the connection (it quit).
     pub fn wait_closed(&self, timeout: Duration) -> bool {
         match self.closed.lock().unwrap().take() {
@@ -377,6 +388,31 @@ mod tests {
         assert!(t.elapsed() < Duration::from_secs(5));
         // The listener is closed once the app is in.
         assert!(TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_err());
+        std::fs::remove_dir_all(&parent).unwrap();
+    }
+
+    /// A runner that closes its end (`Client::close`): the app reads the end of the stream,
+    /// though the client's own reading thread still holds the socket.
+    #[test]
+    fn a_closed_client_ends_the_apps_stream() {
+        let parent = std::env::temp_dir().join(format!("t01-close-{}", std::process::id()));
+        let scratch = Scratch::new(&parent).unwrap();
+        scratch.write_auth_file().unwrap();
+        let listener = Listener::bind().unwrap();
+        let (addr, token) = (listener.addr, scratch.token.clone());
+        let app = thread::spawn(move || {
+            let mut s = TcpStream::connect(addr).unwrap();
+            writeln!(s, "{}", hello(&token, MARKER)).unwrap();
+            let mut r = BufReader::new(s);
+            let mut auth = String::new();
+            r.read_line(&mut auth).unwrap();
+            let mut rest = String::new();
+            r.read_line(&mut rest).unwrap()
+        });
+        let (client, _, _) = listener.accept(&scratch, Duration::from_secs(10)).unwrap();
+        client.close();
+        assert_eq!(app.join().unwrap(), 0, "the app read past the close");
+        assert!(client.wait_closed(Duration::from_secs(5)));
         std::fs::remove_dir_all(&parent).unwrap();
     }
 
