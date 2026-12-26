@@ -189,7 +189,10 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
 
     // The tools; the team lists itself, not the chat outside it.
     let tools = said(&c, &mine, Some("team-tools"), "team-tools").await;
-    assert!(tools.ends_with(" [tools list_chats,read_chat]"), "{tools}");
+    assert!(
+        tools.ends_with(" [tools list_chats,read_chat,send_message]"),
+        "{tools}"
+    );
     let listed = said(
         &c,
         &mine,

@@ -52,6 +52,22 @@ pub fn tools() -> Value {
                 "additionalProperties": false,
             },
         },
+        {
+            "name": "send_message",
+            "description": "Sends a message to another chat of your team. It waits its turn there as the user's messages do; the agent there answers it, and the answer comes back to your chat as a new message. With wait, the answer comes in this call instead (when it comes within timeoutSeconds). A chain of messages between agents stops after a few in a row; the user's next message starts a new one.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "chat": {"type": "string", "description": "The chat's key or nickname (list_chats gives them)."},
+                    "text": {"type": "string", "maxLength": team::limits::TEXT_MAX},
+                    "wait": {"type": "boolean", "description": "Wait for the answer in this call (false by default)."},
+                    "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": team::limits::WAIT_MAX,
+                        "description": "With wait, how long to wait (45 when not given)."},
+                },
+                "required": ["chat", "text"],
+                "additionalProperties": false,
+            },
+        },
     ])
 }
 
@@ -60,6 +76,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
     match tool {
         "list_chats" => Some("team.list"),
         "read_chat" => Some("team.read"),
+        "send_message" => Some("team.send"),
         _ => None,
     }
 }

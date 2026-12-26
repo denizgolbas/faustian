@@ -517,6 +517,16 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         user["attachments"],
         "its attachments as they came"
     );
+    // Another team chat's message says whose it is.
+    let from_agent = serde_json::json!({"kind": "user", "id": "i-4", "text": "ping",
+        "label": "Chat 1", "from": "hub:1"});
+    let typed: faustian_proto::generated::types::UserItem =
+        serde_json::from_value(from_agent.clone()).expect("a user item from another agent");
+    let back = serde_json::to_value(&typed).unwrap();
+    assert_eq!(
+        (&back["label"], &back["from"]),
+        (&from_agent["label"], &from_agent["from"])
+    );
     for code in [
         "attachment_too_many",
         "attachment_missing",
