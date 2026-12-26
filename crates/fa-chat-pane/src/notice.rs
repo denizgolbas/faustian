@@ -144,6 +144,15 @@ pub fn words_at(
             s("account")?,
             s("command")?
         ),
+        // The account's sign-in ended while its chat was at work (it ran out, or the owner
+        // signed out in a terminal): the turn ended for it. What the agent said of it
+        // (`error`) is the detail's, not this line's.
+        "sign_in_again" => format!(
+            "\"{}\" hesabının Claude Code girişi sona ermiş. Bir terminalde yeniden giriş yap: \
+             {}{THEN_LOGIN}. {AGAIN}",
+            s("account")?,
+            s("command")?
+        ),
         // What the computer still lacks for an agent to start, one step at a time (the
         // `claude` command, Node.js, the adapter; then the sign-in, above): the thing, and how
         // to install it (a command for a terminal, else the page that says how).
@@ -338,6 +347,22 @@ mod tests {
                 && sign_in.contains("/login")
                 && sign_in.ends_with("Sonra mesajını yeniden gönder."),
             "{sign_in}"
+        );
+        // The sign-in that ended while the chat was at work: the same command and hint.
+        let again = tr(
+            "sign_in_again",
+            json!({"account": "is", "command": "CLAUDE_CONFIG_DIR='/x' claude",
+                "error": "the agent answered with error -32000: Authentication required"}),
+        )
+        .unwrap();
+        assert!(
+            again.starts_with(
+                "\"is\" hesabının Claude Code girişi sona ermiş. Bir terminalde yeniden giriş \
+                 yap: CLAUDE_CONFIG_DIR='/x' claude   "
+            ) && again.contains("/login")
+                && again.ends_with("Sonra mesajını yeniden gönder.")
+                && !again.contains("-32000"),
+            "{again}"
         );
         // What is still to install, a step at a time: with the command for a terminal when
         // the hub has one, else the page that says how.
@@ -591,6 +616,7 @@ mod tests {
         });
         for code in [
             "sign_in_needed",
+            "sign_in_again",
             "setup_needed",
             "start_failed",
             "agent_did_not_start",
