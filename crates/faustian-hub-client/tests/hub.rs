@@ -112,6 +112,10 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
+        // No start from now on: a client's reconnect can still be starting a hub while a failed
+        // test unwinds, and would spawn after the sweep below, into a folder about to go (which
+        // it makes again). Seen on Windows, where that hub then holds the stand-in's exe.
+        self.starter.close();
         // The hub hub.json names, if it is that very process (a test may plant a stale file).
         if let Ok(Some(j)) = hub_json::read(&self.root().hub_json())
             && j.state != HubState::Stopping
@@ -131,6 +135,51 @@ impl Drop for Scratch {
             "spawned hubs did not end: {:?}",
             self.starter.spawned()
         );
+        // Nothing the test ran outlives it: every hub this root's log says started (by any
+        // starter, a helper process's too) has ended. One still running is killed, and the test
+        // fails (unless it already does).
+        let left = hubs_running(&self.root());
+        if !left.is_empty() {
+            left.iter().for_each(|&pid| kill(pid));
+            assert!(
+                std::thread::panicking(),
+                "the test left hub process(es) running: {left:?}"
+            );
+        }
+    }
+}
+
+/// The hubs `hub.log` says started at `root` (`start {pid, pid_start}`) that still run, after
+/// waiting up to 5 s for those on their way out. Only a process with the logged start time
+/// counts, never a later one that got its pid.
+fn hubs_running(root: &Root) -> Vec<u32> {
+    let started: Vec<(u32, u64)> = std::fs::read_to_string(root.log_file())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let mut words = l.splitn(3, ' ');
+            let (_, what, data) = (words.next()?, words.next()?, words.next()?);
+            let v: Value = serde_json::from_str(data)
+                .ok()
+                .filter(|_| what == "start")?;
+            Some((v["pid"].as_u64()? as u32, v["pid_start"].as_u64()?))
+        })
+        .collect();
+    let running = || -> Vec<u32> {
+        started
+            .iter()
+            .filter(|&&(pid, start)| same_process(pid, Some(start)))
+            .map(|&(pid, _)| pid)
+            .collect()
+    };
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let left = running();
+        if left.is_empty() || std::time::Instant::now() >= end {
+            return left;
+        }
+        // sleep-ok: another process's end gives no event to wait on here (not our child)
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -554,6 +603,24 @@ async fn a_missing_program_is_a_spawn_error() {
         matches!(err, ConnectError::Start(StartError::Spawn { .. })),
         "{err:?}"
     );
+}
+
+/// A closed starter (and every clone, a client's reconnect's too) spawns nothing: the start
+/// ends with `Closed` at once, and no hub was started.
+#[tokio::test]
+async fn a_closed_starter_starts_no_hub() {
+    let scratch = Scratch::new();
+    let o = scratch.opts(true);
+    scratch.starter.close();
+    let began = Instant::now();
+    let err = fails(ensure_running(&o).await);
+    assert!(
+        matches!(err, ConnectError::Start(StartError::Closed)),
+        "{err:?}"
+    );
+    assert!(began.elapsed() < Duration::from_secs(5), "at once");
+    assert!(scratch.starter.spawned().is_empty(), "nothing was spawned");
+    assert_eq!(scratch.hub_pid(), None, "no hub was started");
 }
 
 /// A hub that comes up but never says `ready`: the start times out, and says what the log says.
