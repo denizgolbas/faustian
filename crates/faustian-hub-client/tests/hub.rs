@@ -594,6 +594,7 @@ async fn a_start_that_times_out_before_the_hub_wrote_anything_quotes_its_first_l
     let mut o = scratch.opts_with(
         true,
         HubProgram::new(STUB)
+            .own_home()
             .arg("--slow-ms")
             .arg("500")
             .arg("--never-ready")
