@@ -1,1 +1,5 @@
 {"at":"2026-12-26T16:30:00Z","item":"srgfc4","event":"pr","pr":405,"note":"usage_limit code"}
+{"at":"2026-12-26T17:30:00Z","item":"srgfc4","event":"pr","pr":417,"note":"held queue"}
+{"at":"2026-12-26T18:30:00Z","item":"srgfc4","event":"pr","pr":421,"note":"agent.start refusal codes"}
+{"at":"2026-12-26T20:00:00Z","item":"srgfc4","event":"pr","pr":426,"note":"agent.start worktree"}
+{"at":"2026-12-26T21:00:00Z","item":"srgfc4","event":"pr","pr":430,"note":"outcome not_started"}

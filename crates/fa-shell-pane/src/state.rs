@@ -773,6 +773,9 @@ pub enum Ask {
     Handover(String),
     /// The account picked in that menu (`handoverTo {chat, account}`, the app's own message).
     HandoverTo { chat: String, account: String },
+    /// A file row of the right panel's "Değişiklikler" clicked (v2's `openFile {chat, path}`;
+    /// no editor in the app): the chat shows the card of its last change.
+    OpenFile { chat: String, path: String },
     /// The new agent dialog's "Şuradan devam" menu: this account's earlier chats in this folder
     /// (v2's `newEarlier`; `cwd` empty for the dialog's default folder).
     Earlier { account: String, cwd: String },
@@ -845,6 +848,10 @@ pub fn ask(m: &Value) -> Ask {
                 },
                 Some("resume") => text(&a["id"]).map_or(Ask::Nothing, Ask::Resume),
                 Some("resumeOther") => text(&a["id"]).map_or(Ask::Nothing, Ask::Handover),
+                Some("openFile") => match (text(&a["chat"]), text(&a["path"])) {
+                    (Some(chat), Some(path)) => Ask::OpenFile { chat, path },
+                    _ => Ask::Nothing,
+                },
                 Some("handoverTo") => match (text(&a["chat"]), text(&a["account"])) {
                     (Some(chat), Some(account)) => Ask::HandoverTo { chat, account },
                     _ => Ask::Nothing,
@@ -924,7 +931,7 @@ pub fn earlier(history: &[Value], account: &str, cwd: &str, folder: &str) -> Val
 
 /// Why the hub refused to start an agent, in the page's language, from the code and args it
 /// gives beside its English message (`agent.start`'s error `detail {code, args}`: a folder,
-/// an account or a name that will not do). `None` for a code this pane does not know, an arg that is missing, and
+/// a worktree, an account or a name that will not do). `None` for a code this pane does not know, an arg that is missing, and
 /// an English page: the hub's message is the English line.
 pub fn refusal(detail: &Value) -> Option<String> {
     refusal_in(language(), detail)
@@ -967,7 +974,19 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
             folder()?
         ),
         "folder_unreadable" => format!("\"{}\" klasörü okunamıyor: {}. {allow}", folder()?, why()?),
-        // The account and the name (the hub is about to name these too).
+        // "Yeni worktree" (the dialog's "Çalışma yeri"): the folder is in no repository, or git
+        // could not make one (its own words stay).
+        "worktree_no_repo" => format!(
+            "\"{}\" bir git deposunda değil; ondan worktree açılamaz. \"Ana klasör\"ü seç ya \
+             da bir depodaki klasörü seç.",
+            folder()?
+        ),
+        "worktree_failed" => format!(
+            "\"{}\" için yeni worktree açılamadı: {}",
+            folder()?,
+            args["error"].as_str()?
+        ),
+        // The account and the name.
         "account_missing" => "Hangi hesapla çalışacağı verilmedi. Bir hesap seç.".to_string(),
         "account_invalid" => format!(
             "\"{}\" bir hesap adı olamaz: yalnız harf, rakam, nokta, alt çizgi ve tire.",
@@ -1017,12 +1036,13 @@ pub fn diff_lines(old_text: &str, new_text: &str) -> (u64, u64) {
 }
 
 /// What a chat's edits changed, file by file (v2's `detail.changes`, the right panel's
-/// "Değişiklikler"): `{path, dir, name, add, del}` from the tool items' diffs, the file changed
-/// last first; `dir` is the folder within `cwd` (with its "/", empty at its top) or the whole
-/// one outside it.
+/// "Değişiklikler"): `{path, dir, name, add, del, item}` from the tool items' diffs, the file
+/// changed last first; `dir` is the folder within `cwd` (with its "/", empty at its top) or the
+/// whole one outside it; `item` the id of the item that changed it last (the app's own field:
+/// a click on the row shows that card in the chat).
 pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
-    // path -> (added, removed, the n of its last change)
-    let mut files: Vec<(String, u64, u64, u64)> = Vec::new();
+    // path -> (added, removed, the n of its last change, that item's id)
+    let mut files: Vec<(String, u64, u64, u64, Value)> = Vec::new();
     for (i, item) in items.iter().enumerate() {
         let at = item["n"].as_u64().unwrap_or(i as u64);
         for d in item["diffs"].as_array().into_iter().flatten() {
@@ -1037,9 +1057,12 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
                 Some(f) => {
                     f.1 += add;
                     f.2 += del;
-                    f.3 = f.3.max(at);
+                    if at >= f.3 {
+                        f.3 = at;
+                        f.4 = item["id"].clone();
+                    }
                 }
-                None => files.push((path.to_string(), add, del, at)),
+                None => files.push((path.to_string(), add, del, at, item["id"].clone())),
             }
         }
     }
@@ -1047,7 +1070,7 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
     let top = cwd.trim_end_matches('/');
     files
         .into_iter()
-        .map(|(path, add, del, _)| {
+        .map(|(path, add, del, _, item)| {
             let inside = path
                 .strip_prefix(top)
                 .filter(|r| !top.is_empty() && r.starts_with('/'))
@@ -1057,7 +1080,7 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
                 Some(i) => (&shown[..=i], &shown[i + 1..]),
                 None => ("", shown),
             };
-            json!({ "path": path, "dir": dir, "name": name, "add": add, "del": del })
+            json!({ "path": path, "dir": dir, "name": name, "add": add, "del": del, "item": item })
         })
         .collect()
 }
@@ -1140,6 +1163,23 @@ mod tests {
         assert_eq!(
             say("nickname_too_long", json!({"max": 200})).as_deref(),
             Some("Ad çok uzun: en çok 200 karakter olabilir.")
+        );
+        assert_eq!(
+            say("worktree_no_repo", json!({"folder": "/w/x"})).as_deref(),
+            Some(
+                "\"/w/x\" bir git deposunda değil; ondan worktree açılamaz. \"Ana klasör\"ü \
+                 seç ya da bir depodaki klasörü seç."
+            )
+        );
+        assert_eq!(
+            say(
+                "worktree_failed",
+                json!({"folder": "/w/x", "error": "fatal: a branch named 'f/1' already exists"})
+            )
+            .as_deref(),
+            Some(
+                "\"/w/x\" için yeni worktree açılamadı: fatal: a branch named 'f/1' already exists"
+            )
         );
         let account = json!({"account": "a b", "error": "permission denied"});
         for code in [

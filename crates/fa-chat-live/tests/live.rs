@@ -226,6 +226,12 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
         assert_eq!(pick["meta"]["pickAccount"], true, "{pick}");
         assert!(pick["meta"]["accounts"].is_array(), "{pick}");
 
+        // A file row of the shell's right panel: the page is told once which card to show.
+        let id = again["order"][0].as_str().unwrap().to_string();
+        page_tx.send(PageIn::Reveal(id.clone())).unwrap();
+        let shown = post(&mut post_rx).await.b.unwrap();
+        assert_eq!(shown["meta"]["revealItem"], json!(id), "{shown}");
+
         // A message waiting behind a running turn, taken back with its ✕: it comes back for
         // the message box (chat.draft, before what is typed there).
         let send = |text: &str| {
