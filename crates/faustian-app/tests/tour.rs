@@ -446,8 +446,9 @@ struct Words {
     restart: &'static str,
     /// In the limit's line.
     limit: [&'static str; 2],
-    /// In the notice of a turn that failed.
-    refused: &'static str,
+    /// In the notice of a turn the agent refused at the account's limit: a failed turn's, or
+    /// the limit's own (the hub is moving from the first to the second).
+    refused: [&'static str; 2],
     queued: &'static str,
     unqueued: &'static str,
     /// The top bar while the hub is gone, and how it begins when it is back.
@@ -464,7 +465,7 @@ const TR: Words = Words {
     interrupted: "Yarım kaldı",
     restart: "Yeniden başlat",
     limit: ["Limit doldu", "açılır"],
-    refused: "Tur başarısız oldu",
+    refused: ["Tur başarısız oldu", "Hesabın kullanım limiti doldu"],
     queued: "Sıraya eklendi",
     unqueued: "Sıradan çıkarıldı",
     lost: "hub: bağlantı koptu, yeniden bağlanıyor…",
@@ -479,7 +480,7 @@ const EN: Words = Words {
     interrupted: "Interrupted",
     restart: "Start again",
     limit: ["Limit reached", "opens"],
-    refused: "the turn failed",
+    refused: ["the turn failed", "The account's usage limit is reached"],
     queued: "Queued",
     unqueued: "Taken out of the queue",
     lost: "hub: the connection dropped, connecting again…",
@@ -630,8 +631,13 @@ fn what_goes_wrong(w: &Words) {
             json!({"selector": "#input", "text": "quota-error"}),
         )?;
         d.call("island.click", json!({"selector": "#go"}))?;
-        text_in(d, "chat", "#log > .notice ~ .notice", w.refused)?;
-        heard(d, w.refused)?;
+        d.there("chat", "#log > .notice ~ .notice")?;
+        let refused = text_of(d, "chat", "#log > .notice ~ .notice")?;
+        assert!(
+            w.refused.iter().any(|line| refused.contains(line)),
+            "the notice of the refused turn: {refused}"
+        );
+        heard(d, &refused)?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
         // 5. A message written while the agent works waits in the queue; ✕ takes it back,
