@@ -322,9 +322,11 @@ fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
     r.end(steps, "quit");
 }
 
-/// A file dropped on the chat or pasted into its message box is not taken: nothing carries it to
-/// the agent yet, so the page does not look as if it took it (v2's "dropping") nor reads it to
-/// send it on, where it would be lost without a word. A paste of text still pastes.
+/// A file dropped on the chat or pasted into its message box that is not an image is not taken:
+/// the hub takes other files by their path only, which a web page cannot know, so the page does
+/// not look as if it took it (v2's "dropping") nor reads it, and says that only images can be
+/// attached. A paste of text still pastes. (Images are taken:
+/// `a_pasted_image_goes_with_the_message`.)
 #[test]
 fn the_chat_page_takes_no_dropped_or_pasted_file() {
     let s = Scratch::new();
@@ -346,14 +348,15 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
                 const paste = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: dt}); \
                 input.dispatchEvent(paste); \
                 const both = new DataTransfer(); both.setData('text/plain', 'metin'); \
-                both.items.add(new Watched(['y'], 'b.png', {type: 'image/png'})); \
+                both.items.add(new Watched(['y'], 'b.pdf', {type: 'application/pdf'})); \
                 const withText = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: both}); \
                 input.dispatchEvent(withText); \
                 return JSON.stringify({ files: dt.files.length, dropping, effect: over.dataTransfer.dropEffect, \
                   pasteFiles: paste.clipboardData ? paste.clipboardData.files.length : -1, \
                   pastePrevented: paste.defaultPrevented, textPrevented: withText.defaultPrevented, \
                   textFiles: withText.clipboardData ? withText.clipboardData.files.length : -1, \
-                  read: window.__read });"}),
+                  read: window.__read, \
+                  note: (document.querySelector('#composer .fa-attach-note') || {}).textContent || '' });"}),
         )?;
         let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {seen}"))?;
@@ -373,6 +376,73 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
             seen["read"], 0,
             "the page read the file to send it on: {seen}"
         );
+        assert!(
+            seen["note"].as_str().unwrap_or("").contains("yalnız resim"),
+            "the box says only images can be attached: {seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// An image pasted into the message box (or dropped on the chat) is shown as a chip above it and
+/// goes with the next message: the agent gets it as an image (the stand-in says so after its
+/// echo), the sent message shows it as a chip under its text, and the box is empty again. Its ✕
+/// takes one off before it goes.
+#[test]
+fn a_pasted_image_goes_with_the_message() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let paste = |name: &str| {
+            r.call(
+                "island.eval",
+                json!({"js": format!("const dt = new DataTransfer(); \
+                    dt.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], {}, {{type: 'image/png'}})); \
+                    const e = new ClipboardEvent('paste', {{bubbles: true, cancelable: true, clipboardData: dt}}); \
+                    document.getElementById('input').dispatchEvent(e); return e.defaultPrevented;", json!(name))}),
+            )
+        };
+        assert_eq!(paste("shot.png")?, true, "an image alone pastes no text");
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-chip.ready", "text": "shot.png",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no chip for the pasted image: {e}"))?;
+        // A second one, taken off with its ✕.
+        paste("other.png")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach",
+                "until": "return document.querySelectorAll('#composer .fa-attach .fa-chip.ready').length === 2 || null;",
+                "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.eval",
+            json!({"js": "[...document.querySelectorAll('#composer .fa-chip')]\
+                .find(c => c.textContent.includes('other.png')).querySelector('.fa-chip-x').click(); return true;"}),
+        )?;
+        send(&r, "bak")?;
+        drawn(&r, "[image image/png, 8 bytes]")?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const u = [...document.querySelectorAll('#log .user')].pop(); \
+                return JSON.stringify({ sent: [...u.querySelectorAll('.fa-sent .fa-chip')].map(c => c.textContent), \
+                  left: document.querySelectorAll('#composer .fa-attach .fa-chip').length });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(seen["sent"], json!(["▣shot.png"]), "{seen}");
+        assert_eq!(seen["left"], 0, "{seen}");
+        let echo = r.call(
+            "island.eval",
+            json!({"js": "return [...document.querySelectorAll('#log .step .md')].map(n => n.textContent).join('\\n');"}),
+        )?;
+        let echo = echo.as_str().unwrap_or_default();
+        assert_eq!(echo.matches("[image ").count(), 1, "one image went: {echo}");
         Ok(())
     })();
     r.end(steps, "quit");

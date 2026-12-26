@@ -1,5 +1,6 @@
 /* fa-chat-pane's own rules over v2's chat page (v2's files stay as they are), linked after
-   v2's stylesheets. The composer's "+" (attach files) is hidden: the hub has no op for it yet.
+   v2's stylesheets. The composer's "+" (pick a file to attach) is hidden: the app opens no file
+   picker for it yet; images are added by pasting or dropping them.
    "/" (the agent's commands, faustiand's meta `commands`) only when the agent named some (the
    shim marks the page otherwise); a picked one goes as the message's text. */
 #bar [data-act="attach"],
@@ -69,3 +70,18 @@
    a moment, and with an outline while it has the focus. */
 #log > .fa-revealed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 8px; transition: box-shadow 0.3s; }
 #log > [data-id]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Images added to the message (chat-compat.js): chips above the box, with ✕; a sent message's
+   under its text. */
+#composer > .fa-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px 0; }
+#composer > .fa-attach[hidden] { display: none; }
+.fa-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 3px 6px 3px 8px; border: 1px solid var(--line2); border-radius: 8px; background: var(--vscode-editor-background); font-size: 12px; }
+.fa-chip-ic { color: var(--faint); flex: none; }
+.fa-chip-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-chip-st { color: var(--faint); flex: none; }
+.fa-chip.failed { border-color: color-mix(in srgb, var(--bad) 55%, var(--line2)); }
+.fa-chip.failed .fa-chip-st { color: var(--bad); }
+.fa-chip-x { all: unset; flex: none; cursor: pointer; color: var(--faint); padding: 0 3px; border-radius: 4px; }
+.fa-chip-x:hover, .fa-chip-x:focus-visible { color: inherit; background: var(--line2); }
+.fa-attach-note { font-size: 12px; color: var(--faint); }
+.user > .fa-sent { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; }

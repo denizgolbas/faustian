@@ -1297,3 +1297,121 @@ fn a_chat_that_waits_for_a_sign_in_offers_neither_to_go_on_nor_to_start_again() 
         assert_eq!(meta["restartable"], true, "{meta}");
     }
 }
+
+/// An image pasted or dropped on the page (attach.begin, attach.chunk in order, attach.end)
+/// goes with the next message as the hub's `{name, mimeType, data}`; what the hub would not take
+/// is refused at once, and a message the hub refuses comes back to the message box.
+#[test]
+fn an_image_handed_over_goes_with_the_next_message() {
+    let mut pane = ChatPane::new(CHAT);
+    let reply = |out: &[Out]| match out {
+        [Out::Page(env)] => env.clone(),
+        _ => panic!("{out:?}"),
+    };
+    let ask = |id: u32, t: &str, b: Value| Envelope::request(t, id, Some(b));
+    let r = reply(&pane.on_page(&ask(
+        1,
+        "attach.begin",
+        json!({"name": "a.png", "mime": "image/png", "size": 4}),
+    )));
+    assert_eq!((r.re, r.ok), (Some(1), Some(true)), "{r:?}");
+    let token = r.b.unwrap()["token"].as_str().unwrap().to_string();
+    // "AQID" is 3 bytes, "BA==" one more: 4 in all, in two pieces.
+    for (seq, data) in [(0, "AQID"), (1, "BA==")] {
+        let r = reply(&pane.on_page(&ask(
+            2,
+            "attach.chunk",
+            json!({"token": token, "seq": seq, "data": data}),
+        )));
+        assert_eq!(r.ok, Some(true), "{r:?}");
+    }
+    let r = reply(&pane.on_page(&ask(3, "attach.end", json!({"token": token}))));
+    assert_eq!(r.ok, Some(true), "{r:?}");
+
+    let out = pane.on_page(&Envelope::event(
+        "chat.send",
+        Some(json!({"text": "bak", "attachments": [token, "a99"], "mode": "queue"})),
+    ));
+    let c = calls(&out);
+    assert_eq!(
+        c[0].args,
+        json!({"chat": CHAT, "text": "bak", "queue": true,
+            "attachments": [{"name": "a.png", "mimeType": "image/png", "data": "AQIDBA=="}]})
+    );
+    // Taken: the next message has none; without images, no tag either.
+    let out = pane.on_page(&Envelope::event(
+        "chat.send",
+        Some(json!({"text": "yine", "attachments": [token], "mode": "queue"})),
+    ));
+    assert_eq!(
+        (&calls(&out)[0].args, calls(&out)[0].tag),
+        (&json!({"chat": CHAT, "text": "yine", "queue": true}), None)
+    );
+    // Refused by the hub: the text back in the box.
+    let back = pane.on_hub(HubIn::Failed {
+        op: "chat.send".into(),
+        tag: c[0].tag,
+        msg: "attachment_bad_data".into(),
+    });
+    match &back[..] {
+        [Out::Page(env)] => {
+            assert_eq!(env.t, "chat.draft");
+            assert_eq!(env.b, Some(json!({"text": "bak", "prepend": true})));
+        }
+        _ => panic!("{back:?}"),
+    }
+
+    // What the hub would not take: another type, too large, too many; and pieces out of order,
+    // not base64, or more than it said.
+    let refused = |pane: &mut ChatPane, t: &str, b: Value| {
+        let r = reply(&pane.on_page(&ask(9, t, b)));
+        assert_eq!(r.ok, Some(false), "{r:?}");
+    };
+    refused(
+        &mut pane,
+        "attach.begin",
+        json!({"name": "a.pdf", "mime": "application/pdf", "size": 4}),
+    );
+    refused(
+        &mut pane,
+        "attach.begin",
+        json!({"name": "big.png", "mime": "image/png", "size": 5 * 1024 * 1024 + 1}),
+    );
+    let begin = |pane: &mut ChatPane| {
+        let r = reply(&pane.on_page(&ask(
+            4,
+            "attach.begin",
+            json!({"name": "b.gif", "mime": "image/gif", "size": 3}),
+        )));
+        r.b.unwrap()["token"].as_str().unwrap().to_string()
+    };
+    let t = begin(&mut pane);
+    refused(
+        &mut pane,
+        "attach.chunk",
+        json!({"token": t, "seq": 1, "data": "AQID"}),
+    );
+    let t = begin(&mut pane);
+    refused(
+        &mut pane,
+        "attach.chunk",
+        json!({"token": t, "seq": 0, "data": "AQ*D"}),
+    );
+    let t = begin(&mut pane);
+    refused(
+        &mut pane,
+        "attach.chunk",
+        json!({"token": t, "seq": 0, "data": "AQIDBA=="}),
+    );
+    let t = begin(&mut pane);
+    refused(&mut pane, "attach.end", json!({"token": t}));
+    // A refused one is dropped: ten fit, then no more.
+    for _ in 0..10 {
+        begin(&mut pane);
+    }
+    refused(
+        &mut pane,
+        "attach.begin",
+        json!({"name": "11.png", "mime": "image/png", "size": 4}),
+    );
+}
