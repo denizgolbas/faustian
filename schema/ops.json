@@ -1035,6 +1035,10 @@
               },
               "additionalProperties": false
             }
+          },
+          "team": {
+            "type": "boolean",
+            "description": "Start with the team on (\"Ekip\"; false by default): its agent gets the hub's MCP server (list_chats, read_chat), through which it sees the other team chats; a chat without it sees none and is seen by none. Saved with the chat."
           }
         },
         "required": [

@@ -95,6 +95,10 @@
         "important": {
           "type": "boolean"
         },
+        "team": {
+          "type": "boolean",
+          "description": "Started with the team on (agent.start team); absent otherwise."
+        },
         "permission": {
           "type": "object",
           "description": "The permission question the chat waits on (state permission): its title (at most 120 characters) and its item id (permission.answer's item); absent when none is open.",
@@ -685,6 +689,10 @@
               },
               "additionalProperties": false
             }
+          },
+          "team": {
+            "type": "boolean",
+            "description": "Start with the team on (\"Ekip\"; false by default): its agent gets the hub's MCP server (list_chats, read_chat), through which it sees the other team chats; a chat without it sees none and is seen by none. Saved with the chat."
           }
         },
         "required": [

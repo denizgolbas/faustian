@@ -1,0 +1,190 @@
+//! `faustiand mcp`: the stdio MCP server a team chat's agent runs ([`crate::team`]). JSON-RPC
+//! 2.0, one message per line. It only translates: each tool call goes to the hub over the team
+//! socket with the chat's token ([`crate::team::TOKEN_ENV`]); the hub applies every rule. Its
+//! errors never carry the token.
+
+use crate::team::{self, LINE_MAX};
+use serde_json::{Value, json};
+use tokio::io::{AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
+
+/// MCP versions spoken, newest first.
+const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+const NOT_RUNNING: &str = "Faustian's hub is not reachable (it stopped or started again); the team tools work again in the chat's next session.";
+
+/// Runs the server on stdin and stdout until stdin ends; the exit code.
+pub fn run() -> i32 {
+    let token = std::env::var(team::TOKEN_ENV).unwrap_or_default();
+    let address = std::env::var(team::ADDRESS_ENV).unwrap_or_default();
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("faustiand mcp: {e}");
+            return 1;
+        }
+    };
+    rt.block_on(serve(token, address));
+    0
+}
+
+/// The tools, as `tools/list` gives them.
+pub fn tools() -> Value {
+    json!([
+        {
+            "name": "list_chats",
+            "description": "The chats of your team (the chats started with the team on, yours among them, marked \"you\"): each one's key, nickname, state, account and folder, and whether it is closed.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+        },
+        {
+            "name": "read_chat",
+            "description": "The latest messages of a team chat: what the user and the agents wrote, and the titles of the agent's tool calls.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "chat": {"type": "string", "description": "The chat's key or nickname (list_chats gives them)."},
+                    "tail": {"type": "integer", "minimum": 1, "maximum": team::limits::READ_TAIL,
+                        "description": "How many of its latest items (20 when not given)."},
+                },
+                "required": ["chat"],
+                "additionalProperties": false,
+            },
+        },
+    ])
+}
+
+/// The hub op behind a tool.
+fn op_of(tool: &str) -> Option<&'static str> {
+    match tool {
+        "list_chats" => Some("team.list"),
+        "read_chat" => Some("team.read"),
+        _ => None,
+    }
+}
+
+struct Conn {
+    reader: BufReader<ReadHalf<faustian_link::transport::BoxIo>>,
+    writer: WriteHalf<faustian_link::transport::BoxIo>,
+    next: u64,
+}
+
+async fn serve(token: String, address: String) {
+    let mut stdin = BufReader::new(tokio::io::stdin());
+    let mut stdout = tokio::io::stdout();
+    let mut hub: Option<Conn> = None;
+    while let Ok(Some(line)) = team::read_line(&mut stdin, LINE_MAX).await {
+        let Ok(m) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        // A notification (`notifications/initialized`, a cancel): nothing to answer.
+        let Some(id) = m.get("id").cloned() else {
+            continue;
+        };
+        let answer = match m["method"].as_str().unwrap_or("") {
+            "initialize" => {
+                let asked = m["params"]["protocolVersion"].as_str().unwrap_or("");
+                let version = VERSIONS
+                    .into_iter()
+                    .find(|v| *v == asked)
+                    .unwrap_or(VERSIONS[0]);
+                json!({"jsonrpc": "2.0", "id": id, "result": {
+                    "protocolVersion": version,
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "faustian", "version": env!("CARGO_PKG_VERSION")},
+                }})
+            }
+            "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
+            "tools/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tools()}}),
+            "tools/call" => {
+                let result = call(&mut hub, &token, &address, &m["params"]).await;
+                json!({"jsonrpc": "2.0", "id": id, "result": result})
+            }
+            _ => json!({"jsonrpc": "2.0", "id": id,
+                "error": {"code": -32601, "message": "method not found"}}),
+        };
+        let mut out = answer.to_string();
+        out.push('\n');
+        if stdout.write_all(out.as_bytes()).await.is_err() || stdout.flush().await.is_err() {
+            break;
+        }
+    }
+}
+
+/// A tool call's MCP result: the hub's answer as text (and structured), or its refusal.
+async fn call(hub: &mut Option<Conn>, token: &str, address: &str, params: &Value) -> Value {
+    let name = params["name"].as_str().unwrap_or("");
+    let Some(op) = op_of(name) else {
+        return failed(&format!("There is no tool named {name:?}."));
+    };
+    let args = match &params["arguments"] {
+        Value::Null => json!({}),
+        a => a.clone(),
+    };
+    if hub.is_none() {
+        match connect(token, address).await {
+            Ok(c) => *hub = Some(c),
+            Err(message) => return failed(&message),
+        }
+    }
+    let conn = hub.as_mut().expect("connected above");
+    conn.next += 1;
+    let id = conn.next;
+    match ask(conn, &json!({"id": id, "op": op, "args": args})).await {
+        Some(r) if r.get("result").is_some() => {
+            let result = r["result"].clone();
+            json!({
+                "content": [{"type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default()}],
+                "structuredContent": result,
+            })
+        }
+        Some(r) => failed(&refusal(&r["error"])),
+        None => {
+            *hub = None;
+            failed(NOT_RUNNING)
+        }
+    }
+}
+
+fn failed(message: &str) -> Value {
+    json!({"content": [{"type": "text", "text": message}], "isError": true})
+}
+
+/// A refusal as the agent reads it: its code, then the hub's words.
+fn refusal(e: &Value) -> String {
+    let message = e["message"].as_str().unwrap_or("refused");
+    match e["code"].as_str() {
+        Some(code) => format!("{code}: {message}"),
+        None => message.to_string(),
+    }
+}
+
+async fn connect(token: &str, address: &str) -> Result<Conn, String> {
+    if token.is_empty() || address.is_empty() {
+        return Err(NOT_RUNNING.into());
+    }
+    let target = faustian_link::Target::from(team::address_from(address));
+    let dialed = target.dial().await.map_err(|_| NOT_RUNNING.to_string())?;
+    let (r, w) = tokio::io::split(dialed.io);
+    let mut conn = Conn {
+        reader: BufReader::new(r),
+        writer: w,
+        next: 0,
+    };
+    match ask(&mut conn, &json!({"token": token})).await {
+        Some(r) if r["ok"] == true => Ok(conn),
+        Some(r) => Err(refusal(&r["error"])),
+        None => Err(NOT_RUNNING.into()),
+    }
+}
+
+/// Sends one line and reads the answer; none when the connection broke.
+async fn ask(conn: &mut Conn, msg: &Value) -> Option<Value> {
+    let mut line = msg.to_string();
+    line.push('\n');
+    conn.writer.write_all(line.as_bytes()).await.ok()?;
+    conn.writer.flush().await.ok()?;
+    let answer = team::read_line(&mut conn.reader, LINE_MAX).await.ok()??;
+    serde_json::from_str(&answer).ok()
+}

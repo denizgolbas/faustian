@@ -468,6 +468,26 @@ async fn a_message_streams_its_answer_then_the_end_of_the_turn() {
     assert!(events.recv().await.is_none(), "Exited is the last event");
 }
 
+/// A session's MCP servers go in `session/new` as given.
+#[tokio::test]
+async fn a_session_gets_the_mcp_servers_it_is_given() {
+    let (agent, mut events) = Agent::start(spec(false), PermissionPolicy::Reject)
+        .await
+        .unwrap();
+    let server = json!({"name": "faustian", "command": "/bin/faustiand", "args": ["mcp"],
+        "env": [{"name": "A", "value": "b"}]});
+    let opts = SessionOpts {
+        mcp_servers: vec![server.clone()],
+        ..SessionOpts::default()
+    };
+    agent.new_session(Path::new("/w"), &opts).await.unwrap();
+    let Some(AgentEvent::Other { update: seen, .. }) = events.recv().await else {
+        panic!()
+    };
+    assert_eq!(seen["new"]["mcpServers"], json!([server]));
+    agent.shutdown().await;
+}
+
 /// What the client says in `initialize` and `session/new`, and the environment the agent gets.
 #[tokio::test]
 async fn the_handshake_and_the_environment() {
@@ -475,7 +495,13 @@ async fn the_handshake_and_the_environment() {
         .await
         .unwrap();
     agent
-        .new_session(Path::new("/w"), &SessionOpts { persist: false })
+        .new_session(
+            Path::new("/w"),
+            &SessionOpts {
+                persist: false,
+                ..SessionOpts::default()
+            },
+        )
         .await
         .unwrap();
     let Some(AgentEvent::Other { update: seen, .. }) = events.recv().await else {

@@ -2,6 +2,7 @@
 //!
 //!     faustiand [--detach] [--idle-ms N] [--home DIR]     run the hub
 //!     faustiand ask [--account ID] [--folder DIR] [--timeout-s N] [--home DIR] TEXT
+//!     faustiand mcp                                         a team chat's MCP server (stdio)
 //!
 //! The data root is `--home`, else `FAUSTIAN_HOME`, else `~/.faustian-preview`.
 
@@ -20,6 +21,10 @@ fn usage(e: &str) -> ExitCode {
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // Run by a team chat's agent, with only what its environment gives (no data root needed).
+    if args.first().map(String::as_str) == Some("mcp") {
+        return ExitCode::from(faustiand::mcp::run() as u8);
+    }
     // --home DIR, anywhere.
     let mut home = None;
     if let Some(i) = args.iter().position(|a| a == "--home") {

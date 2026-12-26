@@ -176,7 +176,13 @@ async fn run(args: Args) -> i32 {
         }
     });
     let session = match agent
-        .new_session(&cwd, &SessionOpts { persist: args.keep })
+        .new_session(
+            &cwd,
+            &SessionOpts {
+                persist: args.keep,
+                ..SessionOpts::default()
+            },
+        )
         .await
     {
         Ok(s) => s,

@@ -213,6 +213,14 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let meta = serde_json::json!({"nickname": "New", "state": "failed",
         "outcome": "not_started", "notStarted": "sign_in_needed"});
     same::<ChatMeta>(&meta, "a meta that did not start");
+    // A chat started with the team on says so, in its row and its meta.
+    let team =
+        serde_json::json!({"key": "hub:4", "nickname": "Helper", "state": "idle", "team": true});
+    same::<ChatSummary>(&team, "a team row");
+    same::<ChatMeta>(
+        &serde_json::json!({"nickname": "Helper", "state": "idle", "team": true}),
+        "a team meta",
+    );
     // A chat waiting on a permission question says which.
     let asking = serde_json::json!({"key": "hub:2", "nickname": "Docs", "state": "permission",
         "waitingPermission": true, "permission": {"title": "Run ls", "item": "i-7"}});
@@ -396,6 +404,17 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         ),
         "",
         "worktree is true or false"
+    );
+    let with_team = serde_json::json!({"account": "claude", "folder": "/w", "team": true});
+    same::<AgentStartArgs>(&with_team, "agent.start with the team on");
+    assert_eq!(check_args("agent.start", Some(&with_team)), "");
+    assert_ne!(
+        check_args(
+            "agent.start",
+            Some(&serde_json::json!({"account": "claude", "folder": "/w", "team": "on"}))
+        ),
+        "",
+        "team is true or false"
     );
 
     // A chat's meta: what waits, and how full the agent's context is.

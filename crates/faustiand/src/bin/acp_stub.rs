@@ -59,6 +59,13 @@
 //! error."); one containing "die-midway" does the same (its tool call `toolu_die`), then the
 //! process exits (code 3).
 //!
+//! The team ("Ekip"): the MCP servers `session/new` and `session/load` give are written to
+//! `mcp.json` in the session's folder (a scratch one only, as `stub.pid`). A prompt containing
+//! "team-call <tool> <json args>" (to the line's end; no args: `{}`) starts the "faustian"
+//! server as given, speaks MCP to it (initialize, then tools/call) and adds " [team <tool>:
+//! <the result's text>]" to its echo (" [team <tool> refused: <text>]" when the result is an
+//! error, " [no team]" without the server); "team-tools" adds " [tools <names>]".
+//!
 //! Compaction: a prompt containing "compact-now" sends a compaction of the context as Claude's
 //! adapter reports it when asked to (`compaction_update` "cmp-1": in progress, then completed
 //! with a summary of two lines); one containing "compact-fail" sends one that fails ("cmp-2",
@@ -125,6 +132,8 @@ fn main() {
     let mut next = 1000u64;
     let (mut mode, mut model) = ("default".to_string(), "default".to_string());
     let mut effort = "medium".to_string();
+    // The MCP servers its session was given.
+    let mut servers: Vec<Value> = Vec::new();
     let stuck = here.to_string_lossy().contains("stuck-mode");
     if here.to_string_lossy().contains("auto-mode") || stuck {
         mode = "bypassPermissions".into();
@@ -153,6 +162,11 @@ fn main() {
             "session/new" => {
                 let cwd = m["params"]["cwd"].as_str().unwrap_or("");
                 write_in_scratch(cwd, "stub.pid", &std::process::id().to_string());
+                servers = m["params"]["mcpServers"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                write_in_scratch(cwd, "mcp.json", &json!(servers).to_string());
                 if cwd.contains("no-answer") {
                     continue;
                 }
@@ -184,6 +198,8 @@ fn main() {
                     "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "replayed"}}}}),
                 );
                 write_in_scratch(cwd, "loaded", sid.as_str().unwrap_or(""));
+                servers = p["mcpServers"].as_array().cloned().unwrap_or_default();
+                write_in_scratch(cwd, "mcp.json", &json!(servers).to_string());
                 send(
                     &json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": config_options(&mode, &model, &effort)}}),
                 );
@@ -444,6 +460,15 @@ fn main() {
                         "content": [{"type": "content", "content": {"type": "text", "text": format!("```console\n{long}\n```")}}]}),
                     );
                 }
+                if let Some(at) = text.find("team-call ") {
+                    let line = text[at + "team-call ".len()..].lines().next().unwrap_or("");
+                    let (tool, args) = line.split_once(' ').unwrap_or((line, "{}"));
+                    let args = serde_json::from_str(args.trim()).unwrap_or(json!({}));
+                    answer.push_str(&team_call(&servers, "tools/call", tool, args));
+                }
+                if text.contains("team-tools") {
+                    answer.push_str(&team_call(&servers, "tools/list", "", json!({})));
+                }
                 if text.contains("options?") {
                     answer = format!(" [mode={mode} model={model}]");
                 }
@@ -595,4 +620,82 @@ fn slow(
         }
     }
     "end_turn"
+}
+
+/// Speaks MCP to the session's "faustian" server (started as `session/new` gave it): `method`
+/// is "tools/call" (`tool` with `args`) or "tools/list". What the echo then says.
+fn team_call(servers: &[Value], method: &str, tool: &str, args: Value) -> String {
+    let Some(s) = servers.iter().find(|s| s["name"] == "faustian") else {
+        return " [no team]".into();
+    };
+    let mut cmd = std::process::Command::new(s["command"].as_str().unwrap_or(""));
+    for a in s["args"].as_array().into_iter().flatten() {
+        cmd.arg(a.as_str().unwrap_or(""));
+    }
+    for e in s["env"].as_array().into_iter().flatten() {
+        cmd.env(
+            e["name"].as_str().unwrap_or(""),
+            e["value"].as_str().unwrap_or(""),
+        );
+    }
+    let Ok(mut child) = cmd
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return " [team server did not start]".into();
+    };
+    let mut stdin = child.stdin.take().expect("piped");
+    let mut stdout = std::io::BufReader::new(child.stdout.take().expect("piped"));
+    let mut said = move |v: Value| {
+        let _ = writeln!(stdin, "{v}");
+        let _ = stdin.flush();
+    };
+    let mut answer = |id: u64| -> Value {
+        let mut line = String::new();
+        while stdout.read_line(&mut line).unwrap_or(0) > 0 {
+            if let Ok(v) = serde_json::from_str::<Value>(&line)
+                && v["id"] == json!(id)
+            {
+                return v;
+            }
+            line.clear();
+        }
+        Value::Null
+    };
+    said(
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "stub", "version": "0"}}}),
+    );
+    answer(1);
+    said(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    let params = if method == "tools/call" {
+        json!({"name": tool, "arguments": args})
+    } else {
+        json!({})
+    };
+    said(json!({"jsonrpc": "2.0", "id": 2, "method": method, "params": params}));
+    let r = answer(2);
+    drop(said);
+    let _ = child.wait();
+    if method == "tools/list" {
+        let names: Vec<&str> = r["result"]["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        return format!(" [tools {}]", names.join(","));
+    }
+    let text = r["result"]["content"][0]["text"].as_str().unwrap_or("");
+    // One line, so the echo stays readable.
+    let text =
+        serde_json::from_str::<Value>(text).map_or_else(|_| text.to_string(), |v| v.to_string());
+    if r["result"]["isError"] == true {
+        format!(" [team {tool} refused: {text}]")
+    } else {
+        format!(" [team {tool}: {text}]")
+    }
 }

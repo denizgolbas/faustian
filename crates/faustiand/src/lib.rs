@@ -12,6 +12,8 @@
 //! - [`tools`]: a tool call as a chat item, merged from the agent's updates.
 //! - [`store`]: chats on disk under the data root, so they outlive the hub.
 //! - [`ask`]: `faustiand ask`, a command-line client (start the hub if needed, send, print).
+//! - [`team`]: "Ekip", the team socket a team chat's agent reaches the hub through; [`mcp`]:
+//!   `faustiand mcp`, the MCP server that agent runs.
 
 pub mod ask;
 pub mod attach;
@@ -22,9 +24,11 @@ pub mod events;
 pub mod handover;
 pub mod hub;
 pub mod limit;
+pub mod mcp;
 pub mod options;
 pub mod places;
 pub mod store;
 pub mod subagents;
+pub mod team;
 pub mod tools;
 pub mod worktree;

@@ -202,6 +202,7 @@ fn start_args(account: &str, folder: &Path, prompt: Option<&str>) -> Value {
         session_id: None,
         worktree: None,
         attachments: None,
+        team: None,
     })
 }
 
@@ -313,7 +314,8 @@ mod tests {
         assert!(refuse_v2(&h.join("preview/run"), Some(h)).is_err());
     }
 
-    /// The app's start sends no attachments, nor a worktree: the folder itself, the text alone.
+    /// The app's start sends no attachments, nor a worktree, nor the team: the folder itself,
+    /// the text alone.
     #[test]
     fn a_chat_started_from_the_app_works_in_the_folder_itself() {
         assert_eq!(
@@ -325,7 +327,9 @@ mod tests {
             json!({"account": "claude", "folder": "/w"})
         );
         let args = start_args("claude", Path::new("/w"), Some("hi"));
-        assert!(args.get("attachments").is_none() && args.get("worktree").is_none());
+        for k in ["attachments", "worktree", "team"] {
+            assert!(args.get(k).is_none(), "{k}");
+        }
     }
 
     #[test]

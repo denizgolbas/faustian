@@ -103,6 +103,8 @@ pub struct Chat {
     /// Its marks (`chat.flag`), saved with it.
     pub starred: bool,
     pub important: bool,
+    /// Started with the team on: its agent gets the team tools ([`crate::team`]); saved.
+    pub team: bool,
     /// Its agent's settings ([`crate::options`] rows); none while no agent runs.
     pub options: Vec<Value>,
     /// How its last turn ended: "done", "interrupted" or "limit" (none before one, or when it
@@ -166,6 +168,7 @@ impl Chat {
             closed: false,
             starred: false,
             important: false,
+            team: false,
             options: Vec::new(),
             stop: None,
             resets_at: None,
@@ -196,6 +199,7 @@ impl Chat {
         c.closed = s.closed;
         c.starred = s.starred;
         c.important = s.important;
+        c.team = s.team;
         c.handed_from = s.handed_from;
         c.handed_to = s.handed_to;
         c.held = s.queued.len();
@@ -224,6 +228,7 @@ impl Chat {
             closed: self.closed,
             starred: self.starred,
             important: self.important,
+            team: self.team,
             handed_from: self.handed_from.clone(),
             handed_to: self.handed_to.clone(),
             queued: self.queued.clone(),
@@ -264,6 +269,9 @@ impl Chat {
         }
         if let Some(code) = self.not_started.filter(|_| self.outcome() == "not_started") {
             m["notStarted"] = json!(code);
+        }
+        if self.team {
+            m["team"] = json!(true);
         }
         if let Some(from) = &self.handed_from {
             m["handedFrom"] = from.clone();
@@ -366,6 +374,9 @@ impl Chat {
         }
         if let Some(code) = self.not_started.filter(|_| self.outcome() == "not_started") {
             row["notStarted"] = json!(code);
+        }
+        if self.team {
+            row["team"] = json!(true);
         }
         if let Some(t) = self.title() {
             row["title"] = json!(t);
@@ -879,6 +890,18 @@ mod tests {
         assert_eq!(typed.permission.unwrap().title, "Run ls");
         c.items[0]["state"] = json!("decided");
         assert!(c.summary().get("permission").is_none(), "answered");
+    }
+
+    #[test]
+    fn a_team_chat_says_so_in_its_row_and_meta_and_another_does_not() {
+        let mut c = chat();
+        assert!(c.summary().get("team").is_none() && c.meta().get("team").is_none());
+        c.team = true;
+        assert_eq!(
+            (&c.summary()["team"], &c.meta()["team"]),
+            (&json!(true), &json!(true))
+        );
+        assert!(c.to_saved(None).team, "saved");
     }
 
     #[test]

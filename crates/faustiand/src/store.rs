@@ -28,6 +28,8 @@ pub struct Saved {
     /// Its marks (`chat.flag`).
     pub starred: bool,
     pub important: bool,
+    /// Started with the team on ([`crate::team`]).
+    pub team: bool,
     /// The chats it was handed over from and to (`chat.handover`).
     pub handed_from: Option<Value>,
     pub handed_to: Option<Value>,
@@ -61,6 +63,7 @@ impl Saved {
             ("closed", self.closed),
             ("starred", self.starred),
             ("important", self.important),
+            ("team", self.team),
         ] {
             if on {
                 v[k] = json!(true);
@@ -105,6 +108,7 @@ impl Saved {
             closed: v["closed"].as_bool() == Some(true),
             starred: v["starred"].as_bool() == Some(true),
             important: v["important"].as_bool() == Some(true),
+            team: v["team"].as_bool() == Some(true),
             handed_from: v.get("handedFrom").filter(|l| l.is_object()).cloned(),
             handed_to: v.get("handedTo").filter(|l| l.is_object()).cloned(),
             stop: s("stop"),
@@ -274,6 +278,7 @@ mod tests {
             closed: n == 2,
             starred: n == 1,
             important: n == 3,
+            team: n == 2,
             handed_from: (n == 2).then(
                 || json!({"chat": "hub:1", "name": "Chat 1", "title": "Fix it", "account": "a"}),
             ),
