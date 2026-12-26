@@ -845,6 +845,32 @@ pub struct ChatHandoverArgs {
     /// The new chat's nickname (Chat N when not given).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nickname: Option<String>,
+    /// transcript (the default): the new chat starts from the old one's transcript; it uses nothing of the old chat's account. summary: the old chat's agent writes a handover in a turn the old chat shows (a user item labeled Handover asks for it), and the new chat starts from it once that turn ends; when the old chat's account is at its limit or its agent cannot answer, the new chat gets the transcript and summarizes it itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub way: Option<ChatHandoverArgsWay>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatHandoverArgsWay {
+    #[serde(rename = "transcript")]
+    Transcript,
+    #[serde(rename = "summary")]
+    Summary,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChatHandoverArgsWay {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChatHandoverArgsWay::Transcript => "transcript",
+            ChatHandoverArgsWay::Summary => "summary",
+            ChatHandoverArgsWay::Unknown => "",
+        }
+    }
 }
 
 /// `chat.handover` data.
@@ -3353,11 +3379,12 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's Devret and Başka hesapla buttons only"),
-        description: "The chat's work goes on with another account (v2's handover with the transcript; it uses nothing of the chat's own account, so it works when that one is at its limit). A new chat starts in the same folder with account, its first message the old chat's transcript (what the user asked and the agent answered, the files changed; a long one keeps its beginning and its latest part). The new chat's meta handedFrom and the old one's handedTo link the two (saved with them), each chat says so in a notice, and the new one has the old one's title. The old chat closes by itself (to the history) once the new one is at work: its first turn ended well, or it runs a tool call or asks a permission. It waits while the old one still has a turn running, a message queued or subagents at work; it stays, with a notice, when the new one does not get going, and stays when the user writes to it after the handover. The chat's own account, or a chat with no messages yet: BAD_ARGS.",
+        description: "The chat's work goes on with another account (v2's handover with the transcript; it uses nothing of the chat's own account, so it works when that one is at its limit). A new chat starts in the same folder with account, its first message the old chat's transcript (what the user asked and the agent answered, the files changed; a long one keeps its beginning and its latest part). The new chat's meta handedFrom and the old one's handedTo link the two (saved with them), each chat says so in a notice, and the new one has the old one's title. The old chat closes by itself (to the history) once the new one is at work: its first turn ended well, or it runs a tool call or asks a permission. It waits while the old one still has a turn running, a message queued or subagents at work; it stays, with a notice, when the new one does not get going, and stays when the user writes to it after the handover. The chat's own account, or a chat with no messages yet: BAD_ARGS. The new chat says which way it went in a notice handover_way {way: transcript | summary | summary_by_next, reason: limit | failed | empty, name}. With way summary, a chat at work (a turn running or a message waiting) is refused BAD_ARGS with detail {code: handover_busy, args: {}}.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "account", kind: "string", required: true, cli: false, description: "The account to go on with (accounts.list id), not the chat's own." },
             ArgInfo { name: "nickname", kind: "string", required: false, cli: false, description: "The new chat's nickname (Chat N when not given)." },
+            ArgInfo { name: "way", kind: "string", required: false, cli: false, description: "transcript (the default): the new chat starts from the old one's transcript; it uses nothing of the old chat's account. summary: the old chat's agent writes a handover in a turn the old chat shows (a user item labeled Handover asks for it), and the new chat starts from it once that turn ends; when the old chat's account is at its limit or its agent cannot answer, the new chat gets the transcript and summarizes it itself." },
         ],
         has_data: true,
     },

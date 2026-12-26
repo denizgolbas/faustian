@@ -1954,7 +1954,7 @@
       "cli": {
         "none": "the chat page's Devret and Başka hesapla buttons only"
       },
-      "description": "The chat's work goes on with another account (v2's handover with the transcript; it uses nothing of the chat's own account, so it works when that one is at its limit). A new chat starts in the same folder with account, its first message the old chat's transcript (what the user asked and the agent answered, the files changed; a long one keeps its beginning and its latest part). The new chat's meta handedFrom and the old one's handedTo link the two (saved with them), each chat says so in a notice, and the new one has the old one's title. The old chat closes by itself (to the history) once the new one is at work: its first turn ended well, or it runs a tool call or asks a permission. It waits while the old one still has a turn running, a message queued or subagents at work; it stays, with a notice, when the new one does not get going, and stays when the user writes to it after the handover. The chat's own account, or a chat with no messages yet: BAD_ARGS.",
+      "description": "The chat's work goes on with another account (v2's handover with the transcript; it uses nothing of the chat's own account, so it works when that one is at its limit). A new chat starts in the same folder with account, its first message the old chat's transcript (what the user asked and the agent answered, the files changed; a long one keeps its beginning and its latest part). The new chat's meta handedFrom and the old one's handedTo link the two (saved with them), each chat says so in a notice, and the new one has the old one's title. The old chat closes by itself (to the history) once the new one is at work: its first turn ended well, or it runs a tool call or asks a permission. It waits while the old one still has a turn running, a message queued or subagents at work; it stays, with a notice, when the new one does not get going, and stays when the user writes to it after the handover. The chat's own account, or a chat with no messages yet: BAD_ARGS. The new chat says which way it went in a notice handover_way {way: transcript | summary | summary_by_next, reason: limit | failed | empty, name}. With way summary, a chat at work (a turn running or a message waiting) is refused BAD_ARGS with detail {code: handover_busy, args: {}}.",
       "args": {
         "type": "object",
         "properties": {
@@ -1972,6 +1972,14 @@
             "type": "string",
             "description": "The new chat's nickname (Chat N when not given).",
             "maxLength": 10000
+          },
+          "way": {
+            "type": "string",
+            "enum": [
+              "transcript",
+              "summary"
+            ],
+            "description": "transcript (the default): the new chat starts from the old one's transcript; it uses nothing of the old chat's account. summary: the old chat's agent writes a handover in a turn the old chat shows (a user item labeled Handover asks for it), and the new chat starts from it once that turn ends; when the old chat's account is at its limit or its agent cannot answer, the new chat gets the transcript and summarizes it itself."
           }
         },
         "required": [

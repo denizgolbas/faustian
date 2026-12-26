@@ -551,6 +551,40 @@ const EN: Words = Words {
     signed_out: "is not signed in",
 };
 
+/// Waits until the hub wrote down that exactly `texts` wait in a chat (`queued` in one of
+/// `<root>/chats/<n>.json`). The hub writes a chat a moment after it answered: one killed
+/// before that comes back without the messages, so a test that kills it waits for this first.
+fn waits_on_disk(s: &Scratch, texts: &[&str]) -> Result<(), String> {
+    let chats = s.home().join("chats");
+    let written = || {
+        std::fs::read_dir(&chats)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|f| {
+                std::fs::read_to_string(f.path())
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                    .is_some_and(|v| v["queued"] == json!(texts))
+            })
+    };
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let limit = std::time::Duration::from_millis(WAIT_MS);
+    rt.block_on(async {
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
+        tokio::time::timeout(limit, async {
+            while !written() {
+                tick.tick().await;
+            }
+        })
+        .await
+        .map_err(|_| format!("the hub did not write that {texts:?} wait"))
+    })
+}
+
 /// On an English chat page nothing the user sees or a reader is told is left in Turkish: no
 /// shown text, name, title or placeholder has a Turkish letter (what the user and the agent
 /// wrote is theirs, and is not looked at).
@@ -805,6 +839,7 @@ fn what_goes_wrong(w: &Words) {
         d.chat(&press("Enter", "Enter", ""))?;
         text_in(d, "chat", "#queue .q", "bekleyen")?;
         text_in(d, "chat", "#log", "slow line 2")?;
+        waits_on_disk(&s, &["bekleyen"])?;
         let hub = s.hub_pid().ok_or("no hub runs")?;
         let t = d.last_seq()?;
         let killed = std::process::Command::new("kill")
@@ -851,6 +886,168 @@ fn what_goes_wrong(w: &Words) {
         start(d, "ikinci")?;
         text_in(d, "chat", "#log", "echo: ikinci")?;
         assert_eq!(rows(d)?.0.len(), 2, "both chats are in the list");
+
+        // 7. A call on a chat that the hub refuses (closing one it does not have, as a chat
+        // another window closed meanwhile): an alert line at the page's foot says what did not
+        // happen, in the page's words and then the hub's, without the hub call's name. It takes
+        // no focus; Escape closes it, and focus is where it was.
+        d.shell(&format!("{} row.focus(); return true;", row("Chat 1")))?;
+        let t = d.last_seq()?;
+        d.shell(
+            "window.faustianShell.post({ type: 'areaMsg', area: 'ajanlar', \
+               msg: { op: 'close', chat: 'hub:999' } }); return true;",
+        )?;
+        event(d, "chat_call", t)?;
+        let refused = text_in(
+            d,
+            "shell",
+            ".fa-notice[role=\"alert\"] span",
+            "Sohbet kapanmadı: ",
+        )?;
+        assert!(
+            !refused.contains("chat.close") && refused.len() > "Sohbet kapanmadı: ".len(),
+            "what did not happen, then the hub's words: {refused}"
+        );
+        let focus = "const a = document.activeElement; \
+             return [a.matches('#root .inbox .list > .it'), a.querySelector('.nm').textContent];";
+        assert_eq!(
+            d.shell(focus)?,
+            json!([true, "Chat 1"]),
+            "the line took focus"
+        );
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        d.there("shell", "body:not(:has(.fa-notice))")?;
+        assert_eq!(d.shell(focus)?, json!([true, "Chat 1"]), "focus was lost");
+        Ok(())
+    });
+}
+
+/// Picks `folder` in the open new agent dialog ("Klasör seç…"); its card is the one picked.
+fn pick_folder(d: &Driven, folder: &std::path::Path, name: &str) -> Result<(), String> {
+    let t = d.last_seq()?;
+    d.shell(
+        "const b = [...document.querySelectorAll('.na-modal button')]\
+         .find((x) => x.textContent.includes('Klasör seç')); b.focus(); b.click(); return true;",
+    )?;
+    event(d, "pick_folder", t)?;
+    d.call("folder.pick", json!({"path": folder.display().to_string()}))?;
+    event(d, "folder_picked", t)?;
+    text_in(d, "shell", ".na-modal .where .proj.on .nm", name)?;
+    Ok(())
+}
+
+/// The dialog's "Çalışma yeri: Yeni worktree". A picked folder that is no git repository says
+/// so on its card and is offered no new worktree. In a folder of a repository the choice is a
+/// named group of two; the new chat works in a worktree the hub makes, on a branch of its own,
+/// its card names the repository and that branch, and the dialog's cards then show the worktree
+/// with its branch. The shell page speaks Turkish to every user.
+#[test]
+fn a_new_agent_works_in_a_new_worktree_of_a_repository() {
+    in_a_new_worktree(&TR);
+}
+
+#[test]
+fn an_english_users_new_agent_works_in_a_new_worktree_of_a_repository() {
+    in_a_new_worktree(&EN);
+}
+
+fn in_a_new_worktree(w: &Words) {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // A repository with a commit (a worktree needs one) and a folder that is none, in the
+    // test's own folder.
+    let repo = s.work().join("repo");
+    let plain = s.work().join("duz");
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::create_dir_all(&plain).unwrap();
+    for args in [
+        vec!["init", "-q"],
+        vec!["commit", "-q", "--allow-empty", "-m", "first"],
+    ] {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}: {done:?}");
+    }
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    // "Çalışma yeri" as a reader gets it: the group's name, and its choices with the one on.
+    let place = |d: &Driven| {
+        d.shell(
+            "const g = document.querySelector('.na-modal .opts > .wt [role=\"radiogroup\"], \
+               .na-modal .opts > .wt[role=\"radiogroup\"]'); \
+             return g ? [g.getAttribute('aria-label'), \
+               [...g.querySelectorAll('[role=\"radio\"]')].map((r) => \
+                 [r.textContent.trim(), r.getAttribute('aria-checked')])] : null;",
+        )
+    };
+    let new_worktree = |d: &Driven| {
+        d.shell(
+            "const a = [...document.querySelectorAll('.na-modal .opts > .wt .seg a')]\
+               .find((x) => x.textContent.trim() === 'Yeni worktree'); \
+             if (!a) return 'none'; a.focus(); a.click(); return 'picked';",
+        )
+    };
+
+    driven_on(&s, &drv, Some(w.locale), "quit", |d| {
+        event(d, "hub_ready", 0)?;
+        event(d, "ready", 0)?;
+
+        // A folder that is no repository: its card says so, and no new worktree is offered.
+        open_dialog(d)?;
+        pick_folder(d, &plain, "duz")?;
+        let plain_card = text_of(d, "shell", ".na-modal .where .proj.on")?;
+        assert!(plain_card.contains("git yok"), "{plain_card}");
+        let offered = d.shell(
+            "const wt = document.querySelector('.na-modal .opts > .wt'); \
+             return !!wt && wt.getClientRects().length > 0;",
+        )?;
+        assert_eq!(
+            offered, false,
+            "a new worktree is offered in a plain folder"
+        );
+
+        // The repository: the chat works in a new worktree of it, under the hub's own folder.
+        pick_folder(d, &repo, "repo")?;
+        assert_eq!(new_worktree(d)?, "picked");
+        assert_eq!(
+            place(d)?,
+            json!([
+                "Çalışma yeri",
+                [["Ana klasör", "false"], ["Yeni worktree", "true"]]
+            ])
+        );
+        let chat = start(d, "burada")?;
+        let folder = chat["folder"].as_str().unwrap_or_default();
+        assert!(
+            folder.contains("/worktrees/repo-") && folder.starts_with(&*s.home().to_string_lossy()),
+            "the chat works in a worktree the hub made: {chat}"
+        );
+        text_in(d, "chat", "#log", "echo: burada")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        // Its card names the repository and the worktree's branch.
+        let head = text_of(d, "shell", "#root section.panel.chat .chead")?;
+        assert!(
+            head.contains("repo") && head.contains("faustian/repo-"),
+            "the chat's card: {head}"
+        );
+
+        // The dialog's cards have that worktree now, with its branch and its agent.
+        open_dialog(d)?;
+        text_in(d, "shell", ".na-modal .where", "faustian/repo-")?;
+        let card = d.shell(
+            "const c = [...document.querySelectorAll('.na-modal .where .proj')]\
+               .find((p) => p.textContent.includes('faustian/repo-')); \
+             return c ? c.textContent : null;",
+        )?;
+        assert!(
+            card.as_str().is_some_and(|c| c.contains("1 ajan")),
+            "the worktree's card: {card}"
+        );
+        d.shell(&press("Escape", "Escape", ""))?;
         Ok(())
     });
 }
@@ -901,6 +1098,7 @@ fn held_messages(w: &Words) {
         text_in(d, "chat", "#log", "slow line 1")?;
         queue(d, "bir")?;
         queue(d, "iki")?;
+        waits_on_disk(&s, &["bir", "iki"])?;
 
         let hub = s.hub_pid().ok_or("no hub runs")?;
         let t = d.last_seq()?;

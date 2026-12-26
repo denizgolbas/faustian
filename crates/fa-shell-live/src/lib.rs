@@ -126,7 +126,14 @@ pub async fn run(
                 Some(ShellIn::Flag { chat, flag, on }) => outs = pane.flag(&chat, flag, on),
                 Some(ShellIn::Continue(chat)) => outs = pane.go_on(&chat),
                 Some(ShellIn::Accounts) => outs = pane.read_accounts(),
-                Some(ShellIn::Folder(path)) => outs = pane.folder_picked(path),
+                Some(ShellIn::Folder(path)) => {
+                    // Whether it is in a git repository (a look on the disk, off this task).
+                    let git = match path.clone() {
+                        Some(p) => tokio::task::spawn_blocking(move || in_git(&p)).await.unwrap_or(false),
+                        None => false,
+                    };
+                    outs = pane.folder_picked_in(path, git)
+                }
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {
@@ -202,5 +209,39 @@ async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
             }
         };
         let _ = done.send(Done::Hub(reply));
+    }
+}
+
+/// Whether `folder` is in a git repository: it or a folder above it has `.git` (a folder, or the
+/// file a worktree or submodule has).
+pub fn in_git(folder: &str) -> bool {
+    std::path::Path::new(folder)
+        .ancestors()
+        .any(|a| a.join(".git").exists())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_git;
+
+    #[test]
+    fn a_folder_in_a_repository_is_in_git_and_one_outside_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let deep = repo.join("src").join("deep");
+        std::fs::create_dir_all(&deep).unwrap();
+        let plain = dir.path().join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert!(!in_git(&repo.display().to_string()));
+        std::fs::create_dir(repo.join(".git")).unwrap();
+        assert!(in_git(&repo.display().to_string()));
+        // A folder under its top too (the worktree is made of the repository).
+        assert!(in_git(&deep.display().to_string()));
+        assert!(!in_git(&plain.display().to_string()));
+        // A worktree's `.git` is a file.
+        let wt = dir.path().join("wt");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(wt.join(".git"), "gitdir: /x").unwrap();
+        assert!(in_git(&wt.display().to_string()));
     }
 }

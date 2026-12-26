@@ -1,5 +1,7 @@
 //! `chat.handover`: a chat's work goes on in a new chat with another account, started from the
-//! old chat's transcript; the two link to each other, and the links are saved.
+//! old chat's transcript, or from a summary (its own agent writes it; when its account is at
+//! its limit, the new chat summarizes the transcript itself); the two link to each other, the
+//! links are saved, and the new chat says which way it was handed over.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -155,8 +157,16 @@ async fn a_chat_handed_over_goes_on_with_another_account_from_its_transcript() {
             &json!({"name": old_name, "account": "claude", "title": "fix the login page"})
         )
     );
-    let prompt = items[1]["text"].as_str().unwrap();
-    assert_eq!(items[1]["kind"], "user");
+    // Which way it was handed over, for the user.
+    assert_eq!(
+        (&items[1]["code"], &items[1]["args"]),
+        (
+            &json!("handover_way"),
+            &json!({"way": "transcript", "reason": "", "name": old_name})
+        )
+    );
+    let prompt = items[2]["text"].as_str().unwrap();
+    assert_eq!(items[2]["kind"], "user");
     assert!(
         prompt.ends_with("USER: fix the login page\n\nAGENT: echo: fix the login page"),
         "{prompt}"
@@ -265,5 +275,180 @@ async fn a_chat_whose_new_chat_did_not_get_going_stays_open_and_says_so() {
         list.as_array().unwrap().iter().any(|r| r["key"] == old),
         "the old chat is still open"
     );
+    stop(c, &root).await;
+}
+
+/// The chat's notice with `code`, once there.
+async fn notice_of(c: &HubClient, chat: &str, code: &str) -> Value {
+    let page = page_until(c, chat, |p| {
+        p["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["code"] == code)
+    })
+    .await;
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["code"] == code)
+        .cloned()
+        .unwrap()
+}
+
+/// The new chat's first message (the user item after its notices), once its agent answered it.
+async fn first_message(c: &HubClient, chat: &str) -> String {
+    let page = page_until(c, chat, |p| {
+        p["meta"]["state"] == "idle"
+            && p["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|i| i["kind"] == "agent")
+    })
+    .await;
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "user")
+        .and_then(|i| i["text"].as_str())
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test]
+async fn a_chat_handed_over_with_a_summary_says_who_wrote_it() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let start = |prompt: &'static str| {
+        let c = &c;
+        let folder = folder.to_string_lossy().into_owned();
+        async move {
+            let r = c
+                .call_raw(
+                    "agent.start",
+                    json!({"account": "claude", "folder": folder, "prompt": prompt}),
+                )
+                .await
+                .unwrap();
+            let key = r["chat"].as_str().unwrap().to_string();
+            let name = r["nickname"].as_str().unwrap().to_string();
+            page_until(c, &key, |p| {
+                p["meta"]["state"] == "idle"
+                    && p["items"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|i| i["kind"] == "agent")
+            })
+            .await;
+            (key, name)
+        }
+    };
+    let hand = |chat: &str, way: &str| {
+        let c = &c;
+        let args = json!({"chat": chat, "account": "other", "way": way});
+        async move { c.call_raw("chat.handover", args).await }
+    };
+
+    // A way it does not know: refused.
+    let (old, old_name) = start("fix the login page").await;
+    assert!(bad_args(&hand(&old, "both").await));
+
+    // Its own agent writes the summary, in a turn the old chat shows (not a message of the
+    // user's: it is labeled, and the chat still closes); the new chat goes on from it.
+    let r = hand(&old, "summary").await.unwrap();
+    let new = r["chat"].as_str().unwrap().to_string();
+    let way = notice_of(&c, &new, "handover_way").await;
+    assert_eq!(
+        way["args"],
+        json!({"way": "summary", "reason": "", "name": old_name})
+    );
+    assert_eq!(
+        way["text"],
+        format!("The handover is a summary {old_name} wrote.")
+    );
+    let first = first_message(&c, &new).await;
+    assert!(
+        first.contains("It wrote this handover")
+            && first.contains("echo: This chat is being handed over to another agent"),
+        "{first}"
+    );
+    let page = page_until(&c, &old, |_| true).await;
+    let asked = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "user" && i["label"] == "Handover")
+        .cloned()
+        .expect("the request, labeled");
+    assert!(
+        asked["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("This chat is being handed over")
+    );
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let history = c.call_raw("chats.history", json!({})).await.unwrap();
+            if history.as_array().unwrap().iter().any(|r| r["key"] == old) {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the old chat closes once the new one is at work");
+
+    // Its account at its limit: it cannot write one; the new chat summarizes the transcript,
+    // and nothing is asked of the old chat.
+    let (limited, limited_name) = start("hit-limit").await;
+    let r = hand(&limited, "summary").await.unwrap();
+    let new = r["chat"].as_str().unwrap().to_string();
+    let way = notice_of(&c, &new, "handover_way").await;
+    assert_eq!(
+        way["args"],
+        json!({"way": "summary_by_next", "reason": "limit", "name": limited_name})
+    );
+    let first = first_message(&c, &new).await;
+    assert!(
+        first.contains("could not write a handover")
+            && first.contains("First write a short summary")
+            && first.contains("USER: hit-limit"),
+        "{first}"
+    );
+    let page = page_until(&c, &limited, |_| true).await;
+    assert!(
+        !page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["label"] == "Handover"),
+        "nothing asked of a chat at its limit"
+    );
+
+    // At work: a summary waits for its turn to end; refused, saying so.
+    let (busy, _) = start("hello").await;
+    c.call_raw("chat.send", json!({"chat": busy, "text": "slow"}))
+        .await
+        .unwrap();
+    page_until(&c, &busy, |p| p["meta"]["state"] == "running").await;
+    match hand(&busy, "summary").await {
+        Err(faustian_link::LinkError::Hub {
+            code: Some(faustian_proto::ErrorCode::BadArgs),
+            detail,
+            ..
+        }) => assert_eq!(
+            Value::Object(detail.expect("a detail")),
+            json!({"code": "handover_busy", "args": {}})
+        ),
+        other => panic!("refused as BAD_ARGS, not {other:?}"),
+    }
     stop(c, &root).await;
 }
