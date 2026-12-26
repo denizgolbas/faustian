@@ -62,8 +62,11 @@ pub fn start_js(composer: Option<&str>, escape_leaves: bool) -> String {
 /// keys.
 ///
 /// The page's screen reader script (`assets/shell/a11y.js`: names, roles, what is said) is
-/// part of the same file, so the page loads one script for both.
+/// part of the same file, so the page loads one script for both; before them both, the one that
+/// puts v2's Turkish words in English on an English page (`assets/shell/words.js`), so that
+/// they read the English.
 pub const SHELL_START_JS: &[u8] = concat!(
+    include_str!("../assets/shell/words.js"),
     include_str!("../assets/shell/focus-start.js"),
     include_str!("../assets/shell/a11y.js")
 )

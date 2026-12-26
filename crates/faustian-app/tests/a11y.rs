@@ -933,13 +933,16 @@ fn the_pages_fit_a_narrow_window() {
 /// v2's and Turkish in both; a row's name there holds only what the row shows.
 #[test]
 fn the_apps_own_words_follow_the_users_language() {
-    for (language, lang, limit, interrupted, log) in [
+    for (language, lang, limit, interrupted, log, row_limit, chats, other) in [
         (
             "tr_TR.UTF-8",
             "tr",
             "Limit doldu · ",
             "Yarım kaldı",
             "Sohbet",
+            "Limit doldu",
+            "Sohbetler",
+            "Başka hesapla",
         ),
         (
             "en_US.UTF-8",
@@ -947,6 +950,9 @@ fn the_apps_own_words_follow_the_users_language() {
             "Limit reached · opens ",
             "Interrupted",
             "Conversation",
+            "Limit reached",
+            "Chats",
+            "With another account",
         ),
     ] {
         driven_in(Some(language), true, |d| {
@@ -970,11 +976,11 @@ fn the_apps_own_words_follow_the_users_language() {
                 line["text"].as_str().is_some_and(|t| t.contains(limit)),
                 "{language}: {line}"
             );
-            // The shell's row says it in Turkish (v2's page); its name for a reader holds
+            // The shell's row says it too, in the user's language; its name for a reader holds
             // what the row shows, not the button the app hides in it.
             d.call(
                 "island.wait_for",
-                json!({"island": "shell", "selector": "#root .inbox .list > .it .l3", "text": "Limit doldu", "timeout_ms": WAIT_MS}),
+                json!({"island": "shell", "selector": "#root .inbox .list > .it .l3", "text": row_limit, "timeout_ms": WAIT_MS}),
             )?;
             let row = d.shell(
                 "const r = document.querySelector('#root .inbox .list > .it'); \
@@ -983,14 +989,10 @@ fn the_apps_own_words_follow_the_users_language() {
             )?;
             let name = row[0].as_str().unwrap_or_default();
             assert!(
-                name.contains("Limit doldu · ") && !name.contains("Başka hesapla"),
+                name.contains(&format!("{row_limit} · ")) && !name.contains(other),
                 "{language}: {row}"
             );
-            assert_eq!(
-                (&row[1], &row[2]),
-                (&json!("tr"), &json!("Sohbetler")),
-                "{row}"
-            );
+            assert_eq!((&row[1], &row[2]), (&json!(lang), &json!(chats)), "{row}");
 
             // A turn that is stopped: "interrupted", in the user's language.
             d.call(
@@ -1024,7 +1026,7 @@ fn the_apps_own_words_follow_the_users_language() {
 /// sign-in comes after. The commands are stops of the chat column: F6 reaches the first, and
 /// one that has focus is selected, to be copied (the clipboard itself is not touched here).
 /// When something was installed and the window comes back, the next step is said. The shell
-/// page speaks Turkish to every user; both languages are run.
+/// page speaks the user's language; both are run.
 #[test]
 fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reached() {
     for language in ["tr_TR.UTF-8", "en_US.UTF-8"] {
@@ -1041,6 +1043,13 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
             ("FAUSTIAN_TEST_PROGRAM_DIRS", bin.to_str().unwrap()),
             ("FAUSTIAN_ACP_ADAPTERS", adapters.to_str().unwrap()),
         ];
+        let en = language.starts_with("en");
+        let say = |tr: &'static str, en_: &'static str| if en { en_ } else { tr };
+        let (title, step, command) = (
+            say("Önce kurulum", "Install first"),
+            say("Adım", "Step"),
+            say("Terminal komutu", "Terminal command"),
+        );
         driven_with(&s, &drv, Some(language), &env, "quit", |d| {
             d.there(
                 "shell",
@@ -1049,25 +1058,30 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
             hear(d, "shell")?;
             let tree = d.shell(AX_JS)?;
             sound(&tree, "the first screen");
-            node(&tree, "heading", "Önce kurulum");
+            node(&tree, "heading", title);
             let steps: Vec<String> = names(&tree, "group")
                 .into_iter()
-                .filter(|n| n.starts_with("Adım"))
+                .filter(|n| n.starts_with(step))
                 .collect();
-            assert_eq!(steps, ["Adım 1/3", "Adım 2/3", "Adım 3/3"]);
+            assert_eq!(steps, [1, 2, 3].map(|i| format!("{step} {i}/3")));
             let commands = names(&tree, "textbox")
                 .into_iter()
-                .filter(|n| n == "Terminal komutu")
+                .filter(|n| n == command)
                 .count();
             assert_eq!(commands, 3, "{:?}", names(&tree, "textbox"));
 
             // What a reader goes through, in order: install (claude, Node.js, the adapter: the
             // order the chat's notices ask for them in), then the sign-in.
-            let read = d.shell(
+            let read = d.shell(&format!(
                 "const t = document.querySelector('.none.fa-setup').textContent; \
-                 return ['Önce kurulum', 'Claude Code (claude)', 'Node.js (node)', \
-                   'ACP bağdaştırıcısı', 'giriş komutu burada çıkacak'].map((w) => t.indexOf(w));",
-            )?;
+                 return ['{title}', 'Claude Code (claude)', 'Node.js (node)', \
+                   '{adapter}', '{then}'].map((w) => t.indexOf(w));",
+                adapter = say("ACP bağdaştırıcısı", "ACP adapter"),
+                then = say(
+                    "giriş komutu burada çıkacak",
+                    "the sign-in command shows here"
+                ),
+            ))?;
             let at: Vec<i64> = read
                 .as_array()
                 .map(|a| a.iter().filter_map(Value::as_i64).collect())
@@ -1082,11 +1096,7 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
             // (The keyboard is the shell page's once the new agent dialog was opened from the
             // menu bar and left with Escape: focus is in the list column then.)
             let t = d.last_seq()?;
-            let new_agent = if language.starts_with("tr") {
-                "Yeni ajan"
-            } else {
-                "New Agent"
-            };
+            let new_agent = say("Yeni ajan", "New Agent");
             d.call("menu.run", json!({"name": new_agent}))?;
             d.there("shell", ".na-modal")?;
             let t = d.owner(t, "shell:inbox")?;
@@ -1129,13 +1139,13 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
                 ".none.fa-setup:not(:has(.fa-need[data-what=claude]))",
             )?;
             let line = said(d, "shell", "Node.js (node)")?;
-            assert!(line.starts_with("Önce kurulum. "), "{line}");
+            assert!(line.starts_with(&format!("{title}. ")), "{line}");
             let tree = d.shell(AX_JS)?;
             let steps: Vec<String> = names(&tree, "group")
                 .into_iter()
-                .filter(|n| n.starts_with("Adım"))
+                .filter(|n| n.starts_with(step))
                 .collect();
-            assert_eq!(steps, ["Adım 1/2", "Adım 2/2"]);
+            assert_eq!(steps, [1, 2].map(|i| format!("{step} {i}/2")));
             Ok(())
         });
     }

@@ -9,7 +9,7 @@
 // v2 does not draw the column again when only the accounts changed: its own text is kept and
 // put back once an account is signed in.
 // Its words are in the page's language (`<html lang>`, which the app sets from
-// `faustian_app::lang`): Turkish today, as v2's shell page is; the English ones are ready.
+// `faustian_app::lang`), as v2's shell page's are (`words.js`).
 (() => {
   const F = window.faustianShell;
   const field = (v, k) => (v && typeof v[k] === "string" && v[k].trim()) || null;

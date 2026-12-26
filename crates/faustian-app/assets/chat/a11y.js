@@ -222,8 +222,8 @@
     }
   }
 
-  // v2's chat skin writes the work mode in Turkish for every user (its shell page has no
-  // other language). On an English page its words are put into English right after it wrote
+  // v2's chat skin writes the work mode in Turkish for every user (its files have no other
+  // language). On an English page its words are put into English right after it wrote
   // them; v2's file stays as it is. (None of these is a name the skin would turn into Turkish
   // again: it reads the agents' own names, "accept edits", "read only".)
   const MODE_EN = {

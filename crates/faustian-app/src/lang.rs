@@ -3,17 +3,17 @@
 //! One source for the whole app: [`crate::chat::language`], which v2's chat page already
 //! follows: the first of `LC_ALL`, `LC_MESSAGES`, `LANG` that names a language, else the
 //! system's preferred language; Turkish if that is Turkish, English otherwise. The native top
-//! bar and the chat pane's own lines follow it too. v2's shell page does not: it is written
-//! in Turkish only, and what the app adds to that page stays Turkish with it.
+//! bar and the chat pane's own lines follow it too, and so does v2's shell page: its files are
+//! Turkish only, and on an English page `assets/shell/words.js` puts its words into English.
 
 use std::sync::OnceLock;
 
 use fa_chat_pane::outcome::{self, Lang};
 
-/// Whether v2's shell page has English. It has not: its words are Turkish in its files. The
-/// one switch for the day it has; everything the app adds to that page reads its language from
-/// here ([`shell`]).
-const SHELL_SPEAKS_ENGLISH: bool = false;
+/// Whether v2's shell page speaks the user's language: `assets/shell/words.js` gives it its
+/// English. The one switch for it; everything the app adds to that page reads its language
+/// from here ([`shell`]).
+const SHELL_SPEAKS_ENGLISH: bool = true;
 
 /// The user's language is Turkish. (In this crate's unit tests always: they read the Turkish
 /// words.)
@@ -34,7 +34,7 @@ pub fn pick(turkish: bool, tr: &'static str, en: &'static str) -> &'static str {
 
 /// The shell page's language, `tr` or `en`: the page's `<html lang>`, which the app's scripts
 /// on that page read their words by, and the shell pane's. The user's language once the page
-/// has English; Turkish until then.
+/// speaks it ([`SHELL_SPEAKS_ENGLISH`]); Turkish otherwise.
 pub fn shell() -> &'static str {
     if shell_turkish() { "tr" } else { "en" }
 }
@@ -61,7 +61,7 @@ mod tests {
         assert_eq!(pick(false, "hazır", "ready"), "ready");
         // The unit tests of this crate read Turkish.
         assert_eq!(say("hazır", "ready"), "hazır");
-        // v2's shell page is Turkish whatever the user's language.
+        // The shell page's follows it.
         assert_eq!(shell(), "tr");
     }
 }
