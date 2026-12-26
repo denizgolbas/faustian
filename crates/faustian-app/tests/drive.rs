@@ -2617,7 +2617,10 @@ fn the_right_panel_lists_the_chats_subagents() {
             json!({"island": "shell", "js": "document.querySelector('#root .ctxp .aj-tabs a:nth-child(3)').click(); \
                 return [...document.querySelectorAll('#root .ctxp .pane .file')].map(f => f.textContent);"}),
         )?;
-        assert_eq!(rows, json!(["A1Alt ajan · Find the start1 adımBİTTİ"]));
+        assert_eq!(
+            rows,
+            json!(["AAlt ajan · Find the startExplore1 araçBİTTİ"])
+        );
         // Its row shows its box in the chat (its tip says so): focused, in sight in the log.
         let tip = r.call(
             "island.wait_for",
@@ -2713,7 +2716,10 @@ fn the_right_panel_follows_the_shown_chat() {
         assert_eq!(back["chat"], json!(first), "{back}");
         shell_wait(SUBS, "Alt ajanlar1")?;
         let subs = tab(SUBS)?;
-        assert_eq!(subs, json!(["A1Alt ajan · Find the start1 adımBİTTİ"]));
+        assert_eq!(
+            subs,
+            json!(["AAlt ajan · Find the startExplore1 araçBİTTİ"])
+        );
         tab(FILES)?;
         let file = shell_wait("#root .ctxp .pane .file", "notes.md")?;
         assert_eq!(file["text"], "/work/notes.md+1−1", "{file}");

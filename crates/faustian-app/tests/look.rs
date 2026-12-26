@@ -16,6 +16,8 @@
 //!   - `2-chat.png`: a chat opened from the top bar and answered, in the shell's middle column;
 //!   - `2-changes.png`: the chat's edit of a file in its folder, in the right panel's
 //!     "Değişiklikler" by its path within that folder;
+//!   - `2-subagent.png`: a subagent the chat ran, in the right panel's "Alt ajanlar" and in the
+//!     chat;
 //!   - `3-new-agent.png`: the new agent dialog, with the hub's card of the folder the chat works
 //!     in;
 //!   - `4-handover.png`: the chat header's "Devret": the shell's account menu (handover.js),
@@ -549,6 +551,28 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
             dir, "src/",
             "the file's folder is not said within the chat's"
         );
+
+        // The chat runs a subagent: the right panel's "Alt ajanlar" names it as the chat's box
+        // does, its tool calls counted in the same word.
+        l.call(
+            "island.type",
+            json!({"selector": "#input", "text": "run-subagent"}),
+        )?;
+        l.call("island.click", json!({"selector": "#go"}))?;
+        l.call(
+            "island.wait_for",
+            json!({"selector": "#log .sub-head", "text": "Find the start", "timeout_ms": 20000}),
+        )?;
+        let tab = l.shell(
+            "const a = [...document.querySelectorAll('#root .ctxp .aj-tabs a')]\
+               .find(a => a.textContent.startsWith('Alt ajanlar')); \
+             if (a) a.click(); return !!a;",
+        )?;
+        assert_eq!(tab, true, "no \"Alt ajanlar\" tab");
+        l.in_shell("#root .ctxp .fa-sub", "Find the start")?;
+        l.look("2-subagent.png")?;
+        // The chat's box: "A", "Explore", "1 araç"; the panel's row says the same.
+        l.in_shell("#root .ctxp .fa-sub", "Find the startExplore1 araç")?;
 
         // 3. The new agent dialog: it opens on "Ev klasörü", where the chat works; the chat in
         // the repository gives that folder a card, its branch and agents.

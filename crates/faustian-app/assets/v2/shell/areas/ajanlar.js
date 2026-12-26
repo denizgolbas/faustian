@@ -618,14 +618,17 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       if (d.changes.length) { const r = el('div', 'row'); r.style.marginTop = '8px'; r.append(btn('Hepsini incele', 'sm', () => post({ op: 'act', chat: c.id, act: 'reviewAll' }))); pane.append(r); }
       else { pane.append(el('div', 'empty', 'Bu sohbette değişen dosya yok.')); }
     } else if (rightTab === 'subs') {
-      d.subagents.forEach((x, i) => {
+      d.subagents.forEach((x) => {
         const row = el('div', 'file fa-sub');
         if (x.id) { row.addEventListener('click', () => post({ op: 'openSub', chat: c.id, item: x.id })); }
-        const a = el('div', 'av xs', `A${d.subagents.length - i}`);
+        // As the chat's box says it: "A", its type ("Explore") and its tool calls in "araç".
+        const a = el('div', 'av xs', 'A');
         if (c) { a.style.setProperty('--c', c.color); }
         const g = el('span', 'grow ell');
         g.append(el('b', null, 'Alt ajan'), document.createTextNode(` · ${x.title}`));
-        row.append(a, g, el('span', 'faint', `${x.steps} adım`), el('span', `tag ${x.state === 'running' ? 'wait' : x.state === 'failed' ? 'idle' : 'run'}`, x.state === 'running' ? 'ÇALIŞIYOR' : x.state === 'failed' ? 'DURDU' : 'BİTTİ'));
+        row.append(a, g);
+        if (x.type) { row.append(el('span', 'faint', x.type)); }
+        row.append(el('span', 'faint', `${x.steps} araç`), el('span', `tag ${x.state === 'running' ? 'wait' : x.state === 'failed' ? 'idle' : 'run'}`, x.state === 'running' ? 'ÇALIŞIYOR' : x.state === 'failed' ? 'DURDU' : 'BİTTİ'));
         pane.append(row);
       });
       if (!d.subagents.length) { pane.append(el('div', 'empty', 'Bu sohbette alt ajan çalışmadı.')); }
