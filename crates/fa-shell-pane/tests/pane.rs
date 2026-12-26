@@ -1515,3 +1515,62 @@ fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn(
     let out = p.show("hub:4");
     assert_eq!(state_of(&out)["areaData"]["detail"], Value::Null);
 }
+
+#[test]
+fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends() {
+    use fa_shell_pane::state::subagents;
+    let sub = |n: u64, title: &str, state: &str, tools: usize| {
+        json!({"kind": "subagent", "n": n, "title": title, "agentType": "Explore", "state": state,
+            "tools": vec![json!({}); tools]})
+    };
+    // The newest first, with its tool calls as steps (all of them when the item is light).
+    let mut light = sub(9, "", "running", 3);
+    light["toolsTotal"] = json!(12);
+    assert_eq!(
+        json!(subagents(&[
+            sub(2, "Find the start", "completed", 1),
+            json!({"kind": "agent", "n": 3}),
+            light,
+            sub(5, "Fix it", "failed", 0),
+        ])),
+        json!([
+            {"title": "Explore", "steps": 12, "state": "running"},
+            {"title": "Fix it", "steps": 0, "state": "failed"},
+            {"title": "Find the start", "steps": 1, "state": "completed"},
+        ])
+    );
+
+    let mut p = showing();
+    let out = p.background();
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"items": [sub(4, "Look around", "running", 1)]})),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["detail"]["subagents"],
+        json!([{"title": "Look around", "steps": 1, "state": "running"}])
+    );
+    // While the chat works, a subagent ending (the row's running count) has it read again.
+    let mut row = summary();
+    row["subagents"] = json!(1);
+    p.on_hub(HubIn::List(vec![row.clone()]));
+    let out = p.background();
+    let tag = calls(&out)[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"items": [sub(4, "Look around", "running", 1)]})),
+    });
+    p.on_hub(HubIn::List(vec![row.clone()]));
+    assert!(p.background().is_empty(), "the same count");
+    row["subagents"] = json!(0);
+    p.on_hub(HubIn::List(vec![row]));
+    let out = p.background();
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"items": [sub(4, "Look around", "completed", 2)]})),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["detail"]["subagents"][0]["state"],
+        "completed"
+    );
+}

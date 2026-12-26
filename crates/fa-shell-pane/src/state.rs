@@ -868,14 +868,35 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
         .collect()
 }
 
-/// The shown chat's right panel as v2 reads it (`areaData.detail`): its changed files; the
-/// previews, subagents and terminal are not filled.
-pub fn detail(chat: &str, changes: Vec<Value>) -> Value {
+/// A chat's subagents as v2's right panel lists them ("Alt ajanlar"): `{title, steps, state}`
+/// from its subagent items, the newest first; `state` is the hub's (running, completed, failed)
+/// and `steps` its tool calls.
+pub fn subagents(items: &[Value]) -> Vec<Value> {
+    let mut subs: Vec<&Value> = items.iter().filter(|i| i["kind"] == "subagent").collect();
+    subs.sort_by_key(|i| std::cmp::Reverse(i["n"].as_u64().unwrap_or(0)));
+    subs.into_iter()
+        .map(|i| {
+            let title = [&i["title"], &i["agentType"]]
+                .into_iter()
+                .filter_map(Value::as_str)
+                .find(|t| !t.trim().is_empty())
+                .unwrap_or("");
+            let steps = i["toolsTotal"]
+                .as_u64()
+                .unwrap_or_else(|| i["tools"].as_array().map_or(0, |t| t.len() as u64));
+            json!({ "title": title, "steps": steps, "state": i["state"].as_str().unwrap_or("") })
+        })
+        .collect()
+}
+
+/// The shown chat's right panel as v2 reads it (`areaData.detail`): its changed files and its
+/// subagents; the previews and terminal are not filled.
+pub fn detail(chat: &str, changes: Vec<Value>, subagents: Vec<Value>) -> Value {
     json!({
         "id": chat,
         "files": [],
         "changes": changes,
-        "subagents": [],
+        "subagents": subagents,
         "terminal": [],
         "select": null,
     })
