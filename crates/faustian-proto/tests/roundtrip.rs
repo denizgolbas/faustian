@@ -689,6 +689,11 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
     same::<AccountsListData>(&said, "accounts.list with a rate limit");
     assert_eq!(check_data("accounts.list", Some(&said)), "");
     assert!(list.description.contains("rateLimit"));
+    assert!(
+        list.description
+            .contains("allowed again without utilization once its resetsAt has passed"),
+        "a rate limit whose reset has passed is not left rejected"
+    );
     let older = serde_json::json!({"accounts": []});
     same::<AccountsListData>(&older, "accounts.list without setup");
     assert_eq!(check_data("accounts.list", Some(&older)), "");

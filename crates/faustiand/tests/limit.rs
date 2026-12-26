@@ -286,5 +286,24 @@ async fn an_account_says_what_its_agent_last_said_of_its_rate_limit() {
         ),
         "{row}"
     );
+
+    // Said rejected with a reset that has passed: allowed again, without the old use; when it
+    // was said and its reset still there, for the page to tell.
+    send(&c, &chat, "rate-passed").await;
+    row_until(&c, &chat, |r| r["outcome"] == "done").await;
+    let row = account(&c, "claude").await;
+    let rl = &row["rateLimit"];
+    assert_eq!(
+        (&rl["status"], &rl["type"], &rl["resetsAt"]),
+        (
+            &json!("allowed"),
+            &json!("seven_day"),
+            &json!(1_767_225_600_000i64)
+        ),
+        "{row}"
+    );
+    assert!(rl.get("utilization").is_none(), "{row}");
+    assert!(rl["seenAt"].as_i64().is_some_and(|t| t > 0), "{row}");
+    assert!(row.get("limit").is_none(), "{row}");
     stop(c, &root).await;
 }

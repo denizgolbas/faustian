@@ -76,6 +76,20 @@ pub fn rate_limit(info: &serde_json::Value, now: Timestamp) -> Option<serde_json
     Some(v)
 }
 
+/// A kept [`rate_limit`] as of `now` (ms): once its reset has passed, what it said of the
+/// window is over, so it is `allowed` again, without the use it measured then (its `resetsAt`
+/// and `seenAt` stay, to say when).
+pub fn rate_limit_as_of(rl: &serde_json::Value, now: i64) -> serde_json::Value {
+    let mut rl = rl.clone();
+    if rl["resetsAt"].as_i64().is_some_and(|at| at <= now)
+        && let Some(o) = rl.as_object_mut()
+    {
+        o.insert("status".into(), serde_json::json!("allowed"));
+        o.remove("utilization");
+    }
+    rl
+}
+
 /// Whether a turn's error is the usage limit (its last line: what comes before is often
 /// retries that later passed).
 pub fn is_limit_error(text: &str) -> bool {
@@ -179,6 +193,24 @@ mod tests {
         ] {
             assert_eq!(rate_limit(&none, now), None, "{none}");
         }
+    }
+
+    #[test]
+    fn a_rate_limit_whose_reset_has_passed_is_allowed_again() {
+        let said = serde_json::json!({"status": "rejected", "type": "seven_day",
+            "utilization": 1.0, "resetsAt": 1000, "seenAt": 500});
+        assert_eq!(rate_limit_as_of(&said, 999), said, "not yet");
+        assert_eq!(
+            rate_limit_as_of(&said, 1000),
+            serde_json::json!({"status": "allowed", "type": "seven_day", "resetsAt": 1000,
+                "seenAt": 500})
+        );
+        let open = serde_json::json!({"status": "rejected", "seenAt": 500});
+        assert_eq!(
+            rate_limit_as_of(&open, i64::MAX),
+            open,
+            "no reset said: as it said"
+        );
     }
 
     fn ts(s: &str) -> Timestamp {

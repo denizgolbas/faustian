@@ -40,7 +40,8 @@
 //! has `_claude/rateLimit` (allowed_warning, five_hour, utilization 0.8, resets at 1830297600);
 //! one containing "rate-rejected" fails its turn with "Internal error" and the data
 //! `{errorKind: "rate_limit", rateLimit: {status: rejected, seven_day, 1830297600}}` (no limit
-//! in its words).
+//! in its words). One containing "rate-passed" sends a `usage_update` whose `_claude/rateLimit`
+//! is rejected (seven_day, utilization 1) with a reset long past (1767225600).
 //!
 //! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
@@ -343,6 +344,14 @@ fn main() {
                         "update": {"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
                             "_meta": {"_claude/rateLimit": {"status": "allowed_warning",
                                 "rateLimitType": "five_hour", "utilization": 0.8, "resetsAt": 1830297600}}}}}),
+                    );
+                }
+                if cue.contains("rate-passed") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
+                            "_meta": {"_claude/rateLimit": {"status": "rejected",
+                                "rateLimitType": "seven_day", "utilization": 1.0, "resetsAt": 1767225600}}}}}),
                     );
                 }
                 if cue.contains("usage?") {

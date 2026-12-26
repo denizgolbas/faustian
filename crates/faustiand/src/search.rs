@@ -25,7 +25,18 @@ fn fold(c: char) -> impl Iterator<Item = char> {
 
 /// `text` as [`find`] looks for it.
 pub fn folded(text: &str) -> String {
-    text.chars().flat_map(fold).collect()
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let mut low = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii() {
+            low.push(c.to_ascii_lowercase());
+        } else {
+            low.extend(fold(c));
+        }
+    }
+    low
 }
 
 /// Where `needle` (already [`folded`]) is in `hay`, letters' case aside: its first and
@@ -34,18 +45,18 @@ pub fn find(hay: &str, needle: &str) -> Option<(usize, usize)> {
     if needle.is_empty() {
         return None;
     }
-    // `hay` folded, and for each of its bytes the character of `hay` it came from (a letter's
-    // lower case may be more than one character).
-    let mut low = String::with_capacity(hay.len());
-    let mut from = Vec::with_capacity(hay.len());
-    for (n, c) in hay.chars().enumerate() {
-        for l in fold(c) {
-            let before = low.len();
-            low.push(l);
-            from.extend(std::iter::repeat_n(n, low.len() - before));
-        }
-    }
+    let low = folded(hay);
     let at = low.find(needle)?;
+    if hay.is_ascii() {
+        return Some((at, at + needle.len()));
+    }
+    // Found: which of `hay`'s characters each byte of `low` came from (a letter's lower case
+    // may be longer, or more than one character).
+    let mut from = Vec::with_capacity(low.len());
+    for (n, c) in hay.chars().enumerate() {
+        let len: usize = fold(c).map(char::len_utf8).sum();
+        from.extend(std::iter::repeat_n(n, len));
+    }
     Some((from[at], from[at + needle.len() - 1] + 1))
 }
 
@@ -110,5 +121,45 @@ mod tests {
         assert!(q.contains("needle"), "{q}");
         assert!(q.chars().count() <= BEFORE + AFTER + 2, "{q}");
         assert_eq!(quote("one\n\ntwo  three", (0, 3)), "one two three");
+    }
+
+    /// How long a search that finds nothing (every message read) takes over many chats: 1 000
+    /// chats of 100 messages, about 300 characters each (some Turkish), 30 MB of text.
+    #[test]
+    fn a_search_through_many_chats_takes_a_moment() {
+        let line = "Çalışma klasöründeki dosyaları okudum ve İzin isteyen adımları sıraladım; \
+                    the build passes on Linux and macOS, Windows still needs its runner. ";
+        let text = line.repeat(2);
+        let chats: Vec<Chat> = (0..1000)
+            .map(|n| {
+                let mut c = Chat::new(
+                    format!("hub:{n}"),
+                    format!("Chat {n}"),
+                    "claude".into(),
+                    "/w".into(),
+                    1,
+                );
+                c.items = (0..100)
+                    .map(|i| {
+                        let kind = if i % 2 == 0 { "user" } else { "agent" };
+                        serde_json::json!({"id": format!("i-{i}"), "kind": kind, "text": text})
+                    })
+                    .collect();
+                c
+            })
+            .collect();
+        let needle = folded("nowhere to be found");
+        let started = std::time::Instant::now();
+        let found = chats
+            .iter()
+            .filter(|c| matched(c, &needle).is_some())
+            .count();
+        let took = started.elapsed();
+        eprintln!("a search through 1 000 chats of 100 messages took {took:?}");
+        assert_eq!(found, 0);
+        // About 50 ms in a release build on an M-series Mac, 0.7 s in a test (debug) build.
+        assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+        let needle = folded("WINDOWS STILL");
+        assert!(chats.iter().all(|c| matched(c, &needle).is_some()));
     }
 }
