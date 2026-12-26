@@ -119,11 +119,29 @@ async fn a_turn_stopped_by_the_usage_limit_says_so_and_when_it_opens() {
     assert!(row.get("resetsAt").is_none(), "{row}");
     meta_agrees(&c, &chat, &row).await;
 
-    // In the turn's error, with the time as seconds.
+    // In the turn's error, with the time as seconds. The notice is the limit's own, with its
+    // time and the agent's words, for the window to put in the user's words; its English text
+    // has no raw "|1767225600".
     send(&c, &chat, "quota-error").await;
     let row = row_until(&c, &chat, |r| r["outcome"] == "limit").await;
     assert_eq!(row["resetsAt"], 1_767_225_600_000i64);
     meta_agrees(&c, &chat, &row).await;
+    let last = last_notice(&c, &chat).await;
+    assert_eq!(
+        (&last["code"], &last["args"]),
+        (
+            &json!("usage_limit"),
+            &json!({"error": "the agent answered with error -32000: Claude AI usage limit reached|1767225600",
+                "resetsAt": 1_767_225_600_000i64})
+        ),
+        "{last}"
+    );
+    let text = last["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("The account's usage limit is reached; it opens again at ")
+            && !text.contains('|'),
+        "{text}"
+    );
 
     // Stopped: cut off.
     send(&c, &chat, "slow").await;
@@ -152,5 +170,40 @@ async fn a_turn_stopped_by_the_usage_limit_says_so_and_when_it_opens() {
     // A refusal is the agent's finished answer.
     send(&c, &chat, "refuse").await;
     row_until(&c, &chat, |r| r["outcome"] == "done").await;
+    let last = last_notice(&c, &chat).await;
+    assert_eq!(
+        (&last["code"], &last["args"]),
+        (&json!("turn_ended"), &json!({"reason": "refusal"})),
+        "not at the limit: the refusal's own notice"
+    );
+
+    // Refused at the limit: said as the limit, with when it opens and the agent's answer.
+    send(&c, &chat, "hit-limit refuse").await;
+    let row = row_until(&c, &chat, |r| r["outcome"] == "limit").await;
+    let last = last_notice(&c, &chat).await;
+    assert_eq!(last["code"], "usage_limit", "{last}");
+    assert_eq!(last["args"]["resetsAt"], row["resetsAt"], "{last}");
+    assert!(
+        last["args"]["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("hit your limit")),
+        "{last}"
+    );
     stop(c, &root).await;
+}
+
+/// The chat's last notice.
+async fn last_notice(c: &HubClient, chat: &str) -> Value {
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|i| i["kind"] == "notice")
+        .cloned()
+        .expect("a notice")
 }

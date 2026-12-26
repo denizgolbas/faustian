@@ -302,6 +302,15 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     .unwrap();
     assert_eq!(notice.code.as_deref(), Some("turn_failed"));
     assert_eq!(notice.args.unwrap()["error"], "boom");
+    // A turn stopped at the usage limit: its own code, its time as a number beside the agent's
+    // words.
+    let limit: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-2",
+            "text": "The account's usage limit is reached.", "code": "usage_limit",
+            "args": {"error": "rate limit", "resetsAt": null}}))
+        .unwrap();
+    assert_eq!(limit.code.as_deref(), Some("usage_limit"));
+    assert!(limit.args.unwrap()["resetsAt"].is_null());
     // A chat handed over to another account, and the two links in the chats' metas.
     let handed = serde_json::json!({"chat": "hub:2", "nickname": "Chat 2", "state": "starting",
         "from": "hub:1"});

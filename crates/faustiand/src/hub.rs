@@ -538,6 +538,31 @@ fn is_level_option(o: &Value) -> bool {
             .any(|w| both.contains(w))
 }
 
+/// A turn's notice (`turn_failed`, `turn_ended`), or, when the turn stopped at the account's
+/// usage limit, `usage_limit {resetsAt, error}` in its place: when it opens again (ms; null when
+/// the agent did not say) and the agent's own words (`error`, the turn's error or its last
+/// answer), so the window can say it in the user's words without the agent's raw
+/// "…|1767225600"; its English text says the limit and the time.
+fn at_the_limit(chat: &Chat, n: Notice, error: &str) -> Notice {
+    if chat.stop != Some("limit") {
+        return n;
+    }
+    let args = json!({"resetsAt": chat.resets_at, "error": error});
+    let when = chat
+        .resets_at
+        .and_then(|ms| Timestamp::from_millisecond(ms).ok())
+        .map(|t| {
+            t.to_zoned(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M")
+                .to_string()
+        });
+    let text = match when {
+        Some(w) => format!("The account's usage limit is reached; it opens again at {w}."),
+        None => "The account's usage limit is reached.".to_string(),
+    };
+    Notice::new("usage_limit", args, text)
+}
+
 /// A turn ended on `error` (or its agent's last words): on the usage limit, or cut off.
 fn stopped_by(e: &mut Entry, error: &str) {
     if limit::is_limit_error(error) {
@@ -1923,11 +1948,9 @@ impl Hub {
                                 "" => "the turn ended with no reason given".to_string(),
                                 r => format!("the turn ended: {r}"),
                             };
-                            e.chat.notice(&Notice::new(
-                                "turn_ended",
-                                json!({"reason": reason}),
-                                why,
-                            ));
+                            let n = Notice::new("turn_ended", json!({"reason": reason}), why);
+                            let said = e.chat.last_reply();
+                            e.chat.notice(&at_the_limit(&e.chat, n, &said));
                         }
                         end_turn(e)
                     }
@@ -1936,11 +1959,12 @@ impl Hub {
                         e.chat.close_open();
                         stopped_by(e, &error);
                         end_tools(e);
-                        e.chat.notice(&Notice::new(
+                        let n = Notice::new(
                             "turn_failed",
                             json!({"error": error}),
                             format!("the turn failed: {error}"),
-                        ));
+                        );
+                        e.chat.notice(&at_the_limit(&e.chat, n, &error));
                         end_turn(e)
                     }
                     // Ended by the hub (it is stopping, or the session never opened): nothing to say.
@@ -2595,6 +2619,46 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turn_stopped_at_the_limit_says_so_in_its_own_notice() {
+        let mut c = Chat::new("hub:1".into(), "Chat 1".into(), "a".into(), "/w".into(), 1);
+        let failed = || {
+            Notice::new(
+                "turn_failed",
+                json!({"error": "boom"}),
+                "the turn failed: boom",
+            )
+        };
+        let n = at_the_limit(&c, failed(), "boom");
+        assert_eq!(
+            (n.code, n.args, n.text),
+            (
+                "turn_failed",
+                json!({"error": "boom"}),
+                "the turn failed: boom".into()
+            )
+        );
+        c.set_stop("limit", None);
+        let n = at_the_limit(&c, failed(), "boom");
+        assert_eq!(
+            (n.code, n.args, n.text),
+            (
+                "usage_limit",
+                json!({"resetsAt": null, "error": "boom"}),
+                "The account's usage limit is reached.".into()
+            )
+        );
+        c.set_stop("limit", Some(1_767_225_600_000));
+        let n = at_the_limit(&c, failed(), "boom");
+        assert_eq!(n.args["resetsAt"], 1_767_225_600_000i64);
+        assert!(
+            n.text
+                .starts_with("The account's usage limit is reached; it opens again at 202"),
+            "{}",
+            n.text
+        );
+    }
 
     #[test]
     fn a_folder_an_agent_cannot_work_in_says_why() {
