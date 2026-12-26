@@ -5666,9 +5666,10 @@ fn leave_question(r: &Run, after: u64) -> Result<Value, String> {
 }
 
 /// Closing the window (its ✕, the menu's "Pencereyi kapat") while an agent works asks first, in
-/// the window: "1 ajan çalışıyor." with "Arka planda bitsin", "Durdur ve çık" and "Vazgeç".
-/// The chat's island makes room for it. "Vazgeç" (Escape) leaves everything as it was: the
-/// window stays, its chat is back and the turn goes on.
+/// the window: "1 ajan çalışıyor." with "Arka planda bitsin", "Durdur ve çık" and "Vazgeç", in
+/// a band under the top bar. The pages stay in sight under it, a little shorter. "Vazgeç"
+/// (Escape) leaves everything as it was: the window stays, its chat goes on, the pages are as
+/// tall as before.
 #[test]
 fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
     let s = Scratch::new();
@@ -5677,6 +5678,15 @@ fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         a_working_chat(&r)?;
+        let tall = || -> Result<f64, String> {
+            r.call(
+                "island.eval",
+                json!({"island": "shell", "js": "return window.innerHeight;"}),
+            )?
+            .as_f64()
+            .ok_or("no height".into())
+        };
+        let before = tall()?;
         // The close button: kept.
         let after = r.seq()?;
         let closed = r.call("window.close_button", json!({}))?;
@@ -5691,6 +5701,12 @@ fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
             json!({"cond": {"test_id": "app.label.leave", "text": "1 ajan çalışıyor."},
                 "timeout_ms": 10000}),
         )?;
+        // The shell's page is still laid out, under the band.
+        let under = tall()?;
+        assert!(
+            under < before - 30.0,
+            "the page is {under} px tall under the question, {before} before"
+        );
         // Escape: "Vazgeç".
         let after = r.seq()?;
         r.call("key", json!({"keys": "escape"}))?;
@@ -5699,10 +5715,11 @@ fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
             "wait_for",
             json!({"cond": {"test_id": "app.label.leave", "exists": false}, "timeout_ms": 10000}),
         )?;
-        // The chat is drawn again and still at work.
-        let before = drawn(&r, "slow line")?.matches("slow line").count();
-        drawn(&r, &format!("slow line {}", before + 5))
+        // The chat is still at work, and the page as tall as before.
+        let lines = drawn(&r, "slow line")?.matches("slow line").count();
+        drawn(&r, &format!("slow line {}", lines + 5))
             .map_err(|e| format!("the turn did not go on: {e}"))?;
+        assert_eq!(tall()?, before, "the page did not get its room back");
         // The menu's "Pencereyi kapat" asks too; the mouse answers "Vazgeç".
         let after = r.seq()?;
         r.call("menu.run", json!({"name": "Pencereyi kapat"}))?;
