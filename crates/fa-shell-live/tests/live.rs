@@ -170,6 +170,7 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
     let mut opts = HubOpts::new(Root::from_flag(&home), "fa-shell-live-test").may_start(true);
     opts.starter.program = Some(
         HubProgram::new(&me)
+            .own_home()
             .env(ROLE, "hub")
             .env("FAUSTIAN_TEST_ACP", &me),
     );

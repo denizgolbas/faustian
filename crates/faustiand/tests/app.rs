@@ -100,6 +100,7 @@ async fn the_app_talks_to_an_agent_through_faustiand() {
         HubOpts::new(Root::new(&home), faustian_hub_client::app::APP_NAME).may_start(true);
     opts.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
     let app = AppHub::open_with(opts).await.expect("faustiand starts");

@@ -23,6 +23,7 @@ fn scratch() -> tempfile::TempDir {
 fn opts_looking(root: &Root, home: &Path, look: Option<&Path>) -> HubOpts {
     let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
     let mut p = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
         .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
         .env("HOME", home)
         .env("USERPROFILE", home);
@@ -160,6 +161,7 @@ async fn only_a_hub_on_the_users_own_data_root_looks_through_the_home() {
         let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
         o.starter.program = Some(
             HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+                .own_home()
                 .env("FAUSTIAN_TEST_ACP", "")
                 .env("HOME", &home)
                 .env("USERPROFILE", &home),

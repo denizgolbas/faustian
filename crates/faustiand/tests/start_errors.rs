@@ -134,6 +134,7 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     std::fs::create_dir_all(&empty).unwrap();
     // No stand-in agent: the real path (the sign-in check, then the adapter search).
     let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
         .env("FAUSTIAN_ACP_ADAPTERS", &empty)
         .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
     let c = HubClient::connect(opts(&root, program)).await.unwrap();
@@ -240,6 +241,7 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
     let empty = dir.path().join("empty");
     std::fs::create_dir_all(&empty).unwrap();
     let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
         .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
         .env("FAUSTIAN_AGENT_START_MS", "1000")
         .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
@@ -327,6 +329,7 @@ async fn a_folder_the_agent_cannot_work_in_is_refused_saying_why() {
     let empty = dir.path().join("empty");
     std::fs::create_dir_all(&empty).unwrap();
     let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
         .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
         .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
     let c = HubClient::connect(opts(&root, program)).await.unwrap();
@@ -413,6 +416,7 @@ async fn a_refused_start_says_a_code_for_the_users_language() {
     let folder = dir.path().join("work");
     std::fs::create_dir_all(&folder).unwrap();
     let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
         .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"));
     let c = HubClient::connect(opts(&root, program)).await.unwrap();
     let f = folder.to_string_lossy().into_owned();

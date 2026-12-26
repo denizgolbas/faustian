@@ -64,6 +64,9 @@ impl Host {
                 &format!("{}:{}", self.k.root.id, self.k.root.public().to_b64()),
             ])
             .args(["--run", run.to_str().unwrap(), "--installed", installed])
+            // (A home of the test's own: nothing of who runs it is looked at.)
+            .env("HOME", run)
+            .env("USERPROFILE", run)
             .args([
                 "--target",
                 "linux-x64",

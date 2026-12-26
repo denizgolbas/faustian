@@ -34,7 +34,7 @@ async fn connect_as(path: &Path, ours: libc::uid_t) -> Result<UnixStream, LinkEr
             )),
             _ => LinkError::Io(e),
         })?;
-    let theirs = stream.peer_cred().map_err(LinkError::Io)?.uid();
+    let theirs = peer_uid(&stream, path)?;
     if theirs != ours {
         return Err(LinkError::WrongOwner(format!(
             "the hub's socket {} is served by uid {theirs}, we run as uid {ours}",
@@ -42,6 +42,21 @@ async fn connect_as(path: &Path, ours: libc::uid_t) -> Result<UnixStream, LinkEr
         )));
     }
     Ok(stream)
+}
+
+/// The uid the socket's server runs as. A server that let go between our connect and this
+/// check (its listener closed with our connection still queued: a hub that is stopping) is not
+/// there: `not-running`, as a refused connect is, so a reconnect dials again instead of giving up.
+fn peer_uid(stream: &UnixStream, path: &Path) -> Result<libc::uid_t, LinkError> {
+    stream
+        .peer_cred()
+        .map(|c| c.uid())
+        .map_err(|e| match e.kind() {
+            io::ErrorKind::NotConnected | io::ErrorKind::ConnectionReset => {
+                LinkError::NotRunning(format!("the hub at {} let go: {e}", path.display()))
+            }
+            _ => LinkError::Io(e),
+        })
 }
 
 #[cfg(test)]
@@ -59,6 +74,30 @@ mod tests {
         assert!(matches!(err, LinkError::WrongOwner(_)), "{err:?}");
         assert_eq!((err.word(), err.exit()), ("wrong-owner".into(), 5));
         connect_as(&path, ours).await.expect("our own socket");
+    }
+
+    /// A hub that closes its listener while our connection is still queued (it is stopping):
+    /// macOS then cannot say who served the socket. That is no hub, and a reconnect may dial
+    /// again; it used to be an I/O error that ended the link, and the client stopped dialling.
+    /// Linux keeps the server's credentials from the connect, so there the check passes.
+    #[tokio::test]
+    async fn a_hub_that_let_go_before_the_owner_check_is_not_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hub.sock");
+        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        let queued = UnixStream::connect(&path).await.unwrap();
+        drop(listener);
+        match peer_uid(&queued, &path) {
+            #[cfg(target_os = "macos")]
+            Ok(uid) => panic!("macOS says nothing here, but said uid {uid}"),
+            #[cfg(not(target_os = "macos"))]
+            // SAFETY: as in `connect`.
+            Ok(uid) => assert_eq!(uid, unsafe { libc::geteuid() }),
+            Err(e) => {
+                assert!(matches!(e, LinkError::NotRunning(_)), "{e:?}");
+                assert!(e.may_retry());
+            }
+        }
     }
 
     #[tokio::test]

@@ -30,6 +30,7 @@ async fn an_agent_whose_session_does_not_open_is_ended() {
     let mut opts = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
     opts.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
     let a = HubClient::connect(opts).await.unwrap();
