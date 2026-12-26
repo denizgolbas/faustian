@@ -185,6 +185,13 @@ impl Chat {
         c.important = s.important;
         c.handed_from = s.handed_from;
         c.handed_to = s.handed_to;
+        c.stop = match s.stop.as_deref() {
+            Some("done") => Some("done"),
+            Some("interrupted") => Some("interrupted"),
+            Some("limit") => Some("limit"),
+            _ => None,
+        };
+        c.resets_at = s.resets_at.filter(|_| c.stop == Some("limit"));
         c
     }
 
@@ -203,7 +210,19 @@ impl Chat {
             important: self.important,
             handed_from: self.handed_from.clone(),
             handed_to: self.handed_to.clone(),
+            // A turn at work when the chat is written is cut short if the hub ends now.
+            stop: if self.at_work() {
+                Some("interrupted".into())
+            } else {
+                self.stop.map(str::to_string)
+            },
+            resets_at: self.resets_at.filter(|_| !self.at_work()),
         }
+    }
+
+    /// A turn runs or waits on the user's answer.
+    fn at_work(&self) -> bool {
+        matches!(self.state.as_str(), "running" | "permission")
     }
 
     pub fn meta(&self) -> Value {
@@ -703,11 +722,12 @@ impl Chat {
 
     pub fn set_state(&mut self, state: &str) {
         if self.state != state {
-            let was_at_work = matches!(self.state.as_str(), "running" | "permission");
+            let was_at_work = self.at_work();
             self.state = state.into();
             self.asleep = false;
             self.emit(Vec::new(), true);
-            if was_at_work && matches!(state, "idle" | "failed") {
+            // A turn that starts is written too: a hub that dies during it says it was cut short.
+            if was_at_work != self.at_work() {
                 self.keep();
             }
         }
@@ -876,10 +896,16 @@ mod tests {
         c.add("user", "hello");
         assert!(asked().await, "the user's message");
         c.set_state("running");
-        assert!(!asked().await, "not when a turn starts");
+        assert!(
+            asked().await,
+            "a turn that starts (a hub that dies in it says it was cut short)"
+        );
+        c.set_state("permission");
+        assert!(!asked().await, "not while it goes on");
         c.set_state("idle");
         assert!(asked().await, "the turn's end");
         c.set_state("running");
+        assert!(asked().await);
         c.set_state("failed");
         assert!(asked().await, "a turn that failed");
     }
@@ -909,6 +935,31 @@ mod tests {
         assert!(c.meta().get("handedTo").is_none());
         let back = Chat::from_saved(c.to_saved(None), 8);
         assert_eq!(back.handed_from, c.handed_from, "saved with it");
+    }
+
+    #[test]
+    fn a_chat_saved_during_a_turn_comes_back_with_the_turn_cut_short() {
+        let mut c = chat();
+        c.add("user", "hello");
+        c.set_state("running");
+        c.add("agent", "half an ans");
+        let back = Chat::from_saved(c.to_saved(None), 8);
+        assert_eq!(back.summary()["outcome"], "interrupted");
+        assert_eq!(back.meta()["outcome"], "interrupted");
+
+        // A turn that ended keeps how it ended; the limit keeps when it opens again.
+        c.set_state("idle");
+        c.set_stop("limit", Some(1767225600000));
+        let back = Chat::from_saved(c.to_saved(None), 8);
+        assert_eq!(
+            (&back.meta()["outcome"], &back.meta()["resetsAt"]),
+            (&json!("limit"), &json!(1767225600000i64))
+        );
+        c.set_stop("done", None);
+        assert_eq!(
+            Chat::from_saved(c.to_saved(None), 8).summary()["outcome"],
+            "done"
+        );
     }
 
     #[test]
