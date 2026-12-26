@@ -80,7 +80,7 @@
 
   /** A permission request: what is asked, then its buttons, or the decision once it is made. */
   function permissionHtml(item) {
-    return `<div class="perm"><div class="head"><b>${esc(T('permission'))}</b><span class="sum">${esc(item.title)}</span></div>${ioBox(item.id, [['IN', item.detail]])}${item.decision
+    return `<div class="perm" data-kind="${esc(item.toolKind || '')}"><div class="head"><b>${esc(T('permission'))}</b><span class="sum">${esc(item.title)}</span></div>${ioBox(item.id, [['IN', item.detail]])}${item.decision
       ? `<div class="dec">${esc(T('decision', said(item.decisionKey, item.decision)))}</div>`
       : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}">${esc(said(o.key, o.label))}</button>`).join('')}</div>`}</div>`;
   }
@@ -471,7 +471,13 @@
     return `<button class="pill" data-act="subs" aria-label="${esc(T('subList'))}">${running ? '<span class="dot live"></span>' : ''}${count}${tail}</button>`;
   }
 
+  // An update draws the bar again only when what it shows changed (v3): each piece of a streamed answer
+  // drew it anew, and the web view's memory grew with every drawing.
+  let barKey = '';
+  const barNow = () => JSON.stringify([meta, !!input.value.trim(), subagents().map((i) => [i.id, i.state])]);
+  function barIfChanged() { if (barNow() !== barKey) { renderBar(); } }
   function renderBar() {
+    barKey = barNow();
     const settings = meta.options.filter((o) => o.category !== 'mode');
     const mode = meta.options.find((o) => o.category === 'mode');
     const model = settings.find((o) => o.category === 'model') || settings[0];
@@ -773,7 +779,7 @@
     // The items before the ones a phone got first (remote/hub.js): they go above what is drawn,
     // which stays where it is; scrolling up draws them.
     if (!m.full && m.earlier > 0) { first += m.earlier; }
-    if (!m.full) { renderLog(changed); renderBar(); return; }
+    if (!m.full) { renderLog(changed); barIfChanged(); return; }
     // The whole chat, when the page is new (or made again after its tab was hidden): drawn from its
     // last items, then put back where it was. How long that took goes to the log.
     const view = !gotChat && m.view ? m.view : null;

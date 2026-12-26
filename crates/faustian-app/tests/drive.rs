@@ -1950,10 +1950,10 @@ fn the_historys_period_filters_its_list_and_draws_no_figures_it_does_not_have() 
         listed(json!(["bugünkü iş"]))?;
         let on = shell("return document.querySelector('#root .hs .seg > a.on').textContent;")?;
         assert_eq!(on, "Bugün");
-        // No figures: no tiles, chart or tables of zeros; a line in their place.
+        // No turn logged: no tiles, chart or tables of zeros; the empty state says so.
         let figures = shell(
             "return JSON.stringify({ drawn: document.querySelectorAll('#root .hs-cen .tiles, #root .hs-cen .chart, #root .hs-cen .two').length, \
-               note: (document.querySelector('#root .hs-cen > .fa-nofig') || {}).textContent || null });",
+               note: (document.querySelector('#root .hs-cen > .fa-hs-empty h3') || {}).textContent || null });",
         )?;
         let figures: Value =
             serde_json::from_str(figures.as_str().unwrap_or("{}")).map_err(|e| e.to_string())?;
@@ -1961,7 +1961,7 @@ fn the_historys_period_filters_its_list_and_draws_no_figures_it_does_not_have() 
         assert!(
             figures["note"]
                 .as_str()
-                .is_some_and(|t| t.contains("henüz tutulmuyor")),
+                .is_some_and(|t| t == "Bugün kayıtlı tur yok"),
             "{figures}"
         );
         Ok(())
@@ -6026,6 +6026,26 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         )?;
         let open = r.call("island.query", json!({"selector": ALLOW}))?;
         assert_eq!(open.as_array().map(Vec::len), Some(1), "{open}");
+        // The question is to write a file: its input is not said as a shell command ("$"),
+        // which only a command's is (a tool of the kind `execute`).
+        let mark = |kind: Option<&str>| -> Result<String, String> {
+            let set = kind.map_or(String::new(), |k| format!("card.dataset.kind = '{k}';"));
+            let seen = r.call(
+                "island.eval",
+                json!({"js": format!("const card = document.querySelector('#log .perm'); {set} \
+                    const lab = card.querySelector('.io .lab'); \
+                    return JSON.stringify([card.dataset.kind, getComputedStyle(lab, '::before').content]);")}),
+            )?;
+            Ok(seen.as_str().unwrap_or("").to_string())
+        };
+        let edit = mark(None)?;
+        assert!(
+            edit.starts_with("[\"edit\",") && !edit.contains('$'),
+            "{edit}"
+        );
+        let command = mark(Some("execute"))?;
+        assert!(command.contains('$'), "{command}");
+        mark(Some("edit"))?;
         // No answer before the decision.
         let before = drawn(&r, "permission please")?;
         assert!(
@@ -6158,7 +6178,7 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root section.panel.chat > .none button",
-                "text": "Yeni ajan", "timeout_ms": 20000}),
+                "text": "Ajana iş ver", "timeout_ms": 20000}),
         )?;
         let signs = shell("return document.querySelectorAll('.fa-signin').length;")?;
         assert_eq!(signs, 0, "the sign-in text is gone");
@@ -6707,6 +6727,72 @@ fn holds_within(path: &std::path::Path, text: &str, limit: Duration) -> bool {
         .await
         .is_ok()
     })
+}
+
+/// A streamed answer comes in tens of updates a second; the chat page gives them to v2 at most
+/// once every 100 ms (the web view's memory grew with every drawing, and was not given back), and
+/// an update that changes only the answer leaves the composer's bar as it was drawn. The answer is
+/// whole at the end.
+#[test]
+fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        // When each update reached v2, from here on.
+        r.call(
+            "island.eval",
+            json!({"js": "window.faGot = []; window.addEventListener('message', (e) => { \
+                if (e.data && e.data.type === 'update') window.faGot.push(performance.now()); }); return true;"}),
+        )?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 3")?;
+        // The bar as drawn now, marked; still the same elements some pieces later.
+        r.call(
+            "island.eval",
+            json!({"js": "document.querySelector('#bar .left').faMark = true; return true;"}),
+        )?;
+        drawn(&r, "slow line 12")?;
+        let kept = r.call(
+            "island.eval",
+            json!({"js": "const l = document.querySelector('#bar .left'); return !!(l && l.faMark);"}),
+        )?;
+        assert_eq!(
+            kept, true,
+            "the bar was drawn again for a piece of the answer"
+        );
+        // The turn's end: the last line is there.
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 60000}),
+        )
+        .map_err(|e| format!("the turn did not end: {e}"))?;
+        let got = r.call(
+            "island.eval",
+            json!({"js": "const t = window.faGot; const gaps = t.slice(1).map((x, i) => x - t[i]); \
+                return JSON.stringify({ n: t.length, least: gaps.length ? Math.min(...gaps) : null });"}),
+        )?;
+        let got: Value =
+            serde_json::from_str(got.as_str().unwrap_or("{}")).map_err(|e| e.to_string())?;
+        assert!(got["n"].as_u64().unwrap_or(0) > 5, "{got}");
+        assert!(
+            got["least"].as_f64().is_some_and(|g| g >= 80.0),
+            "two updates reached v2 less than 100 ms apart: {got}"
+        );
+        let last = r.call(
+            "island.eval",
+            json!({"js": "const md = [...document.querySelectorAll('#log > .step > .md')].pop(); \
+                return md ? md.textContent.trim().split(/\\s+/).slice(-3).join(' ') : null;"}),
+        )?;
+        assert!(
+            last.as_str().is_some_and(|t| t.starts_with("slow line")),
+            "{last}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
 }
 
 /// The hub dies in the middle of a turn: once it is back, the chat says that turn was cut short

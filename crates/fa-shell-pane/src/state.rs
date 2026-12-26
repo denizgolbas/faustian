@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use fa_chat_pane::outcome::Lang;
 use jiff::{Timestamp, tz::TimeZone};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 static ENGLISH: AtomicBool = AtomicBool::new(false);
 
@@ -240,6 +240,9 @@ pub struct Shell {
     pub pick: Option<String>,
     /// The history's period in days (v2's 1, 7 or 30).
     pub days: u32,
+    /// `usage.history` for [`Shell::days`] once it answered (what each account spent per day,
+    /// the turns and chats): the history's figures; none before it answers or when it fails.
+    pub usage: Option<Value>,
     /// What the history's search box asks for now (`historySearch`, trimmed; empty: nothing).
     pub search: String,
     /// What `chats.search` found for [`Shell::search`] once it answered: the closed chats, each
@@ -278,6 +281,7 @@ impl Default for Shell {
             history: Vec::new(),
             pick: None,
             days: 7,
+            usage: None,
             search: String::new(),
             found: None,
             detail: Value::Null,
@@ -340,6 +344,87 @@ pub enum Route {
     Chat,
     /// The closed chats (v2's `history`, 12-gecmis.html).
     History,
+}
+
+/// The history's figures from `usage.history`'s answer, as v2's page reads them; none when the
+/// period has no turn logged. Spending is said as its cost when a turn said one (`money`), else
+/// as its tokens. Each account of the period a colour of its own, in the order the hub gives
+/// them; each day a bar (`at`: its local midnight, ms), what each account spent in it.
+pub fn usage_figures(u: &Value) -> Option<Map<String, Value>> {
+    let total = &u["total"];
+    let turns = total["turns"].as_i64().unwrap_or(0);
+    if turns <= 0 {
+        return None;
+    }
+    let cost = total["cost"].as_f64().unwrap_or(0.0);
+    let money = cost > 0.0;
+    let value = |a: &Value| {
+        if money {
+            a["cost"].as_f64().unwrap_or(0.0)
+        } else {
+            a["tokens"].as_f64().unwrap_or(0.0)
+        }
+    };
+    let legend: Vec<Value> = u["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(i, a)| {
+            let id = a["id"].as_str()?;
+            let name = a["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(id);
+            let color = fa_chat_pane::pane::agent_color(&(i + 1).to_string());
+            Some(json!({"id": id, "name": name, "color": color}))
+        })
+        .collect();
+    let tz = jiff::tz::TimeZone::system();
+    let bars: Vec<Value> = u["days"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| {
+            let day: jiff::civil::Date = d["day"].as_str()?.parse().ok()?;
+            let at = day.to_zoned(tz.clone()).ok()?.timestamp().as_millisecond();
+            let mut by = Map::new();
+            for a in d["accounts"].as_array().into_iter().flatten() {
+                if let Some(id) = a["account"].as_str() {
+                    by.insert(id.to_string(), json!(value(a)));
+                }
+            }
+            Some(json!({"at": at, "byAccount": by}))
+        })
+        .collect();
+    let mut out = Map::new();
+    for (k, v) in [
+        ("figures", json!(true)),
+        ("money", json!(money)),
+        (
+            "total",
+            json!(if money {
+                cost
+            } else {
+                total["tokens"].as_f64().unwrap_or(0.0)
+            }),
+        ),
+        ("tokens", json!(total["tokens"].as_i64().unwrap_or(0))),
+        ("turns", json!(turns)),
+        ("chatsInPeriod", json!(total["chats"].as_i64().unwrap_or(0))),
+        ("legend", json!(legend)),
+        ("bars", json!(bars)),
+        ("bucket", json!(86_400_000)),
+        // Not in the log: left out by the page.
+        ("before", Value::Null),
+        ("top", Value::Null),
+        ("ms", Value::Null),
+        ("most", Value::Null),
+        ("accepted", Value::Null),
+        ("reopened", json!(0)),
+        ("projects", Value::Null),
+        ("topChats", Value::Null),
+    ] {
+        out.insert(k.to_string(), v);
+    }
+    Some(out)
 }
 
 /// One closed chat as v2's history list reads it (its `history.chats` entries).
@@ -610,9 +695,12 @@ impl Shell {
         })
     }
 
-    /// The history view's data (v2's `areaData.history`): the closed chats and the picked one;
-    /// the hub keeps no spending or turn counts yet, so the period's figures are empty and
-    /// `figures` is false: the page draws none of them, and its period (`days`) filters the list.
+    /// The history view's data (v2's `areaData.history`): the closed chats and the picked one,
+    /// and the period's figures from the hub's token log (`usage.history`, [`Shell::usage`]):
+    /// what was spent (its cost when one was said, else its tokens), the turns, the chats, and
+    /// each day's by account. With no turn logged in the period `figures` is false and the page
+    /// draws none of them. What the log does not keep (the agents' time, the period before,
+    /// the projects, the chats that used most) is null, and the page leaves it out.
     pub fn history_data(&self) -> Value {
         let mut accounts: Vec<(String, u64)> = Vec::new();
         for c in &self.history {
@@ -632,7 +720,7 @@ impl Shell {
             .as_deref()
             .and_then(|k| self.history.iter().find(|c| c["key"] == k))
             .map_or(Value::Null, history_pick);
-        json!({
+        let mut out = json!({
             "chats": self.history.iter().map(history_row).collect::<Vec<_>>(),
             "accounts": accounts,
             "legend": [],
@@ -645,23 +733,16 @@ impl Shell {
                 _ => Value::Null,
             },
             "here": self.here,
-            "money": false,
-            "figures": false,
-            "total": 0,
-            "before": 0,
-            "top": null,
-            "ms": 0,
-            "most": 0,
-            "accepted": null,
-            "reopened": 0,
             "chatsInPeriod": self.history.len(),
-            "turns": 0,
-            "tokens": 0,
-            "bars": [],
-            "bucket": 0,
-            "projects": [],
-            "topChats": [],
-        })
+        });
+        if let Some(fig) = self.usage.as_ref().and_then(usage_figures) {
+            for (k, v) in fig {
+                out[k] = v;
+            }
+        } else {
+            out["figures"] = json!(false);
+        }
+        out
     }
 
     /// The new agent dialog's accounts (its `data.accounts`, `newAccounts`' `accounts`). A
@@ -948,8 +1029,9 @@ impl Shell {
     }
 
     /// [`Shell::new_agent`] with the folders picked earlier ("Klasör seç…", newest first)
-    /// first, then the app's (the one picked when none was), then the hub's in its order
-    /// ([`Shell::places`], the most recently used first); each once, the first the one picked.
+    /// first, then the hub's in its order ([`Shell::places`], the most recently used first),
+    /// then the app's (the one picked when none was); each once, the first the one picked. A
+    /// folder an agent worked in last opens the dialog, not the app's, which may be the home.
     /// The `home` folder has one card, v2's own last one, "Ev klasörü" (a chat with no folder
     /// works there): it is not listed again, picked or the app's or the hub's. When the home
     /// comes first, the dialog opens on "Ev klasörü" (`home: true`; v2 would pick the first
@@ -961,16 +1043,11 @@ impl Shell {
         let home = home.map(path_key);
         let is_home = |p: &str| home.as_deref() == Some(path_key(p).as_str());
         let hub = self.places.iter().filter_map(|p| p["path"].as_str());
-        // The app's folder picked again keeps its own place, after the picked ones (not the
-        // home's: a home picked last comes first).
-        let listed = (!is_home(folder)).then_some(folder);
-        let picked = picked
+        let order: Vec<&str> = picked
             .iter()
             .map(String::as_str)
-            .filter(|p| Some(*p) != listed);
-        let order: Vec<&str> = picked
-            .chain([folder])
             .chain(hub)
+            .chain([folder])
             .filter(|p| !p.is_empty())
             .collect();
         let home_first = order.first().is_some_and(|p| is_home(p));

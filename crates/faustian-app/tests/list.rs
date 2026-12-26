@@ -476,7 +476,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
                 assert_eq!(hidden["event"]["data"]["chat"], first.as_str(), "{hidden}");
             }
         }
-        listed("Açık sohbet yok")?;
+        listed("Henüz sohbet yok")?;
 
         call("quit", json!({}))?;
         assert!(

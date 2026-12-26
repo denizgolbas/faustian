@@ -290,8 +290,8 @@
         return;
       case "earlier":
         B.request("chat.fetchEarlier", { before: String(m.before), count: clamp(m.n, 1, 200) }, 30000).then(
-          (r) => deliver({ type: "earlier", ok: r.ok === true, items: (r.ok && r.b && r.b.items) || [] }),
-          () => deliver({ type: "earlier", ok: false, items: [] }),
+          (r) => deliverAfter({ type: "earlier", ok: r.ok === true, items: (r.ok && r.b && r.b.items) || [] }),
+          () => deliverAfter({ type: "earlier", ok: false, items: [] }),
         );
         return;
       default:
@@ -450,26 +450,76 @@
       }
     }).observe(menuEl, { childList: true });
   }
-  B.on("chat.update", (env) => {
-    if (env.b && env.b.meta) {
-      autoApprove = !!env.b.meta.autoApprove;
-      const options = Array.isArray(env.b.meta.options) ? env.b.meta.options : [];
-      document.documentElement.classList.toggle("fa-no-mode", !options.some((o) => o && o.category === "mode"));
-      const commands = Array.isArray(env.b.meta.commands) ? env.b.meta.commands : [];
-      document.documentElement.classList.toggle("fa-no-commands", commands.length === 0);
-      failed = env.b.meta.state === "failed";
-      drawAgent(env.b.meta);
+  // A streaming turn sends an update for each piece of the agent's answer (tens a second), and
+  // v2 paints the whole growing message again for each one (its markdown, its copy buttons) with
+  // the bar, then the page's watchers run: the web view's memory grew by megabytes a turn and was
+  // not given back. Updates that are not the whole chat are put together here and given to v2 at
+  // most once every UPDATE_MS: each item as it last came, the last meta and order, what came
+  // before the first counted up; an ask that comes once (`pickAccount`, `revealItem`) is kept for
+  // when they go. The whole chat, and anything else given to v2, goes at once, after what waits.
+  const UPDATE_MS = 100;
+  let pending = null;
+  let timer = 0;
+  const join = (a, b) => {
+    const items = a.items.slice();
+    const at = new Map(items.map((it, i) => [it && it.id, i]));
+    for (const it of Array.isArray(b.items) ? b.items : []) {
+      const i = at.get(it && it.id);
+      if (i === undefined) {
+        at.set(it && it.id, items.length);
+        items.push(it);
+      } else items[i] = it;
     }
-    deliver({ type: "update", ...env.b });
+    const meta = b.meta || a.meta;
+    return { ...a, ...b, meta, items, earlier: (a.earlier || 0) + (b.earlier || 0) };
+  };
+  const show = (b) => {
+    if (b.meta) {
+      autoApprove = !!b.meta.autoApprove;
+      const options = Array.isArray(b.meta.options) ? b.meta.options : [];
+      document.documentElement.classList.toggle("fa-no-mode", !options.some((o) => o && o.category === "mode"));
+      const commands = Array.isArray(b.meta.commands) ? b.meta.commands : [];
+      document.documentElement.classList.toggle("fa-no-commands", commands.length === 0);
+      failed = b.meta.state === "failed";
+      drawAgent(b.meta);
+    }
+    const { asks, ...update } = b;
+    deliver({ type: "update", ...update });
     markFailed();
     headFolds();
     // The shell's "Devret" (and "Başka hesapla"): the account pill's menu, drawn just now, opens
     // for the user to pick from; a pill with no account to offer stays shut.
-    if (env.b && env.b.meta && env.b.meta.pickAccount) {
+    if (asks && asks.pickAccount) {
       const pill = document.querySelector('[data-act="account"]');
       if (pill && !pill.disabled) pill.click();
     }
-    if (env.b && env.b.meta && typeof env.b.meta.revealItem === "string") reveal(env.b.meta.revealItem);
+    if (asks && typeof asks.revealItem === "string") reveal(asks.revealItem);
+  };
+  const flush = () => {
+    clearTimeout(timer);
+    timer = 0;
+    const b = pending;
+    pending = null;
+    if (b) show(b);
+  };
+  const deliverAfter = (data) => {
+    flush();
+    deliver(data);
+  };
+  B.on("chat.update", (env) => {
+    const b = { ...(env.b || {}) };
+    if (!Array.isArray(b.items)) b.items = [];
+    const meta = b.meta || {};
+    const asks = { pickAccount: !!meta.pickAccount, revealItem: typeof meta.revealItem === "string" ? meta.revealItem : null };
+    if (b.full) {
+      flush();
+      show({ ...b, asks });
+      return;
+    }
+    const had = pending ? pending.asks : { pickAccount: false, revealItem: null };
+    pending = pending ? join(pending, b) : b;
+    pending.asks = { pickAccount: had.pickAccount || asks.pickAccount, revealItem: asks.revealItem || had.revealItem };
+    if (!timer) timer = setTimeout(flush, UPDATE_MS);
   });
   // A file row of the shell's right panel: the card of the file's last change, scrolled to the
   // middle and focused. One above those drawn comes as v2 draws earlier items on a scroll up
@@ -496,13 +546,13 @@
     };
     step();
   }
-  B.on("chat.insert", (env) => deliver({ type: "insert", ...env.b }));
+  B.on("chat.insert", (env) => deliverAfter({ type: "insert", ...env.b }));
   B.on("attach.added", (env) => {
     if (window.faustianAttach) window.faustianAttach.added(env.b);
   });
   B.on("chat.draft", (env) => {
     const { note, ...draft } = env.b || {};
-    deliver({ type: "draft", ...draft });
+    deliverAfter({ type: "draft", ...draft });
     if (typeof note === "string" && note && window.faustianAttach) window.faustianAttach.note(note);
   });
   // At most 64 KB as JSON: 15 000 characters stay under it whatever they are.

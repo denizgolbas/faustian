@@ -808,12 +808,18 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
     assert_eq!(s["areaData"]["history"]["chats"], json!([]));
     let c = calls(&out);
     assert_eq!((c[0].op, &c[0].args), ("chats.history", &json!({})));
+    // Its figures from the hub's token log, for its period.
+    assert_eq!(
+        (c[1].op, &c[1].args),
+        ("usage.history", &json!({"days": 7}))
+    );
+    let usage_tag = c[1].tag.unwrap();
     let out = p.on_hub(HubIn::Reply {
         tag: c[0].tag.unwrap(),
         result: Ok(json!([closed()])),
     });
     let h = state_of(&out)["areaData"]["history"].clone();
-    // Every key v2's history page reads is there, so it draws.
+    // Every key v2's history page reads before its figures is there, so it draws.
     for k in [
         "chats",
         "accounts",
@@ -821,20 +827,7 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
         "pick",
         "days",
         "here",
-        "money",
-        "total",
-        "before",
-        "top",
-        "ms",
-        "most",
-        "accepted",
         "chatsInPeriod",
-        "turns",
-        "tokens",
-        "bars",
-        "bucket",
-        "projects",
-        "topChats",
     ] {
         assert!(h.get(k).is_some(), "{k} missing: {h}");
     }
@@ -845,8 +838,70 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
     );
     assert!(h["pick"].is_null());
     assert_eq!(h["days"], 7);
-    // The hub keeps no spending or turn counts: the page is told so, and draws no zeros.
+    // No figures yet (the log has not answered): the page is told so, and draws no zeros.
     assert_eq!(h["figures"], false);
+    // A period with no turn logged: still none.
+    let none = json!({"span": 7, "days": [], "accounts": [],
+        "total": {"cost": 0.0, "tokens": 0, "turns": 0, "chats": 0}});
+    let out = p.on_hub(HubIn::Reply {
+        tag: usage_tag,
+        result: Ok(none),
+    });
+    assert_eq!(state_of(&out)["areaData"]["history"]["figures"], false);
+    // Turns logged with no cost: their tokens, by day and account; what the log does not keep
+    // is null (the page leaves it out).
+    let out = p.on_page(&area(json!({"op": "historyDays", "days": 30})));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("usage.history", &json!({"days": 30}))
+    );
+    let logged = json!({"span": 30,
+        "days": [{"day": "2026-12-25", "accounts": [{"account": "work", "cost": 0.0, "tokens": 1200, "turns": 2}]},
+                 {"day": "2026-12-26", "accounts": [{"account": "work", "cost": 0.0, "tokens": 300, "turns": 1},
+                                                    {"account": "home", "cost": 0.0, "tokens": 500, "turns": 1}]}],
+        "accounts": [{"id": "work", "name": "Work", "tool": "claude"}, {"id": "home", "name": "", "tool": "claude"}],
+        "total": {"cost": 0.0, "tokens": 2000, "turns": 4, "chats": 2}});
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(logged),
+    });
+    let f = state_of(&out)["areaData"]["history"].clone();
+    assert_eq!(
+        (&f["figures"], &f["money"], &f["total"]),
+        (&json!(true), &json!(false), &json!(2000.0))
+    );
+    assert_eq!(
+        (&f["turns"], &f["chatsInPeriod"], &f["days"]),
+        (&json!(4), &json!(2), &json!(30))
+    );
+    assert_eq!(f["legend"][0]["name"], "Work");
+    assert_eq!(f["legend"][1]["name"], "home");
+    assert_ne!(f["legend"][0]["color"], f["legend"][1]["color"]);
+    assert_eq!(
+        f["bars"][1]["byAccount"],
+        json!({"work": 300.0, "home": 500.0})
+    );
+    assert!(f["bars"][0]["at"].as_i64() < f["bars"][1]["at"].as_i64());
+    for k in ["ms", "before", "projects", "topChats", "accepted"] {
+        assert!(f[k].is_null(), "{k}: {f}");
+    }
+    // Another period: the figures go at once, and a late answer for the one before is dropped.
+    let out = p.on_page(&area(json!({"op": "historyDays", "days": 7})));
+    assert_eq!(state_of(&out)["areaData"]["history"]["figures"], false);
+    let week = calls(&out)[0].tag.unwrap();
+    p.on_page(&area(json!({"op": "historyDays", "days": 30})));
+    p.on_page(&area(json!({"op": "historyDays", "days": 7})));
+    let late = json!({"span": 30, "days": [], "accounts": [],
+        "total": {"cost": 0.0, "tokens": 9, "turns": 1, "chats": 1}});
+    assert!(
+        p.on_hub(HubIn::Reply {
+            tag: week + 1,
+            result: Ok(late)
+        })
+        .is_empty(),
+        "the 30 days' answer drawn for the week"
+    );
 
     let h = state_of(&p.on_page(&area(json!({"op": "historyPick", "id": "hub:3"}))))["areaData"]["history"].clone();
     assert_eq!(h["pick"]["id"], "hub:3");
@@ -1210,7 +1265,7 @@ fn resuming_an_open_chat_shows_it_without_the_hub() {
 fn a_deleted_chat_leaves_the_history_and_its_island() {
     let mut p = showing();
     p.route(Route::History);
-    let tag = 3; // accounts.list is 1, chats.history 2.
+    let tag = 4; // accounts.list is 1, chats.history 2, usage.history 3.
     p.on_hub(HubIn::Reply {
         tag: 2,
         result: Ok(json!([closed()])),
@@ -2622,8 +2677,8 @@ fn the_dialog_offers_the_hubs_folders_with_their_branches_and_agents() {
     );
 
     // Read in the background at the start; the dialog lists the folders picked in it first,
-    // then the app's (the one it starts in when none is picked), then the hub's, each once and
-    // as the hub knows it.
+    // then the hub's (the most recently used first), then the app's (the one it starts in when
+    // nothing was picked or used), each once and as the hub knows it.
     let mut p = ShellPane::new("/w/app", "/v2/tools/");
     p.start();
     p.on_page_ready();
@@ -2645,9 +2700,9 @@ fn the_dialog_offers_the_hubs_folders_with_their_branches_and_agents() {
         .iter()
         .map(|p| p["path"].as_str().unwrap())
         .collect();
-    assert_eq!(paths, ["/w/picked", "/w/notes", "/w/app", "/w/web"]);
+    assert_eq!(paths, ["/w/picked", "/w/notes", "/w/web", "/w/app"]);
     assert_eq!(places[1]["shown"], "~/w/notes");
-    assert_eq!(places[2]["agents"], 1);
+    assert_eq!(places[3]["agents"], 1);
     // Read again for the next dialog.
     let out = p.background();
     assert_eq!(calls(&out)[0].op, "places.list");
@@ -2882,6 +2937,35 @@ fn the_home_folder_is_not_listed_again_beside_v2s_ev_klasoru() {
     let mut q = ShellPane::new("/w/app", "/v2/tools/").with_home(Some("/home/u".into()));
     q.on_page_ready();
     assert_eq!(dialog(&mut q), (vec!["/w/app".to_string()], json!(false)));
+    // An agent worked in another folder last: the dialog opens on it, not on the app's folder
+    // (the home, or another), which comes after it.
+    let with_places = |app: &str, places: Value| {
+        let mut p = ShellPane::new(app, "/v2/tools/").with_home(Some("/home/u".into()));
+        p.start();
+        p.on_page_ready();
+        let out = p.background();
+        let tag = calls(&out)[0].tag.unwrap();
+        p.on_hub(HubIn::Reply {
+            tag,
+            result: Ok(json!({ "places": places })),
+        });
+        p
+    };
+    let used = json!([
+        {"path": "/w/work", "name": "work", "shown": "~/w/work", "agents": 1, "lastUsed": 9},
+        {"path": "/home/u", "name": "u", "shown": "~", "agents": 0, "lastUsed": 5},
+    ]);
+    assert_eq!(
+        dialog(&mut with_places("/home/u", used.clone())),
+        (vec!["/w/work".to_string()], json!(false))
+    );
+    assert_eq!(
+        dialog(&mut with_places("/w/app", used)),
+        (
+            vec!["/w/work".to_string(), "/w/app".to_string()],
+            json!(false)
+        )
+    );
 }
 
 #[test]

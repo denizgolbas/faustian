@@ -26,6 +26,7 @@
 //! | `team.stop {chat}` | the same menu's "Ekibi durdur" (`teamStop {chat}`) | the rows of the chats stopped, their team off; `shell.pageMsg {page: "team", msg: {chat, op: "stop", stopped}}` (how many; or `error`) |
 //! | `chat.send {chat, text: "Devam et"}` | a row's `act: "continue"`, [`ShellPane::go_on`] | [`App::Called`] |
 //! | `chats.history` | `route: "history"`, [`ShellPane::route`] | the history view's data (`areaData.history`) |
+//! | `usage.history {days}` | `route: "history"` and `historyDays` | the history's figures for its period (`figures`, the tiles and the chart; [`state::usage_figures`]); an answer for another period is dropped |
 //! | `chat.resume {chat}` | `resume` (history's "Kaldığı yerden devam et"), [`ShellPane::resume`] | the chat shown, the view back on the chats; an open chat is shown without the call |
 //! | `chats.history` | the new agent dialog's `newEarlier {account, cwd}` ("Şuradan devam") | `newEarlier {account, cwd, list}` to the dialog: that account's closed chats in that folder ([`state::earlier`]) |
 //! | `accounts.list` | `act: "handover"` ("Devret", "Başka hesapla" on a limit), `resumeOther` (history's "Başka hesapla devam et") | `shell.pageMsg {page: "handover"}`: the page's account menu (`assets/shell/handover.js`), every other account, one signed out or at its limit not to be picked |
