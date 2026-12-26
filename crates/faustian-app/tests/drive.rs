@@ -2885,7 +2885,7 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         let chat = r.event("chat_started", after)?;
         let folder = chat["folder"].as_str().unwrap_or_default().to_string();
         assert!(
-            folder.contains("/worktrees/repo-") && folder.starts_with(&*s.home().to_string_lossy()),
+            s.is_worktree_of(&folder, "repo"),
             "the chat works in the hub's new worktree: {chat}"
         );
         r.event("chat_ready", after)?;
