@@ -40,13 +40,15 @@ struct Run {
 }
 
 impl Run {
-    /// For a Turkish user: these tests read the pages' Turkish words, and the chat page's
-    /// follow the user's language (the chat pane's limit and interrupted lines too).
+    /// For a Turkish user ([`Run::start_with`]).
     fn start(s: &Scratch, drv: &client::Scratch) -> Run {
-        Run::start_with(s, drv, &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", "")])
+        Run::start_with(s, drv, &[])
     }
 
-    /// [`Run::start`] with more variables for the app (`LANG`, …).
+    /// The app started for a Turkish user, whatever the machine's language: these tests read
+    /// the pages' Turkish words, and the chat page's follow the user's language (the chat
+    /// pane's limit and interrupted lines, the hub's notices). `env` comes on top of that
+    /// (another `LC_ALL`, another agent …).
     fn start_with(s: &Scratch, drv: &client::Scratch, env: &[(&str, &str)]) -> Run {
         drv.write_auth_file().unwrap();
         let listener = Listener::bind().unwrap();
@@ -65,6 +67,7 @@ impl Run {
             .env("FAUSTIAN_HOME", s.home())
             .env("FAUSTIAN_TEST_ACP", ACP)
             .env_remove("FAUSTIAN_HUBD")
+            .env("LC_ALL", "tr_TR.UTF-8")
             .envs(env.iter().copied())
             .stdout(Stdio::piped())
             .spawn()
@@ -199,7 +202,7 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turkish() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    let r = Run::start_with(&s, &drv, &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", "")]);
+    let r = Run::start(&s, &drv);
     let steps = (|| {
         chat(&r, "merhaba")?;
         let seen = r.call(
