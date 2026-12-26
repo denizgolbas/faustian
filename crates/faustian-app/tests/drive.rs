@@ -2765,6 +2765,116 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
     r.end(steps, "quit");
 }
 
+/// The home has one card in the new agent dialog, v2's "Ev klasörü": the app's folder (now the
+/// home) is not listed again as a card of the home's name, nor the home the hub knows once a chat
+/// worked there, nor the home picked with "Klasör seç…" (that picks "Ev klasörü"). The dialog
+/// opens on what came first, as before: "Ev klasörü" when that is the home (started as it opens,
+/// the chat works in the home), another folder picked last when that is it.
+#[test]
+fn the_new_agent_dialog_opens_on_ev_klasoru() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let open = || -> Result<Value, String> {
+            let after = r.seq()?;
+            let pressed = shell(
+                "const b = [...document.querySelectorAll('#root button')]\
+                   .find(b => b.textContent.includes('Yeni ajan')); \
+                 if (!b) return 'none'; b.click(); return 'pressed';",
+            )?;
+            assert_eq!(pressed, "pressed");
+            r.event("new_agent_dialog", after)?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "timeout_ms": 20000}),
+            )?;
+            shell(
+                "return JSON.stringify({on: [...document.querySelectorAll('.na-modal .where .proj.on .nm')]\
+                   .map(n => n.textContent), \
+                 cards: [...document.querySelectorAll('.na-modal .where .proj .nm')].map(n => n.textContent)});",
+            )
+            .and_then(|v| serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}")))
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let seen = open()?;
+        assert_eq!(seen["on"], json!(["Ev klasörü"]), "{seen}");
+        assert_eq!(seen["cards"], json!(["Ev klasörü"]), "{seen}");
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'first'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: first")?;
+        assert!(
+            s.user().join("stub.pid").is_file(),
+            "the agent works in the home"
+        );
+        // The hub knows the home as a place now; the next dialog still opens on "Ev klasörü".
+        let seen = open()?;
+        assert_eq!(seen["on"], json!(["Ev klasörü"]), "{seen}");
+        assert_eq!(seen["cards"], json!(["Ev klasörü"]), "{seen}");
+        // Another folder picked: its card comes first, picked; "Ev klasörü" stays where it is.
+        std::fs::create_dir_all(s.work()).map_err(|e| e.to_string())?;
+        let work = s.work().file_name().unwrap().to_string_lossy().to_string();
+        let picked = || -> Result<Value, String> {
+            let v = shell(
+                "return JSON.stringify({on: [...document.querySelectorAll('.na-modal .where .proj.on .nm')]\
+                   .map(n => n.textContent), \
+                 cards: [...document.querySelectorAll('.na-modal .where .proj .nm')].map(n => n.textContent)});",
+            )?;
+            serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
+        };
+        let until_on = |name: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "text": name,
+                    "timeout_ms": 20000}),
+            )
+        };
+        r.call(
+            "folder.pick",
+            json!({"path": s.work().display().to_string()}),
+        )?;
+        until_on(&work)?;
+        assert_eq!(picked()?["cards"], json!([work, "Ev klasörü"]));
+        // The home picked with "Klasör seç…": "Ev klasörü" is picked, no card of its own.
+        r.call(
+            "folder.pick",
+            json!({"path": s.user().display().to_string()}),
+        )?;
+        until_on("Ev klasörü")?;
+        let seen = picked()?;
+        assert_eq!(seen["on"], json!(["Ev klasörü"]), "{seen}");
+        assert_eq!(seen["cards"], json!([work, "Ev klasörü"]), "{seen}");
+        // Picked last, the home comes first: the next dialog opens on "Ev klasörü", with the
+        // other folder still listed.
+        shell(
+            "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); \
+             return 'ok';",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body:not(.na-open)", "timeout_ms": 10000}),
+        )?;
+        let seen = open()?;
+        assert_eq!(seen["on"], json!(["Ev klasörü"]), "{seen}");
+        assert_eq!(seen["cards"], json!([work, "Ev klasörü"]), "{seen}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat with no folder picked works in the home folder, wherever the app was started: the
 /// app here runs in another folder (`s.work()`); the new agent dialog's "Ev klasörü" (no
 /// folder: `cwd` null) and the top bar's account button both start the agent in the home (the test's,

@@ -613,7 +613,7 @@ impl Shell {
     /// The new agent dialog's data (`areaMsg {op: "newAgent", data}`): the accounts, and the
     /// folder the app works in as the one place.
     pub fn new_agent(&self, folder: &str) -> Value {
-        self.new_agent_with(folder, &[])
+        self.new_agent_with(folder, &[], None)
     }
 
     /// A chat's row ([`chat_row`]); working in a worktree the hub made, its card's chip names the
@@ -729,16 +729,34 @@ impl Shell {
 
     /// [`Shell::new_agent`] with the folders picked earlier ("Klasör seç…", newest first)
     /// first, then the app's (the one picked when none was), then the hub's in its order
-    /// ([`Shell::places`], the most recently used first); each once.
-    pub fn new_agent_with(&self, folder: &str, picked: &[String]) -> Value {
+    /// ([`Shell::places`], the most recently used first); each once, the first the one picked.
+    /// The `home` folder has one card, v2's own last one, "Ev klasörü" (a chat with no folder
+    /// works there): it is not listed again, picked or the app's or the hub's. When the home
+    /// comes first, the dialog opens on "Ev klasörü" (`home: true`; v2 would pick the first
+    /// card it lists, so `assets/shell/dialog.js` picks "Ev klasörü" then).
+    pub fn new_agent_with(&self, folder: &str, picked: &[String], home: Option<&str>) -> Value {
         let accounts = self.dialog_accounts();
         // Each folder once, as the hub knows it (its branch, its agents) when it does.
         let card = |path: &str| self.place_card(path);
-        let mut paths: Vec<&str> = Vec::new();
+        let home = home.map(path_key);
+        let is_home = |p: &str| home.as_deref() == Some(path_key(p).as_str());
         let hub = self.places.iter().filter_map(|p| p["path"].as_str());
-        let picked = picked.iter().map(String::as_str).filter(|p| *p != folder);
-        for path in picked.chain([folder]).chain(hub) {
-            if !path.is_empty() && !paths.contains(&path) {
+        // The app's folder picked again keeps its own place, after the picked ones (not the
+        // home's: a home picked last comes first).
+        let listed = (!is_home(folder)).then_some(folder);
+        let picked = picked
+            .iter()
+            .map(String::as_str)
+            .filter(|p| Some(*p) != listed);
+        let order: Vec<&str> = picked
+            .chain([folder])
+            .chain(hub)
+            .filter(|p| !p.is_empty())
+            .collect();
+        let home_first = order.first().is_some_and(|p| is_home(p));
+        let mut paths: Vec<&str> = Vec::new();
+        for path in order {
+            if !is_home(path) && !paths.contains(&path) {
                 paths.push(path);
             }
         }
@@ -751,6 +769,7 @@ impl Shell {
             "machines": [],
             "here": self.here,
             "team": {"agents": true, "mayStart": true},
+            "home": home_first,
         })
     }
 }
