@@ -199,7 +199,15 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         placed(&narrow);
         call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
 
-        // Chat 2 from the shell's dialog; it is shown when it starts.
+        // Chat 2 from the shell's dialog; it is shown when it starts. (Its button is waited for:
+        // the list's column draws it in its own time.)
+        call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root",
+                "until": "return [...document.querySelectorAll('#root button')]\
+                    .some(b => b.textContent.includes('Yeni ajan')) || null;",
+                "timeout_ms": 20000}),
+        )?;
         let before = last_seq()?;
         let pressed = in_shell(
             "const b = [...document.querySelectorAll('#root button')]\

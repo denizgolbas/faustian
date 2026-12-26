@@ -428,7 +428,7 @@ pub fn not_started_text(code: &str) -> String {
         "agent_too_slow" => say("ajan geç kaldı", "the agent was too slow"),
         "start_failed" => say("başlatma hatası", "start error"),
         "session_failed" => say("oturum başlatılamadı", "no session opened"),
-        "auto_mode_stuck" => say("otomatik mod açılamadı", "auto mode did not switch"),
+        "auto_mode_stuck" => say("otomatik kipten çıkılamadı", "could not leave auto mode"),
         _ => "",
     };
     let head = say("Başlamadı", "Not started");
