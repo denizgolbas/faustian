@@ -144,6 +144,25 @@ pub fn words_at(
             s("account")?,
             s("command")?
         ),
+        // What the computer still lacks for an agent to start, one step at a time (the
+        // `claude` command, Node.js, the adapter; then the sign-in, above): the thing, and how
+        // to install it (a command for a terminal, else the page that says how).
+        "setup_needed" => {
+            let what = match s("what")? {
+                "claude" => "Claude Code (`claude` komutu) kurulu değil; giriş için gerekli.",
+                "node" => {
+                    "Node.js (`node`) bulunamadı; Claude Code'un bağdaştırıcısı onunla çalışıyor."
+                }
+                "adapter" => "Claude Code'un ACP bağdaştırıcısı kurulu değil.",
+                _ => return None,
+            };
+            let how = match (s("command")?, s("url")?) {
+                ("", "") => "Kur.".to_string(),
+                ("", url) => format!("{url} sayfasındaki gibi kur."),
+                (command, _) => format!("Terminalde kur: {command}."),
+            };
+            format!("{what} {how} {AGAIN}")
+        }
         "start_failed" => format!("Ajan başlatılamadı: {} {AGAIN}", stop(s("error")?)),
         "agent_did_not_start" => format!(
             "Ajan başlamadı: {} {}",
@@ -319,6 +338,49 @@ mod tests {
                 && sign_in.contains("/login")
                 && sign_in.ends_with("Sonra mesajını yeniden gönder."),
             "{sign_in}"
+        );
+        // What is still to install, a step at a time: with the command for a terminal when
+        // the hub has one, else the page that says how.
+        assert_eq!(
+            tr(
+                "setup_needed",
+                json!({"what": "claude", "command": "curl -fsSL https://claude.ai/install.sh | bash", "url": ""})
+            )
+            .as_deref(),
+            Some(
+                "Claude Code (`claude` komutu) kurulu değil; giriş için gerekli. Terminalde kur: \
+                 curl -fsSL https://claude.ai/install.sh | bash. Sonra mesajını yeniden gönder."
+            )
+        );
+        assert_eq!(
+            tr(
+                "setup_needed",
+                json!({"what": "node", "command": "", "url": "https://nodejs.org"})
+            )
+            .as_deref(),
+            Some(
+                "Node.js (`node`) bulunamadı; Claude Code'un bağdaştırıcısı onunla çalışıyor. \
+                 https://nodejs.org sayfasındaki gibi kur. Sonra mesajını yeniden gönder."
+            )
+        );
+        assert_eq!(
+            tr(
+                "setup_needed",
+                json!({"what": "adapter", "command": "npm install x", "url": ""})
+            )
+            .as_deref(),
+            Some(
+                "Claude Code'un ACP bağdaştırıcısı kurulu değil. Terminalde kur: npm install x. \
+                 Sonra mesajını yeniden gönder."
+            )
+        );
+        // Something else to install, which this pane has no words for: the hub's line stays.
+        assert_eq!(
+            tr(
+                "setup_needed",
+                json!({"what": "git", "command": "", "url": ""})
+            ),
+            None
         );
         assert_eq!(
             tr("turn_failed", json!({"error": "boom"})).as_deref(),
@@ -525,10 +587,11 @@ mod tests {
             "account": "a", "command": "c", "error": "e", "install": "i", "seconds": 5.0,
             "during": "starting", "from": "f", "to": "t", "kind": "mode", "value": "v",
             "current": "cur", "reason": "r", "code": 1, "name": "n", "title": "ti", "note": "no",
-            "way": "summary", "max": 3,
+            "way": "summary", "max": 3, "what": "node", "url": "u",
         });
         for code in [
             "sign_in_needed",
+            "setup_needed",
             "start_failed",
             "agent_did_not_start",
             "agent_too_slow",
