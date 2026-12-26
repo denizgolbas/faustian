@@ -90,4 +90,5 @@ again. v2 itself (`main`) is not touched.
   they are.
 - `chat.js`, a permission question's card says its tool's kind (`data-kind`, the hub's
   `toolKind`), and `shell/chat-skin.css` puts the "$" before its input only for a command
-  (`execute`): v2 put it before a file's path too.
+  (`execute`), a "›" before any other (the box's label, the button that opens it, keeps a size
+  to be focused and pressed): v2 put the "$" before a file's path too.
