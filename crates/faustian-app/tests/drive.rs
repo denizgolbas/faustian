@@ -3171,6 +3171,59 @@ fn holds_within(path: &std::path::Path, text: &str, limit: Duration) -> bool {
     })
 }
 
+/// The hub dies in the middle of a turn: once it is back, the chat says that turn was cut short
+/// ("Yarım kaldı" with "Devam et" on its last line, the hub's #383) instead of leaving the
+/// half answer as if it were whole; so does its row in the list.
+#[test]
+fn a_turn_the_hub_died_in_says_it_was_cut_short() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 2")?;
+        // The hub writes a turn that starts (#383): one it dies in reads back cut short.
+        assert!(
+            holds_within(
+                &s.home().join("chats").join("1.json"),
+                "\"interrupted\"",
+                Duration::from_secs(10)
+            ),
+            "the hub wrote the running turn"
+        );
+        let old = s.hub_pid().ok_or("no hub runs")?;
+        let after = r.seq()?;
+        let killed = Command::new("kill")
+            .args(["-KILL", &old.to_string()])
+            .status()
+            .map_err(|e| e.to_string())?;
+        assert!(killed.success(), "kill -KILL {old}");
+        r.event("hub_back", after)?;
+        let tail = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#log .tail.outcome.interrupted", "text": "Yarım kaldı",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the cut turn's last line: {e}"))?;
+        assert!(
+            tail["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("Devam et")),
+            "{tail}"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it", "text": "Yarım kaldı",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the list's row: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The hub dies under the open app (killed outright, as a crash would): the top bar says the
 /// connection dropped and that it is connecting again; the link starts a new hub on its own,
 /// the top bar is ready again, the list still has the chat, and the chat, read back from the
