@@ -3994,46 +3994,68 @@ fn an_app_whose_stdout_and_stderr_are_closed_goes_on_and_ends_cleanly() {
 
 /// The window opens where it was when it last closed (`<root>/app/window.json`): the first run
 /// opens 1280 × 800 and keeps that when closed; a kept place is where the next run opens, and
-/// quitting keeps it again; a place on no display is not used.
+/// quitting keeps it again; a place on no display is not used. Each is fitted to the visible
+/// part of the screen (`Place::fit`, the driver's `screen`): on a runner's 1024 × 768 screen
+/// the window opens smaller, its title bar on the screen, and that is what is kept.
 #[test]
 fn the_window_opens_where_it_was_when_it_closed() {
+    use faustian_app::place::{BAR_H, FIRST_H, FIRST_W, Place};
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let file = s.home().join("app").join("window.json");
     let kept = || -> Value { serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap() };
-    let size = |v: &Value| {
-        (
-            v["w"].as_f64().unwrap_or(0.0),
-            v["h"].as_f64().unwrap_or(0.0),
-        )
+    let place = |v: &Value| -> Place { serde_json::from_value(v.clone()).unwrap() };
+    let screen = |at: &Value| -> Result<(f32, f32, f32, f32), String> {
+        let n = |k: &str| at["screen"][k].as_f64().map(|n| n as f32);
+        match (n("x"), n("y"), n("w"), n("h")) {
+            (Some(x), Some(y), Some(w), Some(h)) => Ok((x, y, w, h)),
+            _ => Err(format!("no screen: {at}")),
+        }
+    };
+    // The window, title bar included, on the screen's visible part.
+    let on = |p: &Place, (x, y, w, h): (f32, f32, f32, f32)| {
+        p.x >= x && p.y >= y && p.x + p.w <= x + w && p.y + BAR_H + p.h <= y + h
     };
 
-    // First run: the default size; closing keeps it.
+    // First run: the default size, or as much of it as the screen has room for; closing keeps
+    // it.
     let r = Run::start(&s, &drv);
+    let mut first = None;
     let steps = (|| {
         r.event("ready", 0)?;
         let at = r.call("window.place", json!({}))?;
-        assert_eq!(size(&at), (1280.0, 800.0), "{at}");
+        let area = screen(&at)?;
+        let p = place(&at);
+        let room = (FIRST_W.min(area.2), FIRST_H.min(area.3 - BAR_H));
+        assert_eq!((p.w, p.h), room, "{at}");
+        assert!(on(&p, area), "the window is off the screen: {at}");
+        first = Some(p);
         Ok(())
     })();
     r.end(steps, "close");
-    let first = kept();
-    assert_eq!(size(&first), (1280.0, 800.0), "{first}");
+    let first = first.unwrap();
+    assert_eq!(place(&kept()), first);
 
-    // A place kept somewhere else: the next run opens there; quitting keeps it.
-    let place = json!({"x": 90.0, "y": 110.0, "w": 1000.0, "h": 700.0, "maximized": false});
-    std::fs::write(&file, place.to_string()).unwrap();
+    // A place kept somewhere else: the next run opens there, fitted to the screen; quitting
+    // keeps that.
+    let kept_at = json!({"x": 90.0, "y": 110.0, "w": 1000.0, "h": 700.0, "maximized": false});
+    std::fs::write(&file, kept_at.to_string()).unwrap();
     let r = Run::start(&s, &drv);
+    let mut opened = None;
     let steps = (|| {
         r.event("ready", 0)?;
         let at = r.call("window.place", json!({}))?;
-        for k in ["x", "y", "w", "h"] {
-            assert_eq!(at[k].as_f64(), place[k].as_f64(), "{k}: {at}");
+        let area = screen(&at)?;
+        let want = place(&kept_at).fit(area);
+        assert_eq!(place(&at), want, "fitted to {area:?}");
+        if on(&place(&kept_at), area) {
+            assert_eq!(want, place(&kept_at), "a place on the screen is not moved");
         }
+        opened = Some(want);
         Ok(())
     })();
     r.end(steps, "quit");
-    assert_eq!(kept(), place);
+    assert_eq!(place(&kept()), opened.unwrap());
 
     // A place on no display (one unplugged since): the default again.
     let gone = json!({"x": -90000.0, "y": -90000.0, "w": 1000.0, "h": 700.0, "maximized": false});
@@ -4042,7 +4064,8 @@ fn the_window_opens_where_it_was_when_it_closed() {
     let steps = (|| {
         r.event("ready", 0)?;
         let at = r.call("window.place", json!({}))?;
-        assert_eq!(size(&at), (1280.0, 800.0), "{at}");
+        let p = place(&at);
+        assert_eq!((p.w, p.h), (first.w, first.h), "{at}");
         Ok(())
     })();
     r.end(steps, "quit");

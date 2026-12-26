@@ -433,8 +433,10 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
         "--agent-av",
         "nickname",
         "logoSvg",
-        // A failed chat's reason (its last notice) marked, drawn as an error by chat-pane.css.
+        // A failed chat's reason (its last notice) marked, drawn as an error by chat-pane.css,
+        // and drawn again once (macOS 15's WebKit keeps a marked notice's old style).
         "fa-failed",
+        "restyle(n)",
         // The work mode only with a mode offered; the menu's auto approval left out.
         "fa-no-mode",
         "fa-left-out",
