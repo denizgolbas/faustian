@@ -1869,6 +1869,9 @@ fn a_chat_in_a_worktree_shows_its_repository_and_branch() {
     let st = s.state();
     assert_eq!(st["chats"][0]["project"], "app");
     assert_eq!(st["chats"][1]["project"], "", "not in a worktree");
+    // Its row says the branch, for the list; a chat in no worktree has none.
+    assert_eq!(st["chats"][0]["branch"], "faustian/app-1");
+    assert!(st["chats"][1].get("branch").is_none());
     assert_eq!(st["areaData"]["detail"]["branch"], "faustian/app-1");
     // Another chat shown: no branch from the first's worktree.
     let other = Shell {

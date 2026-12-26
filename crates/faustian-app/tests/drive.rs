@@ -2626,7 +2626,7 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
 /// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder; a folder in no
 /// repository has no such choice): the hub makes a new worktree of the folder's repository, with
 /// a branch of its own naming (so v2's field for a branch name is not shown), and the chat works
-/// there; its card names the repository and that branch.
+/// there; its card names the repository and that branch, and its row in the list the branch.
 #[test]
 fn the_dialogs_new_worktree_is_where_the_chat_works() {
     let s = Scratch::new();
@@ -2736,6 +2736,18 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
             chip["text"].as_str().is_some_and(|t| t.starts_with("repo")),
             "{chip}"
         );
+        // Its row in the list says the branch too, on a line of its own; the plain folder's
+        // chats have none.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l4.fa-branch",
+                "text": "faustian/repo-", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the row does not say the worktree's branch: {e}"))?;
+        let lines = shell(
+            "return String(document.querySelectorAll('#root .ajan .list .it .fa-branch').length);",
+        )?;
+        assert_eq!(lines, "1", "one chat works in a worktree");
         Ok(())
     })();
     r.end(steps, "quit");
