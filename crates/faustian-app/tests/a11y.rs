@@ -385,15 +385,15 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         let team = node(&tree, "switch", "Ekip");
         assert_eq!(team["name"], "Ekip", "{team}");
         assert_eq!(team["st"]["checked"], "false", "{team}");
-        let said = d.shell(
+        let hint = d.shell(
             "const s = document.querySelector('.na-modal .team [role=switch]'); \
              const d = document.getElementById(s.getAttribute('aria-describedby')); \
              return d ? d.textContent : null;",
         )?;
         assert!(
-            said.as_str()
+            hint.as_str()
                 .is_some_and(|t| t.starts_with("Bu ajan diğer ekip ajanlarına yazabilir")),
-            "{said}"
+            "{hint}"
         );
         let start = node(&tree, "button", "Başlat");
         assert_eq!(start["name"], "Başlat", "{start}");
