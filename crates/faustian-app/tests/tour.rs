@@ -456,6 +456,8 @@ struct Words {
     refused: [&'static str; 2],
     queued: &'static str,
     unqueued: &'static str,
+    /// Said when a message taken back is in the message box again.
+    back: &'static str,
     /// The top bar while the hub is gone, and how it begins when it is back.
     lost: &'static str,
     ready: &'static str,
@@ -475,6 +477,7 @@ const TR: Words = Words {
     refused: ["Hesabın kullanım limiti doldu; ", "'de açılır."],
     queued: "Sıraya eklendi",
     unqueued: "Sıradan çıkarıldı",
+    back: "Metni yazı kutusunda",
     lost: "hub: bağlantı koptu, yeniden bağlanıyor…",
     ready: "hub: hazır",
     signed_out: "henüz giriş yapmamış",
@@ -492,6 +495,7 @@ const EN: Words = Words {
     refused: ["The account's usage limit is reached; it opens at ", "."],
     queued: "Queued",
     unqueued: "Taken out of the queue",
+    back: "Its text is in the message box",
     lost: "hub: the connection dropped, connecting again…",
     ready: "hub: ready",
     signed_out: "is not signed in",
@@ -616,8 +620,9 @@ fn what_goes_wrong(w: &Words) {
             err,
             "a reader is told why"
         );
-        // (Another folder is picked; the line about the old one stays until "Başlat".)
+        // Another folder is picked: the line about the old one goes.
         pick(d, &stays, "burada")?;
+        d.there("shell", ".na-modal .foot .err[style*=\"display: none\"]")?;
         start(d, "merhaba")?;
         hear(d)?;
         assert_eq!(
@@ -724,6 +729,16 @@ fn what_goes_wrong(w: &Words) {
         )?;
         d.there("chat", "#queue:not(:has(.q))")?;
         heard(d, w.unqueued)?;
+        // Its text is in the message box again, and a reader is told.
+        heard(d, w.back)?;
+        assert_eq!(
+            d.chat("return document.getElementById('input').value;")?,
+            "sirada bekle"
+        );
+        d.chat(
+            "const i = document.getElementById('input'); i.value = ''; \
+             i.dispatchEvent(new Event('input', { bubbles: true })); return true;",
+        )?;
         no_turkish_left(d, w, "while a turn runs")?;
 
         // 6. The hub dies under the open window, in the middle of that turn: the top bar says
