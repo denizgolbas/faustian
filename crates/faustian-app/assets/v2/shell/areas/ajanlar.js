@@ -1335,7 +1335,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if (!a.signedIn) { return [a.expired ? 'Oturum kapalı · süresi doldu' : 'Oturum kapalı', true]; }
     // A zero balance is said as it is, with what still works; the account stays usable.
     if (a.noCredit) { return [a.balance || 'Bakiye 0 · ücretsiz modeller kullanılabilir', false]; }
-    if (vals[0] == null && vals[1] == null) { return ['kullanımı okunamıyor', false]; }
+    // No bars read (`rateLimit` never said; a real agent does not in short turns): its bars say
+    // "—" and the line what it does, not v2's "kullanımı okunamıyor" on every card.
     return [[a.running ? `${a.running} ajan çalışıyor` : 'Boşta', a.usageSeen && Date.now() - a.usageSeen > 600000 ? `son okuma ${hhmm(a.usageSeen)}` : ''].filter(Boolean).join(' · '), false];
   }
 

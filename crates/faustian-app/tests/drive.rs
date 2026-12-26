@@ -5013,11 +5013,11 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
     r.end(steps, "quit");
 }
 
-/// The accounts in the new agent dialog's "Hesap" list show no usage bars: the 5-hour and
-/// weekly limits are not read, so v2's empty bars ("—") and "kullanımı okunamıyor" are not
-/// shown; the account's name and the model it starts on are.
+/// An account in the new agent dialog's "Hesap" list whose use its agents never said (no
+/// `rateLimit`): its bars say "—", its line what it does ("Boşta"), not "kullanımı okunamıyor";
+/// its name and the model it starts on are shown.
 #[test]
-fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
+fn the_dialogs_account_cards_say_an_unread_use_as_bars_of_dashes() {
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -5038,22 +5038,20 @@ fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
              const seen = (e) => shown(e) ? e.textContent : null; \
              return JSON.stringify({ \
                bars: [...c.querySelectorAll('.b')].map(shown), \
+               pc: [...c.querySelectorAll('.b .pc')].map(seen), \
                m: [...c.querySelectorAll('.m > span')].map(seen), \
                title: seen(c.querySelector('.t')), \
                drawn: c.textContent });",
         )?;
         let card: Value = serde_json::from_str(card.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {card}"))?;
-        // v2 draws them; none is shown.
         assert!(
-            card["drawn"]
-                .as_str()
-                .unwrap_or("")
-                .contains("kullanımı okunamıyor"),
+            !card["drawn"].as_str().unwrap_or("").contains("okunamıyor"),
             "{card}"
         );
-        assert_eq!(card["bars"], json!([false]), "{card}");
-        assert_eq!(card["m"][0], Value::Null, "{card}");
+        assert_eq!(card["bars"], json!([true]), "{card}");
+        assert_eq!(card["pc"], json!(["—", "—"]), "{card}");
+        assert_eq!(card["m"][0], "Boşta", "{card}");
         assert_eq!(card["m"][1], "varsayılan model", "{card}");
         assert!(
             card["title"].as_str().unwrap_or("").contains("claude"),

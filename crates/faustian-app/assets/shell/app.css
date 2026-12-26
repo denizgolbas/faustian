@@ -85,15 +85,6 @@
   -webkit-user-select: text;
 }
 
-/* The new agent dialog's account cards: no usage is read from the service (that needs the
-   account's token); the bars show only what an account's agents last said of its rate limit
-   (fa-shell-pane's `h5`, `week`). A card without it has no bars and no "kullanımı okunamıyor"
-   in their place; a signed-out or full account still says so. */
-.ajanlar .na-modal .nacc > .b:not(:has(.bar:not(.none))),
-.ajanlar .na-modal .nacc:not(:has(.bar:not(.none))) .m > span:first-child:not(.err) {
-  display: none !important;
-}
-
 /* The history card's "İlk mesaj": the hub gives the whole first message (up to 2000 characters,
    its line breaks kept); v2's box cut it at 180 px without a way to read on and ran its lines
    together. */

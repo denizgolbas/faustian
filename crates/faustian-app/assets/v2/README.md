@@ -105,6 +105,9 @@ again. v2 itself (`main`) is not touched.
   `newPlaces`. A pick in a list, or Escape, puts focus back on its button.
 - `shell/chat-skin.js`, the mode button's name when the agent names no mode, its title and the
   menu's heading: design/'s word "Kip" (v2: "Çalışma şekli").
+- `areas/ajanlar.js`, the new agent dialog's account card when its use was never said (no
+  `rateLimit` from its agents; a real agent does not say it in short turns): its bars say "—"
+  and its line "Boşta" or "N ajan çalışıyor", not "kullanımı okunamıyor".
 - `areas/ajanlar.js`, a row stopped at its limit: its line ("Limit doldu · yarın 18:00'de
   açılır") goes on a second line rather than end in "…".
 - `chat.js`, a permission question's card says its tool's kind (`data-kind`, the hub's
