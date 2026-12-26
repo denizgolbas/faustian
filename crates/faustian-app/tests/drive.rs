@@ -5943,7 +5943,7 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
         // Said in the top bar while it lasts (the restart takes a moment, but may be quick).
         let lost = r.event("hub_lost", after)?;
         assert_eq!(
-            lost["says"], "hub: bağlantı koptu, yeniden bağlanıyor…",
+            lost["says"], "hizmet: bağlantı koptu, yeniden bağlanıyor…",
             "{lost}"
         );
         let back = r.event("hub_back", after)?;
@@ -5956,7 +5956,7 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
         assert!(
             back["says"]
                 .as_str()
-                .is_some_and(|t| t.starts_with("hub: hazır")),
+                .is_some_and(|t| t.starts_with("hizmet: hazır")),
             "{back}"
         );
         r.call(

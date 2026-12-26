@@ -57,7 +57,12 @@
     const none = document.querySelector("#root section.panel.chat > .none");
     if (!none) return;
     const accounts = F ? F.accounts() : [];
-    const setup = (F && F.setup ? F.setup() : []).filter((n) => n && W.need[n.what]);
+    // In the order the chat's notices ask for them one at a time (the hub's `setup_needed`):
+    // the `claude` command, Node.js, the adapter.
+    const order = ["claude", "node", "adapter"];
+    const setup = (F && F.setup ? F.setup() : [])
+      .filter((n) => n && W.need[n.what])
+      .sort((a, b) => order.indexOf(a.what) - order.indexOf(b.what));
     const out = accounts.length > 0 && accounts.every((a) => a.signedIn === false);
     const key = setup.length
       ? JSON.stringify(["setup", setup, out])
