@@ -158,6 +158,11 @@ struct Session {
     team_sent: VecDeque<Instant>,
     /// The turn's answer to a team message, to go back once the turn is over.
     reply_out: Option<(u64, String)>,
+    /// What the agent's session has cost so far, as it says it (`usage_update`'s `cost`), and
+    /// what it had when the running turn began: the turn's cost is the difference
+    /// ([`crate::usage`]).
+    cost: Option<(f64, String)>,
+    cost_before: Option<f64>,
 }
 
 /// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
@@ -328,6 +333,8 @@ impl Session {
             turn_msg: None,
             team_sent: VecDeque::new(),
             reply_out: None,
+            cost: None,
+            cost_before: None,
         }
     }
 }
@@ -1910,6 +1917,8 @@ impl Hub {
             let open = Some(e.session.closes) == closes;
             if open {
                 e.session.agent = Some(agent.clone());
+                // A new process: its sessions' costs start again.
+                e.session.cost = None;
             }
             open
         });
@@ -2573,6 +2582,7 @@ impl Hub {
             set_waiting(e);
             let s = &mut e.session;
             s.busy = true;
+            s.cost_before = s.cost.as_ref().map(|c| c.0);
             // A new turn: its plan is a new item.
             s.plan = None;
             e.chat.close_open();
@@ -2600,6 +2610,8 @@ impl Hub {
         if let AgentEvent::Auth { kind, label } = ev {
             return self.auth_seen(key, kind, label);
         }
+        // A finished turn, to write in the token log once the chat is let go.
+        let mut spent: Option<crate::usage::Turn> = None;
         let turn_over = self
             .with_chat(key, |e| {
                 // The agent also sends its subagents' own sessions' updates: their tool calls go in
@@ -2727,9 +2739,21 @@ impl Hub {
                         e.chat.set_state("permission");
                         false
                     }
-                    AgentEvent::TurnEnded { stop, .. } => {
+                    AgentEvent::TurnEnded { stop, usage, .. } => {
                         cancel_perms(e);
                         e.chat.close_open();
+                        let s = &mut e.session;
+                        let cost = s.cost.as_ref().and_then(|(now, currency)| {
+                            let before = s.cost_before.take().unwrap_or(0.0);
+                            (*now > before).then(|| (now - before, currency.clone()))
+                        });
+                        spent = Some(crate::usage::Turn {
+                            account: e.chat.account.clone(),
+                            chat: key.to_string(),
+                            stop: stop.as_str().to_string(),
+                            tokens: crate::usage::tokens(&usage),
+                            cost,
+                        });
                         // Claude says the usage limit as an ordinary answer.
                         match stop {
                             StopReason::EndTurn | StopReason::Refusal => {
@@ -2832,6 +2856,12 @@ impl Hub {
                         {
                             e.chat.set_usage(used, size);
                         }
+                        if let Some(amount) =
+                            update["cost"]["amount"].as_f64().filter(|a| a.is_finite())
+                        {
+                            let currency = update["cost"]["currency"].as_str().unwrap_or("USD");
+                            e.session.cost = Some((amount, currency.to_string()));
+                        }
                         // What Claude Code says of the account's rate limit rides along.
                         if let Some(rl) = limit::rate_limit(
                             &update["_meta"]["_claude/rateLimit"],
@@ -2897,6 +2927,12 @@ impl Hub {
                 }
             })
             .unwrap_or(false);
+        if let Some(turn) = spent
+            && let Err(e) = crate::usage::record(&self.root, &turn, &jiff::Zoned::now())
+        {
+            // The chat goes on; the error names no content.
+            (self.say)("usage.record_failed", json!({"error": e.to_string()}));
+        }
         // The turn's answer to a team message goes back.
         if let Some(Some(out)) = self.with_chat(key, |e| e.session.reply_out.take()) {
             self.team_answer(key, out);
@@ -3199,6 +3235,13 @@ impl Handler for Hub {
             "chat.team" => self.set_team(&args),
             "team.stop" => self.team_stop(&args),
             "permission.answer" => self.answer_permission(&args),
+            "usage.history" => Ok(tokio::task::block_in_place(|| {
+                crate::usage::history(
+                    &self.root,
+                    args.get("days").and_then(Value::as_i64),
+                    &jiff::Zoned::now(),
+                )
+            })),
             "accounts.list" => {
                 // Asked again ("check again", say): a chat waiting for what is installed now
                 // starts at once, not at the daemon's next look.

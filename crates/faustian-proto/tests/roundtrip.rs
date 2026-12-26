@@ -142,6 +142,23 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
 }
 
 #[test]
+fn usage_history_is_typed_and_checked() {
+    let h = op("usage.history").unwrap();
+    assert!(h.has_data);
+    let sample = serde_json::json!({
+        "span": 1,
+        "days": [{"day": "2026-12-26",
+            "accounts": [{"account": "claude", "cost": 0.5, "tokens": 240, "turns": 3}]}],
+        "accounts": [{"id": "claude", "name": "claude", "tool": "claude"}],
+        "total": {"cost": 0.5, "tokens": 240, "turns": 3, "chats": 1}
+    });
+    same::<faustian_proto::generated::ops::UsageHistoryData>(&sample, "usage.history");
+    assert_eq!(check_data("usage.history", Some(&sample)), "");
+    let no_total = serde_json::json!({"span": 1, "days": [], "accounts": []});
+    assert_ne!(check_data("usage.history", Some(&no_total)), "");
+}
+
+#[test]
 fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let sub = op("events.subscribe").unwrap();
     assert_eq!((sub.grant, sub.since), ("read", "v3"));

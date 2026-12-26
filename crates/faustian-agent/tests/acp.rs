@@ -291,7 +291,13 @@ fn fake_agent() {
                     }
                     other => {
                         send(&mut out, chunk(&sid, "agent_message_chunk", other));
-                        done(&mut out, "max_tokens");
+                        // What the turn spent comes with its answer.
+                        send(
+                            &mut out,
+                            json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "max_tokens",
+                                "usage": {"inputTokens": 3, "outputTokens": 1, "totalTokens": 4},
+                                "_meta": {"quota": {}}}}),
+                        );
                     }
                 }
             }
@@ -483,11 +489,12 @@ async fn a_message_streams_its_answer_then_the_end_of_the_turn() {
             // The end of the turn, in the same stream, after its updates.
             AgentEvent::TurnEnded {
                 session: s1.clone(),
-                stop: StopReason::EndTurn
+                stop: StopReason::EndTurn,
+                usage: Value::Null
             },
         ]
     );
-    // Another turn on the same session, with another stop reason.
+    // Another turn on the same session, with another stop reason, and what it spent.
     assert_eq!(
         agent.prompt(&s, "abc").await.unwrap(),
         StopReason::MaxTokens
@@ -498,7 +505,9 @@ async fn a_message_streams_its_answer_then_the_end_of_the_turn() {
         ev.last(),
         Some(&AgentEvent::TurnEnded {
             session: s1,
-            stop: StopReason::MaxTokens
+            stop: StopReason::MaxTokens,
+            usage: json!({"usage": {"inputTokens": 3, "outputTokens": 1, "totalTokens": 4},
+                "meta": {"quota": {}}})
         })
     );
     let exit = agent.shutdown().await;
