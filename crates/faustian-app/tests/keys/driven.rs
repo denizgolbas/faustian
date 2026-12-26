@@ -201,6 +201,7 @@ pub fn driven_with(
             "600000",
         ])
         .env("FAUSTIAN_HOME", s.home())
+        .envs(s.own_env())
         .env("FAUSTIAN_TEST_ACP", ACP)
         .env_remove("FAUSTIAN_HUBD")
         .stdout(Stdio::piped());

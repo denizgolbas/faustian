@@ -128,8 +128,13 @@ impl Drop for Scratch {
 /// after 20 s without a connection (a test that fails half-way leaves nothing running for long).
 fn hub_under_test() -> HubProgram {
     match std::env::var_os("FAUSTIAN_TEST_HUBD").filter(|p| !p.is_empty()) {
-        Some(real) => HubProgram::new(real).env("FAUSTIAN_TEST_OPS", "1"),
-        None => HubProgram::new(STUB).arg("--idle-ms").arg("20000"),
+        Some(real) => HubProgram::new(real)
+            .own_home()
+            .env("FAUSTIAN_TEST_OPS", "1"),
+        None => HubProgram::new(STUB)
+            .own_home()
+            .arg("--idle-ms")
+            .arg("20000"),
     }
 }
 
@@ -198,7 +203,10 @@ fn log_events(scratch: &Scratch, what: &str) -> usize {
 
 fn stub(flags: &[&str]) -> HubProgram {
     flags.iter().fold(
-        HubProgram::new(STUB).arg("--idle-ms").arg("20000"),
+        HubProgram::new(STUB)
+            .own_home()
+            .arg("--idle-ms")
+            .arg("20000"),
         |p, f| p.arg(*f),
     )
 }
@@ -486,7 +494,7 @@ async fn a_failed_hub_is_not_restarted_by_reconnects_and_is_no_crash() {
 #[tokio::test]
 async fn a_failed_start_carries_the_log_tail() {
     let scratch = Scratch::new();
-    let mut o = scratch.opts_with(true, HubProgram::new(STUB).arg("--fail-start"));
+    let mut o = scratch.opts_with(true, HubProgram::new(STUB).own_home().arg("--fail-start"));
     o.starter.timeout = Duration::from_secs(10);
     let began = Instant::now();
     let err = fails(ensure_running(&o).await);
@@ -509,7 +517,7 @@ async fn a_missing_program_is_a_spawn_error() {
     let scratch = Scratch::new();
     let o = scratch.opts_with(
         true,
-        HubProgram::new(scratch.dir.path().join("no-such-faustiand")),
+        HubProgram::new(scratch.dir.path().join("no-such-faustiand")).own_home(),
     );
     let err = fails(ensure_running(&o).await);
     assert!(
@@ -525,6 +533,7 @@ async fn a_hub_that_is_never_ready_times_out() {
     let mut o = scratch.opts_with(
         true,
         HubProgram::new(STUB)
+            .own_home()
             .arg("--never-ready")
             .arg("--idle-ms")
             .arg("3000"),
@@ -934,7 +943,12 @@ async fn start_a_hub_and_leave() {
         return;
     };
     let mut o = HubOpts::new(Root::new(root), "hub-client-helper").may_start(true);
-    o.starter.program = Some(HubProgram::new(STUB).arg("--idle-ms").arg("60000"));
+    o.starter.program = Some(
+        HubProgram::new(STUB)
+            .own_home()
+            .arg("--idle-ms")
+            .arg("60000"),
+    );
     let c = HubClient::connect(o).await.unwrap();
     c.close().await;
 }

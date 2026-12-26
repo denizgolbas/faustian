@@ -85,6 +85,7 @@ async fn the_stand_in_writes_only_in_a_scratch_folder() {
     let mut opts = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
     opts.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
     let c = HubClient::connect(opts).await.unwrap();

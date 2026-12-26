@@ -11,6 +11,9 @@ fn status(root: &Root, extra: &[&str]) -> (i32, String) {
         .arg(root.path())
         .args(extra)
         .env_remove("FAUSTIAN_HOME")
+        // (A home of the test's own: nothing of who runs it is looked at.)
+        .env("HOME", root.path())
+        .env("USERPROFILE", root.path())
         .output()
         .unwrap();
     (

@@ -24,6 +24,7 @@ fn opts(root: &Root, may_start: bool) -> HubOpts {
     let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(may_start);
     o.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
             .env("FAUSTIAN_TEST_OPS", "1")
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );

@@ -75,6 +75,7 @@ impl Run {
             // The chat's agent works there (the stand-in writes its stub.pid in it).
             .current_dir(s.work())
             .env("FAUSTIAN_HOME", s.home())
+            .envs(s.own_env())
             .env("FAUSTIAN_TEST_ACP", ACP)
             .env_remove("FAUSTIAN_HUBD")
             .env("LC_ALL", "tr_TR.UTF-8")
@@ -1326,13 +1327,13 @@ fn the_shells_handover_opens_the_chats_account_menu() {
             "the new chat is shown: {shown}"
         );
         // A summary was asked for: the old account is at its limit, so the new chat says it
-        // summarizes the transcript itself (the hub's handover_way, way summary_by_next; its
-        // words are the hub's until the page has its own for it).
+        // summarizes the transcript itself (the hub's handover_way, way summary_by_next, in the
+        // chat pane's Turkish words).
         r.call(
             "island.wait_for",
             json!({"selector": "#log > .notice",
                 "until": "return [...document.querySelectorAll('#log > .notice')]\
-                   .map(n => n.textContent).find(t => t.includes('summarizes the transcript itself')) || null;",
+                   .map(n => n.textContent).find(t => t.includes('Dökümü bu sohbet kendisi özetliyor')) || null;",
                 "timeout_ms": 20000}),
         )
         .map_err(|e| format!("the new chat does not say how it was handed over: {e}"))?;
@@ -2675,17 +2676,8 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
     // A repository with a commit (a worktree needs one), in the test's own folder.
     let repo = s.work().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
-    let git = |args: &[&str]| {
-        let done = Command::new("git")
-            .arg("-C")
-            .arg(&repo)
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(done.status.success(), "git {args:?}: {done:?}");
-        String::from_utf8_lossy(&done.stdout).to_string()
-    };
+    // (Git off the user's own settings: `Scratch::git`.)
+    let git = |args: &[&str]| s.git(&repo, args);
     git(&["init", "-q"]);
     git(&["commit", "-q", "--allow-empty", "-m", "first"]);
     let plain = s.work().join("plain");
@@ -3686,6 +3678,7 @@ fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
     ))
     .args(["--exe", env!("CARGO_BIN_EXE_faustian-app"), "--out"])
     .arg(&out)
+    .envs(s.own_env())
     .output()
     .unwrap();
     assert!(
