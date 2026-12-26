@@ -45,3 +45,30 @@ fn quitting_with_a_live_island_ends_cleanly() {
     );
     assert!(said.contains("ready") && said.contains("done in"), "{said}");
 }
+
+/// The engine's picture of a hidden island (`Island::snapshot`): a PNG at least as wide as
+/// the island's slot.
+#[test]
+fn a_hidden_islands_picture_is_a_png_of_its_slot() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_fa-island-host-smoke"))
+        .arg("--picture")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{said}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let picture = said
+        .lines()
+        .find_map(|l| l.strip_prefix("picture "))
+        .unwrap_or_else(|| panic!("no picture line: {said}"));
+    let width: u32 = picture
+        .split(' ')
+        .next()
+        .and_then(|w| w.parse().ok())
+        .unwrap_or(0);
+    assert!(width >= 480, "{said}");
+}

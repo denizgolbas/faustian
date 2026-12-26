@@ -1825,8 +1825,12 @@ dependencies = [
  "gtk",
  "http",
  "objc2 0.6.5",
+ "png",
  "raw-window-handle",
  "s1-bridge",
+ "webkit2gtk",
+ "webview2-com",
+ "windows 0.62.2",
  "wry",
 ]
 

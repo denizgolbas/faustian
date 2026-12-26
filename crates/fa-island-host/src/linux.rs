@@ -24,9 +24,10 @@ use std::{
 };
 
 use gpui::{AnyElement, AnyWindowHandle, AsyncApp, Window};
-use gtk::glib;
+use gtk::{cairo, glib};
 use raw_window_handle::RawWindowHandle;
 use s1_bridge::origin::SCHEME;
+use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt as _};
 use wry::{
     NewWindowResponse, Rect, WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix,
     dpi::{PhysicalPosition, PhysicalSize},
@@ -81,6 +82,24 @@ fn place(id: usize, rect: PhysRect) {
             }
             glib::ControlFlow::Break
         });
+    }
+}
+
+/// Shows or hides island `id`. On the island thread.
+///
+/// A web view that was hidden comes back in the size it was created with (seen: the page
+/// was 1 px wide after its island had been left out of the layout and laid out again, in
+/// three runs out of three), so showing it puts it at its place again ([`place`]).
+fn show(id: usize, visible: bool) {
+    VIEWS.with(|v| {
+        if let Some(view) = v.borrow().get(&id)
+            && view.set_visible(visible).is_err()
+        {
+            eprintln!("fa-island-host: the child window refused a change");
+        }
+    });
+    if visible && let Some(rect) = PLACES.with(|places| places.borrow().get(&id).copied()) {
+        place(id, rect);
     }
 }
 
@@ -271,11 +290,7 @@ impl Web {
             .map_err(anyhow::Error::msg)?;
         let slot = Slot::new(move |change| match change {
             Change::Bounds(rect) => queue(move || place(id, rect)),
-            Change::Visible(visible) => on_view(id, move |view| {
-                if view.set_visible(visible).is_err() {
-                    eprintln!("fa-island-host: the child window refused a change");
-                }
-            }),
+            Change::Visible(visible) => queue(move || show(id, visible)),
         });
         Ok(Self { id, slot })
     }
@@ -324,6 +339,29 @@ impl Web {
         });
     }
 
+    /// A picture of the page as WebKit draws it (what is in view), as PNG bytes, handed to
+    /// `done` on the island thread; an island that is gone answers with the reason.
+    pub fn snapshot(&self, done: impl FnOnce(Result<Vec<u8>, String>) + Send + 'static) {
+        let id = self.id;
+        queue(move || {
+            VIEWS.with(|v| match v.borrow().get(&id) {
+                Some(view) => view.webview().snapshot(
+                    SnapshotRegion::Visible,
+                    SnapshotOptions::NONE,
+                    None::<&gtk::gio::Cancellable>,
+                    move |picture| {
+                        done(
+                            picture
+                                .map_err(|e| e.to_string())
+                                .and_then(|surface| png_of(&surface)),
+                        )
+                    },
+                ),
+                None => done(Err("the web view is gone".into())),
+            });
+        });
+    }
+
     /// Loads another URL of the island's origin (the navigation rule still applies).
     pub fn load(&self, url: &str) -> bool {
         let url = url.to_string();
@@ -352,5 +390,89 @@ impl Drop for Web {
             let _ = tx.send(());
         });
         let _ = rx.recv_timeout(ANSWER);
+    }
+}
+
+/// WebKit's picture (a cairo image surface) as a PNG.
+fn png_of(surface: &cairo::Surface) -> Result<Vec<u8>, String> {
+    let image = cairo::ImageSurface::try_from(surface.clone())
+        .map_err(|_| "the picture is not an image surface".to_string())?;
+    image.flush();
+    if image.format() != cairo::Format::ARgb32 && image.format() != cairo::Format::Rgb24 {
+        return Err(format!("the picture's format is {:?}", image.format()));
+    }
+    let (w, h, stride) = (
+        image.width() as usize,
+        image.height() as usize,
+        image.stride() as usize,
+    );
+    let mut png = Err("the picture has no bytes".to_string());
+    image
+        .with_data(|data| png = png_from_bgra(data, w, h, stride))
+        .map_err(|e| e.to_string())?;
+    png
+}
+
+/// Rows of cairo's ARGB32 or RGB24 pixels (in memory: blue, green, red, then alpha or
+/// nothing), `stride` bytes a row, as an RGBA PNG. A page is opaque, so every pixel is.
+fn png_from_bgra(data: &[u8], w: usize, h: usize, stride: usize) -> Result<Vec<u8>, String> {
+    if w == 0 || h == 0 || stride < w * 4 || data.len() < stride * (h - 1) + w * 4 {
+        return Err(format!(
+            "a picture of {w} x {h} with {} bytes, {stride} a row",
+            data.len()
+        ));
+    }
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for row in data.chunks(stride).take(h) {
+        for p in row[..w * 4].as_chunks::<4>().0 {
+            rgba.extend_from_slice(&[p[2], p[1], p[0], 255]);
+        }
+    }
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, w as u32, h as u32);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+    writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::png_from_bgra;
+
+    /// Two rows of two pixels with padding at each row's end, as cairo keeps them: the PNG
+    /// has the picture's size and its colours in RGBA order, every pixel opaque.
+    #[test]
+    fn a_cairo_picture_becomes_a_png_of_its_size_and_colours() {
+        // blue, green, red, alpha (or nothing); 2 bytes of padding a row.
+        let data = [
+            255, 0, 0, 255, /**/ 0, 255, 0, 0, /**/ 9, 9, //
+            0, 0, 255, 255, /**/ 10, 20, 30, 255, /**/ 9, 9,
+        ];
+        let png = png_from_bgra(&data, 2, 2, 10).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        let decoder = png::Decoder::new(std::io::Cursor::new(&png));
+        let mut reader = decoder.read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        assert_eq!((info.width, info.height), (2, 2));
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        assert_eq!(
+            &pixels[..info.buffer_size()],
+            [
+                0, 0, 255, 255, /**/ 0, 255, 0, 255, //
+                255, 0, 0, 255, /**/ 30, 20, 10, 255,
+            ]
+        );
+    }
+
+    /// A picture with no pixels, or with fewer bytes than its size needs, is refused.
+    #[test]
+    fn a_picture_without_its_bytes_is_refused() {
+        assert!(png_from_bgra(&[], 0, 0, 0).is_err());
+        assert!(png_from_bgra(&[0; 8], 2, 2, 8).is_err());
+        assert!(png_from_bgra(&[0; 16], 2, 2, 4).is_err());
     }
 }

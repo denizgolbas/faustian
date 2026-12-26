@@ -10,7 +10,8 @@
 #
 # Steps, each with its exit code and output under <out dir>:
 #   host-swap   the island host alone: a page loads, says ready after its first frame, a second
-#               island takes its place, the first comes back and gets a frame
+#               island takes its place, the first comes back, gets a frame and is as wide as
+#               before; the engine's picture of it is a PNG of the island's size
 #   host-quit   the app quits with a live island: exit 0
 #   shell       faustian-app --smoke: window, shell island ready over the bridge, hub connected
 #   not-ready   a fault on purpose: the same with a 1 ms exit timer must exit 1, or the step
@@ -70,7 +71,7 @@ step() {
   rows+=("| $name | $code | $want | $ok |")
 }
 
-step host-swap 0 120 "back, with a frame" "$host" --swap
+step host-swap 0 120 "picture " "$host" --swap --picture
 step host-quit 0 120 "done in" "$host" --quit
 step shell 0 150 '"event":"ready"' "$app" --smoke --exit-after-ms 90000
 step not-ready 1 60 "" "$app" --smoke --exit-after-ms 1

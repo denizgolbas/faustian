@@ -13,6 +13,9 @@ name: faustian-app
 # WebView2), from `crates/fa-island-host`. `crates/faustian-app/ci/window-smoke.sh` runs the
 # island host alone, then the app: window, shell island ready, hub connected, and a chat with
 # the stand-in agent drawn on the chat page; one run with a 1 ms timer must fail.
+# Not on a pull request, on both: the test driver's scenarios (tests/drive.rs, tests/tour.rs),
+# the ones the macOS job runs, in the same real window. They build the tests with every
+# feature, so they are left to v3-heavy's runs and the ones started by hand.
 on:
   # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
@@ -99,6 +102,13 @@ jobs:
           cargo build --locked -p fa-island-host --features smoke
       - name: the window, for real (island host, shell, a chat; one run must fail)
         run: crates/faustian-app/ci/window-smoke.sh target/debug out
+      - name: the driver's scenarios (tests/drive.rs, tests/tour.rs)
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: |
+          mkdir -p out
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" \
+            cargo test --locked -p faustian-app --all-features --test drive --test tour \
+            -- --nocapture 2>&1 | tee out/driver.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -126,6 +136,13 @@ jobs:
           cargo build --locked -p fa-island-host --features smoke
       - name: the window, for real (island host, shell, a chat; one run must fail)
         run: crates/faustian-app/ci/window-smoke.sh target/debug out
+      # The job is not on pull requests (its `if:` above).
+      - name: the driver's scenarios (tests/drive.rs, tests/tour.rs)
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          cargo test --locked -p faustian-app --all-features --test drive --test tour \
+            -- --nocapture 2>&1 | tee out/driver.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

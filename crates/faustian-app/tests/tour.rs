@@ -12,7 +12,7 @@
 //! Each step has a test of its own elsewhere (`tests/drive.rs`, `tests/list.rs`, `tests/
 //! focus.rs`); this one is for what only shows when they follow one another on one home.
 
-#![cfg(all(target_os = "macos", feature = "automation", feature = "test-acp-stub"))]
+#![cfg(all(feature = "automation", feature = "test-acp-stub"))]
 
 mod common;
 #[allow(dead_code)]
