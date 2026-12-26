@@ -58,10 +58,11 @@ pub fn for_page(item: &Value) -> Value {
         .and_then(|code| words_in(language(), code, &item["args"]));
     if let Some(text) = said {
         out["text"] = Value::String(text);
-        // The pane's line leaves the agent's words of a refused sign-in out: they are its detail.
+        // The pane's line leaves the agent's words of a refused sign-in out, and the system's of
+        // a chat not saved: they are its detail.
         if matches!(
             item["code"].as_str(),
-            Some("sign_in_needed" | "sign_in_again")
+            Some("sign_in_needed" | "sign_in_again" | "not_saved")
         ) && let Some(words) = item["args"]["error"].as_str()
         {
             detail(&mut out, words);
@@ -508,6 +509,24 @@ pub fn words_at(
     // The account's limit (instead of a failed or refused turn that was one), in both
     // languages: when it opens, if the agent said so (`resetsAt`, ms; null when not), in the
     // user's own time.
+    // The chat's file could not be written (a data folder that is read only): it goes on in
+    // memory and is saved once it can be. The system's words (`error`) are the detail; the
+    // notice is `resolved` (hidden) once it is saved again.
+    if code == "not_saved" {
+        return Some(
+            match lang {
+                Lang::Tr => {
+                    "Bu sohbet kaydedilemedi. Hub çalıştıkça bellekte duruyor; veri klasörü \
+                     yazılabilir olunca kaydedilecek."
+                }
+                Lang::En => {
+                    "This chat could not be saved. It is kept while the hub runs and saved once \
+                     its data folder can be written again."
+                }
+            }
+            .to_string(),
+        );
+    }
     if code == "usage_limit" {
         let opens = args["resetsAt"]
             .as_i64()
@@ -1131,6 +1150,7 @@ mod tests {
             "setup_needed",
             "adapter_version",
             "adapter_from_v2",
+            "not_saved",
             "start_failed",
             "agent_did_not_start",
             "agent_too_slow",
@@ -1462,6 +1482,27 @@ mod tests {
         for line in [&none, &en] {
             assert!(!line.contains("npm i"), "{line}");
         }
+    }
+
+    /// A chat not saved is said in the user's language; the system's words are its detail,
+    /// not in the line.
+    #[test]
+    fn a_chat_not_saved_says_so_with_the_systems_words_as_its_detail() {
+        let it = json!({"kind": "notice", "id": "n1", "code": "not_saved",
+            "text": "This chat could not be saved (Permission denied (os error 13)). It is kept while the hub runs and saved once its data folder can be written again.",
+            "args": {"error": "Permission denied (os error 13)"}});
+        assert_eq!(
+            words_in(Lang::Tr, "not_saved", &it["args"]).as_deref(),
+            Some(
+                "Bu sohbet kaydedilemedi. Hub çalıştıkça bellekte duruyor; veri klasörü \
+                 yazılabilir olunca kaydedilecek."
+            )
+        );
+        let en = words_in(Lang::En, "not_saved", &it["args"]).unwrap();
+        assert!(!en.contains("os error"), "{en}");
+        let page = for_page(&it);
+        assert_eq!(page["detail"], "Permission denied (os error 13)", "{page}");
+        assert!(page.get("command").is_none(), "{page}");
     }
 
     #[test]
