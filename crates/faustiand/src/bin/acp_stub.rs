@@ -59,6 +59,9 @@
 //! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
 //! output in a console fence) and an edit (one `tool_call`, completed, with a diff and where).
+//! One containing "edit-here" edits `src/topla.py` in its own folder, said as the real path its
+//! process works in (`/private/var/…` on macOS where the folder was given as `/var/…`), as
+//! Claude's adapter says it.
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens). One containing "commands?" sends an
@@ -516,6 +519,16 @@ fn main() {
                         "rawInput": {"file_path": "/work/notes.md", "old_string": "old", "new_string": "new"},
                         "locations": [{"path": "/work/notes.md", "line": 2}],
                         "content": [{"type": "diff", "path": "/work/notes.md", "oldText": "old", "newText": "new"}]}),
+                    );
+                }
+                if cue.contains("edit-here") {
+                    let path = here.join("src").join("topla.py").display().to_string();
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_here", "title": "Edit topla.py",
+                        "kind": "edit", "status": "completed",
+                        "rawInput": {"file_path": path, "old_string": "", "new_string": "def topla(a, b):\n    return a + b"},
+                        "locations": [{"path": path, "line": 1}],
+                        "content": [{"type": "diff", "path": path, "oldText": "", "newText": "def topla(a, b):\n    return a + b"}]}),
                     );
                 }
                 if cue.contains("tool-error") {
