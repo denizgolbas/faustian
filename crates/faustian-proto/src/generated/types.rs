@@ -1887,6 +1887,52 @@ pub struct CompactItem {
     pub entries: Option<Vec<String>>,
 }
 
+/// One chat chats.search found: its row, whether it is closed and where it matched.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SearchRow {
+    pub chat: ChatSummary,
+    /// In the history (chat.resume opens it again), not the open list.
+    pub closed: bool,
+    pub r#match: SearchRowMatch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SearchRowMatchWhere {
+    #[serde(rename = "name")]
+    Name,
+    #[serde(rename = "user")]
+    User,
+    #[serde(rename = "agent")]
+    Agent,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl SearchRowMatchWhere {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SearchRowMatchWhere::Name => "name",
+            SearchRowMatchWhere::User => "user",
+            SearchRowMatchWhere::Agent => "agent",
+            SearchRowMatchWhere::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SearchRowMatch {
+    /// The chat's name, or a message of the user's or of its agent.
+    pub r#where: SearchRowMatchWhere,
+    /// The message's item id (as the chat's page and deltas carry it); none for a name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    /// The quote around the match.
+    pub snippet: String,
+}
+
 // ---- schema/hub/ops/accounts.json
 
 /// Something an agent needs that is not installed on this computer, with how to install it.

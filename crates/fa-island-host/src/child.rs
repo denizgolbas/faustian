@@ -146,7 +146,7 @@ impl Island {
                     let _ = handle.update(cx, |_, window, _| window.refresh());
                 }
                 Err(e) => {
-                    eprintln!("fa-island-host: the island could not be created: {e}");
+                    errln!("fa-island-host: the island could not be created: {e}");
                     *state.borrow_mut() = State::Failed;
                 }
             }
@@ -229,7 +229,7 @@ impl Island {
     /// [`Island::try_post`], with a refusal written to stderr.
     pub fn post(&self, script: &str) {
         if !self.try_post(script) {
-            eprintln!("fa-island-host: island call failed");
+            errln!("fa-island-host: island call failed");
         }
     }
 

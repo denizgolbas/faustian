@@ -138,7 +138,7 @@ fn island_thread() -> Option<&'static IslandThread> {
                 });
             let id = spawned.ok().and_then(|_| start.recv_timeout(START).ok());
             if id.is_none() {
-                eprintln!("fa-island-host: the island thread did not start");
+                errln!("fa-island-host: the island thread did not start");
             }
             id.map(|id| IslandThread {
                 id,
@@ -163,7 +163,7 @@ fn queue(f: impl FnOnce() + Send + 'static) {
     let woken =
         sent && unsafe { PostThreadMessageW(thread.id, WAKE, WPARAM(0), LPARAM(0)) }.is_ok();
     if !woken {
-        eprintln!("fa-island-host: the island thread took no job");
+        errln!("fa-island-host: the island thread took no job");
     }
 }
 
@@ -283,7 +283,7 @@ impl Web {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         queue(move || {
             if let Err(e) = build(id, spec, inbox, parent) {
-                eprintln!("fa-island-host: the island could not be created: {e}");
+                errln!("fa-island-host: the island could not be created: {e}");
             }
         });
         let slot = Slot::new(move |change| {
@@ -293,7 +293,7 @@ impl Web {
                     Change::Visible(visible) => view.set_visible(visible),
                 };
                 if done.is_err() {
-                    eprintln!("fa-island-host: the child window refused a change");
+                    errln!("fa-island-host: the child window refused a change");
                 }
             });
         });
@@ -322,7 +322,7 @@ impl Web {
         };
         on_view(self.id, move |view| {
             if view.set_memory_usage_level(level).is_err() {
-                eprintln!("fa-island-host: the memory level was refused");
+                errln!("fa-island-host: the memory level was refused");
             }
         });
         true
@@ -340,7 +340,7 @@ impl Web {
         let script = script.to_string();
         on_view(self.id, move |view| {
             if view.evaluate_script(&script).is_err() {
-                eprintln!("fa-island-host: island call failed");
+                errln!("fa-island-host: island call failed");
             }
         });
     }
@@ -351,7 +351,7 @@ impl Web {
         let js = js.to_string();
         on_view(self.id, move |view| {
             if view.evaluate_script_with_callback(&js, done).is_err() {
-                eprintln!("fa-island-host: island read failed");
+                errln!("fa-island-host: island read failed");
             }
         });
     }
@@ -360,7 +360,7 @@ impl Web {
     pub fn focus(&self) {
         on_view(self.id, |view| {
             if view.focus().is_err() {
-                eprintln!("fa-island-host: the web view did not take the focus");
+                errln!("fa-island-host: the web view did not take the focus");
             }
         });
     }
@@ -369,7 +369,7 @@ impl Web {
     pub fn unfocus(&self) {
         on_view(self.id, |view| {
             if view.focus_parent().is_err() {
-                eprintln!("fa-island-host: the window did not take the focus back");
+                errln!("fa-island-host: the window did not take the focus back");
             }
         });
     }
@@ -394,7 +394,7 @@ impl Web {
         let url = url.to_string();
         on_view(self.id, move |view| {
             if view.load_url(&url).is_err() {
-                eprintln!("fa-island-host: load failed");
+                errln!("fa-island-host: load failed");
             }
         });
         true

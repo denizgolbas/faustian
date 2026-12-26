@@ -495,3 +495,32 @@ fn a_drafts_note_and_attach_cancel_are_read() {
         Some(Ok(PageToHost::AttachCancel(_)))
     ));
 }
+
+#[test]
+fn a_pick_and_the_files_added_by_their_path_are_read() {
+    let pick = Envelope::event("attach.pick", Some(json!({})));
+    for kind in ["chat", "shell"] {
+        assert!(check_page(kind, false, &pick).is_ok(), "{kind}");
+    }
+    assert!(matches!(
+        PageToHost::decode("attach.pick", Some(json!({}))),
+        Some(Ok(PageToHost::AttachPick(_)))
+    ));
+    let added = |b: Value| Envelope::event("attach.added", Some(b));
+    let file = json!({"name": "notes.pdf", "mime": "", "size": 7, "token": "a1"});
+    assert!(check_host(&added(json!({"files": [file]}))).is_ok());
+    assert!(
+        check_host(&added(
+            json!({"files": [], "refused": "attachment_too_many"})
+        ))
+        .is_ok()
+    );
+    assert!(
+        !check_host(&added(json!({}))).is_ok(),
+        "the files are needed"
+    );
+    assert!(
+        !check_host(&added(json!({"files": [{"name": "a"}]}))).is_ok(),
+        "each with its token"
+    );
+}

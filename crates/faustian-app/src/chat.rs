@@ -264,7 +264,9 @@ mod tests {
         let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} missing"));
         assert!(at("/v2/shell/chat-skin.css") < at("/chat/pane.css"));
         let css = std::str::from_utf8(asset("/chat/pane.css").unwrap().body).unwrap();
-        for b in ["attach", "commands", "mode"] {
+        // ("+" is wired: attach.pick.)
+        assert!(!css.contains("[data-act=\"attach\"]"), "attach shown");
+        for b in ["commands", "mode"] {
             assert!(css.contains(&format!("[data-act=\"{b}\"]")), "{b} hidden");
         }
     }

@@ -12,6 +12,11 @@
 //! message) and at most [`MAX_TOTAL`] bytes in all (one hub call is one frame of at most 16 MiB
 //! of JSON, the base64 in it).
 //!
+//! A file picked with the page's "+" (`attach.pick`, the host's file picker) is kept by its full
+//! path ([`Attachments::add_paths`]): ready at once, the page told with `attach.added`, and sent
+//! as faustiand's `{path}`; the hub reads it then, so its bytes are not counted here. The hub
+//! gives the agent such a file as a link, an image too, so the page is given no image type.
+//!
 //! An image taken off the page (its ✕) is dropped at once when the page says so (`attach.cancel`,
 //! [`Attachments::cancel`]); one whole but not named when a message goes is dropped then
 //! ([`Attachments::drop_ended`]), for a page that does not.
@@ -39,6 +44,12 @@ pub enum Refused {
     Unknown,
     /// Empty, out of order, not base64, or more or less than it said.
     BadData,
+    /// A file given by its path that has nothing in it.
+    Empty,
+    /// A folder given by its path (its files are not taken one by one).
+    Folder,
+    /// A path with nothing there (or that cannot be read).
+    Missing,
 }
 
 impl Refused {
@@ -49,6 +60,9 @@ impl Refused {
             Refused::TooMuch => "attachment_total_too_large",
             Refused::Unknown => "attachment_unknown",
             Refused::BadData => "attachment_bad_data",
+            Refused::Empty => "attachment_empty",
+            Refused::Folder => "attachment_folder",
+            Refused::Missing => "attachment_missing",
         }
     }
 }
@@ -66,6 +80,21 @@ struct Image {
     got: u64,
     next_seq: u64,
     ended: bool,
+    /// Kept by its full path (picked), not by its bytes.
+    path: Option<String>,
+}
+
+/// What is at a path the host was given: a file's size, or why it is not taken.
+pub type Found = Result<u64, Refused>;
+
+/// What is at `path` (its metadata read; the file is not opened): a file's size, a folder, or
+/// nothing that can be read.
+pub fn found(path: &str) -> Found {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_dir() => Err(Refused::Folder),
+        Ok(m) => Ok(m.len()),
+        Err(_) => Err(Refused::Missing),
+    }
 }
 
 /// The images being handed over and those ready for the next message.
@@ -92,7 +121,7 @@ impl Attachments {
         if self.images.len() >= MAX_KEPT {
             return Err(Refused::TooMany);
         }
-        if self.images.iter().map(|i| i.size).sum::<u64>() + size > MAX_TOTAL {
+        if self.bytes() + size > MAX_TOTAL {
             return Err(Refused::TooMuch);
         }
         self.next += 1;
@@ -106,8 +135,74 @@ impl Attachments {
             got: 0,
             next_seq: 0,
             ended: false,
+            path: None,
         });
         Ok(token)
+    }
+
+    /// The bytes kept (handed over, not picked by their path).
+    fn bytes(&self) -> u64 {
+        self.images
+            .iter()
+            .filter(|i| i.path.is_none())
+            .map(|i| i.size)
+            .sum()
+    }
+
+    /// Files the host was given by their full path (the system's picker after the page's
+    /// `attach.pick`), each with what [`found`] found there: a file is ready at once, sent as
+    /// `{path}`; a folder, nothing, or an empty file is not taken, nor those past [`MAX_KEPT`].
+    /// The page's `attach.added` (`{files: [{name, mime, size, token}], refused?}`, the code of
+    /// why one was not taken), none when nothing was given.
+    pub fn add_paths(&mut self, files: &[(String, Found)]) -> Option<Envelope> {
+        let mut added = Vec::new();
+        let mut refused = None;
+        for (path, found) in files {
+            let size = match *found {
+                Ok(0) => Err(Refused::Empty),
+                other => other,
+            };
+            let size = match size {
+                Ok(size) => size,
+                Err(why) => {
+                    refused = Some(why.code());
+                    continue;
+                }
+            };
+            if self.images.len() >= MAX_KEPT {
+                refused = Some(Refused::TooMany.code());
+                break;
+            }
+            let name: String = path
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(path)
+                .chars()
+                .take(255)
+                .collect();
+            self.next += 1;
+            let token = format!("a{}", self.next);
+            added.push(json!({ "name": name, "mime": "", "size": size, "token": token }));
+            self.images.push(Image {
+                token,
+                name,
+                mime: String::new(),
+                size,
+                data: String::new(),
+                got: size,
+                next_seq: 0,
+                ended: true,
+                path: Some(path.clone()),
+            });
+        }
+        if files.is_empty() {
+            return None;
+        }
+        let mut b = json!({ "files": added });
+        if let Some(code) = refused {
+            b["refused"] = json!(code);
+        }
+        Some(Envelope::event("attach.added", Some(b)))
     }
 
     /// `attach.chunk`: the next piece of base64. A wrong one drops the image.
@@ -189,7 +284,8 @@ impl Attachments {
             .map(|i| i.name.as_str())
     }
 
-    /// The ended images `tokens` name, as faustiand's `attachments` (`{name, mimeType, data}`),
+    /// The ended images `tokens` name, as faustiand's `attachments` (`{name, mimeType, data}`;
+    /// `{path}` for one picked),
     /// still kept (for a call that may fail and be asked again); a token not known or not ended
     /// is left out.
     pub fn get(&self, tokens: &[&str]) -> Vec<Value> {
@@ -198,7 +294,10 @@ impl Attachments {
             .enumerate()
             .filter(|(n, t)| !tokens[..*n].contains(t))
             .filter_map(|(_, t)| self.images.iter().find(|i| i.token == *t && i.ended))
-            .map(|img| json!({ "name": img.name, "mimeType": img.mime, "data": img.data }))
+            .map(|img| match &img.path {
+                Some(path) => json!({ "path": path }),
+                None => json!({ "name": img.name, "mimeType": img.mime, "data": img.data }),
+            })
             .collect()
     }
 
@@ -359,5 +458,93 @@ mod tests {
             a.begin("big.bin", "", MAX_TOTAL + 1),
             Err(Refused::TooLarge)
         );
+    }
+
+    #[test]
+    fn a_picked_file_goes_by_its_path_and_its_bytes_are_not_kept() {
+        let mut a = Attachments::default();
+        let big = 50 * 1024 * 1024;
+        let added = a
+            .add_paths(&[
+                ("/w/docs/notes.pdf".into(), Ok(big)),
+                ("/w/Shot.PNG".into(), Ok(8)),
+            ])
+            .unwrap();
+        assert_eq!(added.t, "attach.added");
+        assert_eq!(
+            added.b.unwrap(),
+            json!({"files": [
+                {"name": "notes.pdf", "mime": "", "size": big, "token": "a1"},
+                {"name": "Shot.PNG", "mime": "", "size": 8, "token": "a2"}
+            ]})
+        );
+        // Its bytes do not go with the call: a pasted one still fits beside it.
+        let pasted = a.begin("b.txt", "text/plain", MAX_TOTAL).unwrap();
+        a.chunk(&pasted, 0, "AAAA").ok();
+        assert_eq!(
+            a.get(&["a1", "a2"]),
+            vec![
+                json!({"path": "/w/docs/notes.pdf"}),
+                json!({"path": "/w/Shot.PNG"})
+            ]
+        );
+        assert_eq!(a.name("a1"), Some("notes.pdf"));
+        // Taken off the page, it goes; sent, it leaves.
+        a.cancel("a2");
+        assert_eq!(a.take(&["a1"]), vec![json!({"path": "/w/docs/notes.pdf"})]);
+        assert!(a.get(&["a1"]).is_empty());
+        assert_eq!(a.add_paths(&[]), None);
+    }
+
+    #[test]
+    fn no_more_files_are_picked_than_a_message_takes() {
+        let mut a = Attachments::default();
+        let many: Vec<(String, Found)> = (0..MAX_KEPT + 2)
+            .map(|n| (format!("/w/{n}.txt"), Ok(1)))
+            .collect();
+        let b = a.add_paths(&many).unwrap().b.unwrap();
+        assert_eq!(b["files"].as_array().unwrap().len(), MAX_KEPT);
+        assert_eq!(b["refused"], "attachment_too_many");
+        assert_eq!(a.len(), MAX_KEPT);
+        let b = a.add_paths(&many[..1]).unwrap().b.unwrap();
+        assert_eq!(b, json!({"files": [], "refused": "attachment_too_many"}));
+    }
+
+    #[test]
+    fn a_folder_nothing_or_an_empty_file_is_not_taken_by_its_path() {
+        let dir = std::env::temp_dir().join(format!("fa-chat-pane-found-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        std::fs::write(&file, "abc").unwrap();
+        let at = |p: &std::path::Path| p.display().to_string();
+        assert_eq!(found(&at(&file)), Ok(3));
+        assert_eq!(found(&at(&dir)), Err(Refused::Folder));
+        assert_eq!(found(&at(&dir.join("none"))), Err(Refused::Missing));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let mut a = Attachments::default();
+        let b = a
+            .add_paths(&[
+                ("/w".into(), Err(Refused::Folder)),
+                ("/w/a.txt".into(), Ok(3)),
+            ])
+            .unwrap()
+            .b
+            .unwrap();
+        assert_eq!(b["files"][0]["name"], "a.txt");
+        assert_eq!(b["refused"], "attachment_folder");
+        let b = a
+            .add_paths(&[("/w/e.txt".into(), Ok(0))])
+            .unwrap()
+            .b
+            .unwrap();
+        assert_eq!(b, json!({"files": [], "refused": "attachment_empty"}));
+        let b = a
+            .add_paths(&[("/w/gone".into(), Err(Refused::Missing))])
+            .unwrap()
+            .b
+            .unwrap();
+        assert_eq!(b["refused"], "attachment_missing");
+        assert_eq!(a.len(), 1);
     }
 }

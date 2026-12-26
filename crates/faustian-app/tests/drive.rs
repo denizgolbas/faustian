@@ -60,7 +60,37 @@ impl Run {
         exe: &std::path::Path,
         env: &[(&str, &str)],
     ) -> Run {
+        Run::spawn(s, drv, exe, env, false)
+    }
+
+    /// [`Run::start`] with the app's stdout and stderr closed as soon as it runs (pipes whose
+    /// reading end is gone, as when what started it went away): no event line is read.
+    fn start_unread(s: &Scratch, drv: &client::Scratch) -> Run {
+        Run::spawn(
+            s,
+            drv,
+            env!("CARGO_BIN_EXE_faustian-app").as_ref(),
+            &[],
+            true,
+        )
+    }
+
+    fn spawn(
+        s: &Scratch,
+        drv: &client::Scratch,
+        exe: &std::path::Path,
+        env: &[(&str, &str)],
+        unread: bool,
+    ) -> Run {
         drv.write_auth_file().unwrap();
+        // For an unread run: a pipe whose reading end is closed before the app starts.
+        let closed = || {
+            unread.then(|| {
+                let (reader, writer) = std::io::pipe().unwrap();
+                drop(reader);
+                Stdio::from(writer)
+            })
+        };
         let listener = Listener::bind().unwrap();
         std::fs::create_dir_all(s.work()).unwrap();
         let mut app = Command::new(exe)
@@ -80,16 +110,19 @@ impl Run {
             .env_remove("FAUSTIAN_HUBD")
             .env("LC_ALL", "tr_TR.UTF-8")
             .envs(env.iter().copied())
-            .stdout(Stdio::piped())
+            .stdout(closed().unwrap_or_else(Stdio::piped))
+            .stderr(closed().unwrap_or_else(Stdio::inherit))
             .spawn()
             .unwrap();
-        let stdout = app.stdout.take().unwrap();
-        let lines = std::thread::spawn(move || {
-            BufReader::new(stdout)
-                .lines()
-                .map_while(Result::ok)
-                .collect::<Vec<_>>()
-        });
+        let lines = match app.stdout.take() {
+            Some(stdout) => std::thread::spawn(move || {
+                BufReader::new(stdout)
+                    .lines()
+                    .map_while(Result::ok)
+                    .collect::<Vec<_>>()
+            }),
+            None => std::thread::spawn(Vec::new),
+        };
         match listener.accept(drv, Duration::from_secs(30)) {
             Ok((c, hello, _)) => {
                 assert_eq!(hello.pid, app.id());
@@ -207,8 +240,8 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 
 /// The chat page as the user sees it: the agent's mark before its answer (its initials and
 /// Claude's logo, drawn from the chat's header), the composer's buttons no hub op answers
-/// hidden ("+"; "/" while the agent named no commands; the work mode is shown, wired) and v2's strings in Turkish for a Turkish
-/// user.
+/// hidden ("/" while the agent named no commands; "+" and the work mode are shown, wired) and
+/// v2's strings in Turkish for a Turkish user.
 #[test]
 fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turkish() {
     let s = Scratch::new();
@@ -248,9 +281,12 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
             "no initials in {mark}"
         );
         assert!(mark.contains("<image"), "no logo in the mark: {mark}");
-        for b in ["attach", "commands"] {
-            assert_eq!(seen[b], "none", "{b} is shown: {seen}");
-        }
+        // "/" with no commands named; "+" is wired (attach.pick): shown.
+        assert_eq!(seen["commands"], "none", "commands is shown: {seen}");
+        assert_ne!(
+            seen["attach"], "none",
+            "the attach button is hidden: {seen}"
+        );
         // The work mode is wired (chat.option): shown, the agent offering its modes.
         assert_ne!(seen["mode"], "none", "the work mode is hidden: {seen}");
         assert_ne!(seen["go"], "none", "the send button stays: {seen}");
@@ -487,6 +523,79 @@ fn a_pasted_image_goes_with_the_message() {
         )?;
         let echo = echo.as_str().unwrap_or_default();
         assert_eq!(echo.matches("[image ").count(), 1, "one image went: {echo}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The composer's "+" (shown) opens the system's file picker (`attach.pick`, reported as
+/// `pick_files`); under the driver no panel opens and `files.pick` gives the paths instead. A
+/// picker closed with nothing picked changes nothing. Each file picked is a chip at once, of
+/// any size (it goes by its path: the hub reads it), and goes with the next message: the agent
+/// gets each as a link to it (the hub gives a file by its path so, an image too). A folder
+/// picked is not taken, and the box says why.
+#[test]
+fn files_picked_with_the_plus_go_with_the_message_by_their_path() {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.work()).unwrap();
+    let big = s.work().join("big.pdf");
+    std::fs::write(&big, vec![0u8; 20 * 1024 * 1024]).unwrap();
+    let shot = s.work().join("shot.png");
+    std::fs::write(&shot, [137, 80, 78, 71, 13, 10, 26, 10]).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let after = r.seq()?;
+        let pressed = r.call(
+            "island.eval",
+            json!({"js": "const b = document.querySelector('#bar [data-act=attach]'); \
+                if (!b) return 'none'; if (b.offsetParent === null) return 'hidden'; \
+                b.click(); return 'pressed';"}),
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_files", after)?;
+        r.call("files.pick", json!({"paths": []}))?;
+        let picked = r.event("files_picked", after)?;
+        assert_eq!(picked["count"], 0, "{picked}");
+        let after = r.seq()?;
+        let folder = s.work().display().to_string();
+        r.call(
+            "files.pick",
+            json!({"paths": [big.display().to_string(), shot.display().to_string(), folder]}),
+        )?;
+        let picked = r.event("files_picked", after)?;
+        assert_eq!(picked["count"], 3, "{picked}");
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach",
+                "until": "return document.querySelectorAll('#composer .fa-attach .fa-chip.ready').length === 2 || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no chips for the picked files: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
+                "text": "Klasör eklenemez", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the box does not say a folder is not taken: {e}"))?;
+        let chips = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify([...document.querySelectorAll('#composer .fa-attach .fa-chip')]\
+                .map(c => c.textContent));"}),
+        )?;
+        assert_eq!(chips, json!("[\"▤big.pdf✕\",\"▤shot.png✕\"]"));
+        send(&r, "seçtim")?;
+        let echo = drawn(&r, "[link shot.png file://")?;
+        assert!(
+            echo.contains("echo: seçtim [link big.pdf file://"),
+            "{echo}"
+        );
+        let left = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#composer .fa-attach .fa-chip').length;"}),
+        )?;
+        assert_eq!(left, 0);
         Ok(())
     })();
     r.end(steps, "quit");
@@ -3849,6 +3958,38 @@ fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
         Ok(())
     })();
     r.end(steps, "quit");
+}
+
+/// An app whose stdout and stderr were closed (the terminal or the runner that started it
+/// gone) goes on: its event lines and its notes go nowhere, nothing panics. A chat is started
+/// and answered and the app quits with 0; then, in a second run, the runner itself goes away
+/// (its note to stderr is the app's last word) and the app still ends with 0, not aborted.
+#[test]
+fn an_app_whose_stdout_and_stderr_are_closed_goes_on_and_ends_cleanly() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_unread(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        chat(&r, "merhaba")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+
+    let r = Run::start_unread(&s, &drv);
+    r.event("ready", 0).unwrap();
+    r.c.close();
+    let Run { mut app, .. } = r;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let pid = app.id();
+    std::thread::spawn(move || {
+        let _ = tx.send(app.wait());
+    });
+    let status = rx
+        .recv_timeout(Duration::from_secs(30))
+        .unwrap_or_else(|_| panic!("the app (pid {pid}) did not end once the runner went away"))
+        .unwrap();
+    assert!(status.success(), "exit {status:?}");
 }
 
 /// The window opens where it was when it last closed (`<root>/app/window.json`): the first run

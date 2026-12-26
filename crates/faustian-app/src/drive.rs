@@ -275,7 +275,7 @@ mod on {
             match msg {
                 Msg::Req(req) => call(req, this, cx),
                 Msg::Closed => {
-                    eprintln!("faustian-app: the test runner went away");
+                    faustian_app::errln!("faustian-app: the test runner went away");
                     let _ = cx.update(|_, cx| cx.quit());
                     return;
                 }
@@ -465,6 +465,23 @@ mod on {
             "folder.pick" => {
                 let path = p["path"].as_str().map(str::to_string);
                 let done = this.update(cx, |w, _| w.folder_picked(path));
+                with(|d| {
+                    d.send(match done {
+                        Ok(()) => Response::ok(re, json!({})),
+                        Err(e) => Response::err(re, "gone", e.to_string()),
+                    })
+                })
+            }
+            // The files the system's picker would give after the chat page's "+" (no panel
+            // opens under the driver): `{paths}`, none for a closed picker.
+            "files.pick" => {
+                let paths = p["paths"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect();
+                let done = this.update(cx, |w, _| w.files_picked(paths));
                 with(|d| {
                     d.send(match done {
                         Ok(()) => Response::ok(re, json!({})),

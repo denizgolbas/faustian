@@ -224,6 +224,19 @@ pub struct ChatsHistoryArgs {
 /// `chats.history` data.
 pub type ChatsHistoryData = Vec<ChatSummary>;
 
+/// `chats.search` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatsSearchArgs {
+    /// What to look for: 1 to 200 characters, spaces around it ignored (none left: bad_args).
+    pub text: String,
+    /// At most this many rows (50 by default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u64>,
+}
+
+/// `chats.search` data.
+pub type ChatsSearchData = Vec<SearchRow>;
+
 /// `chat.read` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatReadArgs {
@@ -2885,6 +2898,28 @@ pub const OPS: &[OpInfo] = &[
         description: "The closed chats, newest first (by lastActivity): the rows chats.list has for open ones. chat.resume opens one again.",
         args: &[
             ArgInfo { name: "limit", kind: "integer", required: false, cli: false, description: "At most this many (all by default)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chats.search",
+        area: "chats",
+        grant: "read",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the history view's search box"),
+        description: "The chats, open and closed, whose name (nickname or title) or messages hold a text, letters' case aside (Turkish i, dotted or not, as i); the most recently active first (by lastActivity), one row a chat. A chat matches by its name first, else by its newest user or agent message holding the text. Each row says where, with a short quote around the match (at most 40 characters before it and 80 after, on one line, … where cut).",
+        args: &[
+            ArgInfo { name: "text", kind: "string", required: true, cli: false, description: "What to look for: 1 to 200 characters, spaces around it ignored (none left: bad_args)." },
+            ArgInfo { name: "limit", kind: "integer", required: false, cli: false, description: "At most this many rows (50 by default)." },
         ],
         has_data: true,
     },
