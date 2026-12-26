@@ -50,10 +50,14 @@ const IDLE_TICK: Duration = Duration::from_secs(1);
 /// How long the tick stays at [`TICK`] after a wake: an answer is often followed by more.
 const LINGER: Duration = Duration::from_millis(500);
 
+/// Whether what comes wakes the tick ([`faustian_app::wake`]): on macOS only. On Windows and
+/// Linux the tick is a plain [`TICK`], as before wakes came: there the pages were seen not to
+/// keep up with a woken tick (Windows' drive tests timed out on page answers with wakes, and
+/// passed without them).
+const WAKES: bool = cfg!(target_os = "macos");
+
 /// The tick's wait now: [`TICK`] while the window ticks often or for [`LINGER`] after a wake,
-/// else [`IDLE_TICK`], on macOS. On Windows and Linux it stays at [`TICK`]: the window is shown
-/// there, and its pages were seen not to keep up at the slow tick (the drive tests on Windows
-/// waited 90 s for a page once it was in); a wake still runs it at once.
+/// else [`IDLE_TICK`], on macOS. On Windows and Linux it stays at [`TICK`] ([`WAKES`]).
 fn tick_wait(often: bool, lingering: bool) -> Duration {
     if often || lingering || !cfg!(target_os = "macos") {
         TICK
@@ -476,16 +480,22 @@ impl AppWindow {
         .detach();
         // The pages' messages and drops wake the tick (the hub thread and the panes do it
         // themselves, the driver too).
-        fa_island_host::on_report(faustian_app::wake::wake);
+        if WAKES {
+            fa_island_host::on_report(faustian_app::wake::wake);
+        }
         cx.spawn_in(window, async move |this, cx| {
             // At TICK at first, while the window ticks often, and for LINGER after each wake.
             let (mut often, mut linger) = (true, Instant::now() + LINGER);
             loop {
                 let wait = tick_wait(often, Instant::now() < linger);
-                tokio::select! {
-                    biased;
-                    _ = faustian_app::wake::woken() => linger = Instant::now() + LINGER,
-                    _ = cx.background_executor().timer(wait) => {}
+                if WAKES {
+                    tokio::select! {
+                        biased;
+                        _ = faustian_app::wake::woken() => linger = Instant::now() + LINGER,
+                        _ = cx.background_executor().timer(wait) => {}
+                    }
+                } else {
+                    cx.background_executor().timer(wait).await;
                 }
                 let Ok(window_often) = this.update_in(cx, |this, window, cx| {
                     this.tick(window, cx);
@@ -1894,9 +1904,11 @@ mod tests {
     use super::*;
 
     /// The tick is at TICK while the window ticks often or lingers after a wake; idle, it slows
-    /// to IDLE_TICK on macOS only, and stays at TICK on Windows and Linux.
+    /// to IDLE_TICK on macOS only, and stays at TICK on Windows and Linux, where nothing wakes
+    /// it either.
     #[test]
     fn an_idle_tick_slows_on_macos_only() {
+        assert_eq!(WAKES, cfg!(target_os = "macos"));
         assert_eq!(tick_wait(true, false), TICK);
         assert_eq!(tick_wait(false, true), TICK);
         let idle = if cfg!(target_os = "macos") {
