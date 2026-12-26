@@ -14,6 +14,7 @@ use fa_shell_live::{ShellIn, ToWindow};
 use faustian_hub_client::{
     Account, AppHub, ConnectError, HubClient, HubOpts, HubProgram, StartError,
 };
+use faustian_link::{StreamItem, Subscription};
 use s1_bridge::envelope::Envelope;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -30,6 +31,12 @@ pub enum FromHub {
     Ready { accounts: Vec<Account> },
     /// No connection: the CLI word (`not-running`, `failed`, …) and the reason.
     Failed { word: String, why: String },
+    /// The connection dropped after it was made (the hub died or stopped); the link is
+    /// connecting again, starting a hub that crashed ([`watch`]). `why`: the link's reason.
+    Lost { why: String },
+    /// Connected again after [`FromHub::Lost`]; the accounts read anew. The panes' streams
+    /// come back on their own (faustian-link re-opens them; a new hub answers `reset`).
+    Back { accounts: Vec<Account> },
     /// `agent.start` made this chat ([`ToHub::StartChat`]).
     Chat { chat: String },
     /// `agent.start` failed.
@@ -158,6 +165,8 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                 if tx.send(msg).is_err() {
                     return;
                 }
+                // The connection from now on: dropped, back, or gone for good.
+                tokio::spawn(watch(app.clone(), tx.clone()));
                 // Each request on its own task: a slow call never holds up the next one.
                 while let Some(what) = asks.recv().await {
                     if let ToHub::Close = what {
@@ -179,6 +188,52 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
         })
         .expect("a thread can be spawned");
     HubThread { rx, tx: ask }
+}
+
+/// The kind of hub event [`watch`] subscribes to: one the hub never sends, so its stream carries
+/// only the connection's own news.
+const NO_EVENTS: &str = "faustian-app.link";
+
+/// Follows the connection while the app runs: a stream of no events (`events.subscribe` for
+/// [`NO_EVENTS`]) still says when the link drops ([`FromHub::Lost`]) and when it is back, to the
+/// same hub or to a new one ([`FromHub::Back`], the accounts read again). It ends when the
+/// stream does: the link closed (the window is closing) or reconnecting gave up
+/// ([`FromHub::Failed`]).
+async fn watch(app: AppHub, tx: mpsc::Sender<FromHub>) {
+    let mut args = serde_json::Map::new();
+    args.insert("kinds".into(), json!([NO_EVENTS]));
+    let mut events = match app.hub().subscribe(Subscription::events(args)).await {
+        Ok((_, events)) => events,
+        Err(e) => {
+            eprintln!("faustian-app: the connection is not followed: {e}");
+            return;
+        }
+    };
+    let mut lost = false;
+    while let Some(item) = events.next().await {
+        let msg = match item {
+            StreamItem::Disconnected(e) if !lost => {
+                lost = true;
+                FromHub::Lost { why: e.to_string() }
+            }
+            StreamItem::Resumed { .. } | StreamItem::Reset(_) if lost => {
+                lost = false;
+                match app.accounts().await {
+                    Ok(accounts) => FromHub::Back { accounts },
+                    Err(e) => failed(&e),
+                }
+            }
+            StreamItem::End(e) => {
+                // The window's own close ends the link too; it no longer listens by then.
+                let _ = tx.send(failed(&e));
+                return;
+            }
+            _ => continue,
+        };
+        if tx.send(msg).is_err() {
+            return;
+        }
+    }
 }
 
 /// `why`: what happened and what to do, in a sentence the window shows, then the detail.
@@ -388,6 +443,18 @@ pub fn status_text_in(turkish: bool, msg: Option<&FromHub>) -> String {
             [one] => format!("{ready} · {}", one.label.as_deref().unwrap_or(&one.id)),
             many => format!("{ready} · {} {}", many.len(), say("hesap", "accounts")),
         },
+        // Said until the connection is back, which needs nothing from the user.
+        Some(FromHub::Lost { .. }) => say(
+            "hub: bağlantı koptu, yeniden bağlanıyor…",
+            "hub: the connection dropped, connecting again…",
+        )
+        .into(),
+        Some(FromHub::Back { accounts }) => status_text_in(
+            turkish,
+            Some(&FromHub::Ready {
+                accounts: accounts.clone(),
+            }),
+        ),
         // What happened and what to do; the detail is under the top bar.
         Some(FromHub::Failed { why, .. }) => {
             format!("hub: {}", why.lines().next().unwrap_or(""))
@@ -434,6 +501,24 @@ mod tests {
                 accounts: vec![account("a", None), account("b", None)]
             })),
             "hub: hazır · 2 hesap"
+        );
+        let lost = FromHub::Lost {
+            why: "disconnected: eof".into(),
+        };
+        assert_eq!(
+            status_text(Some(&lost)),
+            "hub: bağlantı koptu, yeniden bağlanıyor…"
+        );
+        assert_eq!(
+            status_text_in(false, Some(&lost)),
+            "hub: the connection dropped, connecting again…"
+        );
+        assert_eq!(
+            status_text(Some(&FromHub::Back {
+                accounts: vec![account("w", Some("İş"))]
+            })),
+            "hub: hazır · İş",
+            "back as it was"
         );
         let failed = FromHub::Failed {
             word: "not-running".into(),
