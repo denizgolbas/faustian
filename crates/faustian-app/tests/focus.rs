@@ -467,11 +467,7 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
         )?;
 
         // The second, from the shell's new agent dialog (⌘Enter starts it).
-        let t1 = last_seq()?;
-        shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-             .find((x) => x.textContent.includes('Yeni ajan')); b.click(); return true;",
-        )?;
+        let t1 = Driven { c: &c }.new_agent_clicked()?;
         call(
             "island.wait_for",
             json!({"island": "shell", "selector": "textarea.txt", "timeout_ms": WAIT_MS}),
@@ -623,10 +619,7 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
 
         // From its button in the list's column (a click is the browser's Enter on a focused
         // button): Escape puts focus back on the button.
-        d.shell(
-            "const b = [...document.querySelectorAll('#root .inbox button')]\
-             .find((x) => x.textContent.includes('Yeni ajan')); b.focus(); b.click(); return true;",
-        )?;
+        d.new_agent()?;
         d.there("shell", "textarea.txt")?;
         let a = d.shell(ACTIVE_JS)?;
         assert_eq!(a["tag"], "TEXTAREA", "the dialog did not take focus: {a}");
@@ -1024,18 +1017,8 @@ fn a_team_chats_menu_is_walked_with_the_keyboard() {
     driven(|d| {
         d.event("hub_ready", 0)?;
         d.event("ready", 0)?;
-        // A chat with its team on, from the new agent dialog (whose button is there once the
-        // page drew its list's column).
-        d.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": "#root .inbox", "text": "Yeni ajan",
-                "timeout_ms": WAIT_MS}),
-        )?;
-        let t = d.last_seq()?;
-        d.shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find((x) => x.textContent.includes('Yeni ajan')); b.click(); return true;",
-        )?;
+        // A chat with its team on, from the new agent dialog.
+        let t = d.new_agent_clicked()?;
         d.there("shell", ".na-modal .team [role=switch]")?;
         d.shell(
             "document.querySelector('.na-modal .team [role=switch]').click(); \
