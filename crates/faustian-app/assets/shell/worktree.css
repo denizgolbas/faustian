@@ -50,6 +50,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The history's figures the hub does not keep yet: one line in their place (fa-shell-pane's
+   `figures: false`), not tiles of zeros. */
+.ajanlar.hs .hs-cen > .fa-nofig { margin: 14px 20px 0; }
 /* The new agent dialog's account card: what it says (left) and its model (right) share a line
    while they fit; else the model goes under it, still on the right, and a text too long for the
    card alone is cut with "…". v2's line never wraps: "Kurulum gerekli · bağdaştırıcı" pushed
