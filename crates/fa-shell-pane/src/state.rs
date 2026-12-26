@@ -1554,10 +1554,12 @@ pub fn diff_lines(old_text: &str, new_text: &str) -> (u64, u64) {
 
 /// What a chat's edits changed, file by file (v2's `detail.changes`, the right panel's
 /// "Değişiklikler"): `{path, dir, name, add, del, item}` from the tool items' diffs, the file
-/// changed last first; `dir` is the folder within `cwd` (with its "/", empty at its top) or the
-/// whole one outside it; `item` the id of the item that changed it last (the app's own field:
-/// a click on the row shows that card in the chat).
-pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
+/// changed last first; `dir` is the folder within the chat's (with its "/", empty at its top) or
+/// the whole one outside it; `item` the id of the item that changed it last (the app's own
+/// field: a click on the row shows that card in the chat). `cwds` are the chat's folder as
+/// said, then as its agent may say it (its real path: macOS's `/tmp` is `/private/tmp`); the
+/// first one a path is in is its top.
+pub fn changes(items: &[Value], cwds: &[&str]) -> Vec<Value> {
     // path -> (added, removed, the n of its last change, that item's id)
     let mut files: Vec<(String, u64, u64, u64, Value)> = Vec::new();
     for (i, item) in items.iter().enumerate() {
@@ -1584,14 +1586,15 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
         }
     }
     files.sort_by_key(|f| std::cmp::Reverse(f.3));
-    let top = cwd.trim_end_matches('/');
     files
         .into_iter()
         .map(|(path, add, del, _, item)| {
-            let inside = path
-                .strip_prefix(top)
-                .filter(|r| !top.is_empty() && r.starts_with('/'))
-                .map(|r| &r[1..]);
+            let inside = cwds.iter().find_map(|cwd| {
+                let top = cwd.trim_end_matches('/');
+                path.strip_prefix(top)
+                    .filter(|r| !top.is_empty() && r.starts_with('/'))
+                    .map(|r| &r[1..])
+            });
             let shown = inside.unwrap_or(&path);
             let (dir, name) = match shown.rfind('/') {
                 Some(i) => (&shown[..=i], &shown[i + 1..]),
