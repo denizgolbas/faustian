@@ -99,18 +99,48 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
             }
             Err(e) => (say)("team.unavailable", json!({"error": e.to_string()})),
         }
-        // Signed in or out in a terminal: seen as it happens ([`crate::signins`]).
+        // Signed in or out in a terminal: seen as it happens ([`crate::signins`]). Without a
+        // watch, or when the system stops giving one, it says so once and the accounts are
+        // read when asked.
         let (seen_tx, mut seen) = tokio::sync::mpsc::unbounded_channel();
-        let watch = crate::signins::watch(root.path(), seen_tx);
-        if watch.is_none() {
-            (say)("accounts.unwatched", json!({}));
-        }
+        let mut told = false;
+        let mut watch = match crate::signins::watch(root.path(), seen_tx) {
+            Ok(w) => Some(w),
+            Err(e) => {
+                (say)("accounts.unwatched", json!({"error": e}));
+                told = true;
+                None
+            }
+        };
         let me = ops.clone();
+        let tell = say.clone();
         tokio::spawn(async move {
-            while seen.recv().await.is_some() {
+            use crate::signins::Seen;
+            let mut changed = true;
+            loop {
+                if changed {
+                    if let Some(e) = watch.as_mut().and_then(crate::signins::Watch::follow)
+                        && !std::mem::replace(&mut told, true)
+                    {
+                        (tell)("accounts.unwatched", json!({"error": e}));
+                    }
+                    me.accounts_seen();
+                }
+                let Some(first) = seen.recv().await else {
+                    break;
+                };
                 // A burst of writes is looked at once.
-                while seen.try_recv().is_ok() {}
-                me.accounts_seen();
+                changed = false;
+                for s in std::iter::once(first).chain(std::iter::from_fn(|| seen.try_recv().ok())) {
+                    match s {
+                        Seen::Changed => changed = true,
+                        Seen::Failed(e) => {
+                            if !std::mem::replace(&mut told, true) {
+                                (tell)("accounts.unwatched", json!({"error": e}));
+                            }
+                        }
+                    }
+                }
             }
         });
         let loaded = ops.load();

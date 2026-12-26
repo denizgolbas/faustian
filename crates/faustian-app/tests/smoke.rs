@@ -23,11 +23,20 @@ fn the_window_opens_and_the_shell_is_ready() {
         .iter()
         .filter_map(|v| v["event"].as_str().map(str::to_string))
         .collect();
-    // The hub and the page answer in either order.
-    names[2..].sort();
+    // The hub and the page answer in either order; then the run quits, telling the hub as a
+    // closed window does (`closed`).
+    if names.len() >= 4 {
+        names[2..4].sort();
+    }
     assert_eq!(
         names,
-        ["window_open", "island_created", "hub_ready", "ready"],
+        [
+            "window_open",
+            "island_created",
+            "hub_ready",
+            "ready",
+            "closed"
+        ],
         "{stdout}"
     );
 }
@@ -46,8 +55,9 @@ fn a_smoke_run_that_is_not_ready_in_time_fails() {
     );
 }
 
-/// A hidden run ends on its own timer (`timeout_quit`, exit 0), well before the backstop that
-/// ends a run whose loop never started (`exit_backstop`, `timeout_exit`, exit 1).
+/// A hidden run ends on its own timer (`timeout_quit`, then `closed`: the hub is told as when the
+/// window closes; exit 0), well before the backstop that ends a run whose loop never started
+/// (`exit_backstop`, `timeout_exit`, exit 1).
 #[cfg(target_os = "macos")]
 #[test]
 fn a_hidden_run_ends_on_its_timer_before_the_backstop() {
@@ -64,8 +74,8 @@ fn a_hidden_run_ends_on_its_timer_before_the_backstop() {
         .filter_map(|v| v["event"].as_str().map(str::to_string))
         .collect();
     assert_eq!(
-        names.last().map(String::as_str),
-        Some("timeout_quit"),
+        names[names.len().saturating_sub(2)..],
+        ["timeout_quit", "closed"],
         "{stdout}"
     );
     assert!(!names.iter().any(|n| n == "timeout_exit"), "{stdout}");
