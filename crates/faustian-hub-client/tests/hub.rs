@@ -750,6 +750,46 @@ async fn a_hub_older_than_the_link_speaks_is_reported() {
     assert!(scratch.starter.spawned().is_empty());
 }
 
+/// A hub that closes the first connections at once (one stopping as it is reached; seen on
+/// Windows as "the pipe is being closed", os error 232): the first connection is tried again,
+/// a few times, and the next answer is taken; one that only ever closes is given up on soon,
+/// the error saying how often and what `hub.json` says. Nothing is started meanwhile.
+#[tokio::test]
+async fn a_hub_that_closes_the_first_connections_is_tried_again_a_few_times() {
+    let welcome = format!(
+        r#"{{"t":"welcome","protocol":{},"features":[],"client":"w1"}}"#,
+        faustian_proto::PROTOCOL
+    );
+    let scratch = Scratch::new();
+    let (fake, seen) = Fake::closing(&scratch.root(), 2, welcome.clone()).await;
+    let link = ensure_running(&scratch.opts(false))
+        .await
+        .expect("the third answers");
+    assert_eq!(seen.load(std::sync::atomic::Ordering::Relaxed), 3);
+    link.close().await;
+    drop(fake);
+
+    let scratch = Scratch::new();
+    let (_fake, seen) = Fake::closing(&scratch.root(), usize::MAX, welcome).await;
+    let began = Instant::now();
+    let err = fails(ensure_running(&scratch.opts(false)).await);
+    let tries = faustian_hub_client::client::CLOSED_WAITS_MS.len() + 1;
+    assert_eq!(seen.load(std::sync::atomic::Ordering::Relaxed), tries);
+    assert!(
+        began.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        began.elapsed()
+    );
+    let said = err.to_string();
+    assert!(
+        said.contains(&format!(
+            "closed before its welcome {tries} times while connecting"
+        )) && said.contains("no hub.json"),
+        "{err:?}"
+    );
+    assert!(scratch.starter.spawned().is_empty(), "nothing started");
+}
+
 /// A stale `hub.json` naming another process (pid 1) beside a silent listener: the report names
 /// no pid, so `faustian hub stop --kill` is never offered for a process that is not the hub.
 #[tokio::test]
@@ -1116,6 +1156,72 @@ impl Drop for Fake {
 }
 
 impl Fake {
+    /// A listener at the root's address that closes the first `close` connections as soon as
+    /// it has them, then answers each with `welcome`; and how many it has had.
+    async fn closing(
+        root: &Root,
+        close: usize,
+        welcome: String,
+    ) -> (Fake, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let seen = Arc::new(AtomicUsize::new(0));
+        let count = seen.clone();
+        let welcome: &'static str = Box::leak(welcome.into_boxed_str());
+        // Closed at once, or welcomed and read until the other side goes.
+        async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+            mut s: S,
+            close: bool,
+            welcome: &'static str,
+        ) {
+            if close {
+                return;
+            }
+            let _ = s.write_all(format!("{welcome}\n").as_bytes()).await;
+            let mut b = [0u8; 4096];
+            while matches!(s.read(&mut b).await, Ok(n) if n > 0) {}
+        }
+        let address = root.address();
+        #[cfg(unix)]
+        let task = {
+            let faustian_link::discover::Address::Socket(path) = address else {
+                unreachable!()
+            };
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let l = tokio::net::UnixListener::bind(&path).unwrap();
+            tokio::spawn(async move {
+                while let Ok((s, _)) = l.accept().await {
+                    let n = count.fetch_add(1, Ordering::Relaxed);
+                    tokio::spawn(serve(s, n < close, welcome));
+                }
+            })
+        };
+        #[cfg(windows)]
+        let task = {
+            use tokio::net::windows::named_pipe::ServerOptions;
+            let faustian_link::discover::Address::Pipe(name) = address else {
+                unreachable!()
+            };
+            let mut server = ServerOptions::new()
+                .first_pipe_instance(true)
+                .create(&name)
+                .unwrap();
+            tokio::spawn(async move {
+                loop {
+                    if server.connect().await.is_err() {
+                        return;
+                    }
+                    let conn =
+                        std::mem::replace(&mut server, ServerOptions::new().create(&name).unwrap());
+                    let n = count.fetch_add(1, Ordering::Relaxed);
+                    tokio::spawn(serve(conn, n < close, welcome));
+                }
+            })
+        };
+        (Fake { task }, seen)
+    }
+
     async fn listen(root: &Root, welcome: Option<&'static str>) -> Fake {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(

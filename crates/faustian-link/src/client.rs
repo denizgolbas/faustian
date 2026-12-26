@@ -587,7 +587,7 @@ async fn handshake_inner(opts: &ConnectOpts) -> Result<Conn, LinkError> {
         }
         Ok(None) => {
             return Err(LinkError::NotRunning(
-                "the hub closed the connection before its welcome".into(),
+                crate::error::CLOSED_BEFORE_WELCOME.into(),
             ));
         }
         Err(e) => return Err(read_error(e)),
