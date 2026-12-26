@@ -8,12 +8,16 @@
 //!   with `call_raw`, answered as [`HubIn::Reply`] by tag);
 //! - [`Out::App`]: what only the window can do (show a chat over the page's slot, …); every
 //!   answered call on a chat comes as [`App::Called`], done or with its error.
+//! - The page's `attach.begin`, `attach.chunk`, `attach.end` (an image pasted or dropped in the
+//!   new agent dialog, `assets/shell/attach.js`) are answered here
+//!   ([`fa_chat_pane::attach::Attachments`]); a whole one is given to v2 as one of the dialog's
+//!   files (`newFiles {files: [{name, path}]}`, its path the image's token).
 //!
 //! | hub op | when | comes back as |
 //! |---|---|---|
 //! | `events.subscribe {kinds: ["chat.list", "chat.gone"]}` | [`ShellPane::start`] | [`HubIn::List`] each time the list changes (its answer's list first; a reset's list); [`HubIn::Gone`]: a shown chat that left gives way to the open chat that did something last ([`App::Show`]), or [`App::Hide`] when none is left |
 //! | `accounts.list` | [`ShellPane::start`] | [`HubIn::Reply`] |
-//! | `agent.start {account, folder, prompt?, nickname?}` | the new agent dialog, [`ShellPane::start_agent`] | [`HubIn::Reply`]: [`App::Started`] and the chat shown |
+//! | `agent.start {account, folder, prompt?, nickname?, attachments?}` | the new agent dialog (`attachments`: the images pasted or dropped there, `newStart {files}`), [`ShellPane::start_agent`] | [`HubIn::Reply`]: [`App::Started`] and the chat shown |
 //! | `chat.close {chat, stop?}` | a row's `close`, [`ShellPane::close`] | when it was shown, the open chat that did something last is shown ([`App::Show`]), or [`App::Hide`] when none is left; [`App::Called`] with its error (`NEEDS_CONFIRM` for one at work without `stop`) |
 //! | `chat.forget {chat}` | `forget`, [`ShellPane::forget`] | it leaves the history; when it was shown, as for `chat.close` |
 //! | `chat.rename {chat, nickname}` | `rename`, [`ShellPane::rename`] | its rows redrawn with the nickname (the hub sends no list for it) |
@@ -24,7 +28,7 @@
 //! | `chats.history` | the new agent dialog's `newEarlier {account, cwd}` ("Şuradan devam") | `newEarlier {account, cwd, list}` to the dialog: that account's closed chats in that folder ([`state::earlier`]) |
 //! | `accounts.list` | `act: "handover"` ("Devret", "Başka hesapla" on a limit), `resumeOther` (history's "Başka hesapla devam et") | `shell.pageMsg {page: "handover"}`: the page's account menu (`assets/shell/handover.js`), every other account, one signed out or at its limit not to be picked |
 //! | `chat.handover {chat, account, way?}` (a closed chat `chat.resume`d first) | `handoverTo {chat, account, way?}` (the account picked in that menu, then "summary" or "transcript") | [`App::Called`], then the new chat shown |
-//! | `chat.resume {chat}`, then `chat.send {chat, text}` | `newStart {resume, task?}` (an earlier chat picked in the dialog) | the dialog closes (`newDone`), the chat shown, its task sent; or the dialog says why |
+//! | `chat.resume {chat}`, then `chat.send {chat, text, attachments?}` | `newStart {resume, task?, files?}` (an earlier chat picked in the dialog) | the dialog closes (`newDone`), the chat shown, its task sent; or the dialog says why |
 //! | `chat.page {chat, limit: 200, before?}`, page by page to the chat's start | [`ShellPane::background`], which the host calls after each step: a chat just shown, and again once its turn is over and it changed | the right panel's changed files (`areaData.detail.changes`, [`state::changes`]) |
 
 pub mod pane;

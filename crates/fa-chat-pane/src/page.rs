@@ -4,13 +4,29 @@
 //! `extension/media` (as `crates/s3-chats` does) under a prefix it picks. This module gives
 //! the page skeleton and the shim, [`COMPAT_JS`] (`assets/chat-compat.js`).
 
-/// The shim between v2's `chat.js` and bridge v1.
-pub const COMPAT_JS: &str = include_str!("../assets/chat-compat.js");
+/// The shim between v2's `chat.js` and bridge v1; the image tray ([`ATTACH_TRAY_JS`]) comes
+/// first in it.
+pub const COMPAT_JS: &str = concat!(
+    include_str!("../assets/attach-tray.js"),
+    include_str!("../assets/chat-compat.js")
+);
+
+/// Images added to a message (`assets/attach-tray.js`): their chips and their hand-over to the
+/// host over bridge v1 (`attach.*`). The chat page has it in [`COMPAT_JS`]; the shell page's
+/// new agent dialog serves it on its own.
+pub const ATTACH_TRAY_JS: &str = include_str!("../assets/attach-tray.js");
+
+/// The tray's chips (`assets/attach-tray.css`); in [`PANE_CSS`] too.
+pub const ATTACH_TRAY_CSS: &str = include_str!("../assets/attach-tray.css");
 
 /// fa-chat-pane's rules over v2's chat page (`assets/chat-pane.css`): it hides the buttons
 /// nothing answers yet (the composer's "+", "/" and work mode; a change's "Kodda aç" and
 /// "Geri al"), and a file path no longer looks like a link.
-pub const PANE_CSS: &str = include_str!("../assets/chat-pane.css");
+pub const PANE_CSS: &str = concat!(
+    include_str!("../assets/chat-pane.css"),
+    "\n",
+    include_str!("../assets/attach-tray.css")
+);
 
 /// v2's chat stylesheets, in the order v2's shell gives them to a chat frame.
 pub const CHAT_CSS: [&str; 4] = [

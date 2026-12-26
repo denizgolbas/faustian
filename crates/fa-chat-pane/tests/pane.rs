@@ -1298,6 +1298,51 @@ fn a_chat_that_waits_for_a_sign_in_offers_neither_to_go_on_nor_to_start_again() 
     }
 }
 
+/// An image taken off the page (its ✕) is not said to the host; once a message goes, the whole
+/// ones it did not name are dropped, so they no longer count toward the most kept.
+#[test]
+fn images_taken_off_the_page_go_once_a_message_went() {
+    let mut pane = ChatPane::new(CHAT);
+    let ask = |id: u32, t: &str, b: Value| Envelope::request(t, id, Some(b));
+    let ok = |out: Vec<Out>| match out.as_slice() {
+        [Out::Page(env)] => env.ok == Some(true),
+        _ => panic!("{out:?}"),
+    };
+    let whole = |pane: &mut ChatPane| {
+        let r = pane.on_page(&ask(
+            1,
+            "attach.begin",
+            json!({"name": "a.png", "mime": "image/png", "size": 3}),
+        ));
+        let token = match r.as_slice() {
+            [Out::Page(env)] => env.b.as_ref().unwrap()["token"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+            _ => panic!("{r:?}"),
+        };
+        let chunk = json!({"token": token, "seq": 0, "data": "AQID"});
+        assert!(ok(pane.on_page(&ask(2, "attach.chunk", chunk))));
+        assert!(ok(pane.on_page(&ask(
+            3,
+            "attach.end",
+            json!({"token": token})
+        ))));
+    };
+    for _ in 0..10 {
+        whole(&mut pane);
+    }
+    let eleventh = json!({"name": "b.png", "mime": "image/png", "size": 3});
+    assert!(!ok(pane.on_page(&ask(4, "attach.begin", eleventh.clone()))));
+    // All ten taken off; a message without them goes.
+    let out = pane.on_page(&Envelope::event(
+        "chat.send",
+        Some(json!({"text": "hi", "attachments": []})),
+    ));
+    assert!(matches!(out.as_slice(), [Out::Hub(c)] if c.args.get("attachments").is_none()));
+    assert!(ok(pane.on_page(&ask(5, "attach.begin", eleventh))));
+}
+
 /// An image pasted or dropped on the page (attach.begin, attach.chunk in order, attach.end)
 /// goes with the next message as the hub's `{name, mimeType, data}`; what the hub would not take
 /// is refused at once, and a message the hub refuses comes back to the message box.

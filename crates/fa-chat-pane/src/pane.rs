@@ -655,6 +655,8 @@ impl ChatPane {
                     .filter_map(Value::as_str)
                     .collect();
                 let images = self.attachments.take(&tokens);
+                // The others whole were taken off the page.
+                self.attachments.drop_ended();
                 let mut args = json!({
                     "chat": self.chat,
                     "text": text,
@@ -679,40 +681,8 @@ impl ChatPane {
                     tag,
                 })]
             }
-            "attach.begin" if env.is_request() => {
-                let got = self.attachments.begin(
-                    b["name"].as_str().unwrap_or(""),
-                    b["mime"].as_str().unwrap_or(""),
-                    b["size"].as_u64().unwrap_or(0),
-                );
-                vec![post(match got {
-                    Ok(token) => {
-                        Envelope::reply_ok(env, "attach.begin", Some(json!({ "token": token })))
-                    }
-                    Err(why) => Envelope::reply_err(env, ErrorCode::Denied, Some(why.code())),
-                })]
-            }
-            "attach.chunk" if env.is_request() => {
-                let got = self.attachments.chunk(
-                    b["token"].as_str().unwrap_or(""),
-                    b["seq"].as_u64().unwrap_or(u64::MAX),
-                    b["data"].as_str().unwrap_or(""),
-                );
-                vec![post(match got {
-                    Ok(()) => Envelope::reply_ok(env, "attach.chunk", Some(json!({}))),
-                    Err(why) => Envelope::reply_err(env, ErrorCode::BadBody, Some(why.code())),
-                })]
-            }
-            // Whole: the hub keeps it once the message goes, so there is no path yet.
-            "attach.end" if env.is_request() => {
-                vec![post(
-                    match self.attachments.end(b["token"].as_str().unwrap_or("")) {
-                        Ok(()) => {
-                            Envelope::reply_ok(env, "attach.end", Some(json!({ "path": "" })))
-                        }
-                        Err(why) => Envelope::reply_err(env, ErrorCode::BadBody, Some(why.code())),
-                    },
-                )]
+            "attach.begin" | "attach.chunk" | "attach.end" if env.is_request() => {
+                self.attachments.answer(env).map(post).into_iter().collect()
             }
             "chat.cancel" => vec![Out::Hub(Call {
                 op: "chat.stop",

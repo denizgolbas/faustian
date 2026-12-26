@@ -11,6 +11,14 @@
 //! call although the call covers its whole interval. Late frames with less island work than
 //! the limit are counted too (`frames_late`), as context: something else made them late.
 //!
+//! A machine that draws late frames by itself (a shared CI runner does, several a second with
+//! no island work at all) also draws some of them while a pumping call is open, and each of
+//! those counts as over. So the report says how late frames were in both groups: the frames a
+//! call covered for more than the limit (`covered`: the only ones that can be over) and all
+//! the others (`rest`). Island work that delays frames shows as `covered` being late more
+//! often, or by more, than `rest`; the same share and the same intervals in both is the
+//! machine. The verdict (`frames_over`) is not changed by this.
+//!
 //! Calls may nest (WebView2 calls the IPC handler from inside the creation's message pump);
 //! the outer call covers the inner one.
 
@@ -38,8 +46,76 @@ pub struct CallStats {
 pub struct OverFrame {
     /// Frame number.
     pub frame: u64,
+    /// How long after the frame before it this one came.
+    pub interval_ms: f64,
     pub island_ms: f64,
     pub calls: Vec<(String, f64)>,
+}
+
+/// How late a group of frames was: the time from each frame to the one before it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Intervals {
+    pub frames: u64,
+    /// Frames that came more than 1.5 frame limits after the one before.
+    pub late: u64,
+    /// Whole milliseconds (a frame 17.9 ms after the last counts as 17).
+    pub p50_ms: u32,
+    pub p99_ms: u32,
+    pub max_ms: f64,
+}
+
+/// Frame intervals counted per whole millisecond, so that a long run keeps no list of frames.
+#[derive(Clone)]
+struct Histogram {
+    /// `by_ms[n]`: frames `n` ms after the one before; the last bucket takes all longer ones.
+    by_ms: Vec<u32>,
+    frames: u64,
+    late: u64,
+    max: Duration,
+}
+
+impl Default for Histogram {
+    fn default() -> Self {
+        Self {
+            by_ms: vec![0; 1001],
+            frames: 0,
+            late: 0,
+            max: Duration::ZERO,
+        }
+    }
+}
+
+impl Histogram {
+    fn add(&mut self, interval: Duration, late: bool) {
+        let ms = (interval.as_millis() as usize).min(self.by_ms.len() - 1);
+        self.by_ms[ms] += 1;
+        self.frames += 1;
+        self.late += u64::from(late);
+        self.max = self.max.max(interval);
+    }
+
+    /// The smallest interval that at least `percent` of the frames did not exceed.
+    fn percentile(&self, percent: u64) -> u32 {
+        let need = (self.frames * percent).div_ceil(100).max(1);
+        let mut seen = 0;
+        for (ms, n) in self.by_ms.iter().enumerate() {
+            seen += u64::from(*n);
+            if seen >= need {
+                return ms as u32;
+            }
+        }
+        0
+    }
+
+    fn stats(&self) -> Intervals {
+        Intervals {
+            frames: self.frames,
+            late: self.late,
+            p50_ms: self.percentile(50),
+            p99_ms: self.percentile(99),
+            max_ms: ms(self.max),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -50,6 +126,10 @@ pub struct Report {
     pub frames_over: u64,
     /// Late frames, whatever made them late.
     pub frames_late: u64,
+    /// The frames island calls covered for more than the limit: only these can be over.
+    pub covered: Intervals,
+    /// Every other frame: how late this machine draws with little or no island work.
+    pub rest: Intervals,
     pub worst_frame_ms: f64,
     pub worst_call: Option<(String, f64)>,
     pub over: Vec<OverFrame>,
@@ -74,6 +154,8 @@ pub struct Watchdog {
     worst_call: Option<(&'static str, Duration)>,
     over: Vec<OverFrame>,
     by_call: BTreeMap<&'static str, CallStats>,
+    covered: Histogram,
+    rest: Histogram,
 }
 
 impl Default for Watchdog {
@@ -102,6 +184,8 @@ impl Watchdog {
             worst_call: None,
             over: Vec::new(),
             by_call: BTreeMap::new(),
+            covered: Histogram::default(),
+            rest: Histogram::default(),
         }
     }
 
@@ -138,7 +222,8 @@ impl Watchdog {
     pub fn frame_at(&mut self, at: Instant) {
         let from = self.last_frame.replace(at);
         self.frames += 1;
-        let late = from.is_some_and(|f| at.saturating_duration_since(f) > self.late);
+        let interval = from.map(|f| at.saturating_duration_since(f));
+        let late = interval.is_some_and(|i| i > self.late);
         self.frames_late += u64::from(late);
         let clip = |s: Instant, e: Instant| -> Duration {
             let s = from.map_or(s, |f| s.max(f));
@@ -157,11 +242,20 @@ impl Watchdog {
         if work > self.worst {
             self.worst = work;
         }
+        // The first frame has no frame before it: it is in neither group.
+        if let Some(interval) = interval {
+            if work > self.limit {
+                self.covered.add(interval, late);
+            } else {
+                self.rest.add(interval, late);
+            }
+        }
         if late && work > self.limit {
             self.frames_over += 1;
             if self.over.len() < KEEP {
                 self.over.push(OverFrame {
                     frame: self.frames,
+                    interval_ms: interval.map_or(0.0, ms),
                     island_ms: ms(work),
                     calls: calls.iter().map(|(c, d)| (c.to_string(), ms(*d))).collect(),
                 });
@@ -179,6 +273,8 @@ impl Watchdog {
             limit_ms: ms(self.limit),
             frames_over: self.frames_over,
             frames_late: self.frames_late,
+            covered: self.covered.stats(),
+            rest: self.rest.stats(),
             worst_frame_ms: ms(self.worst),
             worst_call: self.worst_call.map(|(c, d)| (c.to_string(), ms(d))),
             over: self.over.clone(),
@@ -249,6 +345,69 @@ mod tests {
         let r = w.report();
         assert_eq!((r.frames_over, r.frames_late), (1, 1), "{r:?}");
         assert_eq!(r.over[0].island_ms, 40.0);
+    }
+
+    /// A machine that draws a late frame now and then by itself: the frames a pumping call
+    /// covers and the others are reported apart, each with how late it was, so the two can
+    /// be compared. Here the call's frames are late by more than the machine's own.
+    #[test]
+    fn covered_frames_and_the_rest_are_reported_apart() {
+        let t0 = Instant::now();
+        let mut w = Watchdog::default();
+        w.frame_at(t0);
+        // Ten frames with no island work: nine on time, one a refresh late by itself.
+        let mut t = 0;
+        for f in 0..10 {
+            t += if f == 4 { 33 } else { 17 };
+            w.frame_at(at(t0, t));
+        }
+        // A pumped creation over four frames: two on time, then 33 ms and 60 ms.
+        w.begin("create", at(t0, t));
+        for step in [17, 17, 33, 60] {
+            t += step;
+            w.frame_at(at(t0, t));
+        }
+        w.end(at(t0, t));
+        let r = w.report();
+        assert_eq!(
+            r.rest,
+            Intervals {
+                frames: 10,
+                late: 1,
+                p50_ms: 17,
+                p99_ms: 33,
+                max_ms: 33.0
+            }
+        );
+        assert_eq!(
+            r.covered,
+            Intervals {
+                frames: 4,
+                late: 2,
+                p50_ms: 17,
+                p99_ms: 60,
+                max_ms: 60.0
+            }
+        );
+        // The verdict is as before: the two late frames of the call are over.
+        assert_eq!((r.frames_over, r.frames_late), (2, 3));
+        assert_eq!(
+            r.over.iter().map(|o| o.interval_ms).collect::<Vec<_>>(),
+            [33.0, 60.0]
+        );
+    }
+
+    /// Whole milliseconds, the longest ones in one bucket; nothing drawn reports zeros.
+    #[test]
+    fn intervals_are_counted_per_millisecond() {
+        let mut h = Histogram::default();
+        assert_eq!(h.stats(), Intervals::default());
+        for ms in [16, 17, 17, 18, 5000] {
+            h.add(Duration::from_millis(ms), ms > 24);
+        }
+        let s = h.stats();
+        assert_eq!((s.frames, s.late, s.p50_ms, s.p99_ms), (5, 1, 17, 1000));
+        assert_eq!(s.max_ms, 5000.0);
     }
 
     #[test]

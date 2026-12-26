@@ -2733,6 +2733,73 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
     r.end(steps, "quit");
 }
 
+/// An image pasted into the new agent dialog's text is one of its files (v2's chip, with ✕) and
+/// goes with the first message: the new chat's agent gets it as an image (the stand-in says so
+/// after its echo). Another file is not taken, and the dialog says only images can be attached.
+#[test]
+fn an_image_pasted_in_the_new_agent_dialog_goes_with_its_first_message() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let paste = |name: &str, kind: &str| {
+            shell(&format!(
+                "const dt = new DataTransfer(); \
+                 dt.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], {}, {{type: {}}})); \
+                 const e = new ClipboardEvent('paste', {{bubbles: true, cancelable: true, clipboardData: dt}}); \
+                 document.querySelector('.na-modal textarea.txt').dispatchEvent(e); return e.defaultPrevented;",
+                json!(name),
+                json!(kind)
+            ))
+        };
+        assert_eq!(
+            paste("shot.png", "image/png")?,
+            true,
+            "an image alone pastes no text"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .att > .chip", "text": "shot.png",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the dialog has no chip for the pasted image: {e}"))?;
+        paste("notes.pdf", "application/pdf")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .att > .fa-attach-note",
+                "text": "yalnız resim", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the dialog does not say only images are taken: {e}"))?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'bak'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "[image image/png, 8 bytes]")
+            .map_err(|e| format!("the first message went without its image: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder; a folder in no
 /// repository has no such choice): the hub makes a new worktree of the folder's repository, with
 /// a branch of its own naming (so v2's field for a branch name is not shown), and the chat works
@@ -2818,7 +2885,7 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         let chat = r.event("chat_started", after)?;
         let folder = chat["folder"].as_str().unwrap_or_default().to_string();
         assert!(
-            folder.contains("/worktrees/repo-") && folder.starts_with(&*s.home().to_string_lossy()),
+            s.is_worktree_of(&folder, "repo"),
             "the chat works in the hub's new worktree: {chat}"
         );
         r.event("chat_ready", after)?;
