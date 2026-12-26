@@ -193,6 +193,8 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         let first_key = chat["chat"].as_str().unwrap_or_default().to_string();
         text_in(d, "chat", "#log", "echo: merhaba")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
+        // (The list is another page: its row comes when the hub's list does.)
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 1")?;
         assert_eq!(
             rows(d)?,
             (vec!["Chat 1".to_string()], Some("Chat 1".into()))
@@ -240,6 +242,8 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         // It runs on the model picked in the dialog, in the way of working picked there.
         text_in(d, "chat", "#bar [data-act=\"settings\"]", "Opus")?;
         text_in(d, "chat", "#bar button.mode", w.plan_mode)?;
+        d.there("shell", "#root .inbox .list > .it ~ .it")?;
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 2")?;
         let (names, shown) = rows(d)?;
         assert_eq!(names.len(), 2, "{names:?}");
         assert_eq!(shown.as_deref(), Some("Chat 2"));
@@ -319,6 +323,8 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         assert_eq!(back["chat"], first_key.as_str(), "{back}");
         d.there("shell", "#root > .ajan")?;
         text_in(d, "chat", "#log", "echo: permission please (allowed)")?;
+        d.there("shell", "#root .inbox .list > .it ~ .it")?;
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 1")?;
         let (names, shown) = rows(d)?;
         assert_eq!(names.len(), 2, "{names:?}");
         assert_eq!(shown.as_deref(), Some("Chat 1"));
@@ -917,6 +923,7 @@ fn what_goes_wrong(w: &Words) {
         pick(d, &stays, "burada")?;
         start(d, "ikinci")?;
         text_in(d, "chat", "#log", "echo: ikinci")?;
+        d.there("shell", "#root .inbox .list > .it ~ .it")?;
         assert_eq!(rows(d)?.0.len(), 2, "both chats are in the list");
 
         // 7. A call on a chat that the hub refuses (closing one it does not have, as a chat
@@ -1044,7 +1051,7 @@ fn in_a_new_worktree(w: &Words) {
         let chat = start(d, "burada")?;
         let folder = chat["folder"].as_str().unwrap_or_default();
         assert!(
-            folder.contains("/worktrees/repo-") && folder.starts_with(&*s.home().to_string_lossy()),
+            s.is_worktree_of(folder, "repo"),
             "the chat works in a worktree the hub made: {chat}"
         );
         text_in(d, "chat", "#log", "echo: burada")?;
