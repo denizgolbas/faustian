@@ -8,14 +8,7 @@ name: s4-kod-select
 # Every result goes to the job summary and an artifact. macOS is left out on purpose: the free
 # macOS queue is too slow to wait for; s4-kod.yml still builds and tests the crate there.
 on:
-  push:
-    branches: [v3]
-    paths:
-      - "spikes/s4/crates/kod_select/**"
-      - "spikes/s4/crates/kod_text/**"
-      - "spikes/s4/crates/kod_rope/**"
-      - "spikes/s4/scripts/instr-multi-cursor.sh"
-      - ".github/workflows/s4-kod-select.yml"
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths:
       - "spikes/s4/crates/kod_select/**"

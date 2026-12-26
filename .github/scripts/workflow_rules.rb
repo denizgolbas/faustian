@@ -68,9 +68,10 @@ LANES = %w[ci-pr-fast ci-pr-full].freeze
 ROOT_CONFIG = %w[Cargo.lock Cargo.toml rust-toolchain.toml deny.toml .gitattributes .cargo/config.toml
                  clippy.toml rustfmt.toml].freeze
 # This workflow runs on every pull request, to see a new path that nothing else would see. When
-# coverage is counted it stands only for what it checks: the workflow files and this script.
+# coverage is counted it stands only for what it checks: the workflow files, this script, and the
+# list of workflows v3-heavy starts (v3_heavy.rb --check).
 GATE = %w[workflow-rules].freeze
-GATE_SEES = %w[.github/workflows/** .github/scripts/workflow_rules.rb].freeze
+GATE_SEES = %w[.github/workflows/** .github/scripts/workflow_rules.rb .github/scripts/v3_heavy.rb .github/v3-heavy.yml].freeze
 # Tracked paths that need not start any pull_request workflow. Everything else must. Documents and
 # evidence by kind; code with no pull_request workflow by name, with the reason.
 EVIDENCE = %w[txt json jsonl log png jpg tsv csv].freeze

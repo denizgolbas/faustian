@@ -4,9 +4,7 @@ name: wbs1te-spike
 # Windows, and the crash-capture check (panic, segfault, hang) must pass on Linux, Windows x64
 # and Windows arm64. macOS is measured locally (spikes/wbs1te/RAPOR.md) to save macOS minutes.
 on:
-  push:
-    branches: [v3]
-    paths: ["spikes/wbs1te/**", ".github/workflows/wbs1te-spike.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths: ["spikes/wbs1te/**", ".github/workflows/wbs1te-spike.yml"]
   workflow_dispatch:

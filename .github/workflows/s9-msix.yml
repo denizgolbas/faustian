@@ -4,9 +4,7 @@ name: s9-msix
 # (runFullTrust only), runs the Windows App Certification Kit, installs it with a throwaway
 # certificate and runs spikes/2n1p85/scripts/checks.ps1 on Windows 11 x64 and arm64.
 on:
-  push:
-    branches: [v3]
-    paths: ["spikes/2n1p85/**", ".github/workflows/s9-msix.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths: ["spikes/2n1p85/**", ".github/workflows/s9-msix.yml"]
   workflow_dispatch:

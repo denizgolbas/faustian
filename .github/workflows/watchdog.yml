@@ -3,9 +3,7 @@ name: watchdog
 # faustian-watchdog (B17) in release mode too: crates.yml runs the tests in debug only, so the
 # "off in release builds" rule would otherwise never be checked. Linux and Windows, no macOS.
 on:
-  push:
-    branches: [v3]
-    paths: ["crates/faustian-watchdog/**", "Cargo.lock", "rust-toolchain.toml", ".github/workflows/watchdog.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).

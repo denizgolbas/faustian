@@ -4,9 +4,7 @@ name: s1-island-win
 # display scale and stay within 2 frames of the window during a live resize. UI-S1.6: the
 # scripted bridge v0 test (s1-bridge) passes on the same host.
 on:
-  push:
-    branches: [v3]
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-win/**", "crates/s1-bridge/**", ".github/workflows/s1-island-win.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).

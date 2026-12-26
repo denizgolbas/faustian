@@ -9,14 +9,7 @@ name: faustian-link
 # fmt, clippy and the tests that need nothing outside also run in crates.yml. macOS is left out:
 # the free macOS queue does not get a runner in time; the macOS run is local and labelled so.
 on:
-  push:
-    branches: [v3]
-    paths:
-      - "crates/faustian-link/**"
-      - "crates/faustian-proto/**"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".github/workflows/faustian-link.yml"
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
