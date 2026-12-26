@@ -733,12 +733,14 @@ pub enum Ask {
     NewAgent,
     /// Start an agent.
     Start(Start),
-    /// Start an agent on the model or reasoning level picked in the dialog's model menu (v2's
-    /// `newStart {model, level}`; `agent.start {model, effort}`).
+    /// Start an agent on the model or reasoning level picked in the dialog's model menu, or in
+    /// the work mode picked there (v2's `newStart {model, level, mode}`; `agent.start {model,
+    /// effort, mode}`, the mode as [`start_mode`] names it).
     StartWith {
         start: Start,
         model: Option<String>,
         level: Option<String>,
+        mode: Option<String>,
     },
     /// Sign this account in (the dialog's "Giriş yap" for a signed-out account): the dialog
     /// is told how ([`sign_in_text`]).
@@ -866,12 +868,14 @@ pub fn ask(m: &Value) -> Ask {
                             prompt: text(&a["task"]),
                             nickname: text(&a["nickname"]),
                         };
-                        match (text(&a["model"]), text(&a["level"])) {
-                            (None, None) => Ask::Start(start),
-                            (model, level) => Ask::StartWith {
+                        let mode = a["mode"].as_str().and_then(start_mode).map(str::to_string);
+                        match (text(&a["model"]), text(&a["level"]), mode) {
+                            (None, None, None) => Ask::Start(start),
+                            (model, level, mode) => Ask::StartWith {
                                 start,
                                 model,
                                 level,
+                                mode,
                             },
                         }
                     }
@@ -881,6 +885,21 @@ pub fn ask(m: &Value) -> Ask {
             }
         }
         _ => Ask::Nothing,
+    }
+}
+
+/// The agent's mode for the work mode picked in the new agent dialog (v2's `mode`: "Her şeyi
+/// sor", "Düzenlemeleri onayla", "Önce plan", "Otomatik"), as Claude Code names its modes; the
+/// hub sets it before the first message. "Her şeyi sor" is the default, so none. "Otomatik"
+/// asks for the mode that acts without asking: the hub never starts in it and says so in the
+/// chat (notice `setting_auto_mode`); an agent with no such mode says that it has none
+/// (`setting_not_offered`).
+pub fn start_mode(v2: &str) -> Option<&'static str> {
+    match v2 {
+        "edits" => Some("acceptEdits"),
+        "plan" => Some("plan"),
+        "auto" => Some("bypassPermissions"),
+        _ => None,
     }
 }
 
