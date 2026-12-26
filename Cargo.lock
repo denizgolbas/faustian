@@ -1941,6 +1941,7 @@ dependencies = [
  "faustian-hub-life",
  "faustian-link",
  "faustian-proto",
+ "faustian-tokens",
  "faustiand",
  "gpui",
  "gpui_platform",
