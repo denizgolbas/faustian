@@ -265,7 +265,8 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
 
 /// A chat on an account that is not signed in never starts: under the hub's notice (the
 /// command to sign in, then send again) the page offers nothing else, neither "Yarım kaldı ·
-/// Devam et" nor "Yeniden başlat" (no work had begun). With no stand-in agent: the hub checks
+/// Devam et" nor "Yeniden başlat" (no work had begun), and its row in the list says "Başlamadı ·
+/// giriş gerekli" (the hub's outcome not_started). With no stand-in agent: the hub checks
 /// the sign-in only for the real one, and never gets as far as starting it.
 #[test]
 fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
@@ -296,6 +297,25 @@ fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
         assert!(
             !offered["tail"].as_str().unwrap_or("").contains("outcome"),
             "{offered}"
+        );
+        // Its row in the list says it never started and why, with nothing to go on with.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l3",
+                "text": "Başlamadı · giriş gerekli", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the row does not say it never started: {e}"))?;
+        let row = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const l = document.querySelector('#root .ajan .list .it .l3'); \
+                return JSON.stringify({ text: l.textContent, onward: !!l.querySelector('.onward') });"}),
+        )?;
+        let row: Value = serde_json::from_str(row.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {row}"))?;
+        assert_eq!(row["onward"], false, "{row}");
+        assert!(
+            !row["text"].as_str().unwrap_or("").contains("Yarım kaldı"),
+            "{row}"
         );
         Ok(())
     })();
