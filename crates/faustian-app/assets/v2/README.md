@@ -41,4 +41,4 @@ again. v2 itself (`main`) is not touched.
 - `shell/areas/ajanlar.js`, `openNew` and the dialog's "Ekip" row: the switch is off when the
   dialog opens (`nw.team` false; v2 had it on), and its line says what it gives: "Bu ajan diğer
   ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir." (without "kendi
-  klasöründe yardımcı ajan başlatabilir" when helpers may not be started). #515
+  klasöründe yardımcı ajan başlatabilir" when helpers may not be started). #516
