@@ -302,6 +302,62 @@ fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
     r.end(steps, "quit");
 }
 
+/// A file dropped on the chat or pasted into its message box is not taken: nothing carries it to
+/// the agent yet, so the page does not look as if it took it (v2's "dropping") nor reads it to
+/// send it on, where it would be lost without a word. A paste of text still pastes.
+#[test]
+fn the_chat_page_takes_no_dropped_or_pasted_file() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "window.__read = 0; \
+                class Watched extends File { arrayBuffer() { window.__read++; return super.arrayBuffer(); } } \
+                const dt = new DataTransfer(); dt.items.add(new Watched(['x'], 'a.txt', {type: 'text/plain'})); \
+                const fire = (kind) => { const e = new DragEvent(kind, {bubbles: true, cancelable: true, dataTransfer: dt}); \
+                  document.getElementById('log').dispatchEvent(e); return e; }; \
+                fire('dragenter'); const over = fire('dragover'); \
+                const dropping = document.body.classList.contains('dropping'); \
+                fire('drop'); \
+                const input = document.getElementById('input'); \
+                const paste = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: dt}); \
+                input.dispatchEvent(paste); \
+                const both = new DataTransfer(); both.setData('text/plain', 'metin'); \
+                both.items.add(new Watched(['y'], 'b.png', {type: 'image/png'})); \
+                const withText = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: both}); \
+                input.dispatchEvent(withText); \
+                return JSON.stringify({ files: dt.files.length, dropping, effect: over.dataTransfer.dropEffect, \
+                  pasteFiles: paste.clipboardData ? paste.clipboardData.files.length : -1, \
+                  pastePrevented: paste.defaultPrevented, textPrevented: withText.defaultPrevented, \
+                  textFiles: withText.clipboardData ? withText.clipboardData.files.length : -1, \
+                  read: window.__read });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(seen["files"], 1, "the test's drag has its file: {seen}");
+        assert_eq!(seen["dropping"], false, "{seen}");
+        assert_eq!(seen["effect"], "none", "{seen}");
+        // A paste of files alone does nothing; one with text pastes the text.
+        assert_eq!(
+            (&seen["pasteFiles"], &seen["textFiles"]),
+            (&json!(1), &json!(1)),
+            "the test's pastes have their files: {seen}"
+        );
+        assert_eq!(seen["pastePrevented"], true, "{seen}");
+        assert_eq!(seen["textPrevented"], false, "{seen}");
+        // v2 starts reading a file it takes at once, in the same event (to send it on).
+        assert_eq!(
+            seen["read"], 0,
+            "the page read the file to send it on: {seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent cannot start ends failed with the hub's reason and what to do in its last
 /// notice; the page draws that one as an error (not v2's small faint notice), selectable.
 #[test]

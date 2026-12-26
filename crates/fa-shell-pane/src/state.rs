@@ -924,7 +924,7 @@ pub fn earlier(history: &[Value], account: &str, cwd: &str, folder: &str) -> Val
 
 /// Why the hub refused to start an agent, in the page's language, from the code and args it
 /// gives beside its English message (`agent.start`'s error `detail {code, args}`: a folder,
-/// an account or a name that will not do). `None` for a code this pane does not know, an arg that is missing, and
+/// a worktree, an account or a name that will not do). `None` for a code this pane does not know, an arg that is missing, and
 /// an English page: the hub's message is the English line.
 pub fn refusal(detail: &Value) -> Option<String> {
     refusal_in(language(), detail)
@@ -967,7 +967,19 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
             folder()?
         ),
         "folder_unreadable" => format!("\"{}\" klasörü okunamıyor: {}. {allow}", folder()?, why()?),
-        // The account and the name (the hub is about to name these too).
+        // "Yeni worktree" (the dialog's "Çalışma yeri"): the folder is in no repository, or git
+        // could not make one (its own words stay).
+        "worktree_no_repo" => format!(
+            "\"{}\" bir git deposunda değil; ondan worktree açılamaz. \"Ana klasör\"ü seç ya \
+             da bir depodaki klasörü seç.",
+            folder()?
+        ),
+        "worktree_failed" => format!(
+            "\"{}\" için yeni worktree açılamadı: {}",
+            folder()?,
+            args["error"].as_str()?
+        ),
+        // The account and the name.
         "account_missing" => "Hangi hesapla çalışacağı verilmedi. Bir hesap seç.".to_string(),
         "account_invalid" => format!(
             "\"{}\" bir hesap adı olamaz: yalnız harf, rakam, nokta, alt çizgi ve tire.",
@@ -1140,6 +1152,23 @@ mod tests {
         assert_eq!(
             say("nickname_too_long", json!({"max": 200})).as_deref(),
             Some("Ad çok uzun: en çok 200 karakter olabilir.")
+        );
+        assert_eq!(
+            say("worktree_no_repo", json!({"folder": "/w/x"})).as_deref(),
+            Some(
+                "\"/w/x\" bir git deposunda değil; ondan worktree açılamaz. \"Ana klasör\"ü \
+                 seç ya da bir depodaki klasörü seç."
+            )
+        );
+        assert_eq!(
+            say(
+                "worktree_failed",
+                json!({"folder": "/w/x", "error": "fatal: a branch named 'f/1' already exists"})
+            )
+            .as_deref(),
+            Some(
+                "\"/w/x\" için yeni worktree açılamadı: fatal: a branch named 'f/1' already exists"
+            )
         );
         let account = json!({"account": "a b", "error": "permission denied"});
         for code in [
