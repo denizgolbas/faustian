@@ -2706,6 +2706,35 @@ fn the_dialog_offers_the_hubs_folders_with_their_branches_and_agents() {
     // Read again for the next dialog.
     let out = p.background();
     assert_eq!(calls(&out)[0].op, "places.list");
+    // What it says while the dialog is still open goes to it too (the worktrees it lists, a
+    // file written in one just before it opened): its cards again, v2's dialog left alone.
+    let wt = json!({"repo": "/w/web", "folder": "/root/worktrees/web-1", "branch": "faustian/web-1",
+        "uncommitted": true, "unmerged": 0, "chats": 1});
+    let fresh = json!({"places": [
+        {"path": "/w/web", "name": "web", "shown": "~/w/web", "branch": "main", "agents": 2, "lastUsed": 5},
+    ], "worktrees": [wt]});
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(fresh.clone()),
+    });
+    let msg = page_msg(&out);
+    assert_eq!(msg["msg"]["op"], "newPlaces", "{msg}");
+    let cards = msg["msg"]["places"].as_array().unwrap();
+    let web = cards.iter().find(|c| c["path"] == "/w/web").unwrap();
+    assert_eq!(web["worktrees"][0]["uncommitted"], true, "{web}");
+    // Opened again and closed before the answer: nothing goes to it.
+    p.on_page(&Envelope::event("shell.newChat", None));
+    p.on_page(&area(json!({"op": "newClosed"})));
+    let out = p.background();
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(fresh),
+    });
+    assert!(
+        posts(&out).iter().all(|e| e.t != "shell.pageMsg"),
+        "{:?}",
+        posts(&out)
+    );
 }
 
 #[test]
