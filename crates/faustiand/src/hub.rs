@@ -9,13 +9,15 @@
 //!   (named `Chat N` when no nickname is given; one another chat has is refused); the agent starts in the background (ACP
 //!   `initialize`, `session/new`), then the prompt is sent
 //! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
-//!   message sent while the agent is starting or busy waits its turn
+//!   message sent while the agent is starting or busy waits its turn (in the meta's `queued`),
+//!   and is a user item once it goes
 //! - `chat.subscribe {chat, tail?, since?}` → `ChatPage` (answered in the chat lane), then
 //!   `chat.delta` events; `chat.unsubscribe {sub}`
 //! - `chat.page {chat, before?|after?|around?, limit?}` → `ChatPage`
 //! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn; the next waiting message
 //!   goes once it has ended (as v2)
-//! - `chat.unqueue {chat, index, text?}` → `{chat, queued}`: takes a waiting message back
+//! - `chat.unqueue {chat, index, text?}` → `{chat, text, queued}`: takes a waiting message back
+//!   (the agent never saw it, and the chat has no item of it)
 //! - `chat.steer {chat, index, text?}` → `{chat, outcome, queued}`: a waiting message goes into
 //!   the running turn (ACP `_session/steering`) when the agent can; else it waits again
 //! - `chat.handover {chat, account, nickname?}` → `{chat, nickname, state, from}`: the work goes
@@ -106,7 +108,7 @@ struct Session {
     agent: Option<Arc<Agent>>,
     session_id: Option<SessionId>,
     busy: bool,
-    queue: VecDeque<String>,
+    queue: VecDeque<Waiting>,
     /// Open permission questions: item id → the agent's request and the item's `n`.
     perms: HashMap<String, (PermissionId, usize)>,
     /// The session saved with the chat (a chat loaded from disk or closed, until its agent has
@@ -135,6 +137,13 @@ struct Session {
     handover: Option<Handover>,
 }
 
+/// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
+/// unless it was one from the start (`agent.start`'s prompt, the chat's title).
+struct Waiting {
+    text: String,
+    shown: bool,
+}
+
 /// A chat handed over and waiting to close.
 struct Handover {
     /// The new chat's key.
@@ -146,7 +155,7 @@ struct Handover {
 }
 
 impl Session {
-    fn new(queue: VecDeque<String>) -> Self {
+    fn new(queue: VecDeque<Waiting>) -> Self {
         Session {
             agent: None,
             session_id: None,
@@ -520,12 +529,12 @@ fn take_waiting(
     e: &mut Entry,
     op: &str,
     args: &Map<String, Value>,
-) -> Result<(usize, String), HubError> {
+) -> Result<(usize, Waiting), HubError> {
     let index = args
         .get("index")
         .and_then(Value::as_u64)
         .ok_or_else(|| bad(format!("{op} needs index")))? as usize;
-    let Some(there) = e.session.queue.get(index).cloned() else {
+    let Some(there) = e.session.queue.get(index).map(|w| w.text.clone()) else {
         return Err(HubError::new(
             ErrorCode::NotFound,
             format!("no waiting message {index}: {} wait", e.session.queue.len()),
@@ -541,10 +550,22 @@ fn take_waiting(
             "that message is no longer waiting (it may have been sent)",
         ));
     }
-    e.session.queue.remove(index);
-    let waiting = e.session.queue.iter().cloned().collect();
+    let taken = e.session.queue.remove(index).expect("there");
+    set_waiting(e);
+    Ok((index, taken))
+}
+
+/// The meta's `queued`: the messages waiting now.
+fn set_waiting(e: &mut Entry) {
+    let waiting = e.session.queue.iter().map(|w| w.text.clone()).collect();
     e.chat.set_queued(waiting);
-    Ok((index, there))
+}
+
+/// A waiting message goes to the agent now: its user item, unless it had one.
+fn show_waiting(e: &mut Entry, w: &Waiting) {
+    if !w.shown {
+        e.chat.add("user", &w.text);
+    }
 }
 
 /// How long an agent may take to start (spawn, `initialize`, the session): 120 s, or
@@ -870,9 +891,12 @@ impl Hub {
         // The first message is the chat's first user item (its title), as one sent later is.
         if let Some(p) = prompt.filter(|p| !p.is_empty()) {
             chat.add("user", p);
-            queue.push_back(p.to_string());
+            queue.push_back(Waiting {
+                text: p.to_string(),
+                shown: true,
+            });
         }
-        chat.queued = queue.iter().cloned().collect();
+        chat.queued = queue.iter().map(|w| w.text.clone()).collect();
         self.chats.lock().unwrap().insert(
             key.clone(),
             Entry {
@@ -1445,13 +1469,14 @@ impl Hub {
     }
 
     /// `chat.unqueue`: the waiting message at `index` (the meta's `queued`, oldest first) is taken
-    /// back, not sent. With `text`, only if that message is still the one there (it may have been
-    /// sent meanwhile); the messages waiting after it.
+    /// back, not sent; the chat keeps no item of it. With `text`, only if that message is still
+    /// the one there (it may have been sent meanwhile); its text (for the message box) and the
+    /// messages waiting after it.
     fn unqueue(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let mut chats = self.chats.lock().unwrap();
         let e = Self::find_named(&mut chats, "chat.unqueue", args)?;
-        take_waiting(e, "chat.unqueue", args)?;
-        Ok(json!({"chat": e.chat.key, "queued": e.chat.queued}))
+        let (_, taken) = take_waiting(e, "chat.unqueue", args)?;
+        Ok(json!({"chat": e.chat.key, "text": taken.text, "queued": e.chat.queued}))
     }
 
     /// The chat `args` names (its `chat`), or why not.
@@ -1469,8 +1494,8 @@ impl Hub {
     }
 
     /// `chat.steer`: the waiting message at `index` goes into the running turn instead of
-    /// waiting for its end (ACP `_session/steering`, when the agent can). Its user item is there
-    /// since it was sent. When the agent does not take it in (the turn ended meanwhile), it
+    /// waiting for its end (ACP `_session/steering`, when the agent can); its user item comes
+    /// once the agent took it. When the agent does not take it in (the turn ended meanwhile), it
     /// waits again in its place: `outcome` says which.
     fn steer_queued(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
         let go = (|| {
@@ -1491,24 +1516,30 @@ impl Hub {
                     "the chat's agent cannot take a message into a running turn",
                 ));
             }
-            let (index, text) = take_waiting(e, "chat.steer", args)?;
-            Ok((e.chat.key.clone(), agent, sid, index, text))
+            let (index, waiting) = take_waiting(e, "chat.steer", args)?;
+            Ok((e.chat.key.clone(), agent, sid, index, waiting))
         })();
-        let (key, agent, sid, index, text) = match go {
+        let (key, agent, sid, index, waiting) = match go {
             Ok(go) => go,
             Err(e) => return conn.reply(id, Err(e)),
         };
         let me = self.arc();
         let conn = conn.clone();
         tokio::spawn(async move {
-            let steered = tokio::time::timeout(start_limit(), agent.steer(&sid, &text)).await;
+            let steered =
+                tokio::time::timeout(start_limit(), agent.steer(&sid, &waiting.text)).await;
             let taken = matches!(steered, Ok(Ok(true)));
-            if !taken && me.is_current(&key, &agent) {
+            if taken {
+                // In the turn now: its user item, after what the agent said so far.
+                me.with_chat(&key, |e| {
+                    e.chat.close_open();
+                    show_waiting(e, &waiting);
+                });
+            } else if me.is_current(&key, &agent) {
                 me.with_chat(&key, |e| {
                     let at = index.min(e.session.queue.len());
-                    e.session.queue.insert(at, text);
-                    let waiting = e.session.queue.iter().cloned().collect();
-                    e.chat.set_queued(waiting);
+                    e.session.queue.insert(at, waiting);
+                    set_waiting(e);
                 });
                 // The turn may have ended while the agent was asked.
                 me.next_turn(&key);
@@ -1656,16 +1687,17 @@ impl Hub {
             if s.busy || s.session_id.is_none() || s.agent.is_none() {
                 return None;
             }
-            let text = s.queue.pop_front()?;
-            let waiting = s.queue.iter().cloned().collect();
-            e.chat.set_queued(waiting);
+            let next = s.queue.pop_front()?;
+            set_waiting(e);
             let s = &mut e.session;
             s.busy = true;
             // A new turn: its plan is a new item.
             s.plan = None;
             e.chat.close_open();
+            let go = (s.agent.clone()?, s.session_id.clone()?, next.text.clone());
+            show_waiting(e, &next);
             e.chat.set_state("running");
-            Some((s.agent.clone()?, s.session_id.clone()?, text))
+            Some(go)
         });
         let Some(Some((agent, sid, text))) = go else {
             return;
@@ -1969,8 +2001,11 @@ impl Hub {
             // A message to a closed chat opens it again.
             self.reopen(e);
             e.chat.close_open();
-            e.chat.add("user", text);
-            e.session.queue.push_back(text.to_string());
+            // Its user item once it goes ([`Hub::next_turn`]): taken back before, it leaves none.
+            e.session.queue.push_back(Waiting {
+                text: text.to_string(),
+                shown: false,
+            });
             // A chat loaded from disk, closed or failed has no agent: one starts now, and takes
             // up the saved session when it can (a failed chat tries again so).
             if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {
@@ -1985,8 +2020,7 @@ impl Hub {
         // What still waits, once the chat's state says why (starting, or a turn running): a
         // message sent at once never shows as waiting.
         self.with_chat(&key, |e| {
-            let waiting = e.session.queue.iter().cloned().collect();
-            e.chat.set_queued(waiting);
+            set_waiting(e);
         });
         Ok(json!({"chat": key, "status": "sent", "queued": queued}))
     }
