@@ -2,9 +2,9 @@
 //! which answers ACP on stdin/stdout the way Claude Code's adapter does. No network, no account.
 
 use faustian_agent::{
-    ADAPTERS_ENV, Agent, AgentError, AgentEvent, AgentSpec, ClaudeOpts, KEEP_ENV, PermAnswer,
-    PermissionPolicy, SessionId, SessionOpts, StopReason, TEST_ACP_ENV, TEST_PROGRAM_DIRS_ENV,
-    adapter_entry, claude_spec_in, install_hint, setup_in,
+    ADAPTERS_ENV, Agent, AgentError, AgentEvent, AgentSpec, ClaudeOpts, KEEP_ENV, LOOKED_IN,
+    PermAnswer, PermissionPolicy, SessionId, SessionOpts, StopReason, TEST_ACP_ENV,
+    TEST_PROGRAM_DIRS_ENV, adapter_entry, claude_spec_in, install_hint, setup_in,
 };
 use serde_json::{Value, json};
 use std::ffi::OsString;
@@ -960,6 +960,102 @@ fn a_bare_computer_needs_node_the_adapter_and_claude_in_that_order() {
     let claude = rows[2]["command"].as_str().unwrap();
     assert!(claude.contains("https://claude.ai/install."), "{claude}");
     assert!(rows[2].get("url").is_none(), "{}", rows[2]);
+    // node and claude say where they were looked for; the adapter is not a program on PATH.
+    assert_eq!(rows[0]["looked"], LOOKED_IN);
+    assert_eq!(rows[2]["looked"], LOOKED_IN);
+    for place in ["PATH", "nvm", "fnm", "Volta", ".local"] {
+        assert!(
+            LOOKED_IN.to_lowercase().contains(&place.to_lowercase()),
+            "{place}: {LOOKED_IN}"
+        );
+    }
+    if !cfg!(windows) {
+        for place in ["~/.asdf", "mise", "/opt/homebrew/bin", "/usr/local/bin"] {
+            assert!(LOOKED_IN.contains(place), "{place}: {LOOKED_IN}");
+        }
+    }
+}
+
+/// `node` and `claude` installed in the home by a Node.js version manager (nvm, fnm, asdf,
+/// mise) or volta are found though `PATH` does not name them (an app started from the desktop
+/// or Finder has a short one): the newest version, by number and not by name, whichever
+/// manager has it; a manager's variable (`NVM_DIR`…) moves its folder. All in a scratch home.
+#[cfg(unix)]
+#[test]
+fn programs_a_version_manager_put_in_the_home_are_found_newest_first() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("root");
+    adapters_in(&root.join("adapters"));
+    let o = ClaudeOpts {
+        node: None,
+        claude: None,
+        ..opts(&root)
+    };
+    let empty = PathBuf::new();
+    let started = |env: &dyn Fn(&str) -> Option<OsString>| {
+        let s = claude_spec_in(&o, env).unwrap();
+        let claude = s
+            .env
+            .iter()
+            .find(|(n, _)| n == "CLAUDE_CODE_EXECUTABLE")
+            .map(|(_, v)| PathBuf::from(v));
+        (s.executable, claude)
+    };
+
+    // Each manager alone, at its own folder.
+    let fnm = if cfg!(target_os = "macos") {
+        "Library/Application Support/fnm/node-versions/v20.1.0/installation/bin"
+    } else {
+        ".local/share/fnm/node-versions/v20.1.0/installation/bin"
+    };
+    for (name, bin) in [
+        ("nvm", ".nvm/versions/node/v20.1.0/bin"),
+        ("fnm", fnm),
+        ("fnm-old", ".fnm/node-versions/v20.1.0/installation/bin"),
+        ("asdf", ".asdf/installs/nodejs/20.1.0/bin"),
+        ("mise", ".local/share/mise/installs/node/20.1.0/bin"),
+        ("volta", ".volta/bin"),
+        ("asdf-shims", ".asdf/shims"),
+    ] {
+        let home = d.path().join(name);
+        let node = program(home.join(bin).join("node"));
+        let claude = program(home.join(bin).join("claude"));
+        let env = env_of(&[(HOME, &home), ("PATH", &empty)]);
+        assert_eq!(started(&env), (node, Some(claude)), "{name}");
+    }
+
+    // Three managers in one home: the newest version wins, v22 over v9 (not by the name).
+    let home = d.path().join("many");
+    program(home.join(".nvm/versions/node/v9.11.2/bin/node"));
+    program(home.join(".nvm/versions/node/v18.20.4/bin/node"));
+    let newest = program(home.join(".asdf/installs/nodejs/22.11.0/bin/node"));
+    program(home.join(".local/share/mise/installs/node/20.18.0/bin/node"));
+    std::fs::create_dir_all(home.join(".nvm/versions/node/system")).unwrap();
+    // claude, installed with npm in one version only, is found in it.
+    let claude = program(home.join(".nvm/versions/node/v18.20.4/bin/claude"));
+    let env = env_of(&[(HOME, &home), ("PATH", &empty)]);
+    assert_eq!(started(&env), (newest.clone(), Some(claude.clone())));
+    let s = claude_spec_in(&o, &env).unwrap();
+    let path = s.env.iter().find(|(n, _)| n == "PATH").unwrap().1.clone();
+    let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    assert_eq!(
+        dirs[..2],
+        [newest.parent().unwrap(), claude.parent().unwrap()],
+        "the agent runs with them first on its PATH"
+    );
+    // On PATH comes first all the same.
+    let on_path = d.path().join("on-path");
+    let first = program(on_path.join("node"));
+    let env = env_of(&[(HOME, &home), ("PATH", &on_path)]);
+    assert_eq!(started(&env).0, first);
+
+    // NVM_DIR names nvm's folder: the one in the home is then not looked at.
+    let moved = d.path().join("nvm-elsewhere");
+    let node = program(moved.join("versions/node/v30.0.0/bin/node"));
+    let home = d.path().join("moved-home");
+    program(home.join(".nvm/versions/node/v31.0.0/bin/node"));
+    let env = env_of(&[(HOME, &home), ("PATH", &empty), ("NVM_DIR", &moved)]);
+    assert_eq!(started(&env).0, node);
 }
 
 /// `FAUSTIAN_TEST_PROGRAM_DIRS` replaces `PATH` and the home's folders as well, not only the

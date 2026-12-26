@@ -318,6 +318,12 @@ async fn a_bare_computer_hears_of_claude_then_node_then_the_adapter_then_the_sig
             assert_eq!(text.contains(other), other == mine, "{other}: {n}");
         }
         assert!(text.ends_with("Then send your message again."), "{n}");
+        // A command to copy is followed by spaces, not by a period that would be copied too.
+        let command = n["args"]["command"].as_str().unwrap();
+        if !command.is_empty() {
+            assert!(text.contains(&format!("{command}   ")), "{n}");
+            assert!(!text.contains(&format!("{command}.")), "{n}");
+        }
     };
 
     let chat = start(&c, &dir.path().join("work")).await;
@@ -357,6 +363,19 @@ async fn a_bare_computer_hears_of_claude_then_node_then_the_adapter_then_the_sig
     };
     assert!(n["text"].as_str().unwrap().contains(node), "{n}");
     only(n, node);
+    // Not found: it says where it was looked for, the version managers' folders too.
+    let looked = n["args"]["looked"].as_str().unwrap();
+    assert!(
+        looked.starts_with("PATH, ") && looked.contains("nvm"),
+        "{n}"
+    );
+    assert!(
+        n["text"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("Looked in: {looked}.")),
+        "{n}"
+    );
 
     program(&bin, "node");
     c.call_raw("chat.send", json!({"chat": chat, "text": "two"}))
@@ -372,6 +391,7 @@ async fn a_bare_computer_hears_of_claude_then_node_then_the_adapter_then_the_sig
         n["args"]["command"].as_str().unwrap().starts_with(npm),
         "{n}"
     );
+    assert_eq!(n["args"]["looked"], "", "not a program on PATH: {n}");
     only(n, npm);
 
     adapter(&adapters);
@@ -429,6 +449,15 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
     assert_eq!(
         outcome(&c, &chat).await,
         (json!("not_started"), json!("agent_did_not_start"))
+    );
+    // The reinstall command is followed by spaces, not by a period copied with it.
+    let install = failed_notices(&c, &chat, 1).await[0]["args"]["install"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        n.ends_with(&format!("{install}   Then send your message again.")),
+        "{n}"
     );
     // What kind of failure, for a short sentence, beside the raw error.
     let n = &failed_notices(&c, &chat, 1).await[0];
