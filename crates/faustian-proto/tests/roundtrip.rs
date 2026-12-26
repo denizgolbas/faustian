@@ -352,7 +352,7 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let meta = serde_json::json!({"nickname": "Notes", "state": "running",
         "queued": ["second", "third"], "usage": {"used": 52000, "size": 200000},
         "outcome": "limit", "resetsAt": 1767225600000u64,
-        "commands": [{"name": "review", "description": "Review the changes"}]});
+        "commands": [{"name": "review", "description": "Review the changes"}], "canSteer": true});
     same::<ChatMeta>(&meta, "a chat's meta");
     let page = serde_json::json!({"chat": "hub:1", "epoch": 1, "seq": 2, "total": 0, "first": 0,
         "items": [], "meta": meta});
@@ -370,6 +370,13 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         check_data("chat.page", Some(&bad)),
         "",
         "a command has a description"
+    );
+    let mut bad = page.clone();
+    bad["meta"]["canSteer"] = serde_json::json!("yes");
+    assert_ne!(
+        check_data("chat.page", Some(&bad)),
+        "",
+        "canSteer is true or false"
     );
 
     // A chat's settings: set one, and the settings as they are now.

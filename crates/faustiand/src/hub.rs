@@ -1283,6 +1283,7 @@ impl Hub {
                 e.chat.notice(n);
             }
             e.chat.set_options(rows);
+            e.chat.set_can_steer(agent.can_steer());
             e.session.session_id = Some(sid);
             e.session.saved_session = None;
             e.chat.set_state("idle");
@@ -1617,6 +1618,7 @@ impl Hub {
         end_subagents(e);
         e.chat.options.clear();
         e.chat.commands.clear();
+        e.chat.can_steer = false;
         e.chat.set_state("idle");
         e.chat.asleep = true;
         e.chat.closed = true;
@@ -1864,6 +1866,7 @@ impl Hub {
                         ));
                         e.chat.set_options(Vec::new());
                         e.chat.set_commands(Vec::new());
+                        e.chat.set_can_steer(false);
                         e.chat.set_state("failed");
                         false
                     }

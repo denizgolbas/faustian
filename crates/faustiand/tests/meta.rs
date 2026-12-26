@@ -351,7 +351,11 @@ async fn a_waiting_message_can_go_into_the_running_turn() {
         .as_str()
         .unwrap()
         .to_string();
-    meta_until(&c, &chat, |m| m["state"] == "running").await;
+    // The meta says the agent takes a message into its turn, so the window can offer it.
+    meta_until(&c, &chat, |m| {
+        m["state"] == "running" && m["canSteer"] == true
+    })
+    .await;
     for t in ["steer me", "decline this", "later"] {
         c.call_raw("chat.send", json!({"chat": chat, "text": t}))
             .await
@@ -413,7 +417,8 @@ async fn a_waiting_message_can_go_into_the_running_turn() {
         .as_str()
         .unwrap()
         .to_string();
-    meta_until(&c, &other, |m| m["state"] == "running").await;
+    let m = meta_until(&c, &other, |m| m["state"] == "running").await;
+    assert_eq!(m["canSteer"], false, "{m}");
     c.call_raw("chat.send", json!({"chat": other, "text": "waits"}))
         .await
         .unwrap();
