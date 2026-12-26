@@ -30,6 +30,10 @@ on:
         description: "Use a cache key that cannot match an existing cache (cold-build timing)"
         type: boolean
         default: false
+      mac:
+        description: "Also macOS (left out otherwise: v3-heavy starts this without it, GitHub is short of macOS arm64 machines)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,9 +62,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux only on pull requests; all three when started by hand, as v3-heavy does at most
-        # hourly on v3.
-        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-24.04"]' || github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "windows-2025", "macos-15"]') }}
+        # Linux only on pull requests; Linux and Windows when started by hand, as v3-heavy does at
+        # most hourly on v3; macOS too only when started by hand with `mac` (workflow_rules.rb,
+        # macos-listed).
+        os: >-
+          ${{ fromJSON(format('["ubuntu-24.04"{0}{1}]',
+          github.event_name != 'pull_request' && ', "windows-2025"' || '',
+          inputs.mac && github.event_name == 'workflow_dispatch' && ', "macos-15"' || '')) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
