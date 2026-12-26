@@ -993,7 +993,7 @@
       "cli": {
         "none": "the new agent dialog's folder list only"
       },
-      "description": "The folders to start an agent in, as the new agent dialog offers them: those the hub's chats worked in (open or closed, still there), the most recently used first, then git repositories found one or two levels under the home's code folders (Projects, Code, src, dev, Developer, workspace, repos…; worktrees and hidden folders left out). Each says its branch and how many open chats work in it.",
+      "description": "The folders to start an agent in, as the new agent dialog offers them: those the hub's chats worked in (open or closed, still there), the most recently used first, then git repositories found one or two levels under the home's code folders (Projects, Code, src, dev, Developer, workspace, repos…; worktrees and hidden folders left out). Each says its branch and how many open chats work in it. worktrees: the git worktrees the hub made for chats (agent.start worktree: true), whether or not a chat still works in them; only said, never removed: each with its branch, repository, open chats, and whether it keeps work no other place has (uncommitted changes, commits only its branch has).",
       "args": {
         "type": "object",
         "properties": {
@@ -1048,6 +1048,49 @@
                 "shown",
                 "agents",
                 "lastUsed"
+              ]
+            }
+          },
+          "worktrees": {
+            "type": "array",
+            "description": "The worktrees the hub made (under its data root), by name.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "folder": {
+                  "type": "string",
+                  "description": "The worktree's folder, a full path."
+                },
+                "branch": {
+                  "type": "string",
+                  "description": "Its branch; empty when its HEAD is detached."
+                },
+                "repo": {
+                  "type": "string",
+                  "description": "The repository it is a worktree of (its main folder)."
+                },
+                "chats": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Open chats working in it."
+                },
+                "uncommitted": {
+                  "type": "boolean",
+                  "description": "It has changes not committed (untracked files too)."
+                },
+                "unmerged": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Commits on its HEAD that no other branch or remote branch has."
+                }
+              },
+              "required": [
+                "folder",
+                "branch",
+                "repo",
+                "chats",
+                "uncommitted",
+                "unmerged"
               ]
             }
           }
