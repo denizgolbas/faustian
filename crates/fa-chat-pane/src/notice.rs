@@ -11,11 +11,30 @@ use serde_json::Value;
 use crate::outcome::{Lang, language, opens_at};
 
 /// `item` as the page gets it: a notice's `text` in the user's language when its code is known.
+/// An agent that did not start says why in short, and what to do; the agent's own words are its
+/// `detail`, under a closed "Ayrıntı" (`detailLabel`) on the page.
 pub fn for_page(item: &Value) -> Value {
+    let mut out = item.clone();
+    if item["code"] == "agent_did_not_start"
+        && let Some((text, detail)) = did_not_start(language(), &item["args"])
+    {
+        out["text"] = Value::String(text);
+        if !detail.is_empty() {
+            out["detail"] = Value::String(detail);
+            out["detailLabel"] = Value::String(
+                if language() == Lang::Tr {
+                    "Ayrıntı"
+                } else {
+                    "Details"
+                }
+                .into(),
+            );
+        }
+        return out;
+    }
     let said = item["code"]
         .as_str()
         .and_then(|code| words_in(language(), code, &item["args"]));
-    let mut out = item.clone();
     if let Some(text) = said {
         out["text"] = Value::String(text);
     }
@@ -72,6 +91,45 @@ pub fn labelled(item: &Value) -> Value {
         out["label"] = Value::String("Devir".into());
     }
     out
+}
+
+/// `agent_did_not_start` by the hub's `kind` of it, in `lang`: why in short (its process exited
+/// with a code, or a signal stopped it when `code` is null; its command was not found; it may
+/// not be run; another reason) and what to do (reinstall the adapter, then send again); and the
+/// agent's own words (`error`), for under the line. `None` without a kind this pane knows (the
+/// line with the agent's words, [`words_in`], or the hub's).
+pub fn did_not_start(lang: Lang, args: &Value) -> Option<(String, String)> {
+    let error = args["error"].as_str()?;
+    let install = args["install"].as_str()?;
+    let tr = lang == Lang::Tr;
+    let why = match (args["kind"].as_str()?, args["code"].as_i64(), tr) {
+        ("exited", Some(code), true) => format!("Ajan başlamadı: süreci {code} koduyla kapandı."),
+        ("exited", Some(code), false) => {
+            format!("The agent did not start: its process exited with code {code}.")
+        }
+        ("exited", None, true) => "Ajan başlamadı: süreci bir sinyalle durduruldu.".into(),
+        ("exited", None, false) => {
+            "The agent did not start: its process was stopped by a signal.".into()
+        }
+        ("not_found", _, true) => "Ajan başlamadı: komutu bulunamadı.".into(),
+        ("not_found", _, false) => "The agent did not start: its command was not found.".into(),
+        ("no_permission", _, true) => "Ajan başlamadı: komutunu çalıştırma izni yok.".into(),
+        ("no_permission", _, false) => {
+            "The agent did not start: there is no permission to run its command.".into()
+        }
+        ("other", _, true) => "Ajan başlamadı.".into(),
+        ("other", _, false) => "The agent did not start.".into(),
+        _ => return None,
+    };
+    let then = if tr {
+        format!("Sürerse Claude Code bağdaştırıcısını yeniden kur: {install}. {AGAIN}")
+    } else {
+        format!(
+            "If it keeps happening, reinstall Claude Code's adapter: {install}. Then send your \
+             message again."
+        )
+    };
+    Some((format!("{why} {then}"), error.trim().to_string()))
 }
 
 /// What comes after a command to sign in with.
@@ -603,6 +661,82 @@ mod tests {
         );
         // A way that came after this table keeps the hub's line.
         assert_eq!(say("by_pigeon", ""), None);
+    }
+
+    /// An agent that did not start says why in short by the hub's `kind`, then what to do, in
+    /// both languages; the agent's own words are kept apart, for under the line. A kind this
+    /// pane does not know (or none) leaves the line as it was, with the agent's words in it.
+    #[test]
+    fn an_agent_that_did_not_start_says_why_in_short_and_keeps_its_words_apart() {
+        let args = |kind: Value, code: Value| {
+            json!({"kind": kind, "code": code, "error": " spawn claude-agent-acp: No such file ",
+                "install": "npm i -g x"})
+        };
+        let tr = |kind: &str, code: Value| {
+            did_not_start(Lang::Tr, &args(json!(kind), code)).map(|(line, _)| line)
+        };
+        let then = "Sürerse Claude Code bağdaştırıcısını yeniden kur: npm i -g x. Sonra mesajını \
+                    yeniden gönder.";
+        for (kind, code, why) in [
+            (
+                "exited",
+                json!(1),
+                "Ajan başlamadı: süreci 1 koduyla kapandı.",
+            ),
+            (
+                "exited",
+                Value::Null,
+                "Ajan başlamadı: süreci bir sinyalle durduruldu.",
+            ),
+            (
+                "not_found",
+                Value::Null,
+                "Ajan başlamadı: komutu bulunamadı.",
+            ),
+            (
+                "no_permission",
+                Value::Null,
+                "Ajan başlamadı: komutunu çalıştırma izni yok.",
+            ),
+            ("other", Value::Null, "Ajan başlamadı."),
+        ] {
+            assert_eq!(
+                tr(kind, code).as_deref(),
+                Some(format!("{why} {then}").as_str())
+            );
+        }
+        let (line, words) = did_not_start(Lang::En, &args(json!("exited"), json!(127))).unwrap();
+        assert_eq!(
+            line,
+            "The agent did not start: its process exited with code 127. If it keeps happening, \
+             reinstall Claude Code's adapter: npm i -g x. Then send your message again."
+        );
+        assert_eq!(words, "spawn claude-agent-acp: No such file");
+        assert_eq!(tr("napping", json!(1)), None);
+        assert_eq!(
+            did_not_start(Lang::Tr, &json!({"error": "e", "install": "i"})),
+            None
+        );
+
+        // On the page: the short line, the agent's words as its detail under "Ayrıntı".
+        crate::outcome::set_language(Lang::Tr);
+        let item = |args: Value| {
+            json!({"kind": "notice", "id": "n1", "text": "the hub's line",
+            "code": "agent_did_not_start", "args": args})
+        };
+        let page = for_page(&item(args(json!("not_found"), Value::Null)));
+        assert!(
+            page["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("Ajan başlamadı: komutu bulunamadı. ")
+        );
+        assert_eq!(page["detail"], "spawn claude-agent-acp: No such file");
+        assert_eq!(page["detailLabel"], "Ayrıntı");
+        // No kind: the line as before, the agent's words in it, nothing under it.
+        let old = for_page(&item(json!({"error": "boom", "install": "i"})));
+        assert!(old["text"].as_str().unwrap().contains("boom"), "{old}");
+        assert!(old.get("detail").is_none(), "{old}");
     }
 
     /// Every code of the schema's list has a line (but the adapter's own note).
