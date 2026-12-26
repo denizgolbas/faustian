@@ -25,3 +25,16 @@ page draws is built by the `fa-shell-pane` crate.
 `.app` around the binary (`cargo run`), macOS shows it in the Dock (`src/mac/identity.rs`).
 `icon.icns` is the same icon in macOS's format (v2's `assets/icon.icns`, unchanged, at the same
 commit); `ci/mac_preview_app.sh` puts it in the preview app's `Contents/Resources`.
+
+## Changed here (Burada değişenler)
+
+The copies are v3's and may be changed, but only for what v3's own files (`assets/shell/compat.js`,
+`app.css`, `a11y.js`, …) cannot do, and as little as it takes (plan/13, 26 December). Each change
+is listed here: the file, what, the PR. If the files are copied from v2 again, apply this list
+again. v2 itself (`main`) is not touched.
+
+- `shell/areas/ajanlar.js`, `inboxItem`: a chat whose agent never started (the hub's outcome
+  `not_started`) gets its own line, the red dot and `outcomeText` ("Başlamadı · giriş gerekli"),
+  with no "Devam et"; before it, such a chat fell through to "Hata". #444
+- `shell/shell.js`: `OUTCOME_TAG.not_started` (`['err', 'BAŞLAMADI']`), the card's tag for it;
+  `isBusy` counts `not_started` like `limit`. #444
