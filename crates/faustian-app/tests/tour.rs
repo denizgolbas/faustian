@@ -1920,7 +1920,7 @@ fn team_tour(w: &Words) {
         no_turkish_left(d, w, "in a chat another agent started")?;
 
         // 6. Back to its starter from the header, then its team stopped with the keyboard:
-        // Enter on "Ekip açık" opens its menu, Down goes to "Ekibi durdur", Enter takes it.
+        // Enter on its team chip opens its menu, Down goes to "Ekibi durdur", Enter takes it.
         let t = d.last_seq()?;
         d.shell(
             "document.querySelector('#root .ajan .chead .fa-started-by').click(); return true;",
@@ -1932,6 +1932,15 @@ fn team_tour(w: &Words) {
             "#root .ajan .chead .row.chips > .chip",
             "Chat 1",
         )?;
+        // With other team chats open, the chip says whom it may write to: "Konuşabilir: N ajan".
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-team",
+                "until": "return /^(Konuşabilir: \\d+ ajan|Talks with: \\d+ agents?)$/\
+                    .test(document.querySelector('#root .ajan .chead .fa-team').textContent) || null;",
+                "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("the team chip says no count: {e}"))?;
         d.shell(
             "const c = document.querySelector('#root .ajan .chead .fa-team'); \
              c.focus(); c.click(); return true;",

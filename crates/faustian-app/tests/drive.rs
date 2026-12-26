@@ -4519,8 +4519,8 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
     r.end(steps, "quit");
 }
 
-/// A team chat's header says its team is on ("Ekip açık"), and its menu turns it off or stops
-/// it. "Ekibi kapat": the chip goes, the header says the team is off, and the agent's team tools
+/// A team chat's header says its team is on: "Ekip açık" alone, "Konuşabilir: 1 ajan" once another
+/// team chat is open; its menu turns it off or stops it. "Ekibi kapat": the chip goes, the header says the team is off, and the agent's team tools
 /// open nothing (the stand-in's `team-call` is refused, `team_off`). "Ekibi durdur" on a chat
 /// whose agent started another: the header says how many chats stopped (both).
 #[test]
@@ -4557,8 +4557,8 @@ fn a_team_chats_header_turns_its_team_off_or_stops_it() {
             r.event("chat_ready", after)?;
             Ok(())
         };
-        let pick = |item: &str| -> Result<(), String> {
-            in_shell("#root .ajan .chead .row.chips .fa-team", "Ekip açık")?;
+        let pick = |chip: &str, item: &str| -> Result<(), String> {
+            in_shell("#root .ajan .chead .row.chips .fa-team", chip)?;
             let js = format!(
                 "document.querySelector('#root .ajan .chead .fa-team').click(); \
                  const b = [...document.querySelectorAll('.fa-team-menu [role=menuitem]')]\
@@ -4583,7 +4583,7 @@ fn a_team_chats_header_turns_its_team_off_or_stops_it() {
 
         start("bir")?;
         drawn(&r, "echo: bir")?;
-        pick("Ekibi kapat")?;
+        pick("Ekip açık", "Ekibi kapat")?;
         in_shell(
             "#root .ajan .chead .fa-team-note[role=status]",
             "Ekip kapatıldı.",
@@ -4595,7 +4595,8 @@ fn a_team_chats_header_turns_its_team_off_or_stops_it() {
 
         start(r#"team-call start_agent {"prompt": "yardım"}"#)?;
         drawn(&r, "[team start_agent: ")?;
-        pick("Ekibi durdur")?;
+        // The helper its agent started is on the team: it may write to that one.
+        pick("Konuşabilir: 1 ajan", "Ekibi durdur")?;
         in_shell(
             "#root .ajan .chead .fa-team-note[role=status]",
             "Ekip durduruldu: 2 sohbet.",

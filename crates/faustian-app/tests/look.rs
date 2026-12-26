@@ -23,7 +23,8 @@
 //!   - `4-handover.png`: the chat header's "Devret": the shell's account menu (handover.js),
 //!     the other account to pick;
 //!   - `5-limit.png`: the chat at its usage limit ("Limit doldu", "Başka hesapla");
-//!   - `6-limit-handover.png`: the list's "Başka hesapla": the account menu by that button.
+//!   - `6-limit-handover.png`: the list's "Başka hesapla": the account menu by that button;
+//!   - `7-team.png`: a team chat whose agent started a helper, its header's "Konuşabilir: 1 ajan".
 //!
 //! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them); only then is each
 //! look put together, which is most of a run's time in a debug build (PNGs read, laid over each
@@ -681,7 +682,43 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
             place["right"].as_f64() <= place["slot"].as_f64(),
             "the menu lies over the chat, away from its button: {place}"
         );
-        l.look("6-limit-handover.png")
+        l.look("6-limit-handover.png")?;
+
+        // 7. A team chat from the dialog (on the other account: the first is at its limit) whose
+        // agent starts a helper: its header's team chip says whom it may write to.
+        l.shell(
+            "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); \
+             return 'ok';",
+        )?;
+        let after = l.seq()?;
+        let pressed = l.shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        l.event("new_agent_dialog", after)?;
+        l.in_shell(".na-modal .team [role=switch]", "")?;
+        let started = l.shell(
+            "const acc = [...document.querySelectorAll('.na-modal .nacc')]\
+               .find(a => a.textContent.includes('claude-2')); \
+             if (!acc) return 'no account'; acc.click(); \
+             document.querySelector('.na-modal .team [role=switch]').click(); \
+             const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; \
+             ta.value = 'team-call start_agent {\"prompt\": \"yardım\"}'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        l.event("chat_ready", after)?;
+        l.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "[team start_agent: ", "timeout_ms": 20000}),
+        )?;
+        l.in_shell("#root .ajan .chead .fa-team", "Konuşabilir: 1 ajan")?;
+        l.look("7-team.png")
     })();
     l.end(steps);
 }
