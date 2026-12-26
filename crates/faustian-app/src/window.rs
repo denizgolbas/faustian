@@ -26,8 +26,8 @@ use faustian_app::seen::Seen;
 use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, lang, shell};
 use faustian_hub_client::Account;
 use gpui::{
-    Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Window,
-    div, px, rgb,
+    Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+    Styled, Window, div, px, rgb,
 };
 use s1_bridge::{envelope::Envelope, origin::Platform, session::Inbound};
 use serde_json::json;
@@ -40,6 +40,19 @@ mod focus_glue;
 pub(crate) mod menus;
 
 const ISLAND_BG: u32 = 0x0e0e11;
+/// Behind the islands and the top bar's line: v2's `--bg0`.
+const WINDOW_BG: u32 = 0x08080a;
+/// The top bar, as v2's title bar: `--top1`, a line under it (`--line` over it), its text
+/// `--tx` and `--tx3`.
+const TOP_BAR_BG: u32 = 0x0c0c0f;
+const TOP_BAR_LINE: u32 = 0x1b1b1e;
+const TOP_BAR_DIM: u32 = 0x6c6c78;
+/// A top bar button, as v2's: `--bg3` with a `--line2` edge.
+const BUTTON_BG: u32 = 0x1b1b21;
+const BUTTON_EDGE: u32 = 0x2a2a30;
+/// On macOS the top bar is the title bar ([`crate::mac`] hides the system's): the window's
+/// buttons sit at its left, in this much room.
+const TRAFFIC_LIGHTS: f32 = 78.0;
 /// The window's tick while it is active, or something is under way ([`AppWindow::ticks_often`]),
 /// or for [`LINGER`] after something came ([`faustian_app::wake`]).
 const TICK: Duration = Duration::from_millis(16);
@@ -1698,17 +1711,21 @@ impl Render for AppWindow {
                 drive::tag(div(), test_id, &text)
                     .track_focus(&stop)
                     .px_2()
-                    .py_1()
+                    .py_0p5()
                     .rounded_md()
                     .border_1()
-                    .border_color(rgb(0x3a3d47))
+                    .border_color(rgb(BUTTON_EDGE))
                     .focus(|style| style.border_color(rgb(FOCUS_RING)))
-                    .bg(rgb(0x3a3d47))
+                    .bg(rgb(BUTTON_BG))
                     .cursor_pointer()
                     .child(text)
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| this.start_chat(id.clone(), cx)),
+                        cx.listener(move |this, _, _, cx| {
+                            // Not a drag of the window (the top bar's own press).
+                            cx.stop_propagation();
+                            this.start_chat(id.clone(), cx)
+                        }),
                     )
             })
             .collect();
@@ -1842,8 +1859,8 @@ impl Render for AppWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0x1e1f24))
-            .text_color(rgb(0xf2f2f2))
+            .bg(rgb(WINDOW_BG))
+            .text_color(rgb(0xededf2))
             .track_focus(&self.focus_state.root)
             .on_key_down(cx.listener(Self::focus_key))
             .child(
@@ -1853,8 +1870,26 @@ impl Render for AppWindow {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .px_3()
-                    .bg(rgb(0x2a2c33))
+                    .pl(px(if cfg!(target_os = "macos") {
+                        TRAFFIC_LIGHTS
+                    } else {
+                        12.0
+                    }))
+                    .pr_3()
+                    .bg(rgb(TOP_BAR_BG))
+                    .border_b_1()
+                    .border_color(rgb(TOP_BAR_LINE))
+                    // macOS: the top bar is the title bar, so it moves the window, and a double
+                    // click does what the system's setting says (zoom or minimize).
+                    .on_mouse_down(MouseButton::Left, |e, window, _| {
+                        if cfg!(target_os = "macos") {
+                            if e.click_count >= 2 {
+                                window.titlebar_double_click();
+                            } else {
+                                window.start_window_move();
+                            }
+                        }
+                    })
                     .child(
                         div()
                             .flex()
@@ -1869,8 +1904,9 @@ impl Render for AppWindow {
                                     .px_1()
                                     .rounded_md()
                                     .border_1()
-                                    .border_color(rgb(0x2a2c33))
+                                    .border_color(rgb(TOP_BAR_BG))
                                     .focus(|style| style.border_color(rgb(FOCUS_RING)))
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .child("Faustian"),
                             )
                             .children(buttons),
@@ -1880,7 +1916,7 @@ impl Render for AppWindow {
                             .flex()
                             .gap_3()
                             .text_xs()
-                            .text_color(rgb(0xa0a4ad))
+                            .text_color(rgb(TOP_BAR_DIM))
                             .child({
                                 let text = hub::status_text(self.hub_state.as_ref());
                                 drive::tag(div(), "app.label.hub".into(), &text).child(text)

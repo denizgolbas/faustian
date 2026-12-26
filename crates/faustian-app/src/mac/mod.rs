@@ -10,7 +10,7 @@ use std::time::Instant;
 use crate::drive;
 use crate::window::{AppWindow, ms};
 use faustian_app::Args;
-use gpui::{App, AppContext as _, Window, WindowOptions};
+use gpui::{App, AppContext as _, TitlebarOptions, Window, WindowOptions, point, px};
 use serde_json::json;
 
 /// Opens the window and runs until it is closed, the exit timer fires, or (`--smoke`) the
@@ -68,6 +68,13 @@ pub fn run(args: Args) -> i32 {
             window_bounds: Some(crate::window::opening_bounds(cx)),
             show: !args.hidden,
             focus: !args.hidden,
+            // No system title bar: the window's top bar is it, with the window's buttons at its
+            // left, in its middle (`crate::window`'s `TRAFFIC_LIGHTS`).
+            titlebar: Some(TitlebarOptions {
+                title: Some("Faustian".into()),
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(14.0), px(13.0))),
+            }),
             ..Default::default()
         };
         drive::window_options(&mut options);
