@@ -113,9 +113,6 @@ impl Look {
             .map(PathBuf::from)
             .unwrap_or_else(|| s.dir.path().join("look"));
         std::fs::create_dir_all(&dir).unwrap();
-        // A home of its own: nothing of the machine's home gets into the pictures.
-        let home = s.dir.path().join("user");
-        std::fs::create_dir_all(&home).unwrap();
         let mut app = Command::new(env!("CARGO_BIN_EXE_faustian-app"))
             .current_dir(s.work())
             .args([
@@ -127,10 +124,9 @@ impl Look {
                 "120000",
             ])
             .env("FAUSTIAN_HOME", s.home())
-            .env("HOME", &home)
+            // The test's own language, home and programs, whatever the machine has.
+            .envs(s.own_env())
             .env("FAUSTIAN_TEST_ACP", ACP)
-            .env("LANG", "tr_TR.UTF-8")
-            .env("LC_ALL", "")
             .env_remove("FAUSTIAN_HUBD")
             .envs(env.iter().copied())
             .stdout(Stdio::piped())

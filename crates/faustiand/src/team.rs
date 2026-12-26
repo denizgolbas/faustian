@@ -1,5 +1,5 @@
 //! "Ekip": a chat started with `team: true` gets the hub's MCP server, through which its agent
-//! sees the other team chats (`list_chats`, `read_chat`).
+//! sees the other team chats (`list_chats`, `read_chat`) and writes to them (`send_message`).
 //!
 //! - **Transport:** the agent runs `faustiand mcp` as a stdio MCP server (ACP `mcpServers`; the
 //!   one kind every agent takes). That process only translates: each tool call goes to the hub
@@ -13,7 +13,15 @@
 //!   an item, an answer or an error. A chat closed or deleted, a session that ended or a hub
 //!   that started again: the token no longer opens anything.
 //! - This is not a sandbox: the agent runs as the same user, who can read the cookie in the
-//!   data root. It limits what the tools offer.
+//!   data root, or another process's environment (`ps -E`; the token is in the MCP process's).
+//!   It limits what the tools offer. ACP gives a stdio server only a command, arguments and an
+//!   environment, and the agent (not the hub) starts it, so no other way reaches it cleanly:
+//!   arguments show in `ps` even without `-E`, and the agent may start it again.
+//! - **Loops:** a message an agent sends counts one more than the message that started its turn
+//!   (the user's count 0); past [`limits::hops`] it is refused (`team_hops`) and the chat says
+//!   the chain stopped. A turn's answer goes back to who sent its message, but an answer to an
+//!   answer does not go by itself. Each chat sends at most [`limits::RATE`] in
+//!   [`limits::RATE_SECONDS`] s and has at most [`limits::PENDING`] waiting for an answer.
 //!
 //! The team socket's lines (JSON, one per line, at most [`LINE_MAX`] bytes): first `{"token"}`,
 //! answered `{"ok": true}` or `{"error"}` (then closed); then `{"id", "op", "args"}`, answered
@@ -38,6 +46,43 @@ pub mod limits {
     pub const READ_DEFAULT: usize = 20;
     /// The most characters of text `read_chat` gives (the oldest items go first).
     pub const READ_CHARS: usize = 20_000;
+    /// The longest message `send_message` takes (characters).
+    pub const TEXT_MAX: usize = 20_000;
+    /// The most messages a chat sends in [`RATE_SECONDS`].
+    pub const RATE: usize = 10;
+    pub const RATE_SECONDS: u64 = 60;
+    /// The most messages of a chat waiting for their answer.
+    pub const PENDING: usize = 5;
+    /// How long `send_message` with `wait` waits when not told (s), and at most.
+    pub const WAIT_DEFAULT: u64 = 45;
+    pub const WAIT_MAX: u64 = 600;
+    /// The longest chain of agents' messages: 8, or `FAUSTIAN_TEAM_HOPS` (a test sets it short).
+    pub fn hops() -> u32 {
+        std::env::var("FAUSTIAN_TEAM_HOPS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(8)
+    }
+}
+
+/// Whether a chat that sent at `sent` (oldest first) may send at `now`: then `now` is counted.
+/// Times older than [`limits::RATE_SECONDS`] are forgotten.
+pub fn may_send(
+    sent: &mut std::collections::VecDeque<std::time::Instant>,
+    now: std::time::Instant,
+) -> bool {
+    let window = std::time::Duration::from_secs(limits::RATE_SECONDS);
+    while sent
+        .front()
+        .is_some_and(|t| now.saturating_duration_since(*t) >= window)
+    {
+        sent.pop_front();
+    }
+    if sent.len() >= limits::RATE {
+        return false;
+    }
+    sent.push_back(now);
+    true
 }
 
 /// The team socket of the hub whose main address is `main` and data root `root`.
@@ -121,6 +166,20 @@ mod tests {
         for a in [pipe, Address::Socket("/r/remote/team.sock".into())] {
             assert_eq!(address_from(&address_text(&a)), a);
         }
+    }
+
+    #[test]
+    fn a_chat_sends_at_most_so_many_a_minute() {
+        let mut sent = std::collections::VecDeque::new();
+        let t0 = std::time::Instant::now();
+        for _ in 0..limits::RATE {
+            assert!(may_send(&mut sent, t0));
+        }
+        assert!(!may_send(&mut sent, t0), "one too many");
+        assert_eq!(sent.len(), limits::RATE, "a refused one is not counted");
+        let later = t0 + std::time::Duration::from_secs(limits::RATE_SECONDS);
+        assert!(may_send(&mut sent, later), "a minute on");
+        assert_eq!(sent.len(), 1);
     }
 
     #[test]
