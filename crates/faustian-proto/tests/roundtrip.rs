@@ -293,9 +293,20 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         {"path": "/w/app", "name": "app", "shown": "~/app", "branch": "main", "agents": 1,
             "lastUsed": 1767225600000u64},
         {"path": "/w/notes", "name": "notes", "shown": "~/notes", "agents": 0, "lastUsed": 0}
+    ], "worktrees": [
+        // A worktree the hub made, its chat gone, keeping a commit only its branch has.
+        {"folder": "/h/worktrees/app-3", "branch": "faustian/app-3", "repo": "/w/app",
+            "chats": 0, "uncommitted": false, "unmerged": 1}
     ]});
     same::<faustian_proto::generated::ops::PlacesListData>(&places, "places.list");
     assert_eq!(check_data("places.list", Some(&places)), "");
+    let mut bad = places.clone();
+    bad["worktrees"][0]["uncommitted"] = serde_json::json!("yes");
+    assert_ne!(
+        check_data("places.list", Some(&bad)),
+        "",
+        "uncommitted is true or false"
+    );
     assert_ne!(
         check_args("places.list", Some(&serde_json::json!({"limit": 0}))),
         "",
