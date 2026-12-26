@@ -88,3 +88,6 @@ again. v2 itself (`main`) is not touched.
   work), "son okuma HH:MM" when the use its bars show (`usageSeen`, what the account's agents
   last said of its rate limit) was said more than 10 minutes ago. The bars cannot say how old
   they are.
+- `chat.js`, a permission question's card says its tool's kind (`data-kind`, the hub's
+  `toolKind`), and `shell/chat-skin.css` puts the "$" before its input only for a command
+  (`execute`): v2 put it before a file's path too.

@@ -1029,8 +1029,9 @@ impl Shell {
     }
 
     /// [`Shell::new_agent`] with the folders picked earlier ("Klasör seç…", newest first)
-    /// first, then the app's (the one picked when none was), then the hub's in its order
-    /// ([`Shell::places`], the most recently used first); each once, the first the one picked.
+    /// first, then the hub's in its order ([`Shell::places`], the most recently used first),
+    /// then the app's (the one picked when none was); each once, the first the one picked. A
+    /// folder an agent worked in last opens the dialog, not the app's, which may be the home.
     /// The `home` folder has one card, v2's own last one, "Ev klasörü" (a chat with no folder
     /// works there): it is not listed again, picked or the app's or the hub's. When the home
     /// comes first, the dialog opens on "Ev klasörü" (`home: true`; v2 would pick the first
@@ -1042,16 +1043,11 @@ impl Shell {
         let home = home.map(path_key);
         let is_home = |p: &str| home.as_deref() == Some(path_key(p).as_str());
         let hub = self.places.iter().filter_map(|p| p["path"].as_str());
-        // The app's folder picked again keeps its own place, after the picked ones (not the
-        // home's: a home picked last comes first).
-        let listed = (!is_home(folder)).then_some(folder);
-        let picked = picked
+        let order: Vec<&str> = picked
             .iter()
             .map(String::as_str)
-            .filter(|p| Some(*p) != listed);
-        let order: Vec<&str> = picked
-            .chain([folder])
             .chain(hub)
+            .chain([folder])
             .filter(|p| !p.is_empty())
             .collect();
         let home_first = order.first().is_some_and(|p| is_home(p));
