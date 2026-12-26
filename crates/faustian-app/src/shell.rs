@@ -76,6 +76,9 @@ pub fn asset(path: &str) -> Option<Asset> {
         "/shell/handover.css" => (CSS, include_bytes!("../assets/shell/handover.css")),
         // The new agent dialog's error line goes once another folder is picked.
         "/shell/dialog.js" => (JS, include_bytes!("../assets/shell/dialog.js")),
+        // A chat in a worktree the hub made says its branch under its row.
+        "/shell/worktree.js" => (JS, include_bytes!("../assets/shell/worktree.js")),
+        "/shell/worktree.css" => (CSS, include_bytes!("../assets/shell/worktree.css")),
         // The first screen while no account is signed in: how to sign in, not "+ Yeni ajan".
         "/shell/firstrun.js" => (JS, include_bytes!("../assets/shell/firstrun.js")),
         // The app's rules over v2's (what is hidden until the app can do it).

@@ -612,17 +612,21 @@ impl Shell {
     }
 
     /// A chat's row ([`chat_row`]); working in a worktree the hub made, its card's chip names the
-    /// repository (v2's `project`; the branch beside it is the panel's, [`Shell::shown_detail`]).
+    /// repository (v2's `project`; the branch beside it is the panel's, [`Shell::shown_detail`])
+    /// and its row has the branch (`branch`, said under it in the list).
     fn row_of(&self, c: &Value) -> Value {
         let mut row = chat_row(c);
-        let repo = self
-            .worktree_of(c["folder"].as_str().unwrap_or(""))
-            .and_then(|w| w["repo"].as_str())
-            .map(|r| place(r)["name"].clone());
-        if let Some(name) = repo
+        let Some(w) = self.worktree_of(c["folder"].as_str().unwrap_or("")) else {
+            return row;
+        };
+        if let Some(repo) = w["repo"].as_str()
             && row["project"].as_str().is_none_or(str::is_empty)
         {
-            row["project"] = name;
+            row["project"] = place(repo)["name"].clone();
+        }
+        // Its branch, said under its row in the list (the app's `worktree.js`).
+        if let Some(branch) = w["branch"].as_str().filter(|b| !b.is_empty()) {
+            row["branch"] = json!(branch);
         }
         row
     }
