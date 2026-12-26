@@ -28,7 +28,7 @@ fn the_origin_serves_the_page_the_shim_the_bridge_and_v2s_files() {
     // fa-chat-pane's own rules, served as CSS.
     let (ct, css) = f.get(URLS.pane_css).unwrap();
     assert!(ct.starts_with("text/css"));
-    assert!(String::from_utf8_lossy(&css).contains("[data-act=\"attach\"]"));
+    assert!(String::from_utf8_lossy(&css).contains("[data-act=\"commands\"]"));
     assert!(
         f.get("/chat/compat.js")
             .unwrap()

@@ -207,8 +207,8 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 
 /// The chat page as the user sees it: the agent's mark before its answer (its initials and
 /// Claude's logo, drawn from the chat's header), the composer's buttons no hub op answers
-/// hidden ("+"; "/" while the agent named no commands; the work mode is shown, wired) and v2's strings in Turkish for a Turkish
-/// user.
+/// hidden ("/" while the agent named no commands; "+" and the work mode are shown, wired) and
+/// v2's strings in Turkish for a Turkish user.
 #[test]
 fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turkish() {
     let s = Scratch::new();
@@ -248,9 +248,12 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
             "no initials in {mark}"
         );
         assert!(mark.contains("<image"), "no logo in the mark: {mark}");
-        for b in ["attach", "commands"] {
-            assert_eq!(seen[b], "none", "{b} is shown: {seen}");
-        }
+        // "/" with no commands named; "+" is wired (attach.pick): shown.
+        assert_eq!(seen["commands"], "none", "commands is shown: {seen}");
+        assert_ne!(
+            seen["attach"], "none",
+            "the attach button is hidden: {seen}"
+        );
         // The work mode is wired (chat.option): shown, the agent offering its modes.
         assert_ne!(seen["mode"], "none", "the work mode is hidden: {seen}");
         assert_ne!(seen["go"], "none", "the send button stays: {seen}");
