@@ -1080,6 +1080,165 @@ fn a_chat_at_its_limit_goes_on_with_the_account_picked_for_it() {
     r.end(steps, "quit");
 }
 
+/// The shell list's rows as (name, shown), in their order.
+fn list_rows(r: &Run) -> Result<Vec<(String, bool)>, String> {
+    let v = r.call(
+        "island.eval",
+        json!({"island": "shell", "js": "return JSON.stringify([...document.querySelectorAll('#root .ajan .list .it')] \
+            .map((r) => [(r.querySelector('.nm') || {}).textContent || '', r.classList.contains('on')]));"}),
+    )?;
+    serde_json::from_str(v.as_str().unwrap_or("[]")).map_err(|e| format!("{e}: {v}"))
+}
+
+/// Reads the shell list until `want` holds for its rows (20 s); those rows.
+fn list_until(
+    r: &Run,
+    what: &str,
+    want: impl Fn(&[(String, bool)]) -> bool,
+) -> Result<Vec<(String, bool)>, String> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let rows = list_rows(r)?;
+        if want(&rows) {
+            return Ok(rows);
+        }
+        if std::time::Instant::now() > deadline {
+            return Err(format!("the list never {what}: {rows:?}"));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A chat handed over from the chat page's account pill (#361) closes by itself once the new
+/// chat is at work (faustiand, #365): the new chat, with the other account, is shown and takes
+/// the work from the old one's transcript; when its first turn is over, the old chat leaves the
+/// shell's list and only the new one is left, shown.
+#[test]
+fn a_chat_handed_over_leaves_the_list_once_the_new_one_is_at_work() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let old = chat(&r, "fix the login page")?;
+        let rows = list_until(&r, "showed the chat", |rows| rows.len() == 1)?;
+        let old_name = rows[0].0.clone();
+        let offered = r.call(
+            "island.eval",
+            json!({"js": "document.querySelector('#bar [data-act=\"account\"]').click(); \
+                return [...document.querySelectorAll('#menu [data-pick]')].map(i => i.textContent);"}),
+        )?;
+        assert_eq!(offered, json!(["●claude-2"]), "the other account only");
+        let after = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"selector": "#menu [data-pick=\"0\"]"}),
+        )?;
+        let handed = r.event("chat_handed_over", after)?;
+        assert_eq!(handed["from"], json!(old), "{handed}");
+        let new = handed["chat"].as_str().unwrap_or_default().to_string();
+        assert!(!new.is_empty() && new != old, "{handed}");
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"], json!(new), "the new chat is shown: {shown}");
+        // The new chat's agent works on the old one's transcript.
+        let page = drawn(&r, "fix the login page")?;
+        assert!(page.contains("echo: "), "{page}");
+        // Then the old chat goes: one row is left, the new one, shown.
+        let rows = list_until(&r, "lost the old chat", |rows| {
+            rows.len() == 1 && rows[0].0 != old_name
+        })?;
+        assert!(rows[0].1, "the new chat is the shown one: {rows:?}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A chat handed over whose new chat did not get going stays open and says so (#365): the old
+/// chat's transcript asks for a long answer, so the new chat's first turn is one; stopped from
+/// its page, the old chat stays in the list past the close delay, and shown again its page says
+/// that the new chat did not get going.
+#[test]
+fn a_chat_handed_over_stays_when_the_new_ones_first_turn_is_stopped() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    const STOP: &str = "#go[data-act=\"cancel\"]";
+    let stop = |r: &Run| -> Result<(), String> {
+        r.call(
+            "island.wait_for",
+            json!({"selector": STOP, "timeout_ms": 10000}),
+        )?;
+        r.call("island.click", json!({"selector": STOP}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+        )
+        .map(|_| ())
+    };
+    let steps = (|| {
+        let old = open_chat(&r)?;
+        send(&r, "slow please")?;
+        drawn(&r, "slow line 2")?;
+        stop(&r)?;
+        let old_name = list_until(&r, "showed the chat", |rows| rows.len() == 1)?[0]
+            .0
+            .clone();
+        r.call(
+            "island.eval",
+            json!({"js": "document.querySelector('#bar [data-act=\"account\"]').click(); return true;"}),
+        )?;
+        let after = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"selector": "#menu [data-pick=\"0\"]"}),
+        )?;
+        let handed = r.event("chat_handed_over", after)?;
+        assert_eq!(handed["from"], json!(old), "{handed}");
+        let new = handed["chat"].as_str().unwrap_or_default().to_string();
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"], json!(new), "the new chat is shown: {shown}");
+        // The new chat's first turn is a long answer; it is stopped.
+        drawn(&r, "slow line 2")?;
+        stop(&r)?;
+        let rows = list_until(&r, "showed both chats", |rows| rows.len() == 2)?;
+        let new_name = rows
+            .iter()
+            .find(|(n, _)| *n != old_name)
+            .map(|(n, _)| n.clone())
+            .ok_or_else(|| format!("no new row: {rows:?}"))?;
+        // Past the close delay (1.5 s) and a few list ticks, the old chat is still there.
+        std::thread::sleep(Duration::from_secs(4));
+        let rows = list_rows(&r)?;
+        assert!(
+            rows.iter().any(|(n, _)| *n == old_name),
+            "the old chat closed: {rows:?}"
+        );
+        // Shown again, its page says why it stays.
+        let after = r.seq()?;
+        let clicked = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!(
+                "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+                   .find((r) => r.querySelector('.nm').textContent === {}); \
+                 if (!r) return 'none'; r.click(); return 'clicked';",
+                json!(old_name)
+            )}),
+        )?;
+        assert_eq!(clicked, "clicked");
+        let back = r.event("chat_ready", after)?;
+        assert_eq!(back["chat"], json!(old), "{back}");
+        drawn(
+            &r,
+            &format!("{new_name} işe koyulamadı; bu sohbet açık kalıyor."),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The shell's right panel lists the files the shown chat's edits changed, with the lines
 /// added and removed (v2's "Değişen dosyalar"), read from the chat once its turn is over.
 #[test]
@@ -1147,6 +1306,79 @@ fn the_right_panel_lists_the_chats_subagents() {
                 return [...document.querySelectorAll('#root .ctxp .pane .file')].map(f => f.textContent);"}),
         )?;
         assert_eq!(rows, json!(["A1Alt ajan · Find the start1 adımBİTTİ"]));
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The right panel follows the shown chat (#366, #367, #373): a chat that edited a file and ran
+/// a subagent lists them; another chat shown, the panel says it has no changed file and counts
+/// no subagent; the first one shown again, its file and subagent are back.
+#[test]
+fn the_right_panel_follows_the_shown_chat() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let shell_wait = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{selector} {text:?}: {e}"))
+        };
+        const FILES: &str = "#root .ctxp .aj-tabs a:nth-child(2)";
+        const SUBS: &str = "#root .ctxp .aj-tabs a:nth-child(3)";
+        let tab = |sel: &str| -> Result<Value, String> {
+            shell(&format!(
+                "document.querySelector({}).click(); \
+                 return [...document.querySelectorAll('#root .ctxp .pane .file, #root .ctxp .pane .empty')] \
+                   .map(f => f.textContent);",
+                json!(sel)
+            ))
+        };
+        let first = chat(&r, "merhaba")?;
+        send(&r, "run-tools")?;
+        shell_wait("#root .ctxp .pane .file", "notes.md")?;
+        send(&r, "run-subagent")?;
+        shell_wait(SUBS, "Alt ajanlar1")?;
+        let rows = list_until(&r, "showed the chat", |rows| rows.len() == 1)?;
+        let first_name = rows[0].0.clone();
+
+        let second = chat(&r, "merhaba")?;
+        assert_ne!(first, second);
+        // The second chat's panel, once read: no changed file.
+        tab(FILES)?;
+        shell_wait("#root .ctxp .pane .empty", "Bu sohbette değişen dosya yok.")?;
+        let files = tab(FILES)?;
+        assert_eq!(
+            files,
+            json!(["Bu sohbette değişen dosya yok."]),
+            "the second chat's panel"
+        );
+        let subs = tab(SUBS)?;
+        assert!(
+            !subs.to_string().contains("Find the start"),
+            "the first chat's subagent on the second's panel: {subs}"
+        );
+
+        let after = r.seq()?;
+        let clicked = shell(&format!(
+            "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+               .find((r) => r.querySelector('.nm').textContent === {}); \
+             if (!r) return 'none'; r.click(); return 'clicked';",
+            json!(first_name)
+        ))?;
+        assert_eq!(clicked, "clicked");
+        let back = r.event("chat_ready", after)?;
+        assert_eq!(back["chat"], json!(first), "{back}");
+        shell_wait(SUBS, "Alt ajanlar1")?;
+        let subs = tab(SUBS)?;
+        assert_eq!(subs, json!(["A1Alt ajan · Find the start1 adımBİTTİ"]));
+        tab(FILES)?;
+        let file = shell_wait("#root .ctxp .pane .file", "notes.md")?;
+        assert_eq!(file["text"], "/work/notes.md+1−1", "{file}");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -1800,8 +2032,8 @@ fn the_dialog_says_why_a_picked_folder_will_not_do() {
 
 /// The new agent dialog's "Şuradan devam" (v2's `newEarlier`): it lists the account's closed
 /// chats in the dialog's folder, and starting with one picked opens that chat again (no new
-/// agent) with the task as its next message. The menu is still hidden by the app's rules, so
-/// its chip and option are clicked from a script.
+/// agent) with the task as its next message. Its chip is seen in the dialog (#345), not only
+/// drawn.
 #[test]
 fn the_dialog_goes_on_with_an_earlier_chat_picked_there() {
     let s = Scratch::new();
@@ -1848,9 +2080,10 @@ fn the_dialog_goes_on_with_an_earlier_chat_picked_there() {
         )?;
         let opened = shell(
             "const b = document.querySelector('.na-modal .att > .menuwrap > button.chip'); \
-             b.click(); return 'opened';",
+             const seen = b.getBoundingClientRect().width > 0 && getComputedStyle(b).visibility !== 'hidden'; \
+             b.click(); return seen ? 'opened' : 'hidden';",
         )?;
-        assert_eq!(opened, "opened");
+        assert_eq!(opened, "opened", "the chip is drawn but not seen");
         let menu = r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".na-modal .att > .menuwrap > .menu",
