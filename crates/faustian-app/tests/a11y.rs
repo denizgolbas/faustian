@@ -379,10 +379,11 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
             "{:?}",
             names(&tree, "radio")
         );
-        let switch = with_role(&tree, "switch")[0];
+        // Nor the "Ekip" switch (v2's `team`), which nothing takes yet (app.css).
         assert!(
-            switch["name"].as_str().is_some_and(|n| n.len() > 10),
-            "{switch}"
+            with_role(&tree, "switch").is_empty(),
+            "{:?}",
+            names(&tree, "switch")
         );
         let start = node(&tree, "button", "Başlat");
         assert_eq!(start["name"], "Başlat", "{start}");
