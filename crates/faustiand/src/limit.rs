@@ -55,25 +55,62 @@ const MONTHS: [&str; 12] = [
 ];
 
 /// What Claude Code said of its account's rate limit (`SDKRateLimitInfo`: `status` allowed,
-/// allowed_warning or rejected; `rateLimitType`, `utilization`, `resetsAt`), as the hub keeps
-/// it: `{status, type?, utilization?, resetsAt? (ms), seenAt (ms)}`; none without a status.
+/// allowed_warning or rejected; `rateLimitType`, `utilization`, `resetsAt`; `unifiedWindows`,
+/// each window's `{utilization, resetsAt, status}` by its type), as the hub keeps it:
+/// `{status, type?, utilization?, resetsAt? (ms), windows?, seenAt (ms)}`; none without a status.
+/// `utilization` is the one it gives, else its type's window's (Claude Code 2 gives the use only
+/// in the windows); `windows`: each window by its type, `{utilization?, resetsAt? (ms), status?}`.
 pub fn rate_limit(info: &serde_json::Value, now: Timestamp) -> Option<serde_json::Value> {
     let status = info["status"]
         .as_str()
         .filter(|s| !s.is_empty() && s.len() <= 40)?;
     let mut v = serde_json::json!({"status": status, "seenAt": now.as_millisecond()});
-    if let Some(t) = info["rateLimitType"].as_str().filter(|t| t.len() <= 40) {
+    let kind = info["rateLimitType"].as_str().filter(|t| t.len() <= 40);
+    if let Some(t) = kind {
         v["type"] = serde_json::json!(t);
     }
-    if let Some(u) = info["utilization"].as_f64() {
+    let windows: serde_json::Map<String, serde_json::Value> = info["unifiedWindows"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, w)| k.len() <= 40 && w.is_object())
+        .take(10)
+        .map(|(k, w)| {
+            let mut out = serde_json::json!({});
+            if let Some(u) = use_of(w) {
+                out["utilization"] = serde_json::json!(u);
+            }
+            if let Some(at) = ms_of(&w["resetsAt"]) {
+                out["resetsAt"] = serde_json::json!(at);
+            }
+            if let Some(st) = w["status"].as_str().filter(|s| s.len() <= 40) {
+                out["status"] = serde_json::json!(st);
+            }
+            (k.clone(), out)
+        })
+        .collect();
+    let utilization = use_of(info).or_else(|| use_of(&info["unifiedWindows"][kind?]));
+    if let Some(u) = utilization {
         v["utilization"] = serde_json::json!(u);
     }
-    if let Some(at) = info["resetsAt"].as_f64().filter(|a| *a > 0.0) {
-        // Seconds, as Claude Code gives it (a time in ms is taken as it is).
-        let ms = if at < 1e11 { at * 1000.0 } else { at };
-        v["resetsAt"] = serde_json::json!(ms as i64);
+    if let Some(at) = ms_of(&info["resetsAt"]) {
+        v["resetsAt"] = serde_json::json!(at);
+    }
+    if !windows.is_empty() {
+        v["windows"] = serde_json::Value::Object(windows);
     }
     Some(v)
+}
+
+/// A window's `utilization`, a finite number.
+fn use_of(w: &serde_json::Value) -> Option<f64> {
+    w["utilization"].as_f64().filter(|u| u.is_finite())
+}
+
+/// A `resetsAt` in ms: seconds, as Claude Code gives it (a time in ms is taken as it is).
+fn ms_of(at: &serde_json::Value) -> Option<i64> {
+    let at = at.as_f64().filter(|a| *a > 0.0 && a.is_finite())?;
+    Some(if at < 1e11 { at * 1000.0 } else { at } as i64)
 }
 
 /// A kept [`rate_limit`] as of `now` (ms): once its reset has passed, what it said of the
@@ -86,6 +123,17 @@ pub fn rate_limit_as_of(rl: &serde_json::Value, now: i64) -> serde_json::Value {
     {
         o.insert("status".into(), serde_json::json!("allowed"));
         o.remove("utilization");
+    }
+    // Each window the same, on its own reset.
+    if let Some(ws) = rl.get_mut("windows").and_then(|w| w.as_object_mut()) {
+        for w in ws.values_mut() {
+            if w["resetsAt"].as_i64().is_some_and(|at| at <= now)
+                && let Some(o) = w.as_object_mut()
+            {
+                o.insert("status".into(), serde_json::json!("allowed"));
+                o.remove("utilization");
+            }
+        }
     }
     rl
 }
@@ -186,6 +234,21 @@ mod tests {
             1830297600000i64,
             "a time in ms stays"
         );
+        // As Claude Code 2 says it: the use only in its windows; its type's is the use.
+        let info = serde_json::json!({"status": "allowed", "rateLimitType": "seven_day",
+            "resetsAt": 1830297600, "overageStatus": "rejected", "isUsingOverage": false,
+            "unifiedWindows": {"seven_day": {"utilization": 0.23, "resetsAt": 1830297600,
+                "status": "allowed"}, "five_hour": {"utilization": 0.5, "resetsAt": 1800003600}}});
+        assert_eq!(
+            rate_limit(&info, now),
+            Some(serde_json::json!({"status": "allowed", "type": "seven_day",
+                "utilization": 0.23, "resetsAt": 1830297600000i64,
+                "windows": {
+                    "seven_day": {"utilization": 0.23, "resetsAt": 1830297600000i64,
+                        "status": "allowed"},
+                    "five_hour": {"utilization": 0.5, "resetsAt": 1800003600000i64}},
+                "seenAt": 1_800_000_000_000i64}))
+        );
         for none in [
             serde_json::json!(null),
             serde_json::json!({"resetsAt": 5}),
@@ -204,6 +267,15 @@ mod tests {
             rate_limit_as_of(&said, 1000),
             serde_json::json!({"status": "allowed", "type": "seven_day", "resetsAt": 1000,
                 "seenAt": 500})
+        );
+        // Each window on its own reset.
+        let windows = serde_json::json!({"status": "allowed", "resetsAt": 3000, "seenAt": 500,
+            "windows": {"five_hour": {"utilization": 0.9, "resetsAt": 1000, "status": "rejected"},
+                "seven_day": {"utilization": 0.2, "resetsAt": 3000}}});
+        assert_eq!(
+            rate_limit_as_of(&windows, 2000)["windows"],
+            serde_json::json!({"five_hour": {"resetsAt": 1000, "status": "allowed"},
+                "seven_day": {"utilization": 0.2, "resetsAt": 3000}})
         );
         let open = serde_json::json!({"status": "rejected", "seenAt": 500});
         assert_eq!(
