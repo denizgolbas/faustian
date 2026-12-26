@@ -1637,13 +1637,24 @@ fn from_a_bare_computer(w: &Words) {
                     "const f = document.querySelector('.na-modal .foot'); \
                      const c = f.querySelector('.fa-setup-step .fa-cmd'); c.focus(); \
                      return [c.textContent, c.tabIndex, c.getAttribute('role'), \
-                       c.getAttribute('aria-label'), String(getSelection()) === c.textContent, \
-                       [...f.querySelectorAll('button')].some((b) => /Giriş yap|Sign in/.test(b.textContent))];",
+                       c.getAttribute('aria-label'), \
+                       String(getSelection()) === c.textContent || (WINDOWS && !document.hasFocus()), \
+                       [...f.querySelectorAll('button')].some((b) => /Giriş yap|Sign in/.test(b.textContent))];"
+                        .replace("WINDOWS", if cfg!(windows) { "true" } else { "false" })
+                        .as_str(),
                 )?;
+                // (Selected by the page's focusin. WebView2 sends a page no focus events while
+                // its window has no focus, as a hidden test's on Windows: there the selection
+                // is looked at only when the page has focus.)
+                let install = if cfg!(windows) {
+                    "irm https://claude.ai/install.ps1 | iex"
+                } else {
+                    "curl -fsSL https://claude.ai/install.sh | bash"
+                };
                 assert_eq!(
                     cmd,
                     json!([
-                        "curl -fsSL https://claude.ai/install.sh | bash",
+                        install,
                         0,
                         "textbox",
                         sh(w.lang, "Terminal komutu"),
