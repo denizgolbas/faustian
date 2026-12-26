@@ -128,6 +128,8 @@ async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
     let got = app.hub().call_raw(op, args).await;
     let back = match (got, tag) {
         (Ok(page), Some(tag)) if op == "chat.page" => HubIn::Paged { tag, page },
+        (Ok(list), _) if op == "accounts.list" => HubIn::Accounts(list),
+        (Ok(done), _) if op == "chat.handover" => HubIn::HandedOver(done),
         (Ok(_), _) => return,
         (Err(e), tag) => HubIn::Failed {
             op: op.into(),

@@ -1059,3 +1059,75 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn_when_the_agent_can
         json!({"chat": CHAT, "index": 1, "text": "second"})
     );
 }
+
+#[test]
+fn the_chat_is_handed_only_to_another_signed_in_account_the_user_picked() {
+    use fa_chat_pane::pane::{HANDED_OVER, page_accounts};
+    let rows = vec![
+        json!({"id": "claude", "label": "Ana", "tool": "claude", "signedIn": true}),
+        json!({"id": "claude-2", "tool": "claude", "signedIn": true, "limit": true}),
+        json!({"id": "claude-3", "tool": "claude", "signedIn": false}),
+        json!({"id": "codex", "label": "İş", "tool": "codex"}),
+    ];
+    // Not the chat's own, not one signed out; at its limit it says so (v2's `noCredit`).
+    assert_eq!(
+        page_accounts(&rows, "claude"),
+        json!([
+            {"id": "claude-2", "name": "claude-2", "noCredit": true, "color": fa_chat_pane::pane::CLAUDE_COLOR},
+            {"id": "codex", "name": "İş", "noCredit": false},
+        ])
+    );
+    let mut pane = ChatPane::new(CHAT);
+    let start = pane.start();
+    assert!(
+        calls(&start).iter().any(|c| c.op == "accounts.list"),
+        "{start:?}"
+    );
+    pane.on_page_ready();
+    let mut page = page_of(1, vec![item(0, "user", "hi")], None);
+    page["meta"]["account"] = json!("claude");
+    let out = pane.on_hub(HubIn::Page(page));
+    assert_eq!(
+        posts(&out)[0].b.as_ref().unwrap()["meta"]["accounts"],
+        json!([])
+    );
+    // The accounts come after the chat was drawn: its header again, with them.
+    let out = pane.on_hub(HubIn::Accounts(json!({ "accounts": rows })));
+    let sent = posts(&out);
+    assert_eq!(sent.len(), 1, "{out:?}");
+    let accounts = &sent[0].b.as_ref().unwrap()["meta"]["accounts"];
+    assert_eq!(accounts.as_array().map(Vec::len), Some(2), "{accounts}");
+    // Only with the account picked on the page.
+    assert!(
+        pane.on_page(&Envelope::event("chat.handover", Some(json!({}))))
+            .is_empty()
+    );
+    let out = pane.on_page(&Envelope::event(
+        "chat.handover",
+        Some(json!({ "account": "claude-2" })),
+    ));
+    assert_eq!(calls(&out)[0].op, "chat.handover");
+    assert_eq!(
+        calls(&out)[0].args,
+        json!({"chat": CHAT, "account": "claude-2"})
+    );
+    // Its answer is the window's (the new chat to show), as is a refusal.
+    let out = pane.on_hub(HubIn::HandedOver(
+        json!({"chat": "new", "nickname": "Chat 2", "state": "starting", "from": CHAT}),
+    ));
+    assert!(
+        matches!(&out[..], [Out::Page(e)] if e.t == HANDED_OVER
+            && e.b == Some(json!({"chat": "new", "from": CHAT}))),
+        "{out:?}"
+    );
+    let out = pane.on_hub(HubIn::Failed {
+        op: "chat.handover".into(),
+        tag: None,
+        msg: "BAD_ARGS".into(),
+    });
+    assert!(
+        matches!(&out[..], [Out::Page(e)] if e.t == HANDED_OVER
+            && e.b == Some(json!({"from": CHAT, "error": "BAD_ARGS"}))),
+        "{out:?}"
+    );
+}

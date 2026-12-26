@@ -1027,6 +1027,59 @@ fn a_failed_chats_start_again_brings_its_agent_back() {
     r.end(steps, "quit");
 }
 
+/// A chat at its usage limit goes on with another signed-in account (faustiand's
+/// `chat.handover`, #352) only when the user picks it: "Başka hesapla" on the limit line and the
+/// account pill offer the other accounts, not the chat's own; the one picked gets a new chat,
+/// which the window shows, while the old one stays.
+#[test]
+fn a_chat_at_its_limit_goes_on_with_the_account_picked_for_it() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let old = chat(&r, "merhaba")?;
+        // The account pill: a menu of the other account only.
+        let pill = r.call(
+            "island.eval",
+            json!({"js": "const p = document.querySelector('#bar [data-act=\"account\"]'); \
+                return p ? (p.disabled ? 'disabled' : 'enabled') : 'none';"}),
+        )?;
+        assert_eq!(pill, "enabled", "another account is signed in");
+        send(&r, "hit-limit")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .tail.outcome.limit button[data-act=\"balanceOtherAccount\"]",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no \"Başka hesapla\": {e}"))?;
+        let offered = r.call(
+            "island.eval",
+            json!({"js": "document.querySelector('#log > .tail.outcome.limit button[data-act=\"balanceOtherAccount\"]').click(); \
+                return [...document.querySelectorAll('#menu [data-pick]')].map(i => i.textContent);"}),
+        )?;
+        assert_eq!(
+            offered,
+            json!(["●claude-2"]),
+            "the other account, not the chat's own"
+        );
+        let after = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"selector": "#menu [data-pick=\"0\"]"}),
+        )?;
+        let handed = r.event("chat_handed_over", after)?;
+        assert_eq!(handed["from"], json!(old), "{handed}");
+        let new = handed["chat"].as_str().unwrap_or_default().to_string();
+        assert!(!new.is_empty() && new != old, "{handed}");
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"], json!(new), "the new chat is shown: {shown}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// What the shell and chat panes wire, end to end in the window (what `tests/list.rs` does not
 /// cover): the new agent dialog's "Giriş yap" for a signed-out account shows the hub's sign-in
 /// command as a line to copy; a model picked on the chat page reaches the agent; a chat whose
