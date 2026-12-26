@@ -461,6 +461,18 @@ pub fn effort_name(lang: Lang, value: &str, name: &str) -> String {
         .map_or_else(|| name.to_string(), str::to_string)
 }
 
+/// An agent's model (its value and name) as the user reads it in `lang`: the one it picks itself
+/// (value "default", Claude's "Default (recommended)") is "Varsayılan model" in Turkish, as
+/// design/ and the app's own words say it; English and the models it names keep `name`.
+pub fn model_name(lang: Lang, value: &str, name: &str) -> String {
+    let default = value.eq_ignore_ascii_case("default")
+        || (value.is_empty() && name.to_lowercase().starts_with("default"));
+    match (lang, default) {
+        (Lang::Tr, true) => "Varsayılan model".to_string(),
+        _ => name.to_string(),
+    }
+}
+
 /// The line for `code` with `args` in `lang`, if this pane has one of its own.
 pub fn words_in(lang: Lang, code: &str, args: &Value) -> Option<String> {
     words_at(lang, code, args, Timestamp::now(), &TimeZone::system())
@@ -589,10 +601,10 @@ pub fn words_at(
         ),
         "setting_not_offered" => {
             let k = s("kind")?;
-            let current = if k == "mode" {
-                format!("\"{}\"", mode("current")?)
-            } else {
-                s("current")?.to_string()
+            let current = match k {
+                "mode" => format!("\"{}\"", mode("current")?),
+                "model" => model_name(Lang::Tr, "", s("current")?),
+                _ => s("current")?.to_string(),
             };
             format!(
                 "\"{}\" ajanın sunduğu bir {} değil; sohbet {current} ile başlıyor.",
@@ -1198,6 +1210,30 @@ mod tests {
         let model = json!({"kind": "model", "value": "x", "current": "Opus 5.5"});
         let tr = words_in(Lang::Tr, "setting_not_offered", &model).unwrap();
         assert!(tr.ends_with("sohbet Opus 5.5 ile başlıyor."), "{tr}");
+        let model = json!({"kind": "model", "value": "x", "current": "Default (recommended)"});
+        let tr = words_in(Lang::Tr, "setting_not_offered", &model).unwrap();
+        assert!(
+            tr.ends_with("sohbet Varsayılan model ile başlıyor."),
+            "{tr}"
+        );
+        for (value, name, tr, en) in [
+            (
+                "default",
+                "Default (recommended)",
+                "Varsayılan model",
+                "Default (recommended)",
+            ),
+            ("", "Default", "Varsayılan model", "Default"),
+            ("opus", "Opus", "Opus", "Opus"),
+        ] {
+            assert_eq!(
+                (
+                    model_name(Lang::Tr, value, name),
+                    model_name(Lang::En, value, name)
+                ),
+                (tr.into(), en.into())
+            );
+        }
         for (agent, tr, en) in [
             ("acceptEdits", "Düzenlemeleri onayla", "Approve edits"),
             ("read-only", "Salt okuma", "Reading only"),
