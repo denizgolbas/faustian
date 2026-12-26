@@ -725,6 +725,8 @@ const EN: Words = Words {
 /// Waits until the hub wrote down that exactly `texts` wait in a chat (`queued` in one of
 /// `<root>/chats/<n>.json`). The hub writes a chat a moment after it answered: one killed
 /// before that comes back without the messages, so a test that kills it waits for this first.
+/// Only a chat's own file counts: the hub writes `<n>.json.<pid>.tmp` first and renames it, and
+/// one killed between the two comes back with what `<n>.json` had.
 fn waits_on_disk(s: &Scratch, texts: &[&str]) -> Result<(), String> {
     let chats = s.home().join("chats");
     let written = || {
@@ -732,6 +734,7 @@ fn waits_on_disk(s: &Scratch, texts: &[&str]) -> Result<(), String> {
             .into_iter()
             .flatten()
             .flatten()
+            .filter(|f| f.path().extension().is_some_and(|x| x == "json"))
             .any(|f| {
                 std::fs::read_to_string(f.path())
                     .ok()
