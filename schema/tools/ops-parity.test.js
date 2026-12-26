@@ -23,8 +23,8 @@ const fromV2 = table.ops.filter((o) => o.since === 'v2');
 //                and then says more: new fields of the answer, new refusals of new cases;
 //   args:        new arguments, never required, so a v2 call is still a call (v2's keep their
 //                order among themselves; arguments go by name, so where a new one sits is free).
-// An op whose meaning for a v2 caller changed (what it does, what it refuses) is not listed here:
-// its owner decides, and this test stays red until then.
+// An op whose meaning for a v2 caller changed (what it does, what it refuses) is not listed here
+// but in V3_CHANGES, with why: its description may then differ from v2's altogether.
 const V3_ADDS = {
   'accounts.list': { description: true }, // rateLimit, signedIn/auth, signIn, setup
   'chat.send': { description: true, args: ['attachments'] },
@@ -33,9 +33,17 @@ const V3_ADDS = {
   'chat.option': { description: true }, // on the running agent; NEEDS_CONFIRM for a mode that does not ask
   'chat.close': { args: ['stop'] },
 };
+// Ops whose meaning for a v2 caller v3 changed on purpose, each with why (a decision, not drift).
+const V3_CHANGES = {
+  'chat.close': 'v3 decided (coordinator, 26 Dec): a closed chat leaves the open list and comes back with chat.resume, and closing one at work needs stop: true (the window asks the same), else NEEDS_CONFIRM.',
+};
+for (const [name, why] of Object.entries(V3_CHANGES)) {
+  assert.ok(typeof why === 'string' && why.trim().split(/\s+/).length >= 8, `${name}: V3_CHANGES needs a sentence saying why`);
+}
 const addsOf = (name) => V3_ADDS[name] || {};
 /** v3's description, or v2's when v3's only goes on from it (V3_ADDS). */
 function v2Description(name, v2Text, v3Text) {
+  if (V3_CHANGES[name]) return v2Text;
   if (!addsOf(name).description || typeof v3Text !== 'string') return v3Text;
   const stem = v2Text.replace(/\.$/, '');
   assert.ok(v3Text.startsWith(stem) && v3Text.length > stem.length,
