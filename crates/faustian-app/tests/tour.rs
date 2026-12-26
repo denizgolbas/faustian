@@ -49,8 +49,16 @@ fn text_in(d: &Driven, island: &str, selector: &str, text: &str) -> Result<Strin
 }
 
 /// A message typed into the composer and sent; waits for `answer` on the page and the turn's
-/// end.
+/// end. (Once the composer is in view: a chat shown again after another view may be laid out
+/// a moment later, on Linux.)
 fn say(d: &Driven, text: &str, answer: &str) -> Result<(), String> {
+    until_in(
+        d,
+        "chat",
+        "(() => { const i = document.getElementById('input'); if (!i) return false; \
+           const r = i.getBoundingClientRect(); \
+           return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; })()",
+    )?;
     d.call("island.type", json!({"selector": "#input", "text": text}))?;
     d.call("island.click", json!({"selector": "#go"}))?;
     text_in(d, "chat", "#log", answer)?;

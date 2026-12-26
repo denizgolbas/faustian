@@ -759,7 +759,8 @@ mod on {
             }
             "island.eval" => p["js"].as_str().unwrap_or_default().to_string(),
             _ => {
-                // island.wait_for: answered now, or by a MutationObserver through the bridge.
+                // island.wait_for: answered now, or through the bridge when the page changes or
+                // is resized (a window laid out anew changes no element).
                 let text = json!(p["text"].as_str());
                 let until = match p["until"].as_str() {
                     Some(body) => format!(
@@ -778,10 +779,13 @@ mod on {
                        const check = () => {{ evals++; {until} }}; \
                        const hit = check(); \
                        if (hit !== null) return JSON.stringify({{done: {{text: hit, evals, waited_ms: 0}}}}); \
-                       const o = new MutationObserver(() => {{ const h = check(); if (h === null) return; \
-                         o.disconnect(); window.ipc.postMessage(JSON.stringify({{v: 1, t: 'test.event', \
-                           b: {{wait: {re}, text: h, evals, waited_ms: performance.now() - t0}}}})); }}); \
+                       const again = () => {{ const h = check(); if (h === null) return; \
+                         o.disconnect(); window.removeEventListener('resize', again); \
+                         window.ipc.postMessage(JSON.stringify({{v: 1, t: 'test.event', \
+                           b: {{wait: {re}, text: h, evals, waited_ms: performance.now() - t0}}}})); }}; \
+                       const o = new MutationObserver(again); \
                        o.observe(document.documentElement, {{subtree: true, childList: true, characterData: true, attributes: true}}); \
+                       window.addEventListener('resize', again); \
                        return JSON.stringify({{pending: true}}); }})()"
                 );
             }
