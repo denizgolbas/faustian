@@ -932,7 +932,7 @@ pub struct ChatMeta {
     pub account: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<serde_json::Value>,
-    /// The user's messages waiting for the running turn to end, oldest first (empty when none).
+    /// The user's messages waiting for the running turn to end, oldest first (empty when none); each is a user item only once it goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued: Option<Vec<String>>,
     /// The agent's slash commands (ACP available_commands_update), as it last said, without login and logout; empty while no agent runs or before it says.
