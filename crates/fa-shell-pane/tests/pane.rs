@@ -1917,6 +1917,43 @@ fn the_states_account_rows_say_how_to_sign_in_with_home_as_home() {
 }
 
 #[test]
+fn the_dialog_card_says_how_its_agents_last_said_the_account_is_signed_in() {
+    // `auth {kind, label}` (faustiand #587) where the hub has no `plan`: the sign-in's own
+    // words, "API anahtarı" for a key, nothing while it is not signed in (the card says that).
+    let list = json!({"accounts": [
+        {"id": "max", "signedIn": true, "auth": {"kind": "account", "label": "Claude Max"}},
+        {"id": "key", "signedIn": true, "auth": {"kind": "api_key", "label": "Anthropic API key"}},
+        {"id": "gw", "signedIn": true, "auth": {"kind": "gateway", "label": "Bedrock"}},
+        {"id": "out", "signedIn": false, "auth": {"kind": "none", "label": "Not logged in"}},
+        {"id": "plan", "signedIn": true, "plan": "Claude Pro",
+            "auth": {"kind": "account", "label": "Claude Max"}},
+        {"id": "unsaid", "signedIn": true},
+    ]});
+    let shell = Shell {
+        accounts: Account::list(&list),
+        ..Shell::default()
+    };
+    let plans: Vec<_> = shell
+        .dialog_accounts()
+        .iter()
+        .map(|a| (a["id"].as_str().unwrap().to_string(), a["plan"].clone()))
+        .collect();
+    let want = |id: &str, plan: &str| (id.to_string(), json!(plan));
+    assert_eq!(
+        plans,
+        vec![
+            want("max", "Claude Max"),
+            want("key", "API anahtarı"),
+            want("gw", "Bedrock"),
+            want("out", ""),
+            // The hub's own plan comes first.
+            want("plan", "Claude Pro"),
+            want("unsaid", ""),
+        ]
+    );
+}
+
+#[test]
 fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_picked_ones() {
     let list = json!({"accounts": [{"id": "work", "label": "Work", "tool": "claude",
         "signedIn": true, "plan": "Claude Max", "running": 2,

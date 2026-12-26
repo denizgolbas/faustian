@@ -60,7 +60,8 @@ pub struct Account {
     /// `signIn {command, then}` for one signed out: the command to paste into a terminal, and
     /// what to type in the tool once it opens (`/login`; none when it opens its sign-in by itself).
     pub sign_in: Option<Value>,
-    /// `plan`: the sign-in's plan ("Claude Max"), when the hub can tell.
+    /// `plan`: the sign-in's plan ("Claude Max"), when the hub can tell; else how its agents
+    /// last said it is signed in ([`signed_in_as`]).
     pub plan: Option<String>,
     /// `running`: how many of its open chats are at work (starting, running, permission).
     pub running: u64,
@@ -96,6 +97,23 @@ fn choices(list: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// How an account's agents last said it is signed in (`auth {kind, label}`, faustiand #587), as
+/// the dialog's card says it beside the name where the hub has no `plan`: the adapter's own
+/// words for a sign-in ("Claude Max"), "API anahtarı" for a key; none while it is not signed in
+/// (the card says that) or the agents have not said.
+fn signed_in_as(auth: &Value) -> Option<String> {
+    let label = auth["label"]
+        .as_str()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string);
+    match auth["kind"].as_str()? {
+        "api_key" => Some(say("API anahtarı", "API key").into()),
+        "account" | "gateway" | "external" => label,
+        _ => None,
+    }
+}
+
 impl Account {
     /// An `accounts.list` row (`{id, label?, tool?, signedIn?, …}`); a row with neither an id
     /// nor a label is none.
@@ -108,7 +126,9 @@ impl Account {
             signed_in: row["signedIn"].as_bool(),
             tool: s("tool").filter(|t| !t.is_empty()),
             sign_in: row.get("signIn").filter(|v| v.is_object()).cloned(),
-            plan: s("plan").filter(|p| !p.trim().is_empty()),
+            plan: s("plan")
+                .filter(|p| !p.trim().is_empty())
+                .or_else(|| signed_in_as(&row["auth"])),
             running: row["running"].as_u64().unwrap_or(0),
             models: choices(&row["models"]),
             model: s("model").unwrap_or_default(),
