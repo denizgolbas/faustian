@@ -28,7 +28,7 @@ jobs:
       matrix:
         # No macOS job on pull requests (the free macOS queue takes about a day and blocks the PR);
         # macOS still runs on push to v3 and on manual runs.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025", "ubuntu-24.04"]' || '["macos-15", "windows-2025", "ubuntu-24.04"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["macos-15", "windows-2025", "ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

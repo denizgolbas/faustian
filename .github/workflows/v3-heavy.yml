@@ -4,7 +4,8 @@ name: v3-heavy
 # at a time, and a merge every few minutes left hundreds of their runs waiting. A push to v3 runs
 # this one Linux job instead; it starts each of them on v3 by hand (`workflow_dispatch`) at most
 # once an hour, when its last such run is over and v3 changed one of its sources since
-# (.github/scripts/v3_heavy.rb, which lists them). ci-pr-full still runs on push, on Linux only;
+# (.github/scripts/v3_heavy.rb, which lists them). Before that it cancels the waiting runs of
+# pull requests that were merged or closed (no open pull request has their commit). ci-pr-full still runs on push, on Linux only;
 # its run started here has all three systems.
 on:
   push:
@@ -29,6 +30,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

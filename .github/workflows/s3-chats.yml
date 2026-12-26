@@ -145,7 +145,7 @@ jobs:
 
   windows:
     name: ${{ matrix.target }}
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.mac_only }}
+    if: ${{ github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.mac_only) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     strategy:
