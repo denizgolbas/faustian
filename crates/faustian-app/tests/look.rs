@@ -18,7 +18,8 @@
 //!     in;
 //!   - `4-handover.png`: the chat header's "Devret": the shell's account menu (handover.js),
 //!     the other account to pick;
-//!   - `5-limit.png`: the chat at its usage limit ("Limit doldu", "Başka hesapla").
+//!   - `5-limit.png`: the chat at its usage limit ("Limit doldu", "Başka hesapla");
+//!   - `6-limit-handover.png`: the list's "Başka hesapla": the account menu by that button.
 //!
 //! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them); only then is each
 //! look put together, which is most of a run's time in a debug build (PNGs read, laid over each
@@ -586,7 +587,26 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
             json!({"selector": "#log > .tail.outcome.limit", "text": "Limit doldu", "timeout_ms": 20000}),
         )?;
         l.in_shell("#root .ajan .list .it .onward", "Başka hesapla")?;
-        l.look("5-limit.png")
+        l.look("5-limit.png")?;
+
+        // 6. The list's "Başka hesapla": the account menu by that button, in the list's column
+        // (the chat's island covers the middle one), not over across the chat.
+        let clicked = l.shell(
+            "const b = document.querySelector('#root .ajan .list .it .onward'); \
+             if (b) b.click(); return !!b;",
+        )?;
+        assert_eq!(clicked, true, "no \"Başka hesapla\" in the list");
+        l.in_shell(".fa-handover button.o", "claude-2")?;
+        let place = l.shell(
+            "const m = document.querySelector('.fa-handover').getBoundingClientRect(); \
+             const s = document.querySelector('#root .ajan .slot').getBoundingClientRect(); \
+             return { right: m.right, slot: s.left };",
+        )?;
+        assert!(
+            place["right"].as_f64() <= place["slot"].as_f64(),
+            "the menu lies over the chat, away from its button: {place}"
+        );
+        l.look("6-limit-handover.png")
     })();
     l.end(steps);
 }
