@@ -1,5 +1,15 @@
 //! "Ekip": a chat started with `team: true` gets the hub's MCP server, through which its agent
-//! sees the other team chats (`list_chats`, `read_chat`) and writes to them (`send_message`).
+//! sees the other team chats (`list_chats`, `read_chat`), writes to them (`send_message`) and
+//! starts new ones (`start_agent`). The user turns a chat's team on or off (`chat.team`) and
+//! stops a team (`team.stop`: a chat and the chats its agents started, down the chain).
+//!
+//! - **Starting agents:** a started chat works with its starter's account, in its starter's
+//!   folder or one inside it (checked on the real paths: a link cannot lead out); it is a team
+//!   chat, says who started it (`startedBy`, a `started_by` notice), and its first message is
+//!   the starter's team message (its answer goes back). A chat starts at most
+//!   [`limits::CHILDREN`] open chats, a chain is at most [`limits::DEPTH`] starts deep, the hub
+//!   has at most [`limits::busy`] open started chats, and a start counts as a message for the
+//!   rate. A chat whose starter is closed or deleted stays open but starts none.
 //!
 //! - **Transport:** the agent runs `faustiand mcp` as a stdio MCP server (ACP `mcpServers`; the
 //!   one kind every agent takes). That process only translates: each tool call goes to the hub
@@ -56,6 +66,18 @@ pub mod limits {
     /// How long `send_message` with `wait` waits when not told (s), and at most.
     pub const WAIT_DEFAULT: u64 = 45;
     pub const WAIT_MAX: u64 = 600;
+    /// The most open chats one chat's agent started.
+    pub const CHILDREN: usize = 3;
+    /// The deepest a chain of starts goes (the user's chat 0, a chat its agent started 1, …).
+    pub const DEPTH: u32 = 2;
+    /// The most open chats agents started, in the hub: 8, or `FAUSTIAN_TEAM_BUSY` (a test sets
+    /// it short).
+    pub fn busy() -> usize {
+        std::env::var("FAUSTIAN_TEAM_BUSY")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(8)
+    }
     /// The longest chain of agents' messages: 8, or `FAUSTIAN_TEAM_HOPS` (a test sets it short).
     pub fn hops() -> u32 {
         std::env::var("FAUSTIAN_TEAM_HOPS")

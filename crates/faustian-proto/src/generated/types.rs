@@ -766,7 +766,7 @@ pub struct NoticeItem {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
-    /// A notice of the hub's: a stable name the window can say in the user's language from args (text stays the English line; a code the window does not know, or none, shows text). sign_in_needed {account, command}; start_failed {error}; agent_note {note}; agent_did_not_start {error, install}; agent_too_slow {seconds, during: starting|loading|opening, install}; session_not_resumed {error: empty when the agent cannot load one}; session_failed {error, command}; auto_mode_stuck {from, to, error}; auto_mode_set_back {from, to}; setting_missing {kind, value}; setting_not_offered {kind, value, current}; setting_auto_mode {value, current}; setting_failed {kind, value, error: empty when it did not answer in time}; turn_ended {reason: empty when none given}; turn_failed {error}; usage_limit {resetsAt: when it opens again, ms, null when the agent did not say; error: the agent's own words} in place of turn_ended and turn_failed when a turn stopped at the account's usage limit (its text says the limit, not the agent's raw words); agent_exited {code: null when none, error: empty when it said nothing}; handed_from {name, account, title}; handed_to {account, name}; handover_failed {name}; handover_way {way: transcript, summary (the old chat's agent wrote it) or summary_by_next (the new chat summarizes the transcript), reason: limit or failed with summary_by_next, else empty, name: the old chat's}; team_hops {max}: the agents' chain of team messages stopped at the most allowed (the user's next message starts a new one). kind is model, effort or mode; command is a sign-in command for a terminal; install how to reinstall the adapter.
+    /// A notice of the hub's: a stable name the window can say in the user's language from args (text stays the English line; a code the window does not know, or none, shows text). sign_in_needed {account, command}; start_failed {error}; agent_note {note}; agent_did_not_start {error, install}; agent_too_slow {seconds, during: starting|loading|opening, install}; session_not_resumed {error: empty when the agent cannot load one}; session_failed {error, command}; auto_mode_stuck {from, to, error}; auto_mode_set_back {from, to}; setting_missing {kind, value}; setting_not_offered {kind, value, current}; setting_auto_mode {value, current}; setting_failed {kind, value, error: empty when it did not answer in time}; turn_ended {reason: empty when none given}; turn_failed {error}; usage_limit {resetsAt: when it opens again, ms, null when the agent did not say; error: the agent's own words} in place of turn_ended and turn_failed when a turn stopped at the account's usage limit (its text says the limit, not the agent's raw words); agent_exited {code: null when none, error: empty when it said nothing}; handed_from {name, account, title}; handed_to {account, name}; handover_failed {name}; handover_way {way: transcript, summary (the old chat's agent wrote it) or summary_by_next (the new chat summarizes the transcript), reason: limit or failed with summary_by_next, else empty, name: the old chat's}; team_hops {max}: the agents' chain of team messages stopped at the most allowed (the user's next message starts a new one); started_by {name, chat}: an agent of the team (that chat's) started this chat. kind is model, effort or mode; command is a sign-in command for a terminal; install how to reinstall the adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     /// With code: its variable parts, by name (strings, a number for seconds and code).
@@ -1018,6 +1018,10 @@ pub struct ChatMeta {
     /// Started with the team on (agent.start team): its agent has the team tools; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<bool>,
+    /// The team chat whose agent started this one (start_agent): {chat, name}, with closed: true while that chat is closed or deleted (then this one starts no agents).
+    #[serde(rename = "startedBy")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<ChatMetaStartedBy>,
     /// The chat this one was handed over from (chat.handover): its key, nickname (at most 40 characters), title and account; absent when it was not.
     #[serde(rename = "handedFrom")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1038,6 +1042,14 @@ pub struct ChatMetaCommands {
 pub struct ChatMetaUsage {
     pub used: u64,
     pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMetaStartedBy {
+    pub chat: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1786,9 +1798,10 @@ pub struct ChatSummary {
     /// Its agent's settings, as the agent offers them (ACP configOptions): {id, name, category, current, currentName, choices: [{value, name, automatic?}]}; automatic: true marks a choice that lets the agent act without asking (chat.option sets it only when confirmed). None while no agent runs. chat.option sets one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<serde_json::Value>>,
+    /// The team chat whose agent started this one (start_agent): {chat, name}, with closed: true while that chat is closed or deleted (then this one starts no agents).
     #[serde(rename = "startedBy")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub started_by: Option<serde_json::Map<String, serde_json::Value>>,
+    pub started_by: Option<ChatSummaryStartedBy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub you: Option<bool>,
     #[serde(rename = "canMessage")]
@@ -1804,6 +1817,14 @@ pub struct ChatSummary {
     /// The permission question the chat waits on (state permission): its title (at most 120 characters) and its item id (permission.answer's item); absent when none is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<ChatSummaryPermission>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatSummaryStartedBy {
+    pub chat: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

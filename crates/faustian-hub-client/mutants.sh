@@ -25,6 +25,7 @@ MUTANTS=(
   "ready never required before the probe@@$C/src/start.rs@@j.state == HubState::Ready &&@@j.state != HubState::Ready &&@@hub"
   "(R) any probe error ends the start@@$C/src/start.rs@@Err(e) if e.may_retry() => {}@@Err(e) if false && e.may_retry() => {}@@hub"
   "start.lock ignored@@$C/src/start.rs@@if lock.is_some() && !hub_alive(&self.root) {@@if !hub_alive(&self.root) {@@hub"
+  "a closed starter still spawns@@$C/src/start.rs@@if listed.closed {@@if false && listed.closed {@@hub"
   "(R) the hub's stderr thrown away@@$C/src/start.rs@@.stderr(Stdio::from(err));@@.stderr(Stdio::null()); drop(err);@@hub-unix"
   "(R) the hub inherits the caller's stdout@@$C/src/start.rs@@.stdout(Stdio::null())@@.stdout(Stdio::inherit())@@hub-unix"
   "(R) no setsid@@$C/src/start.rs@@if libc::setsid() == -1 {@@if false && libc::setsid() == -1 {@@hub-unix"

@@ -1,0 +1,357 @@
+//! "Ekip"'s `start_agent` and the user's hold on a team ([`faustiand::team`]): a team chat's
+//! agent starts a new team chat with its own account, in its folder or one inside it (never one
+//! outside, a link leading out neither); the new chat says who started it and its first message
+//! is the starter's. A chat starts only a few, a chain is short, the hub keeps only so many
+//! open, and a chat whose starter is closed starts none. The user turns a chat's team off, and
+//! stops a team down its chain.
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fs")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+            .env("FAUSTIAN_TEAM_BUSY", "4"),
+    );
+    o
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+/// Reads the chat's page until `want` holds for it; that page.
+async fn page_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    let got = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+                .await
+                .unwrap();
+            if want(&p) {
+                return p;
+            }
+            last = p;
+        }
+    })
+    .await;
+    got.unwrap_or_else(|_| panic!("not in time; the page: {last}"))
+}
+
+fn items(p: &Value) -> &Vec<Value> {
+    p["items"].as_array().unwrap()
+}
+
+/// The chat's latest agent text starting with `start`, once the chat is idle.
+async fn answered(c: &HubClient, chat: &str, start: &str) -> String {
+    let p = page_until(c, chat, |p| {
+        p["meta"]["state"] == "idle"
+            && items(p).iter().any(|i| {
+                i["kind"] == "agent" && i["text"].as_str().unwrap_or("").starts_with(start)
+            })
+    })
+    .await;
+    items(&p)
+        .iter()
+        .rev()
+        .find_map(|i| {
+            i["text"]
+                .as_str()
+                .filter(|t| i["kind"] == "agent" && t.starts_with(start))
+                .map(str::to_string)
+        })
+        .unwrap()
+}
+
+/// Sends `text` and waits for the echo of it.
+async fn said(c: &HubClient, chat: &str, text: &str) -> String {
+    c.call_raw("chat.send", json!({"chat": chat, "text": text}))
+        .await
+        .unwrap();
+    answered(c, chat, &format!("echo: {text}")).await
+}
+
+async fn start(c: &HubClient, folder: &Path, prompt: &str) -> String {
+    std::fs::create_dir_all(folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": prompt,
+                "team": true}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    answered(c, &chat, &format!("echo: {prompt}")).await;
+    chat
+}
+
+/// A prompt that has the stand-in call `start_agent` with `args`.
+fn start_agent(args: Value) -> String {
+    format!("team-call start_agent {args}")
+}
+
+/// The chat a `start_agent` the stand-in called started (its result's `chat`).
+fn started(said: &str) -> String {
+    let at = said
+        .find("[team start_agent: ")
+        .unwrap_or_else(|| panic!("started none: {said}"));
+    let rest = &said[at..];
+    let key = rest.find("\"chat\":\"").expect("its chat") + "\"chat\":\"".len();
+    rest[key..].split('"').next().unwrap().to_string()
+}
+
+fn refused(said: &str, code: &str) -> bool {
+    said.contains(&format!("[team start_agent refused: {code}"))
+}
+
+async fn meta(c: &HubClient, chat: &str) -> Value {
+    page_until(c, chat, |_| true).await["meta"].clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_agent_starts_agents_in_its_folder_and_no_further() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("w");
+    let elsewhere = dir.path().join("elsewhere");
+    for d in [work.join("sub"), elsewhere.clone()] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let real = std::fs::canonicalize(&work).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &work, "hello a").await;
+
+    // Started: a team chat with the starter's account and folder, saying who started it; its
+    // first message is the starter's, and the answer goes back.
+    let r = said(&c, &a, &start_agent(json!({"prompt": "hello child"}))).await;
+    let child = started(&r);
+    let m = meta(&c, &child).await;
+    assert_eq!(
+        (&m["startedBy"], &m["team"], &m["account"], &m["cwd"]),
+        (
+            &json!({"chat": a, "name": "Chat 1"}),
+            &json!(true),
+            &json!("claude"),
+            &json!(real.to_string_lossy())
+        ),
+        "{m}"
+    );
+    serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(m).unwrap();
+    let p = page_until(&c, &child, |p| {
+        items(p).iter().any(|i| {
+            i["kind"] == "agent" && i["text"].as_str().unwrap_or("").contains("hello child")
+        })
+    })
+    .await;
+    let notice = items(&p)
+        .iter()
+        .find(|i| i["kind"] == "notice" && i["code"] == "started_by")
+        .expect("a started_by notice");
+    assert_eq!(notice["args"], json!({"name": "Chat 1", "chat": a}));
+    let first = items(&p)
+        .iter()
+        .find(|i| i["kind"] == "user")
+        .expect("its first message");
+    assert_eq!(
+        (&first["text"], &first["from"]),
+        (&json!("hello child"), &json!(a))
+    );
+    answered(&c, &a, "echo: [The answer from Chat 2").await;
+    let rows = c.call_raw("chats.list", json!({})).await.unwrap();
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == json!(child))
+        .unwrap();
+    assert_eq!(row["startedBy"], json!({"chat": a, "name": "Chat 1"}));
+    let listed = said(&c, &a, "team-call list_chats {}").await;
+    assert!(listed.contains("\"startedBy\""), "{listed}");
+
+    // A folder inside its own: taken; one outside, by a full path, by "..", or by a link
+    // inside that leads out: refused.
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "hello sub", "folder": "sub"})),
+    )
+    .await;
+    let sub = started(&r);
+    assert_eq!(
+        meta(&c, &sub).await["cwd"],
+        json!(real.join("sub").to_string_lossy())
+    );
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&elsewhere, work.join("out")).unwrap();
+    let mut outside = vec![
+        elsewhere.to_string_lossy().into_owned(),
+        "../elsewhere".to_string(),
+    ];
+    if cfg!(unix) {
+        outside.push("out".to_string());
+    }
+    for folder in outside {
+        let r = said(
+            &c,
+            &a,
+            &start_agent(json!({"prompt": "x", "folder": folder})),
+        )
+        .await;
+        assert!(refused(&r, "team_folder_outside"), "{folder}: {r}");
+    }
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "x", "folder": "gone"})),
+    )
+    .await;
+    assert!(refused(&r, "folder_missing"), "{r}");
+
+    // At most 3 open chats a chat started; a chain at most 2 deep; at most 4 (this hub's
+    // setting) open started chats in all.
+    let r = said(&c, &a, &start_agent(json!({"prompt": "hello third"}))).await;
+    started(&r);
+    let r = said(&c, &a, &start_agent(json!({"prompt": "x"}))).await;
+    assert!(refused(&r, "team_children"), "{r}");
+    let r = said(
+        &c,
+        &child,
+        &start_agent(json!({"prompt": "hello grandchild"})),
+    )
+    .await;
+    let grandchild = started(&r);
+    assert_eq!(
+        meta(&c, &grandchild).await["startedBy"]["chat"],
+        json!(child)
+    );
+    let r = said(&c, &grandchild, &start_agent(json!({"prompt": "x"}))).await;
+    assert!(refused(&r, "team_depth"), "{r}");
+    let r = said(&c, &sub, &start_agent(json!({"prompt": "x"}))).await;
+    assert!(refused(&r, "team_busy"), "{r}");
+
+    // Its starter closed: the chat stays open, says so, and starts none; open again, it may.
+    c.call_raw("chat.close", json!({"chat": grandchild, "stop": true}))
+        .await
+        .unwrap();
+    c.call_raw("chat.close", json!({"chat": a, "stop": true}))
+        .await
+        .unwrap();
+    let m = meta(&c, &child).await;
+    assert_eq!(
+        m["startedBy"],
+        json!({"chat": a, "name": "Chat 1", "closed": true}),
+        "{m}"
+    );
+    let r = said(&c, &child, &start_agent(json!({"prompt": "x"}))).await;
+    assert!(refused(&r, "team_starter_closed"), "{r}");
+    c.call_raw("chat.resume", json!({"chat": a})).await.unwrap();
+    assert_eq!(
+        meta(&c, &child).await["startedBy"],
+        json!({"chat": a, "name": "Chat 1"})
+    );
+    let r = said(&c, &child, &start_agent(json!({"prompt": "hello again"}))).await;
+    started(&r);
+
+    // Saved with the chat: a later hub knows who started it.
+    stop(c, &root).await;
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    assert_eq!(
+        meta(&c, &child).await["startedBy"],
+        json!({"chat": a, "name": "Chat 1"})
+    );
+    stop(c, &root).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_user_turns_a_team_off_and_stops_a_team_down_its_chain() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("w");
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &work, "hello a").await;
+    let child = started(&said(&c, &a, &start_agent(json!({"prompt": "hello child"}))).await);
+    let grandchild = started(
+        &said(
+            &c,
+            &child,
+            &start_agent(json!({"prompt": "hello grandchild"})),
+        )
+        .await,
+    );
+    answered(&c, &child, "echo: [The answer from").await;
+
+    // Off: its agent's tools open nothing at once, and the others no longer see it.
+    let r = c
+        .call_raw("chat.team", json!({"chat": child, "on": false}))
+        .await
+        .unwrap();
+    assert_eq!(r, json!({"chat": child, "team": false}));
+    assert!(meta(&c, &child).await.get("team").is_none());
+    let r = said(&c, &child, "team-call list_chats {}").await;
+    assert!(r.contains("[team list_chats refused: team_off"), "{r}");
+    let listed = said(&c, &a, "team-call list_chats {}").await;
+    assert!(
+        !listed.contains(&format!("{{\"chat\":\"{child}\",\"nickname\"")),
+        "{listed}"
+    );
+    // On again: from its next session.
+    let r = c
+        .call_raw("chat.team", json!({"chat": child, "on": true}))
+        .await
+        .unwrap();
+    assert_eq!((&r["team"], r["note"].is_string()), (&json!(true), true));
+    assert_eq!(meta(&c, &child).await["team"], json!(true));
+
+    // Stopped as a team: the chat and the chats started down its chain; a running turn ends,
+    // and none of them has the team any more.
+    c.call_raw("chat.send", json!({"chat": grandchild, "text": "slow"}))
+        .await
+        .unwrap();
+    page_until(&c, &grandchild, |p| p["meta"]["state"] == "running").await;
+    let r = c.call_raw("team.stop", json!({"chat": a})).await.unwrap();
+    assert_eq!(r, json!({"chat": a, "stopped": [a, child, grandchild]}));
+    page_until(&c, &grandchild, |p| p["meta"]["state"] == "idle").await;
+    for chat in [&a, &child, &grandchild] {
+        let m = meta(&c, chat).await;
+        assert!(m.get("team").is_none(), "{chat}: {m}");
+    }
+    let r = said(&c, &a, "team-call list_chats {}").await;
+    assert!(r.contains("[team list_chats refused: team_off"), "{r}");
+    stop(c, &root).await;
+}

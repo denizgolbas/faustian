@@ -521,6 +521,8 @@ struct Words {
     only_images: &'static str,
     sent: &'static str,
     image: &'static str,
+    /// After an image's name, when the hub could not keep it (the system's words follow).
+    not_kept: &'static str,
     /// A message that waited when the hub ended: its word, and its ↑'s name.
     held: &'static str,
     send_now: &'static str,
@@ -555,6 +557,7 @@ const TR: Words = Words {
     only_images: "Şimdilik yalnız resim",
     sent: "Ekler",
     image: "Resim",
+    not_kept: " saklanamadı: ",
     held: "Gönderilmedi",
     send_now: "Şimdi gönder",
     lost: "hub: bağlantı koptu, yeniden bağlanıyor…",
@@ -586,6 +589,7 @@ const EN: Words = Words {
     only_images: "Only images",
     sent: "Attachments",
     image: "Image",
+    not_kept: " could not be kept: ",
     held: "Not sent",
     send_now: "Send now",
     lost: "hub: the connection dropped, connecting again…",
@@ -1173,34 +1177,8 @@ fn handed_over_with_a_summary(w: &Words) {
         // The summary is its first message, and it is answered.
         d.there("chat", "#log > .step > .md")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
-        // In the old chat the request for the summary stands among the user's messages with
-        // whose it is: the hub's, not the user's ("Devir" / "Handover", not "Sen" / "You").
-        let t = d.last_seq()?;
-        d.shell(&format!(
-            "{} row.focus(); row.click(); return true;",
-            row("Chat 1")
-        ))?;
-        event(d, "chat_ready", t)?;
-        d.there("chat", "#log > .user ~ .user")?;
-        let asked = d.chat(
-            "return [...document.querySelectorAll('#log > .user')].map((u) => \
-               [u.getAttribute('aria-label'), (u.querySelector('time > b') || {}).textContent || '']);",
-        )?;
-        let label = if w.lang == "tr" { "Devir" } else { "Handover" };
-        assert!(
-            asked[1][1] == label
-                && asked[1][0].as_str().is_some_and(|n| n.starts_with(label))
-                && asked[0][1] == ""
-                && asked[0][0].as_str().is_some_and(|n| !n.starts_with(label)),
-            "the old chat's messages, as a reader names them: {asked}"
-        );
-        let t = d.last_seq()?;
-        d.shell(&format!(
-            "{} row.focus(); row.click(); return true;",
-            row("Chat 2")
-        ))?;
-        event(d, "chat_ready", t)?;
-        d.there("chat", "#go[data-act=\"send\"]")?;
+        // (The old chat closes by itself a moment after the new one is at work, so nothing
+        // below counts on its row.)
 
         // 2. While the chat's turn runs it cannot write a summary: the menu says so on
         // "Özetle", which cannot be pressed; "Dökümle" still can. Escape leaves the menu, and
@@ -1238,7 +1216,10 @@ fn handed_over_with_a_summary(w: &Words) {
         );
         assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
         d.there("shell", "body:not(:has(.fa-handover))")?;
-        assert_eq!(rows(d)?.0.len(), 2, "no chat was made");
+        assert!(
+            !rows(d)?.0.contains(&"Chat 3".to_string()),
+            "a chat was made though nothing was handed over"
+        );
         d.call("island.click", json!({"selector": "#go"}))?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
@@ -1465,6 +1446,32 @@ fn an_image_with_a_message(w: &Words) {
             ])
         );
         no_turkish_left(d, w, "with an image sent")?;
+
+        // An image the hub cannot keep (its folder for them is gone, a file stands in its
+        // place): the message comes back into the box, and the box says why, as a status.
+        let kept = s.home().join("attachments");
+        std::fs::remove_dir_all(&kept).map_err(|e| e.to_string())?;
+        std::fs::write(&kept, "").map_err(|e| e.to_string())?;
+        paste(d, "again.png", "image/png")?;
+        d.there("chat", "#composer .fa-attach .fa-chip.ready")?;
+        d.call("island.type", json!({"selector": "#input", "text": "yine"}))?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.there("chat", "#composer .fa-attach-note[role=\"status\"]")?;
+        let why = text_of(d, "chat", "#composer .fa-attach-note")?;
+        assert!(
+            why.starts_with(&format!("\"again.png\"{}", w.not_kept)) && why.len() > 30,
+            "the box says why, with the system's own words after: {why}"
+        );
+        // The message is in the box again, where the keyboard is, and not in the chat.
+        assert_eq!(
+            d.chat(
+                "return [document.getElementById('input').value, document.activeElement.id, \
+                 [...document.querySelectorAll('#log .user')].filter((u) => \
+                   u.textContent.includes('yine')).length];"
+            )?,
+            json!(["yine", "input", 0])
+        );
+        no_turkish_left(d, w, "with a refused image")?;
         Ok(())
     });
 }

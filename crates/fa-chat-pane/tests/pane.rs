@@ -1035,6 +1035,27 @@ fn a_failed_chat_offers_to_start_its_agent_again() {
     assert_eq!(calls(&out)[0].args, json!({ "chat": CHAT }));
 }
 
+/// A waiting message with attachments has no ↑ while a turn runs (the hub does not take it into
+/// the turn; it goes in a turn of its own), the others keep theirs; a held one keeps its ↑.
+#[test]
+fn a_waiting_message_with_attachments_has_no_up_arrow_in_a_running_turn() {
+    use fa_chat_pane::pane::page_meta;
+    let m = |state: &str, held: u64| {
+        page_meta(
+            &json!({ "state": state, "canSteer": true, "queued": ["a", "b", "c"],
+            "queuedAttachments": [0, 2, 0], "held": held }),
+        )["steerable"]
+            .clone()
+    };
+    assert_eq!(m("running", 0), json!([true, false, true]));
+    assert_eq!(m("permission", 0), json!([true, false, true]));
+    // Held (no turn running): the hub sends it at once, attachments and all.
+    assert_eq!(m("idle", 2), json!([true, true, false]));
+    // No counts (the hub's meta has none when nothing waiting has attachments): as before.
+    let none = page_meta(&json!({ "state": "running", "canSteer": true, "queued": ["a"] }));
+    assert_eq!(none["steerable"], json!([true]));
+}
+
 #[test]
 fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn_when_the_agent_can() {
     use fa_chat_pane::pane::page_meta;

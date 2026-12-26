@@ -142,6 +142,11 @@ pub struct Chat {
     pub handed_from: Option<Value>,
     /// The chat it was handed over to: `{chat, name, account}`; saved with it.
     pub handed_to: Option<Value>,
+    /// The team chat whose agent started it (`start_agent`, [`crate::team`]): `{chat, name}`,
+    /// with `closed: true` while that chat is closed or deleted; saved with it.
+    pub started_by: Option<Value>,
+    /// How far down a chain of agents' starts it is: 0 for one the user started.
+    pub team_depth: u32,
     /// Told when the chat changed in a way worth writing at once ([`Chat::keep`]): the hub saves
     /// then instead of at its next tick, so a hub that dies does not take it along.
     pub saver: Option<Arc<Notify>>,
@@ -183,6 +188,8 @@ impl Chat {
             seen_options: Vec::new(),
             handed_from: None,
             handed_to: None,
+            started_by: None,
+            team_depth: 0,
             saver: None,
         }
     }
@@ -202,6 +209,8 @@ impl Chat {
         c.team = s.team;
         c.handed_from = s.handed_from;
         c.handed_to = s.handed_to;
+        c.started_by = s.started_by;
+        c.team_depth = s.team_depth;
         c.held = s.queued.len();
         c.queued = s.queued;
         c.queued_attachments = s.queued_attachments;
@@ -231,6 +240,8 @@ impl Chat {
             team: self.team,
             handed_from: self.handed_from.clone(),
             handed_to: self.handed_to.clone(),
+            started_by: self.started_by.clone(),
+            team_depth: self.team_depth,
             queued: self.queued.clone(),
             queued_attachments: self.queued_attachments.clone(),
             // A turn at work when the chat is written is cut short if the hub ends now.
@@ -279,6 +290,9 @@ impl Chat {
         if self.team {
             m["team"] = json!(true);
         }
+        if let Some(by) = &self.started_by {
+            m["startedBy"] = by.clone();
+        }
         if let Some(from) = &self.handed_from {
             m["handedFrom"] = from.clone();
         }
@@ -302,6 +316,33 @@ impl Chat {
         let last = self.last_activity;
         self.emit(Vec::new(), true);
         self.last_activity = last;
+    }
+
+    /// Whether it is a team chat (`chat.team`; a delta with the meta, written at once).
+    pub fn set_team(&mut self, on: bool) {
+        if self.team != on {
+            self.team = on;
+            self.meta_changed();
+            self.keep();
+        }
+    }
+
+    /// Whether the chat that started it is closed (or deleted) now: its `startedBy` says so
+    /// (a delta with the meta, written at once).
+    pub fn set_starter_closed(&mut self, closed: bool) {
+        let Some(by) = self.started_by.as_mut() else {
+            return;
+        };
+        if (by.get("closed") == Some(&json!(true))) == closed {
+            return;
+        }
+        if closed {
+            by["closed"] = json!(true);
+        } else if let Some(o) = by.as_object_mut() {
+            o.remove("closed");
+        }
+        self.meta_changed();
+        self.keep();
     }
 
     /// The chat it was handed over to (a delta with the meta).
@@ -377,6 +418,9 @@ impl Chat {
         }
         if self.team {
             row["team"] = json!(true);
+        }
+        if let Some(by) = &self.started_by {
+            row["startedBy"] = by.clone();
         }
         if let Some(t) = self.title() {
             row["title"] = json!(t);
