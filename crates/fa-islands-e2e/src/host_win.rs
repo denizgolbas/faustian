@@ -293,11 +293,13 @@ impl Hosts {
 mod tests {
     use super::*;
 
-    /// An island may go nowhere but its own origin, whichever kind it is.
+    /// An island may go nowhere but its own origin, whichever kind it is. The URLs are
+    /// spelled as the engine reports a navigation's target (`origin::url`), which on Windows
+    /// is not how the start URL is given to wry (`origin::start_url`).
     #[test]
     fn an_island_of_a_kind_navigates_only_inside_its_own_origin() {
-        let chat = origin::start_url("chat", "/index.html");
-        let shell = origin::start_url("shell", "/index.html");
+        let chat = origin::url("chat", "/index.html", Platform::current());
+        let shell = origin::url("shell", "/index.html", Platform::current());
         assert!(allow_for("chat")(&chat) && !allow_for("chat")(&shell));
         assert!(allow_for("shell")(&shell) && !allow_for("shell")(&chat));
         for kind in ["chat", "shell"] {
