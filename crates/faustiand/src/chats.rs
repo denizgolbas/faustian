@@ -158,10 +158,15 @@ pub struct Chat {
     /// Told when the chat changed in a way worth writing at once ([`Chat::keep`]): the hub saves
     /// then instead of at its next tick, so a hub that dies does not take it along.
     pub saver: Option<Arc<Notify>>,
+    /// The project its folder is in ([`crate::places::Project`]): read when the chat is made or
+    /// comes back from disk, and again each time a turn ends (its agent may have switched the
+    /// branch); not saved.
+    pub project: Option<crate::places::Project>,
 }
 
 impl Chat {
     pub fn new(key: String, nickname: String, account: String, folder: String, epoch: u64) -> Self {
+        let project = crate::places::Project::of(&folder);
         Chat {
             key,
             nickname,
@@ -202,6 +207,7 @@ impl Chat {
             started_by: None,
             team_depth: 0,
             saver: None,
+            project,
         }
     }
 
@@ -466,6 +472,9 @@ impl Chat {
             "subagents": self.subagents,
             "lastActivity": self.last_activity,
         });
+        if let Some(p) = &self.project {
+            p.fields(&mut row);
+        }
         if let Some(at) = self.resets_at.filter(|_| self.outcome() == "limit") {
             row["resetsAt"] = json!(at);
         }
@@ -1012,6 +1021,9 @@ impl Chat {
             // A turn that starts is written too: a hub that dies during it says it was cut short.
             if was_at_work != self.at_work() {
                 self.keep();
+            }
+            if was_at_work && !self.at_work() {
+                self.project = crate::places::Project::of(&self.folder);
             }
         }
     }
