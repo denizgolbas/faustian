@@ -1012,7 +1012,13 @@ fn a_bare_computer_needs_node_the_adapter_and_claude_in_that_order() {
         );
     }
     if !cfg!(windows) {
-        for place in ["~/.asdf", "mise", "/opt/homebrew/bin", "/usr/local/bin"] {
+        // Homebrew's own folder: the Mac's, or Linux's (Linuxbrew).
+        let brew = if cfg!(target_os = "macos") {
+            "/opt/homebrew/bin"
+        } else {
+            "/home/linuxbrew/.linuxbrew/bin"
+        };
+        for place in ["~/.asdf", "mise", brew, "/usr/local/bin"] {
             assert!(LOOKED_IN.contains(place), "{place}: {LOOKED_IN}");
         }
     }
