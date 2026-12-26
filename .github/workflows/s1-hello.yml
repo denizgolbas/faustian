@@ -2,9 +2,7 @@ name: s1-hello
 
 # UI-S1.1: the pinned GPUI hello window must build, open and give a screenshot on all six targets.
 on:
-  push:
-    branches: [v3]
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-hello/**", ".github/workflows/s1-hello.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).

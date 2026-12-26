@@ -286,6 +286,12 @@
     deliver({ type: "update", ...env.b });
     markFailed();
     headFolds();
+    // The shell's "Devret" (and "Başka hesapla"): the account pill's menu, drawn just now, opens
+    // for the user to pick from; a pill with no account to offer stays shut.
+    if (env.b && env.b.meta && env.b.meta.pickAccount) {
+      const pill = document.querySelector('[data-act="account"]');
+      if (pill && !pill.disabled) pill.click();
+    }
   });
   B.on("chat.insert", (env) => deliver({ type: "insert", ...env.b }));
   B.on("chat.draft", (env) => deliver({ type: "draft", ...env.b }));

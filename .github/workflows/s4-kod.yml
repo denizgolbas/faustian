@@ -4,9 +4,7 @@ name: s4-kod
 # pass cargo-deny's licence allow-list, keep gpui out of every core crate, and keep the vendored
 # gpui_sum_tree identical to crates.io.
 on:
-  push:
-    branches: [v3]
-    paths: ["spikes/s4/**", ".gitattributes", ".github/workflows/s4-kod.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths: ["spikes/s4/**", ".gitattributes", ".github/workflows/s4-kod.yml"]
   workflow_dispatch:

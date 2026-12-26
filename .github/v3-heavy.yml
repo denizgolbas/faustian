@@ -1,0 +1,222 @@
+# The workflows .github/scripts/v3_heavy.rb starts on v3, each with the paths that started it on
+# every push before (v3-heavy.yml says why). A change to one of them since its last run on v3
+# makes it due.
+ci-pr-full:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- deny.toml
+- crates/**
+- xtask/**
+- ci/**
+- quarantine.toml
+- ".config/nextest.toml"
+- ".github/actions/rust-setup/**"
+- ".gitattributes"
+- ".cargo/**"
+- ".github/workflows/ci-pr-full.yml"
+fa-islands:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- crates/fa-islands/**
+- crates/fa-islands-e2e/**
+- crates/fa-island-proto/**
+- crates/s1-bridge/**
+- crates/s3-chats/**
+- crates/faustian-proto/src/validate.rs
+- xtask/**
+- schema/island-bridge.json
+- schema/tests/island-bridge.golden.json
+- schema/tools/island-bridge.test.mjs
+- schema/gen/island-bridge.md
+- islands/shared/**
+- ".github/workflows/fa-islands.yml"
+faustian-app:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- schema/**
+- crates/faustian-app/**
+- crates/fa-chat-pane/**
+- crates/fa-island-proto/**
+- crates/faustian-agent/**
+- crates/faustian-hub-client/**
+- crates/faustian-hub-life/**
+- crates/faustian-hub-wire/**
+- crates/faustian-link/**
+- crates/faustian-proto/**
+- crates/faustiand/**
+- crates/s1-bridge/**
+- crates/t01-driver/**
+- crates/fa-island-host/**
+- ".github/workflows/faustian-app.yml"
+faustian-hub-client:
+- crates/faustian-hub-client/**
+- crates/faustian-hub-life/**
+- crates/faustian-link/**
+- crates/faustian-proto/**
+- Cargo.lock
+- rust-toolchain.toml
+- ".github/workflows/faustian-hub-client.yml"
+faustian-hub-wire:
+- crates/faustian-hub-wire/**
+- crates/faustian-hub-life/**
+- crates/faustian-link/**
+- crates/faustian-proto/**
+- ".github/workflows/faustian-hub-wire.yml"
+faustian-link:
+- crates/faustian-link/**
+- crates/faustian-proto/**
+- Cargo.lock
+- rust-toolchain.toml
+- ".github/workflows/faustian-link.yml"
+faustian-proto:
+- crates/faustian-proto/**
+- schema/**
+- xtask/**
+- Cargo.lock
+- rust-toolchain.toml
+- ".github/workflows/faustian-proto.yml"
+nf7db4-cli:
+- spikes/nf7db4/**
+- spikes/nbhdjh/sea/**
+- ".github/workflows/nf7db4-cli.yml"
+oracle:
+- testing/oracle/**
+- crates/**
+- Cargo.lock
+- spikes/nbhdjh/sea/**
+- ".github/workflows/oracle.yml"
+review-ledger:
+- hub/review-ledger/**
+- crates/faustian-review-ledger/**
+- crates/faustian-proto/**
+- schema/**
+- xtask/**
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- ".gitattributes"
+- ".cargo/config.toml"
+- ".github/workflows/review-ledger.yml"
+s1-focus:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- crates/s1-focus/**
+- crates/s1-bridge/**
+- crates/s1-island-linux/**
+- ".github/workflows/s1-focus.yml"
+s1-freeze:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- crates/s1-freeze/**
+- crates/s1-bridge/**
+- crates/s1-island-linux/src/**
+- plan/18-limitler-tr.md
+- ".github/workflows/s1-freeze.yml"
+s1-hello:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- crates/s1-hello/**
+- ".github/workflows/s1-hello.yml"
+s1-island-win:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- crates/s1-island-win/**
+- crates/s1-bridge/**
+- ".github/workflows/s1-island-win.yml"
+s2-a11y:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- crates/s2-a11y/**
+- ".github/workflows/s2-a11y.yml"
+s3-chats:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- crates/s3-chats/**
+- crates/s1-bridge/**
+- ".github/workflows/s3-chats.yml"
+s4-bench:
+- spikes/s4/crates/**
+- spikes/s4/Cargo.lock
+- spikes/s4/Cargo.toml
+- spikes/s4/rust-toolchain.toml
+- spikes/s4/scripts/instr-kit.sh
+- spikes/s4/scripts/instr-compare.py
+- spikes/s4/scripts/instr-compare-selftest.py
+- spikes/s4/scripts/bench-table.py
+- spikes/s4/scripts/search-2g.sh
+- ".github/workflows/s4-bench.yml"
+s4-bigfile:
+- spikes/s4/crates/kod_bigfile/**
+- spikes/s4/scripts/bigfile-1g.sh
+- ".github/workflows/s4-bigfile.yml"
+s4-kod:
+- spikes/s4/**
+- ".gitattributes"
+- ".github/workflows/s4-kod.yml"
+s4-kod-select:
+- spikes/s4/crates/kod_select/**
+- spikes/s4/crates/kod_text/**
+- spikes/s4/crates/kod_rope/**
+- spikes/s4/scripts/instr-multi-cursor.sh
+- ".github/workflows/s4-kod-select.yml"
+s4-kod-text:
+- spikes/s4/crates/kod_text/**
+- ".github/workflows/s4-kod-text.yml"
+s4-kod-undo:
+- spikes/s4/crates/kod_text/**
+- spikes/s4/crates/kod_rope/**
+- spikes/s4/crates/kod_sum_tree/**
+- spikes/s4/crates/kod_diff/**
+- spikes/s4/crates/kod_review/**
+- spikes/s4/fuzz/**
+- spikes/s4/Cargo.toml
+- spikes/s4/Cargo.lock
+- ".gitattributes"
+- ".github/workflows/s4-kod-undo.yml"
+s9-msix:
+- spikes/2n1p85/**
+- ".github/workflows/s9-msix.yml"
+stub-agent:
+- testing/stub-agent/**
+- ".github/workflows/stub-agent.yml"
+t01-driver:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- crates/t01-driver/**
+- crates/s1-bridge/**
+- crates/s1-island-linux/**
+- ".github/workflows/t01-driver.yml"
+t02-headless:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- crates/t02-headless/**
+- ".github/workflows/t02-headless.yml"
+update:
+- crates/faustian-update/**
+- xtask/**
+- schema/update-*.json
+- Cargo.toml
+- Cargo.lock
+- deny.toml
+- rust-toolchain.toml
+- ".cargo/config.toml"
+- ".github/workflows/update.yml"
+watchdog:
+- crates/faustian-watchdog/**
+- Cargo.lock
+- rust-toolchain.toml
+- ".github/workflows/watchdog.yml"
+wbs1te-spike:
+- spikes/wbs1te/**
+- ".github/workflows/wbs1te-spike.yml"

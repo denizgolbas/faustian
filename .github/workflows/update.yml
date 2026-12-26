@@ -7,18 +7,7 @@ name: update
 # - The schemas against samples the crate writes, and against broken copies (Python jsonschema).
 # - cargo-deny for the whole workspace (crates.yml does not run on xtask/ changes).
 on:
-  push:
-    branches: [v3]
-    paths:
-      - "crates/faustian-update/**"
-      - "xtask/**"
-      - "schema/update-*.json"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "deny.toml"
-      - "rust-toolchain.toml"
-      - ".cargo/config.toml"
-      - ".github/workflows/update.yml"
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).

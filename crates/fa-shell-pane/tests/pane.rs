@@ -798,6 +798,60 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
 }
 
 #[test]
+fn handing_a_chat_over_shows_it_and_asks_for_its_account_menu() {
+    // An open one ("Devret", "Başka hesapla" on its row): shown, then its account menu; the
+    // hub is asked nothing (the user picks the account on the chat's page).
+    let mut p = showing();
+    p.route(Route::History);
+    let out = p.on_page(&area(
+        json!({"op": "act", "act": "handover", "chat": "hub:3"}),
+    ));
+    assert!(calls(&out).is_empty(), "{out:?}");
+    assert_eq!(
+        apps(&out),
+        vec![
+            &App::Show("hub:3".into()),
+            &App::PickAccount("hub:3".into())
+        ]
+    );
+    assert_eq!(state_of(&out)["areaData"]["route"], "chat");
+
+    // A closed one (the history's "Başka hesapla devam et"): opened again first.
+    let out = p.on_page(&area(json!({"op": "resumeOther", "id": "hub:9"})));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("chat.resume", &json!({"chat": "hub:9"}))
+    );
+    assert!(apps(&out).is_empty(), "{out:?}");
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:9", "state": "idle"})),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![
+            &done("chat.resume", "hub:9"),
+            &App::Show("hub:9".into()),
+            &App::PickAccount("hub:9".into())
+        ]
+    );
+    // Not opened again: no menu for it.
+    let out = p.on_page(&area(json!({"op": "resumeOther", "id": "hub:8"})));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Err("NOT_FOUND".into()),
+    });
+    assert!(
+        !apps(&out)
+            .iter()
+            .any(|a| matches!(a, App::PickAccount(_) | App::Show(_))),
+        "{out:?}"
+    );
+}
+
+#[test]
 fn resuming_an_open_chat_shows_it_without_the_hub() {
     let mut p = showing();
     p.route(Route::History);
@@ -927,8 +981,13 @@ fn the_host_row_menus_names_and_a_rows_continue_are_carried_out() {
     );
     assert_eq!(
         a(json!({"op": "act", "act": "handover", "chat": "hub:3"})),
-        Ask::Nothing
+        Ask::Handover("hub:3".into())
     );
+    assert_eq!(
+        a(json!({"op": "resumeOther", "id": "hub:3"})),
+        Ask::Handover("hub:3".into())
+    );
+    assert_eq!(a(json!({"op": "act", "act": "handover"})), Ask::Nothing);
 
     // A name is sent as its key; one not known as it is (the hub takes nicknames too).
     let mut p = showing();
@@ -1663,4 +1722,55 @@ fn the_page_says_this_computers_name() {
     let mut p = ShellPane::new("/w/app", "/v2/tools/");
     p.start();
     assert_eq!(state_of(&p.on_page_ready())["machines"]["here"], "");
+}
+
+#[test]
+fn the_dialog_offers_the_hubs_folders_with_their_branches_and_agents() {
+    use fa_shell_pane::state::hub_places;
+    let answer = json!({"places": [
+        {"path": "/w/web", "name": "web", "shown": "~/w/web", "branch": "main", "agents": 2, "lastUsed": 5},
+        {"path": "/w/notes", "name": "notes", "shown": "~/w/notes", "agents": 0, "lastUsed": 3},
+        {"path": "/w/app", "name": "app", "shown": "~/w/app", "branch": "", "agents": 1, "lastUsed": 1},
+        {"path": "", "name": "?", "shown": "", "agents": 0, "lastUsed": 0},
+    ]});
+    // Not a repository's top: no branch (v2's "git yok"); a detached one's is empty.
+    assert_eq!(
+        json!(hub_places(&answer)),
+        json!([
+            {"path": "/w/web", "name": "web", "shown": "~/w/web", "branch": "main", "agents": 2},
+            {"path": "/w/notes", "name": "notes", "shown": "~/w/notes", "branch": null, "agents": 0},
+            {"path": "/w/app", "name": "app", "shown": "~/w/app", "branch": "", "agents": 1},
+        ])
+    );
+
+    // Read in the background at the start; the dialog lists the folders picked in it first,
+    // then the app's (the one it starts in when none is picked), then the hub's, each once and
+    // as the hub knows it.
+    let mut p = ShellPane::new("/w/app", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    let out = p.background();
+    let c = calls(&out);
+    assert_eq!((c[0].op, &c[0].args), ("places.list", &json!({})));
+    p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(answer),
+    });
+    assert!(p.background().is_empty(), "read once");
+    p.folder_picked(Some("/w/notes".into()));
+    p.folder_picked(Some("/w/picked".into()));
+    let out = p.on_page(&Envelope::event("shell.newChat", None));
+    let places = &page_msg(&out)["msg"]["data"]["places"];
+    let paths: Vec<&str> = places
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["/w/picked", "/w/notes", "/w/app", "/w/web"]);
+    assert_eq!(places[1]["shown"], "~/w/notes");
+    assert_eq!(places[2]["agents"], 1);
+    // Read again for the next dialog.
+    let out = p.background();
+    assert_eq!(calls(&out)[0].op, "places.list");
 }

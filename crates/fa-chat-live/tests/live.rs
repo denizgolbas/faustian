@@ -206,6 +206,12 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
             "{texts:?}"
         );
 
+        // The shell's "Devret": the page is told once to open its account menu.
+        page_tx.send(PageIn::PickAccount).unwrap();
+        let pick = post(&mut post_rx).await.b.unwrap();
+        assert_eq!(pick["meta"]["pickAccount"], true, "{pick}");
+        assert!(pick["meta"]["accounts"].is_array(), "{pick}");
+
         drop(page_tx);
         let _ = timeout(Duration::from_secs(10), pane).await;
         let hub = faustian_hub_life::hub_json::read(&Root::from_flag(&home).hub_json())

@@ -6,9 +6,7 @@ name: s1-focus
 # once per built-in key table: klavye (in force since D-G, plan/13) and plan03 (what plan/03
 # said). The two disagree, so passing with both shows the key table is data.
 on:
-  push:
-    branches: [v3]
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-focus/**", "crates/s1-bridge/**", "crates/s1-island-linux/**", ".github/workflows/s1-focus.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).
@@ -20,8 +18,8 @@ permissions:
   contents: read
 
 concurrency:
-  # A new push to the same pull request cancels its older runs; pushes to v3 never cancel.
-  group: s1-focus-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  # One group per pull request; manual runs (v3-heavy starts it on v3) are alone in theirs.
+  group: s1-focus-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:

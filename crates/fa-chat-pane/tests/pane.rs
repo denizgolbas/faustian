@@ -1069,13 +1069,19 @@ fn the_chat_is_handed_only_to_another_signed_in_account_the_user_picked() {
         json!({"id": "claude-3", "tool": "claude", "signedIn": false}),
         json!({"id": "codex", "label": "İş", "tool": "codex"}),
     ];
-    // Not the chat's own, not one signed out; at its limit it says so (v2's `noCredit`).
+    // Not the chat's own, not one signed out, not one at its usage limit (it could not go on
+    // either, and v2's menu cannot show one as not to be picked).
     assert_eq!(
         page_accounts(&rows, "claude"),
         json!([
-            {"id": "claude-2", "name": "claude-2", "noCredit": true, "color": fa_chat_pane::pane::CLAUDE_COLOR},
             {"id": "codex", "name": "İş", "noCredit": false},
         ])
+    );
+    let mut free = rows[1].clone();
+    free["limit"] = json!(false);
+    assert_eq!(
+        page_accounts(&[free], "claude"),
+        json!([{"id": "claude-2", "name": "claude-2", "noCredit": false, "color": fa_chat_pane::pane::CLAUDE_COLOR}])
     );
     let mut pane = ChatPane::new(CHAT);
     let start = pane.start();
@@ -1096,20 +1102,30 @@ fn the_chat_is_handed_only_to_another_signed_in_account_the_user_picked() {
     let sent = posts(&out);
     assert_eq!(sent.len(), 1, "{out:?}");
     let accounts = &sent[0].b.as_ref().unwrap()["meta"]["accounts"];
-    assert_eq!(accounts.as_array().map(Vec::len), Some(2), "{accounts}");
-    // Only with the account picked on the page.
+    assert_eq!(accounts.as_array().map(Vec::len), Some(1), "{accounts}");
+    // Only with an account the page offers, picked there.
     assert!(
         pane.on_page(&Envelope::event("chat.handover", Some(json!({}))))
             .is_empty()
     );
+    for not_offered in ["claude", "claude-2", "claude-3", "nobody"] {
+        assert!(
+            pane.on_page(&Envelope::event(
+                "chat.handover",
+                Some(json!({ "account": not_offered })),
+            ))
+            .is_empty(),
+            "{not_offered}"
+        );
+    }
     let out = pane.on_page(&Envelope::event(
         "chat.handover",
-        Some(json!({ "account": "claude-2" })),
+        Some(json!({ "account": "codex" })),
     ));
     assert_eq!(calls(&out)[0].op, "chat.handover");
     assert_eq!(
         calls(&out)[0].args,
-        json!({"chat": CHAT, "account": "claude-2"})
+        json!({"chat": CHAT, "account": "codex"})
     );
     // Its answer is the window's (the new chat to show), as is a refusal.
     let out = pane.on_hub(HubIn::HandedOver(
@@ -1130,4 +1146,48 @@ fn the_chat_is_handed_only_to_another_signed_in_account_the_user_picked() {
             && e.b == Some(json!({"from": CHAT, "error": "BAD_ARGS"}))),
         "{out:?}"
     );
+}
+
+#[test]
+fn the_shells_handover_opens_the_pages_account_menu_once_it_can_offer_them() {
+    let pick = |out: &[Out]| -> Vec<bool> {
+        posts(out)
+            .iter()
+            .filter(|e| e.t == "chat.update")
+            .map(|e| e.b.as_ref().unwrap()["meta"]["pickAccount"] == json!(true))
+            .collect()
+    };
+    let mut pane = ChatPane::new(CHAT);
+    pane.start();
+    // Asked before the page, the chat and the accounts are there: nothing to draw yet.
+    assert!(pane.pick_account().is_empty());
+    pane.on_page_ready();
+    let mut page = page_of(1, vec![item(0, "user", "hi")], None);
+    page["meta"]["account"] = json!("claude");
+    // The chat is drawn, still without the accounts: the menu waits for them.
+    assert_eq!(pick(&pane.on_hub(HubIn::Page(page))), vec![false]);
+    let rows = json!({ "accounts": [
+        {"id": "claude", "tool": "claude", "signedIn": true},
+        {"id": "codex", "tool": "codex", "signedIn": true},
+    ]});
+    assert_eq!(
+        pick(&pane.on_hub(HubIn::Accounts(rows.clone()))),
+        vec![true]
+    );
+    // Once: the next update draws no menu.
+    assert_eq!(pick(&pane.on_hub(HubIn::Accounts(rows))), vec![false]);
+    // Asked again with all there: at once, and once.
+    assert_eq!(pick(&pane.pick_account()), vec![true]);
+    let out = pane.on_page(&Envelope::event(
+        "chat.handover",
+        Some(json!({ "account": "codex" })),
+    ));
+    assert_eq!(calls(&out)[0].op, "chat.handover");
+    // Asked while the page is gone (frozen): the page made again gets it on its whole chat,
+    // on the full update only.
+    pane.on_page_gone();
+    assert!(pane.pick_account().is_empty());
+    let out = pane.on_page_ready();
+    assert_eq!(pick(&out).last(), Some(&true), "{out:?}");
+    assert!(!pick(&out)[..pick(&out).len() - 1].contains(&true));
 }

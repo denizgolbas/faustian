@@ -9,9 +9,9 @@ flags: [p1, hub, fable]
 blockedBy: [zzweap]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-26T10:45:00Z
-pr: https://github.com/denizgolbas/faustian/pull/372
-rev: 52
+updated: 2026-12-26T12:00:00Z
+pr: https://github.com/denizgolbas/faustian/pull/383
+rev: 54
 account: claude-retrocket
 effort: high
 mode: auto

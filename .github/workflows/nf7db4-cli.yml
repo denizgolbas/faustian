@@ -4,9 +4,7 @@ name: nf7db4-cli
 # Linux and Windows; the v2 compat corpus; the cookie challenge; and the Windows-only checks (MSIX alias,
 # Ctrl+C, UTF-8, pipe-server owner check against a squatter run by another user).
 on:
-  push:
-    branches: [v3]
-    paths: ["spikes/nf7db4/**", "spikes/nbhdjh/sea/**", ".github/workflows/nf7db4-cli.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths: ["spikes/nf7db4/**", "spikes/nbhdjh/sea/**", ".github/workflows/nf7db4-cli.yml"]
   workflow_dispatch:

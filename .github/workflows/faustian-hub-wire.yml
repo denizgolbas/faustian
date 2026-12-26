@@ -8,14 +8,7 @@ name: faustian-hub-wire
 #   - the mutation self-test: every planted fault must turn a test red (Linux, Windows).
 # fmt, clippy and the debug tests also run in crates.yml. macOS runs only on push to v3 or by hand.
 on:
-  push:
-    branches: [v3]
-    paths:
-      - "crates/faustian-hub-wire/**"
-      - "crates/faustian-hub-life/**"
-      - "crates/faustian-link/**"
-      - "crates/faustian-proto/**"
-      - ".github/workflows/faustian-hub-wire.yml"
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths:
       - "crates/faustian-hub-wire/**"

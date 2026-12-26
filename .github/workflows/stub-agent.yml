@@ -3,9 +3,7 @@ name: stub-agent
 # T-0.5: the stub agent's script language (testing/stub-agent/SPEC.md). The Node stub must pass every
 # rule of the spec on macOS, Windows and Linux. The start-cost numbers are printed, not judged.
 on:
-  push:
-    branches: [v3]
-    paths: ["testing/stub-agent/**", ".github/workflows/stub-agent.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths: ["testing/stub-agent/**", ".github/workflows/stub-agent.yml"]
   workflow_dispatch:

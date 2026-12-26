@@ -11,21 +11,7 @@ name: s4-kod-undo
 # deny.toml and lock file; both are checked there. Build, debug tests, fmt, clippy and cargo-deny for the
 # whole S4 workspace stay in s4-kod.yml.
 on:
-  push:
-    branches: [v3]
-    paths:
-      - "spikes/s4/crates/kod_text/**"
-      - "spikes/s4/crates/kod_rope/**"
-      - "spikes/s4/crates/kod_sum_tree/**"
-      - "spikes/s4/crates/kod_diff/**"
-      - "spikes/s4/crates/kod_review/**"
-      - "spikes/s4/fuzz/**"
-      # Everything the fuzz lock file is resolved from: a new dependency anywhere in the tree of
-      # kod_text must run the lock check here, not surface later on an unrelated push.
-      - "spikes/s4/Cargo.toml"
-      - "spikes/s4/Cargo.lock"
-      - ".gitattributes"
-      - ".github/workflows/s4-kod-undo.yml"
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths:
       - "spikes/s4/crates/kod_text/**"
