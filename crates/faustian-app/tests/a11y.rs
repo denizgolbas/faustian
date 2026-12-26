@@ -1124,3 +1124,52 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
         });
     }
 }
+
+/// A message among the user's that is not the user's own (another agent's in a team, the hub's
+/// request for a summary at a handover) carries whose it is before its time: a reader gets it
+/// by that name, not as the user's. The stand-in makes no such message, so the test draws one
+/// as v2 draws it, beside a real one of the user's.
+#[test]
+fn a_message_that_is_not_the_users_own_is_named_by_whose_it_is() {
+    driven(|d| {
+        d.start_chat()?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "merhaba"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "echo: merhaba", "timeout_ms": WAIT_MS}),
+        )?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        // v2 may draw the log anew at any moment and take the drawn message away: it is drawn
+        // again until the page has named it.
+        let mut named = Value::Null;
+        for _ in 0..100 {
+            d.chat(
+                "if (!document.getElementById('fa-other')) { \
+                   const u = document.createElement('div'); u.className = 'user'; u.id = 'fa-other'; \
+                   const t = document.createElement('time'); const b = document.createElement('b'); \
+                   b.textContent = 'Chat 9'; t.append(b, ' · 10:00'); \
+                   u.append(t, 'selam'); document.getElementById('log').append(u); } return true;",
+            )?;
+            named = d.chat(
+                "const o = document.getElementById('fa-other'); \
+                 const mine = document.querySelector('#log > .user:not(#fa-other)'); \
+                 return o && o.getAttribute('aria-label') ? \
+                   [o.getAttribute('role'), o.getAttribute('aria-label'), \
+                    mine.getAttribute('aria-label').split(',')[0]] : null;",
+            )?;
+            if !named.is_null() {
+                break;
+            }
+        }
+        assert_eq!(
+            named,
+            json!(["article", "Chat 9 · 10:00", "Sen"]),
+            "the other's message by its name, the user's own as the user's"
+        );
+        Ok(())
+    });
+}
