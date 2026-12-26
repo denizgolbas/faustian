@@ -199,12 +199,18 @@ fn main() {
                 }
                 match signed_in_as() {
                     Some(("none", label)) => {
-                        send(
-                            &json!({"jsonrpc": "2.0", "method": "_auth/status_update", "params": {"authStatus": {"kind": "none", "label": label}}}),
-                        );
-                        send(
-                            &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication required"}}),
-                        );
+                        let status = json!({"jsonrpc": "2.0", "method": "_auth/status_update", "params": {"authStatus": {"kind": "none", "label": label}}});
+                        let refused = json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication required"}});
+                        // `stub-auth-late` in the account folder: the refusal first, what it is
+                        // signed in as a second later (as a client may see the two in either order).
+                        if auth_late() {
+                            send(&refused);
+                            std::thread::sleep(std::time::Duration::from_secs(1)); // sleep-ok: the late status is the case under test
+                            send(&status);
+                        } else {
+                            send(&status);
+                            send(&refused);
+                        }
                         continue;
                     }
                     Some((kind, label)) => send(
@@ -702,6 +708,13 @@ fn signed_in_as() -> Option<(&'static str, &'static str)> {
         return Some(("api_key", "Anthropic API key"));
     }
     Some(("none", "Not logged in"))
+}
+
+/// The account folder (`CLAUDE_CONFIG_DIR`) has `stub-auth-late`: [`signed_in_as`]'s "none" comes
+/// after the refusal.
+fn auth_late() -> bool {
+    std::env::var_os("CLAUDE_CONFIG_DIR")
+        .is_some_and(|d| PathBuf::from(d).join("stub-auth-late").exists())
 }
 
 fn write_in_scratch(dir: &str, name: &str, body: &str) {
