@@ -610,6 +610,76 @@ fn a_shown_chat_gone_elsewhere_is_hidden_and_another_ones_is_not() {
     assert_eq!(p.shell().shown, None);
 }
 
+/// Three open chats, `hub:3` shown: `hub:4` did something last, `hub:5` before it.
+fn showing_of_three() -> ShellPane {
+    let row = |key: &str, last: u64| {
+        let mut c = summary();
+        c["key"] = json!(key);
+        c["nickname"] = json!(format!("Chat {}", &key[4..]));
+        c["lastActivity"] = json!(last);
+        c
+    };
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    p.on_hub(HubIn::List(vec![
+        summary(),
+        row("hub:4", 1_700_000_000_500),
+        row("hub:5", 1_700_000_000_100),
+    ]));
+    p.show("hub:3");
+    p
+}
+
+/// As v2's shell: when the shown chat closes, is deleted or leaves elsewhere, the open chat
+/// that did something last (the list's first) is shown, not an empty middle column; with none
+/// left, nothing is (`App::Hide`, as above).
+#[test]
+fn the_open_chat_that_did_something_last_takes_the_place_of_one_that_left() {
+    // Closed with its row's button.
+    let mut p = showing_of_three();
+    let tag = calls(&p.close("hub:3", true))[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"chat": "hub:3", "closed": true})),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&done("chat.close", "hub:3"), &App::Show("hub:4".into())]
+    );
+    assert_eq!(state_of(&out)["areaData"]["chat"], "hub:4");
+    assert_eq!(p.shell().shown.as_deref(), Some("hub:4"));
+    // Its chat.gone after the answer: nothing more.
+    assert!(p.on_hub(HubIn::Gone("hub:3".into())).is_empty());
+
+    // Deleted.
+    let mut p = showing_of_three();
+    let tag = calls(&p.forget("hub:3"))[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"chat": "hub:3"})),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&done("chat.forget", "hub:3"), &App::Show("hub:4".into())]
+    );
+
+    // Gone elsewhere (another client closed it), after the new list came.
+    let mut p = showing_of_three();
+    let rest: Vec<Value> = p.shell().chats[1..].to_vec();
+    p.on_hub(HubIn::List(rest));
+    let out = p.on_hub(HubIn::Gone("hub:3".into()));
+    assert_eq!(apps(&out), vec![&App::Show("hub:4".into())]);
+
+    // The last one left goes too: nothing is shown.
+    let out = p.on_hub(HubIn::Gone("hub:4".into()));
+    assert_eq!(apps(&out), vec![&App::Show("hub:5".into())]);
+    p.on_hub(HubIn::List(vec![]));
+    let out = p.on_hub(HubIn::Gone("hub:5".into()));
+    assert_eq!(apps(&out), vec![&App::Hide("hub:5".into())]);
+    assert_eq!(p.shell().shown, None);
+}
+
 #[test]
 fn a_new_nickname_is_drawn_from_the_hubs_answer() {
     let mut p = showing();
