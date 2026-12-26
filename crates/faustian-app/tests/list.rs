@@ -40,8 +40,8 @@ fn row(name: &str) -> String {
     )
 }
 
-/// Buttons hidden by `assets/shell/app.css` ("Devret", "Kodda aç"): how many there are and
-/// how many are shown.
+/// Buttons hidden by `assets/shell/app.css` ("Kodda aç"; "Devret" while one account is signed
+/// in, as here): how many there are and how many are shown.
 const HIDDEN_JS: &str = "const all = [...document.querySelectorAll(\
      '#root .ajan .chead > .row:first-child > button.sm')]; \
      return [all.length, all.filter(e => e.offsetParent !== null).length];";
@@ -221,7 +221,8 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         assert_ne!(second, first);
         listed("Chat 2")?;
 
-        // What has nothing behind it yet is drawn by v2 but not shown.
+        // What has nothing behind it yet (or no other account to go to) is drawn by v2 but not
+        // shown.
         let hidden = in_shell(HIDDEN_JS.into())?;
         assert!(hidden[0].as_u64().unwrap_or(0) >= 2, "{hidden}");
         assert_eq!(hidden[1], 0, "dead buttons are shown: {hidden}");
@@ -328,8 +329,8 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             json!({"island": "shell", "selector": "#root .hs-list .items", "text": "Chat 1",
                 "timeout_ms": 10000}),
         )?;
-        // A click shows the chat's card: only its own way back is shown, not the hand-over
-        // or "İş olarak kaydet", which have nothing behind them yet.
+        // A click shows the chat's card: only its own way back is shown, not the hand-over (no
+        // other account here) or "İş olarak kaydet", which has nothing behind it yet.
         let picked = in_shell(
             "const h = [...document.querySelectorAll('#root .hs-list .items .hc')]\
                .find(h => h.textContent.includes('Chat 1')); if (!h) return 'none'; \

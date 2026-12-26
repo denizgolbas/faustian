@@ -105,6 +105,9 @@
     drawn = env.b.data;
     // No chat shown: the right panel has nothing (app.css).
     document.documentElement.classList.toggle("fa-nochat", !(drawn.areaData && drawn.areaData.chat));
+    // One signed-in account or none: no other account to hand a chat over to (app.css).
+    const signed = (Array.isArray(drawn.accounts) ? drawn.accounts : []).filter((a) => a && a.signedIn !== false);
+    document.documentElement.classList.toggle("fa-one-account", signed.length < 2);
     deliver({ ...env.b.data, type: "state" });
     if (!tabbed) {
       tabbed = true;
