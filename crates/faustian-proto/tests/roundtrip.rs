@@ -742,6 +742,12 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
             .contains("allowed again without utilization once its resetsAt has passed"),
         "a rate limit whose reset has passed is not left rejected"
     );
+    // Who its agents said it is signed in as rides in the row too.
+    let auth = serde_json::json!({"accounts": [{"id": "claude", "label": "claude",
+        "signedIn": true, "auth": {"kind": "api_key", "label": "Anthropic API key"}}]});
+    same::<AccountsListData>(&auth, "accounts.list with what its agents said");
+    assert_eq!(check_data("accounts.list", Some(&auth)), "");
+    assert!(list.description.contains("_auth/status_update"));
     let older = serde_json::json!({"accounts": []});
     same::<AccountsListData>(&older, "accounts.list without setup");
     assert_eq!(check_data("accounts.list", Some(&older)), "");
