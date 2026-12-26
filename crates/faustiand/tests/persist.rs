@@ -365,6 +365,168 @@ async fn a_turn_the_hub_died_in_comes_back_cut_short() {
     stop(b, &root).await;
 }
 
+/// Reads the chat's page until `want` holds for it.
+async fn page_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat}))
+                .await
+                .unwrap();
+            if want(&p) {
+                return p;
+            }
+        }
+    })
+    .await
+    .expect("in time")
+}
+
+/// The user items' texts.
+fn users(page: &Value) -> Vec<String> {
+    texts(page)
+        .into_iter()
+        .filter(|(k, _)| k == "user")
+        .map(|(_, t)| t)
+        .collect()
+}
+
+/// A message that waited when the hub died is not lost: it is saved at once, comes back in the
+/// queue held, and is not sent by itself; a new message goes past it; the user sends it
+/// (`chat.steer`) when they want.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_message_outlives_a_killed_hub_and_waits_for_the_user() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let opts = |root: &Root| {
+        let mut o = opts(root);
+        o.starter.program = o
+            .starter
+            .program
+            .take()
+            .map(|p| p.env("FAUSTIAN_SAVE_TICK_MS", "600000"));
+        o
+    };
+    let a = HubClient::connect(opts(&root)).await.unwrap();
+    let chat = a
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "slow"}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    page_until(&a, &chat, |p| p["meta"]["state"] == "running").await;
+    a.call_raw("chat.send", json!({"chat": chat, "text": "later"}))
+        .await
+        .unwrap();
+    file_until(&root, 1, |v| v["queued"] == json!(["later"])).await;
+    a.close().await;
+    drop(a);
+    kill_hub(&root).await;
+
+    // Back held: in the queue, not sent, the chat asleep.
+    let b = HubClient::connect(opts(&root)).await.unwrap();
+    let page = b
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&page["meta"]["queued"], &page["meta"]["held"]),
+        (&json!(["later"]), &json!(1))
+    );
+    assert_eq!(page["meta"]["state"], "idle");
+    assert_eq!(users(&page), ["slow"], "not sent: no user item");
+
+    // A new message goes; the held one still waits.
+    b.call_raw("chat.send", json!({"chat": chat, "text": "now"}))
+        .await
+        .unwrap();
+    let page = page_until(&b, &chat, |p| {
+        p["meta"]["state"] == "idle"
+            && texts(p)
+                .iter()
+                .any(|(k, t)| k == "agent" && t == "echo: now")
+    })
+    .await;
+    assert_eq!(
+        (&page["meta"]["queued"], &page["meta"]["held"]),
+        (&json!(["later"]), &json!(1))
+    );
+
+    // The user sends it: it goes at once.
+    let r = b
+        .call_raw(
+            "chat.steer",
+            json!({"chat": chat, "index": 0, "text": "later"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r["outcome"], "sent");
+    serde_json::from_value::<faustian_proto::generated::ops::ChatSteerData>(r).unwrap();
+    let page = page_until(&b, &chat, |p| {
+        p["meta"]["state"] == "idle"
+            && texts(p)
+                .iter()
+                .any(|(k, t)| k == "agent" && t == "echo: later")
+    })
+    .await;
+    assert_eq!(
+        (&page["meta"]["queued"], &page["meta"]["held"]),
+        (&json!([]), &json!(0))
+    );
+    assert_eq!(users(&page), ["slow", "now", "later"]);
+    stop(b, &root).await;
+}
+
+/// A chat closed with what still waited keeps it, held; taken back, its text comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_closed_while_a_message_waited_keeps_it_held() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let chat = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "slow"}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    page_until(&c, &chat, |p| p["meta"]["state"] == "running").await;
+    c.call_raw("chat.send", json!({"chat": chat, "text": "kept"}))
+        .await
+        .unwrap();
+    page_until(&c, &chat, |p| p["meta"]["queued"] == json!(["kept"])).await;
+    c.call_raw("chat.close", json!({"chat": chat, "stop": true}))
+        .await
+        .unwrap();
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&page["meta"]["queued"], &page["meta"]["held"]),
+        (&json!(["kept"]), &json!(1))
+    );
+    let r = c
+        .call_raw("chat.unqueue", json!({"chat": chat, "index": 0}))
+        .await
+        .unwrap();
+    assert_eq!(r, json!({"chat": chat, "text": "kept", "queued": []}));
+    stop(c, &root).await;
+}
+
 /// The agent cannot take up the saved session: a new one, and a notice that says so.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_session_that_cannot_be_taken_up_gives_way_to_a_new_one() {

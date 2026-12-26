@@ -108,6 +108,7 @@ jobs:
 
   windows:
     name: faustian-app window, windows-2025
+    if: github.event_name != 'pull_request'
     runs-on: windows-2025
     timeout-minutes: 60
     steps:

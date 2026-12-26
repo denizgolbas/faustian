@@ -228,6 +228,8 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         );
         text_in(d, "chat", "#log", "echo: ikinci")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
+        // It runs on the model picked in the dialog.
+        text_in(d, "chat", "#bar [data-act=\"settings\"]", "Opus")?;
         let (names, shown) = rows(d)?;
         assert_eq!(names.len(), 2, "{names:?}");
         assert_eq!(shown.as_deref(), Some("Chat 2"));
@@ -449,8 +451,8 @@ struct Words {
     mode_name: &'static str,
     /// In the limit's line.
     limit: [&'static str; 2],
-    /// In the notice of a turn the agent refused at the account's limit: a failed turn's, or
-    /// the limit's own (the hub is moving from the first to the second).
+    /// The notice of a turn the agent refused at the account's limit: how it begins, and how
+    /// it ends after the time the limit opens.
     refused: [&'static str; 2],
     queued: &'static str,
     unqueued: &'static str,
@@ -470,7 +472,7 @@ const TR: Words = Words {
     mode: "Her şeyi sor",
     mode_name: "Çalışma şekli: Her şeyi sor",
     limit: ["Limit doldu", "açılır"],
-    refused: ["Tur başarısız oldu", "Hesabın kullanım limiti doldu"],
+    refused: ["Hesabın kullanım limiti doldu; ", "'de açılır."],
     queued: "Sıraya eklendi",
     unqueued: "Sıradan çıkarıldı",
     lost: "hub: bağlantı koptu, yeniden bağlanıyor…",
@@ -487,13 +489,42 @@ const EN: Words = Words {
     mode: "Ask every time",
     mode_name: "Work mode: Ask every time",
     limit: ["Limit reached", "opens"],
-    refused: ["the turn failed", "The account's usage limit is reached"],
+    refused: ["The account's usage limit is reached; it opens at ", "."],
     queued: "Queued",
     unqueued: "Taken out of the queue",
     lost: "hub: the connection dropped, connecting again…",
     ready: "hub: ready",
     signed_out: "is not signed in",
 };
+
+/// On an English chat page nothing the user sees or a reader is told is left in Turkish: no
+/// shown text, name, title or placeholder has a Turkish letter (what the user and the agent
+/// wrote is theirs, and is not looked at).
+fn no_turkish_left(d: &Driven, w: &Words, at: &str) -> Result<(), String> {
+    if w.lang != "en" {
+        return Ok(());
+    }
+    let left = d.chat(
+        "const tr = /[çğıöşüÇĞİÖŞÜ]/; const seen = new Set(); \
+         const take = (t) => { t = String(t || '').replace(/\\s+/g, ' ').trim(); \
+           if (t && tr.test(t)) seen.add(t.slice(0, 120)); }; \
+         const theirs = '#said, script, style, #log > .user, #log > .step > .md, #queue .q > span'; \
+         const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; \
+         while ((n = walk.nextNode())) { const p = n.parentElement; \
+           if (p && !p.closest(theirs) && p.getClientRects().length) take(n.nodeValue); } \
+         for (const el of document.querySelectorAll('[aria-label], [title], [placeholder]')) { \
+           if (!el.getClientRects().length) continue; take(el.getAttribute('aria-label')); \
+           take(el.title); take(el.getAttribute('placeholder')); } \
+         for (const id of ['fa-live', 'fa-alert']) take(document.getElementById(id).textContent); \
+         return [...seen];",
+    )?;
+    assert_eq!(
+        left,
+        json!([]),
+        "Turkish left on the English chat page {at}"
+    );
+    Ok(())
+}
 
 /// Keeps every line the chat page's polite region says, from now on, in a hidden element of
 /// the page: a line can be replaced by the next one before the test looks.
@@ -576,7 +607,7 @@ fn what_goes_wrong(w: &Words) {
         let why = event(d, "chat_start_failed", t)?;
         let err = text_in(d, "shell", ".na-modal .foot .err", "gitti")?;
         assert!(
-            err.contains("does not exist") && err.contains("Pick another one"),
+            err.contains("klasörü yok") && err.contains("Başka bir klasör seç"),
             "the dialog says what to do: {err}; {why}"
         );
         assert_eq!(rows(d)?.0.len(), 0, "no chat was started");
@@ -634,6 +665,7 @@ fn what_goes_wrong(w: &Words) {
             modes.contains(title) && modes.contains(w.mode),
             "the work mode's menu: {modes}"
         );
+        no_turkish_left(d, w, "with the work mode's menu open")?;
         d.chat(&press("Escape", "Escape", ""))?;
         d.there("chat", "#menu[hidden]")?;
 
@@ -650,8 +682,9 @@ fn what_goes_wrong(w: &Words) {
         heard(d, w.limit[0])?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
-        // 4. A turn the agent refuses with an error: the log says it (the agent's error as it
-        // came, after the window's own words), and a reader is told.
+        // 4. A turn the agent refuses at the account's limit: the log says the limit and when
+        // it opens (the hub's `usage_limit` notice, in the user's language), and a reader is
+        // told.
         d.call(
             "island.type",
             json!({"selector": "#input", "text": "quota-error"}),
@@ -660,11 +693,14 @@ fn what_goes_wrong(w: &Words) {
         d.there("chat", "#log > .notice ~ .notice")?;
         let refused = text_of(d, "chat", "#log > .notice ~ .notice")?;
         assert!(
-            w.refused.iter().any(|line| refused.contains(line)),
+            refused.starts_with(w.refused[0]) && refused.ends_with(w.refused[1]),
             "the notice of the refused turn: {refused}"
         );
+        // (Not the agent's raw words, which end in the time as a number.)
+        assert!(!refused.contains('|'), "{refused}");
         heard(d, &refused)?;
         d.there("chat", "#go[data-act=\"send\"]")?;
+        no_turkish_left(d, w, "at the limit")?;
 
         // 5. A message written while the agent works waits in the queue; ✕ takes it back,
         // and the keyboard is in the composer again.
@@ -688,6 +724,7 @@ fn what_goes_wrong(w: &Words) {
         )?;
         d.there("chat", "#queue:not(:has(.q))")?;
         heard(d, w.unqueued)?;
+        no_turkish_left(d, w, "while a turn runs")?;
 
         // 6. The hub dies under the open window, in the middle of that turn: the top bar says
         // that the connection dropped and is being made again, then that it is ready; the

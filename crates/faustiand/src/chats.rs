@@ -112,6 +112,9 @@ pub struct Chat {
     /// The user's messages waiting for the running turn to end (the hub's queue, as the meta
     /// says it).
     pub queued: Vec<String>,
+    /// How many of `queued`, at its front, are held: they waited when the hub ended or the chat
+    /// was closed, and go only when the user says (saved with it, as `queued` is).
+    pub held: usize,
     /// How much of the agent's context the session uses (`{used, size}`), once it said.
     pub usage: Option<Value>,
     /// The agent's slash commands (`{name, description}`), as it last said; none while no agent
@@ -160,6 +163,7 @@ impl Chat {
             stop: None,
             resets_at: None,
             queued: Vec::new(),
+            held: 0,
             usage: None,
             commands: Vec::new(),
             can_steer: false,
@@ -185,6 +189,8 @@ impl Chat {
         c.important = s.important;
         c.handed_from = s.handed_from;
         c.handed_to = s.handed_to;
+        c.held = s.queued.len();
+        c.queued = s.queued;
         c.stop = match s.stop.as_deref() {
             Some("done") => Some("done"),
             Some("interrupted") => Some("interrupted"),
@@ -210,6 +216,7 @@ impl Chat {
             important: self.important,
             handed_from: self.handed_from.clone(),
             handed_to: self.handed_to.clone(),
+            queued: self.queued.clone(),
             // A turn at work when the chat is written is cut short if the hub ends now.
             stop: if self.at_work() {
                 Some("interrupted".into())
@@ -233,6 +240,7 @@ impl Chat {
             "account": self.account,
             "options": self.options,
             "queued": self.queued,
+            "held": self.held,
             "commands": self.commands,
             "canSteer": self.can_steer,
             "outcome": self.outcome(),
@@ -274,11 +282,14 @@ impl Chat {
         self.meta_changed();
     }
 
-    /// The messages waiting now (a delta with the meta when they changed).
-    pub fn set_queued(&mut self, queued: Vec<String>) {
-        if self.queued != queued {
+    /// The messages waiting now, and how many of them at the front are held (a delta with the
+    /// meta when they changed; written at once: they are the user's words).
+    pub fn set_queued(&mut self, queued: Vec<String>, held: usize) {
+        if self.queued != queued || self.held != held {
             self.queued = queued;
+            self.held = held;
             self.meta_changed();
+            self.keep();
         }
     }
 
@@ -960,6 +971,23 @@ mod tests {
             Chat::from_saved(c.to_saved(None), 8).summary()["outcome"],
             "done"
         );
+    }
+
+    #[test]
+    fn what_waited_is_saved_and_comes_back_held() {
+        let mut c = chat();
+        c.set_queued(vec!["one".into(), "two".into()], 0);
+        assert_eq!(
+            (c.meta()["queued"].clone(), c.meta()["held"].clone()),
+            (json!(["one", "two"]), json!(0))
+        );
+        let back = Chat::from_saved(c.to_saved(None), 8);
+        assert_eq!(
+            (back.meta()["queued"].clone(), back.meta()["held"].clone()),
+            (json!(["one", "two"]), json!(2)),
+            "all of it held"
+        );
+        serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(back.meta()).unwrap();
     }
 
     #[test]

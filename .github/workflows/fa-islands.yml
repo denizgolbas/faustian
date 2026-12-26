@@ -197,6 +197,7 @@ jobs:
 
   windows:
     name: chats-5 ${{ matrix.target }}
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     strategy:

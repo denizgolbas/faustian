@@ -73,6 +73,8 @@ pub fn asset(path: &str) -> Option<Asset> {
         // The hand-over menu: "Devret" and the like offer the other accounts.
         "/shell/handover.js" => (JS, include_bytes!("../assets/shell/handover.js")),
         "/shell/handover.css" => (CSS, include_bytes!("../assets/shell/handover.css")),
+        // The new agent dialog's error line goes once another folder is picked.
+        "/shell/dialog.js" => (JS, include_bytes!("../assets/shell/dialog.js")),
         // The first screen while no account is signed in: how to sign in, not "+ Yeni ajan".
         "/shell/firstrun.js" => (JS, include_bytes!("../assets/shell/firstrun.js")),
         // The app's rules over v2's (what is hidden until the app can do it).

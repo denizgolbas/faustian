@@ -39,6 +39,8 @@ pub enum HubIn {
     Accounts(Value),
     /// `chat.handover`'s reply (`{chat, nickname, state, from}`): the new chat goes on.
     HandedOver(Value),
+    /// `chat.unqueue`'s reply (`{chat, text, queued}`): the message taken back, for the box.
+    Unqueued(Value),
 }
 
 /// A hub call to make. `tag` comes back in [`HubIn::Paged`] / [`HubIn::Failed`].
@@ -387,6 +389,19 @@ pub fn page_item(item: &Value) -> Value {
     Value::Object(out)
 }
 
+/// Whether the chat failed before its agent ever started, for an account that is not signed
+/// in: its last item is the hub's `sign_in_needed` notice and nothing but the user's messages
+/// and notices came before it.
+fn waits_for_sign_in(m: &ChatModel) -> bool {
+    m.meta["state"] == "failed"
+        && m.above() == 0
+        && m.items()
+            .last()
+            .is_some_and(|i| i["code"] == "sign_in_needed")
+        && m.items()
+            .all(|i| matches!(i["kind"].as_str(), Some("user" | "notice")))
+}
+
 /// [`HANDED_OVER`] for the window (not the page's, so not checked against its rows).
 fn handed_over(b: Value) -> Out {
     Out::Page(Envelope::event(HANDED_OVER, Some(b)))
@@ -469,10 +484,19 @@ impl ChatPane {
     }
 
     /// The chat's header for the page: [`page_meta`], with the accounts it can be handed to.
+    /// A chat that never started because its account is not signed in offers nothing but its
+    /// notice (the command to sign in, then send again): no "Yarım kaldı · Devam et", no
+    /// "Yeniden başlat".
     fn meta_for_page(&self, meta: &Value) -> Value {
         let mut out = page_meta(meta);
         let own = meta["account"].as_str().unwrap_or("");
         out["accounts"] = page_accounts(&self.accounts, own);
+        if let (Some(m), Some(o)) = (&self.model, out.as_object_mut())
+            && waits_for_sign_in(m)
+        {
+            o.remove("outcome");
+            o.insert("restartable".into(), json!(false));
+        }
         out
     }
 
@@ -746,6 +770,16 @@ impl ChatPane {
                 "chat": done["chat"],
                 "from": self.chat,
             }))],
+            // Back in the message box, before what is typed there (v2's "draft" with prepend).
+            HubIn::Unqueued(done) => match done["text"].as_str() {
+                Some(text) if !text.is_empty() && done["chat"] == json!(self.chat) => {
+                    vec![post(Envelope::event(
+                        "chat.draft",
+                        Some(json!({ "text": text, "prepend": true })),
+                    ))]
+                }
+                _ => vec![],
+            },
             HubIn::Failed { op, msg, .. } if op == "chat.handover" => {
                 vec![handed_over(json!({ "from": self.chat, "error": msg }))]
             }

@@ -12,6 +12,10 @@
 #   otherwise, or no such run yet                 started on v3 (`gh api .../dispatches`)
 #
 # Its sources are the paths that started it on every push before, kept in .github/v3-heavy.yml.
+#
+# First it tidies the queue: a pull request's run that is still waiting or running is cancelled
+# when its commit is no open pull request's head (the pull request was merged or closed, or got
+# a newer head). Merges come every few minutes and most such runs would only hold up the rest.
 # Standard library and `gh` only.
 #
 #   ruby .github/scripts/v3_heavy.rb [--dry-run]     from the repository; GH_TOKEN and REPO set
@@ -99,6 +103,25 @@ repo = ENV.fetch("REPO")
 dry = ARGV == ["--dry-run"]
 now = Time.now.utc
 failed = false
+
+# The pull requests' runs first: listed before the open heads, so a pull request opened meanwhile
+# is among those heads.
+waiting = %w[queued pending waiting requested in_progress].flat_map do |status|
+  gh("-X", "GET", "repos/#{repo}/actions/runs", "--paginate", "-f", "event=pull_request",
+     "-f", "status=#{status}", "-f", "per_page=100", "-q", ".workflow_runs[] | [.id, .head_sha] | @tsv").split("\n")
+end
+heads = gh("-X", "GET", "repos/#{repo}/pulls", "--paginate", "-f", "state=open", "-f", "per_page=100",
+           "-q", ".[].head.sha").split("\n")
+stale = waiting.map { |l| l.split("\t") }.reject { |_, sha| heads.include?(sha) }.map(&:first).uniq
+gone = stale.count do |id|
+  next true if dry
+
+  gh("-X", "POST", "repos/#{repo}/actions/runs/#{id}/cancel")
+  true
+rescue RuntimeError
+  false # it ended meanwhile
+end
+puts "tidy: #{gone} of #{waiting.size} pull request runs #{dry ? 'would be' : ''} cancelled (no open head)".squeeze(" ")
 HEAVY.each_key do |name|
   runs = JSON.parse(gh("-X", "GET", "repos/#{repo}/actions/workflows/#{name}.yml/runs",
                        "-f", "event=workflow_dispatch", "-f", "branch=v3", "-f", "per_page=20"))["workflow_runs"]

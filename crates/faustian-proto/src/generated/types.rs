@@ -719,7 +719,7 @@ pub struct NoticeItem {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
-    /// A notice of the hub's: a stable name the window can say in the user's language from args (text stays the English line; a code the window does not know, or none, shows text). sign_in_needed {account, command}; start_failed {error}; agent_note {note}; agent_did_not_start {error, install}; agent_too_slow {seconds, during: starting|loading|opening, install}; session_not_resumed {error: empty when the agent cannot load one}; session_failed {error, command}; auto_mode_stuck {from, to, error}; auto_mode_set_back {from, to}; setting_missing {kind, value}; setting_not_offered {kind, value, current}; setting_auto_mode {value, current}; setting_failed {kind, value, error: empty when it did not answer in time}; turn_ended {reason: empty when none given}; turn_failed {error}; agent_exited {code: null when none, error: empty when it said nothing}; handed_from {name, account, title}; handed_to {account, name}; handover_failed {name}. kind is model, effort or mode; command is a sign-in command for a terminal; install how to reinstall the adapter.
+    /// A notice of the hub's: a stable name the window can say in the user's language from args (text stays the English line; a code the window does not know, or none, shows text). sign_in_needed {account, command}; start_failed {error}; agent_note {note}; agent_did_not_start {error, install}; agent_too_slow {seconds, during: starting|loading|opening, install}; session_not_resumed {error: empty when the agent cannot load one}; session_failed {error, command}; auto_mode_stuck {from, to, error}; auto_mode_set_back {from, to}; setting_missing {kind, value}; setting_not_offered {kind, value, current}; setting_auto_mode {value, current}; setting_failed {kind, value, error: empty when it did not answer in time}; turn_ended {reason: empty when none given}; turn_failed {error}; usage_limit {resetsAt: when it opens again, ms, null when the agent did not say; error: the agent's own words} in place of turn_ended and turn_failed when a turn stopped at the account's usage limit (its text says the limit, not the agent's raw words); agent_exited {code: null when none, error: empty when it said nothing}; handed_from {name, account, title}; handed_to {account, name}; handover_failed {name}. kind is model, effort or mode; command is a sign-in command for a terminal; install how to reinstall the adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     /// With code: its variable parts, by name (strings, a number for seconds and code).
@@ -935,6 +935,9 @@ pub struct ChatMeta {
     /// The user's messages waiting for the running turn to end, oldest first (empty when none); each is a user item only once it goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued: Option<Vec<String>>,
+    /// How many of queued, at its front, are held: they waited when the hub ended or the chat was closed, and are sent only when the user says (chat.steer) or taken back (chat.unqueue); 0 when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<u64>,
     /// The agent's slash commands (ACP available_commands_update), as it last said, without login and logout; empty while no agent runs or before it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<Vec<ChatMetaCommands>>,
@@ -1780,6 +1783,46 @@ pub struct CompactItem {
     pub state: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entries: Option<Vec<String>>,
+}
+
+// ---- schema/hub/ops/accounts.json
+
+/// Something an agent needs that is not installed on this computer, with how to install it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetupNeed {
+    pub what: SetupNeedWhat,
+    /// To paste as it is in a terminal (PowerShell on Windows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The page that says how, where there is no one command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SetupNeedWhat {
+    #[serde(rename = "node")]
+    Node,
+    #[serde(rename = "adapter")]
+    Adapter,
+    #[serde(rename = "claude")]
+    Claude,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl SetupNeedWhat {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SetupNeedWhat::Node => "node",
+            SetupNeedWhat::Adapter => "adapter",
+            SetupNeedWhat::Claude => "claude",
+            SetupNeedWhat::Unknown => "",
+        }
+    }
 }
 
 // ---- schema/hub/ops/changes.json

@@ -30,6 +30,8 @@
 //   period are choices like the dialog's; a chat's name in "En çok kullanan sohbetler" is a
 //   link. When the view opens focus goes to its list, and back to what opened it when it
 //   closes (Escape, v2's key).
+// - ⌘⌥J (the key table's `chat.search`) comes the same way, as msg: {search: true}: focus goes
+//   to the search box that is shown.
 // - ⌘1…⌘9 (the key table's `agent.goto`) come from the host as shell.pageMsg {page: "focus",
 //   msg: {goto: n}}, passed on by compat.js as a "faustian-page" event: the n-th chat row as
 //   drawn is clicked.
@@ -367,6 +369,16 @@
   window.addEventListener("faustian-page", (e) => {
     const d = e.detail;
     if (!d || d.page !== "focus" || !d.msg) return;
+    // ⌘⌥J (the key table's `chat.search`): the search box that is shown, the list's or the
+    // history's. v2's own handler never sees the key: the app keeps it.
+    if (d.msg.search) {
+      const box = Array.from(document.querySelectorAll("#root .ajan .search input, #root .hs .srch input")).find(shown);
+      if (box) {
+        box.focus();
+        box.select();
+      }
+      return;
+    }
     const row = document.querySelectorAll(CHATS)[Number(d.msg.goto) - 1];
     if (row) row.click();
   });

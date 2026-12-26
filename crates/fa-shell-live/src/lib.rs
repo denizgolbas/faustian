@@ -20,7 +20,7 @@
 
 use fa_shell_pane::{App, Call, Flag, HubIn, Out, ShellPane, Start};
 use faustian_hub_client::AppHub;
-use faustian_link::{EventStream, StreamItem, Subscription};
+use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
 use s1_bridge::envelope::Envelope;
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
@@ -180,7 +180,27 @@ async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
     }
     let got = app.hub().call_raw(op, args).await;
     if let Some(tag) = tag {
-        let result = got.map_err(|e| e.to_string());
-        let _ = done.send(Done::Hub(HubIn::Reply { tag, result }));
+        let reply = match got {
+            Ok(v) => HubIn::Reply { tag, result: Ok(v) },
+            Err(e) => {
+                let text = e.to_string();
+                match e {
+                    // Why, by name: the pane says it in the page's language.
+                    LinkError::Hub {
+                        detail: Some(detail),
+                        ..
+                    } if detail.contains_key("code") => HubIn::Refused {
+                        tag,
+                        text,
+                        detail: Value::Object(detail),
+                    },
+                    _ => HubIn::Reply {
+                        tag,
+                        result: Err(text),
+                    },
+                }
+            }
+        };
+        let _ = done.send(Done::Hub(reply));
     }
 }

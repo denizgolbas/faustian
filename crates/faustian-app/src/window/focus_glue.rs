@@ -307,6 +307,15 @@ impl AppWindow {
                     shell.island.post(&focus::goto_msg(n).to_page_script());
                 }
             }
+            // The box is in the shell page's list column: the page puts focus in it, and the
+            // keyboard goes to that column, where focus was last (the box, by then).
+            Some(AppAction::Search) => {
+                if let Some(shell) = self.shell.as_ref().filter(|p| p.ready) {
+                    shell.island.post(&focus::search_msg().to_page_script());
+                    let effects = self.focus_state.focus.focus_list();
+                    self.focus_state.pending.extend(effects);
+                }
+            }
             None => {}
         }
     }

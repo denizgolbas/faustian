@@ -21,6 +21,10 @@ pub const ADAPTER_VERSION: &str = "0.116.0";
 pub const TEST_ACP_ENV: &str = "FAUSTIAN_TEST_ACP";
 /// A folder holding `node_modules/@agentclientprotocol/claude-agent-acp`, looked at first.
 pub const ADAPTERS_ENV: &str = "FAUSTIAN_ACP_ADAPTERS";
+/// Folders (separated as in `PATH`) that replace the whole search for `node` and `claude`:
+/// `PATH`, the home's folders and the usual install folders are then not looked at (tests: a
+/// machine without them, whatever this one has).
+pub const TEST_PROGRAM_DIRS_ENV: &str = "FAUSTIAN_TEST_PROGRAM_DIRS";
 
 /// Environment variables the agent keeps from its parent's; everything else is dropped.
 pub const KEEP_ENV: &[&str] = &[
@@ -264,30 +268,15 @@ pub fn claude_spec_in(
         account_env(&mut spec);
         return Ok(spec);
     }
-    let home = var(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from);
+    let home = home_in(var);
     let v2_adapters = home.as_ref().map(|h| h.join(".faustian").join("adapters"));
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Some(d) = var(ADAPTERS_ENV).filter(|v| !v.is_empty()) {
-        dirs.push(d.into());
-    }
-    dirs.push(o.data_root.join("adapters"));
-    dirs.extend(v2_adapters.clone());
-    let Some((dir, entry)) = dirs
-        .into_iter()
-        .map(|d| {
-            let e = adapter_entry(&d);
-            (d, e)
-        })
-        .find(|(_, e)| e.is_file())
-    else {
+    let Some((dir, entry)) = find_adapter(&o.data_root, home.as_deref(), var) else {
         return Err(AgentError::Missing(format!(
             "Claude Code's ACP adapter is not installed. Install it with: {}",
             install_hint(&o.data_root)
         )));
     };
-    let search = search_dirs(var("PATH"), home.as_deref());
+    let search = program_dirs(var, home.as_deref());
     let node = o
         .node
         .clone()
@@ -309,12 +298,12 @@ pub fn claude_spec_in(
     }
     // PATH: the folders of node and claude first (an app started from the desktop has a short
     // PATH), then the search path.
-    let mut path: Vec<PathBuf> = [Some(&node), claude.as_ref()]
+    let mut path: Vec<PathBuf> = Vec::new();
+    let first = [Some(&node), claude.as_ref()]
         .into_iter()
         .flatten()
-        .filter_map(|p| p.parent().map(Path::to_path_buf))
-        .collect();
-    for d in search {
+        .filter_map(|p| p.parent().map(Path::to_path_buf));
+    for d in first.chain(search) {
         if !path.contains(&d) {
             path.push(d);
         }
@@ -337,6 +326,110 @@ pub fn claude_spec_in(
     Ok(spec)
 }
 
+/// The home folder the environment names (`USERPROFILE` on Windows), if any.
+fn home_in(var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    var(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The installed adapter, as its folder and its entry point: in `FAUSTIAN_ACP_ADAPTERS`, then
+/// `<root>/adapters`, then v2's install `~/.faustian/adapters`.
+fn find_adapter(
+    data_root: &Path,
+    home: Option<&Path>,
+    var: &dyn Fn(&str) -> Option<OsString>,
+) -> Option<(PathBuf, PathBuf)> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(d) = var(ADAPTERS_ENV).filter(|v| !v.is_empty()) {
+        dirs.push(d.into());
+    }
+    dirs.push(data_root.join("adapters"));
+    dirs.extend(home.map(|h| h.join(".faustian").join("adapters")));
+    dirs.into_iter()
+        .map(|d| {
+            let e = adapter_entry(&d);
+            (d, e)
+        })
+        .find(|(_, e)| e.is_file())
+}
+
+/// Something an agent needs that is not installed on this computer, with how to install it:
+/// `what` is `node`, `adapter` or `claude`; `command` is to paste as it is in a terminal
+/// (PowerShell on Windows), `url` the page that says how where there is no one command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Need {
+    pub what: &'static str,
+    pub command: Option<String>,
+    pub url: Option<&'static str>,
+}
+
+impl Need {
+    /// As `accounts.list`'s `setup` rows: `{what, command?, url?}`.
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut row = serde_json::json!({"what": self.what});
+        if let Some(c) = &self.command {
+            row["command"] = serde_json::json!(c);
+        }
+        if let Some(u) = self.url {
+            row["url"] = serde_json::json!(u);
+        }
+        row
+    }
+}
+
+/// What is missing on this computer for a Claude Code agent, in the order to install it:
+/// Node.js (the adapter runs on it), the adapter ([`install_hint`]: npm comes with Node.js),
+/// then the `claude` command (the sign-in command, [`sign_in_command`], runs it; without it
+/// the adapter would use its bundled copy). Looked for as [`claude_spec`] does. Nothing with
+/// `FAUSTIAN_TEST_ACP` (its stand-in agent needs none of them).
+pub fn setup(data_root: &Path) -> Vec<Need> {
+    setup_in(data_root, &|k| std::env::var_os(k))
+}
+
+/// [`setup`] with the environment it reads given (tests).
+#[doc(hidden)]
+pub fn setup_in(data_root: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec<Need> {
+    if var(TEST_ACP_ENV).is_some_and(|v| !v.is_empty()) {
+        return Vec::new();
+    }
+    let home = home_in(var);
+    let search = program_dirs(var, home.as_deref());
+    let mut needs = Vec::new();
+    if which_in("node", &search).is_none() {
+        needs.push(Need {
+            what: "node",
+            command: if cfg!(target_os = "macos") {
+                Some("brew install node".into())
+            } else if cfg!(windows) {
+                Some("winget install OpenJS.NodeJS.LTS".into())
+            } else {
+                None
+            },
+            url: Some("https://nodejs.org"),
+        });
+    }
+    if find_adapter(data_root, home.as_deref(), var).is_none() {
+        needs.push(Need {
+            what: "adapter",
+            command: Some(install_hint(data_root)),
+            url: None,
+        });
+    }
+    if which_in("claude", &search).is_none() {
+        needs.push(Need {
+            what: "claude",
+            command: Some(if cfg!(windows) {
+                "irm https://claude.ai/install.ps1 | iex".into()
+            } else {
+                "curl -fsSL https://claude.ai/install.sh | bash".into()
+            }),
+            url: None,
+        });
+    }
+    needs
+}
+
 /// No `node` found: what is missing and how to get it.
 fn node_missing() -> AgentError {
     AgentError::Missing(
@@ -344,6 +437,17 @@ fn node_missing() -> AgentError {
          (https://nodejs.org, or `brew install node` on a Mac)."
             .into(),
     )
+}
+
+/// Where `node` and `claude` are looked for: `FAUSTIAN_TEST_PROGRAM_DIRS` alone when it is set,
+/// else [`search_dirs`].
+fn program_dirs(var: &dyn Fn(&str) -> Option<OsString>, home: Option<&Path>) -> Vec<PathBuf> {
+    match var(TEST_PROGRAM_DIRS_ENV) {
+        Some(dirs) => std::env::split_paths(&dirs)
+            .filter(|d| !d.as_os_str().is_empty())
+            .collect(),
+        None => search_dirs(var("PATH"), home),
+    }
 }
 
 /// `PATH`, then the folders programs are usually installed in. An empty entry (an empty `PATH`
@@ -382,7 +486,7 @@ pub fn which(name: &str) -> Option<PathBuf> {
     let home = faustian_link::discover::home_from_env();
     which_in(
         name,
-        &search_dirs(std::env::var_os("PATH"), home.as_deref()),
+        &program_dirs(&|k| std::env::var_os(k), home.as_deref()),
     )
 }
 

@@ -112,6 +112,14 @@ pub enum HubIn {
         tag: u32,
         result: Result<Value, String>,
     },
+    /// A tagged call the hub refused with a code and args beside its message (`text`): its
+    /// error's `detail {code, args}`. As a failed [`HubIn::Reply`], said in the page's language
+    /// when the pane knows the code ([`state::refusal`]).
+    Refused {
+        tag: u32,
+        text: String,
+        detail: Value,
+    },
 }
 
 /// A tagged call waiting for its answer.
@@ -768,6 +776,13 @@ impl ShellPane {
                 self.state().into_iter().collect()
             }
             HubIn::Gone(chat) => self.hide(&chat),
+            HubIn::Refused { tag, text, detail } => {
+                let why = state::refusal(&detail).unwrap_or(text);
+                self.on_hub(HubIn::Reply {
+                    tag,
+                    result: Err(why),
+                })
+            }
             HubIn::Reply { tag, result } => {
                 let Some(at) = self.waiting.iter().position(|(t, _)| *t == tag) else {
                     return vec![];
