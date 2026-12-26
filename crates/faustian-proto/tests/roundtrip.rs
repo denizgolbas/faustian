@@ -221,6 +221,39 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         &serde_json::json!({"nickname": "Helper", "state": "idle", "team": true}),
         "a team meta",
     );
+    // A chat another team chat's agent started says which, and whether that one is closed.
+    let by = serde_json::json!({"key": "hub:5", "nickname": "Chat 5", "state": "idle",
+        "team": true, "startedBy": {"chat": "hub:4", "name": "Helper", "closed": true}});
+    same::<ChatSummary>(&by, "a row started by an agent");
+    same::<ChatMeta>(
+        &serde_json::json!({"nickname": "Chat 5", "state": "idle", "team": true,
+            "startedBy": {"chat": "hub:4", "name": "Helper"}}),
+        "a meta started by an agent",
+    );
+    // The user turns a chat's team on or off, and stops a team.
+    assert_eq!(
+        check_args(
+            "chat.team",
+            Some(&serde_json::json!({"chat": "hub:5", "on": false}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args("chat.team", Some(&serde_json::json!({"chat": "hub:5"}))),
+        "",
+        "on is needed"
+    );
+    assert_eq!(
+        check_args("team.stop", Some(&serde_json::json!({"chat": "hub:4"}))),
+        ""
+    );
+    assert_eq!(
+        check_data(
+            "team.stop",
+            Some(&serde_json::json!({"chat": "hub:4", "stopped": ["hub:4", "hub:5"]}))
+        ),
+        ""
+    );
     // Its waiting messages say how many attachments each has.
     same::<ChatMeta>(
         &serde_json::json!({"nickname": "Helper", "state": "running",

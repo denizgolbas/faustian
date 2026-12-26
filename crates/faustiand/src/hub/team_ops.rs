@@ -23,19 +23,35 @@
 //!   [`limits::READ_CHARS`] characters; `more` when earlier ones were left out. A chat that is
 //!   not a team chat is refused as one that does not exist (`team_unknown_chat {chat}`).
 //!
+//! - `team.start {prompt, folder?, wait?, timeoutSeconds?}` → `{messageId, chat, nickname,
+//!   status}` as `team.send`: a new team chat with the caller's account, in its folder or one
+//!   inside it (`folder`: a full path, or one inside the caller's folder; checked on the real
+//!   paths), started by it (`startedBy {chat, name}`, a `started_by {name, chat}` notice);
+//!   `prompt` goes to it as the caller's team message. Refused as `team.send` (`team_empty`,
+//!   `team_too_long`, `team_hops`, `team_rate`), and `team_folder_outside {folder}`, the folder
+//!   refusals of `agent.start` (`folder_missing {folder}`, …), `team_children {max}`,
+//!   `team_depth {max}`, `team_busy {max}`, `team_starter_closed {}` (the chat that started
+//!   the caller is closed or deleted), `team_start_failed {error}`.
+//!
 //! Every op is refused `team_off {}` once the caller's token opens nothing.
+//!
+//! The user's ops (the hub's own socket): `chat.team {chat, on}` turns a chat's team on (its
+//! agent gets the tools with its next session) or off (its token opens nothing at once, and its
+//! chain is cut as when it is closed); `team.stop {chat}` stops a chat and every open chat its
+//! agents started, down the chain: their turns stop, their chains are cut, their team is off.
 //!
 //! Its limits are [`crate::team::limits`]; a chain of agents' messages is counted as
 //! [`crate::team`] says.
 
-use super::{Entry, Hub, Waiting, set_waiting};
+use super::{Entry, Hub, Waiting, bad, cancel_perms, check_folder, set_waiting};
 use crate::chats::Notice;
 use crate::team::{self, LINE_MAX, limits};
-use faustian_hub_wire::Listener;
+use faustian_hub_wire::{HubError, Listener};
 use faustian_link::discover::Address;
 use faustian_link::transport::BoxIo;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncWriteExt, BufReader, WriteHalf};
@@ -169,6 +185,93 @@ fn wake(hub: &Arc<Hub>, e: &mut Entry) {
     }
 }
 
+/// A message's text, or why it is none (`send_message`'s text, `start_agent`'s prompt).
+fn check_text(text: &str) -> Result<(), Notice> {
+    if text.trim().is_empty() {
+        return Err(Notice::new(
+            "team_empty",
+            json!({}),
+            "The message has no text.",
+        ));
+    }
+    if text.chars().count() > limits::TEXT_MAX {
+        let max = limits::TEXT_MAX;
+        return Err(Notice::new(
+            "team_too_long",
+            json!({"max": max}),
+            format!("A message is at most {max} characters."),
+        ));
+    }
+    Ok(())
+}
+
+/// Counts a message (or a start) of `e`, or refuses it past the rate.
+fn count_sent(e: &mut Entry) -> Result<(), Notice> {
+    if team::may_send(&mut e.session.team_sent, Instant::now()) {
+        return Ok(());
+    }
+    let (max, seconds) = (limits::RATE, limits::RATE_SECONDS);
+    Err(Notice::new(
+        "team_rate",
+        json!({"max": max, "seconds": seconds}),
+        format!("A chat sends at most {max} messages (or starts) in {seconds} s."),
+    ))
+}
+
+/// The key of the chat that started `e`, if an agent did.
+fn starter(e: &Entry) -> Option<&str> {
+    e.chat.started_by.as_ref().and_then(|b| b["chat"].as_str())
+}
+
+/// The folder a started chat works in: `asked` (a full path, or one inside `base`; `base`
+/// itself when empty), as its real path, which must be `base`'s or inside it.
+fn inside(base: &str, asked: &str) -> Result<String, Notice> {
+    let base = Path::new(base);
+    let want = if asked.is_empty() {
+        base.to_path_buf()
+    } else if Path::new(asked).is_absolute() {
+        PathBuf::from(asked)
+    } else {
+        base.join(asked)
+    };
+    check_folder(&want)?;
+    let shown = if asked.is_empty() {
+        want.to_string_lossy().into_owned()
+    } else {
+        asked.to_string()
+    };
+    let outside = || {
+        Notice::new(
+            "team_folder_outside",
+            json!({"folder": shown}),
+            format!(
+                "\"{shown}\" is not inside your folder; a chat you start works in yours or one inside it."
+            ),
+        )
+    };
+    let (Ok(real_base), Ok(real)) = (std::fs::canonicalize(base), std::fs::canonicalize(&want))
+    else {
+        return Err(outside());
+    };
+    if !real.starts_with(&real_base) {
+        return Err(outside());
+    }
+    Ok(plain(real))
+}
+
+/// A real path as a folder is given: on Windows without the `\\?\` that `canonicalize` puts
+/// before a drive's path.
+fn plain(p: PathBuf) -> String {
+    let s = p.to_string_lossy().into_owned();
+    if cfg!(windows)
+        && let Some(rest) = s.strip_prefix(r"\\?\")
+        && rest.as_bytes().get(1) == Some(&b':')
+    {
+        return rest.to_string();
+    }
+    s
+}
+
 fn team_off() -> Notice {
     Notice::new(
         "team_off",
@@ -224,8 +327,12 @@ fn list(chats: &BTreeMap<String, Entry>, me: &str) -> Value {
         .into_iter()
         .map(|e| {
             let c = &e.chat;
-            json!({"chat": c.key, "nickname": c.nickname, "state": c.state,
-                "account": c.account, "folder": c.folder, "closed": c.closed, "you": c.key == me})
+            let mut row = json!({"chat": c.key, "nickname": c.nickname, "state": c.state,
+                "account": c.account, "folder": c.folder, "closed": c.closed, "you": c.key == me});
+            if let Some(by) = &c.started_by {
+                row["startedBy"] = by.clone();
+            }
+            row
         })
         .collect();
     json!({"chats": rows})
@@ -398,6 +505,7 @@ impl Hub {
             "team.list" => Ok(Answer::Now(list(&self.chats.lock().unwrap(), &me))),
             "team.read" => read(&self.chats.lock().unwrap(), args).map(Answer::Now),
             "team.send" => self.team_send(&me, args),
+            "team.start" => self.team_start(&me, args),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),
@@ -405,6 +513,16 @@ impl Hub {
             )),
         }
     }
+}
+
+/// How long a call waits for its answer (`wait`, `timeoutSeconds`); none when it does not.
+fn wait_of(args: &Map<String, Value>) -> Option<u64> {
+    (args.get("wait").and_then(Value::as_bool) == Some(true)).then(|| {
+        args.get("timeoutSeconds")
+            .and_then(Value::as_u64)
+            .unwrap_or(limits::WAIT_DEFAULT)
+            .clamp(1, limits::WAIT_MAX)
+    })
 }
 
 /// A waiting `send_message`'s result: the answer, or after `seconds` what was sent (the answer
@@ -435,31 +553,12 @@ impl Hub {
     /// `team.send` from `me`.
     fn team_send(self: &Arc<Self>, me: &str, args: &Map<String, Value>) -> Result<Answer, Notice> {
         let text = args.get("text").and_then(Value::as_str).unwrap_or("");
-        if text.trim().is_empty() {
-            return Err(Notice::new(
-                "team_empty",
-                json!({}),
-                "The message has no text.",
-            ));
-        }
-        if text.chars().count() > limits::TEXT_MAX {
-            let max = limits::TEXT_MAX;
-            return Err(Notice::new(
-                "team_too_long",
-                json!({"max": max}),
-                format!("A message is at most {max} characters."),
-            ));
-        }
+        check_text(text)?;
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
-        let wait = args.get("wait").and_then(Value::as_bool) == Some(true);
-        let seconds = args
-            .get("timeoutSeconds")
-            .and_then(Value::as_u64)
-            .unwrap_or(limits::WAIT_DEFAULT)
-            .clamp(1, limits::WAIT_MAX);
+        let wait = wait_of(args);
         let mut chats = self.chats.lock().unwrap();
         let target = team_chat(&chats, name).ok_or_else(|| unknown_chat(name))?;
-        let (to, to_name) = (target.chat.key.clone(), target.chat.nickname.clone());
+        let to = target.chat.key.clone();
         if to == me {
             return Err(Notice::new(
                 "team_own_chat",
@@ -470,8 +569,8 @@ impl Hub {
         if target.chat.closed {
             return Err(closed(&to));
         }
-        let mut st = self.team.lock().unwrap();
-        if wait && st.waits_for(&to, me) {
+        let st = self.team.lock().unwrap();
+        if wait.is_some() && st.waits_for(&to, me) {
             return Err(Notice::new(
                 "team_circle",
                 json!({"chat": to}),
@@ -491,34 +590,159 @@ impl Hub {
                 format!("{max} of your messages wait for their answers already."),
             ));
         }
-        if !team::may_send(&mut from.session.team_sent, Instant::now()) {
-            let (max, seconds) = (limits::RATE, limits::RATE_SECONDS);
-            return Err(Notice::new(
-                "team_rate",
-                json!({"max": max, "seconds": seconds}),
-                format!("A chat sends at most {max} messages in {seconds} s."),
+        count_sent(from)?;
+        drop(st);
+        drop(chats);
+        self.deliver(me, &to, text, hops, wait)
+    }
+
+    /// `team.start` from `me`: a new team chat its agent started, its first message `me`'s.
+    fn team_start(self: &Arc<Self>, me: &str, args: &Map<String, Value>) -> Result<Answer, Notice> {
+        let text = args.get("prompt").and_then(Value::as_str).unwrap_or("");
+        check_text(text)?;
+        let asked = args.get("folder").and_then(Value::as_str).unwrap_or("");
+        let (account, base, name, depth, hops) = {
+            let mut chats = self.chats.lock().unwrap();
+            let e = chats.get(me).ok_or_else(team_off)?;
+            if let Some(by) = starter(e)
+                && chats.get(by).is_none_or(|s| s.chat.closed)
+            {
+                return Err(Notice::new(
+                    "team_starter_closed",
+                    json!({}),
+                    "The chat that started yours is closed: yours starts no agents.",
+                ));
+            }
+            let depth = e.chat.team_depth + 1;
+            if depth > limits::DEPTH {
+                let max = limits::DEPTH;
+                return Err(Notice::new(
+                    "team_depth",
+                    json!({"max": max}),
+                    format!("A chain of agents starting agents is at most {max} deep."),
+                ));
+            }
+            let started = || {
+                chats
+                    .values()
+                    .filter(|c| starter(c).is_some() && !c.chat.closed)
+            };
+            if started().filter(|c| starter(c) == Some(me)).count() >= limits::CHILDREN {
+                let max = limits::CHILDREN;
+                return Err(Notice::new(
+                    "team_children",
+                    json!({"max": max}),
+                    format!("Your agent has {max} open chats it started already."),
+                ));
+            }
+            let busy = limits::busy();
+            if started().count() >= busy {
+                return Err(Notice::new(
+                    "team_busy",
+                    json!({"max": busy}),
+                    format!("{busy} chats agents started are open already."),
+                ));
+            }
+            let e = chats.get_mut(me).expect("found above");
+            let hops = e.session.turn_hops + 1;
+            if hops > limits::hops() {
+                return Err(chain_stopped(e));
+            }
+            let c = &e.chat;
+            (
+                c.account.clone(),
+                c.folder.clone(),
+                c.nickname.clone(),
+                depth,
+                hops,
+            )
+        };
+        let folder = inside(&base, asked)?;
+        count_sent(
+            self.chats
+                .lock()
+                .unwrap()
+                .get_mut(me)
+                .ok_or_else(team_off)?,
+        )?;
+        let by = json!({"chat": me, "name": name});
+        let (key, _, _) = self
+            .new_chat(
+                &account,
+                &folder,
+                false,
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+                |c| {
+                    c.team = true;
+                    c.started_by = Some(by);
+                    c.team_depth = depth;
+                },
+            )
+            .map_err(|e| {
+                Notice::new(
+                    "team_start_failed",
+                    json!({"error": e.message}),
+                    format!("The chat could not start: {}", e.message),
+                )
+            })?;
+        self.with_chat(&key, |e| {
+            e.chat.notice(&Notice::new(
+                "started_by",
+                json!({"name": name, "chat": me}),
+                format!("{name} started this chat: an agent of the team, with its account, in its folder."),
             ));
+        });
+        self.deliver(me, &key, text, hops, wait_of(args))
+    }
+
+    /// `text` goes from `me` to the team chat `to` as a team message, `hops` in its chain: it
+    /// waits its turn there as the user's would, and its answer comes back (`wait`: to this
+    /// call, when it comes within that many seconds).
+    fn deliver(
+        self: &Arc<Self>,
+        me: &str,
+        to: &str,
+        text: &str,
+        hops: u32,
+        wait: Option<u64>,
+    ) -> Result<Answer, Notice> {
+        let mut chats = self.chats.lock().unwrap();
+        let from_name = chats
+            .get(me)
+            .map(|e| e.chat.nickname.clone())
+            .ok_or_else(team_off)?;
+        let target = chats
+            .get(to)
+            .filter(|e| e.chat.team)
+            .ok_or_else(|| unknown_chat(to))?;
+        if target.chat.closed {
+            return Err(closed(to));
         }
-        let from_name = from.chat.nickname.clone();
+        let to_name = target.chat.nickname.clone();
+        let mut st = self.team.lock().unwrap();
         st.next += 1;
         let id = st.next;
-        let (tx, rx) = if wait {
-            let (tx, rx) = oneshot::channel();
-            (Some(tx), Some(rx))
-        } else {
-            (None, None)
+        let (tx, rx) = match wait {
+            Some(_) => {
+                let (tx, rx) = oneshot::channel();
+                (Some(tx), Some(rx))
+            }
+            None => (None, None),
         };
         st.pending.insert(
             id,
             Pending {
                 from: me.to_string(),
-                to: to.clone(),
+                to: to.to_string(),
                 hops,
                 waiter: tx,
             },
         );
         drop(st);
-        let e = chats.get_mut(&to).expect("found above");
+        let e = chats.get_mut(to).expect("found above");
         e.session.queue.push_back(Waiting {
             from: Some(From {
                 key: me.to_string(),
@@ -531,13 +755,13 @@ impl Hub {
         wake(self, e);
         let queued = e.session.busy || e.session.session_id.is_none();
         drop(chats);
-        self.next_turn(&to);
-        self.with_chat(&to, set_waiting);
+        self.next_turn(to);
+        self.with_chat(to, set_waiting);
         let mut sent = json!({"messageId": id, "chat": to, "nickname": to_name,
             "status": if queued { "queued" } else { "sent" }});
-        match rx {
-            Some(rx) => Ok(Answer::Wait { rx, seconds, sent }),
-            None => {
+        match (rx, wait) {
+            (Some(rx), Some(seconds)) => Ok(Answer::Wait { rx, seconds, sent }),
+            _ => {
                 sent["note"] =
                     json!("Its answer comes to your chat as a new message when it is ready.");
                 Ok(Answer::Now(sent))
@@ -648,6 +872,89 @@ impl Hub {
                 set_waiting(e);
             }
         }
+    }
+}
+
+/// The chats `key` started is closed (or deleted, or open again): theirs say so.
+pub(super) fn starter_closed(chats: &mut BTreeMap<String, Entry>, key: &str, closed: bool) {
+    for e in chats.values_mut().filter(|e| starter(e) == Some(key)) {
+        e.chat.set_starter_closed(closed);
+    }
+}
+
+/// A chat's team goes off: its token opens nothing from now on, and its chain is cut as when it
+/// is closed.
+fn team_off_in(hub: &Hub, chats: &mut BTreeMap<String, Entry>, key: &str) {
+    if let Some(e) = chats.get_mut(key) {
+        e.session.team_token = None;
+        e.chat.set_team(false);
+    }
+    hub.team_cut(chats, key, true);
+}
+
+impl Hub {
+    /// `chat.team {chat, on}`: the user turns a chat's team on (its agent gets the tools with
+    /// its next session) or off (at once).
+    pub(super) fn set_team(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let on = args
+            .get("on")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| bad("chat.team needs on"))?;
+        let mut chats = self.chats.lock().unwrap();
+        let e = Self::find_named(&mut chats, "chat.team", args)?;
+        let key = e.chat.key.clone();
+        let mut answer = json!({"chat": key, "team": on});
+        if on {
+            let later = e.session.agent.is_some() && e.session.team_token.is_none();
+            e.chat.set_team(true);
+            if later {
+                answer["note"] =
+                    json!("Its agent gets the team tools with its next session (after a restart).");
+            }
+        } else {
+            team_off_in(self, &mut chats, &key);
+        }
+        self.events.lock().unwrap().list(Self::summaries(&chats));
+        Ok(answer)
+    }
+
+    /// `team.stop {chat}`: the chat and every open chat its agents started, down the chain,
+    /// stop: their turns end, their chains are cut, their team is off.
+    pub(super) fn team_stop(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let mut chats = self.chats.lock().unwrap();
+        let first = Self::find_named(&mut chats, "team.stop", args)?
+            .chat
+            .key
+            .clone();
+        let mut stopped = vec![first];
+        let mut at = 0;
+        while at < stopped.len() {
+            let now = stopped[at].clone();
+            at += 1;
+            let mut children: Vec<&Entry> = chats
+                .values()
+                .filter(|e| starter(e) == Some(now.as_str()) && !e.chat.closed)
+                .collect();
+            children.sort_by_key(|e| number(&e.chat.key));
+            for c in children {
+                if !stopped.contains(&c.chat.key) {
+                    stopped.push(c.chat.key.clone());
+                }
+            }
+        }
+        for key in &stopped {
+            if let Some(e) = chats.get_mut(key) {
+                cancel_perms(e);
+                if e.session.busy
+                    && let (Some(agent), Some(sid)) = (&e.session.agent, &e.session.session_id)
+                {
+                    agent.cancel(sid);
+                }
+            }
+            team_off_in(self, &mut chats, key);
+        }
+        self.events.lock().unwrap().list(Self::summaries(&chats));
+        Ok(json!({"chat": stopped[0], "stopped": stopped}))
     }
 }
 
