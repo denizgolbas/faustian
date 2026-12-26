@@ -2759,12 +2759,9 @@ fn the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended() {
         // The agent dies mid-turn: the last line says so, and its "Devam et" goes on.
         send(&r, "exit")?;
         wait("#log > .tail.outcome.interrupted", "Yarım kaldı")?;
-        // (Under the message box for now, where a user cannot click it: known to the driver,
-        // drive.rs KNOWN_UNSEEN, until the chat page's author puts it right.)
         r.call(
             "island.click",
-            json!({"selector": "#log > .tail.outcome.interrupted button[data-act=\"continueTurn\"]",
-                "known": "the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended"}),
+            json!({"selector": "#log > .tail.outcome.interrupted button[data-act=\"continueTurn\"]"}),
         )?;
         drawn(&r, "echo: Devam et")?;
 

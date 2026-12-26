@@ -805,12 +805,9 @@ mod on {
     /// The clicks a test makes on what a user cannot see, known and not yet put right: the
     /// test's name, the selector it clicks (`island.click {selector, known: <test>}`), and why.
     /// Each one is a fault of the app's that someone owns; it goes when that is put right.
-    const KNOWN_UNSEEN: &[(&str, &str, &str)] = &[(
-        "the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended",
-        "#log > .tail.outcome.interrupted button[data-act=\"continueTurn\"]",
-        "the \"Devam et\" of a turn that stopped half way lies under the message box (#dock); \
-         the chat page's author puts it right",
-    )];
+    /// (None now: the last, a stopped turn's "Devam et" below the log's end, went with
+    /// chat-compat.js's log that follows its end.)
+    const KNOWN_UNSEEN: &[(&str, &str, &str)] = &[];
 
     /// Installed once in a page by every island call but a wait: `window.__faSeen(el, what)`
     /// throws when a user could not do `what` to `el`, and a test's own `click()` asks it.
