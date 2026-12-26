@@ -398,6 +398,15 @@ impl Focus {
             .focus_stop(&Stop::island(CHAT), Entry::Composer)
     }
 
+    /// The keyboard to the chat's page, where it was there last (the composer when nothing
+    /// was focused in it yet), for something on the page that takes focus itself right after
+    /// (a card the page scrolls to): the page must get this before it is told to do that.
+    /// Nothing while no chat is shown.
+    pub fn focus_chat(&mut self) -> Vec<Effect> {
+        self.handover
+            .focus_stop(&Stop::island(CHAT), Entry::Restore)
+    }
+
     /// The keyboard to the shell page, for a layer that opens in it ([`AppAction::NewAgent`]:
     /// the dialog takes focus itself, and keeps it). A chat that had the keyboard gets it back
     /// when it is shown again: the dialog covers its place while it is open.
@@ -552,6 +561,7 @@ mod tests {
         // keyboard: nothing moves, and Tab from the list's end skips to the header.
         assert_eq!(f.set_chat(false), vec![]);
         assert_eq!(f.focus_composer(), vec![]);
+        assert_eq!(f.focus_chat(), vec![]);
         assert_eq!(
             page(
                 &mut f,
@@ -643,6 +653,9 @@ mod tests {
         );
         assert_eq!(f.native_focused(TITLE), native(TITLE));
         assert_eq!(f.focus_composer(), [at(CHAT, None, Entry::Composer)]);
+        // From the top bar again, to where the page had focus last.
+        assert_eq!(f.native_focused(TITLE), native(TITLE));
+        assert_eq!(f.focus_chat(), [at(CHAT, None, Entry::Restore)]);
     }
 
     /// The table as a menu bar reads it: an action once, with all its chords and what the app
