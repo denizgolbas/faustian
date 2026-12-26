@@ -161,6 +161,88 @@ impl Waiting {
     }
 }
 
+/// What the old chat's agent is asked when a chat is handed over with a summary.
+const SUMMARY_REQUEST: &str = "This chat is being handed over to another agent, who will \
+    continue the work in this folder. Write the handover for it: the goal, what is done, what is \
+    left, the decisions made and why, the files changed, and how to check the work. Only the \
+    handover, no other words.";
+
+/// How a chat was handed over: with the chat's transcript, with a summary its own agent
+/// wrote, or with the transcript for the new chat to summarize itself (why: `limit`, its
+/// account is at its usage limit; `failed`, its agent did not start or its turn did not end
+/// well).
+#[derive(Debug, Clone, PartialEq)]
+enum Way {
+    Transcript,
+    Summary,
+    SummaryByNext(&'static str),
+}
+
+/// The new chat's first message: now (with the way it was handed over), or once the old chat's
+/// agent has written the summary.
+enum First {
+    Now((String, Way)),
+    Asked,
+}
+
+/// The new chat's first message for a handover the `way` it went, from `body` (the transcript,
+/// or the summary).
+fn handover_prompt(way: Way, body: &str) -> (String, Way) {
+    let text = match way {
+        Way::Transcript => format!(
+            "You are taking over work from another agent (Claude Code). Continue from this \
+             handover; ask me if something essential is missing.\n\n{body}"
+        ),
+        Way::Summary => format!(
+            "You are taking over work from another agent (Claude Code). It wrote this \
+             handover; continue from it, and ask me if something essential is missing.\n\n{body}"
+        ),
+        Way::SummaryByNext(_) => format!(
+            "You are taking over work from another agent (Claude Code), which could not write \
+             a handover. Here is its chat's transcript. First write a short summary of where the \
+             work stands (the goal, what is done, what is left), then continue; ask me if \
+             something essential is missing.\n\n{body}"
+        ),
+    };
+    (text, way)
+}
+
+/// The notice in the new chat that says which way the handover took (`handover_way {way,
+/// reason, name}`): `transcript`, `summary` (the old chat's agent wrote it) or
+/// `summary_by_next` (this chat summarizes the transcript; reason `limit` or `failed`).
+fn way_notice(way: &Way, name: &str) -> Notice {
+    let (code, reason, text) = match way {
+        Way::Transcript => (
+            "transcript",
+            "",
+            "The handover is the chat's transcript.".to_string(),
+        ),
+        Way::Summary => (
+            "summary",
+            "",
+            format!("The handover is a summary {name} wrote."),
+        ),
+        Way::SummaryByNext(why) => (
+            "summary_by_next",
+            *why,
+            match *why {
+                "limit" => format!(
+                    "{name} could not write a summary: its account is at its usage limit. This \
+                     chat summarizes the transcript itself."
+                ),
+                _ => format!(
+                    "{name} could not write a summary. This chat summarizes the transcript itself."
+                ),
+            },
+        ),
+    };
+    Notice::new(
+        "handover_way",
+        json!({"way": code, "reason": reason, "name": name}),
+        text,
+    )
+}
+
 /// A chat handed over and waiting to close.
 struct Handover {
     /// The new chat's key.
@@ -169,6 +251,10 @@ struct Handover {
     seen: usize,
     /// Since when it may close (it closes [`handover::CLOSE_AFTER`] later).
     ready_since: Option<Instant>,
+    /// Handed over with a summary its agent writes: the index of the item that asks for it.
+    /// Once that turn has ended, the new chat gets the summary as its first message (or, when
+    /// it did not end well, the transcript to summarize itself).
+    summary: Option<usize>,
 }
 
 impl Session {
@@ -1097,7 +1183,16 @@ impl Hub {
     fn handover_chat(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
         let account = s("account").ok_or_else(|| bad("chat.handover needs account"))?;
-        let (old_key, old_account, folder, from) = {
+        let summary = match s("way") {
+            None | Some("transcript") => false,
+            Some("summary") => true,
+            Some(w) => {
+                return Err(bad(format!(
+                    "chat.handover's way is transcript or summary, not {w:?}"
+                )));
+            }
+        };
+        let (old_key, old_account, folder, from, first) = {
             let mut chats = self.chats.lock().unwrap();
             let e = Self::find_named(&mut chats, "chat.handover", args)?;
             if e.chat.account == account {
@@ -1109,24 +1204,49 @@ impl Hub {
             if transcript.is_empty() {
                 return Err(bad("the chat has nothing to hand over yet"));
             }
+            let busy = matches!(e.chat.state.as_str(), "running" | "permission" | "starting")
+                || !e.session.queue.is_empty();
+            if summary && busy {
+                return Err(refused(
+                    ErrorCode::BadArgs,
+                    Notice::new(
+                        "handover_busy",
+                        json!({}),
+                        "The chat is at work: hand it over with a summary once its turn has \
+                         ended, or with the transcript now.",
+                    ),
+                ));
+            }
             let from = json!({
                 "chat": e.chat.key,
                 "name": e.chat.nickname.chars().take(40).collect::<String>(),
                 "title": e.chat.title().unwrap_or_default(),
                 "account": e.chat.account,
             });
-            let prompt = format!(
-                "You are taking over work from another agent (Claude Code). Continue from this \
-                 handover; ask me if something essential is missing.\n\n{transcript}"
-            );
+            // Who writes the summary: the chat's own agent, unless its account is at its
+            // limit or its agent did not start; then the new chat, from the transcript.
+            let first = match (summary, e.chat.outcome()) {
+                (false, _) => First::Now(handover_prompt(Way::Transcript, &transcript)),
+                (true, "limit") => {
+                    First::Now(handover_prompt(Way::SummaryByNext("limit"), &transcript))
+                }
+                (true, _) if e.chat.state == "failed" => {
+                    First::Now(handover_prompt(Way::SummaryByNext("failed"), &transcript))
+                }
+                (true, _) => First::Asked,
+            };
             (
                 e.chat.key.clone(),
                 e.chat.account.clone(),
                 e.chat.folder.clone(),
-                (from, prompt),
+                from,
+                first,
             )
         };
-        let (from, prompt) = from;
+        let (prompt, way) = match &first {
+            First::Now((prompt, way)) => (Some(prompt.as_str()), Some(way.clone())),
+            First::Asked => (None, None),
+        };
         let notice = format!(
             "Taken over from {} ({old_account}): {}",
             from["name"].as_str().unwrap_or(""),
@@ -1135,12 +1255,13 @@ impl Hub {
                 .filter(|t| !t.is_empty())
                 .unwrap_or("—"),
         );
+        let old_name = from["name"].as_str().unwrap_or("").to_string();
         let (key, nickname, _) = self.new_chat(
             account,
             &folder,
             false,
             s("nickname"),
-            Some(&prompt),
+            prompt,
             Vec::new(),
             |c| {
                 c.notice(&Notice::new(
@@ -1148,9 +1269,13 @@ impl Hub {
                     json!({"name": from["name"], "account": old_account, "title": from["title"]}),
                     notice,
                 ));
+                if let Some(way) = &way {
+                    c.notice(&way_notice(way, &old_name));
+                }
                 c.handed_from = Some(from);
             },
         )?;
+        let asked = matches!(first, First::Asked);
         self.with_chat(&old_key, |e| {
             e.chat.close_open();
             e.chat.notice(&Notice::new(
@@ -1161,15 +1286,98 @@ impl Hub {
                      at work; it stays in the history."
                 ),
             ));
+            // The request is no message of the user's (its label says so): it does not keep
+            // the chat open.
+            let summary = asked.then(|| {
+                let at = e.chat.items.len();
+                let mut item = Map::new();
+                item.insert("kind".into(), json!("user"));
+                item.insert("text".into(), json!(SUMMARY_REQUEST));
+                item.insert("label".into(), json!("Handover"));
+                e.chat.add_item(item);
+                e.session
+                    .queue
+                    .push_back(Waiting::new(SUMMARY_REQUEST, true));
+                if e.session.agent.is_none() && e.chat.state == "idle" {
+                    self.start_again(e);
+                }
+                at
+            });
             e.session.handover = Some(Handover {
                 next: key.clone(),
                 seen: e.chat.items.len(),
                 ready_since: None,
+                summary,
             });
             e.chat
                 .set_handed_to(json!({"chat": key, "name": nickname, "account": account}));
         });
+        if asked {
+            self.next_turn(&old_key);
+        }
         Ok(json!({"chat": key, "nickname": nickname, "state": "starting", "from": old_key}))
+    }
+
+    /// The summary the old chat's agent was asked for ([`Handover::summary`]), once its turn has
+    /// ended: the new chat's first message, with a notice saying which way the handover took.
+    fn deliver_summaries(self: &Arc<Self>) {
+        let mut sends = Vec::new();
+        {
+            let mut chats = self.chats.lock().unwrap();
+            let keys: Vec<String> = chats
+                .iter()
+                .filter(|(_, e)| {
+                    e.session
+                        .handover
+                        .as_ref()
+                        .is_some_and(|h| h.summary.is_some())
+                })
+                .map(|(k, _)| k.clone())
+                .collect();
+            for k in keys {
+                let e = chats.get_mut(&k).expect("listed above");
+                let at = e
+                    .session
+                    .handover
+                    .as_ref()
+                    .and_then(|h| h.summary)
+                    .unwrap_or(0);
+                let waiting =
+                    matches!(e.chat.state.as_str(), "running" | "permission" | "starting")
+                        || e.session.busy
+                        || !e.session.queue.is_empty();
+                if waiting {
+                    continue;
+                }
+                let reply: Vec<&str> = e.chat.items[at..]
+                    .iter()
+                    .filter(|i| i["kind"] == "agent")
+                    .filter_map(|i| i["text"].as_str())
+                    .collect();
+                let reply = reply.join("\n\n");
+                let way = match (e.chat.outcome(), reply.trim().is_empty()) {
+                    ("done", false) => Way::Summary,
+                    ("limit", _) => Way::SummaryByNext("limit"),
+                    _ => Way::SummaryByNext("failed"),
+                };
+                let body = match way {
+                    Way::Summary => reply,
+                    _ => e.chat.transcript(),
+                };
+                let name = e.chat.nickname.chars().take(40).collect::<String>();
+                let h = e.session.handover.as_mut().expect("listed above");
+                h.summary = None;
+                h.seen = e.chat.items.len();
+                sends.push((h.next.clone(), handover_prompt(way, &body), name));
+            }
+        }
+        for (next, (prompt, way), name) in sends {
+            self.with_chat(&next, |e| e.chat.notice(&way_notice(&way, &name)));
+            let mut args = Map::new();
+            args.insert("chat".into(), json!(next));
+            args.insert("text".into(), json!(prompt));
+            let _ = self.chat_send(&args);
+        }
     }
 
     /// Starts the chat's agent now (it has none), taking up its saved session when it can.
@@ -2673,6 +2881,9 @@ impl Hub {
     /// Sends `chat.list` to the events subscribers when the list changed (the daemon calls it
     /// every 150 ms, so a burst of changes is one event).
     pub fn publish_list(&self) {
+        if let Some(me) = self.me.upgrade() {
+            me.deliver_summaries();
+        }
         self.close_handed_over();
         let chats = self.chats.lock().unwrap();
         self.events.lock().unwrap().list(Self::summaries(&chats));
