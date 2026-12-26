@@ -2295,6 +2295,8 @@ fn the_dialogs_pick_folder_reaches_the_window() {
 /// A message waiting for a running turn goes into it with its ↑ (faustiand's `chat.steer`,
 /// #342) when the agent can take one (the meta's `canSteer`): it leaves the queue and the agent
 /// answers it within the turn.
+/// One with an image has no ↑ (the hub does not take it into the turn, the meta's
+/// `queuedAttachments`); one without it beside it keeps its own.
 #[test]
 fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
     let s = Scratch::new();
@@ -2363,6 +2365,46 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
             json!({"selector": "#queue:empty", "timeout_ms": 10000}),
         )
         .map_err(|e| format!("it stays in the queue: {e}"))?;
+
+        // Another long turn: a message with an image waits without ↑, a plain one with it.
+        r.call(
+            "island.click",
+            json!({"selector": "#go[data-act=\"cancel\"]"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
+        )?;
+        send(&r, "slow again")?;
+        drawn(&r, "slow line 1")?;
+        r.call(
+            "island.eval",
+            json!({"js": "const dt = new DataTransfer(); \
+                dt.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'shot.png', {type: 'image/png'})); \
+                document.getElementById('input').dispatchEvent(new ClipboardEvent('paste', \
+                  {bubbles: true, cancelable: true, clipboardData: dt})); return true;"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-chip.ready", "text": "shot.png",
+                "timeout_ms": 20000}),
+        )?;
+        send(&r, "resimli")?;
+        send(&r, "düz")?;
+        let ups = r
+            .call(
+                "island.wait_for",
+                json!({"until": "const q = [...document.querySelectorAll('#queue .q')]; \
+                  return q.length === 2 && q[1].querySelector('[data-act=\"steerQueued\"]') \
+                    ? q.map((r) => r.querySelector('span').textContent + ':' + \
+                        !!r.querySelector('[data-act=\"steerQueued\"]')).join(',') : null;",
+                "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the two waiting messages: {e}"))?;
+        assert_eq!(
+            ups["text"], "resimli:false,düz:true",
+            "no ↑ on the one with an image: {ups}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");

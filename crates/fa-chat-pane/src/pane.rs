@@ -191,7 +191,9 @@ pub fn page_meta(meta: &Value) -> Value {
     // A waiting message's ↑ (faustiand's `chat.steer`): v2's page draws it where `steerable`
     // says so, which is while a turn runs on an agent that takes messages into it (`canSteer`).
     // A held one (the first `held` of them: they waited when the hub ended, and go only when
-    // the user says) has it always: with no turn running the hub sends it at once.
+    // the user says) has it always: with no turn running the hub sends it at once. One with
+    // attachments (`queuedAttachments`, a count each) has none while a turn runs: the hub does
+    // not take it into the turn, it goes in a turn of its own.
     if !out.contains_key("steerable") {
         let busy = matches!(
             out.get("state").and_then(Value::as_str),
@@ -200,7 +202,9 @@ pub fn page_meta(meta: &Value) -> Value {
         let can = busy && out.get("canSteer").and_then(Value::as_bool) == Some(true);
         let n = out["queued"].as_array().map_or(0, Vec::len);
         let held = out.get("held").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let ups: Vec<bool> = (0..n).map(|i| can || i < held).collect();
+        let counts = out.get("queuedAttachments").cloned().unwrap_or(Value::Null);
+        let attached = |i: usize| counts[i].as_u64().unwrap_or(0) > 0;
+        let ups: Vec<bool> = (0..n).map(|i| (can && !attached(i)) || i < held).collect();
         out.insert("steerable".into(), json!(ups));
     }
     Value::Object(out)
