@@ -5756,9 +5756,10 @@ fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
 }
 
 /// The shell's page never asks for its first file (a web view that loads nothing, seen on
-/// macOS): the host loads it again three times, each said (`island_restarted`), then gives it
-/// up. The window does not keep saying "yükleniyor" over an empty pane: it says the page did
-/// not open, under the top bar, and its "Yeniden dene" makes the island again, which starts.
+/// macOS): the host gives it up and the window makes the island anew, once, which is said
+/// (`island_remade`); that one is given up too. The window does not keep saying "yükleniyor"
+/// over an empty pane: it says the page did not open, under the top bar, and its "Yeniden
+/// dene" makes the island again, which starts.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_shell_page_that_never_starts_is_said_and_tried_again() {
@@ -5768,14 +5769,21 @@ fn a_shell_page_that_never_starts_is_said_and_tried_again() {
     let steps = (|| {
         let gave_up = r.event("island_gave_up", 0)?;
         assert_eq!(gave_up["island"], "shell", "{gave_up}");
-        assert_eq!(gave_up["restarts"], 3, "{gave_up}");
+        assert_eq!(gave_up["remade"], 1, "{gave_up}");
+        let remade = r.event("island_remade", 0)?;
+        assert_eq!(
+            (&remade["island"], &remade["n"]),
+            (&json!("shell"), &json!(1))
+        );
         let said: Vec<String> = event_names(&r, 0)?;
-        let restarted = said.iter().filter(|e| *e == "island_restarted").count();
-        assert_eq!(restarted, 3, "each load again is said: {said:?}");
+        let count = |name: &str| said.iter().filter(|e| *e == name).count();
+        assert_eq!(count("island_remade"), 1, "made anew once: {said:?}");
+        assert_eq!(count("island_gave_up"), 1, "{said:?}");
+        assert_eq!(count("island_restarted"), 0, "never loaded again: {said:?}");
         assert!(!said.iter().any(|e| e == "ready"), "{said:?}");
         r.call(
             "wait_for",
-            json!({"cond": {"test_id": "app.label.page-failure", "text": "Faustian'ın sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı."}, "timeout_ms": 10000}),
+            json!({"cond": {"test_id": "app.label.page-failure", "text": "Faustian'ın sayfası açılamadı: bir kez yeniden denendi, yine başlamadı."}, "timeout_ms": 10000}),
         )
         .map_err(|e| format!("the window does not say the page did not open: {e}"))?;
         r.call(
@@ -5802,8 +5810,54 @@ fn a_shell_page_that_never_starts_is_said_and_tried_again() {
     r.end(steps, "quit");
 }
 
-/// The same for a chat's page: the chat opens, its page never starts, the window says so;
-/// "Yeniden dene" makes the chat's island again, bound to the same chat, and it is ready.
+/// The shell's first web view never asks for its page, and the one the window makes in its
+/// place does: the user is told nothing, the page is ready and works as any other.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "shell:once")]);
+    let steps = (|| {
+        let remade = r.event("island_remade", 0)?;
+        assert_eq!(
+            (&remade["island"], &remade["n"]),
+            (&json!("shell"), &json!(1))
+        );
+        let before: Vec<String> = event_names(&r, 0)?;
+        let at = |name: &str| before.iter().position(|e| e == name);
+        assert!(
+            at("ready").is_none_or(|ready| at("island_remade") < Some(ready)),
+            "the first web view never started: {before:?}"
+        );
+        r.event("ready", 0)
+            .map_err(|e| format!("the island made anew did not start: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root", "text": "Yeni ajan", "timeout_ms": 20000}),
+        )?;
+        let said: Vec<String> = event_names(&r, 0)?;
+        assert!(
+            !said
+                .iter()
+                .any(|e| e == "island_gave_up" || e == "announced"),
+            "nothing is said of a page that opened: {said:?}"
+        );
+        assert_eq!(
+            said.iter().filter(|e| *e == "island_remade").count(),
+            1,
+            "{said:?}"
+        );
+        let failure = r.call("query", json!({"test_id": "app.label.page-failure"}))?;
+        assert_eq!(failure, json!([]), "no failure line");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The same for a chat's page: the chat opens, its page never starts, not in the island the
+/// window makes anew either, and the window says so; "Yeniden dene" makes the chat's island
+/// again, bound to the same chat, and it is ready.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_chat_page_that_never_starts_is_said_and_tried_again() {
@@ -5828,13 +5882,20 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
         let chat = r.event("chat_started", after)?["chat"].clone();
         let gave_up = r.event("island_gave_up", after)?;
         assert_eq!(gave_up["island"], "chat", "{gave_up}");
+        assert_eq!(gave_up["remade"], 1, "{gave_up}");
+        let said = event_names(&r, after)?;
         assert!(
-            !event_names(&r, after)?.iter().any(|e| e == "chat_ready"),
+            !said.iter().any(|e| e == "chat_ready"),
             "the page never started"
+        );
+        assert_eq!(
+            said.iter().filter(|e| *e == "island_remade").count(),
+            1,
+            "made anew once before it is said: {said:?}"
         );
         r.call(
             "wait_for",
-            json!({"cond": {"test_id": "app.label.page-failure", "text": "Sohbetin sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı."}, "timeout_ms": 10000}),
+            json!({"cond": {"test_id": "app.label.page-failure", "text": "Sohbetin sayfası açılamadı: bir kez yeniden denendi, yine başlamadı."}, "timeout_ms": 10000}),
         )?;
         let again = r.seq()?;
         r.call("click", json!({"test_id": "app.button.page-retry"}))?;
@@ -5845,6 +5906,56 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
             "wait_for",
             json!({"cond": {"test_id": "app.label.page-failure", "exists": false}, "timeout_ms": 10000}),
         )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A chat's first web view never asks for its page, and the one the window makes in its
+/// place does: it is bound to the same chat and ready, and the user is told nothing.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_chat_page_that_did_not_start_is_made_anew_by_the_window() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "chat:once")]);
+    let steps = (|| {
+        let ready = r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let account = ready["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let button = format!("app.button.account-{account}");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        r.call("click", json!({"test_id": button}))?;
+        let chat = r.event("chat_started", after)?["chat"].clone();
+        let remade = r.event("island_remade", after)?;
+        assert_eq!(
+            (&remade["island"], &remade["n"]),
+            (&json!("chat"), &json!(1))
+        );
+        let ready = r
+            .event("chat_ready", after)
+            .map_err(|e| format!("the chat's island made anew did not start: {e}"))?;
+        assert_eq!(ready["chat"], chat, "bound to the same chat: {ready}");
+        let said = event_names(&r, 0)?;
+        assert!(
+            !said
+                .iter()
+                .any(|e| e == "island_gave_up" || e == "announced"),
+            "nothing is said of a page that opened: {said:?}"
+        );
+        let failure = r.call("query", json!({"test_id": "app.label.page-failure"}))?;
+        assert_eq!(failure, json!([]), "no failure line");
+        // The chat works: a message is answered in it.
+        send(&r, "selam")?;
+        drawn(&r, "selam")?;
         Ok(())
     })();
     r.end(steps, "quit");

@@ -34,41 +34,22 @@ use crate::{
     FileDrops, Inbox, Spec, StartWatch, dragged, message, navigation, new_window, respond,
 };
 
-/// TEST ONLY: how the next island's page starts.
-#[cfg(feature = "test-hooks")]
-#[derive(Clone, Copy, PartialEq)]
-enum Start {
-    /// As ever.
-    Usual,
-    /// Not at first ([`start_nowhere_for_test`]).
-    Late,
-    /// Never ([`never_start_for_test`]).
-    Never,
-}
-
 #[cfg(feature = "test-hooks")]
 thread_local! {
-    /// TEST ONLY: how the next island made on this thread starts.
-    static START: std::cell::Cell<Start> = const { std::cell::Cell::new(Start::Usual) };
+    /// TEST ONLY: the next island made on this thread never starts.
+    static NEVER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// TEST ONLY: the next island made on this thread loads nothing at first, as a web view
-/// that never asks for its start page; the host's watch must then load the page.
-#[cfg(feature = "test-hooks")]
-pub fn start_nowhere_for_test() {
-    START.with(|s| s.set(Start::Late));
-}
-
-/// TEST ONLY: the next island made on this thread never loads its start page, not at first
-/// and not when the host's watch would load it again: the watch counts its tries as ever and
-/// gives the page up ([`Island::gave_up`]). So that a test need not wait sixteen seconds,
-/// this island's watch waits [`NEVER_WAIT`] between its tries instead of `StartWatch::WAIT`.
+/// TEST ONLY: the next island made on this thread never loads its start page, as a web view
+/// that never asks for it: the host's watch gives the page up ([`Island::gave_up`]), and an
+/// island made after it starts as ever. So that a test need not wait three seconds, this
+/// island's watch waits [`NEVER_WAIT`] instead of `StartWatch::WAIT`.
 #[cfg(feature = "test-hooks")]
 pub fn never_start_for_test() {
-    START.with(|s| s.set(Start::Never));
+    NEVER.with(|n| n.set(true));
 }
 
-/// TEST ONLY: the wait between the tries of an island made after [`never_start_for_test`].
+/// TEST ONLY: how long the watch of an island made after [`never_start_for_test`] waits.
 #[cfg(feature = "test-hooks")]
 pub const NEVER_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
@@ -158,23 +139,18 @@ impl Island {
                 let from = request.uri().to_string();
                 message(&messages, from, request.into_body());
             });
-        // (TEST ONLY: an island may be made without its start page, or never get it.)
+        // (TEST ONLY: an island may be made without its start page.)
         #[cfg(feature = "test-hooks")]
-        let (nowhere, never) = match START.with(|s| s.replace(Start::Usual)) {
-            Start::Usual => (false, false),
-            Start::Late => (true, false),
-            Start::Never => (true, true),
-        };
+        let never = NEVER.with(|n| n.replace(false));
         #[cfg(not(feature = "test-hooks"))]
-        let (nowhere, never) = (false, false);
-        if !nowhere {
-            builder = builder.with_url(start.clone());
+        let never = false;
+        if !never {
+            builder = builder.with_url(start);
         }
         #[cfg(feature = "test-hooks")]
         let wait = if never { NEVER_WAIT } else { StartWatch::WAIT };
         #[cfg(not(feature = "test-hooks"))]
         let wait = StartWatch::WAIT;
-        let start_again = start;
         // Only an island that asked for file drops gets wry's drag handler: without one a
         // drag is WebKit's alone, as before.
         if let Some(drops) = drops.clone() {
@@ -182,26 +158,14 @@ impl Island {
         }
         let webview = Rc::new(builder.build_as_child(&*window)?);
         let _ = view.set(Rc::downgrade(&webview));
-        // A page that has not asked for its first file after a while is loaded again, a few
-        // times; the island going away ends the watch.
-        let (waiting, held, again) = (watch.clone(), Rc::downgrade(&webview), start_again);
+        // A page that has not asked for its first file after a while is given up: the window
+        // makes the island anew (loading the page again never brought such a web view back).
+        // The island going away ends the watch.
+        let (waiting, held) = (watch.clone(), Rc::downgrade(&webview));
         cx.spawn(async move |cx| {
-            loop {
-                cx.background_executor().timer(wait).await;
-                let Some(webview) = held.upgrade() else {
-                    break;
-                };
-                if !locked(&waiting).waited() {
-                    if locked(&waiting).gave_up() {
-                        errln!("fa-island-host: the page still did not start; it is left empty");
-                    }
-                    break;
-                }
-                let n = locked(&waiting).restarts();
-                errln!("fa-island-host: the page did not start; loading it again ({n})");
-                if !never {
-                    let _ = webview.load_url(&again);
-                }
+            cx.background_executor().timer(wait).await;
+            if held.upgrade().is_some() && locked(&waiting).waited() {
+                errln!("fa-island-host: the page did not start; it is given up");
             }
         })
         .detach();
@@ -222,15 +186,16 @@ impl Island {
         })
     }
 
-    /// How often the host loaded the page again because it had not started in
-    /// [`StartWatch::WAIT`] or its web content process had ended. Each time is also said on
-    /// stderr.
+    /// How often the host loaded the page again because its web content process had ended.
+    /// Each time is also said on stderr.
     pub fn restarts(&self) -> u32 {
         locked(&self.watch).restarts()
     }
 
-    /// The page was loaded again as often as the host does and still did not start: its pane
-    /// stays empty. The window should tell its user ([`StartWatch::gave_up`]).
+    /// The page did not ask for its first file in [`StartWatch::WAIT`]: its pane stays
+    /// empty. Loading it again never brought such a web view back and a new one did, so the
+    /// window should make the island anew, and tell its user when that one is given up too
+    /// ([`StartWatch::gave_up`]).
     pub fn gave_up(&self) -> bool {
         locked(&self.watch).gave_up()
     }

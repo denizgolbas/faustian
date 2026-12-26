@@ -778,7 +778,7 @@ fn a_shell_page_that_did_not_open_is_tried_again_from_the_keyboard() {
         let line = said(d, "announced", 0)?;
         assert_eq!(
             line,
-            json!({"text": "Faustian'ın sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.",
+            json!({"text": "Faustian'ın sayfası açılamadı: bir kez yeniden denendi, yine başlamadı.",
                 "by": "system"})
         );
 
@@ -832,7 +832,7 @@ fn a_chat_page_that_did_not_open_is_tried_again_from_the_keyboard() {
         d.call("click", json!({"test_id": button}))?;
         d.event("island_gave_up", t)?;
         let t = d.owner(t, "page-retry")?;
-        let line = "Sohbetin sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.";
+        let line = "Sohbetin sayfası açılamadı: bir kez yeniden denendi, yine başlamadı.";
         assert_eq!(
             said(d, "announced", 0)?,
             json!({"text": line, "by": "page"})
