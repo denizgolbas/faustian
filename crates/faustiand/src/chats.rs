@@ -57,6 +57,25 @@ pub const HANDOVER_MAX: usize = 14000;
 /// The longest first message a history row carries (characters, "…" included when cut).
 pub const FIRST_MAX: usize = 2000;
 
+/// A notice the hub writes in a chat: its `text` in English, a stable `code` the window can say
+/// in the user's language, and `args`, the variable parts by name (the codes and their args:
+/// `ChatItems` `NoticeItem` in the schema).
+pub struct Notice {
+    pub code: &'static str,
+    pub args: Value,
+    pub text: String,
+}
+
+impl Notice {
+    pub fn new(code: &'static str, args: Value, text: impl Into<String>) -> Self {
+        Notice {
+            code,
+            args,
+            text: text.into(),
+        }
+    }
+}
+
 pub struct Chat {
     pub key: String,
     pub nickname: String,
@@ -535,6 +554,16 @@ impl Chat {
         n
     }
 
+    /// Adds a notice of the hub's ([`Notice`]): `kind` notice, its text, code and args.
+    pub fn notice(&mut self, n: &Notice) -> usize {
+        let mut f = Map::new();
+        f.insert("kind".into(), json!("notice"));
+        f.insert("text".into(), json!(n.text));
+        f.insert("code".into(), json!(n.code));
+        f.insert("args".into(), n.args.clone());
+        self.add_item(f).0
+    }
+
     /// Adds an item made of `fields` (its `kind` and the rest; `id`, `n`, `rev` and `time` are
     /// set here); its `n` and `id`.
     pub fn add_item(&mut self, fields: Map<String, Value>) -> (usize, String) {
@@ -773,6 +802,27 @@ mod tests {
         assert!(t.contains("\n\n[…]\n\n"));
         assert!(t.contains("USER: 19x"), "the latest part");
         assert!(!t.contains(&"x".repeat(2001)), "each message cut");
+    }
+
+    #[test]
+    fn a_notice_of_the_hubs_carries_its_code_and_args_beside_its_text() {
+        let mut c = chat();
+        let n = c.notice(&Notice::new(
+            "turn_failed",
+            json!({"error": "boom"}),
+            "the turn failed: boom",
+        ));
+        let item = &c.items[n];
+        assert_eq!(
+            (&item["kind"], &item["text"], &item["code"], &item["args"]),
+            (
+                &json!("notice"),
+                &json!("the turn failed: boom"),
+                &json!("turn_failed"),
+                &json!({"error": "boom"})
+            )
+        );
+        serde_json::from_value::<faustian_proto::generated::types::Item>(item.clone()).unwrap();
     }
 
     #[test]
