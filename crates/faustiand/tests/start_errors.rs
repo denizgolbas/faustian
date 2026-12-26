@@ -405,12 +405,15 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
     let root = Root::from_flag(dir.path().join("h"));
     let empty = dir.path().join("empty");
     std::fs::create_dir_all(&empty).unwrap();
-    let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
-        .own_home()
-        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
-        .env("FAUSTIAN_AGENT_START_MS", "1000")
-        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
-    let c = HubClient::connect(opts(&root, program)).await.unwrap();
+    let program = || {
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+            .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty)
+    };
+    // The start's time limit as it is: an agent that exits at start is not taken for one that
+    // does not answer on a busy machine. A hub of its own with a short one for that below.
+    let c = HubClient::connect(opts(&root, program())).await.unwrap();
 
     // Exits at start (a broken install): its error, and how to reinstall.
     let chat = start(&c, &dir.path().join("exit-at-start")).await;
@@ -427,11 +430,32 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
         outcome(&c, &chat).await,
         (json!("not_started"), json!("agent_did_not_start"))
     );
+    // What kind of failure, for a short sentence, beside the raw error.
+    let n = &failed_notices(&c, &chat, 1).await[0];
+    assert_eq!(
+        (&n["args"]["kind"], &n["args"]["code"]),
+        (&json!("exited"), &json!(1)),
+        "{n}"
+    );
+    assert!(
+        n["args"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("Cannot find module"),
+        "{n}"
+    );
 
     // Never answers: the time limit fails the chat (and ends the process), not a wait for ever.
+    let short_root = Root::from_flag(dir.path().join("s"));
+    let short = HubClient::connect(opts(
+        &short_root,
+        program().env("FAUSTIAN_AGENT_START_MS", "1000"),
+    ))
+    .await
+    .unwrap();
     let hang = dir.path().join("no-answer");
-    let chat = start(&c, &hang).await;
-    let n = &failed_with(&c, &chat, 1).await[0];
+    let chat = start(&short, &hang).await;
+    let n = &failed_with(&short, &chat, 1).await[0];
     assert!(n.contains("did not answer within 1 s"), "{n}");
     let pid: u32 = std::fs::read_to_string(hang.join("stub.pid"))
         .unwrap()
@@ -439,6 +463,7 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
         .parse()
         .unwrap();
     ends(pid).await;
+    stop(short, &short_root).await;
 
     // Exits in a turn: the notice says to send again, and that starts it anew with its session.
     let work = dir.path().join("work");

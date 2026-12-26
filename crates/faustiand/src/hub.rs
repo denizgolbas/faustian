@@ -389,6 +389,27 @@ fn sign_in_needed(root: &Path, account: &str) -> Option<Notice> {
     })
 }
 
+/// What kind of failure an agent that did not start had, for the window to say it in a short
+/// sentence of the user's language before the raw error (`agent_did_not_start`'s args):
+/// `exited` (with `code`, null when a signal ended it), `not_found` and `no_permission` (its
+/// program could not be run), else `other`.
+fn did_not_start_kind(e: &agent::AgentError) -> Map<String, Value> {
+    let mut args = Map::new();
+    let kind = match e {
+        agent::AgentError::Exited { code, .. } => {
+            args.insert("code".into(), json!(code));
+            "exited"
+        }
+        agent::AgentError::Spawn(e) if e.kind() == std::io::ErrorKind::NotFound => "not_found",
+        agent::AgentError::Spawn(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            "no_permission"
+        }
+        _ => "other",
+    };
+    args.insert("kind".into(), json!(kind));
+    args
+}
+
 /// What this computer still lacks for a chat with `account` to start, as the first notice to
 /// say, in the order it is done: the `claude` command when the account is not signed in yet
 /// (the sign-in command runs it; signed in, the adapter does with its bundled copy), Node.js,
@@ -1666,28 +1687,32 @@ impl Hub {
         };
         // Every permission question waits for `permission.answer`. A start that takes too long
         // is dropped, and its process with it.
-        let (agent, mut events) = match tokio::time::timeout(
-            limit,
-            Agent::start(spec, PermissionPolicy::Ask),
-        )
-        .await
-        {
-            Ok(Ok(started)) => started,
-            Ok(Err(e)) => {
-                return fail(
-                    &self,
-                    Notice::new(
-                        "agent_did_not_start",
-                        json!({"error": e.to_string(), "install": agent::install_hint(&self.root)}),
-                        format!(
-                            "The agent did not start: {e}. {}",
-                            reinstall_hint(&self.root)
+        let (agent, mut events) =
+            match tokio::time::timeout(limit, Agent::start(spec, PermissionPolicy::Ask)).await {
+                Ok(Ok(started)) => started,
+                Ok(Err(e)) => {
+                    return fail(
+                        &self,
+                        Notice::new(
+                            "agent_did_not_start",
+                            {
+                                let mut args = did_not_start_kind(&e);
+                                args.insert("error".into(), json!(e.to_string()));
+                                args.insert(
+                                    "install".into(),
+                                    json!(agent::install_hint(&self.root)),
+                                );
+                                Value::Object(args)
+                            },
+                            format!(
+                                "The agent did not start: {e}. {}",
+                                reinstall_hint(&self.root)
+                            ),
                         ),
-                    ),
-                );
-            }
-            Err(_) => return fail(&self, too_slow("starting", "starting")),
-        };
+                    );
+                }
+                Err(_) => return fail(&self, too_slow("starting", "starting")),
+            };
         let agent = Arc::new(agent);
         let kept = self.with_chat(&key, |e| {
             let open = Some(e.session.closes) == closes;
@@ -3361,6 +3386,39 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An agent that did not start: what kind of failure, beside its raw error.
+    #[test]
+    fn an_agent_that_did_not_start_says_what_kind_of_failure() {
+        use agent::AgentError;
+        use std::io::{Error, ErrorKind};
+        let kind = |e: AgentError| Value::Object(did_not_start_kind(&e));
+        let exited = |code| AgentError::Exited {
+            code,
+            stderr_tail: "Error: Cannot find module".into(),
+        };
+        assert_eq!(kind(exited(Some(1))), json!({"kind": "exited", "code": 1}));
+        assert_eq!(kind(exited(None)), json!({"kind": "exited", "code": null}));
+        assert_eq!(
+            kind(AgentError::Spawn(Error::from(ErrorKind::NotFound))),
+            json!({"kind": "not_found"})
+        );
+        assert_eq!(
+            kind(AgentError::Spawn(Error::from(ErrorKind::PermissionDenied))),
+            json!({"kind": "no_permission"})
+        );
+        for other in [
+            AgentError::Spawn(Error::other("boom")),
+            AgentError::Missing("no adapter".into()),
+            AgentError::Protocol("not ACP".into()),
+            AgentError::Rpc {
+                code: -32603,
+                message: "boom".into(),
+            },
+        ] {
+            assert_eq!(kind(other), json!({"kind": "other"}));
+        }
+    }
 
     #[test]
     fn a_turn_stopped_at_the_limit_says_so_in_its_own_notice() {
