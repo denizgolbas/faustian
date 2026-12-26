@@ -2548,3 +2548,31 @@ fn files_dropped_on_the_shell_page_go_to_the_new_agent_dialog_only_while_it_is_o
     pane.on_page(&area(json!({"op": "newAgent"})));
     assert!(!pane.files_picked(&dropped()).is_empty());
 }
+
+#[test]
+fn the_dialogs_team_switch_on_starts_the_agent_with_its_team() {
+    let start = |team: Option<bool>| {
+        let mut p = ShellPane::new("/w", "/v2/tools/");
+        p.on_page_ready();
+        let mut m = json!({"op": "newStart", "account": "work", "task": "go", "mode": "ask"});
+        if let Some(on) = team {
+            m["team"] = json!(on);
+        }
+        let out = p.on_page(&area(m));
+        calls(&out)[0].args.clone()
+    };
+    assert_eq!(
+        start(Some(true)),
+        json!({"account": "work", "folder": "/w", "prompt": "go", "team": true})
+    );
+    // Off, or not said: the hub's default, no team.
+    assert_eq!(start(Some(false))["team"], Value::Null);
+    assert_eq!(start(None)["team"], Value::Null);
+    // With a model picked too.
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.on_page_ready();
+    let out = p.on_page(&area(
+        json!({"op": "newStart", "account": "work", "model": "opus", "team": true}),
+    ));
+    assert_eq!(calls(&out)[0].args["team"], true);
+}

@@ -3433,6 +3433,73 @@ fn files_dropped_on_the_shell_go_to_the_open_new_agent_dialog() {
     r.end(steps, "quit");
 }
 
+/// The new agent dialog's "Ekip" is off when it opens, and says what it gives: "Bu ajan diğer
+/// ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir." Turned on, the agent
+/// starts with its team (`agent.start {team: true}`): it has the team's tools (the stand-in's
+/// "team-tools" lists them).
+#[test]
+fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_team() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .team [role=switch]", "timeout_ms": 20000}),
+        )?;
+        let team = shell(
+            "const t = document.querySelector('.na-modal .team'); \
+             return JSON.stringify({on: t.querySelector('[role=switch]').getAttribute('aria-checked'), \
+               text: t.textContent});",
+        )?;
+        let team: Value = serde_json::from_str(team.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {team}"))?;
+        assert_eq!(team["on"], "false", "{team}");
+        assert!(
+            team["text"].as_str().unwrap_or_default().contains(
+                "Bu ajan diğer ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir."
+            ),
+            "{team}"
+        );
+        let on = shell(
+            "document.querySelector('.na-modal .team [role=switch]').click(); \
+             return document.querySelector('.na-modal .team [role=switch]').getAttribute('aria-checked');",
+        )?;
+        assert_eq!(on, "true");
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'team-tools'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(
+            &r,
+            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent]",
+        )
+        .map_err(|e| format!("the agent started without its team: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder; a folder in no
 /// repository has no such choice): the hub makes a new worktree of the folder's repository, with
 /// a branch of its own naming (so v2's field for a branch name is not shown), and the chat works
