@@ -119,13 +119,24 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
     }
 }
 
+/// How often changed chats are written: 500 ms, or `FAUSTIAN_SAVE_TICK_MS` (a test sets it long
+/// to see that what must be kept is written at once).
+fn save_tick() -> Duration {
+    std::env::var("FAUSTIAN_SAVE_TICK_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map_or(Duration::from_millis(500), Duration::from_millis)
+}
+
 async fn wait_for_stop(
     server: &Server,
     ops: &Arc<Hub>,
     stop: &mut watch::Receiver<bool>,
     idle: Duration,
 ) -> &'static str {
-    let mut tick = tokio::time::interval(Duration::from_millis(500));
+    // Chats that changed are written at this tick; one that wants it sooner says so
+    // (`save_wanted`).
+    let mut tick = tokio::time::interval(save_tick());
     // The chat list for events subscribers, at most one `chat.list` per 150 ms.
     let mut list_tick = tokio::time::interval(Duration::from_millis(150));
     list_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -139,6 +150,7 @@ async fn wait_for_stop(
             }
             _ = terminated() => return "signal",
             _ = list_tick.tick() => ops.publish_list(),
+            _ = ops.save_wanted() => ops.save_dirty(),
             _ = tick.tick() => {
                 ops.save_dirty();
                 // No client and no agent at work: idle (the window closed, say). Idle chats do not
