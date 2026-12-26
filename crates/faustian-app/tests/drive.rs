@@ -5781,7 +5781,10 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
             .map_err(|e| format!("{e}: {first}"))?;
         let text = first["text"].as_str().unwrap_or("");
         assert!(
-            text.contains("Önce giriş yap") && text.contains("/login"),
+            // (A fresh account folder: Claude Code opens on its sign-in, nothing to type.)
+            text.contains("Önce giriş yap")
+                && !text.contains("/login")
+                && text.contains("Claude giriş ekranını açar"),
             "{first}"
         );
         assert!(
