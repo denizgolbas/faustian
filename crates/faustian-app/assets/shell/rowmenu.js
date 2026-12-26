@@ -11,7 +11,7 @@
 // {method, chat, error}`) is said in an alert line at the bottom of the page: what did not happen,
 // in the page's words, then the hub's; the op's name is not shown.
 // Its words are in the page's language (`<html lang>`, which the app sets from
-// `faustian_app::lang`): Turkish today, as v2's shell page is; the English ones are ready.
+// `faustian_app::lang`), as v2's shell page's are (`words.js`).
 (() => {
   const F = window.faustianShell;
   const post = (msg) => F && F.post({ type: "areaMsg", area: "ajanlar", msg });

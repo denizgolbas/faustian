@@ -1,4 +1,3 @@
-"use strict";
 // The shell page's side of the focus handover (h5mf9j; crates/faustian-app/src/focus.rs), run
 // after /focus.js and before v2's scripts. v2's files stay as they are: what the keyboard needs
 // is put on its elements after it drew them (roles, tabindex; no classes).
