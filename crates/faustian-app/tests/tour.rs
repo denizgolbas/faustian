@@ -540,6 +540,9 @@ struct Words {
     again: &'static str,
     /// How the notice of a chat another agent of the team started begins.
     started: &'static str,
+    /// A notice's command's copy button, as a reader hears it, and what it says once it copied.
+    copy_command: &'static str,
+    copied: &'static str,
 }
 
 const TR: Words = Words {
@@ -579,6 +582,8 @@ const TR: Words = Words {
     ],
     again: "Sonra mesajını yeniden gönder.",
     started: "Bu sohbeti Chat 1 başlattı",
+    copy_command: "Komutu kopyala",
+    copied: "Kopyalandı",
 };
 
 const EN: Words = Words {
@@ -618,6 +623,8 @@ const EN: Words = Words {
     ],
     again: "Then send your message again.",
     started: "Chat 1 started this chat",
+    copy_command: "Copy the command",
+    copied: "Copied",
 };
 
 /// Waits until the hub wrote down that exactly `texts` wait in a chat (`queued` in one of
@@ -1345,6 +1352,8 @@ fn from_a_bare_computer(w: &Words) {
             "island.type",
             json!({"selector": "#input", "text": "merhaba"}),
         )?;
+        // (Back in the message box, where Enter sends: focus may be on a notice's button.)
+        d.chat("document.getElementById('input').focus(); return true;")?;
         assert_eq!(
             d.chat(&press("Enter", "Enter", ""))?,
             true,
@@ -1473,6 +1482,22 @@ fn from_a_bare_computer(w: &Words) {
                 )?,
                 json!([true, false])
             );
+            // The first one's command is copied from the keyboard: the button under it, named
+            // by what it copies, takes Enter (a click is the browser's Enter on a focused
+            // button), and a reader hears that it copied.
+            if i == 0 {
+                const COPY: &str = "[...document.querySelectorAll('#log > .notice.fa-failed pre.cmd button.copy')].pop()";
+                assert_eq!(
+                    d.chat(&format!(
+                        "const b = {COPY}; return b ? [b.getAttribute('aria-label'), b.tabIndex] : null;"
+                    ))?,
+                    json!([w.copy_command, 0])
+                );
+                d.chat(&format!(
+                    "const b = {COPY}; b.focus(); b.click(); return true;"
+                ))?;
+                text_in(d, "chat", "#fa-live", w.copied)?;
+            }
             // Installed; the message is sent (again).
             s.install(what, stand_in);
             send(d)?;
