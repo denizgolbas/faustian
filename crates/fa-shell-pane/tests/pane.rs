@@ -1375,12 +1375,13 @@ fn a_folder_picked_in_the_dialog_is_listed_first_and_the_agent_starts_there() {
     assert!(pane.folder_picked(Some("  ".into())).is_empty());
 
     // Picked: the open dialog gets it as v2's `newPlace` (it lists it first and picks it).
+    // Whether it is a git folder is not known: no branch, so no new worktree offered.
     let out = pane.folder_picked(Some("/w/other".into()));
     let m = page_msg(&out);
     assert_eq!(m["msg"]["op"], "newPlace");
     assert_eq!(
         m["msg"]["place"],
-        json!({"path": "/w/other", "name": "other", "shown": "/w/other", "branch": "", "agents": 0})
+        json!({"path": "/w/other", "name": "other", "shown": "/w/other", "branch": null, "agents": 0})
     );
     // The page then starts with it as `cwd`: the agent works there.
     let out = pane.on_page(&area(
@@ -1778,6 +1779,75 @@ fn the_dialogs_new_worktree_goes_to_agent_start() {
         Some(Some("/root/worktrees/repo-1".into())),
         "{out:?}"
     );
+}
+
+/// "Çalışma yeri" is for a git folder only: a picked folder the host found in a repository
+/// is offered a new worktree (its branch "", v2's "git"), another one not (null, "git yok"); one
+/// the hub lists is as the hub knows it.
+#[test]
+fn a_picked_folder_is_offered_a_new_worktree_only_in_a_repository() {
+    let mut pane = ShellPane::new("/w/app", "/v2/tools/");
+    pane.on_page_ready();
+    let branch = |out: &[Out]| page_msg(out)["msg"]["place"]["branch"].clone();
+    assert_eq!(
+        branch(&pane.folder_picked_in(Some("/w/repo".into()), true)),
+        json!("")
+    );
+    assert_eq!(
+        branch(&pane.folder_picked_in(Some("/w/plain".into()), false)),
+        Value::Null
+    );
+    // The next dialog lists them so too.
+    let out = pane.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let places = page_msg(&out)["msg"]["data"]["places"].clone();
+    let of = |path: &str| {
+        places
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["path"] == path)
+            .map(|p| p["branch"].clone())
+    };
+    assert_eq!(of("/w/repo"), Some(json!("")));
+    assert_eq!(of("/w/plain"), Some(Value::Null));
+    assert_eq!(
+        of("/w/app"),
+        Some(Value::Null),
+        "the app's folder, not known either"
+    );
+}
+
+/// A chat working in a worktree the hub made (`places.list`'s `worktrees`): its card's chip
+/// names the repository, and the shown one's branch is beside it (v2's `project`, the panel's
+/// `branch`).
+#[test]
+fn a_chat_in_a_worktree_shows_its_repository_and_branch() {
+    let s = Shell {
+        chats: vec![
+            json!({"key": "hub:1", "nickname": "Chat 1", "state": "idle", "account": "work",
+                "folder": "/root/worktrees/app-1/src"}),
+            json!({"key": "hub:2", "nickname": "Chat 2", "state": "idle", "account": "work",
+                "folder": "/w/app"}),
+        ],
+        shown: Some("hub:1".into()),
+        detail: json!({"id": "hub:1", "changes": [], "subagents": []}),
+        worktrees: vec![
+            json!({"folder": "/root/worktrees/app-1", "branch": "faustian/app-1",
+            "repo": "/w/app", "chats": 1}),
+        ],
+        ..Shell::default()
+    };
+    let st = s.state();
+    assert_eq!(st["chats"][0]["project"], "app");
+    assert_eq!(st["chats"][1]["project"], "", "not in a worktree");
+    assert_eq!(st["areaData"]["detail"]["branch"], "faustian/app-1");
+    // Another chat shown: no branch from the first's worktree.
+    let other = Shell {
+        shown: Some("hub:2".into()),
+        detail: json!({"id": "hub:2", "changes": [], "subagents": []}),
+        ..s
+    };
+    assert!(other.state()["areaData"]["detail"].get("branch").is_none());
 }
 
 #[test]

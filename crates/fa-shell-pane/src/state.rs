@@ -150,6 +150,12 @@ pub struct Shell {
     pub detail: Value,
     /// `places.list`'s folders as the new agent dialog lists them ([`hub_places`]), as last read.
     pub places: Vec<Value>,
+    /// Folders picked in the dialog that are in a git repository (the host looked): v2 offers a
+    /// new worktree in them though the hub does not list them.
+    pub git_picked: Vec<String>,
+    /// `places.list`'s worktrees, the ones the hub made for chats (`{folder, branch, repo, …}`),
+    /// as last read: a chat working in one shows its repository and branch.
+    pub worktrees: Vec<Value>,
     /// This computer's name ([`machine_name`]): v2's `machines.here`, "Bu <name>" in the new
     /// agent dialog; empty when not known ("Bu bilgisayar").
     pub here: String,
@@ -171,6 +177,8 @@ impl Default for Shell {
             days: 7,
             detail: Value::Null,
             places: Vec::new(),
+            git_picked: Vec::new(),
+            worktrees: Vec::new(),
             here: String::new(),
             setup: Vec::new(),
         }
@@ -425,7 +433,7 @@ impl Shell {
                 "route": match self.route { Route::Chat => "chat", Route::History => "history" },
                 "chat": self.shown,
                 "held": [],
-                "detail": self.detail,
+                "detail": self.shown_detail(),
                 "history": match self.route {
                     Route::Chat => Value::Null,
                     Route::History => self.history_data(),
@@ -436,7 +444,7 @@ impl Shell {
             "panelBadges": {},
             "page": null,
             "pageData": null,
-            "chats": self.chats.iter().map(chat_row).collect::<Vec<_>>(),
+            "chats": self.chats.iter().map(|c| self.row_of(c)).collect::<Vec<_>>(),
             "accounts": accounts,
             // The app's own (firstrun.js): what to install before signing in.
             "setup": self.setup,
@@ -577,19 +585,76 @@ impl Shell {
         self.new_agent_with(folder, &[])
     }
 
+    /// A chat's row ([`chat_row`]); working in a worktree the hub made, its card's chip names the
+    /// repository (v2's `project`; the branch beside it is the panel's, [`Shell::shown_detail`]).
+    fn row_of(&self, c: &Value) -> Value {
+        let mut row = chat_row(c);
+        let repo = self
+            .worktree_of(c["folder"].as_str().unwrap_or(""))
+            .and_then(|w| w["repo"].as_str())
+            .map(|r| place(r)["name"].clone());
+        if let Some(name) = repo
+            && row["project"].as_str().is_none_or(str::is_empty)
+        {
+            row["project"] = name;
+        }
+        row
+    }
+
+    /// The shown chat's panel ([`Shell::detail`]) with the branch of the worktree it works in
+    /// (v2 draws it beside the repository on the chat's card).
+    fn shown_detail(&self) -> Value {
+        let mut d = self.detail.clone();
+        let folder = self
+            .chats
+            .iter()
+            .find(|c| c["key"] == d["id"])
+            .and_then(|c| c["folder"].as_str())
+            .unwrap_or("");
+        if let (Some(w), Some(o)) = (self.worktree_of(folder), d.as_object_mut()) {
+            o.insert("branch".into(), w["branch"].clone());
+        }
+        d
+    }
+
+    /// A folder as the new agent dialog lists it: as the hub knows it (its branch, its agents)
+    /// when it does; else [`place`], whose branch is not known, so no new worktree is offered
+    /// for it (one is only for a git folder), unless it was picked and is in a repository (its
+    /// branch then "", v2's "git", the worktree made from HEAD).
+    pub fn place_card(&self, path: &str) -> Value {
+        self.places
+            .iter()
+            .find(|p| p["path"] == path)
+            .cloned()
+            .unwrap_or_else(|| {
+                let mut card = place(path);
+                if self.git_picked.iter().any(|p| p == path) {
+                    card["branch"] = json!("");
+                }
+                card
+            })
+    }
+
+    /// The worktree the hub made that `folder` is in (the worktree's own folder or one under it).
+    pub fn worktree_of(&self, folder: &str) -> Option<&Value> {
+        if folder.is_empty() {
+            return None;
+        }
+        self.worktrees.iter().find(|w| {
+            w["folder"].as_str().is_some_and(|top| {
+                let top = top.trim_end_matches('/');
+                folder == top || folder.starts_with(&format!("{top}/"))
+            })
+        })
+    }
+
     /// [`Shell::new_agent`] with the folders picked earlier ("Klasör seç…", newest first)
     /// first, then the app's (the one picked when none was), then the hub's in its order
     /// ([`Shell::places`], the most recently used first); each once.
     pub fn new_agent_with(&self, folder: &str, picked: &[String]) -> Value {
         let accounts = self.dialog_accounts();
         // Each folder once, as the hub knows it (its branch, its agents) when it does.
-        let card = |path: &str| {
-            self.places
-                .iter()
-                .find(|p| p["path"] == path)
-                .cloned()
-                .unwrap_or_else(|| place(path))
-        };
+        let card = |path: &str| self.place_card(path);
         let mut paths: Vec<&str> = Vec::new();
         let hub = self.places.iter().filter_map(|p| p["path"].as_str());
         let picked = picked.iter().map(String::as_str).filter(|p| *p != folder);
@@ -642,7 +707,8 @@ pub fn machine_name(host: &str) -> String {
 }
 
 /// A folder as the new agent dialog lists it (v2's `places` entry; `newPlace {place}`): its path,
-/// its last name, the path shown; no branch or agents known.
+/// its last name, the path shown; no agents known, and no branch: whether it is a git folder is
+/// not known, so v2 offers no new worktree in it ("git yok").
 pub fn place(path: &str) -> Value {
     let name = path
         .trim_end_matches(['/', '\\'])
@@ -650,7 +716,7 @@ pub fn place(path: &str) -> Value {
         .next()
         .filter(|n| !n.is_empty())
         .unwrap_or(path);
-    json!({"path": path, "name": name, "shown": path, "branch": "", "agents": 0})
+    json!({"path": path, "name": name, "shown": path, "branch": null, "agents": 0})
 }
 
 /// What the new agent dialog says when "Giriş yap" is pressed for an account: how to sign it in
