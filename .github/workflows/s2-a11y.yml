@@ -18,9 +18,9 @@ on:
 permissions:
   contents: read
 
-# One group per pull request and one for v3: a newer push replaces the run that is still going,
-# so only the newest head is tested, with everything (macOS too on v3). Manual and scheduled
-# runs are alone in their group and are never cancelled.
+# One group per pull request and one for v3. A newer push to a pull request replaces its run
+# that is still going; a run on v3 goes to its end, and a newer push replaces only the one
+# waiting behind it. Manual and scheduled runs are alone in their group and never cancelled.
 concurrency:
   group: s2-a11y-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
   cancel-in-progress: true

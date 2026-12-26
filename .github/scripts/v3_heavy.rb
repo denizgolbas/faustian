@@ -20,8 +20,8 @@
 #
 #   ruby .github/scripts/v3_heavy.rb [--dry-run]     from the repository; GH_TOKEN and REPO set
 #   ruby .github/scripts/v3_heavy.rb --check         the list (workflow-rules runs it): each one
-#                                                    listed can be started by hand and, but for
-#                                                    ci-pr-full, does not start on push to v3
+#                                                    listed can be started by hand and does not
+#                                                    start on push to v3
 
 require "json"
 require "open3"
@@ -30,8 +30,8 @@ require "time"
 
 HEAVY = Psych.load_file(".github/v3-heavy.yml").freeze
 EVERY = 3600
-# It keeps its push trigger, with its macOS and Windows jobs left out on push.
-ON_PUSH = %w[ci-pr-full].freeze
+# Those that also start on push to v3 (none: a run on v3 is only started here).
+ON_PUSH = %w[].freeze
 
 # GitHub's path filter: `*` stays inside one path segment, `**` crosses them.
 def glob(pattern)

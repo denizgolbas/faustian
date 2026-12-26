@@ -15,7 +15,7 @@ permissions:
 # in their group and are never cancelled.
 concurrency:
   group: s6-faustian-term-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   windows:
