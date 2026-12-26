@@ -113,6 +113,10 @@ jobs:
           done
       - name: clippy
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      # s8-release builds the workspace with no features: code that only a feature (e.g.
+      # `automation`) uses is dead there, and --all-features alone never sees it (#566).
+      - name: clippy, no features (as the release builds)
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: unit tests (nextest, quarantined tests left out)
         run: |
           cargo nextest run --locked --workspace --all-features --lib --bins --profile ci \

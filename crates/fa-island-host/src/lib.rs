@@ -174,15 +174,23 @@ impl FileDrops {
     }
 }
 
-/// Whether an island's page started, and how often the host had to load it again.
+/// Whether an island's page started, and what the host did when it did not.
 ///
 /// A web view may never ask for its start page: on the arm64 macOS runner one WKWebView in
 /// six now and then stayed blank white, with no request to the scheme handler, no page load
 /// and no word that its web content process had ended (`s3-chats`, run 51902652591). Such
 /// an island says nothing, so nothing else would notice. The host watches for the first
-/// request instead ([`StartWatch::asked`]) and loads the start page again when none came in
-/// [`StartWatch::WAIT`], and when the web content process ended; never silently: every time
-/// is counted ([`StartWatch::restarts`]) and said on stderr.
+/// request instead ([`StartWatch::asked`]).
+///
+/// A page that asked for nothing in [`StartWatch::WAIT`] is given up
+/// ([`StartWatch::gave_up`]) and the window makes its island anew. It is not loaded again:
+/// that has not once brought such a web view back (eleven of eleven stayed silent, runs
+/// 51910885776 and 51936098781), and a new web view started every time (five of five, about
+/// 200 ms after it was made).
+///
+/// A page whose web content process ended is loaded again, up to
+/// [`StartWatch::ENDED_TRIES`] times; never silently: every time is counted
+/// ([`StartWatch::restarts`]) and said on stderr.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StartWatch {
     asked: bool,
@@ -191,11 +199,12 @@ pub struct StartWatch {
 }
 
 impl StartWatch {
-    /// How long a page may take to ask for its first file before it is loaded again. A page
-    /// asks about 1.3 s after its island was made on the slowest runner seen.
-    pub const WAIT: Duration = Duration::from_secs(4);
-    /// How often an island is loaded again before the host leaves it as it is.
-    pub const TRIES: u32 = 3;
+    /// How long a page may take to ask for its first file before it is given up. A page
+    /// asked at most 2.1 s after its island was made on the slowest runner seen (half of
+    /// them within 1.2 s).
+    pub const WAIT: Duration = Duration::from_secs(3);
+    /// How often a page is loaded again because its web content process ended.
+    pub const ENDED_TRIES: u32 = 3;
 
     /// The page asked the scheme handler for a file: it started.
     pub fn asked(&mut self) {
@@ -203,29 +212,20 @@ impl StartWatch {
         self.gave_up = false;
     }
 
-    /// [`StartWatch::WAIT`] has passed since the page was last loaded. True: load it again
-    /// (this counts it). False: it started, or it was loaded again often enough; in that
-    /// last case the host gives the page up ([`StartWatch::gave_up`]).
+    /// [`StartWatch::WAIT`] has passed since the island was made. True: the page asked for
+    /// nothing, and the host gives it up ([`StartWatch::gave_up`]). False: it started.
     pub fn waited(&mut self) -> bool {
-        if self.asked {
-            return false;
-        }
-        let again = self.again();
-        self.gave_up = !again;
-        again
+        self.gave_up = !self.asked;
+        self.gave_up
     }
 
     /// The web content process ended, and the page with it. True: load it again (this
-    /// counts it).
+    /// counts it); false after [`StartWatch::ENDED_TRIES`] of them.
     pub fn ended(&mut self) -> bool {
         self.asked = false;
-        self.again()
-    }
-
-    fn again(&mut self) -> bool {
-        let more = self.restarts < Self::TRIES;
-        self.restarts += u32::from(more);
-        more
+        let again = self.restarts < Self::ENDED_TRIES;
+        self.restarts += u32::from(again);
+        again
     }
 
     /// Whether the page asked for a file since it was last loaded.
@@ -233,13 +233,14 @@ impl StartWatch {
         self.asked
     }
 
-    /// How often the page was loaded again.
+    /// How often the page was loaded again (its web content process had ended).
     pub fn restarts(&self) -> u32 {
         self.restarts
     }
 
-    /// The page was loaded again [`StartWatch::TRIES`] times and still asked for nothing:
-    /// the host leaves it, and its pane is empty. A window should say so to its user.
+    /// The page asked for nothing in [`StartWatch::WAIT`]: the host leaves it, and its pane
+    /// is empty. A window should make the island anew, and say so to its user when that one
+    /// is given up too.
     pub fn gave_up(&self) -> bool {
         self.gave_up
     }
@@ -595,50 +596,45 @@ style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'none'";
         assert!(drops.take().is_empty());
     }
 
-    /// A page that asks for its first file in time is left alone; one that does not is loaded
-    /// again, each time counted, and after the last try it is left as it is.
+    /// A page that asks for its first file in time is left alone; one that does not is given
+    /// up when its time is over, and never loaded again (that was "a few times" until loading
+    /// again was seen never to help; the test keeps its name).
     #[test]
     fn a_page_that_does_not_start_is_loaded_again_a_few_times() {
         let mut started = StartWatch::default();
         started.asked();
-        assert!(!started.waited(), "a page that started is not loaded again");
+        assert!(!started.waited(), "a page that started is not given up");
         assert_eq!((started.started(), started.restarts()), (true, 0));
+        assert!(!started.gave_up());
 
         let mut silent = StartWatch::default();
-        for n in 1..=StartWatch::TRIES {
-            assert!(silent.waited(), "try {n}");
-            assert_eq!(silent.restarts(), n);
-        }
-        assert!(!silent.gave_up(), "not before the last load had its time");
-        assert!(!silent.waited(), "after the last try it is left as it is");
-        assert_eq!(silent.restarts(), StartWatch::TRIES);
-        assert!(silent.gave_up(), "and the host says it gave the page up");
+        assert!(!silent.gave_up(), "not before its time is over");
+        assert!(silent.waited(), "a page that asked for nothing is given up");
+        assert!(silent.gave_up());
+        assert_eq!(silent.restarts(), 0, "and it was not loaded again");
         // A page that comes up after all is not given up any more.
         silent.asked();
         assert!(!silent.gave_up());
-        assert!(!started.gave_up());
-
-        // The second load worked: no third.
-        let mut late = StartWatch::default();
-        assert!(late.waited());
-        late.asked();
-        assert!(!late.waited());
-        assert_eq!(late.restarts(), 1);
+        assert!(!silent.waited());
     }
 
     /// A web content process that ends takes the page with it, even one that had started:
-    /// it is loaded again and counted, within the same number of tries.
+    /// it is loaded again and counted, a few times.
     #[test]
     fn a_page_whose_process_ended_is_loaded_again() {
         let mut watch = StartWatch::default();
         watch.asked();
         assert!(watch.ended());
         assert_eq!((watch.started(), watch.restarts()), (false, 1));
-        // The page did not come back by itself in time either.
-        assert!(watch.waited());
-        assert!(watch.ended());
+        assert!(
+            !watch.gave_up(),
+            "a process that ended is not a page given up"
+        );
+        for n in 2..=StartWatch::ENDED_TRIES {
+            assert!(watch.ended(), "process end {n}");
+        }
         assert!(!watch.ended(), "three times is enough");
-        assert_eq!(watch.restarts(), StartWatch::TRIES);
+        assert_eq!(watch.restarts(), StartWatch::ENDED_TRIES);
     }
 
     /// A page that did not ask for file drops has no queue: the host binds no drag handler.

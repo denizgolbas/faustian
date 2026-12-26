@@ -48,8 +48,8 @@
   // The page's language, for a reader's voice: v2's page does not say it.
   if (!document.documentElement.lang) document.documentElement.lang = tr ? "tr" : "en";
   const W = tr
-    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı", back: "Metni yazı kutusunda", held: "Gönderilmedi", sendNow: "Şimdi gönder", image: "Resim", file: "Dosya", sent: "Eklenen dosyalar", attached: "Eklendi", detached: "Kaldırıldı" }
-    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue", back: "Its text is in the message box", held: "Not sent", sendNow: "Send now", image: "Image", file: "File", sent: "Attached files", attached: "Attached", detached: "Removed" };
+    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı", back: "Metni yazı kutusunda", held: "Gönderilmedi", sendNow: "Şimdi gönder", image: "Resim", file: "Dosya", sent: "Eklenen dosyalar", attached: "Eklendi", detached: "Kaldırıldı", copyCommand: "Komutu kopyala" }
+    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue", back: "Its text is in the message box", held: "Not sent", sendNow: "Send now", image: "Image", file: "File", sent: "Attached files", attached: "Attached", detached: "Removed", copyCommand: "Copy the command" };
   const TOGGLE = '.io[data-act="toggle"] > .row:first-child > .lab';
   const SUB = '#log > .step > .sub-head[data-act="show-sub"]';
   // What v2 keeps closed under a label until it is clicked: the agent's thoughts, the MCP
@@ -142,6 +142,9 @@
       set(el, "aria-label", [W.details, clean(el.textContent)].filter(Boolean).join(": "));
       set(el, "aria-expanded", el.closest(".io").classList.contains("open") ? "true" : "false");
     }
+    // A notice's command, on its own under the line to paste as it is: its "Kopyala" says what
+    // it copies (the command is said with the notice).
+    for (const b of log.querySelectorAll(":scope > .notice > pre.cmd > button.copy")) set(b, "aria-label", W.copyCommand);
     for (const el of document.querySelectorAll(MORE)) {
       const body = el.querySelector(":scope > .body");
       const open = el.classList.contains("open");
@@ -340,6 +343,15 @@
   const copied = new WeakSet(); // the copy buttons that say "copied" now
   const failed = new WeakSet();
   const noticed = new Set(); // by place and text: v2 may draw the log's lines anew
+  // A notice as it is said: its line, and the command under it when it has one (a block of its
+  // own, to copy). Not its buttons ("Kopyala"), nor what it keeps closed (`MORE`, "Ayrıntı":
+  // said when it is opened).
+  const lineOf = (el) => {
+    const copy = el.cloneNode(true);
+    for (const x of copy.querySelectorAll("button, .thought")) x.remove();
+    for (const x of copy.querySelectorAll("pre")) x.before(" ");
+    return clean(copy.textContent);
+  };
   let working = false;
   let turned = false; // a turn ran while this page was open
   let ending = ""; // the outcome line that is shown
@@ -466,11 +478,11 @@
       if (el.classList.contains("fa-failed")) {
         if (failed.has(el)) return;
         failed.add(el);
-        noticed.add(`${i} ${clean(el.textContent)}`);
-        alert.textContent = clean(el.textContent);
+        noticed.add(`${i} ${lineOf(el)}`);
+        alert.textContent = lineOf(el);
         return;
       }
-      const text = clean(el.textContent);
+      const text = lineOf(el);
       if (noticed.has(`${i} ${text}`)) return;
       noticed.add(`${i} ${text}`);
       let after = el.nextElementSibling;

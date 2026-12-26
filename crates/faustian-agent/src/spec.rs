@@ -65,9 +65,12 @@ pub struct AgentSpec {
     /// Set on top.
     pub env: Vec<(String, String)>,
     pub cwd: PathBuf,
-    /// Things worth showing once (the adapter is not the pinned version, or comes from v2's
-    /// install); the agent runs anyway.
+    /// Things worth showing once (the adapter comes from v2's install, `claude` was not
+    /// found); the agent runs anyway.
     pub notes: Vec<String>,
+    /// The installed adapter is not the version this crate is tried with ([`version_note`]);
+    /// shown once with its own code, the agent runs anyway.
+    pub version: Option<VersionNote>,
     /// The adapter's entry point when it was taken from v2's install (`~/.faustian/adapters`,
     /// read only), for a log line; `None` otherwise. The note says it in words too.
     pub adapter_fallback: Option<PathBuf>,
@@ -83,6 +86,7 @@ impl AgentSpec {
             env: Vec::new(),
             cwd: cwd.into(),
             notes: Vec::new(),
+            version: None,
             adapter_fallback: None,
         }
     }
@@ -151,8 +155,8 @@ pub fn account_dir(root: &Path, id: &str) -> PathBuf {
 /// (`{id, label, tool, toolName, signedIn, signIn?, plan?}`). Signed in: its own `.claude.json`
 /// has an `oauthAccount` (what `/login` writes); of it only `planDisplayName` is returned, as
 /// `plan` (at most 30 characters; v2's usage.js reads the same). One not signed in says how:
-/// `signIn: {command, then}`, the command to paste in a terminal ([`sign_in_command`]) and what
-/// to type in it after (`/login`).
+/// `signIn: {command, then?}`, the command to paste in a terminal ([`sign_in_command`]) and what
+/// to type in it after (`/login`; none in a fresh folder, [`sign_in_then`]).
 pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
     let mut ids: Vec<String> = std::fs::read_dir(root.join("accounts"))
         .into_iter()
@@ -169,8 +173,11 @@ pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
             let signed_in = signed_in(&dir);
             let mut row = serde_json::json!({"id": id, "label": id, "tool": "claude", "toolName": "Claude Code", "signedIn": signed_in});
             if !signed_in {
-                row["signIn"] =
-                    serde_json::json!({"command": sign_in_command(&dir), "then": "/login"});
+                let mut how = serde_json::json!({"command": sign_in_command(&dir)});
+                if let Some(then) = sign_in_then(&dir) {
+                    how["then"] = serde_json::json!(then);
+                }
+                row["signIn"] = how;
             }
             if let Some(plan) = plan(&dir) {
                 row["plan"] = serde_json::json!(plan);
@@ -198,18 +205,36 @@ fn plan(dir: &Path) -> Option<String> {
     (!p.is_empty()).then(|| p.chars().take(30).collect())
 }
 
-/// How to sign in once with the account folder `dir`: the command for a terminal.
+/// What to type in Claude Code, once it is open with the account folder `dir`, to sign in:
+/// `/login` when it has been run with that folder before, none when the folder is fresh (its
+/// `.claude.json` is not there, or says neither `hasCompletedOnboarding` nor an
+/// `oauthAccount`): Claude Code then opens on its sign-in by itself.
+pub fn sign_in_then(dir: &Path) -> Option<&'static str> {
+    let seen = std::fs::read(dir.join(".claude.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| {
+            v["hasCompletedOnboarding"] == true
+                || v.get("oauthAccount").is_some_and(|a| !a.is_null())
+        });
+    seen.then_some("/login")
+}
+
+/// How to sign in once with the account folder `dir`: the command for a terminal, then
+/// "then type /login" where it is needed ([`sign_in_then`]).
 pub fn sign_in_hint(dir: &Path) -> String {
     let c = sign_in_command(dir);
-    if cfg!(windows) {
-        format!("{c}   (PowerShell), then type /login")
-    } else {
-        format!("{c}   then type /login")
+    let shell = if cfg!(windows) { "   (PowerShell)" } else { "" };
+    match sign_in_then(dir) {
+        Some(then) if cfg!(windows) => format!("{c}{shell}, then type {then}"),
+        Some(then) => format!("{c}   then type {then}"),
+        None => format!("{c}{shell}"),
     }
 }
 
 /// The command that starts Claude Code with the account folder `dir`, to paste as it is in a
-/// terminal (PowerShell on Windows); `/login` is typed in it after. The folder is quoted.
+/// terminal (PowerShell on Windows); `/login` is typed in it after where it is needed
+/// ([`sign_in_then`]). The folder is quoted.
 pub fn sign_in_command(dir: &Path) -> String {
     let d = dir.display().to_string();
     if cfg!(windows) {
@@ -219,16 +244,35 @@ pub fn sign_in_command(dir: &Path) -> String {
     }
 }
 
+/// The installed adapter is not [`ADAPTER_VERSION`]: the version it is, `None` when its
+/// `package.json` does not say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionNote {
+    pub found: Option<String>,
+}
+
+impl VersionNote {
+    /// In words, as a line of the agent's start.
+    pub fn text(&self) -> String {
+        match &self.found {
+            Some(v) => format!(
+                "Claude Code's ACP adapter {v} is installed; Faustian is tried with {ADAPTER_VERSION}."
+            ),
+            None => format!(
+                "The installed Claude Code ACP adapter does not say its version; Faustian is \
+                 tried with {ADAPTER_VERSION}."
+            ),
+        }
+    }
+}
+
 /// A note when the installed adapter is not the pinned version.
-pub fn version_note(found: Option<&str>) -> Option<String> {
+pub fn version_note(found: Option<&str>) -> Option<VersionNote> {
     match found {
         Some(v) if v == ADAPTER_VERSION => None,
-        Some(v) => Some(format!(
-            "claude-agent-acp {v} is installed; this is tried with {ADAPTER_VERSION}"
-        )),
-        None => Some(format!(
-            "claude-agent-acp: version unknown; this is tried with {ADAPTER_VERSION}"
-        )),
+        found => Some(VersionNote {
+            found: found.map(str::to_string),
+        }),
     }
 }
 
@@ -286,8 +330,7 @@ pub fn claude_spec_in(
 
     let mut spec = AgentSpec::new(&node, &o.cwd);
     spec.args.push(entry.to_string_lossy().into_owned());
-    spec.notes
-        .extend(version_note(adapter_version(&entry).as_deref()));
+    spec.version = version_note(adapter_version(&entry).as_deref());
     if Some(&dir) == v2_adapters.as_ref() {
         spec.adapter_fallback = Some(entry.clone());
         spec.notes.push(format!(
@@ -356,16 +399,18 @@ fn find_adapter(
 
 /// Something an agent needs that is not installed on this computer, with how to install it:
 /// `what` is `node`, `adapter` or `claude`; `command` is to paste as it is in a terminal
-/// (PowerShell on Windows), `url` the page that says how where there is no one command.
+/// (PowerShell on Windows), `url` the page that says how where there is no one command;
+/// `looked` where a program (`node`, `claude`) was looked for ([`LOOKED_IN`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Need {
     pub what: &'static str,
     pub command: Option<String>,
     pub url: Option<&'static str>,
+    pub looked: Option<&'static str>,
 }
 
 impl Need {
-    /// As `accounts.list`'s `setup` rows: `{what, command?, url?}`.
+    /// As `accounts.list`'s `setup` rows: `{what, command?, url?, looked?}`.
     pub fn to_json(&self) -> serde_json::Value {
         let mut row = serde_json::json!({"what": self.what});
         if let Some(c) = &self.command {
@@ -373,6 +418,9 @@ impl Need {
         }
         if let Some(u) = self.url {
             row["url"] = serde_json::json!(u);
+        }
+        if let Some(l) = self.looked {
+            row["looked"] = serde_json::json!(l);
         }
         row
     }
@@ -407,6 +455,7 @@ pub fn setup_in(data_root: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec
                 None
             },
             url: Some("https://nodejs.org"),
+            looked: Some(LOOKED_IN),
         });
     }
     if find_adapter(data_root, home.as_deref(), var).is_none() {
@@ -414,6 +463,7 @@ pub fn setup_in(data_root: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec
             what: "adapter",
             command: Some(install_hint(data_root)),
             url: None,
+            looked: None,
         });
     }
     if which_in("claude", &search).is_none() {
@@ -425,6 +475,7 @@ pub fn setup_in(data_root: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec
                 "curl -fsSL https://claude.ai/install.sh | bash".into()
             }),
             url: None,
+            looked: Some(LOOKED_IN),
         });
     }
     needs
@@ -432,11 +483,10 @@ pub fn setup_in(data_root: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec
 
 /// No `node` found: what is missing and how to get it.
 fn node_missing() -> AgentError {
-    AgentError::Missing(
+    AgentError::Missing(format!(
         "Node.js (`node`) was not found; Claude Code's adapter runs on it. Install Node.js \
-         (https://nodejs.org, or `brew install node` on a Mac)."
-            .into(),
-    )
+         (https://nodejs.org, or `brew install node` on a Mac). Looked in: {LOOKED_IN}."
+    ))
 }
 
 /// Where `node` and `claude` are looked for: `FAUSTIAN_TEST_PROGRAM_DIRS` alone when it is set,
@@ -446,30 +496,38 @@ fn program_dirs(var: &dyn Fn(&str) -> Option<OsString>, home: Option<&Path>) -> 
         Some(dirs) => std::env::split_paths(&dirs)
             .filter(|d| !d.as_os_str().is_empty())
             .collect(),
-        None => search_dirs(var("PATH"), home),
+        None => search_dirs(var, home),
     }
 }
 
-/// `PATH`, then the folders programs are usually installed in. An empty entry (an empty `PATH`
-/// is one) is left out: it would mean the working folder.
-fn search_dirs(path: Option<OsString>, home: Option<&Path>) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = path
+/// `PATH`, then the folders a user's own installs put programs in ([`home_dirs`]: an app
+/// started from the desktop or Finder does not get the shell's `PATH`), then the machine's usual
+/// install folders (Homebrew's two, then the system's). An empty entry (an empty `PATH` is one)
+/// is left out: it would mean the working folder.
+fn search_dirs(var: &dyn Fn(&str) -> Option<OsString>, home: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = var("PATH")
         .map(|p| {
             std::env::split_paths(&p)
                 .filter(|d| !d.as_os_str().is_empty())
                 .collect()
         })
         .unwrap_or_default();
-    let mut more: Vec<PathBuf> = Vec::new();
-    if let Some(h) = home {
-        more.push(h.join(".local").join("bin"));
-        if !cfg!(windows) {
-            more.push(h.join(".claude").join("local"));
-            more.push(h.join(".npm-global").join("bin"));
+    let mut more = home_dirs(var, home);
+    if cfg!(windows) {
+        if let Some(pf) = var("ProgramFiles").filter(|v| !v.is_empty()) {
+            more.push(PathBuf::from(pf).join("nodejs"));
         }
-    }
-    if !cfg!(windows) {
-        more.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from));
+    } else {
+        more.extend(
+            [
+                "/opt/homebrew/bin",
+                "/usr/local/bin",
+                "/home/linuxbrew/.linuxbrew/bin",
+                "/usr/bin",
+                "/bin",
+            ]
+            .map(PathBuf::from),
+        );
     }
     for d in more {
         if !dirs.contains(&d) {
@@ -478,6 +536,127 @@ fn search_dirs(path: Option<OsString>, home: Option<&Path>) -> Vec<PathBuf> {
     }
     dirs
 }
+
+/// The folders of the user's own installs, as [`LOOKED_IN`] says: the version folders of the
+/// Node.js version managers (nvm, fnm, asdf, mise), newest version first whichever manager it
+/// is of, then the managers' shims (volta, asdf, mise), then the folders `claude`'s installer
+/// and npm's own prefix use, then a Homebrew in the home. Each manager's folder is the one its
+/// variable names (`NVM_DIR`, `FNM_DIR`, `ASDF_DATA_DIR`, `MISE_DATA_DIR`, `VOLTA_HOME`) when
+/// it is set.
+fn home_dirs(var: &dyn Fn(&str) -> Option<OsString>, home: Option<&Path>) -> Vec<PathBuf> {
+    let set = |k: &str| var(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let under = |k: &str, rel: &str| set(k).or_else(|| home.map(|h| h.join(rel)));
+    // (versions folder, the folder in a version that holds the programs)
+    let mut managed: Vec<(PathBuf, &str)> = Vec::new();
+    let mut shims: Vec<PathBuf> = Vec::new();
+    let mut user: Vec<PathBuf> = Vec::new();
+    if cfg!(windows) {
+        let appdata = set("APPDATA");
+        if let Some(d) = set("NVM_SYMLINK") {
+            shims.push(d);
+        }
+        if let Some(d) = set("NVM_HOME").or_else(|| appdata.as_ref().map(|a| a.join("nvm"))) {
+            managed.push((d, ""));
+        }
+        if let Some(d) = set("FNM_DIR").or_else(|| appdata.as_ref().map(|a| a.join("fnm"))) {
+            managed.push((d.join("node-versions"), "installation"));
+        }
+        if let Some(d) = set("VOLTA_HOME").or_else(|| set("LOCALAPPDATA").map(|l| l.join("Volta")))
+        {
+            shims.push(d.join("bin"));
+        }
+        user.extend(appdata.map(|a| a.join("npm")));
+        user.extend(home.map(|h| h.join(".local").join("bin")));
+    } else {
+        let data = set("XDG_DATA_HOME").or_else(|| home.map(|h| h.join(".local/share")));
+        if let Some(d) = under("NVM_DIR", ".nvm") {
+            managed.push((d.join("versions/node"), "bin"));
+        }
+        let fnm_dirs = match set("FNM_DIR") {
+            Some(d) => vec![d],
+            None => {
+                let mut v: Vec<PathBuf> = Vec::new();
+                if cfg!(target_os = "macos") {
+                    v.extend(home.map(|h| h.join("Library/Application Support/fnm")));
+                }
+                v.extend(data.as_ref().map(|d| d.join("fnm")));
+                v.extend(home.map(|h| h.join(".fnm")));
+                v
+            }
+        };
+        for d in fnm_dirs {
+            managed.push((d.join("node-versions"), "installation/bin"));
+        }
+        let asdf = under("ASDF_DATA_DIR", ".asdf");
+        if let Some(d) = &asdf {
+            managed.push((d.join("installs/nodejs"), "bin"));
+        }
+        let mise = set("MISE_DATA_DIR").or_else(|| data.as_ref().map(|d| d.join("mise")));
+        if let Some(d) = &mise {
+            managed.push((d.join("installs/node"), "bin"));
+        }
+        shims.extend(under("VOLTA_HOME", ".volta").map(|d| d.join("bin")));
+        shims.extend(asdf.map(|d| d.join("shims")));
+        shims.extend(mise.map(|d| d.join("shims")));
+        if let Some(h) = home {
+            user.push(h.join(".local/bin"));
+            user.push(h.join(".claude/local"));
+            user.push(h.join(".npm-global/bin"));
+            user.push(h.join(".linuxbrew/bin"));
+        }
+    }
+    let mut versions: Vec<(Vec<u64>, PathBuf)> = Vec::new();
+    for (dir, inner) in managed {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            if let Some(v) = e.file_name().to_str().and_then(version_of) {
+                let d = e.path();
+                versions.push((v, if inner.is_empty() { d } else { d.join(inner) }));
+            }
+        }
+    }
+    // Newest first; the same version in two managers keeps the managers' order.
+    versions.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut dirs: Vec<PathBuf> = versions.into_iter().map(|(_, d)| d).collect();
+    for d in shims.into_iter().chain(user) {
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    dirs
+}
+
+/// A version folder's name as numbers: `v22.11.0` or `22.11.0`; `None` for anything else (an
+/// alias, `system`, a `.tmp` folder).
+fn version_of(name: &str) -> Option<Vec<u64>> {
+    let digits = name.strip_prefix('v').unwrap_or(name);
+    digits.split('.').map(|n| n.parse().ok()).collect()
+}
+
+/// Where `node` and `claude` are looked for, as a notice can say it when they are not found
+/// (folders under the home written with `~`; a manager's variable stands for its folder when
+/// it is set).
+pub const LOOKED_IN: &str = if cfg!(windows) {
+    "PATH, %NVM_SYMLINK%, %APPDATA%\\nvm\\<version> (nvm-windows), \
+     %APPDATA%\\fnm\\node-versions\\<version>\\installation, %LOCALAPPDATA%\\Volta\\bin, \
+     %APPDATA%\\npm, ~\\.local\\bin, %ProgramFiles%\\nodejs"
+} else if cfg!(target_os = "macos") {
+    "PATH, ~/.nvm/versions/node/<version>/bin, \
+     ~/Library/Application Support/fnm/node-versions/<version>/installation/bin (or under \
+     ~/.local/share/fnm, ~/.fnm), ~/.asdf/installs/nodejs/<version>/bin, \
+     ~/.local/share/mise/installs/node/<version>/bin, ~/.volta/bin, ~/.asdf/shims, \
+     ~/.local/share/mise/shims, ~/.local/bin, ~/.claude/local, ~/.npm-global/bin, \
+     /opt/homebrew/bin, /usr/local/bin, /usr/bin, /bin"
+} else {
+    "PATH, ~/.nvm/versions/node/<version>/bin, \
+     ~/.local/share/fnm/node-versions/<version>/installation/bin (or under ~/.fnm), \
+     ~/.asdf/installs/nodejs/<version>/bin, ~/.local/share/mise/installs/node/<version>/bin, \
+     ~/.volta/bin, ~/.asdf/shims, ~/.local/share/mise/shims, ~/.local/bin, ~/.claude/local, \
+     ~/.npm-global/bin, ~/.linuxbrew/bin, /home/linuxbrew/.linuxbrew/bin, /usr/local/bin, \
+     /usr/bin, /bin"
+};
 
 /// A program on `PATH` or in the usual install folders. On Windows `name.exe` and `name.cmd`
 /// are tried (a `.cmd` cannot yet be the adapter's `claude`: v2 reads the script it wraps;
@@ -528,12 +707,29 @@ mod tests {
 
     #[test]
     fn the_sign_in_hint_names_the_folder_and_login() {
-        let dir = Path::new("/data/accounts/claude");
-        let h = sign_in_hint(dir);
+        // A fresh folder: Claude Code opens on its sign-in by itself, nothing to type.
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("accounts/claude");
+        std::fs::create_dir_all(&dir).unwrap();
+        let h = sign_in_hint(&dir);
         assert!(h.contains("CLAUDE_CONFIG_DIR"), "{h}");
         assert!(h.contains(&dir.display().to_string()), "{h}");
-        assert!(h.contains("/login"), "{h}");
-        assert!(!signed_in(dir), "no folder, no sign-in");
+        assert!(!h.contains("/login"), "{h}");
+        assert_eq!(sign_in_then(&dir), None);
+        assert!(!signed_in(&dir), "no sign-in");
+        // Claude Code was run with it before (signed out since): `/login` is typed in it.
+        std::fs::write(
+            dir.join(".claude.json"),
+            r#"{"hasCompletedOnboarding": true}"#,
+        )
+        .unwrap();
+        assert_eq!(sign_in_then(&dir), Some("/login"));
+        let h = sign_in_hint(&dir);
+        assert!(h.contains("then type /login"), "{h}");
+        assert!(!signed_in(&dir), "run, not signed in");
+        // Run once but left before its set-up ended: it opens on it again.
+        std::fs::write(dir.join(".claude.json"), r#"{"numStartups": 1}"#).unwrap();
+        assert_eq!(sign_in_then(&dir), None);
     }
 
     #[test]
@@ -564,6 +760,12 @@ mod tests {
         assert!(list_accounts(root).is_empty());
         std::fs::create_dir_all(root.join("accounts/work")).unwrap();
         std::fs::create_dir_all(root.join("accounts/claude")).unwrap();
+        std::fs::create_dir_all(root.join("accounts/old")).unwrap();
+        std::fs::write(
+            root.join("accounts/old/.claude.json"),
+            r#"{"hasCompletedOnboarding": true}"#,
+        )
+        .unwrap();
         std::fs::create_dir_all(root.join("accounts/bad name")).unwrap();
         std::fs::write(root.join("accounts/stray.txt"), "x").unwrap();
         std::fs::write(
@@ -573,16 +775,23 @@ mod tests {
         .unwrap();
         let a = list_accounts(root);
         let ids: Vec<&str> = a.iter().map(|v| v["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["claude", "work"]);
+        assert_eq!(ids, ["claude", "old", "work"]);
         assert_eq!(a[0]["signedIn"], true);
-        assert_eq!(a[1]["signedIn"], false);
+        assert_eq!(a[2]["signedIn"], false);
         assert!(a[0].get("signIn").is_none(), "signed in: nothing to do");
         let work = account_dir(root, "work");
         assert_eq!(
-            a[1]["signIn"],
-            serde_json::json!({"command": sign_in_command(&work), "then": "/login"})
+            a[2]["signIn"],
+            serde_json::json!({"command": sign_in_command(&work)}),
+            "a fresh folder: Claude Code opens on its sign-in, nothing to type"
         );
-        let c = a[1]["signIn"]["command"].as_str().unwrap();
+        // Claude Code was run with it before: `/login` is typed in it.
+        assert_eq!(a[1]["signedIn"], false);
+        assert_eq!(
+            a[1]["signIn"],
+            serde_json::json!({"command": sign_in_command(&account_dir(root, "old")), "then": "/login"})
+        );
+        let c = a[2]["signIn"]["command"].as_str().unwrap();
         assert!(
             c.contains(&*work.to_string_lossy()) && c.contains("claude"),
             "{c}"
@@ -628,12 +837,16 @@ mod tests {
     #[test]
     fn only_another_adapter_version_gets_a_note() {
         assert_eq!(version_note(Some(ADAPTER_VERSION)), None);
+        let other = version_note(Some("0.1.0")).unwrap();
+        assert_eq!(other.found.as_deref(), Some("0.1.0"));
+        let text = other.text();
         assert!(
-            version_note(Some("0.1.0"))
-                .unwrap()
-                .contains(ADAPTER_VERSION)
+            text.contains("0.1.0") && text.contains(ADAPTER_VERSION),
+            "{text}"
         );
-        assert!(version_note(None).is_some());
+        let unknown = version_note(None).unwrap();
+        assert_eq!(unknown.found, None);
+        assert!(unknown.text().contains(ADAPTER_VERSION));
     }
 
     #[test]

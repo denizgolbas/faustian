@@ -84,7 +84,13 @@ async fn a_turn_failed_for_an_ended_sign_in_says_how_to_sign_in_again() {
     page_until(&c, &chat, |p| answered(p, "echo: hello")).await;
     let pid = std::fs::read_to_string(folder.join("stub.pid")).unwrap();
 
-    // The sign-in ended: how to sign in again, with the account's command.
+    // The sign-in ended: how to sign in again, with the account's command. Claude Code has run
+    // with the account's folder (it was signed in), so `/login` is typed in it.
+    std::fs::write(
+        root.path().join("accounts/claude/.claude.json"),
+        r#"{"hasCompletedOnboarding": true}"#,
+    )
+    .unwrap();
     c.call_raw("chat.send", json!({"chat": chat, "text": "auth-required"}))
         .await
         .unwrap();
@@ -100,6 +106,7 @@ async fn a_turn_failed_for_an_ended_sign_in_says_how_to_sign_in_again() {
         command.contains("CLAUDE_CONFIG_DIR") && command.ends_with("claude"),
         "{n}"
     );
+    assert_eq!(n["args"]["then"], "/login", "{n}");
     let text = n["text"].as_str().unwrap();
     assert!(
         text.contains("no longer signed in")

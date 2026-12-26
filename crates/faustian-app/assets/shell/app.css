@@ -79,7 +79,9 @@
   color: var(--tx);
   font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: pre-wrap;
-  word-break: break-all;
+  /* At a space first (a word cut in two reads as two words); inside one only when it does not
+     fit on a line. */
+  overflow-wrap: anywhere;
   text-align: left;
   user-select: text;
   -webkit-user-select: text;
@@ -129,23 +131,18 @@
   display: none !important;
 }
 
-/* The dialog's "Ekip" switch (v2's `team`: the agent may message the others and start helpers):
-   nothing takes it yet, so it is not shown until something does. */
-.ajanlar .na-modal .opts > .team,
-.ajanlar .na-modal .opts > .k:has(+ .team) {
-  display: none !important;
-}
-
 /* The dialog foot's "Ajanın adı:" while the shell pane gives no name (the hub names a new chat
    when it starts it): an empty label is not shown. */
 .ajanlar .na-modal .foot .nm:has(> b:empty) {
   display: none !important;
 }
 
-/* The dialog's "Otomatik" work mode (v2's `auto`, Claude Code's bypassPermissions): the hub does
-   not start a chat in it (it starts in the default and says why) and the chat's mode menu does
-   not offer it, so the dialog does not either. v2 draws the modes as "Her şeyi sor",
+/* The dialog's work modes that act without asking: "Otomatik" (v2's `auto`, Claude Code's
+   bypassPermissions) and "Düzenlemeleri onayla" (`edits`, acceptEdits). The hub does not start a
+   chat in either (it starts in the default and says why), so the dialog shows only the ones it
+   starts in: "Her şeyi sor" and "Önce plan". v2 draws the modes as "Her şeyi sor",
    ("Düzenlemeleri onayla",) "Otomatik", ("Önce plan"): the bracketed two only for Claude. */
+.ajanlar .na-modal .opts > .row > .seg > a:nth-child(2):nth-last-child(3),
 .ajanlar .na-modal .opts > .row > .seg > a:nth-child(3):nth-last-child(2),
 .ajanlar .na-modal .opts > .row > .seg > a:nth-child(2):last-child {
   display: none !important;

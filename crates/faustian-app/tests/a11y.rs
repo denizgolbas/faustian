@@ -375,16 +375,26 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
             "{:?}",
             names(&tree, "radiogroup")
         );
+        // (The work modes are two: the hub starts in "Her şeyi sor" and "Önce plan" only.)
         assert!(
-            with_role(&tree, "radio").len() >= 6,
+            with_role(&tree, "radio").len() >= 5,
             "{:?}",
             names(&tree, "radio")
         );
-        // Nor the "Ekip" switch (v2's `team`), which nothing takes yet (app.css).
+        // The "Ekip" switch: named by its label, off at first; the sentence beside it says what
+        // it does.
+        let team = node(&tree, "switch", "Ekip");
+        assert_eq!(team["name"], "Ekip", "{team}");
+        assert_eq!(team["st"]["checked"], "false", "{team}");
+        let hint = d.shell(
+            "const s = document.querySelector('.na-modal .team [role=switch]'); \
+             const d = document.getElementById(s.getAttribute('aria-describedby')); \
+             return d ? d.textContent : null;",
+        )?;
         assert!(
-            with_role(&tree, "switch").is_empty(),
-            "{:?}",
-            names(&tree, "switch")
+            hint.as_str()
+                .is_some_and(|t| t.starts_with("Bu ajan diğer ekip ajanlarına yazabilir")),
+            "{hint}"
         );
         let start = node(&tree, "button", "Başlat");
         assert_eq!(start["name"], "Başlat", "{start}");
@@ -1135,6 +1145,65 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
 /// request for a summary at a handover) carries whose it is before its time: a reader gets it
 /// by that name, not as the user's. The stand-in makes no such message, so the test draws one
 /// as v2 draws it, beside a real one of the user's.
+/// A question of the page's (v2's own box for "are you sure": deleting a chat, closing one
+/// whose agent is at work) for a keyboard and a reader: it is an alert dialog named by its
+/// title and described by the text under it, so both are said when it opens; focus goes into
+/// it and Tab stays among its buttons; Escape answers no and focus is in the list again.
+#[test]
+fn a_question_of_the_page_is_named_described_and_left_with_escape() {
+    const ASK_JS: &str = "const q = document.querySelector('.st-dialog'); \
+         if (!q) return { open: false, inList: !!document.activeElement.closest('#root .inbox') }; \
+         const by = q.getAttribute('aria-describedby'); const text = by && document.getElementById(by); \
+         const a = document.activeElement; \
+         return { open: true, role: q.getAttribute('role'), modal: q.getAttribute('aria-modal'), \
+           name: q.getAttribute('aria-label'), says: text ? text.textContent : null, \
+           inside: q.contains(a), on: a.textContent, \
+           buttons: [...q.querySelectorAll('button')].map((b) => b.textContent) };";
+    driven(|d| {
+        d.start_chat()?;
+        // The row's menu, then "Sil": the page asks before it deletes the chat.
+        d.shell("document.querySelector('#root .inbox .list > .it').focus(); return true;")?;
+        assert_eq!(d.shell(&press("F10", "F10", "shiftKey: true,"))?, true);
+        d.there("shell", "#root .rowmenu .fa-o")?;
+        d.shell(
+            "[...document.querySelectorAll('#root .rowmenu .o')]\
+               .find((o) => o.textContent.trim() === 'Sil').click(); return true;",
+        )?;
+        d.there("shell", ".st-dialog")?;
+        let q = d.shell(ASK_JS)?;
+        assert_eq!(
+            (&q["role"], &q["modal"]),
+            (&json!("alertdialog"), &json!("true")),
+            "{q}"
+        );
+        assert!(
+            q["name"].as_str().is_some_and(|n| !n.is_empty())
+                && q["says"].as_str().is_some_and(|t| t.contains("Chat 1")),
+            "the question is not named and described: {q}"
+        );
+        assert_eq!(q["inside"], true, "focus is not in the question: {q}");
+        let buttons = q["buttons"].as_array().cloned().unwrap_or_default();
+        assert_eq!(buttons.len(), 2, "{q}");
+        // Tab goes round its buttons and no further.
+        let mut seen = vec![q["on"].clone()];
+        for _ in 0..2 {
+            assert_eq!(d.shell(&press("Tab", "Tab", ""))?, true);
+            let at = d.shell(ASK_JS)?;
+            assert_eq!(at["inside"], true, "Tab left the question: {at}");
+            seen.push(at["on"].clone());
+        }
+        assert_eq!(seen[0], seen[2], "Tab did not come round: {seen:?}");
+        assert_ne!(seen[0], seen[1], "{seen:?}");
+        // Escape: no; the chat is still there and focus is in the list.
+        d.shell(&press("Escape", "Escape", ""))?;
+        d.there("shell", "body:not(:has(.st-dialog))")?;
+        let after = d.shell(ASK_JS)?;
+        assert_eq!(after, json!({"open": false, "inList": true}));
+        d.there("shell", "#root .inbox .list > .it")?;
+        Ok(())
+    });
+}
+
 /// What v2 keeps closed under a label until it is clicked (a notice's detail, "Ayrıntı": the
 /// words of an agent that did not start; the same box holds a thought, the MCP line's reasons
 /// and a summary), without a mouse and for a reader: it is a Tab stop and a button named by

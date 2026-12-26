@@ -60,8 +60,9 @@
 //!   the turn stops or ends are answered "cancelled".
 //! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn, signIn?, plan?, running,
 //!   models, model, levels, level, limit?, resetsAt?}]}` (folders
-//!   under `<root>/accounts`); one not signed in has `signIn: {command, then}`, the command to
-//!   paste in a terminal and what to type in it after (`/login`); one whose last turn stopped
+//!   under `<root>/accounts`); one not signed in has `signIn: {command, then?}`, the command to
+//!   paste in a terminal and what to type in it after (`/login`; none in a fresh folder: Claude
+//!   Code opens on its sign-in by itself); one whose last turn stopped
 //!   at its usage limit has `limit: true` (and `resetsAt`, ms, when the agent said) until then;
 //!   `rateLimit {status, type?, utilization?, resetsAt?, seenAt}`: what its agents last said of
 //!   its rate limit (Claude Code's rate limit events), since the hub started.
@@ -366,27 +367,55 @@ pub struct Hub {
     save_wanted: Arc<tokio::sync::Notify>,
     /// The accounts signed in when last looked ([`Hub::accounts_seen`]).
     signed_in: Mutex<std::collections::BTreeSet<String>>,
+    /// What each account's agents last said it is signed in as ([`AgentEvent::Auth`]), by
+    /// account; locked alone, never with another lock held.
+    auth: Mutex<BTreeMap<String, AuthSeen>>,
     /// Whether the hub still takes new connections ([`Hub::not_listening`]): `hub.stop` is
     /// answered once it does not.
     listening: watch::Sender<bool>,
 }
 
+/// What an account's agent last said it is signed in as (Claude's adapter's
+/// `_auth/status_update`: [`AgentEvent::Auth`]), kept while the account's `.claude.json` is as it
+/// was then (`stamp`, its time of change): a sign-in or out in a terminal writes it, and the
+/// file says again until an agent says otherwise. Nothing is read from the keychain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AuthSeen {
+    kind: String,
+    label: String,
+    stamp: Option<std::time::SystemTime>,
+}
+
+impl AuthSeen {
+    fn signed_in(&self) -> bool {
+        self.kind != "none"
+    }
+}
+
+/// When the account folder's `.claude.json` last changed; none when it is not there.
+fn claude_json_stamp(dir: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(dir.join(".claude.json"))
+        .and_then(|m| m.modified())
+        .ok()
+}
+
 /// Why a chat with `account` cannot start: Claude Code was never signed in with its folder (the
-/// agent would fail later with a less clear error). The stand-in agent (tests) needs no sign-in.
-fn sign_in_needed(root: &Path, account: &str) -> Option<Notice> {
+/// agent would fail later with a less clear error), as `signed_in` says ([`Hub::may_start_as`]).
+/// The stand-in agent (tests) needs no sign-in.
+fn sign_in_needed(root: &Path, account: &str, signed_in: bool) -> Option<Notice> {
     if std::env::var_os(agent::TEST_ACP_ENV).is_some_and(|v| !v.is_empty())
         && std::env::var_os(TEST_SIGN_IN_ENV).is_none_or(|v| v != "1")
     {
         return None;
     }
     let dir = agent::account_dir(root, account);
-    (!agent::signed_in(&dir)).then(|| {
+    (!signed_in).then(|| {
         Notice::new(
             "sign_in_needed",
-            json!({"account": account, "command": agent::sign_in_command(&dir)}),
+            json!({"account": account, "command": agent::sign_in_command(&dir), "then": agent::sign_in_then(&dir).unwrap_or_default()}),
             format!(
-                "The account \"{account}\" is not signed in to Claude Code yet. Sign in once in a terminal: {}. Then send your message again.",
-                agent::sign_in_hint(&dir)
+                "The account \"{account}\" is not signed in to Claude Code yet. Sign in once in a terminal: {}",
+                sign_in_then_again(&dir)
             ),
         )
     })
@@ -418,31 +447,38 @@ fn did_not_start_kind(e: &agent::AgentError) -> Map<String, Value> {
 /// (the sign-in command runs it; signed in, the adapter does with its bundled copy), Node.js,
 /// then the adapter. Its command alone, not the next steps' ([`agent::setup`]: nothing with the
 /// stand-in agent).
-fn setup_needed(root: &Path, account: &str) -> Option<Notice> {
+fn setup_needed(root: &Path, signed_in: bool) -> Option<Notice> {
     let needs = agent::setup(root);
-    let signed_in = || agent::signed_in(&agent::account_dir(root, account));
     let need = ["claude", "node", "adapter"]
         .into_iter()
-        .filter(|w| *w != "claude" || !signed_in())
+        .filter(|w| *w != "claude" || !signed_in)
         .find_map(|w| needs.iter().find(|n| n.what == w))?;
+    // A command is followed by spaces, never by a period: copied with one it breaks (npm reads
+    // `@0.116.0.` as the version).
     let how = match (&need.command, need.url) {
-        (Some(c), _) => format!("Install it in a terminal: {c}"),
-        (None, Some(u)) => format!("Install it as {u} says"),
-        (None, None) => "Install it".into(),
+        (Some(c), Some(u)) => format!("Install it as {u} says, or in a terminal: {c}{THEN_AGAIN}"),
+        (Some(c), None) => format!("Install it in a terminal: {c}{THEN_AGAIN}"),
+        (None, Some(u)) => then_again(&format!("Install it as {u} says")),
+        (None, None) => then_again("Install it"),
     };
     let what = match need.what {
         "claude" => "Claude Code (the `claude` command) is not installed; signing in needs it.",
         "node" => "Node.js (`node`) was not found; Claude Code's adapter runs on it.",
         _ => "Claude Code's ACP adapter is not installed.",
     };
+    let looked = need
+        .looked
+        .map(|l| format!(" Looked in: {l}."))
+        .unwrap_or_default();
     Some(Notice::new(
         "setup_needed",
         json!({
             "what": need.what,
             "command": need.command.clone().unwrap_or_default(),
             "url": need.url.unwrap_or_default(),
+            "looked": need.looked.unwrap_or_default(),
         }),
-        then_again(&format!("{what} {how}")),
+        format!("{what}{looked} {how}"),
     ))
 }
 
@@ -954,6 +990,10 @@ fn places_home(home: Option<&Path>, root: &Path) -> Option<std::path::PathBuf> {
         .then(|| home.to_path_buf())
 }
 
+/// What follows a command to paste in a notice: spaces, then "Then send your message again."
+/// (a period right after the command would be copied with it).
+const THEN_AGAIN: &str = "   Then send your message again.";
+
 /// `text` as a sentence, then "Then send your message again."
 fn then_again(text: &str) -> String {
     let t = text.trim_end();
@@ -964,7 +1004,7 @@ fn then_again(text: &str) -> String {
 /// What to do when the agent itself would not start or answer.
 fn reinstall_hint(root: &Path) -> String {
     format!(
-        "If it keeps happening, reinstall Claude Code's adapter: {}. Then send your message again.",
+        "If it keeps happening, reinstall Claude Code's adapter: {}{THEN_AGAIN}",
         agent::install_hint(root)
     )
 }
@@ -976,19 +1016,31 @@ fn sign_in_again(root: &Path, account: &str, error: &str) -> Notice {
     let dir = agent::account_dir(root, account);
     Notice::new(
         "sign_in_again",
-        json!({"account": account, "command": agent::sign_in_command(&dir), "error": error}),
+        json!({"account": account, "command": agent::sign_in_command(&dir), "then": agent::sign_in_then(&dir).unwrap_or_default(), "error": error}),
         format!(
-            "The account \"{account}\" is no longer signed in to Claude Code. Sign in again in a terminal: {}. Then send your message again.",
-            agent::sign_in_hint(&dir)
+            "The account \"{account}\" is no longer signed in to Claude Code. Sign in again in a terminal: {}",
+            sign_in_then_again(&dir)
         ),
     )
 }
 
 fn session_hint(root: &Path, account: &str) -> String {
     format!(
-        "If the account's sign-in expired, sign in again in a terminal: {}. Then send your message again.",
-        agent::sign_in_hint(&agent::account_dir(root, account))
+        "If the account's sign-in expired, sign in again in a terminal: {}",
+        sign_in_then_again(&agent::account_dir(root, account))
     )
+}
+
+/// The sign-in's command, what to type in it where it is needed ([`agent::sign_in_then`]), then
+/// "Then send your message again.": after spaces when the command is last, so no period is
+/// copied with it.
+fn sign_in_then_again(dir: &Path) -> String {
+    let hint = agent::sign_in_hint(dir);
+    if agent::sign_in_then(dir).is_some() {
+        then_again(&hint)
+    } else {
+        format!("{hint}{THEN_AGAIN}")
+    }
 }
 
 /// A nickname argument: trimmed, `None` when absent or empty, refused over 200 characters.
@@ -1058,6 +1110,7 @@ impl Hub {
             saving: Mutex::new(()),
             save_wanted: Arc::new(tokio::sync::Notify::new()),
             signed_in: Mutex::new(signed_in(root)),
+            auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
         })
     }
@@ -1662,8 +1715,9 @@ impl Hub {
         };
         // What is missing, one step at a time and each with its own command: the `claude`
         // command (the sign-in runs it), what the adapter needs, then the sign-in.
-        if let Some(why) =
-            setup_needed(&self.root, &account).or_else(|| sign_in_needed(&self.root, &account))
+        let signed_in = self.may_start_as(&account);
+        if let Some(why) = setup_needed(&self.root, signed_in)
+            .or_else(|| sign_in_needed(&self.root, &account, signed_in))
         {
             return fail(&self, why);
         }
@@ -1691,6 +1745,21 @@ impl Hub {
             );
         }
         self.with_chat(&key, |e| {
+            if let Some(v) = &spec.version {
+                e.chat.notice(&Notice::new(
+                    "adapter_version",
+                    json!({
+                        "found": v.found,
+                        "tried": agent::ADAPTER_VERSION,
+                        "install": agent::install_hint(&self.root),
+                    }),
+                    format!(
+                        "{} If something does not work, install that one: {}",
+                        v.text(),
+                        agent::install_hint(&self.root)
+                    ),
+                ));
+            }
             for n in &spec.notes {
                 e.chat
                     .notice(&Notice::new("agent_note", json!({"note": n}), n.clone()));
@@ -1830,6 +1899,7 @@ impl Hub {
                 json!({
                     "error": e.to_string(),
                     "command": agent::sign_in_command(&agent::account_dir(&self.root, &account)),
+                    "then": agent::sign_in_then(&agent::account_dir(&self.root, &account)).unwrap_or_default(),
                 }),
                 format!(
                     "The agent could not open a session: {e}. {}",
@@ -2423,6 +2493,9 @@ impl Hub {
     }
 
     fn on_agent(self: &Arc<Self>, key: &str, ev: AgentEvent) {
+        if let AgentEvent::Auth { kind, label } = ev {
+            return self.auth_seen(key, kind, label);
+        }
         let turn_over = self
             .with_chat(key, |e| {
                 // The agent also sends its subagents' own sessions' updates: their tool calls go in
@@ -3071,6 +3144,25 @@ impl Hub {
                 rows = agent::list_accounts(&self.root);
             }
         }
+        // What its agents said it is signed in as goes over what its folder says.
+        for row in &mut rows {
+            let id = row["id"].as_str().unwrap_or("").to_string();
+            let Some(said) = self.auth_said(&id) else {
+                continue;
+            };
+            let dir = agent::account_dir(&self.root, &id);
+            row["signedIn"] = json!(said.signed_in());
+            row["auth"] = json!({"kind": said.kind, "label": said.label});
+            if said.signed_in() {
+                row.as_object_mut().map(|r| r.remove("signIn"));
+            } else if row.get("signIn").is_none() {
+                let mut how = json!({"command": agent::sign_in_command(&dir)});
+                if let Some(then) = agent::sign_in_then(&dir) {
+                    how["then"] = json!(then);
+                }
+                row["signIn"] = how;
+            }
+        }
         let chats = self.chats.lock().unwrap();
         let latest = |account: Option<&str>| {
             chats
@@ -3205,10 +3297,26 @@ impl Hub {
     /// of it starts once more (still not signed in, or failing otherwise, it says so again and
     /// waits for the user).
     pub fn accounts_seen(self: &Arc<Self>) {
-        let now = signed_in(&self.root);
+        self.accounts_looked(false);
+    }
+
+    /// [`Hub::accounts_seen`]; `changed`: something of an account changed though who is signed
+    /// in may not have (what an agent said it is signed in as), so `accounts.changed` goes all
+    /// the same.
+    fn accounts_looked(self: &Arc<Self>, changed: bool) {
+        // As accounts.list says it, without making the default account's folder.
+        let now: std::collections::BTreeSet<String> = agent::list_accounts(&self.root)
+            .iter()
+            .filter_map(|r| {
+                let id = r["id"].as_str()?;
+                let file = r["signedIn"] == true;
+                let yes = self.auth_said(id).map_or(file, |a| a.signed_in());
+                yes.then(|| id.to_string())
+            })
+            .collect();
         let became: Vec<String> = {
             let mut last = self.signed_in.lock().unwrap();
-            if *last == now {
+            if *last == now && !changed {
                 return;
             }
             let became = now.difference(&last).cloned().collect();
@@ -3226,6 +3334,45 @@ impl Hub {
             {
                 self.start_again(e);
             }
+        }
+    }
+
+    /// What `account`'s agents last said it is signed in as, while its `.claude.json` has not
+    /// changed since ([`AuthSeen`]).
+    fn auth_said(&self, account: &str) -> Option<AuthSeen> {
+        let stamp = claude_json_stamp(&agent::account_dir(&self.root, account));
+        self.auth
+            .lock()
+            .unwrap()
+            .get(account)
+            .filter(|a| a.stamp == stamp)
+            .cloned()
+    }
+
+    /// Whether a chat with `account` may start without a sign-in first: its folder says it is
+    /// signed in, or its agents said so (an API key, say). What they said only lets a start go
+    /// on, never stops one: an account signed in again in a terminal since is not held back,
+    /// and an ended sign-in fails the turn with how to sign in again.
+    fn may_start_as(&self, account: &str) -> bool {
+        agent::signed_in(&agent::account_dir(&self.root, account))
+            || self.auth_said(account).is_some_and(|a| a.signed_in())
+    }
+
+    /// A chat's agent said who it is signed in as ([`AgentEvent::Auth`]): kept for its account,
+    /// and `accounts.changed` goes when that changed; chats waiting for its sign-in start once
+    /// more when it is signed in now.
+    fn auth_seen(self: &Arc<Self>, key: &str, kind: String, label: String) {
+        let Some(account) = self.with_chat(key, |e| e.chat.account.clone()) else {
+            return;
+        };
+        let seen = AuthSeen {
+            kind,
+            label,
+            stamp: claude_json_stamp(&agent::account_dir(&self.root, &account)),
+        };
+        let before = self.auth.lock().unwrap().insert(account, seen.clone());
+        if before.as_ref() != Some(&seen) {
+            self.accounts_looked(true);
         }
     }
 

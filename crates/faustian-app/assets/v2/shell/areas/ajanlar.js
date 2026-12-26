@@ -1172,6 +1172,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   function startNew() {
     if (!nw || nw.busy) { return; }
     if (!nw.account) { nw.error = 'Bir hesap seç.'; drawNew(); return; }
+    const lacks = nw.data.accounts.find((a) => a.id === nw.account);
+    if (nw.where === 'here' && lacks && lacks.setup) { nw.error = ''; drawNew(); return; }
     if (nw.where === 'here' && signedOut(nw.data.accounts.find((a) => a.id === nw.account))) { nw.error = 'Bu hesabın oturumu kapalı: önce giriş yap.'; drawNew(); return; }
     nw.busy = true;
     nw.error = '';
@@ -1291,6 +1293,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       const opens = a.opens ? `${SHORT_DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}` : '';
       const left = LIMIT_FULL(a) ? el('span', 'err', 'Limit doldu')
         : a.read === false ? el('span', null, 'Okunuyor…')
+          // What this computer lacks first (`setup`): the sign-in is for after it.
+          : nw.where === 'here' && a.setup ? el('span', 'err', `Kurulum gerekli · ${({ claude: 'Claude Code', node: 'Node.js', adapter: 'bağdaştırıcı' })[a.setup.what] || a.setup.what}`)
           : !a.signedIn ? el('span', 'err', a.expired ? 'Oturum kapalı · süresi doldu' : 'Oturum kapalı')
             // A zero balance is said as it is, with what still works; the card stays usable.
             : a.noCredit ? el('span', null, a.balance || 'Bakiye 0 · ücretsiz modeller kullanılabilir')
@@ -1391,12 +1395,14 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const name = el('span', 'faint nm');
     name.append(document.createTextNode('Ajanın adı: '), b(D.nickname));
     // A signed-out account starts nothing: the dialog offers its sign-in (the Accounts panel's) instead.
-    const out = nw.where === 'here' && signedOut(account);
-    const go = out ? btn('Giriş yap', 'primary', () => post({ op: 'newSignIn', account: account.id })) : btn('', 'primary', startNew);
-    if (!out) { go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘⏎' : 'Ctrl+⏎')])); }
+    // What this computer still lacks for it comes first (`setup`): the step, and a look again.
+    const need = nw.where === 'here' && account && account.setup ? account.setup : null;
+    const out = !need && nw.where === 'here' && signedOut(account);
+    const go = need ? btn('Yeniden denetle', 'primary', () => post({ op: 'newSetupCheck' })) : out ? btn('Giriş yap', 'primary', () => post({ op: 'newSignIn', account: account.id })) : btn('', 'primary', startNew);
+    if (!out && !need) { go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘⏎' : 'Ctrl+⏎')])); }
     go.disabled = nw.busy || !nw.account;
     foot.append(job, el('span', 'grow'));
-    if (nw.error) { foot.append(el('span', 'err', nw.error)); } else if (out) { foot.append(el('span', 'err', 'Bu hesabın oturumu kapalı.')); }
+    if (nw.error) { foot.append(el('span', 'err', nw.error)); } else if (need) { const st = el('div', 'err fa-setup-step', need.text); if (need.command) { const box = el('div', 'fa-cmd-box'); const cp = el('button', 'copy', 'Kopyala'); cp.type = 'button'; cp.setAttribute('aria-label', 'Komutu kopyala'); box.append(el('pre', 'fa-cmd', need.command), cp); st.append(box); } foot.append(st); } else if (out) { foot.append(el('span', 'err', 'Bu hesabın oturumu kapalı.')); }
     foot.append(name, btn('Vazgeç', '', closeNew), go);
     modal.append(foot);
     const keep = document.activeElement && scrim.contains(document.activeElement) ? document.activeElement.className : '';

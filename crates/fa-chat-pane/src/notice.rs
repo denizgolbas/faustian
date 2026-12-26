@@ -12,9 +12,24 @@ use crate::outcome::{Lang, language, opens_at};
 
 /// `item` as the page gets it: a notice's `text` in the user's language when its code is known.
 /// An agent that did not start says why in short, and what to do; the agent's own words are its
-/// `detail`, under a closed "Ayrıntı" (`detailLabel`) on the page.
+/// `detail`, under a closed "Ayrıntı" (`detailLabel`) on the page. A notice that asks for a
+/// command in a terminal has it as `command` too, to copy.
 pub fn for_page(item: &Value) -> Value {
     let mut out = item.clone();
+    // The command a notice asks to run in a terminal, on its own under the line with a
+    // "Kopyala" (the page's `copyCode`): to install, to sign in, to reinstall the adapter.
+    let command = match item["code"].as_str() {
+        Some("setup_needed" | "sign_in_needed" | "sign_in_again" | "session_failed") => {
+            &item["args"]["command"]
+        }
+        Some("agent_did_not_start" | "agent_too_slow" | "adapter_version") => {
+            &item["args"]["install"]
+        }
+        _ => &Value::Null,
+    };
+    if let Some(c) = command.as_str().map(str::trim).filter(|c| !c.is_empty()) {
+        out["command"] = Value::String(c.to_string());
+    }
     if item["code"] == "agent_did_not_start"
         && let Some((text, detail)) = did_not_start(language(), &item["args"])
     {
@@ -124,23 +139,214 @@ pub fn did_not_start(lang: Lang, args: &Value) -> Option<(String, String)> {
         ("other", _, false) => "The agent did not start.".into(),
         _ => return None,
     };
-    let then = if tr {
-        format!("Sürerse Claude Code bağdaştırıcısını yeniden kur: {install}. {AGAIN}")
-    } else {
-        format!(
-            "If it keeps happening, reinstall Claude Code's adapter: {install}. Then send your \
-             message again."
-        )
-    };
-    Some((format!("{why} {then}"), error.trim().to_string()))
+    if install.trim().is_empty() {
+        return None;
+    }
+    Some((
+        format!("{why} {}", reinstall(lang)),
+        error.trim().to_string(),
+    ))
 }
 
-/// What comes after a command to sign in with.
-const THEN_LOGIN: &str = if cfg!(windows) {
-    "   (PowerShell) Claude açılınca /login yaz"
-} else {
-    "   Claude açılınca /login yaz"
-};
+/// How to run the command a notice asks for. The command is not in the line: the page draws it
+/// on its own under it, to copy as it is ([`for_page`]'s `command`; a stop after it in the line
+/// went with it).
+fn run_below(lang: Lang) -> &'static str {
+    match (lang, cfg!(windows)) {
+        (Lang::Tr, false) => "bir terminalde aşağıdaki komutu çalıştır",
+        (Lang::Tr, true) => "PowerShell'de aşağıdaki komutu çalıştır",
+        (Lang::En, false) => "run the command below in a terminal",
+        (Lang::En, true) => "run the command below in PowerShell",
+    }
+}
+
+/// Reinstalling the adapter, with the command below, then sending again.
+fn reinstall(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Tr => {
+            "Sürerse Claude Code bağdaştırıcısını aşağıdaki komutla yeniden kur. Sonra mesajını \
+             yeniden gönder."
+        }
+        Lang::En => {
+            "If it keeps happening, reinstall Claude Code's adapter with the command below. \
+             Then send your message again."
+        }
+    }
+}
+
+/// The lines of the notices that ask for a command in a terminal, in both languages (the hub's
+/// own English line has the command in it): to sign in, to install what is lacking, to
+/// reinstall the adapter. The command is drawn under the line ([`run_below`]); `None` without
+/// it (the hub's line stays), but for a step the hub says only the page of.
+fn command_words(lang: Lang, code: &str, args: &Value) -> Option<String> {
+    let s = |key: &str| args[key].as_str();
+    let command = || s("command").filter(|c| !c.trim().is_empty());
+    let install = || s("install").filter(|c| !c.trim().is_empty());
+    let tr = lang == Lang::Tr;
+    let run = run_below(lang);
+    let again = if tr {
+        "Sonra mesajını yeniden gönder."
+    } else {
+        "Then send your message again."
+    };
+    // What to type once Claude Code is open: `/login`, or nothing in a fresh account folder,
+    // where it opens on its sign-in by itself (`then` empty; an older hub does not say: /login).
+    let fresh = s("then").is_some_and(|t| t.trim().is_empty());
+    let login = |to: &str, tr_to: &str| {
+        command()?;
+        Some(match (tr, fresh) {
+            (true, false) => format!("{tr_to} {run}, Claude açılınca /login yaz. {again}"),
+            (true, true) => format!("{tr_to} {run}; Claude giriş ekranını açar. {again}"),
+            (false, false) => format!("{to}, {run}, and type /login when Claude opens. {again}"),
+            (false, true) => format!("{to}, {run}; Claude opens on its sign-in. {again}"),
+        })
+    };
+    // A sentence's end after words that are not ours (an error's text may have its own stop).
+    let stop = |text: &str| {
+        let t = text.trim_end();
+        if t.ends_with(['.', '!', '?']) {
+            t.to_string()
+        } else {
+            format!("{t}.")
+        }
+    };
+    Some(match code {
+        "sign_in_needed" => {
+            let a = s("account")?;
+            let then = login("To sign in", "Giriş için")?;
+            if tr {
+                format!("\"{a}\" hesabı Claude Code'a henüz giriş yapmamış. {then}")
+            } else {
+                format!("The account \"{a}\" is not signed in to Claude Code yet. {then}")
+            }
+        }
+        // The account's sign-in ended while its chat was at work (it ran out, or the owner
+        // signed out in a terminal): the turn ended for it. What the agent said of it
+        // (`error`) is the detail's, not this line's.
+        "sign_in_again" => {
+            let a = s("account")?;
+            let then = login("To sign in again", "Yeniden giriş için")?;
+            if tr {
+                format!("\"{a}\" hesabının Claude Code girişi sona ermiş. {then}")
+            } else {
+                format!("The Claude Code sign-in of the account \"{a}\" has ended. {then}")
+            }
+        }
+        "session_failed" => {
+            let e = stop(s("error")?);
+            let then = login(
+                "If the account's sign-in has expired, to sign in again",
+                "Hesabın girişinin süresi dolduysa yeniden giriş için",
+            )?;
+            if tr {
+                format!("Ajan oturumunu başlatamadı: {e} {then}")
+            } else {
+                format!("The agent could not start its session: {e} {then}")
+            }
+        }
+        // What the computer still lacks for an agent to start, one step at a time (the
+        // `claude` command, Node.js, the adapter; then the sign-in, above): the thing, and how
+        // to install it: the command for a terminal, and the page that says how when there is
+        // one too (Node.js: not everyone has Homebrew), else the page alone.
+        "setup_needed" => {
+            let what = match (s("what")?, tr) {
+                ("claude", true) => {
+                    "Claude Code (`claude` komutu) kurulu değil; giriş için gerekli."
+                }
+                ("claude", false) => {
+                    "Claude Code (the `claude` command) is not installed; signing in needs it."
+                }
+                ("node", true) => {
+                    "Node.js (`node`) bulunamadı; Claude Code'un bağdaştırıcısı onunla çalışıyor."
+                }
+                ("node", false) => {
+                    "Node.js (`node`) was not found; Claude Code's adapter runs on it."
+                }
+                ("adapter", true) => "Claude Code'un ACP bağdaştırıcısı kurulu değil.",
+                ("adapter", false) => "Claude Code's ACP adapter is not installed.",
+                _ => return None,
+            };
+            let url = s("url").filter(|u| !u.trim().is_empty());
+            let how = match (command(), url, tr) {
+                (Some(_), Some(u), true) => {
+                    format!("Kurmak için {run} (ya da başka bir yol için {u} sayfasına bak).")
+                }
+                (Some(_), Some(u), false) => {
+                    format!("To install it, {run} (or see {u} for another way).")
+                }
+                (Some(_), None, true) => format!("Kurmak için {run}."),
+                (Some(_), None, false) => format!("To install it, {run}."),
+                (None, Some(u), true) => format!("{u} sayfasındaki gibi kur."),
+                (None, Some(u), false) => format!("See {u} for how to install it."),
+                (None, None, true) => "Kur.".to_string(),
+                (None, None, false) => "Install it.".to_string(),
+            };
+            format!("{what} {how} {again}")
+        }
+        "agent_did_not_start" => {
+            install()?;
+            let e = stop(s("error")?);
+            if tr {
+                format!("Ajan başlamadı: {e} {}", reinstall(lang))
+            } else {
+                format!("The agent did not start: {e} {}", reinstall(lang))
+            }
+        }
+        // The adapter installed is of another version than the one Faustian is tried with
+        // (`found`: null when its package does not say): said once a start, with the command
+        // that installs the one tried.
+        "adapter_version" => {
+            install()?;
+            let tried = s("tried")?;
+            let found = s("found").filter(|f| !f.trim().is_empty());
+            match (found, tr) {
+                (Some(f), true) => format!(
+                    "Claude Code'un kurulu ACP bağdaştırıcısı {f} sürümünde; Faustian {tried} ile \
+                     denendi. Bir şey çalışmazsa bu sürümü aşağıdaki komutla kur."
+                ),
+                (None, true) => format!(
+                    "Claude Code'un kurulu ACP bağdaştırıcısı sürümünü söylemiyor; Faustian \
+                     {tried} ile denendi. Bir şey çalışmazsa bu sürümü aşağıdaki komutla kur."
+                ),
+                (Some(f), false) => format!(
+                    "Claude Code's ACP adapter {f} is installed; Faustian is tried with {tried}. \
+                     If something does not work, install that one with the command below."
+                ),
+                (None, false) => format!(
+                    "The installed Claude Code ACP adapter does not say its version; Faustian \
+                     is tried with {tried}. If something does not work, install that one with \
+                     the command below."
+                ),
+            }
+        }
+        "agent_too_slow" => {
+            install()?;
+            let seconds = args["seconds"].as_f64()?;
+            let during = match (s("during")?, tr) {
+                ("starting", true) => "başlarken",
+                ("loading", true) => "önceki oturumunu alırken",
+                ("opening", true) => "oturumunu başlatırken",
+                ("starting", false) => "starting",
+                ("loading", false) => "loading its previous session",
+                ("opening", false) => "opening its session",
+                _ => return None,
+            };
+            if tr {
+                format!(
+                    "Ajan {during} {seconds} saniye içinde cevap vermedi. {}",
+                    reinstall(lang)
+                )
+            } else {
+                format!(
+                    "The agent did not answer within {seconds} seconds while {during}. {}",
+                    reinstall(lang)
+                )
+            }
+        }
+        _ => return None,
+    })
+}
+
 const AGAIN: &str = "Sonra mesajını yeniden gönder.";
 const ANEW: &str = "Yeniden başlatmak için mesajını yeniden gönder.";
 
@@ -175,6 +381,18 @@ pub fn words_at(
             (Lang::En, None) => "The account's usage limit is reached.".to_string(),
         });
     }
+    if matches!(
+        code,
+        "sign_in_needed"
+            | "sign_in_again"
+            | "session_failed"
+            | "setup_needed"
+            | "agent_did_not_start"
+            | "agent_too_slow"
+            | "adapter_version"
+    ) {
+        return command_words(lang, code, args);
+    }
     if lang == Lang::En {
         return None;
     }
@@ -188,9 +406,6 @@ pub fn words_at(
             format!("{t}.")
         }
     };
-    let reinstall = |install: &str| {
-        format!("Sürerse Claude Code bağdaştırıcısını yeniden kur: {install}. {AGAIN}")
-    };
     // (name, Name) of a setting's kind.
     let kind = |k: &str| match k {
         "model" => Some(("model", "Model")),
@@ -199,59 +414,7 @@ pub fn words_at(
         _ => None,
     };
     Some(match code {
-        "sign_in_needed" => format!(
-            "\"{}\" hesabı Claude Code'a henüz giriş yapmamış. Bir terminalde şunu çalıştır: \
-             {}{THEN_LOGIN}. {AGAIN}",
-            s("account")?,
-            s("command")?
-        ),
-        // The account's sign-in ended while its chat was at work (it ran out, or the owner
-        // signed out in a terminal): the turn ended for it. What the agent said of it
-        // (`error`) is the detail's, not this line's.
-        "sign_in_again" => format!(
-            "\"{}\" hesabının Claude Code girişi sona ermiş. Bir terminalde yeniden giriş yap: \
-             {}{THEN_LOGIN}. {AGAIN}",
-            s("account")?,
-            s("command")?
-        ),
-        // What the computer still lacks for an agent to start, one step at a time (the
-        // `claude` command, Node.js, the adapter; then the sign-in, above): the thing, and how
-        // to install it (a command for a terminal, else the page that says how).
-        "setup_needed" => {
-            let what = match s("what")? {
-                "claude" => "Claude Code (`claude` komutu) kurulu değil; giriş için gerekli.",
-                "node" => {
-                    "Node.js (`node`) bulunamadı; Claude Code'un bağdaştırıcısı onunla çalışıyor."
-                }
-                "adapter" => "Claude Code'un ACP bağdaştırıcısı kurulu değil.",
-                _ => return None,
-            };
-            let how = match (s("command")?, s("url")?) {
-                ("", "") => "Kur.".to_string(),
-                ("", url) => format!("{url} sayfasındaki gibi kur."),
-                (command, _) => format!("Terminalde kur: {command}."),
-            };
-            format!("{what} {how} {AGAIN}")
-        }
         "start_failed" => format!("Ajan başlatılamadı: {} {AGAIN}", stop(s("error")?)),
-        "agent_did_not_start" => format!(
-            "Ajan başlamadı: {} {}",
-            stop(s("error")?),
-            reinstall(s("install")?)
-        ),
-        "agent_too_slow" => {
-            let during = match s("during")? {
-                "starting" => "başlarken",
-                "loading" => "önceki oturumunu alırken",
-                "opening" => "oturumunu başlatırken",
-                _ => return None,
-            };
-            format!(
-                "Ajan {during} {} saniye içinde cevap vermedi. {}",
-                args["seconds"].as_f64()?,
-                reinstall(s("install")?)
-            )
-        }
         "session_not_resumed" => {
             let then = "yukarıdaki konuşma olmadan yeni bir oturum başlatıyor.";
             match s("error")? {
@@ -259,12 +422,6 @@ pub fn words_at(
                 e => format!("Ajan önceki oturumunu sürdüremedi ({e}); {then}"),
             }
         }
-        "session_failed" => format!(
-            "Ajan oturumunu başlatamadı: {} Hesabın girişinin süresi dolduysa bir terminalde yeniden \
-             giriş yap: {}{THEN_LOGIN}. {AGAIN}",
-            stop(s("error")?),
-            s("command")?
-        ),
         "auto_mode_stuck" => {
             let why = match s("error")? {
                 "" => String::new(),
@@ -397,46 +554,57 @@ mod tests {
             tr("agent_exited", json!({"code": null, "error": "boom"})).as_deref(),
             Some("Ajan süreci kapandı: boom. Yeniden başlatmak için mesajını yeniden gönder.")
         );
+        // A command to run in a terminal is not in the line (a stop after it went with it when
+        // copied): the page draws it under the line, `command`.
+        let run = run_below(Lang::Tr);
         let sign_in = tr(
             "sign_in_needed",
             json!({"account": "is", "command": "CLAUDE_CONFIG_DIR='/x' claude"}),
         )
         .unwrap();
-        assert!(
-            sign_in.starts_with("\"is\" hesabı Claude Code'a henüz giriş yapmamış.")
-                && sign_in.contains("CLAUDE_CONFIG_DIR='/x' claude   ")
-                && sign_in.contains("/login")
-                && sign_in.ends_with("Sonra mesajını yeniden gönder."),
-            "{sign_in}"
+        assert_eq!(
+            sign_in,
+            format!(
+                "\"is\" hesabı Claude Code'a henüz giriş yapmamış. Giriş için {run}, Claude \
+                 açılınca /login yaz. Sonra mesajını yeniden gönder."
+            )
         );
-        // The sign-in that ended while the chat was at work: the same command and hint.
+        // The sign-in that ended while the chat was at work: the same hint.
         let again = tr(
             "sign_in_again",
             json!({"account": "is", "command": "CLAUDE_CONFIG_DIR='/x' claude",
                 "error": "the agent answered with error -32000: Authentication required"}),
         )
         .unwrap();
-        assert!(
-            again.starts_with(
-                "\"is\" hesabının Claude Code girişi sona ermiş. Bir terminalde yeniden giriş \
-                 yap: CLAUDE_CONFIG_DIR='/x' claude   "
-            ) && again.contains("/login")
-                && again.ends_with("Sonra mesajını yeniden gönder.")
-                && !again.contains("-32000"),
-            "{again}"
+        assert_eq!(
+            again,
+            format!(
+                "\"is\" hesabının Claude Code girişi sona ermiş. Yeniden giriş için {run}, \
+                 Claude açılınca /login yaz. Sonra mesajını yeniden gönder."
+            )
         );
-        // What is still to install, a step at a time: with the command for a terminal when
-        // the hub has one, else the page that says how.
+        // What is still to install, a step at a time: the command for a terminal when the hub
+        // has one, and the page that says how when it has one too; else the page.
         assert_eq!(
             tr(
                 "setup_needed",
                 json!({"what": "claude", "command": "curl -fsSL https://claude.ai/install.sh | bash", "url": ""})
-            )
-            .as_deref(),
-            Some(
-                "Claude Code (`claude` komutu) kurulu değil; giriş için gerekli. Terminalde kur: \
-                 curl -fsSL https://claude.ai/install.sh | bash. Sonra mesajını yeniden gönder."
-            )
+            ),
+            Some(format!(
+                "Claude Code (`claude` komutu) kurulu değil; giriş için gerekli. Kurmak için \
+                 {run}. Sonra mesajını yeniden gönder."
+            ))
+        );
+        assert_eq!(
+            tr(
+                "setup_needed",
+                json!({"what": "node", "command": "brew install node", "url": "https://nodejs.org"})
+            ),
+            Some(format!(
+                "Node.js (`node`) bulunamadı; Claude Code'un bağdaştırıcısı onunla çalışıyor. \
+                 Kurmak için {run} (ya da başka bir yol için https://nodejs.org sayfasına bak). \
+                 Sonra mesajını yeniden gönder."
+            ))
         );
         assert_eq!(
             tr(
@@ -453,12 +621,39 @@ mod tests {
             tr(
                 "setup_needed",
                 json!({"what": "adapter", "command": "npm install x", "url": ""})
-            )
-            .as_deref(),
-            Some(
-                "Claude Code'un ACP bağdaştırıcısı kurulu değil. Terminalde kur: npm install x. \
-                 Sonra mesajını yeniden gönder."
-            )
+            ),
+            Some(format!(
+                "Claude Code'un ACP bağdaştırıcısı kurulu değil. Kurmak için {run}. Sonra \
+                 mesajını yeniden gönder."
+            ))
+        );
+        // In English too (the hub's own line has the command in it).
+        assert_eq!(
+            words_in(
+                Lang::En,
+                "setup_needed",
+                &json!({"what": "node", "command": "brew install node", "url": "https://nodejs.org"})
+            ),
+            Some(format!(
+                "Node.js (`node`) was not found; Claude Code's adapter runs on it. To install \
+                 it, {} (or see https://nodejs.org for another way). Then send your message again.",
+                run_below(Lang::En)
+            ))
+        );
+        let en = words_in(
+            Lang::En,
+            "sign_in_needed",
+            &json!({"account": "is", "command": "CLAUDE_CONFIG_DIR='/x' claude"}),
+        )
+        .unwrap();
+        assert!(
+            en.starts_with("The account \"is\" is not signed in"),
+            "{en}"
+        );
+        // No command, nothing to run below: the hub's line stays.
+        assert_eq!(
+            tr("sign_in_needed", json!({"account": "is", "command": " "})),
+            None
         );
         // Something else to install, which this pane has no words for: the hub's line stays.
         assert_eq!(
@@ -480,7 +675,7 @@ mod tests {
             .as_deref(),
             Some(
                 "Ajan oturumunu başlatırken 30 saniye içinde cevap vermedi. Sürerse Claude Code \
-                 bağdaştırıcısını yeniden kur: npm i x. Sonra mesajını yeniden gönder."
+                 bağdaştırıcısını aşağıdaki komutla yeniden kur. Sonra mesajını yeniden gönder."
             )
         );
         assert_eq!(
@@ -678,8 +873,9 @@ mod tests {
         let tr = |kind: &str, code: Value| {
             did_not_start(Lang::Tr, &args(json!(kind), code)).map(|(line, _)| line)
         };
-        let then = "Sürerse Claude Code bağdaştırıcısını yeniden kur: npm i -g x. Sonra mesajını \
-                    yeniden gönder.";
+        // The command is under the line, not in it (`command`, [`for_page`]).
+        let then = "Sürerse Claude Code bağdaştırıcısını aşağıdaki komutla yeniden kur. Sonra \
+                    mesajını yeniden gönder.";
         for (kind, code, why) in [
             ("exited", json!(1), "Ajan başlamadı: 1 koduyla kapandı."),
             (
@@ -708,7 +904,8 @@ mod tests {
         assert_eq!(
             line,
             "The agent did not start: its process exited with code 127. If it keeps happening, \
-             reinstall Claude Code's adapter: npm i -g x. Then send your message again."
+             reinstall Claude Code's adapter with the command below. Then send your message \
+             again."
         );
         assert_eq!(words, "spawn claude-agent-acp: No such file");
         assert_eq!(tr("napping", json!(1)), None);
@@ -745,12 +942,13 @@ mod tests {
             "account": "a", "command": "c", "error": "e", "install": "i", "seconds": 5.0,
             "during": "starting", "from": "f", "to": "t", "kind": "mode", "value": "v",
             "current": "cur", "reason": "r", "code": 1, "name": "n", "title": "ti", "note": "no",
-            "way": "summary", "max": 3, "what": "node", "url": "u",
+            "way": "summary", "max": 3, "what": "node", "url": "u", "tried": "0.116.0",
         });
         for code in [
             "sign_in_needed",
             "sign_in_again",
             "setup_needed",
+            "adapter_version",
             "start_failed",
             "agent_did_not_start",
             "agent_too_slow",
@@ -776,6 +974,126 @@ mod tests {
             assert!(words_in(Lang::Tr, code, &args).is_some(), "{code}");
         }
         assert_eq!(words_in(Lang::Tr, "agent_note", &args), None);
+    }
+
+    /// A notice that asks for a command in a terminal has it on its own, to copy: the install
+    /// step, the sign-in, the adapter to reinstall; another has none, nor an empty one.
+    #[test]
+    fn a_fresh_account_folders_sign_in_does_not_say_to_type_login() {
+        let args = |then: Value| json!({"account": "a", "command": "c", "then": then});
+        let seen = words_in(Lang::Tr, "sign_in_needed", &args(json!("/login"))).unwrap();
+        assert!(seen.contains("Claude açılınca /login yaz."), "{seen}");
+        let fresh = words_in(Lang::Tr, "sign_in_needed", &args(json!(""))).unwrap();
+        assert!(
+            !fresh.contains("/login") && fresh.contains("Claude giriş ekranını açar."),
+            "{fresh}"
+        );
+        let en = words_in(Lang::En, "sign_in_needed", &args(json!(""))).unwrap();
+        assert!(
+            !en.contains("/login") && en.contains("Claude opens on its sign-in."),
+            "{en}"
+        );
+        // A hub that does not say: as before.
+        let old = words_in(
+            Lang::Tr,
+            "sign_in_needed",
+            &json!({"account": "a", "command": "c"}),
+        )
+        .unwrap();
+        assert!(old.contains("/login"), "{old}");
+        let again = words_in(
+            Lang::Tr,
+            "sign_in_again",
+            &json!({"account": "a", "command": "c", "then": "", "error": "e"}),
+        )
+        .unwrap();
+        assert!(!again.contains("/login"), "{again}");
+    }
+
+    #[test]
+    fn an_adapter_of_another_version_is_said_with_the_command_below() {
+        let args = |found: Value| json!({"found": found, "tried": "0.116.0", "install": "npm i x@0.116.0"});
+        assert_eq!(
+            words_in(Lang::Tr, "adapter_version", &args(json!("0.100.0"))).as_deref(),
+            Some(
+                "Claude Code'un kurulu ACP bağdaştırıcısı 0.100.0 sürümünde; Faustian 0.116.0 \
+                 ile denendi. Bir şey çalışmazsa bu sürümü aşağıdaki komutla kur."
+            )
+        );
+        let none = words_in(Lang::Tr, "adapter_version", &args(Value::Null)).unwrap();
+        assert!(
+            none.starts_with("Claude Code'un kurulu ACP bağdaştırıcısı sürümünü söylemiyor;"),
+            "{none}"
+        );
+        let en = words_in(Lang::En, "adapter_version", &args(json!("0.100.0"))).unwrap();
+        assert!(
+            en.starts_with("Claude Code's ACP adapter 0.100.0 is installed;")
+                && en.ends_with("with the command below."),
+            "{en}"
+        );
+        // Not the command in the line: it is drawn under it, to copy as it is.
+        for line in [&none, &en] {
+            assert!(!line.contains("npm i"), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_notice_that_asks_for_a_command_has_it_to_copy() {
+        let item = |code: &str, args: Value| json!({"kind": "notice", "id": "n1", "text": "the hub's line", "code": code, "args": args});
+        let sign_in = json!({"account": "a", "command": " CLAUDE_CONFIG_DIR='/x' claude "});
+        for (it, want) in [
+            (
+                item(
+                    "setup_needed",
+                    json!({"what": "node", "command": "brew install node", "url": ""}),
+                ),
+                json!("brew install node"),
+            ),
+            (
+                item("sign_in_needed", sign_in.clone()),
+                json!("CLAUDE_CONFIG_DIR='/x' claude"),
+            ),
+            (
+                item(
+                    "sign_in_again",
+                    json!({"account": "a", "command": "c", "error": "e"}),
+                ),
+                json!("c"),
+            ),
+            (
+                item(
+                    "agent_did_not_start",
+                    json!({"error": "e", "install": "npm i -g x", "kind": "other"}),
+                ),
+                json!("npm i -g x"),
+            ),
+            (
+                item(
+                    "adapter_version",
+                    json!({"found": "0.100.0", "tried": "0.116.0", "install": "npm i x@0.116.0"}),
+                ),
+                json!("npm i x@0.116.0"),
+            ),
+            // Node.js on Linux: no command, the page that says how is in the line.
+            (
+                item(
+                    "setup_needed",
+                    json!({"what": "node", "command": "", "url": "https://nodejs.org"}),
+                ),
+                Value::Null,
+            ),
+            (
+                item("turn_failed", json!({"command": "c", "error": "e"})),
+                Value::Null,
+            ),
+        ] {
+            let page = for_page(&it);
+            assert_eq!(
+                page.get("command").cloned().unwrap_or(Value::Null),
+                want,
+                "{it}"
+            );
+        }
     }
 
     #[test]
