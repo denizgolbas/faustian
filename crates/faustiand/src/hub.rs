@@ -31,8 +31,10 @@
 //! - `chat.close {chat, stop?}` → `{chat, closed}`: as a tab's close button: the agent ends and
 //!   the chat leaves the open list (`chat.gone`) for the history; a chat at work needs
 //!   `stop: true` (its turn ends, waiting messages are dropped), else `NEEDS_CONFIRM`
-//! - `places.list {limit?}` → `{places}`: the folders to start an agent in ([`crate::places`]),
-//!   each with its branch and open chats
+//! - `places.list {limit?}` → `{places, worktrees}`: the folders to start an agent in ([`crate::places`]),
+//!   each with its branch and open chats; and the worktrees the hub made ([`crate::worktree`]),
+//!   each with its branch, repository, open chats and whether it keeps work (uncommitted
+//!   changes, commits only its branch has), so the window can say which still stand
 //! - `chats.history {limit?}` → `ChatSummary` rows of the closed chats, newest first, each with
 //!   `first` (its first message, cut at 2000 characters)
 //! - `chat.resume {chat}` → `{chat, state, sleeping}`: a closed chat is open again, asleep (a
@@ -1223,7 +1225,7 @@ impl Hub {
                 }
                 e.chat.close_open();
                 e.chat.notice(&why);
-                e.chat.set_state("failed");
+                e.chat.fail_start(why.code);
             });
         };
         if let Some(why) = sign_in_needed(&self.root, &account) {
@@ -1436,7 +1438,7 @@ impl Hub {
                              start it anew."
                         ),
                     ));
-                    e.chat.set_state("failed");
+                    e.chat.fail_start("auto_mode_stuck");
                 });
                 agent.shutdown_with(Duration::from_secs(1)).await;
                 return;
@@ -2613,7 +2615,27 @@ impl Hub {
             .iter()
             .map(|p| places::row(p, home.as_deref(), open.get(&p.path).copied().unwrap_or(0)))
             .collect();
-        json!({"places": rows})
+        // git's reading can take a moment: off the runtime's turn.
+        let kept = tokio::task::block_in_place(|| crate::worktree::list(&self.root));
+        let worktrees: Vec<Value> = kept
+            .iter()
+            .map(|k| {
+                let chats: usize = open
+                    .iter()
+                    .filter(|(f, _)| Path::new(f.as_str()).starts_with(&k.folder))
+                    .map(|(_, n)| n)
+                    .sum();
+                json!({
+                    "folder": k.folder.to_string_lossy(),
+                    "branch": k.branch,
+                    "repo": k.repo.to_string_lossy(),
+                    "chats": chats,
+                    "uncommitted": k.uncommitted,
+                    "unmerged": k.unmerged,
+                })
+            })
+            .collect();
+        json!({"places": rows, "worktrees": worktrees})
     }
 
     /// `chat.resume`: a closed chat is open again (asleep). `false` when it was not closed.

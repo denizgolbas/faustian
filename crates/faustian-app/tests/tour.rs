@@ -219,6 +219,15 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
             ".na-modal :not(.att) > .menuwrap > button.chip",
             "Opus",
         )?;
+        // And another way of working ("Çalışma şekli"): plan first.
+        let picked = d.shell(
+            "const a = [...document.querySelectorAll('.na-modal .seg a')]\
+               .find((x) => x.textContent.trim() === 'Önce plan'); \
+             if (!a) return 'no Önce plan'; a.focus(); a.click(); \
+             return [...document.querySelectorAll('.na-modal .seg a.on')]\
+               .some((x) => x.textContent.trim() === 'Önce plan') ? 'picked' : 'not on';",
+        )?;
+        assert_eq!(picked, "picked");
         let chat = start(d, "ikinci")?;
         *second.borrow_mut() = chat["chat"].as_str().unwrap_or_default().to_string();
         assert_ne!(
@@ -228,8 +237,9 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         );
         text_in(d, "chat", "#log", "echo: ikinci")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
-        // It runs on the model picked in the dialog.
+        // It runs on the model picked in the dialog, in the way of working picked there.
         text_in(d, "chat", "#bar [data-act=\"settings\"]", "Opus")?;
+        text_in(d, "chat", "#bar button.mode", w.plan_mode)?;
         let (names, shown) = rows(d)?;
         assert_eq!(names.len(), 2, "{names:?}");
         assert_eq!(shown.as_deref(), Some("Chat 2"));
@@ -322,6 +332,35 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
              .find((o) => o.textContent.trim() === 'Yeniden adlandır').click(); return true;",
         )?;
         d.there("shell", ".fa-rename input")?;
+        // The other chat's name first: the hub refuses it. The box stays open and says why
+        // as an alert, in the page's language and without the hub call's name; the name can
+        // be written again.
+        d.shell(
+            "const i = document.querySelector('.fa-rename input'); i.value = 'Chat 2'; \
+             i.dispatchEvent(new Event('input', { bubbles: true })); \
+             [...document.querySelectorAll('.fa-rename button')]\
+               .find((b) => b.textContent.trim() === 'Kaydet').click(); return true;",
+        )?;
+        let refused = text_in(d, "shell", ".fa-rename [role=\"alert\"]", "Chat 2")?;
+        assert_eq!(
+            refused, "\"Chat 2\" başka bir sohbetin adı. Başka bir ad seç.",
+            "the rename box says why"
+        );
+        let seen = d.call("tree", json!({}))?.to_string();
+        assert!(
+            !seen.contains("chat.rename"),
+            "the top bar shows the hub call's name: {seen}"
+        );
+        assert_eq!(
+            d.shell(
+                "const a = document.activeElement; \
+                 return [a.tagName, !!a.closest('.fa-rename'), \
+                   [...document.querySelectorAll('#root .inbox .list > .it .nm')]\
+                     .map((n) => n.textContent).sort()];"
+            )?,
+            json!(["INPUT", true, ["Chat 1", "Chat 2"]]),
+            "focus is in the box again and no name changed"
+        );
         d.shell(
             "const i = document.querySelector('.fa-rename input'); i.value = 'Ödeme akışı'; \
              i.dispatchEvent(new Event('input', { bubbles: true })); \
@@ -449,6 +488,8 @@ struct Words {
     /// The work mode the stand-in agent starts in, and its button's name for a reader.
     mode: &'static str,
     mode_name: &'static str,
+    /// The work mode "Önce plan" of the dialog, on the chat page.
+    plan_mode: &'static str,
     /// In the limit's line.
     limit: [&'static str; 2],
     /// The notice of a turn the agent refused at the account's limit: how it begins, and how
@@ -456,6 +497,11 @@ struct Words {
     refused: [&'static str; 2],
     queued: &'static str,
     unqueued: &'static str,
+    /// Said when a message taken back is in the message box again.
+    back: &'static str,
+    /// A message that waited when the hub ended: its word, and its ↑'s name.
+    held: &'static str,
+    send_now: &'static str,
     /// The top bar while the hub is gone, and how it begins when it is back.
     lost: &'static str,
     ready: &'static str,
@@ -471,10 +517,14 @@ const TR: Words = Words {
     restart: "Yeniden başlat",
     mode: "Her şeyi sor",
     mode_name: "Çalışma şekli: Her şeyi sor",
+    plan_mode: "Önce plan",
     limit: ["Limit doldu", "açılır"],
     refused: ["Hesabın kullanım limiti doldu; ", "'de açılır."],
     queued: "Sıraya eklendi",
     unqueued: "Sıradan çıkarıldı",
+    back: "Metni yazı kutusunda",
+    held: "Gönderilmedi",
+    send_now: "Şimdi gönder",
     lost: "hub: bağlantı koptu, yeniden bağlanıyor…",
     ready: "hub: hazır",
     signed_out: "henüz giriş yapmamış",
@@ -488,10 +538,14 @@ const EN: Words = Words {
     restart: "Start again",
     mode: "Ask every time",
     mode_name: "Work mode: Ask every time",
+    plan_mode: "Plan first",
     limit: ["Limit reached", "opens"],
     refused: ["The account's usage limit is reached; it opens at ", "."],
     queued: "Queued",
     unqueued: "Taken out of the queue",
+    back: "Its text is in the message box",
+    held: "Not sent",
+    send_now: "Send now",
     lost: "hub: the connection dropped, connecting again…",
     ready: "hub: ready",
     signed_out: "is not signed in",
@@ -616,8 +670,9 @@ fn what_goes_wrong(w: &Words) {
             err,
             "a reader is told why"
         );
-        // (Another folder is picked; the line about the old one stays until "Başlat".)
+        // Another folder is picked: the line about the old one goes.
         pick(d, &stays, "burada")?;
+        d.there("shell", ".na-modal .foot .err[style*=\"display: none\"]")?;
         start(d, "merhaba")?;
         hear(d)?;
         assert_eq!(
@@ -724,12 +779,31 @@ fn what_goes_wrong(w: &Words) {
         )?;
         d.there("chat", "#queue:not(:has(.q))")?;
         heard(d, w.unqueued)?;
+        // Its text is in the message box again, and a reader is told.
+        heard(d, w.back)?;
+        assert_eq!(
+            d.chat("return document.getElementById('input').value;")?,
+            "sirada bekle"
+        );
+        d.chat(
+            "const i = document.getElementById('input'); i.value = ''; \
+             i.dispatchEvent(new Event('input', { bubbles: true })); return true;",
+        )?;
         no_turkish_left(d, w, "while a turn runs")?;
 
-        // 6. The hub dies under the open window, in the middle of that turn: the top bar says
-        // that the connection dropped and is being made again, then that it is ready; the
-        // window stays, the next message is answered by the hub started anew, and a new agent
-        // can be started. (The turn that was cut ends where it was; the chat does not say why.)
+        // 6. The hub dies under the open window, in the middle of that turn and with a message
+        // waiting behind it: the top bar says that the connection dropped and is being made
+        // again, then that it is ready. The window stays; the message that waited is in the
+        // queue still, held: it says that it was not sent, a reader is told, and its ↑ sends it
+        // now (✕ would take it back). After that the next message is answered too, and a new
+        // agent can be started.
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "bekleyen"}),
+        )?;
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        d.chat(&press("Enter", "Enter", ""))?;
+        text_in(d, "chat", "#queue .q", "bekleyen")?;
         text_in(d, "chat", "#log", "slow line 2")?;
         let hub = s.hub_pid().ok_or("no hub runs")?;
         let t = d.last_seq()?;
@@ -748,6 +822,25 @@ fn what_goes_wrong(w: &Words) {
             "{back}"
         );
         d.there("chat", "#go[data-act=\"send\"]")?;
+        // The turn the hub died in says that it was cut short.
+        text_in(d, "chat", "#log > .tail.outcome.interrupted", w.interrupted)?;
+        let kept = text_in(d, "chat", "#queue .q[data-fa-held]", "bekleyen")?;
+        assert!(kept.contains(w.held), "the held message says so: {kept}");
+        heard(d, &format!("{}: bekleyen", w.held))?;
+        let buttons = d.chat(
+            "return [...document.querySelectorAll('#queue .q[data-fa-held] button')]\
+             .map((b) => [b.dataset.act, b.getAttribute('aria-label')]);",
+        )?;
+        assert_eq!(buttons[0], json!(["steerQueued", w.send_now]), "{buttons}");
+        assert_eq!(buttons[1][0], "unqueue", "{buttons}");
+        no_turkish_left(d, w, "with a held message")?;
+        d.chat(
+            "const b = document.querySelector('#queue .q button[data-act=\"steerQueued\"]'); \
+             b.focus(); b.click(); return true;",
+        )?;
+        d.there("chat", "#queue:not(:has(.q))")?;
+        text_in(d, "chat", "#log", "echo: bekleyen")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
         say(d, "hub yokken", "echo: hub yokken")?;
         assert!(
             s.hub_pid().is_some_and(|now| now != hub),
@@ -758,6 +851,110 @@ fn what_goes_wrong(w: &Words) {
         start(d, "ikinci")?;
         text_in(d, "chat", "#log", "echo: ikinci")?;
         assert_eq!(rows(d)?.0.len(), 2, "both chats are in the list");
+        Ok(())
+    });
+}
+
+/// Two messages wait when the hub dies. Back, both are held in the order they were written,
+/// each with its ↑ and its ✕. ↑ sends only the one it is on (here the second, though the first
+/// waits before it), and ✕ takes the other back into the message box: it is never sent.
+#[test]
+fn held_messages_go_or_come_back_one_by_one() {
+    held_messages(&TR);
+}
+
+#[test]
+fn an_english_users_held_messages_go_or_come_back_one_by_one() {
+    held_messages(&EN);
+}
+
+fn held_messages(w: &Words) {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    // What waits, as the page draws it: each message's text, whether it is marked held, and its
+    // buttons.
+    let waiting = |d: &Driven| {
+        d.chat(
+            "return [...document.querySelectorAll('#queue .q')].map((q) => \
+             [q.querySelector('span').textContent, q.hasAttribute('data-fa-held'), \
+              [...q.querySelectorAll('button')].map((b) => b.dataset.act)]);",
+        )
+    };
+    let queue = |d: &Driven, text: &str| -> Result<(), String> {
+        d.call("island.type", json!({"selector": "#input", "text": text}))?;
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        d.chat(&press("Enter", "Enter", ""))?;
+        text_in(d, "chat", "#queue .q:last-child", text)?;
+        Ok(())
+    };
+    driven_on(&s, &drv, Some(w.locale), "quit", |d| {
+        event(d, "hub_ready", 0)?;
+        event(d, "ready", 0)?;
+        d.start_chat()?;
+        hear(d)?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "slow please"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        text_in(d, "chat", "#log", "slow line 1")?;
+        queue(d, "bir")?;
+        queue(d, "iki")?;
+
+        let hub = s.hub_pid().ok_or("no hub runs")?;
+        let t = d.last_seq()?;
+        let killed = std::process::Command::new("kill")
+            .args(["-9", &hub.to_string()])
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(killed, "kill -9 {hub}");
+        event(d, "hub_lost", t)?;
+        event(d, "hub_back", t)?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+
+        // Both are there, held, in their order, and a reader is told of both.
+        d.there("chat", "#queue .q[data-fa-held] ~ .q[data-fa-held]")?;
+        let both = ["steerQueued", "unqueue"];
+        assert_eq!(
+            waiting(d)?,
+            json!([["bir", true, both], ["iki", true, both]])
+        );
+        heard(d, &format!("{}: bir, iki", w.held))?;
+        let named = d.chat(
+            "return [...document.querySelectorAll('#queue .q')].map((q) => \
+             [[...q.childNodes].find((n) => n.nodeType === 3).nodeValue, \
+              q.querySelector('button[data-act=\"steerQueued\"]').getAttribute('aria-label')]);",
+        )?;
+        let held = [w.held, w.send_now];
+        assert_eq!(named, json!([held, held]), "each says that it was not sent");
+        no_turkish_left(d, w, "with two held messages")?;
+
+        // ↑ on the second: it alone goes, and is answered; the first still waits, held.
+        d.chat(
+            "const b = document.querySelectorAll('#queue .q button[data-act=\"steerQueued\"]')[1]; \
+             b.focus(); b.click(); return true;",
+        )?;
+        text_in(d, "chat", "#log", "echo: iki")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        assert_eq!(waiting(d)?, json!([["bir", true, both]]));
+
+        // ✕ on the first: back in the message box, the queue is empty, and it was not sent.
+        d.chat(
+            "const b = document.querySelector('#queue .q button[data-act=\"unqueue\"]'); \
+             b.focus(); b.click(); return true;",
+        )?;
+        d.there("chat", "#queue:not(:has(.q))")?;
+        heard(d, w.back)?;
+        assert_eq!(
+            d.chat("return document.getElementById('input').value;")?,
+            "bir"
+        );
+        let sent = d.chat(
+            "return [...document.querySelectorAll('#log > .user')]\
+             .map((u) => u.textContent).filter((t) => t.includes('bir')).length;",
+        )?;
+        assert_eq!(sent, 0, "the message taken back is not in the chat");
         Ok(())
     });
 }
@@ -801,6 +998,16 @@ fn not_signed_in(w: &Words) {
         assert_eq!(
             text_of(d, "chat", "#fa-alert")?,
             why.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
+        // A chat that never began offers nothing to go on with or to start again: only the
+        // notice, and the message box.
+        assert_eq!(
+            d.chat(
+                "return [!!document.querySelector('#log > .tail.outcome'), \
+                 !!document.querySelector('#bar .pill.restart'), \
+                 !!document.getElementById('input')];"
+            )?,
+            json!([false, false, true])
         );
         Ok(())
     });

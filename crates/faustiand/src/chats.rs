@@ -109,6 +109,11 @@ pub struct Chat {
     /// came back from disk); with "limit", when the limit opens again (ms), if the agent said.
     pub stop: Option<&'static str>,
     pub resets_at: Option<i64>,
+    /// Failed while its agent was starting, so no turn ran (not cut short): the code of the
+    /// notice that says why (`sign_in_needed`, `agent_did_not_start`…). Gone once the chat is
+    /// anything but failed; not saved (a chat back from disk is idle, its next message starts
+    /// it).
+    pub not_started: Option<&'static str>,
     /// The user's messages waiting for the running turn to end (the hub's queue, as the meta
     /// says it).
     pub queued: Vec<String>,
@@ -162,6 +167,7 @@ impl Chat {
             options: Vec::new(),
             stop: None,
             resets_at: None,
+            not_started: None,
             queued: Vec::new(),
             held: 0,
             usage: None,
@@ -250,6 +256,9 @@ impl Chat {
         }
         if let Some(at) = self.resets_at.filter(|_| self.outcome() == "limit") {
             m["resetsAt"] = json!(at);
+        }
+        if let Some(code) = self.not_started.filter(|_| self.outcome() == "not_started") {
+            m["notStarted"] = json!(code);
         }
         if let Some(from) = &self.handed_from {
             m["handedFrom"] = from.clone();
@@ -341,6 +350,9 @@ impl Chat {
         });
         if let Some(at) = self.resets_at.filter(|_| self.outcome() == "limit") {
             row["resetsAt"] = json!(at);
+        }
+        if let Some(code) = self.not_started.filter(|_| self.outcome() == "not_started") {
+            row["notStarted"] = json!(code);
         }
         if let Some(t) = self.title() {
             row["title"] = json!(t);
@@ -449,12 +461,13 @@ impl Chat {
     }
 
     /// Where its work stands, in v2's words: working and waiting while a turn runs (waiting: for
-    /// a permission answer), interrupted when the chat failed, done after an answer, ready before
-    /// one.
+    /// a permission answer), not_started when its agent failed to start, interrupted when the
+    /// chat failed otherwise, done after an answer, ready before one.
     pub fn outcome(&self) -> &'static str {
         match (self.state.as_str(), self.stop) {
             ("running" | "starting", _) => "working",
             ("permission", _) => "waiting",
+            ("failed", _) if self.not_started.is_some() => "not_started",
             (_, Some("limit")) => "limit",
             ("failed", _) => "interrupted",
             (_, Some(stop)) => stop,
@@ -731,7 +744,16 @@ impl Chat {
         self.last_activity = last;
     }
 
+    /// Failed while its agent was starting, for the reason `code` (the notice's that says it).
+    pub fn fail_start(&mut self, code: &'static str) {
+        self.not_started = Some(code);
+        self.set_state("failed");
+    }
+
     pub fn set_state(&mut self, state: &str) {
+        if state != "failed" {
+            self.not_started = None;
+        }
         if self.state != state {
             let was_at_work = self.at_work();
             self.state = state.into();
@@ -946,6 +968,28 @@ mod tests {
         assert!(c.meta().get("handedTo").is_none());
         let back = Chat::from_saved(c.to_saved(None), 8);
         assert_eq!(back.handed_from, c.handed_from, "saved with it");
+    }
+
+    #[test]
+    fn a_chat_whose_agent_did_not_start_says_why_until_it_is_anything_else() {
+        let mut c = chat();
+        c.fail_start("sign_in_needed");
+        assert_eq!(
+            (&c.summary()["outcome"], &c.summary()["notStarted"]),
+            (&json!("not_started"), &json!("sign_in_needed"))
+        );
+        assert_eq!(c.meta()["notStarted"], "sign_in_needed");
+        c.set_state("starting");
+        assert_eq!(c.summary()["outcome"], "working");
+        assert!(c.summary().get("notStarted").is_none());
+        // Failing otherwise (the agent exited): cut short.
+        c.set_state("failed");
+        assert_eq!(c.summary()["outcome"], "interrupted");
+        assert!(c.meta().get("notStarted").is_none());
+        // Not saved: back from disk it is idle, as any.
+        c.fail_start("agent_too_slow");
+        let back = Chat::from_saved(c.to_saved(None), 2);
+        assert_eq!(back.summary()["outcome"], "ready");
     }
 
     #[test]

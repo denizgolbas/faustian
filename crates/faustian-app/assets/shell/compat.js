@@ -50,7 +50,8 @@
     },
   });
   // For the app's own page scripts (rowmenu.js, firstrun.js): post as v2 does without taking
-  // the API, the id of the chat drawn under a name, and the accounts drawn.
+  // the API, the id of the chat drawn under a name, the accounts drawn, and what this computer
+  // still lacks to run an agent (the shell pane's `setup`, from `accounts.list`).
   Object.defineProperty(window, "faustianShell", {
     value: Object.freeze({
       post: (m) => api.postMessage(m),
@@ -59,6 +60,7 @@
         return c ? c.id : null;
       },
       accounts: () => (drawn && Array.isArray(drawn.accounts) ? drawn.accounts : []),
+      setup: () => (drawn && Array.isArray(drawn.setup) ? drawn.setup : []),
     }),
   });
   let taken = false;
@@ -96,6 +98,18 @@
   };
   window.addEventListener("resize", tell);
   new MutationObserver(tell).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+
+  // A changed file's row in the right panel shows the card of the file's last change in the chat
+  // (fa-shell-pane, #435), not the file in an editor: its tip says so, in the page's language
+  // (v2 puts "Kodda aç" on it, and draws the rows anew with each state).
+  const fileTip = (document.documentElement.lang || "tr").toLowerCase().startsWith("tr")
+    ? "Son düzenlemesine git"
+    : "Go to its last change";
+  new MutationObserver(() => {
+    for (const f of document.querySelectorAll("#root .ctxp .file")) {
+      if (f.title !== fileTip) f.title = fileTip;
+    }
+  }).observe(document.body, { subtree: true, childList: true });
 
   // The right panel's first tab, "Önizleme", has nothing behind it in the app (app.css hides
   // it): the panel opens on "Değişiklikler", as v2's host could ask, once the page has a state.

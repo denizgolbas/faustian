@@ -5,6 +5,7 @@
 
 use s1_bridge::{
     assets::{self, Asset},
+    envelope::Envelope,
     origin::{self, Platform},
 };
 
@@ -128,6 +129,30 @@ pub fn serve(url: &str, platform: Platform) -> Option<Asset> {
 /// The shell may navigate only within its own origin.
 pub fn allow(url: &str, platform: Platform) -> bool {
     origin::navigation_allowed(url, KIND, platform)
+}
+
+/// The hub's answer to a rename asked from the shell page's row menu (`assets/shell/rowmenu.js`):
+/// `shell.pageMsg {page: "rename", msg: {chat, error}}`, `error` null when it was renamed. The
+/// page keeps its rename box open until then and says a refusal in it (the name another chat's,
+/// say), where it was typed.
+pub fn rename_answer(chat: &str, error: Option<&str>) -> Envelope {
+    Envelope::event(
+        "shell.pageMsg",
+        Some(serde_json::json!({"page": "rename", "msg": {"chat": chat, "error": error}})),
+    )
+}
+
+/// A call on a chat the hub refused (closing, deleting, a mark, opening again, sending on, handing
+/// over; a rename has [`rename_answer`]): `shell.pageMsg {page: "refused", msg: {method, chat,
+/// error}}`. The shell page (`assets/shell/rowmenu.js`) says it in an alert line, in its own
+/// words for what did not happen and then the hub's; the op's name is not shown.
+pub fn call_refused(method: &str, chat: &str, error: &str) -> Envelope {
+    Envelope::event(
+        "shell.pageMsg",
+        Some(
+            serde_json::json!({"page": "refused", "msg": {"method": method, "chat": chat, "error": error}}),
+        ),
+    )
 }
 
 #[cfg(test)]
