@@ -881,6 +881,68 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
 }
 
 #[test]
+fn the_historys_search_box_asks_the_hub_and_keeps_the_answer_for_what_it_holds() {
+    let mut p = showing();
+    let out = p.on_page(&area(json!({"op": "route", "route": "history"})));
+    let c = calls(&out);
+    p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!([closed()])),
+    });
+    // Each text the box holds asks chats.search (trimmed); only the answer for the last counts.
+    let search = |p: &mut ShellPane, text: &str| {
+        p.on_page(&area(json!({"op": "historySearch", "text": text})))
+    };
+    let out = search(&mut p, " merhaba ");
+    let first = calls(&out);
+    assert_eq!(
+        (first[0].op, &first[0].args),
+        ("chats.search", &json!({"text": "merhaba", "limit": 200}))
+    );
+    let out = search(&mut p, "merhabalar");
+    let second = calls(&out);
+    assert_eq!(second[0].args["text"], "merhabalar");
+    let row = |key: &str, closed: bool, at: Value| json!({"chat": {"key": key}, "closed": closed, "match": at});
+    let older = p.on_hub(HubIn::Reply {
+        tag: first[0].tag.unwrap(),
+        result: Ok(json!([row(
+            "hub:3",
+            true,
+            json!({"where": "name", "snippet": "merhaba"})
+        )])),
+    });
+    assert!(
+        older.is_empty(),
+        "an older text's answer is dropped: {older:?}"
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: second[0].tag.unwrap(),
+        result: Ok(json!([
+            row(
+                "hub:3",
+                true,
+                json!({"where": "user", "item": "i1", "snippet": "…dedi merhabalar…"})
+            ),
+            // An open chat is not in the history.
+            row(
+                "hub:9",
+                false,
+                json!({"where": "agent", "snippet": "merhabalar"})
+            ),
+        ])),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["history"]["found"],
+        json!({"text": "merhabalar", "rows": [{"id": "hub:3", "where": "user", "snippet": "…dedi merhabalar…"}]})
+    );
+    // The same text again asks nothing; the box cleared asks nothing and finds nothing.
+    assert!(calls(&search(&mut p, "merhabalar ")).is_empty());
+    let out = search(&mut p, "  ");
+    assert!(calls(&out).is_empty());
+    assert_eq!(state_of(&out)["areaData"]["history"]["found"], Value::Null);
+}
+
+#[test]
 fn handing_a_chat_over_shows_it_and_asks_for_its_account_menu() {
     let answer = json!({"accounts": [
         {"id": "work", "signedIn": true},

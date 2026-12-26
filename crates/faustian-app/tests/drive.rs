@@ -1733,6 +1733,63 @@ fn the_shells_handover_opens_the_chats_account_menu() {
     r.end(steps, "quit");
 }
 
+/// The history's search box looks in the closed chats' messages too (the hub's `chats.search`):
+/// a word only the agent's answer has finds the chat, its quote under its name.
+#[test]
+fn the_historys_search_finds_a_closed_chat_by_what_its_agent_said() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let in_shell = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("shell {selector} {text:?}: {e}"))
+        };
+        chat(&r, "merhaba")?;
+        drawn(&r, "echo: merhaba")?;
+        in_shell("#root .ajan .list .it", "Chat 1")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .list .it button.x"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan",
+                "until": "return document.querySelectorAll('#root .ajan .list .it').length === 0 || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("it is not closed: {e}"))?;
+        r.call(
+            "island.click",
+            json!({"island": "shell",
+                "selector": "#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]"}),
+        )?;
+        in_shell("#root .hs-list .items", "merhaba")?;
+        // "echo" is in the agent's answer only: not the chat's title or name.
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#root .hs .srch input", "text": "echo"}),
+        )?;
+        let found = in_shell("#root .hs-list .items .hc .fa-found", "echo")?;
+        assert_eq!(found["text"], "Ajan: echo: merhaba", "{found}");
+        let rows = shell("return document.querySelectorAll('#root .hs-list .items .hc').length;")?;
+        assert_eq!(rows, 1);
+        // A word in no chat: none left.
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#root .hs .srch input", "text": "yokbusöz"}),
+        )?;
+        in_shell("#root .hs-list .items .empty", "Uyan sohbet yok.")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The shell's hand-over buttons (#386) are shown when another signed-in account can take the
 /// chat: "Devret" in the chat header, "Başka hesapla" on a row stopped by its limit, and the
 /// history's "Başka hesapla devam et" with its note. "Kodda aç" and "İş olarak kaydet" stay
