@@ -499,6 +499,12 @@ struct Words {
     unqueued: &'static str,
     /// Said when a message taken back is in the message box again.
     back: &'static str,
+    /// The notices of a chat that took another over: from whom (after the old chat's name),
+    /// that the old chat's agent wrote the summary, and that it could not (both after the old
+    /// chat's name too).
+    taken: [&'static str; 2],
+    summary: [&'static str; 2],
+    no_summary: &'static str,
     /// A message that waited when the hub ended: its word, and its ↑'s name.
     held: &'static str,
     send_now: &'static str,
@@ -523,6 +529,9 @@ const TR: Words = Words {
     queued: "Sıraya eklendi",
     unqueued: "Sıradan çıkarıldı",
     back: "Metni yazı kutusunda",
+    taken: ["", " (claude) sohbetinden devralındı: merhaba"],
+    summary: ["Devir, ", " sohbetinin yazdığı özetle yapıldı."],
+    no_summary: " özet yazamadı. Dökümü bu sohbet kendisi özetliyor.",
     held: "Gönderilmedi",
     send_now: "Şimdi gönder",
     lost: "hub: bağlantı koptu, yeniden bağlanıyor…",
@@ -544,6 +553,9 @@ const EN: Words = Words {
     queued: "Queued",
     unqueued: "Taken out of the queue",
     back: "Its text is in the message box",
+    taken: ["Taken over from ", " (claude): merhaba"],
+    summary: ["The handover is a summary ", " wrote."],
+    no_summary: " could not write a summary. This chat summarizes the transcript itself.",
     held: "Not sent",
     send_now: "Send now",
     lost: "hub: the connection dropped, connecting again…",
@@ -1041,6 +1053,155 @@ fn in_a_new_worktree(w: &Words) {
     });
 }
 
+/// The notices of the shown chat, as its page draws them.
+fn notices(d: &Driven) -> Result<Vec<String>, String> {
+    let v = d.chat(
+        "return [...document.querySelectorAll('#log > .notice')].map((n) => n.textContent);",
+    )?;
+    Ok(v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|n| n.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// "Devret" in the shown chat's head, then the account and the way in the menu that opens
+/// ("Özetle": `summary`, "Dökümle": `transcript`).
+fn hand_over(d: &Driven, account: &str, way: &str) -> Result<(), String> {
+    d.shell(
+        "const b = [...document.querySelectorAll('#root section.panel.chat .chead button')]\
+           .find((x) => x.textContent.trim() === 'Devret'); \
+         if (!b) throw new Error('no Devret'); b.focus(); b.click(); return true;",
+    )?;
+    d.there("shell", ".fa-handover button.o[data-account]")?;
+    d.shell(&format!(
+        "document.querySelector('.fa-handover button.o[data-account={}]').click(); return true;",
+        json!(account)
+    ))?;
+    d.there("shell", ".fa-handover button.o[data-way]")?;
+    d.shell(&format!(
+        "document.querySelector('.fa-handover button.o[data-way={}]').click(); return true;",
+        json!(way)
+    ))?;
+    Ok(())
+}
+
+/// A chat is handed to another account with a summary ("Devret", then "Özetle"), the three
+/// ways it can go. Its own agent writes the summary: the new chat says so. While its turn runs
+/// it cannot: the menu says so and does not let "Özetle" be pressed. And when its agent is gone
+/// the new chat summarizes the transcript itself, and says that. The new chat's notices are in
+/// the user's language; the shell page's menu is Turkish for every user.
+#[test]
+fn a_chat_is_handed_over_with_a_summary() {
+    handed_over_with_a_summary(&TR);
+}
+
+#[test]
+fn an_english_users_chat_is_handed_over_with_a_summary() {
+    handed_over_with_a_summary(&EN);
+}
+
+fn handed_over_with_a_summary(w: &Words) {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    driven_on(&s, &drv, Some(w.locale), "quit", |d| {
+        event(d, "hub_ready", 0)?;
+        event(d, "ready", 0)?;
+        d.start_chat()?;
+        say(d, "merhaba", "echo: merhaba")?;
+
+        // 1. Its agent writes the summary: the new chat, on the other account, says whom it
+        // took over from and that the summary is that chat's.
+        let t = d.last_seq()?;
+        hand_over(d, "claude-2", "summary")?;
+        let called = event(d, "chat_call", t)?;
+        assert_eq!(
+            (&called["method"], &called["error"]),
+            (&json!("chat.handover"), &Value::Null),
+            "{called}"
+        );
+        event(d, "chat_ready", t)?;
+        d.there("chat", "#log > .notice ~ .notice")?;
+        assert_eq!(
+            notices(d)?,
+            [
+                format!("{}Chat 1{}", w.taken[0], w.taken[1]),
+                format!("{}Chat 1{}", w.summary[0], w.summary[1]),
+            ]
+        );
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 2")?;
+        // The summary is its first message, and it is answered.
+        d.there("chat", "#log > .step > .md")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+
+        // 2. While the chat's turn runs it cannot write a summary: the menu says so on
+        // "Özetle", which cannot be pressed; "Dökümle" still can. Escape leaves the menu, and
+        // nothing was handed over.
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "slow please"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        text_in(d, "chat", "#log", "slow line 1")?;
+        text_in(d, "shell", "#root .inbox .list > .it.on .l3", "Düşünüyor")?;
+        d.shell(
+            "const b = [...document.querySelectorAll('#root section.panel.chat .chead button')]\
+               .find((x) => x.textContent.trim() === 'Devret'); b.focus(); b.click(); return true;",
+        )?;
+        d.there("shell", ".fa-handover button.o[data-account]")?;
+        d.shell(
+            "document.querySelector('.fa-handover button.o[data-account=\"claude\"]').click(); \
+             return true;",
+        )?;
+        d.there("shell", ".fa-handover button.o[data-way]")?;
+        let ways = d.shell(
+            "return [...document.querySelectorAll('.fa-handover button.o[data-way]')].map((o) => \
+               [o.dataset.way, o.disabled, (o.querySelector('.fa-h-why') || {}).textContent || '']);",
+        )?;
+        assert_eq!(
+            ways[0],
+            json!(["summary", true, "Sohbet çalışırken yazılamaz"]),
+            "{ways}"
+        );
+        assert_eq!(
+            (&ways[1][0], &ways[1][1]),
+            (&json!("transcript"), &json!(false)),
+            "{ways}"
+        );
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        d.there("shell", "body:not(:has(.fa-handover))")?;
+        assert_eq!(rows(d)?.0.len(), 2, "no chat was made");
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+
+        // 3. Its agent is gone: the new chat summarizes the transcript itself, and says so.
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "exit now"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.there("chat", "#log > .notice.fa-failed")?;
+        let t = d.last_seq()?;
+        hand_over(d, "claude", "summary")?;
+        let called = event(d, "chat_call", t)?;
+        assert_eq!(called["error"], Value::Null, "{called}");
+        event(d, "chat_ready", t)?;
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 3")?;
+        d.there("chat", "#log > .notice ~ .notice")?;
+        let said = notices(d)?;
+        assert!(
+            said.contains(&format!("Chat 2{}", w.no_summary)),
+            "the new chat says who summarizes: {said:?}"
+        );
+        no_turkish_left(d, w, "in a chat that took another over")?;
+        Ok(())
+    });
+}
+
 /// Two messages wait when the hub dies. Back, both are held in the order they were written,
 /// each with its ↑ and its ✕. ↑ sends only the one it is on (here the second, though the first
 /// waits before it), and ✕ takes the other back into the message box: it is never sent.
@@ -1189,6 +1350,18 @@ fn not_signed_in(w: &Words) {
         assert_eq!(
             text_of(d, "chat", "#fa-alert")?,
             why.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
+        // Its row says that it did not start and why, to a reader too, and offers nothing to
+        // go on with (the list is v2's: Turkish for every user).
+        let line = text_in(d, "shell", "#root .inbox .list > .it .l3", "Başlamadı")?;
+        assert_eq!(line, "Başlamadı · giriş gerekli");
+        assert_eq!(
+            d.shell(
+                "const r = document.querySelector('#root .inbox .list > .it'); \
+                 return [r.getAttribute('aria-label').includes('Başlamadı · giriş gerekli'), \
+                   !!r.querySelector('.onward')];"
+            )?,
+            json!([true, false])
         );
         // A chat that never began offers nothing to go on with or to start again: only the
         // notice, and the message box.
