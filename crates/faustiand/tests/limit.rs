@@ -119,9 +119,9 @@ async fn a_turn_stopped_by_the_usage_limit_says_so_and_when_it_opens() {
     assert!(row.get("resetsAt").is_none(), "{row}");
     meta_agrees(&c, &chat, &row).await;
 
-    // In the turn's error, with the time as seconds. The notice keeps its code and the agent's
-    // words, and says the limit and its time beside them, for the window to put in the user's
-    // words; its English text has no raw "|1767225600".
+    // In the turn's error, with the time as seconds. The notice is the limit's own, with its
+    // time and the agent's words, for the window to put in the user's words; its English text
+    // has no raw "|1767225600".
     send(&c, &chat, "quota-error").await;
     let row = row_until(&c, &chat, |r| r["outcome"] == "limit").await;
     assert_eq!(row["resetsAt"], 1_767_225_600_000i64);
@@ -130,9 +130,9 @@ async fn a_turn_stopped_by_the_usage_limit_says_so_and_when_it_opens() {
     assert_eq!(
         (&last["code"], &last["args"]),
         (
-            &json!("turn_failed"),
+            &json!("usage_limit"),
             &json!({"error": "the agent answered with error -32000: Claude AI usage limit reached|1767225600",
-                "limit": true, "resetsAt": 1_767_225_600_000i64})
+                "resetsAt": 1_767_225_600_000i64})
         ),
         "{last}"
     );
@@ -174,19 +174,19 @@ async fn a_turn_stopped_by_the_usage_limit_says_so_and_when_it_opens() {
     assert_eq!(
         (&last["code"], &last["args"]),
         (&json!("turn_ended"), &json!({"reason": "refusal"})),
-        "not at the limit: no limit args"
+        "not at the limit: the refusal's own notice"
     );
 
-    // Refused at the limit: said as the limit, with when it opens.
+    // Refused at the limit: said as the limit, with when it opens and the agent's answer.
     send(&c, &chat, "hit-limit refuse").await;
     let row = row_until(&c, &chat, |r| r["outcome"] == "limit").await;
     let last = last_notice(&c, &chat).await;
-    assert_eq!(
-        (&last["code"], &last["args"]),
-        (
-            &json!("turn_ended"),
-            &json!({"reason": "refusal", "limit": true, "resetsAt": row["resetsAt"]})
-        ),
+    assert_eq!(last["code"], "usage_limit", "{last}");
+    assert_eq!(last["args"]["resetsAt"], row["resetsAt"], "{last}");
+    assert!(
+        last["args"]["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("hit your limit")),
         "{last}"
     );
     stop(c, &root).await;
