@@ -2080,6 +2080,92 @@ fn focus_trace(r: &Run) -> String {
     }
 }
 
+/// Keeps the chats of the shell page's last few states as v2 got them (`[id, state, under,
+/// kids]`), for [`fold_note`] when a fold is not drawn.
+fn keep_states(r: &Run) -> Result<(), String> {
+    r.call(
+        "island.eval",
+        json!({"island": "shell", "js": "window.__faStates = []; \
+            window.addEventListener('message', (e) => { const d = e.data; \
+              if (!d || d.type !== 'state') return; \
+              window.__faStates.push(JSON.stringify([Math.round(performance.now()), \
+                (d.chats || []).map((c) => [c.id, c.state, c.under, c.kids])])); \
+              if (window.__faStates.length > 6) window.__faStates.shift(); }); \
+            return true;"}),
+    )
+    .map(drop)
+}
+
+/// What a fold that was not drawn had to go on, for the failure's message: the page's last
+/// states ([`keep_states`]), the hub's own rows (`startedBy` each), and whether the app that ran
+/// is older than the shell pane's sources (a stale build of it) or not (a race).
+fn fold_note(r: &Run, s: &Scratch) -> String {
+    let states = r
+        .call(
+            "island.eval",
+            json!({"island": "shell", "js": "return (window.__faStates || ['none kept']).join(' ; ');"}),
+        )
+        .map_or_else(|e| format!("not read: {e}"), |v| v.as_str().unwrap_or("").to_string());
+    let rows = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())
+        .and_then(|rt| {
+            let hub = s.client(&rt);
+            let listed = rt.block_on(hub.call_raw("chats.list", json!({})));
+            rt.block_on(hub.close());
+            listed.map_err(|e| e.to_string())
+        })
+        .map_or_else(
+            |e| format!("not read: {e}"),
+            |v| {
+                let rows = v.get("chats").or_else(|| v.get("list")).unwrap_or(&v);
+                rows.as_array()
+                    .map(|a| {
+                        a.iter()
+                            .map(|c| format!("{} startedBy {}", c["key"], c["startedBy"]))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default()
+            },
+        );
+    format!("page states: {states}; hub rows: {rows}; {}", build_note())
+}
+
+/// Whether the app binary that ran is as new as the shell pane's sources: older means a stale
+/// build of it ran (its path and times said), not the code under test.
+fn build_note() -> String {
+    let at = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let app = std::path::Path::new(env!("CARGO_BIN_EXE_faustian-app"));
+    let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fa-shell-pane/src");
+    let newest = std::fs::read_dir(&sources)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Some((at(&e.path())?, e.path())))
+        .max();
+    let secs = |t: std::time::SystemTime| {
+        t.duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    };
+    match (at(app), newest) {
+        (Some(built), Some((changed, file))) => format!(
+            "app {} built at {}, {} changed at {}: {}",
+            app.display(),
+            secs(built),
+            file.display(),
+            secs(changed),
+            if built < changed {
+                "the app is older than its sources (a stale build ran)"
+            } else {
+                "the app is as new as its sources (not a stale build)"
+            }
+        ),
+        _ => format!("app {}: its time or its sources' not read", app.display()),
+    }
+}
+
 /// The shell's right panel lists the shown chat's subagents ("Alt ajanlar"), each with its title,
 /// steps and state, the tab counting them.
 #[test]
@@ -2807,6 +2893,194 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
             ups["text"], "resimli:false,düz:true",
             "no ↑ on the one with an image: {ups}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A chat whose agent did not start says why in short on the chat page ("Ajan başlamadı: süreci
+/// 1 koduyla kapandı.", the hub's `kind` and `code`) and what to do; the agent's own words are
+/// under a closed "Ayrıntı", shown when it is opened.
+#[test]
+fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // The stand-in writes a Node.js-like error and exits with 1 in a folder named so.
+    let folder = s.work().join("exit-at-start");
+    std::fs::create_dir_all(&folder).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        let started = rt
+            .block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": folder.display().to_string(),
+                    "prompt": "merhaba"}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))?;
+        rt.block_on(hub.close());
+        let name = started["nickname"].as_str().unwrap_or("").to_string();
+        assert!(!name.is_empty(), "{started}");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l1 .nm", "text": name,
+                "timeout_ms": 20000}),
+        )?;
+        let shown = shell(&format!(
+            "const it = [...document.querySelectorAll('#root .ajan .list .it')]\
+               .find(i => i.querySelector('.l1 .nm').textContent === {}); \
+             if (!it) return 'none'; it.click(); return 'shown';",
+            json!(name)
+        ))?;
+        assert_eq!(shown, "shown");
+        let notice = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#log .notice", "text": "Ajan başlamadı: süreci 1 koduyla kapandı.",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("no short line: {e}"))?;
+        let said = notice["text"].as_str().unwrap_or("");
+        assert!(said.contains("bağdaştırıcısını yeniden kur"), "{said}");
+        assert!(said.contains("Sonra mesajını yeniden gönder."), "{said}");
+        // The agent's words: under "Ayrıntı", closed until it is opened.
+        let words = "Cannot find module";
+        let more = "#log .notice .thought[data-act=\"toggle-thought\"]";
+        let state = r.call(
+            "island.eval",
+            json!({"js": format!("const m = document.querySelector({}); \
+                if (!m) return 'none'; const b = m.querySelector('.body'); \
+                return [m.firstChild.textContent, b.textContent.includes({}), \
+                  getComputedStyle(b).display];", json!(more), json!(words))}),
+        )?;
+        assert_eq!(state, json!(["Ayrıntı", true, "none"]), "closed at first");
+        let line = said.split("Ayrıntı").next().unwrap_or("");
+        assert!(
+            !line.contains(words),
+            "the agent's words are not in the line: {said}"
+        );
+        r.call("island.click", json!({"selector": more}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .notice .thought.open .body", "text": words,
+                "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the words are not shown when opened: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A message another agent of the team sent waits in the chat's queue saying who sent it
+/// ("Sırada · <name>", the hub's `queuedFrom`), with no ↑ (`queuedSteerable` false: it goes in a
+/// turn of its own); the user's beside it keeps its ↑. Once it goes, its line in the chat says who
+/// sent it.
+#[test]
+fn a_team_agents_message_waits_saying_who_sent_it_and_without_its_up_arrow() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // The stand-in takes messages into a running turn only in a folder named so.
+    let folder = s.work().join("can-steer");
+    std::fs::create_dir_all(&folder).unwrap();
+    let other = s.work().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        let start = |folder: &std::path::Path, prompt: &str| {
+            rt.block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": folder.display().to_string(),
+                    "prompt": prompt, "team": true}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))
+        };
+        let a = start(&folder, "slow")?;
+        let (key, name) = (
+            a["chat"].as_str().unwrap_or("").to_string(),
+            a["nickname"].as_str().unwrap_or("").to_string(),
+        );
+        assert!(!key.is_empty() && !name.is_empty(), "{a}");
+        // Shown from the list.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l1 .nm", "text": name,
+                "timeout_ms": 20000}),
+        )?;
+        let after = r.seq()?;
+        let shown = shell(&format!(
+            "const it = [...document.querySelectorAll('#root .ajan .list .it')]\
+               .find(i => i.querySelector('.l1 .nm').textContent === {}); \
+             if (!it) return 'none'; it.click(); return 'shown';",
+            json!(name)
+        ))?;
+        assert_eq!(shown, "shown");
+        r.event("chat_ready", after)?;
+        drawn(&r, "slow line 1")?;
+
+        let b = start(
+            &other,
+            &format!(
+                "team-call send_message {}",
+                json!({"chat": key, "text": "selam"})
+            ),
+        )?;
+        let sender = b["nickname"].as_str().unwrap_or("").to_string();
+        assert!(!sender.is_empty(), "{b}");
+        let line = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#queue .q", "text": "selam", "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the team message does not wait: {e}"))?;
+        let said = line["text"].as_str().unwrap_or("");
+        assert!(said.contains(&format!("Sırada · {sender}")), "{said}");
+        let ups = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#queue .q button[data-act=\"steerQueued\"]').length;"}),
+        )?;
+        assert_eq!(ups, 0, "no ↑ on another agent's message");
+
+        // The user's own, beside it, has its ↑.
+        send(&r, "araya gir")?;
+        r.call(
+            "island.wait_for",
+            json!({"until": "const q = [...document.querySelectorAll('#queue .q')]; \
+                return q.length === 2 \
+                  && !q[0].querySelector('button[data-act=\"steerQueued\"]') \
+                  && !!q[1].querySelector('button[data-act=\"steerQueued\"]') \
+                  && !q[1].querySelector('.from') || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the user's message has no ↑ beside the agent's: {e}"))?;
+
+        // Stopped: the agent's message goes in a turn of its own; its line says who sent it.
+        r.call(
+            "island.click",
+            json!({"selector": "#go[data-act=\"cancel\"]"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .user time b", "text": sender, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("its line does not say who sent it: {e}"))?;
+        rt.block_on(hub.close());
         Ok(())
     })();
     r.end(steps, "quit");
@@ -3870,6 +4144,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         let after = r.seq()?;
         click("#root button", "Yeni ajan")?;
         r.event("new_agent_dialog", after)?;
+        keep_states(&r)?;
         in_shell(".na-modal .team [role=switch]", "")?;
         let js = format!(
             "document.querySelector('.na-modal .team [role=switch]').click(); \
@@ -3890,7 +4165,8 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         assert!(!starter.is_empty());
 
         // Folded under its starter; unfolded and shown, its header says who started it.
-        in_shell("#root .ajan .list .fold", "1 alt ajan")?;
+        in_shell("#root .ajan .list .fold", "1 alt ajan")
+            .map_err(|e| format!("{e}; {}", fold_note(&r, &s)))?;
         click("#root .ajan .list .fold", "1 alt ajan")?;
         in_shell("#root .ajan .list .it.kid", "")?;
         click("#root .ajan .list .it.kid", "")?;

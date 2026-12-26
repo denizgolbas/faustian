@@ -170,6 +170,19 @@
       default:
         node.className = 'notice';
         node.textContent = item.text || '';
+        // The agent's own words under the line, closed ("Ayrıntı", fa-chat-pane's notice.rs).
+        if (item.detail) {
+          const more = document.createElement('div');
+          more.className = `thought${opened.has(item.id) ? ' open' : ''}`;
+          more.dataset.act = 'toggle-thought';
+          more.dataset.key = item.id;
+          more.textContent = item.detailLabel || '';
+          const body = document.createElement('div');
+          body.className = 'body';
+          body.textContent = item.detail;
+          more.append(body);
+          node.append(more);
+        }
         // The chat this one took the work over from (handover.js): it is closed, and opens again from here.
         if (item.handedFrom) {
           const open = document.createElement('button');
@@ -476,7 +489,7 @@
     if (meta.remote && meta.remote.readOnly) { input.disabled = true; input.placeholder = meta.remote.banner || ''; document.getElementById('go').disabled = true; queue.innerHTML = ''; return; }
     input.disabled = false;
     input.placeholder = busy() ? T(meta.canSteer && (meta.state === 'running' || meta.state === 'permission') ? 'placeholderSteer' : 'placeholderBusy') : T('placeholder', meta.nickname);
-    queue.innerHTML = meta.queued.map((q, i) => `<div class="q">${esc(T('queued'))}<span>${esc(q)}</span>${(meta.steerable || [])[i] ? `<button data-act="steerQueued" data-index="${i}" aria-label="${esc(T('aSteerQueued'))}" title="${esc(T('aSteerQueued'))}">↑</button>` : ''}<button data-act="unqueue" data-index="${i}" aria-label="${esc(T('aUnqueue'))}">✕</button></div>`).join('');
+    queue.innerHTML = meta.queued.map((q, i) => `<div class="q">${esc(T('queued'))}${((meta.queuedFrom || [])[i] || {}).name ? ` · <b class="from">${esc(meta.queuedFrom[i].name)}</b>` : ''}<span>${esc(q)}</span>${(meta.steerable || [])[i] ? `<button data-act="steerQueued" data-index="${i}" aria-label="${esc(T('aSteerQueued'))}" title="${esc(T('aSteerQueued'))}">↑</button>` : ''}<button data-act="unqueue" data-index="${i}" aria-label="${esc(T('aUnqueue'))}">✕</button></div>`).join('');
   }
 
   /** The computer the chat runs on, with its online dot: shown once another computer is linked. */

@@ -163,10 +163,13 @@ jobs:
           done
 
   stress:
-    # The tests the pull request added or changed (ci/changed_tests.py), run again and again: six
-    # minutes plain, then six with every core busy. Not the whole crate: with faustian-app's window
-    # tests that took longer than the job may (#537). No changed test, no run.
-    name: stress (changed tests, 6 min plain and 6 under CPU load)
+    # The tests the pull request added or changed (ci/changed_tests.py), run again and again: plain,
+    # then with every core busy. Not the whole crate: with faustian-app's window tests that took
+    # longer than the job may (#537). No changed test, no run. Each half runs for 5, 3 or 2 minutes
+    # (up to 10, up to 30, more tests), and nextest finishes the round under way when that time is
+    # up, so the loaded half gets only what is left before minute 27 after what the plain half
+    # overran; the job's 30 minutes are never reached.
+    name: stress (changed tests, plain and under CPU load)
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -177,9 +180,15 @@ jobs:
       - name: Changed tests
         id: tests
         run: |
+          echo "STRESS_START=$(date +%s)" >> "$GITHUB_ENV"
+          # Why each test is taken, or why none is, goes to the log (the script's stderr).
           filter="$(python3 ci/changed_tests.py "origin/${{ github.base_ref }}")"
           echo "filter=$filter" >> "$GITHUB_OUTPUT"
-          echo "changed tests: ${filter:-none}"
+          if [ -z "$filter" ]; then
+            echo "::notice title=stress skipped::no test was added or changed (reasons in this step's log)"
+          else
+            echo "changed tests: $filter"
+          fi
       - uses: ./.github/actions/rust-setup
         if: steps.tests.outputs.filter != ''
         with:
@@ -191,7 +200,7 @@ jobs:
           sudo apt-get install -yq --no-install-recommends \
             libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
             xvfb x11-utils fonts-dejavu-core dbus dbus-x11 at-spi2-core
-      - name: stress, 6 min plain then 6 min with every core busy
+      - name: stress, plain then with every core busy
         if: steps.tests.outputs.filter != ''
         env:
           CHANGED: ${{ steps.tests.outputs.filter }}
@@ -200,12 +209,26 @@ jobs:
           # Only the crates of the changed tests are built.
           pkgs=$(grep -o 'package([^)]*)' <<<"$CHANGED" | sort -u | sed 's/package(\(.*\))/-p \1/')
           cargo nextest run $pkgs --locked --all-features --all-targets --no-run
+          n=$(grep -o 'test(/' <<<"$CHANGED" | wc -l)
+          if [ "$n" -le 10 ]; then each=300; elif [ "$n" -le 30 ]; then each=180; else each=120; fi
+          deadline=$((STRESS_START + 27 * 60))
           run_stress() {
+            echo "stress: $n tests for ${1}s"
             dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" \
               cargo nextest run $pkgs --locked --all-features --all-targets \
-              --no-tests=pass --profile ci --retries 0 -E "$filter" --stress-duration 6m
+              --no-tests=pass --profile ci --retries 0 -E "$filter" --stress-duration "${1}s"
           }
-          run_stress
+          # The plain half: its time, but no more than a third of what is left.
+          plain=$(( (deadline - $(date +%s)) / 3 )); [ "$plain" -lt "$each" ] || plain=$each
+          if [ "$plain" -lt 30 ]; then
+            echo "::warning title=stress cut::the build left no time to stress $n tests"; exit 0
+          fi
+          t0=$(date +%s); run_stress "$plain"; over=$(( $(date +%s) - t0 - plain ))
+          # The loaded half: its time, less the round it will overrun by (twice the plain one's: rounds are slower under load).
+          loaded=$(( deadline - $(date +%s) - 2 * over )); [ "$loaded" -lt "$each" ] || loaded=$each
+          if [ "$loaded" -lt 30 ]; then
+            echo "::warning title=stress cut::no time left for the half under CPU load (a plain round overran by ${over}s)"; exit 0
+          fi
           for i in $(seq "$(nproc)"); do (while :; do :; done) & done
           trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
-          run_stress
+          run_stress "$loaded"

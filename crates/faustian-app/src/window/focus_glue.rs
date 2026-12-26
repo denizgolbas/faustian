@@ -14,10 +14,15 @@
 //! to one action passed to `NativeView::reserve_action`, so GPUI takes them before the web
 //! view and the page cannot keep them (measured in UI-S1.7, spikes/h5mf9j/RAPOR.md).
 //!
-//! On Linux and Windows the island is a child window (`crate::child::host`) with neither:
-//! there the page's `focus.js` alone sends reserved chords back as `key.chord`, and focusing
-//! the island only tells the page where (moving the OS focus to the child window comes with
-//! the host's own focus call, later).
+//! On Linux and Windows the island is a child window (`fa-island-host`) with neither: there
+//! the page's `focus.js` alone sends reserved chords back as `key.chord`, and GPUI's focus
+//! has to be taken off a stop by hand when an island gets the keyboard, by the handover
+//! (`focus_view`) or by a click in the island (`Effect::BlurNative`; said as a `focus_host`
+//! event): left on the stop, the next tick reads it as a click on that stop and hands the
+//! keyboard back. Focusing an island still only tells the page where. Moving the OS focus
+//! into the child window and back is not done: on Windows the host has the calls
+//! (`Island::focus`, `Island::unfocus`), but with them the driver's scenarios broke in ways
+//! not yet understood (pull request #538), and on Linux the host has none.
 
 use std::collections::HashMap;
 
@@ -251,8 +256,17 @@ impl AppWindow {
                     }
                     self.focus_state.native = None;
                 }
-                // A click in the island: GPUI focused the island view's handle itself.
-                Effect::BlurNative => self.focus_state.native = None,
+                // A click in the island. On macOS GPUI focused the island view's handle
+                // itself. A child window's island (Windows, Linux) took the keyboard without
+                // GPUI knowing: its focus is taken off the stop here, as in `focus_view`.
+                Effect::BlurNative => {
+                    self.focus_state.native = None;
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        window.blur(cx);
+                        report("focus_host", json!({"call": "blur"}));
+                    }
+                }
                 Effect::Run {
                     action,
                     args,

@@ -131,7 +131,14 @@
       was = last;
     }
     let el = null;
-    if (entry === "restore" && was && list.includes(was)) el = was;
+    // "restore": where focus was last. What has focus in the page now is that place, also
+    // when it is no Tab stop: the page put focus there itself (a card it was asked to show,
+    // focusable only from script), and the host's "enter" may come after it. Without this the
+    // composer took the keyboard back from the card.
+    const now = doc.activeElement;
+    const held = now && now !== doc.body && now !== doc.documentElement && !isSentinel(now) && now.getClientRects().length > 0;
+    if (entry === "restore" && held && (list.includes(now) || typeof part !== "string" || partOf(now) === part)) el = now;
+    if (!el && entry === "restore" && was && list.includes(was)) el = was;
     // The composer when asked for, and for "restore" in a page nothing was focused in yet:
     // a chat is entered where one types.
     if (!el && (entry === "composer" || entry === "restore")) {

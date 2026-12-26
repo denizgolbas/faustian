@@ -644,7 +644,7 @@ async fn an_error_answer_fails_the_turn() {
         other => panic!("{other:?}"),
     }
     assert!(drain(&mut events).iter().any(|e| matches!(e,
-        AgentEvent::TurnFailed { session, error, data }
+        AgentEvent::TurnFailed { session, error, data, sign_in: false }
             if session == &s && error.contains("nope") && data == &serde_json::json!({"why": "a test"}))));
     agent.shutdown().await;
 }

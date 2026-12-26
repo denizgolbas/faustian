@@ -1058,6 +1058,25 @@ fn a_waiting_message_with_attachments_has_no_up_arrow_in_a_running_turn() {
     assert_eq!(none["steerable"], json!([true]));
 }
 
+/// A message another agent of the team sent waits without ↑ while a turn runs (the hub's
+/// `queuedSteerable` false: it goes in a turn of its own), the user's beside it keeps its own; the
+/// page gets who sent it (`queuedFrom`, its name drawn on the line).
+#[test]
+fn a_team_agents_waiting_message_has_no_up_arrow_and_says_who_sent_it() {
+    use fa_chat_pane::pane::page_meta;
+    let from = json!([{}, {"chat": "hub:2", "name": "Chat 2"}]);
+    let m = page_meta(
+        &json!({ "state": "running", "canSteer": true, "queued": ["a", "b"],
+        "queuedSteerable": [true, false], "queuedFrom": from }),
+    );
+    assert_eq!(m["steerable"], json!([true, false]));
+    assert_eq!(m["queuedFrom"], from);
+    // Held (no turn running): the hub sends it at once, whoever sent it.
+    let held = page_meta(&json!({ "state": "idle", "queued": ["a", "b"], "held": 2,
+        "queuedSteerable": [false, false] }));
+    assert_eq!(held["steerable"], json!([true, true]));
+}
+
 #[test]
 fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn_when_the_agent_can() {
     use fa_chat_pane::pane::page_meta;
@@ -1278,9 +1297,10 @@ fn the_shells_file_row_shows_its_card_on_the_page_once() {
     assert!(said[..said.len() - 1].iter().all(Value::is_null));
 }
 
-/// A chat that never started because its account is not signed in: the page offers only its
-/// notice (the command to sign in, then send again), not "Yarım kaldı · Devam et" or
-/// "Yeniden başlat", which would say some work had begun.
+/// A chat that never started because its account is not signed in, or because the computer
+/// still lacks something it needs (`setup_needed`: the `claude` command, Node.js, the adapter):
+/// the page offers only its notice (the step's command, then send again), not "Yarım kaldı ·
+/// Devam et" or "Yeniden başlat", which would say some work had begun.
 #[test]
 fn a_chat_that_waits_for_a_sign_in_offers_neither_to_go_on_nor_to_start_again() {
     let header = |items: Vec<Value>| -> Value {
@@ -1295,12 +1315,15 @@ fn a_chat_that_waits_for_a_sign_in_offers_neither_to_go_on_nor_to_start_again() 
     let notice = |n: u64, code: &str| {
         let mut i = item(n, "notice", "why");
         i["code"] = json!(code);
-        i["args"] = json!({"account": "claude", "command": "claude", "code": 1, "error": "e"});
+        i["args"] = json!({"account": "claude", "command": "claude", "code": 1, "error": "e",
+            "what": "node", "url": ""});
         i
     };
     for items in [
         vec![notice(0, "sign_in_needed")],
         vec![item(0, "user", "merhaba"), notice(1, "sign_in_needed")],
+        vec![notice(0, "setup_needed")],
+        vec![item(0, "user", "merhaba"), notice(1, "setup_needed")],
     ] {
         let meta = header(items);
         assert!(meta.get("outcome").is_none(), "{meta}");
@@ -1312,6 +1335,11 @@ fn a_chat_that_waits_for_a_sign_in_offers_neither_to_go_on_nor_to_start_again() 
             item(0, "user", "merhaba"),
             item(1, "agent", "yarım"),
             notice(2, "sign_in_needed"),
+        ],
+        vec![
+            item(0, "user", "merhaba"),
+            item(1, "agent", "yarım"),
+            notice(2, "setup_needed"),
         ],
         vec![item(0, "user", "merhaba"), notice(1, "agent_exited")],
     ] {

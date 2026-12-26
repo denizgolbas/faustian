@@ -85,6 +85,9 @@ pub struct Island {
     /// How often the host loaded the page again because it had not started or its web
     /// content process had ended ([`Controller::restarted`]).
     pub restarts: u32,
+    /// How often the host made the island's web view anew because loading its page again
+    /// had not started it either ([`Controller::remade`]).
+    pub remade: u32,
 }
 
 /// How many notes of an island's life are kept: a page asks for some eighty files, and the
@@ -94,6 +97,8 @@ pub const LIFE_KEPT: usize = 40;
 pub struct Controller {
     pub platform: Platform,
     pub islands: HashMap<usize, Island>,
+    /// Islands whose web view is to be made anew ([`Controller::wants_remake`]).
+    to_remake: Vec<usize>,
     /// One JSON line per bridge message on stdout.
     pub verbose: bool,
     began: Instant,
@@ -104,6 +109,7 @@ impl Controller {
         Self {
             platform,
             islands: HashMap::new(),
+            to_remake: Vec::new(),
             verbose: false,
             began: Instant::now(),
         }
@@ -138,8 +144,42 @@ impl Controller {
                 life: Vec::new(),
                 life_dropped: 0,
                 restarts: 0,
+                remade: 0,
             },
         );
+    }
+
+    /// How often an island's web view is made anew before the host leaves it.
+    pub const REMAKES: u32 = 2;
+
+    /// Island `id`'s page did not start even when it was loaded again: its web view is to be
+    /// made anew, unless that was done often enough. `state` is what the web view says of
+    /// itself, for the island's life.
+    pub fn wants_remake(&mut self, id: usize, state: &str, now: Instant) {
+        let Some(island) = self.islands.get(&id) else {
+            return;
+        };
+        if island.remade >= Self::REMAKES {
+            self.note(id, format!("left as it is ({state})"), now);
+        } else if !self.to_remake.contains(&id) {
+            self.to_remake.push(id);
+            self.note(id, format!("to be made again ({state})"), now);
+        }
+    }
+
+    /// The islands whose web view is to be made anew, once each.
+    pub fn take_remakes(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.to_remake)
+    }
+
+    /// The host made island `id`'s web view anew: counted, and noted in its life.
+    pub fn remade(&mut self, id: usize, now: Instant) {
+        let Some(island) = self.islands.get_mut(&id) else {
+            return;
+        };
+        island.remade += 1;
+        let n = island.remade;
+        self.note(id, format!("made again ({n})"), now);
     }
 
     /// The islands of `ids` whose chat page has not drawn its chat, or that are not there.
@@ -354,6 +394,40 @@ mod tests {
         assert_eq!(island.life.len(), LIFE_KEPT);
         assert_eq!(island.life[1].1, "load started");
         assert_eq!(island.life_dropped, 7);
+    }
+
+    /// An island whose page does not start is asked to be made anew once, at most twice in
+    /// all, and its life says each step.
+    #[test]
+    fn an_island_that_does_not_start_is_made_again_at_most_twice() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(Platform::Mac);
+        c.add(4, Kind::Chat, None, vec![], t0);
+        c.wants_remake(4, "loading", t0 + Duration::from_secs(8));
+        c.wants_remake(4, "loading", t0 + Duration::from_secs(8));
+        c.wants_remake(9, "no such island", t0);
+        assert_eq!(c.take_remakes(), [4]);
+        assert!(c.take_remakes().is_empty());
+        c.remade(4, t0 + Duration::from_secs(8));
+        c.wants_remake(4, "loading", t0 + Duration::from_secs(16));
+        assert_eq!(c.take_remakes(), [4]);
+        c.remade(4, t0 + Duration::from_secs(16));
+        // Twice is enough.
+        c.wants_remake(4, "not loading", t0 + Duration::from_secs(24));
+        assert!(c.take_remakes().is_empty());
+        let island = &c.islands[&4];
+        assert_eq!(island.remade, Controller::REMAKES);
+        let life: Vec<&str> = island.life.iter().map(|(_, what)| what.as_str()).collect();
+        assert_eq!(
+            life,
+            [
+                "to be made again (loading)",
+                "made again (1)",
+                "to be made again (loading)",
+                "made again (2)",
+                "left as it is (not loading)",
+            ]
+        );
     }
 
     /// Which chats did not draw: the ones whose page never said so, and the ones that are

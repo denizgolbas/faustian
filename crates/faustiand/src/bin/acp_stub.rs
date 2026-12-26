@@ -34,6 +34,10 @@
 //! echo; one containing "switch" first sends its own `config_option_update` (mode plan), then
 //! a subagent's (mode acceptEdits, to be ignored).
 //!
+//! The sign-in ended: a prompt containing "auth-required" fails its turn as Claude's adapter
+//! does then, with ACP's `authRequired` (-32000, "Authentication required"); the next prompt is
+//! answered as ever (the adapter starts Claude Code anew once signed in).
+//!
 //! The usage limit: a prompt containing "hit-limit" is answered (as an ordinary end of turn)
 //! "You've hit your limit · resets 7pm (Europe/Istanbul)"; one containing "quota-error" fails its
 //! turn with "Claude AI usage limit reached|1767225600". Claude Code's rate limit events, as
@@ -255,6 +259,12 @@ fn main() {
                     .filter_map(|p| p["text"].as_str())
                     .collect();
                 let cue = cue(&text);
+                if cue.contains("auth-required") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication required"}}),
+                    );
+                    continue;
+                }
                 if cue.contains("quota-error") {
                     send(
                         &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Claude AI usage limit reached|1767225600"}}),

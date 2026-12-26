@@ -11,11 +11,30 @@ use serde_json::Value;
 use crate::outcome::{Lang, language, opens_at};
 
 /// `item` as the page gets it: a notice's `text` in the user's language when its code is known.
+/// An agent that did not start says why in short, and what to do; the agent's own words are its
+/// `detail`, under a closed "Ayrıntı" (`detailLabel`) on the page.
 pub fn for_page(item: &Value) -> Value {
+    let mut out = item.clone();
+    if item["code"] == "agent_did_not_start"
+        && let Some((text, detail)) = did_not_start(language(), &item["args"])
+    {
+        out["text"] = Value::String(text);
+        if !detail.is_empty() {
+            out["detail"] = Value::String(detail);
+            out["detailLabel"] = Value::String(
+                if language() == Lang::Tr {
+                    "Ayrıntı"
+                } else {
+                    "Details"
+                }
+                .into(),
+            );
+        }
+        return out;
+    }
     let said = item["code"]
         .as_str()
         .and_then(|code| words_in(language(), code, &item["args"]));
-    let mut out = item.clone();
     if let Some(text) = said {
         out["text"] = Value::String(text);
     }
@@ -37,7 +56,10 @@ pub fn refused_in(lang: Lang, detail: &Value) -> Option<String> {
     let mb = |key: &str| args[key].as_f64().map(|bytes| bytes / 1_048_576.0);
     Some(match detail["code"].as_str()? {
         "attachment_too_many" => {
-            format!("Bir mesajda en çok {} ek olabilir.", args["max"].as_u64()?)
+            format!(
+                "Bir mesajda en çok {} dosya olabilir.",
+                args["max"].as_u64()?
+            )
         }
         "attachment_missing" => format!(
             "\"{}\" dosyası yerinde yok (ya da tam yol değil); yeniden ekle.",
@@ -72,6 +94,45 @@ pub fn labelled(item: &Value) -> Value {
         out["label"] = Value::String("Devir".into());
     }
     out
+}
+
+/// `agent_did_not_start` by the hub's `kind` of it, in `lang`: why in short (its process exited
+/// with a code, or a signal stopped it when `code` is null; its command was not found; it may
+/// not be run; another reason) and what to do (reinstall the adapter, then send again); and the
+/// agent's own words (`error`), for under the line. `None` without a kind this pane knows (the
+/// line with the agent's words, [`words_in`], or the hub's).
+pub fn did_not_start(lang: Lang, args: &Value) -> Option<(String, String)> {
+    let error = args["error"].as_str()?;
+    let install = args["install"].as_str()?;
+    let tr = lang == Lang::Tr;
+    let why = match (args["kind"].as_str()?, args["code"].as_i64(), tr) {
+        ("exited", Some(code), true) => format!("Ajan başlamadı: süreci {code} koduyla kapandı."),
+        ("exited", Some(code), false) => {
+            format!("The agent did not start: its process exited with code {code}.")
+        }
+        ("exited", None, true) => "Ajan başlamadı: süreci bir sinyalle durduruldu.".into(),
+        ("exited", None, false) => {
+            "The agent did not start: its process was stopped by a signal.".into()
+        }
+        ("not_found", _, true) => "Ajan başlamadı: komutu bulunamadı.".into(),
+        ("not_found", _, false) => "The agent did not start: its command was not found.".into(),
+        ("no_permission", _, true) => "Ajan başlamadı: komutunu çalıştırma izni yok.".into(),
+        ("no_permission", _, false) => {
+            "The agent did not start: there is no permission to run its command.".into()
+        }
+        ("other", _, true) => "Ajan başlamadı.".into(),
+        ("other", _, false) => "The agent did not start.".into(),
+        _ => return None,
+    };
+    let then = if tr {
+        format!("Sürerse Claude Code bağdaştırıcısını yeniden kur: {install}. {AGAIN}")
+    } else {
+        format!(
+            "If it keeps happening, reinstall Claude Code's adapter: {install}. Then send your \
+             message again."
+        )
+    };
+    Some((format!("{why} {then}"), error.trim().to_string()))
 }
 
 /// What comes after a command to sign in with.
@@ -144,6 +205,34 @@ pub fn words_at(
             s("account")?,
             s("command")?
         ),
+        // The account's sign-in ended while its chat was at work (it ran out, or the owner
+        // signed out in a terminal): the turn ended for it. What the agent said of it
+        // (`error`) is the detail's, not this line's.
+        "sign_in_again" => format!(
+            "\"{}\" hesabının Claude Code girişi sona ermiş. Bir terminalde yeniden giriş yap: \
+             {}{THEN_LOGIN}. {AGAIN}",
+            s("account")?,
+            s("command")?
+        ),
+        // What the computer still lacks for an agent to start, one step at a time (the
+        // `claude` command, Node.js, the adapter; then the sign-in, above): the thing, and how
+        // to install it (a command for a terminal, else the page that says how).
+        "setup_needed" => {
+            let what = match s("what")? {
+                "claude" => "Claude Code (`claude` komutu) kurulu değil; giriş için gerekli.",
+                "node" => {
+                    "Node.js (`node`) bulunamadı; Claude Code'un bağdaştırıcısı onunla çalışıyor."
+                }
+                "adapter" => "Claude Code'un ACP bağdaştırıcısı kurulu değil.",
+                _ => return None,
+            };
+            let how = match (s("command")?, s("url")?) {
+                ("", "") => "Kur.".to_string(),
+                ("", url) => format!("{url} sayfasındaki gibi kur."),
+                (command, _) => format!("Terminalde kur: {command}."),
+            };
+            format!("{what} {how} {AGAIN}")
+        }
         "start_failed" => format!("Ajan başlatılamadı: {} {AGAIN}", stop(s("error")?)),
         "agent_did_not_start" => format!(
             "Ajan başlamadı: {} {}",
@@ -154,7 +243,7 @@ pub fn words_at(
             let during = match s("during")? {
                 "starting" => "başlarken",
                 "loading" => "önceki oturumunu alırken",
-                "opening" => "oturum açarken",
+                "opening" => "oturumunu başlatırken",
                 _ => return None,
             };
             format!(
@@ -171,7 +260,7 @@ pub fn words_at(
             }
         }
         "session_failed" => format!(
-            "Ajan oturum açamadı: {} Hesabın girişinin süresi dolduysa bir terminalde yeniden \
+            "Ajan oturumunu başlatamadı: {} Hesabın girişinin süresi dolduysa bir terminalde yeniden \
              giriş yap: {}{THEN_LOGIN}. {AGAIN}",
             stop(s("error")?),
             s("command")?
@@ -224,8 +313,8 @@ pub fn words_at(
         }
         "turn_ended" => match s("reason")? {
             "" => "Tur neden belirtilmeden bitti.".to_string(),
-            "max_tokens" => "Tur bitti: belirteç sınırına ulaşıldı.".to_string(),
-            "max_turn_requests" => "Tur bitti: bir turdaki istek sınırına ulaşıldı.".to_string(),
+            "max_tokens" => "Tur bitti: cevap uzunluk sınırına takıldı.".to_string(),
+            "max_turn_requests" => "Tur bitti: adım sınırına ulaşıldı.".to_string(),
             "refusal" => "Tur bitti: ajan devam etmeyi reddetti.".to_string(),
             r => format!("Tur bitti: {r}"),
         },
@@ -282,7 +371,7 @@ pub fn words_at(
         // A team's agents wrote to one another as many times in a row as they may: the chain
         // stops in this chat until its owner writes.
         "team_hops" => format!(
-            "Ajanların birbirine yazdığı iletiler burada durdu: art arda en çok {} olabilir. \
+            "Ajanların birbirine yazdığı mesajlar burada durdu: art arda en çok {} olabilir. \
              Devam etmesi için ajana yaz.",
             args["max"].as_u64()?
         ),
@@ -320,6 +409,65 @@ mod tests {
                 && sign_in.ends_with("Sonra mesajını yeniden gönder."),
             "{sign_in}"
         );
+        // The sign-in that ended while the chat was at work: the same command and hint.
+        let again = tr(
+            "sign_in_again",
+            json!({"account": "is", "command": "CLAUDE_CONFIG_DIR='/x' claude",
+                "error": "the agent answered with error -32000: Authentication required"}),
+        )
+        .unwrap();
+        assert!(
+            again.starts_with(
+                "\"is\" hesabının Claude Code girişi sona ermiş. Bir terminalde yeniden giriş \
+                 yap: CLAUDE_CONFIG_DIR='/x' claude   "
+            ) && again.contains("/login")
+                && again.ends_with("Sonra mesajını yeniden gönder.")
+                && !again.contains("-32000"),
+            "{again}"
+        );
+        // What is still to install, a step at a time: with the command for a terminal when
+        // the hub has one, else the page that says how.
+        assert_eq!(
+            tr(
+                "setup_needed",
+                json!({"what": "claude", "command": "curl -fsSL https://claude.ai/install.sh | bash", "url": ""})
+            )
+            .as_deref(),
+            Some(
+                "Claude Code (`claude` komutu) kurulu değil; giriş için gerekli. Terminalde kur: \
+                 curl -fsSL https://claude.ai/install.sh | bash. Sonra mesajını yeniden gönder."
+            )
+        );
+        assert_eq!(
+            tr(
+                "setup_needed",
+                json!({"what": "node", "command": "", "url": "https://nodejs.org"})
+            )
+            .as_deref(),
+            Some(
+                "Node.js (`node`) bulunamadı; Claude Code'un bağdaştırıcısı onunla çalışıyor. \
+                 https://nodejs.org sayfasındaki gibi kur. Sonra mesajını yeniden gönder."
+            )
+        );
+        assert_eq!(
+            tr(
+                "setup_needed",
+                json!({"what": "adapter", "command": "npm install x", "url": ""})
+            )
+            .as_deref(),
+            Some(
+                "Claude Code'un ACP bağdaştırıcısı kurulu değil. Terminalde kur: npm install x. \
+                 Sonra mesajını yeniden gönder."
+            )
+        );
+        // Something else to install, which this pane has no words for: the hub's line stays.
+        assert_eq!(
+            tr(
+                "setup_needed",
+                json!({"what": "git", "command": "", "url": ""})
+            ),
+            None
+        );
         assert_eq!(
             tr("turn_failed", json!({"error": "boom"})).as_deref(),
             Some("Tur başarısız oldu: boom")
@@ -331,7 +479,7 @@ mod tests {
             )
             .as_deref(),
             Some(
-                "Ajan oturum açarken 30 saniye içinde cevap vermedi. Sürerse Claude Code \
+                "Ajan oturumunu başlatırken 30 saniye içinde cevap vermedi. Sürerse Claude Code \
                  bağdaştırıcısını yeniden kur: npm i x. Sonra mesajını yeniden gönder."
             )
         );
@@ -388,7 +536,7 @@ mod tests {
             |code: &str, args: Value| refused_in(Lang::Tr, &json!({"code": code, "args": args}));
         assert_eq!(
             say("attachment_too_many", json!({"max": 10})).as_deref(),
-            Some("Bir mesajda en çok 10 ek olabilir.")
+            Some("Bir mesajda en çok 10 dosya olabilir.")
         );
         assert_eq!(
             say("attachment_missing", json!({"path": "/w/a.txt"})).as_deref(),
@@ -477,7 +625,7 @@ mod tests {
         assert_eq!(
             words_in(Lang::Tr, "team_hops", &json!({"max": 6})).as_deref(),
             Some(
-                "Ajanların birbirine yazdığı iletiler burada durdu: art arda en çok 6 olabilir. \
+                "Ajanların birbirine yazdığı mesajlar burada durdu: art arda en çok 6 olabilir. \
                  Devam etmesi için ajana yaz."
             )
         );
@@ -518,6 +666,82 @@ mod tests {
         assert_eq!(say("by_pigeon", ""), None);
     }
 
+    /// An agent that did not start says why in short by the hub's `kind`, then what to do, in
+    /// both languages; the agent's own words are kept apart, for under the line. A kind this
+    /// pane does not know (or none) leaves the line as it was, with the agent's words in it.
+    #[test]
+    fn an_agent_that_did_not_start_says_why_in_short_and_keeps_its_words_apart() {
+        let args = |kind: Value, code: Value| {
+            json!({"kind": kind, "code": code, "error": " spawn claude-agent-acp: No such file ",
+                "install": "npm i -g x"})
+        };
+        let tr = |kind: &str, code: Value| {
+            did_not_start(Lang::Tr, &args(json!(kind), code)).map(|(line, _)| line)
+        };
+        let then = "Sürerse Claude Code bağdaştırıcısını yeniden kur: npm i -g x. Sonra mesajını \
+                    yeniden gönder.";
+        for (kind, code, why) in [
+            (
+                "exited",
+                json!(1),
+                "Ajan başlamadı: süreci 1 koduyla kapandı.",
+            ),
+            (
+                "exited",
+                Value::Null,
+                "Ajan başlamadı: süreci bir sinyalle durduruldu.",
+            ),
+            (
+                "not_found",
+                Value::Null,
+                "Ajan başlamadı: komutu bulunamadı.",
+            ),
+            (
+                "no_permission",
+                Value::Null,
+                "Ajan başlamadı: komutunu çalıştırma izni yok.",
+            ),
+            ("other", Value::Null, "Ajan başlamadı."),
+        ] {
+            assert_eq!(
+                tr(kind, code).as_deref(),
+                Some(format!("{why} {then}").as_str())
+            );
+        }
+        let (line, words) = did_not_start(Lang::En, &args(json!("exited"), json!(127))).unwrap();
+        assert_eq!(
+            line,
+            "The agent did not start: its process exited with code 127. If it keeps happening, \
+             reinstall Claude Code's adapter: npm i -g x. Then send your message again."
+        );
+        assert_eq!(words, "spawn claude-agent-acp: No such file");
+        assert_eq!(tr("napping", json!(1)), None);
+        assert_eq!(
+            did_not_start(Lang::Tr, &json!({"error": "e", "install": "i"})),
+            None
+        );
+
+        // On the page: the short line, the agent's words as its detail under "Ayrıntı".
+        crate::outcome::set_language(Lang::Tr);
+        let item = |args: Value| {
+            json!({"kind": "notice", "id": "n1", "text": "the hub's line",
+            "code": "agent_did_not_start", "args": args})
+        };
+        let page = for_page(&item(args(json!("not_found"), Value::Null)));
+        assert!(
+            page["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("Ajan başlamadı: komutu bulunamadı. ")
+        );
+        assert_eq!(page["detail"], "spawn claude-agent-acp: No such file");
+        assert_eq!(page["detailLabel"], "Ayrıntı");
+        // No kind: the line as before, the agent's words in it, nothing under it.
+        let old = for_page(&item(json!({"error": "boom", "install": "i"})));
+        assert!(old["text"].as_str().unwrap().contains("boom"), "{old}");
+        assert!(old.get("detail").is_none(), "{old}");
+    }
+
     /// Every code of the schema's list has a line (but the adapter's own note).
     #[test]
     fn every_code_the_hub_writes_has_a_line() {
@@ -525,10 +749,12 @@ mod tests {
             "account": "a", "command": "c", "error": "e", "install": "i", "seconds": 5.0,
             "during": "starting", "from": "f", "to": "t", "kind": "mode", "value": "v",
             "current": "cur", "reason": "r", "code": 1, "name": "n", "title": "ti", "note": "no",
-            "way": "summary", "max": 3,
+            "way": "summary", "max": 3, "what": "node", "url": "u",
         });
         for code in [
             "sign_in_needed",
+            "sign_in_again",
+            "setup_needed",
             "start_failed",
             "agent_did_not_start",
             "agent_too_slow",

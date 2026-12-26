@@ -318,16 +318,18 @@ pub fn outcome_text(
 }
 
 /// The list line of a chat whose agent never started (faustiand's outcome `not_started`, its
-/// `notStarted` the code of the notice that says why): "Başlamadı · giriş gerekli", in the shell
+/// `notStarted` the code of the notice that says why): "Başlamadı · giriş gerekli" (or "kurulum
+/// gerekli" while something is not installed yet), in the shell
 /// page's language; only "Başlamadı" for a code it does not know. The chat page's notice says the
 /// rest (what to run, the agent's own words).
 pub fn not_started_text(code: &str) -> String {
     let why = match code {
         "sign_in_needed" => say("giriş gerekli", "sign-in needed"),
+        "setup_needed" => say("kurulum gerekli", "setup needed"),
         "agent_did_not_start" => say("ajan açılmadı", "the agent did not open"),
         "agent_too_slow" => say("ajan geç kaldı", "the agent was too slow"),
         "start_failed" => say("başlatma hatası", "start error"),
-        "session_failed" => say("oturum açılamadı", "no session opened"),
+        "session_failed" => say("oturum başlatılamadı", "no session opened"),
         "auto_mode_stuck" => say("otomatik mod açılamadı", "auto mode did not switch"),
         _ => "",
     };
@@ -902,8 +904,8 @@ pub fn sign_in_text(sign_in: Option<&Value>) -> String {
             }
         }
         None => say(
-            "Bu hesabın oturumu kapalı; giriş komutunu hub söylemedi.",
-            "This account is signed out; the hub did not say how to sign in.",
+            "Bu hesabın oturumu kapalı; giriş komutu alınamadı.",
+            "This account is signed out; how to sign in could not be read.",
         )
         .into(),
     }
@@ -1529,7 +1531,7 @@ mod tests {
         // An attachment the hub refuses: the chat pane's line.
         assert_eq!(
             say("attachment_too_many", json!({"max": 10})).as_deref(),
-            Some("Bir mesajda en çok 10 ek olabilir.")
+            Some("Bir mesajda en çok 10 dosya olabilir.")
         );
         assert_eq!(
             say("handover_busy", json!({})).as_deref(),
@@ -1569,7 +1571,7 @@ mod tests {
         );
         assert_eq!(
             sign_in_text(None),
-            "This account is signed out; the hub did not say how to sign in."
+            "This account is signed out; how to sign in could not be read."
         );
         let tz = TimeZone::UTC;
         let now: Timestamp = "2027-01-01T12:00:00Z".parse().unwrap();
@@ -1577,6 +1579,10 @@ mod tests {
         assert_eq!(
             not_started_text("sign_in_needed"),
             "Not started · sign-in needed"
+        );
+        assert_eq!(
+            not_started_text("setup_needed"),
+            "Not started · setup needed"
         );
         assert_eq!(not_started_text(""), "Not started");
         set_language(Lang::Tr);

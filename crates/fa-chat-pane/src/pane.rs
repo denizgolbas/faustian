@@ -202,7 +202,8 @@ pub fn page_meta(meta: &Value) -> Value {
     // A held one (the first `held` of them: they waited when the hub ended, and go only when
     // the user says) has it always: with no turn running the hub sends it at once. One with
     // attachments (`queuedAttachments`, a count each) has none while a turn runs: the hub does
-    // not take it into the turn, it goes in a turn of its own.
+    // not take it into the turn, it goes in a turn of its own; nor has one the hub says it does
+    // not take (`queuedSteerable` false: another agent's of the team, `queuedFrom`).
     if !out.contains_key("steerable") {
         let busy = matches!(
             out.get("state").and_then(Value::as_str),
@@ -213,7 +214,11 @@ pub fn page_meta(meta: &Value) -> Value {
         let held = out.get("held").and_then(Value::as_u64).unwrap_or(0) as usize;
         let counts = out.get("queuedAttachments").cloned().unwrap_or(Value::Null);
         let attached = |i: usize| counts[i].as_u64().unwrap_or(0) > 0;
-        let ups: Vec<bool> = (0..n).map(|i| (can && !attached(i)) || i < held).collect();
+        let taken = out.get("queuedSteerable").cloned().unwrap_or(Value::Null);
+        let refused = |i: usize| taken[i] == false;
+        let ups: Vec<bool> = (0..n)
+            .map(|i| (can && !attached(i) && !refused(i)) || i < held)
+            .collect();
         out.insert("steerable".into(), json!(ups));
     }
     Value::Object(out)
@@ -416,15 +421,16 @@ pub fn page_item(item: &Value) -> Value {
     Value::Object(out)
 }
 
-/// Whether the chat failed before its agent ever started, for an account that is not signed
-/// in: its last item is the hub's `sign_in_needed` notice and nothing but the user's messages
-/// and notices came before it.
-fn waits_for_sign_in(m: &ChatModel) -> bool {
+/// Whether the chat failed before its agent ever started, for a computer that still lacks
+/// something it needs or an account that is not signed in: its last item is the hub's
+/// `setup_needed` or `sign_in_needed` notice and nothing but the user's messages and notices
+/// came before it.
+fn waits_for_setup(m: &ChatModel) -> bool {
     m.meta["state"] == "failed"
         && m.above() == 0
         && m.items()
             .last()
-            .is_some_and(|i| i["code"] == "sign_in_needed")
+            .is_some_and(|i| matches!(i["code"].as_str(), Some("setup_needed" | "sign_in_needed")))
         && m.items()
             .all(|i| matches!(i["kind"].as_str(), Some("user" | "notice")))
 }
@@ -514,15 +520,15 @@ impl ChatPane {
     }
 
     /// The chat's header for the page: [`page_meta`], with the accounts it can be handed to.
-    /// A chat that never started because its account is not signed in offers nothing but its
-    /// notice (the command to sign in, then send again): no "Yarım kaldı · Devam et", no
-    /// "Yeniden başlat".
+    /// A chat that never started because something is not installed yet or its account is not
+    /// signed in offers nothing but its notice (the step's command, then send again): no "Yarım
+    /// kaldı · Devam et", no "Yeniden başlat".
     fn meta_for_page(&self, meta: &Value) -> Value {
         let mut out = page_meta(meta);
         let own = meta["account"].as_str().unwrap_or("");
         out["accounts"] = page_accounts(&self.accounts, own);
         if let (Some(m), Some(o)) = (&self.model, out.as_object_mut())
-            && waits_for_sign_in(m)
+            && waits_for_setup(m)
         {
             o.remove("outcome");
             o.insert("restartable".into(), json!(false));
