@@ -75,6 +75,12 @@
   }
   const polite = region("fa-live", "status", "polite");
   const alert = region("fa-alert", "alert", "assertive");
+  // What the window says outside the pages (a line under its top bar: a chat's page that did
+  // not open) is said here: its own elements are in no accessibility tree.
+  window.addEventListener("faustian-page", (e) => {
+    const p = e.detail;
+    if (p && p.page === "a11y" && p.msg && typeof p.msg.alert === "string") alert.textContent = p.msg.alert;
+  });
 
   // "⌘⌥J" or "Ctrl+Alt+J" as aria-keyshortcuts writes it.
   const KEYS = { "⌘": "Meta", "⌥": "Alt", "⇧": "Shift", "⌃": "Control", "⏎": "Enter", "↵": "Enter" };
