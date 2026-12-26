@@ -1138,6 +1138,77 @@ fn the_shells_handover_opens_the_chats_account_menu() {
     r.end(steps, "quit");
 }
 
+/// The shell's hand-over buttons (#386) are shown when another signed-in account can take the
+/// chat: "Devret" in the chat header, "Başka hesapla" on a row stopped by its limit, and the
+/// history's "Başka hesapla devam et" with its note. "Kodda aç" and "İş olarak kaydet" stay
+/// hidden (nothing behind them yet). With one account they are all hidden (`list.rs`,
+/// `the_panes_wiring_works_in_the_window`).
+#[test]
+fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let in_shell = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("shell {selector} {text:?}: {e}"))
+        };
+        // The texts of the shown buttons under `selector`.
+        let shown = |selector: &str| -> Result<Vec<String>, String> {
+            let v = shell(&format!(
+                "return [...document.querySelectorAll({})]\
+                   .filter(b => b.offsetParent !== null).map(b => b.textContent.trim());",
+                json!(selector)
+            ))?;
+            serde_json::from_value(v).map_err(|e| e.to_string())
+        };
+        chat(&r, "merhaba")?;
+        in_shell("#root .ajan .chead h1", "")?;
+        assert_eq!(
+            shown("#root .ajan .chead > .row:first-child > button")?,
+            ["Devret"]
+        );
+
+        // The limit: the row's "Başka hesapla".
+        send(&r, "hit-limit")?;
+        in_shell("#root .ajan .list .it .l3", "Limit doldu")?;
+        assert_eq!(shown("#root .ajan .list .it .onward")?, ["Başka hesapla"]);
+
+        // The history's card of the chat, once its row's X closed it (the history has the
+        // closed chats).
+        let closed = shell(
+            "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+               .find(r => r.textContent.includes('Chat 1')); \
+             const x = r && r.querySelector('button.x'); if (!x) return 'none'; \
+             x.click(); return 'closed';",
+        )?;
+        assert_eq!(closed, "closed");
+        let opened = shell(
+            "const b = document.querySelector('#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]'); \
+             if (!b) return 'none'; b.click(); return 'opened';",
+        )?;
+        assert_eq!(opened, "opened", "no history button");
+        in_shell("#root .hs-list .items", "Chat 1")?;
+        shell(
+            "[...document.querySelectorAll('#root .hs-list .items .hc')]\
+               .find(h => h.textContent.includes('Chat 1')).click(); return 'ok';",
+        )?;
+        in_shell("#root .hs .acts", "devam et")?;
+        let acts = shown("#root .hs .acts > button")?;
+        assert_eq!(acts.len(), 2, "{acts:?}");
+        assert!(acts[1].starts_with("Başka hesapla devam et"), "{acts:?}");
+        assert_eq!(shown("#root .hs .end > .aj-note")?.len(), 1);
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The shell list's rows as (name, shown), in their order.
 fn list_rows(r: &Run) -> Result<Vec<(String, bool)>, String> {
     let v = r.call(
@@ -1148,23 +1219,21 @@ fn list_rows(r: &Run) -> Result<Vec<(String, bool)>, String> {
     serde_json::from_str(v.as_str().unwrap_or("[]")).map_err(|e| format!("{e}: {v}"))
 }
 
-/// Reads the shell list until `want` holds for its rows (20 s); those rows.
-fn list_until(
-    r: &Run,
-    what: &str,
-    want: impl Fn(&[(String, bool)]) -> bool,
-) -> Result<Vec<(String, bool)>, String> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    loop {
-        let rows = list_rows(r)?;
-        if want(&rows) {
-            return Ok(rows);
-        }
-        if std::time::Instant::now() > deadline {
-            return Err(format!("the list never {what}: {rows:?}"));
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+/// Waits (20 s, the page's MutationObserver) until `want`, a script condition on `rows` (the
+/// shell list's rows as `[name, shown]`), holds; those rows.
+fn list_until(r: &Run, what: &str, want: &str) -> Result<Vec<(String, bool)>, String> {
+    let done = r
+        .call(
+            "island.wait_for",
+            json!({"island": "shell", "timeout_ms": 20000, "until": format!(
+                "const rows = [...document.querySelectorAll('#root .ajan .list .it')] \
+                   .map((r) => [(r.querySelector('.nm') || {{}}).textContent || '', r.classList.contains('on')]); \
+                 return ({want}) ? rows : null;"
+            )}),
+        )
+        .map_err(|e| format!("the list never {what}: {e}; it is {:?}", list_rows(r)))?;
+    let text = done["text"].as_str().unwrap_or("[]");
+    serde_json::from_str(text).map_err(|e| format!("{e}: {done}"))
 }
 
 /// A chat handed over from the chat page's account pill (#361) closes by itself once the new
@@ -1180,7 +1249,7 @@ fn a_chat_handed_over_leaves_the_list_once_the_new_one_is_at_work() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         let old = chat(&r, "fix the login page")?;
-        let rows = list_until(&r, "showed the chat", |rows| rows.len() == 1)?;
+        let rows = list_until(&r, "showed the chat", "rows.length === 1")?;
         let old_name = rows[0].0.clone();
         let offered = r.call(
             "island.eval",
@@ -1203,9 +1272,11 @@ fn a_chat_handed_over_leaves_the_list_once_the_new_one_is_at_work() {
         let page = drawn(&r, "fix the login page")?;
         assert!(page.contains("echo: "), "{page}");
         // Then the old chat goes: one row is left, the new one, shown.
-        let rows = list_until(&r, "lost the old chat", |rows| {
-            rows.len() == 1 && rows[0].0 != old_name
-        })?;
+        let rows = list_until(
+            &r,
+            "lost the old chat",
+            &format!("rows.length === 1 && rows[0][0] !== {}", json!(old_name)),
+        )?;
         assert!(rows[0].1, "the new chat is the shown one: {rows:?}");
         Ok(())
     })();
@@ -1241,7 +1312,7 @@ fn a_chat_handed_over_stays_when_the_new_ones_first_turn_is_stopped() {
         send(&r, "slow please")?;
         drawn(&r, "slow line 2")?;
         stop(&r)?;
-        let old_name = list_until(&r, "showed the chat", |rows| rows.len() == 1)?[0]
+        let old_name = list_until(&r, "showed the chat", "rows.length === 1")?[0]
             .0
             .clone();
         r.call(
@@ -1261,19 +1332,12 @@ fn a_chat_handed_over_stays_when_the_new_ones_first_turn_is_stopped() {
         // The new chat's first turn is a long answer; it is stopped.
         drawn(&r, "slow line 2")?;
         stop(&r)?;
-        let rows = list_until(&r, "showed both chats", |rows| rows.len() == 2)?;
+        let rows = list_until(&r, "showed both chats", "rows.length === 2")?;
         let new_name = rows
             .iter()
             .find(|(n, _)| *n != old_name)
             .map(|(n, _)| n.clone())
             .ok_or_else(|| format!("no new row: {rows:?}"))?;
-        // Past the close delay (1.5 s) and a few list ticks, the old chat is still there.
-        std::thread::sleep(Duration::from_secs(4));
-        let rows = list_rows(&r)?;
-        assert!(
-            rows.iter().any(|(n, _)| *n == old_name),
-            "the old chat closed: {rows:?}"
-        );
         // Shown again, its page says why it stays.
         let after = r.seq()?;
         let clicked = r.call(
@@ -1292,6 +1356,13 @@ fn a_chat_handed_over_stays_when_the_new_ones_first_turn_is_stopped() {
             &r,
             &format!("{new_name} işe koyulamadı; bu sohbet açık kalıyor."),
         )?;
+        // The hub writes that notice when it gives up the close (faustiand's handover step
+        // `Failed`), so from here on the old chat can no longer close: it is still listed.
+        let rows = list_rows(&r)?;
+        assert!(
+            rows.iter().any(|(n, _)| *n == old_name),
+            "the old chat closed: {rows:?}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
@@ -1401,7 +1472,7 @@ fn the_right_panel_follows_the_shown_chat() {
         shell_wait("#root .ctxp .pane .file", "notes.md")?;
         send(&r, "run-subagent")?;
         shell_wait(SUBS, "Alt ajanlar1")?;
-        let rows = list_until(&r, "showed the chat", |rows| rows.len() == 1)?;
+        let rows = list_until(&r, "showed the chat", "rows.length === 1")?;
         let first_name = rows[0].0.clone();
 
         let second = chat(&r, "merhaba")?;

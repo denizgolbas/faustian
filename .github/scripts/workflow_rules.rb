@@ -16,7 +16,9 @@
 #                 github.event_name == 'schedule') && github.run_id || github.ref }}" with
 #                 cancel-in-progress: true. One group per pull request and one for v3: a newer
 #                 push replaces the run that is still going, so only the newest head is tested.
-#                 Manual and scheduled runs are alone in their group and are never cancelled
+#                 Manual and scheduled runs are alone in their group and are never cancelled.
+#                 The one exception is v3-heavy (NO_CANCEL): `cancel-in-progress: false`, so a
+#                 run waiting for a runner is not cancelled by every push and does get to start
 # macos-on-pr     no job can get a macOS runner on pull_request: a macOS label is only allowed in
 #                 the branch of an expression that pull_request does not take (the event test
 #                 may name pull_request or another event), or in a job whose `if:` is false on
@@ -47,6 +49,10 @@ OLD_RULE = "github.event_name == 'pull_request' && github.ref || github.run_id"
 # request: the two CI lanes, and the start-time smoke that compares the PR's head with its base
 # (plan/09, T-1.8) and so has to see every crate.
 WORKSPACE_WIDE = %w[ci-pr-fast ci-pr-full perf-t1-smoke].freeze
+# A short job that must run to its end: with pushes every few minutes, each one cancelled the run
+# before it got a runner. Without cancelling, the run in the group finishes and a newer push only
+# replaces the one waiting behind it.
+NO_CANCEL = %w[v3-heavy].freeze
 # A catch-all file that is one workflow's own source: deny.yml compares every stand-alone
 # workspace's deny.toml with the root one.
 OWN_FILE = { "deny" => %w[deny.toml] }.freeze
@@ -228,6 +234,8 @@ def check_file(path)
       add.call("concurrency", "group '#{group}' is the old form (pushes to v3 never cancelled); use '<name>-${{ #{RULE} }}'")
     elsif !group.include?(RULE)
       add.call("concurrency", "group '#{group}' is not '<name>-${{ #{RULE} }}'")
+    elsif NO_CANCEL.include?(name)
+      add.call("concurrency", "cancel-in-progress is not false: #{name} must run to its end") unless cancel == false
     elsif cancel != true
       add.call("concurrency", "cancel-in-progress is not true")
     end
@@ -558,6 +566,15 @@ def self_test
       rules = check_file(closed).map(&:rule).uniq.sort
       failures << "closed-only, #{label}: expected #{want.inspect}, got #{rules.inspect}" unless rules == want && closed_yaml.include?(from)
     end
+
+    # v3-heavy runs to its end: false is required there, and only there.
+    heavy = File.join(dir, "v3-heavy.yml")
+    File.write(heavy, GOOD.sub("cancel-in-progress: true", "cancel-in-progress: false").gsub("good-", "v3-heavy-"))
+    found = check_file(heavy)
+    failures << "v3-heavy without cancelling is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
+    File.write(heavy, GOOD.gsub("good-", "v3-heavy-"))
+    rules = check_file(heavy).map(&:rule)
+    failures << "v3-heavy that cancels: expected [concurrency], got #{rules.inspect}" unless rules == ["concurrency"]
 
     # A directory is read with both extensions: a faulty .yaml file is found.
     both = File.join(dir, "both")
