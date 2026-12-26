@@ -23,8 +23,10 @@ pub fn for_page(item: &Value) -> Value {
 }
 
 /// Why the hub refused a message's attachments (`chat.send`'s and `agent.start`'s error
-/// `detail {code, args}`), in `lang`: too many, a file that is gone, an image of a type the
-/// agents do not take, one that came broken, one too large, one that could not be kept. `None`
+/// `detail {code, args}`), in `lang`: too many, a file that is gone, one whose type is no media
+/// type, one that came broken, one too large (an image may be 5 MB, another file 10: the hub
+/// says which in `max`), one that could not be kept. An attachment is an image or any other
+/// file, so the lines name neither. `None`
 /// for another code, an arg that is missing, and English: the hub's message stays.
 pub fn refused_in(lang: Lang, detail: &Value) -> Option<String> {
     if lang == Lang::En {
@@ -42,24 +44,20 @@ pub fn refused_in(lang: Lang, detail: &Value) -> Option<String> {
             s("path")?
         ),
         "attachment_bad_type" => format!(
-            "\"{}\" türü {}; görsel PNG, JPEG, GIF ya da WebP olabilir. Onu dosya olarak ekle.",
+            "\"{}\" türünü \"{}\" diye bildiriyor; bu bir medya türü değil (text/plain gibi \
+             olmalı).",
             s("name")?,
-            match s("mimeType")? {
-                "" => "belli değil",
-                t => t,
-            }
+            s("mimeType")?
         ),
-        "attachment_bad_data" => {
-            format!("\"{}\" görseli bozuk geldi; yeniden yapıştır.", s("name")?)
-        }
+        "attachment_bad_data" => format!("\"{}\" bozuk geldi; yeniden yapıştır.", s("name")?),
         "attachment_too_large" => format!(
-            "\"{}\" görseli {:.1} MB; bir görsel en çok {:.0} MB olabilir.",
+            "\"{}\" {:.1} MB; en çok {:.0} MB olabilir.",
             s("name")?,
             mb("size")?,
             mb("max")?
         ),
         "attachment_save_failed" => {
-            format!("\"{}\" görseli saklanamadı: {}", s("name")?, s("error")?)
+            format!("\"{}\" saklanamadı: {}", s("name")?, s("error")?)
         }
         _ => return None,
     })
@@ -393,17 +391,17 @@ mod tests {
         assert_eq!(
             say(
                 "attachment_bad_type",
-                json!({"name": "a.bmp", "mimeType": "image/bmp"})
+                json!({"name": "a.dat", "mimeType": "text"})
             )
             .as_deref(),
             Some(
-                "\"a.bmp\" türü image/bmp; görsel PNG, JPEG, GIF ya da WebP olabilir. Onu dosya \
-                 olarak ekle."
+                "\"a.dat\" türünü \"text\" diye bildiriyor; bu bir medya türü değil (text/plain \
+                 gibi olmalı)."
             )
         );
         assert_eq!(
             say("attachment_bad_data", json!({"name": "a.png"})).as_deref(),
-            Some("\"a.png\" görseli bozuk geldi; yeniden yapıştır.")
+            Some("\"a.png\" bozuk geldi; yeniden yapıştır.")
         );
         assert_eq!(
             say(
@@ -411,7 +409,16 @@ mod tests {
                 json!({"name": "a.png", "size": 6_815_744, "max": 5_242_880})
             )
             .as_deref(),
-            Some("\"a.png\" görseli 6.5 MB; bir görsel en çok 5 MB olabilir.")
+            Some("\"a.png\" 6.5 MB; en çok 5 MB olabilir.")
+        );
+        // Another file may be larger than an image: the hub says the most in `max`.
+        assert_eq!(
+            say(
+                "attachment_too_large",
+                json!({"name": "a.zip", "size": 12_582_912, "max": 10_485_760})
+            )
+            .as_deref(),
+            Some("\"a.zip\" 12.0 MB; en çok 10 MB olabilir.")
         );
         assert_eq!(
             say(
@@ -419,7 +426,7 @@ mod tests {
                 json!({"name": "a.png", "error": "disk full"})
             )
             .as_deref(),
-            Some("\"a.png\" görseli saklanamadı: disk full")
+            Some("\"a.png\" saklanamadı: disk full")
         );
         // Another code, an arg that is missing, English: the hub's message.
         assert_eq!(say("a_new_code", json!({})), None);
