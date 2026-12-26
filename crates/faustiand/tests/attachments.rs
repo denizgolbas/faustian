@@ -270,6 +270,12 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         let at = Path::new(a["path"].as_str().unwrap()).to_path_buf();
         assert!(at.starts_with(root.path().join("attachments")));
         assert_eq!(at.extension().unwrap(), ext);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&at).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "private, never executable: {mode:o}");
+        }
         let uri = faustiand::attach::file_uri(&at);
         want.push_str(&format!(" [link {name} {uri} {mime}]"));
     }
@@ -318,8 +324,7 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         .map(|_| json!({"path": notes.to_string_lossy()}))
         .collect();
     let big = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 5 * 1024 * 1024 + 1]);
-    let big_file =
-        base64::engine::general_purpose::STANDARD.encode(vec![0u8; 10 * 1024 * 1024 + 1]);
+    let big_file = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 5 * 1024 * 1024 + 1]);
     for (attachments, want) in [
         (
             json!(many),
@@ -340,7 +345,7 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         (
             json!([{"name": "big.zip", "mimeType": "application/zip", "data": big_file}]),
             json!({"code": "attachment_too_large",
-                "args": {"name": "big.zip", "size": 10 * 1024 * 1024 + 1, "max": 10 * 1024 * 1024}}),
+                "args": {"name": "big.zip", "size": 5 * 1024 * 1024 + 1, "max": 5 * 1024 * 1024}}),
         ),
         (
             json!([{"name": "a.png", "mimeType": "image/png", "data": "not base64!"}]),

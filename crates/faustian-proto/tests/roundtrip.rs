@@ -503,7 +503,9 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             .unwrap()
             .args
             .iter()
-            .any(|a| a.name == "attachments" && a.description.contains("at most 10 MiB")),
+            .any(|a| a.name == "attachments"
+                && a.description
+                    .contains("at most 5 MiB; a bigger one goes only by its path")),
         "the limit of a pasted file is said"
     );
     let eleven: Vec<serde_json::Value> = (0..11)
