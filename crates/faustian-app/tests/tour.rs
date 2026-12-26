@@ -551,6 +551,40 @@ const EN: Words = Words {
     signed_out: "is not signed in",
 };
 
+/// Waits until the hub wrote down that exactly `texts` wait in a chat (`queued` in one of
+/// `<root>/chats/<n>.json`). The hub writes a chat a moment after it answered: one killed
+/// before that comes back without the messages, so a test that kills it waits for this first.
+fn waits_on_disk(s: &Scratch, texts: &[&str]) -> Result<(), String> {
+    let chats = s.home().join("chats");
+    let written = || {
+        std::fs::read_dir(&chats)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|f| {
+                std::fs::read_to_string(f.path())
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                    .is_some_and(|v| v["queued"] == json!(texts))
+            })
+    };
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let limit = std::time::Duration::from_millis(WAIT_MS);
+    rt.block_on(async {
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
+        tokio::time::timeout(limit, async {
+            while !written() {
+                tick.tick().await;
+            }
+        })
+        .await
+        .map_err(|_| format!("the hub did not write that {texts:?} wait"))
+    })
+}
+
 /// On an English chat page nothing the user sees or a reader is told is left in Turkish: no
 /// shown text, name, title or placeholder has a Turkish letter (what the user and the agent
 /// wrote is theirs, and is not looked at).
@@ -805,6 +839,7 @@ fn what_goes_wrong(w: &Words) {
         d.chat(&press("Enter", "Enter", ""))?;
         text_in(d, "chat", "#queue .q", "bekleyen")?;
         text_in(d, "chat", "#log", "slow line 2")?;
+        waits_on_disk(&s, &["bekleyen"])?;
         let hub = s.hub_pid().ok_or("no hub runs")?;
         let t = d.last_seq()?;
         let killed = std::process::Command::new("kill")
@@ -901,6 +936,7 @@ fn held_messages(w: &Words) {
         text_in(d, "chat", "#log", "slow line 1")?;
         queue(d, "bir")?;
         queue(d, "iki")?;
+        waits_on_disk(&s, &["bir", "iki"])?;
 
         let hub = s.hub_pid().ok_or("no hub runs")?;
         let t = d.last_seq()?;
