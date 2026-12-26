@@ -1080,6 +1080,39 @@ fn a_chat_at_its_limit_goes_on_with_the_account_picked_for_it() {
     r.end(steps, "quit");
 }
 
+/// The shell's right panel lists the files the shown chat's edits changed, with the lines
+/// added and removed (v2's "Değişen dosyalar"), read from the chat once its turn is over.
+#[test]
+fn the_right_panel_lists_the_files_the_chats_edits_changed() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        let none = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ctxp .nofiles", "timeout_ms": 20000}),
+        )?;
+        assert!(
+            none["text"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Henüz değişen dosya yok"),
+            "{none}"
+        );
+        send(&r, "run-tools")?;
+        let file = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ctxp .files .file", "text": "notes.md",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the edited file is not listed: {e}"))?;
+        assert_eq!(file["text"], "/work/notes.md+1−1", "{file}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// What the shell and chat panes wire, end to end in the window (what `tests/list.rs` does not
 /// cover): the new agent dialog's "Giriş yap" for a signed-out account shows the hub's sign-in
 /// command as a line to copy; a model picked on the chat page reaches the agent; a chat whose
@@ -2397,6 +2430,97 @@ fn the_dock_and_the_menu_bar_say_faustian_with_v2s_icon() {
             .as_f64()
             .ok_or(format!("no icon: {id}"))?;
         assert!(distance < 4.0, "the Dock's icon is not v2's: {id}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Whether file `path` holds `text` within `limit`.
+fn holds_within(path: &std::path::Path, text: &str, limit: Duration) -> bool {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        tokio::time::timeout(limit, async {
+            while !std::fs::read_to_string(path).is_ok_and(|s| s.contains(text)) {
+                tick.tick().await;
+            }
+        })
+        .await
+        .is_ok()
+    })
+}
+
+/// The hub dies under the open app (killed outright, as a crash would): the top bar says the
+/// connection dropped and that it is connecting again; the link starts a new hub on its own,
+/// the top bar is ready again, the list still has the chat, and the chat, read back from the
+/// disk, shows its earlier answer and answers a new message.
+#[test]
+fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "önce")?;
+        let row = "#root .ajan .list .it .nm";
+        let name = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": row, "text": "", "timeout_ms": 20000}),
+        )?["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        assert!(!name.is_empty(), "the chat is in the list");
+        // The hub writes a changed chat within half a second (`save_dirty`); what comes back
+        // is what it wrote.
+        assert!(
+            holds_within(
+                &s.home().join("chats").join("1.json"),
+                "echo: önce",
+                Duration::from_secs(10)
+            ),
+            "the hub wrote the chat"
+        );
+        let old = s.hub_pid().ok_or("no hub runs")?;
+        let after = r.seq()?;
+        let killed = Command::new("kill")
+            .args(["-KILL", &old.to_string()])
+            .status()
+            .map_err(|e| e.to_string())?;
+        assert!(killed.success(), "kill -KILL {old}");
+        // Said in the top bar while it lasts (the restart takes a moment, but may be quick).
+        let lost = r.event("hub_lost", after)?;
+        assert_eq!(
+            lost["says"], "hub: bağlantı koptu, yeniden bağlanıyor…",
+            "{lost}"
+        );
+        let back = r.event("hub_back", after)?;
+        assert!(
+            back["accounts"].as_array().is_some_and(|a| !a.is_empty()),
+            "{back}"
+        );
+        let new = s.hub_pid().ok_or("no hub runs after the crash")?;
+        assert_ne!(new, old, "a new hub was started");
+        assert!(
+            back["says"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("hub: hazır")),
+            "{back}"
+        );
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.hub", "text": back["says"]}, "timeout_ms": 10000}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": row, "text": name, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the list after the crash: {e}"))?;
+        drawn(&r, "echo: önce")?;
+        send(&r, "sonra")?;
+        drawn(&r, "echo: sonra")?;
         Ok(())
     })();
     r.end(steps, "quit");

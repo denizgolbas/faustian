@@ -20,7 +20,8 @@
 //!   the running turn (ACP `_session/steering`) when the agent can; else it waits again
 //! - `chat.handover {chat, account, nickname?}` → `{chat, nickname, state, from}`: the work goes
 //!   on in a new chat with another account, started from the old one's transcript; the two
-//!   link to each other (meta `handedFrom`, `handedTo`)
+//!   link to each other (meta `handedFrom`, `handedTo`); the old one closes once the new one
+//!   is at work ([`crate::handover`])
 //! - `chat.restart {chat}` → `{chat, state}`: a failed chat's agent starts again, its session
 //!   taken up
 //! - `chat.close {chat, stop?}` → `{chat, closed}`: as a tab's close button: the agent ends and
@@ -77,6 +78,7 @@
 
 use crate::chats::{Chat, Sub, TAIL, delta};
 use crate::compaction;
+use crate::handover;
 use crate::limit;
 use crate::options;
 use crate::places;
@@ -94,7 +96,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 /// Writes a line in the hub's log: what happened, and its data.
@@ -128,6 +130,19 @@ struct Session {
     /// The settings `agent.start` asked for (`model`, `effort`, `mode`: kind and value), set
     /// once its session is open, before its first message goes.
     start_with: Vec<(&'static str, String)>,
+    /// Handed over (`chat.handover`) and to close once the new chat is at work
+    /// ([`handover`]).
+    handover: Option<Handover>,
+}
+
+/// A chat handed over and waiting to close.
+struct Handover {
+    /// The new chat's key.
+    next: String,
+    /// How many items the old chat had then (a message of the user's after them keeps it).
+    seen: usize,
+    /// Since when it may close (it closes [`handover::CLOSE_AFTER`] later).
+    ready_since: Option<Instant>,
 }
 
 impl Session {
@@ -147,6 +162,7 @@ impl Session {
             nested: HashMap::new(),
             compactions: HashMap::new(),
             start_with: Vec::new(),
+            handover: None,
         }
     }
 }
@@ -909,8 +925,18 @@ impl Hub {
         )?;
         self.with_chat(&old_key, |e| {
             e.chat.close_open();
-            e.chat
-                .add("notice", &format!("Handed over to {account} ({nickname})."));
+            e.chat.add(
+                "notice",
+                &format!(
+                    "Handed over to {account} ({nickname}). This chat closes once {nickname} is \
+                     at work; it stays in the history."
+                ),
+            );
+            e.session.handover = Some(Handover {
+                next: key.clone(),
+                seen: e.chat.items.len(),
+                ready_since: None,
+            });
             e.chat
                 .set_handed_to(json!({"chat": key, "name": nickname, "account": account}));
         });
@@ -2269,8 +2295,71 @@ impl Hub {
     /// Sends `chat.list` to the events subscribers when the list changed (the daemon calls it
     /// every 150 ms, so a burst of changes is one event).
     pub fn publish_list(&self) {
+        self.close_handed_over();
         let chats = self.chats.lock().unwrap();
         self.events.lock().unwrap().list(Self::summaries(&chats));
+    }
+
+    /// Chats handed over ([`handover`]): one whose new chat is at work, and which has nothing
+    /// left for the user, closes [`handover::CLOSE_AFTER`] later; one whose new chat did not
+    /// get going stays and says so.
+    fn close_handed_over(&self) {
+        let mut to_close = Vec::new();
+        {
+            let mut chats = self.chats.lock().unwrap();
+            let pending: Vec<(String, String, usize)> = chats
+                .iter()
+                .filter_map(|(k, e)| {
+                    let h = e.session.handover.as_ref()?;
+                    Some((k.clone(), h.next.clone(), h.seen))
+                })
+                .collect();
+            for (old, next, seen) in pending {
+                let step =
+                    handover::step(&chats[&old].chat, seen, chats.get(&next).map(|e| &e.chat));
+                let Some(e) = chats.get_mut(&old) else {
+                    continue;
+                };
+                match step {
+                    handover::Step::Wait => {
+                        if let Some(h) = &mut e.session.handover {
+                            h.ready_since = None;
+                        }
+                    }
+                    handover::Step::Close => {
+                        let Some(h) = &mut e.session.handover else {
+                            continue;
+                        };
+                        let since = *h.ready_since.get_or_insert_with(Instant::now);
+                        if since.elapsed() >= handover::CLOSE_AFTER {
+                            e.session.handover = None;
+                            to_close.push(old);
+                        }
+                    }
+                    handover::Step::Failed => {
+                        e.session.handover = None;
+                        let name = e
+                            .chat
+                            .handed_to
+                            .as_ref()
+                            .and_then(|t| t["name"].as_str())
+                            .unwrap_or("The new chat")
+                            .to_string();
+                        e.chat.close_open();
+                        e.chat.add(
+                            "notice",
+                            &format!("{name} did not get going, so this chat stays open."),
+                        );
+                    }
+                    handover::Step::Kept => e.session.handover = None,
+                }
+            }
+        }
+        for key in to_close {
+            let mut args = Map::new();
+            args.insert("chat".into(), json!(key));
+            let _ = self.close_chat(&args);
+        }
     }
 
     fn subscribe_events(&self, conn: &Conn, id: u64, args: &Map<String, Value>) {

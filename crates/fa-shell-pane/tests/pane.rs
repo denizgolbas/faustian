@@ -1498,3 +1498,90 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
         json!({"account": "work", "folder": "/w", "prompt": "go", "model": "opus", "effort": "high"})
     );
 }
+
+#[test]
+fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn() {
+    use fa_shell_pane::state::{changes, diff_lines};
+    // Only what differs once the lines both start and end with are set aside.
+    assert_eq!(diff_lines("old", "new"), (1, 1));
+    assert_eq!(diff_lines("", "a\nb"), (2, 0));
+    assert_eq!(diff_lines("a\nb\nc\nd", "a\nB\nx\nd"), (2, 2));
+    assert_eq!(diff_lines("a\nb", "a\nb\nc"), (1, 0));
+    let edit = |n: u64, path: &str, old: &str, new: &str| json!({"kind": "tool", "n": n, "diffs": [{"path": path, "oldText": old, "newText": new}]});
+    // File by file, the one changed last first; its folder within the chat's.
+    assert_eq!(
+        json!(changes(
+            &[
+                edit(1, "/w/src/a.rs", "x", "y\nz"),
+                edit(4, "/w/b.md", "", "hi"),
+                edit(7, "/w/src/a.rs", "", "q"),
+                edit(9, "/etc/c", "1", "2"),
+            ],
+            "/w/"
+        )),
+        json!([
+            {"path": "/etc/c", "dir": "/etc/", "name": "c", "add": 1, "del": 1},
+            {"path": "/w/src/a.rs", "dir": "src/", "name": "a.rs", "add": 3, "del": 1},
+            {"path": "/w/b.md", "dir": "", "name": "b.md", "add": 1, "del": 0},
+        ])
+    );
+
+    // Shown: the chat's pages are read in the background, newest first, to its start.
+    let mut p = showing();
+    let out = p.background();
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("chat.page", &json!({"chat": "hub:3", "limit": 200}))
+    );
+    assert!(p.background().is_empty(), "one reading at a time");
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"items": [edit(5, "/w/b.md", "", "hi"),
+            {"kind": "agent", "n": 6, "text": "done"}], "nextBefore": 5})),
+    });
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "chat.page",
+            &json!({"chat": "hub:3", "limit": 200, "before": 5})
+        )
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"items": [edit(2, "/w/a.rs", "a", "b")]})),
+    });
+    let detail = &state_of(&out)["areaData"]["detail"];
+    assert_eq!(detail["id"], "hub:3");
+    let names: Vec<&str> = detail["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["b.md", "a.rs"]);
+
+    // Read again once a turn is over and the chat changed; not while it works, nor unchanged.
+    let mut row = summary();
+    row["lastActivity"] = json!(1_700_000_001_000u64);
+    p.on_hub(HubIn::List(vec![row.clone()]));
+    assert!(p.background().is_empty(), "at work");
+    row["state"] = json!("idle");
+    p.on_hub(HubIn::List(vec![row.clone()]));
+    let out = p.background();
+    let tag = calls(&out)[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"items": []})),
+    });
+    p.on_hub(HubIn::List(vec![row]));
+    assert!(p.background().is_empty(), "nothing changed since");
+
+    // Another chat shown: the first one's panel goes until the new one is read.
+    let mut other = summary();
+    other["key"] = json!("hub:4");
+    p.on_hub(HubIn::List(vec![summary(), other]));
+    let out = p.show("hub:4");
+    assert_eq!(state_of(&out)["areaData"]["detail"], Value::Null);
+}

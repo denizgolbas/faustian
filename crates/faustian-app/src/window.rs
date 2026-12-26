@@ -587,6 +587,29 @@ impl AppWindow {
                 self.hub_state = Some(FromHub::Ready { accounts });
                 self.smoke_done(cx);
             }
+            // The hub died or stopped under a running app: said in the top bar until the link
+            // is back (it starts a hub that crashed); nothing is closed meanwhile.
+            FromHub::Lost { why } => {
+                let state = FromHub::Lost { why: why.clone() };
+                let says = hub::status_text(Some(&state));
+                self.hub_state = Some(state);
+                report(
+                    "hub_lost",
+                    json!({"ms": ms(self.started), "why": why, "says": says}),
+                );
+            }
+            // Back: ready again with the accounts as they are now. The panes' streams come
+            // back by themselves (`hub::watch`), so the open chat and the list are not reopened.
+            FromHub::Back { accounts } => {
+                let ids: Vec<String> = accounts.iter().map(|a| a.id.clone()).collect();
+                self.accounts = accounts.clone();
+                self.hub_state = Some(FromHub::Ready { accounts });
+                let says = hub::status_text(self.hub_state.as_ref());
+                report(
+                    "hub_back",
+                    json!({"ms": ms(self.started), "accounts": ids, "says": says}),
+                );
+            }
             FromHub::Failed { word, why } => {
                 report("hub_failed", json!({"word": word, "why": why}));
                 self.hub_state = Some(FromHub::Failed { word, why });
@@ -1116,7 +1139,10 @@ impl Render for AppWindow {
                             .gap_3()
                             .text_xs()
                             .text_color(rgb(0xa0a4ad))
-                            .child(hub::status_text(self.hub_state.as_ref()))
+                            .child({
+                                let text = hub::status_text(self.hub_state.as_ref());
+                                drive::tag(div(), "app.label.hub".into(), &text).child(text)
+                            })
                             .child(self.status.clone()),
                     ),
             )

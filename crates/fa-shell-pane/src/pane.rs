@@ -148,7 +148,18 @@ enum Waiting {
         chat: String,
         prompt: Option<String>,
     },
+    /// `chat.page`s of the shown chat, newest first, for its changed files: the items with
+    /// diffs so far, the pages read, and the chat's `lastActivity` when the reading began.
+    Changes {
+        chat: String,
+        items: Vec<Value>,
+        pages: u32,
+        at: Value,
+    },
 }
+
+/// The most `chat.page`s (of 200 items) read for a chat's changed files.
+pub const CHANGES_PAGES_MAX: u32 = 50;
 
 #[derive(Debug)]
 pub struct ShellPane {
@@ -166,6 +177,11 @@ pub struct ShellPane {
     home: Option<String>,
     /// Folders picked for a new agent ("Klasör seç…"), newest first: the dialog lists them.
     picked: Vec<String>,
+    /// The chat whose changed files were read last, with its `lastActivity` then.
+    changes_read: Option<(String, Value)>,
+    /// A changes reading is due ([`ShellPane::background`]): `Some(true)` for a chat just
+    /// shown, `Some(false)` to read again if the shown chat changed since.
+    changes_due: Option<bool>,
 }
 
 fn called(method: &'static str, chat: &str, error: Option<String>) -> Out {
@@ -202,6 +218,8 @@ impl ShellPane {
             next_tag: 1,
             home: None,
             picked: Vec::new(),
+            changes_read: None,
+            changes_due: None,
         }
     }
 
@@ -295,12 +313,71 @@ impl ShellPane {
             .then(|| post("shell.pageMsg", json!({ "page": "v2", "msg": msg })))
     }
 
+    /// The chat list's row of `chat` (null when it has none).
+    fn row(&self, chat: &str) -> Value {
+        self.shell
+            .chats
+            .iter()
+            .find(|c| c["key"] == chat)
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
+    /// The calls the pane makes on its own after a step (the live loop asks after each one):
+    /// the shown chat's changed files, when due.
+    pub fn background(&mut self) -> Vec<Out> {
+        match self.changes_due.take() {
+            Some(now) => self.read_changes(now).into_iter().collect(),
+            None => vec![],
+        }
+    }
+
+    /// Reads the shown chat's changed files ([`state::changes`]): when it is shown (`now`), and
+    /// again once a turn of it is over and it changed since; not while a reading is out.
+    fn read_changes(&mut self, now: bool) -> Option<Out> {
+        let chat = self.shell.shown.clone()?;
+        if self
+            .waiting
+            .iter()
+            .any(|(_, w)| matches!(w, Waiting::Changes { chat: c, .. } if *c == chat))
+        {
+            return None;
+        }
+        let row = self.row(&chat);
+        let at = row["lastActivity"].clone();
+        if !now {
+            let busy = matches!(
+                row["state"].as_str(),
+                Some("starting" | "running" | "permission")
+            );
+            let same = self
+                .changes_read
+                .as_ref()
+                .is_some_and(|(c, a)| *c == chat && *a == at);
+            if row.is_null() || busy || same {
+                return None;
+            }
+        }
+        let args = json!({ "chat": chat, "limit": 200 });
+        let why = Waiting::Changes {
+            chat,
+            items: Vec::new(),
+            pages: 1,
+            at,
+        };
+        Some(self.call("chat.page", args, why))
+    }
+
     /// Shows `chat` (a row clicked, a chat the app reopened): the page draws it as shown, the
     /// window puts its island over the slot.
     pub fn show(&mut self, chat: &str) -> Vec<Out> {
         self.shell.shown = Some(chat.to_string());
+        if self.shell.detail["id"] != chat {
+            self.shell.detail = Value::Null;
+        }
         let mut out: Vec<Out> = self.state().into_iter().collect();
         out.push(Out::App(App::Show(chat.to_string())));
+        self.changes_due = Some(true);
         out
     }
 
@@ -453,6 +530,7 @@ impl ShellPane {
             return self.show(&next);
         }
         self.shell.shown = None;
+        self.shell.detail = Value::Null;
         let mut out: Vec<Out> = self.state().into_iter().collect();
         out.push(Out::App(App::Hide(chat.into())));
         out
@@ -604,6 +682,7 @@ impl ShellPane {
         match input {
             HubIn::List(list) => {
                 self.shell.chats = list;
+                self.changes_due = Some(self.changes_due == Some(true));
                 self.state().into_iter().collect()
             }
             HubIn::Gone(chat) => self.hide(&chat),
@@ -612,6 +691,42 @@ impl ShellPane {
                     return vec![];
                 };
                 match (self.waiting.remove(at).1, result) {
+                    (
+                        Waiting::Changes {
+                            chat,
+                            mut items,
+                            pages,
+                            at,
+                        },
+                        Ok(page),
+                    ) => {
+                        if self.shell.shown.as_deref() != Some(chat.as_str()) {
+                            return vec![];
+                        }
+                        let got = page["items"].as_array().into_iter().flatten();
+                        items.extend(
+                            got.filter(|i| i["diffs"].as_array().is_some_and(|d| !d.is_empty()))
+                                .cloned(),
+                        );
+                        if let Some(before) = page["nextBefore"].as_u64()
+                            && pages < CHANGES_PAGES_MAX
+                        {
+                            let args = json!({ "chat": chat, "limit": 200, "before": before });
+                            let more = Waiting::Changes {
+                                chat,
+                                items,
+                                pages: pages + 1,
+                                at,
+                            };
+                            return vec![self.call("chat.page", args, more)];
+                        }
+                        let cwd = self.row(&chat)["folder"].as_str().unwrap_or("").to_string();
+                        self.shell.detail = state::detail(&chat, state::changes(&items, &cwd));
+                        self.changes_read = Some((chat, at));
+                        self.state().into_iter().collect()
+                    }
+                    // Not read: tried again when the chat next changes.
+                    (Waiting::Changes { .. }, Err(_)) => vec![],
                     (Waiting::Accounts { dialog }, Ok(v)) => {
                         self.shell.accounts = Account::list(&v);
                         let mut out: Vec<Out> = self.state().into_iter().collect();
