@@ -4,7 +4,8 @@
 //! from the shell's "+ Yeni ajan" dialog, then
 //! - the buttons the app has nothing behind yet are there but not shown;
 //! - a click on the first one's row shows it again (its island opens anew);
-//! - the row's X closes it (`chat.close`): its island goes, it leaves the list;
+//! - the row's X closes it (`chat.close`): it leaves the list, and Chat 2, still open, is shown
+//!   in its place (as v2 does);
 //! - the row menu's "Yeniden adlandır" (the app's, `assets/shell/rowmenu.js`) renames Chat 2;
 //! - the history (the clock) has the closed chat, and a double click opens it again
 //!   (`chat.resume`);
@@ -222,8 +223,9 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         let shown = event("chat_ready", before)?;
         assert_eq!(shown["event"]["data"]["chat"], first.as_str(), "{shown}");
 
-        // Its X closes it: the hub took `chat.close`, the island went, the row sleeps. Once its
-        // agent is up: X on one still starting asks "Durdur ve kapat" first (v2's `atWork`).
+        // Its X closes it: the hub took `chat.close`, and Chat 2, the open one left, is shown in
+        // its place (v2's shell shows the newest one left). Once its agent is up: X on one still
+        // starting asks "Durdur ve kapat" first (v2's `atWork`).
         call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan .list .it.on:not(:has(.l3 .dot.run)) .nm",
@@ -236,10 +238,18 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             row("Chat 1")
         ))?;
         assert_eq!(closed, "closed");
-        let hidden = hidden_after(before)?;
-        assert_eq!(hidden["event"]["data"]["chat"], first.as_str(), "{hidden}");
-        let gone = call("island.eval", json!({"island": "chat", "js": "return 1;"}));
-        assert!(gone.is_err(), "the closed chat's island is still there");
+        let next = event("chat_ready", before)?;
+        assert_eq!(next["event"]["data"]["chat"], second.as_str(), "{next}");
+        call(
+            "island.wait_for",
+            json!({"island": "chat", "selector": "#log", "text": "echo: ikinci",
+                "timeout_ms": 20000}),
+        )?;
+        call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm",
+                "text": "Chat 2", "timeout_ms": 10000}),
+        )?;
 
         // The row menu, opened as a right click would; the app's options are in it.
         let menu = |name: &str| -> Result<(), String> {

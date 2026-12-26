@@ -12,7 +12,8 @@
 //! the window ([`App::Called`]); `route: "history"` fetches
 //! `chats.history` and draws it, `historyPick` / `historyDays` redraw it, `resume` opens a
 //! closed chat again (`chat.resume`) and shows it. Hub side: the chat list and the accounts
-//! redraw the page; `chat.gone` takes a shown chat that closed away ([`App::Hide`]).
+//! redraw the page; `chat.gone` takes a shown chat that closed away (the open chat that did
+//! something last is shown instead, [`App::Show`]; [`App::Hide`] when none is left).
 
 use crate::state::{self, Account, Ask, Flag, Route, Shell, Start};
 use s1_bridge::envelope::Envelope;
@@ -76,7 +77,8 @@ pub enum App {
     Started { chat: String, start: Start },
     /// `agent.start` failed.
     StartFailed(String),
-    /// The shown chat closed or was deleted: its island goes (nothing is shown over the slot).
+    /// The shown chat closed or was deleted and no other chat is open: its island goes (nothing
+    /// is shown over the slot). With another open, that one is shown instead ([`App::Show`]).
     Hide(String),
     /// A call on a chat was answered (`method`: `chat.close`, `chat.forget`, `chat.rename`,
     /// `chat.flag`, `chat.resume`, `chat.send` for "Devam et"): `error` as the hub said, none
@@ -511,10 +513,24 @@ impl ShellPane {
         out
     }
 
-    /// The shown chat is no more: its island goes. Nothing when another one is shown.
+    /// The shown chat is no more: the open chat that did something last takes its place (as
+    /// v2's shell shows the newest one left, and the one its list puts first), else its island
+    /// goes and nothing is shown. Nothing when another one is shown.
     fn hide(&mut self, chat: &str) -> Vec<Out> {
         if self.shell.shown.as_deref() != Some(chat) {
             return vec![];
+        }
+        // The list may still have the chat that left (its new list comes after the answer).
+        let next = self
+            .shell
+            .chats
+            .iter()
+            .filter(|c| c["key"].as_str().is_some_and(|k| k != chat))
+            .max_by_key(|c| c["lastActivity"].as_u64().unwrap_or(0))
+            .and_then(|c| c["key"].as_str())
+            .map(str::to_string);
+        if let Some(next) = next {
+            return self.show(&next);
         }
         self.shell.shown = None;
         self.shell.detail = Value::Null;

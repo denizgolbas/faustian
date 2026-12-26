@@ -250,7 +250,8 @@ fn a_user_goes_from_the_first_start_to_the_next_one() {
         d.there("chat", "#go[data-act=\"send\"]")?;
         d.there("chat", "#log > .tail.outcome.interrupted")?;
 
-        // 7. The first chat is closed with its row's button.
+        // 7. The first chat, the one shown, is closed with its row's button.
+        let t = d.last_seq()?;
         d.shell(&format!(
             "{} const x = row.querySelector('button.x'); x.focus(); x.click(); return true;",
             row("Chat 1")
@@ -262,6 +263,12 @@ fn a_user_goes_from_the_first_start_to_the_next_one() {
         d.shell("const b = document.querySelector('.st-dialog .btn.danger'); if (b) b.click(); return !!b;")?;
         d.there("shell", "#root .inbox .list:has(.it):not(:has(.it ~ .it))")?;
         assert_eq!(rows(d)?.0, ["Chat 2"]);
+        // As in v2, the open chat left is shown in its place, not an empty middle column.
+        let next = event(d, "chat_ready", t)?;
+        assert_eq!(next["chat"], second.borrow().as_str(), "{next}");
+        d.there("shell", "#root .inbox .list > .it.on")?;
+        assert_eq!(rows(d)?.1.as_deref(), Some("Chat 2"));
+        text_in(d, "chat", "#log", "echo: ikinci")?;
 
         // 8. The history has it; "Kaldığı yerden devam et" opens it again, with what was said.
         d.shell(
@@ -315,18 +322,16 @@ fn a_user_goes_from_the_first_start_to_the_next_one() {
              .find((o) => o.textContent.trim() === 'Sil').click(); return true;",
         )?;
         d.there("shell", ".st-dialog .btn.danger")?;
+        let t = d.last_seq()?;
         d.shell("document.querySelector('.st-dialog .btn.danger').click(); return true;")?;
         d.there("shell", "#root .inbox .list:has(.it):not(:has(.it ~ .it))")?;
         assert_eq!(rows(d)?.0, ["Chat 2"]);
-        // The chat that is left is shown, to be the one the next start brings back.
-        if rows(d)?.1.as_deref() != Some("Chat 2") {
-            let t = d.last_seq()?;
-            d.shell(&format!(
-                "{} row.focus(); row.click(); return true;",
-                row("Chat 2")
-            ))?;
-            event(d, "chat_ready", t)?;
-        }
+        // The chat that is left is shown by itself (as at 7), to be the one the next start
+        // brings back.
+        let next = event(d, "chat_ready", t)?;
+        assert_eq!(next["chat"], second.borrow().as_str(), "{next}");
+        d.there("shell", "#root .inbox .list > .it.on")?;
+        assert_eq!(rows(d)?.1.as_deref(), Some("Chat 2"));
         text_in(d, "chat", "#log", "echo: ikinci")?;
 
         // 11. The window is made smaller, then closed with its close button.
