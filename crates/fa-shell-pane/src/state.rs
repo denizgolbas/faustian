@@ -70,6 +70,10 @@ pub struct Account {
     pub model: String,
     pub levels: Vec<Value>,
     pub level: String,
+    /// `limit`: its last turn to end stopped at its usage limit, which has not opened since;
+    /// `resetsAt` (ms) when its agent said when it opens.
+    pub limit: bool,
+    pub resets_at: Option<i64>,
 }
 
 /// A `[{value, name}]` list of choices: those with a string value (named by it when nameless).
@@ -106,6 +110,8 @@ impl Account {
             model: s("model").unwrap_or_default(),
             levels: choices(&row["levels"]),
             level: s("level").unwrap_or_default(),
+            limit: row["limit"] == true,
+            resets_at: row["resetsAt"].as_i64().filter(|_| row["limit"] == true),
         })
     }
 
@@ -494,6 +500,10 @@ impl Shell {
                     "model": model,
                     "levels": a.map(|a| a.levels.clone()).unwrap_or_default(),
                     "level": a.map(|a| a.level.clone()).unwrap_or_default(),
+                    // At its limit: v2's card says "Limit doldu" and when it opens, and the
+                    // dialog picks another account first.
+                    "full": a.is_some_and(|a| a.limit),
+                    "opens": a.and_then(|a| a.resets_at),
                 })
             })
             .collect()

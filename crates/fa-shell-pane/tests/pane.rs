@@ -1725,6 +1725,34 @@ fn the_page_says_this_computers_name() {
 }
 
 #[test]
+fn the_dialog_says_an_account_at_its_limit_is_full_and_when_it_opens() {
+    let answer = json!({"accounts": [
+        {"id": "work", "signedIn": true, "limit": true, "resetsAt": 1_767_225_600_000i64},
+        {"id": "home", "signedIn": true},
+        {"id": "old", "signedIn": true, "limit": false, "resetsAt": 5},
+    ]});
+    let shell = Shell {
+        accounts: Account::list(&answer),
+        ..Shell::default()
+    };
+    let d = shell.dialog_accounts();
+    // v2's card: "Limit doldu" and when it opens; the dialog picks another account first.
+    assert_eq!(
+        (&d[0]["full"], &d[0]["opens"]),
+        (&json!(true), &json!(1_767_225_600_000i64))
+    );
+    assert_eq!(
+        (&d[1]["full"], &d[1]["opens"]),
+        (&json!(false), &Value::Null)
+    );
+    assert_eq!(
+        (&d[2]["full"], &d[2]["opens"]),
+        (&json!(false), &Value::Null),
+        "a time without the limit says nothing"
+    );
+}
+
+#[test]
 fn the_dialog_offers_the_hubs_folders_with_their_branches_and_agents() {
     use fa_shell_pane::state::hub_places;
     let answer = json!({"places": [
