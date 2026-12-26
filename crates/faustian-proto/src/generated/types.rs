@@ -953,13 +953,17 @@ pub struct ChatMeta {
     /// How much of the agent's context the session uses (ACP usage_update): used and size in tokens; absent until the agent says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<ChatMetaUsage>,
-    /// Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, limit or ready.
+    /// Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, limit, not_started (its agent failed to start, so no turn ran; notStarted says why) or ready.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
     /// With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say.
     #[serde(rename = "resetsAt")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<u64>,
+    /// With outcome not_started: the code of the notice that says why its agent did not start (sign_in_needed, agent_did_not_start, agent_too_slow, start_failed, session_failed, auto_mode_stuck…); the window says it in the user's language.
+    #[serde(rename = "notStarted")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_started: Option<String>,
     /// The chat this one was handed over from (chat.handover): its key, nickname (at most 40 characters), title and account; absent when it was not.
     #[serde(rename = "handedFrom")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1706,13 +1710,17 @@ pub struct ChatSummary {
     #[serde(rename = "lastActivity")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_activity: Option<u64>,
-    /// Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens) or ready (no turn yet).
+    /// Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
     /// With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say.
     #[serde(rename = "resetsAt")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resets_at: Option<u64>,
+    /// With outcome not_started: the code of the notice that says why its agent did not start (sign_in_needed, agent_did_not_start, agent_too_slow, start_failed, session_failed, auto_mode_stuck…); the window says it in the user's language.
+    #[serde(rename = "notStarted")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_started: Option<String>,
     /// How many of its subagents run now (subagent items with state running); 0 when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagents: Option<u64>,
