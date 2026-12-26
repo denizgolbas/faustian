@@ -17,7 +17,7 @@ use std::time::Duration;
 use fa_island_proto::check_host;
 use fa_shell_live::{ShellIn, ToWindow, run};
 use fa_shell_pane::App;
-use faustian_hub_client::{AppHub, HubOpts, HubProgram};
+use faustian_hub_client::{AppHub, HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use s1_bridge::envelope::Envelope;
 use serde_json::{Value, json};
@@ -160,9 +160,50 @@ fn area(msg: Value) -> ShellIn {
     ))
 }
 
+/// Stops the test's hub when the test ends before it does (a step that failed): its hub, and
+/// the agent it started, would run on after the test, with its folder gone. Dropped before the
+/// folder is.
+struct StopHub(std::path::PathBuf);
+
+impl Drop for StopHub {
+    fn drop(&mut self) {
+        let root = Root::from_flag(&self.0);
+        let Some(pid) = faustian_hub_life::hub_json::read(&root.hub_json())
+            .ok()
+            .flatten()
+            .map(|j| j.pid)
+            .filter(|pid| faustian_hub_life::liveness::pid_alive(*pid))
+        else {
+            return;
+        };
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return;
+        };
+        rt.block_on(async {
+            if let Ok(c) = HubClient::connect(HubOpts::new(root, "fa-shell-live-test")).await {
+                let _ = c.call_raw("hub.stop", json!({})).await;
+            }
+            let mut tick = tokio::time::interval(Duration::from_millis(50));
+            let _ = timeout(Duration::from_secs(10), async {
+                while faustian_hub_life::liveness::pid_alive(pid) {
+                    tick.tick().await;
+                }
+            })
+            .await;
+        });
+        if faustian_hub_life::liveness::pid_alive(pid) {
+            eprintln!("the test's hub {pid} still runs");
+        }
+    }
+}
+
 fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
     let dir = scratch();
     let home = dir.path().join("h");
+    let _stop = StopHub(home.clone());
     let folder = dir.path().join("work");
     std::fs::create_dir_all(&folder).unwrap();
     let folder = folder.display().to_string();
