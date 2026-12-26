@@ -476,7 +476,10 @@ impl Hub {
                 break;
             };
             let args = m["args"].as_object().cloned().unwrap_or_default();
-            let result = match self.team_call(&token, m["op"].as_str().unwrap_or(""), &args) {
+            let called = self.team_call(&token, m["op"].as_str().unwrap_or(""), &args);
+            // A team call may change the list (a chat started) as a call to the hub does.
+            self.poke();
+            let result = match called {
                 Ok(Answer::Now(v)) => Ok(v),
                 Ok(Answer::Wait { rx, seconds, sent }) => waited(rx, seconds, sent).await,
                 Err(n) => Err(n),

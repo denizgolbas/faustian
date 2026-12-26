@@ -212,35 +212,70 @@ async fn wait_for_stop(
     stop: &mut watch::Receiver<bool>,
     idle: Duration,
 ) -> &'static str {
-    // Chats that changed are written at this tick; one that wants it sooner says so
-    // (`save_wanted`).
-    let mut tick = tokio::time::interval(save_tick());
-    // The chat list for events subscribers, at most one `chat.list` per 150 ms.
-    let mut list_tick = tokio::time::interval(Duration::from_millis(150));
-    list_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    use tokio::time::{Instant, sleep_until};
+    // Nothing here wakes on its own while nothing happens: each step is due some time after
+    // the hub was told something may have changed (`Hub::poke`: a call, a connection that
+    // ended, a chat's change), or while it may change unsaid (an agent at work).
+    let save_after = save_tick();
+    // The chat list for events subscribers, at most one `chat.list` per 150 ms: at once after
+    // a change when none went in the last 150 ms, else 150 ms after the last.
+    let list_after = Duration::from_millis(150);
+    let mut list_last = Instant::now() - list_after;
     // A chat waiting for something to be installed starts once it is ([`Hub::setup_seen`]).
     let setup_every = setup_tick();
-    let mut setup_tick = tokio::time::interval(setup_every.unwrap_or(Duration::from_secs(3600)));
-    setup_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut quiet_since = tokio::time::Instant::now();
+    let far = || Instant::now() + Duration::from_secs(86_400);
+    let mut list_due = Some(Instant::now());
+    let mut save_due: Option<Instant> = None;
+    let mut setup_due: Option<Instant> = None;
+    // Since when no client is connected and no agent is at work (the window closed, say):
+    // idle chats do not keep the hub; their agents end with it.
+    let mut quiet_since: Option<Instant> = None;
     loop {
+        let now = Instant::now();
+        if setup_due.is_none()
+            && let Some(every) = setup_every
+            && ops.any_setup_waiting()
+        {
+            setup_due = Some(now + every);
+        }
+        let quiet = server.conns().is_empty() && ops.working_count() == 0;
+        if !quiet {
+            quiet_since = None;
+        } else if quiet_since.is_none() {
+            quiet_since = Some(now);
+        }
+        let idle_due = quiet_since.filter(|_| !idle.is_zero()).map(|q| q + idle);
         tokio::select! {
             _ = stop.changed() => return "hub.stop",
             _ = terminated() => return "signal",
-            _ = list_tick.tick() => ops.publish_list(),
-            _ = setup_tick.tick(), if setup_every.is_some() => ops.setup_seen(),
+            _ = ops.changed() => {
+                let now = Instant::now();
+                list_due.get_or_insert(now.max(list_last + list_after));
+                save_due.get_or_insert(now + save_after);
+            }
             _ = ops.save_wanted() => ops.save_dirty(),
-            _ = tick.tick() => {
+            _ = sleep_until(list_due.unwrap_or_else(far)), if list_due.is_some() => {
+                ops.publish_list();
+                list_last = Instant::now();
+                // An agent at work changes what its row says as it goes, without a call.
+                list_due = ops.busy().then(|| Instant::now() + list_after);
+            }
+            _ = sleep_until(save_due.unwrap_or_else(far)), if save_due.is_some() => {
                 ops.save_dirty();
-                // No client and no agent at work: idle (the window closed, say). Idle chats do not
-                // keep the hub; their agents end with it.
-                if !server.conns().is_empty() || ops.working_count() > 0 {
-                    quiet_since = tokio::time::Instant::now();
-                } else if !idle.is_zero() && quiet_since.elapsed() >= idle {
+                save_due = ops.busy().then(|| Instant::now() + save_after);
+            }
+            _ = sleep_until(setup_due.unwrap_or_else(far)), if setup_due.is_some() => {
+                setup_due = None;
+                ops.setup_seen();
+            }
+            _ = sleep_until(idle_due.unwrap_or_else(far)), if idle_due.is_some() => {
+                if server.conns().is_empty() && ops.working_count() == 0 {
+                    ops.save_dirty();
                     return "idle";
                 }
             }
         }
+        ops.woke();
     }
 }
 

@@ -86,6 +86,7 @@
 //! - `test.emit {chat, n?, text?}` → `{seq, live}`: `n` deltas, each a text op on item 0 adding
 //!   `"<text> <seq>"`; `live` = deltas handed to subscribers
 //! - `test.drop {client}` → `{dropped}`: ends that connection (`welcome.client`) with no `bye`
+//! - `test.wakes` → `{wakes}`: how many times the daemon's loop woke (an idle hub sleeps)
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
 use crate::chats::{Chat, Notice, Sub, TAIL, delta};
@@ -365,6 +366,11 @@ pub struct Hub {
     saving: Mutex<()>,
     /// Told by a chat that wants writing at once ([`Chat::keep`]); the daemon then saves.
     save_wanted: Arc<tokio::sync::Notify>,
+    /// Told when something may have changed (a call, a connection that ended, a chat's change):
+    /// the daemon then publishes the list and saves, and is otherwise quiet ([`Hub::poke`]).
+    changed: tokio::sync::Notify,
+    /// How many times the daemon woke ([`Hub::woke`]; `hub.status` says it with `test_ops`).
+    wakes: AtomicU64,
     /// The accounts signed in when last looked ([`Hub::accounts_seen`]).
     signed_in: Mutex<std::collections::BTreeSet<String>>,
     /// What each account's agents last said it is signed in as ([`AgentEvent::Auth`]), by
@@ -1152,6 +1158,8 @@ impl Hub {
             events: Mutex::new(crate::events::Events::new(epoch)),
             saving: Mutex::new(()),
             save_wanted: Arc::new(tokio::sync::Notify::new()),
+            changed: tokio::sync::Notify::new(),
+            wakes: AtomicU64::new(0),
             signed_in: Mutex::new(signed_in(root)),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
@@ -1349,7 +1357,48 @@ impl Hub {
     }
 
     fn with_chat<T>(&self, key: &str, f: impl FnOnce(&mut Entry) -> T) -> Option<T> {
-        self.chats.lock().unwrap().get_mut(key).map(f)
+        let r = self.chats.lock().unwrap().get_mut(key).map(f);
+        self.poke();
+        r
+    }
+
+    /// Something may have changed: the daemon publishes the chat list and saves soon after
+    /// ([`crate::daemon`]). Each call to the hub, each connection that ends and each change of a
+    /// chat by its agent or a task of the hub's says so; with none, the daemon sleeps.
+    pub fn poke(&self) {
+        self.changed.notify_one();
+    }
+
+    /// Until something may have changed ([`Hub::poke`]).
+    pub async fn changed(&self) {
+        self.changed.notified().await;
+    }
+
+    /// The daemon woke (counted, for a test that an idle hub sleeps).
+    pub fn woke(&self) {
+        self.wakes.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Whether the chat list may change with no call or change saying so: an agent at work (its
+    /// turn goes on), or a chat handed over (it closes some time after its new one starts).
+    pub fn busy(&self) -> bool {
+        self.working_count() > 0
+            || self
+                .chats
+                .lock()
+                .unwrap()
+                .values()
+                .any(|e| e.session.handover.is_some())
+    }
+
+    /// Whether a chat waits for a set-up step to be done ([`Hub::setup_seen`] looks at it).
+    pub fn any_setup_waiting(&self) -> bool {
+        self.chats.lock().unwrap().values().any(|e| {
+            e.chat.not_started == Some("setup_needed")
+                && !e.chat.closed
+                && e.session.agent.is_none()
+                && !e.session.queue.is_empty()
+        })
     }
 
     fn agent_start(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
@@ -3073,8 +3122,18 @@ impl Hub {
     }
 }
 
+/// Pokes the hub when dropped: at the end of a call, whichever way it ends ([`Hub::poke`]).
+struct PokeAfter<'a>(&'a Hub);
+
+impl Drop for PokeAfter<'_> {
+    fn drop(&mut self) {
+        self.0.poke();
+    }
+}
+
 impl Handler for Hub {
     fn call(&self, conn: &Conn, call: Call) {
+        let _poke = PokeAfter(self);
         // `self` is behind the server's Arc; the session tasks need an Arc of their own.
         let me = self.arc();
         let args = call.args.unwrap_or_default();
@@ -3151,6 +3210,9 @@ impl Handler for Hub {
                 }))
             }
             "test.emit" if self.test_ops => self.test_emit(&args),
+            "test.wakes" if self.test_ops => {
+                Ok(json!({"wakes": self.wakes.load(Ordering::Relaxed)}))
+            }
             "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
             "events.subscribe" => return self.subscribe_events(conn, call.id, &args),
@@ -3164,6 +3226,7 @@ impl Handler for Hub {
     }
 
     fn closed(&self, conn: &Conn) {
+        let _poke = PokeAfter(self);
         if self.test_ops {
             self.conns.lock().unwrap().remove(&conn.label());
         }

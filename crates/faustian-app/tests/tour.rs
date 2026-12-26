@@ -1213,7 +1213,14 @@ fn in_a_new_worktree(w: &Words) {
         );
         text_in(d, "chat", "#log", "echo: burada")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
-        // Its card names the repository and the worktree's branch.
+        // Its card names the repository and the worktree's branch (once the hub's chat list
+        // has its row: that comes on its own, not with the answer).
+        text_in(
+            d,
+            "shell",
+            "#root section.panel.chat .chead",
+            "faustian/repo-",
+        )?;
         let head = text_of(d, "shell", "#root section.panel.chat .chead")?;
         assert!(
             head.contains("repo") && head.contains("faustian/repo-"),
