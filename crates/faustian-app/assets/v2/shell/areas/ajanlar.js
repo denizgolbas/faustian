@@ -616,7 +616,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       else { pane.append(el('div', 'empty', 'Bu sohbette değişen dosya yok.')); }
     } else if (rightTab === 'subs') {
       d.subagents.forEach((x, i) => {
-        const row = el('div', 'file');
+        const row = el('div', 'file fa-sub');
+        if (x.id) { row.addEventListener('click', () => post({ op: 'openSub', chat: c.id, item: x.id })); }
         const a = el('div', 'av xs', `A${d.subagents.length - i}`);
         if (c) { a.style.setProperty('--c', c.color); }
         const g = el('span', 'grow ell');
@@ -912,6 +913,12 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     return diff <= 0 ? 'Bugün' : diff === 1 ? 'Dün' : diff < 7 ? DAYS[d.getDay()] : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
   }
 
+  /** The first moment of the history's period (`days`: 1 is today, 7 and 30 count today in). */
+  function periodStart(days) {
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (days - 1));
+    return d.getTime();
+  }
+
   /** An account's name, short: the tool alone when it has one account here, else tool and label. */
   function shortName(h, name) {
     const tool = String(name).split(' · ')[0];
@@ -927,11 +934,14 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     input.value = histQuery;
     input.addEventListener('input', () => { histQuery = input.value; post({ op: 'historySearch', text: histQuery }); redraw(); const again = document.querySelector('#root .hs .srch input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
     srch.append(icon('search', 13), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
+    // The period picked above the figures: the list holds the chats last at work in it (one with no time, too).
+    const from = periodStart(h.days);
+    const inPeriod = h.chats.filter((c) => !c.at || c.at >= from);
     const flt = el('div', 'flt');
     const fchip = (label, on, color, onClick) => { const s = el('span', on ? 'on' : ''); if (color) { const i = el('i'); i.style.background = color; s.append(i); } s.append(document.createTextNode(label)); s.addEventListener('click', onClick); return s; };
-    flt.append(fchip(`Hepsi · ${h.chats.length}`, !histAccount, '', () => { histAccount = ''; redraw(); }));
+    flt.append(fchip(`Hepsi · ${inPeriod.length}`, !histAccount, '', () => { histAccount = ''; redraw(); }));
     for (const a of h.accounts.sort((x, y) => y.n - x.n).slice(0, 4)) { flt.append(fchip(shortName(h, a.name), histAccount === a.id, a.color, () => { histAccount = histAccount === a.id ? '' : a.id; redraw(); })); }
-    const projects = [...new Set(h.chats.map((c) => c.project).filter(Boolean))].slice(0, 30);
+    const projects = [...new Set(inPeriod.map((c) => c.project).filter(Boolean))].slice(0, 30);
     if (projects.length) {
       const sel = el('select', 'proj');
       const all = el('option', null, 'Tüm projeler'); all.value = '';
@@ -944,7 +954,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const q = histQuery.trim().toLocaleLowerCase('tr');
     // The hub's search for the box's text (`found`: the chats whose name or messages hold it), once it answered; till then the words shown.
     const hit = h.found && h.found.text === histQuery.trim() ? new Map(h.found.rows.map((r) => [r.id, r])) : null;
-    const shown = h.chats.filter((c) => (!histAccount || c.account === histAccount) && (!histProject || c.project === histProject) && (!q || (hit ? hit.has(c.id) : `${c.title} ${c.name} ${c.project} ${c.accountName}`.toLocaleLowerCase('tr').includes(q))));
+    const shown = inPeriod.filter((c) => (!histAccount || c.account === histAccount) && (!histProject || c.project === histProject) && (!q || (hit ? hit.has(c.id) : `${c.title} ${c.name} ${c.project} ${c.accountName}`.toLocaleLowerCase('tr').includes(q))));
     let day = '';
     for (const c of shown.slice(0, 150)) {
       const label = dayLabel(c.at);
@@ -960,7 +970,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       hc.addEventListener('dblclick', () => post({ op: 'resume', id: c.id }));
       list.append(hc);
     }
-    if (!shown.length) { list.append(el('div', 'empty', q || histAccount || histProject ? 'Uyan sohbet yok.' : 'Henüz eski sohbet yok.')); }
+    if (!shown.length) { list.append(el('div', 'empty', q || histAccount || histProject ? 'Uyan sohbet yok.' : h.chats.length ? 'Bu dönemde sohbet yok.' : 'Henüz eski sohbet yok.')); }
     col.append(srch, flt, list);
     return col;
   }
@@ -977,6 +987,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     row.append(back, el('h1', 'grow', 'Geçmiş ve istatistik'), seg, chip(icon('mon', 12), document.createTextNode(h.here)));
     ph.append(row);
     col.append(ph);
+    // Figures the hub does not keep yet (`figures: false`) are not drawn as zeros.
+    if (h.figures === false) { col.append(el('div', 'empty fa-nofig', 'Harcama, süre ve tur sayıları henüz tutulmuyor; dönem, soldaki listeyi süzer.')); return col; }
     const val = (n) => (h.money ? money(n) : tokensText(Math.round(n)));
     const tiles = el('div', 'tiles');
     const tile = (v, l, ...d) => { const t = el('div', 'aj-tl'); const dd = el('div', 'd'); dd.append(...d); t.append(el('div', 'v', v), el('div', 'l', l), dd); return t; };
@@ -1124,7 +1136,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   function historyPage() {
     const h = data.history;
     if (!h) { return el('div', 'ajanlar hs'); }
-    const keys = [JSON.stringify([h.chats.map((c) => [c.id, c.title, c.at, c.open, c.ms]), h.pick && h.pick.id, histQuery, histAccount, histProject, h.found]), JSON.stringify([h.days, h.total, h.bars, h.legend, h.projects, h.topChats, h.accepted, h.most, h.turns]), JSON.stringify(h.pick)];
+    const keys = [JSON.stringify([h.chats.map((c) => [c.id, c.title, c.at, c.open, c.ms]), h.pick && h.pick.id, histQuery, histAccount, histProject, h.found, h.days]), JSON.stringify([h.days, h.total, h.bars, h.legend, h.projects, h.topChats, h.accepted, h.most, h.turns]), JSON.stringify(h.pick)];
     return columns('history', 'hs', [() => historyList(h), () => historyCenter(h), () => historyRight(h)], keys);
   }
 

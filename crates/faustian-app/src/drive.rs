@@ -730,33 +730,10 @@ mod on {
                    return {{tag: e.tagName.toLowerCase(), id: e.id, text: e.textContent, \
                      value: e.value ?? null, rect: [r.x, r.y + {TOP_BAR_HEIGHT}, r.width, r.height]}}; }});"
             ),
-            "island.click" => {
-                // A click this list knows a user cannot make yet, for one test, with why
-                // ([`KNOWN_UNSEEN`]): made without asking whether it is seen. Any other
-                // `known` is refused.
-                let known = match p["known"].as_str() {
-                    None => false,
-                    Some(test) => {
-                        let sel = p["selector"].as_str().unwrap_or_default();
-                        if !KNOWN_UNSEEN.iter().any(|(t, s, _)| *t == test && *s == sel) {
-                            let msg = json!(format!(
-                                "{test}: no known unseen click on {sel} (drive.rs KNOWN_UNSEEN)"
-                            ));
-                            return format!("JSON.stringify({{err: {msg}}})");
-                        }
-                        true
-                    }
-                };
-                let pass = if known {
-                    "window.__faDriving = 2; "
-                } else {
-                    ""
-                };
-                format!(
-                    "const e = document.querySelector({sel}); \
-                     if (!e) throw new Error('no element ' + {sel}); {pass}e.click(); return {{}};"
-                )
-            }
+            "island.click" => format!(
+                "const e = document.querySelector({sel}); \
+                 if (!e) throw new Error('no element ' + {sel}); e.click(); return {{}};"
+            ),
             "island.type" => {
                 let text = json!(p["text"].as_str().unwrap_or_default());
                 format!(
@@ -811,13 +788,6 @@ mod on {
                finally {{ window.__faDriving = 0; }} }})()"
         )
     }
-
-    /// The clicks a test makes on what a user cannot see, known and not yet put right: the
-    /// test's name, the selector it clicks (`island.click {selector, known: <test>}`), and why.
-    /// Each one is a fault of the app's that someone owns; it goes when that is put right.
-    /// (None now: the last, a stopped turn's "Devam et" below the log's end, went with
-    /// chat-compat.js's log that follows its end.)
-    const KNOWN_UNSEEN: &[(&str, &str, &str)] = &[];
 
     /// Installed once in a page by every island call but a wait: `window.__faSeen(el, what)`
     /// throws when a user could not do `what` to `el`, and a test's own `click()` asks it.

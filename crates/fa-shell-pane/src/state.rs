@@ -593,7 +593,8 @@ impl Shell {
     }
 
     /// The history view's data (v2's `areaData.history`): the closed chats and the picked one;
-    /// the hub keeps no spending or turn counts yet, so the period's figures are empty.
+    /// the hub keeps no spending or turn counts yet, so the period's figures are empty and
+    /// `figures` is false: the page draws none of them, and its period (`days`) filters the list.
     pub fn history_data(&self) -> Value {
         let mut accounts: Vec<(String, u64)> = Vec::new();
         for c in &self.history {
@@ -627,6 +628,7 @@ impl Shell {
             },
             "here": self.here,
             "money": false,
+            "figures": false,
             "total": 0,
             "before": 0,
             "top": null,
@@ -1225,6 +1227,9 @@ pub enum Ask {
     /// A file row of the right panel's "Değişiklikler" clicked (v2's `openFile {chat, path}`;
     /// no editor in the app): the chat shows the card of its last change.
     OpenFile { chat: String, path: String },
+    /// A subagent's row of the right panel's "Alt ajanlar" clicked (`openSub {chat, item}`): the
+    /// chat shows its box.
+    OpenSub { chat: String, item: String },
     /// The new agent dialog's "Şuradan devam" menu: this account's earlier chats in this folder
     /// (v2's `newEarlier`; `cwd` empty for the dialog's default folder).
     Earlier { account: String, cwd: String },
@@ -1338,6 +1343,10 @@ pub fn ask(m: &Value) -> Ask {
                 Some("resumeOther") => text(&a["id"]).map_or(Ask::Nothing, Ask::Handover),
                 Some("openFile") => match (text(&a["chat"]), text(&a["path"])) {
                     (Some(chat), Some(path)) => Ask::OpenFile { chat, path },
+                    _ => Ask::Nothing,
+                },
+                Some("openSub") => match (text(&a["chat"]), text(&a["item"])) {
+                    (Some(chat), Some(item)) => Ask::OpenSub { chat, item },
                     _ => Ask::Nothing,
                 },
                 Some("handoverTo") => match (text(&a["chat"]), text(&a["account"])) {
@@ -1584,9 +1593,9 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
         .collect()
 }
 
-/// A chat's subagents as v2's right panel lists them ("Alt ajanlar"): `{title, steps, state}`
-/// from its subagent items, the newest first; `state` is the hub's (running, completed, failed)
-/// and `steps` its tool calls.
+/// A chat's subagents as v2's right panel lists them ("Alt ajanlar"): `{title, steps, state, id}`
+/// from its subagent items, the newest first; `state` is the hub's (running, completed, failed),
+/// `steps` its tool calls and `id` its item's (a click on the row shows its box in the chat).
 pub fn subagents(items: &[Value]) -> Vec<Value> {
     let mut subs: Vec<&Value> = items.iter().filter(|i| i["kind"] == "subagent").collect();
     subs.sort_by_key(|i| std::cmp::Reverse(i["n"].as_u64().unwrap_or(0)));
@@ -1600,7 +1609,12 @@ pub fn subagents(items: &[Value]) -> Vec<Value> {
             let steps = i["toolsTotal"]
                 .as_u64()
                 .unwrap_or_else(|| i["tools"].as_array().map_or(0, |t| t.len() as u64));
-            json!({ "title": title, "steps": steps, "state": i["state"].as_str().unwrap_or("") })
+            json!({
+                "title": title,
+                "steps": steps,
+                "state": i["state"].as_str().unwrap_or(""),
+                "id": i["id"].clone(),
+            })
         })
         .collect()
 }

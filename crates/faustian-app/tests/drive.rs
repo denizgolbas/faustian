@@ -1753,6 +1753,13 @@ fn the_historys_search_finds_a_closed_chat_by_what_its_agent_said() {
         chat(&r, "merhaba")?;
         drawn(&r, "echo: merhaba")?;
         in_shell("#root .ajan .list .it", "Chat 1")?;
+        // Its turn over first: a chat at work is asked about before it closes.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it[aria-label*=\"Bitti\"]",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("its turn did not end: {e}"))?;
         r.call(
             "island.click",
             json!({"island": "shell", "selector": "#root .ajan .list .it button.x"}),
@@ -1785,6 +1792,94 @@ fn the_historys_search_finds_a_closed_chat_by_what_its_agent_said() {
             json!({"island": "shell", "selector": "#root .hs .srch input", "text": "yokbusöz"}),
         )?;
         in_shell("#root .hs-list .items .empty", "Uyan sohbet yok.")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The history's period ("Bugün", "7 gün", "30 gün") filters its list: a closed chat last at
+/// work ten days ago is listed in 30 days only, one from today in all three, and "Hepsi" counts
+/// what is listed. The hub keeps no spending or turn counts yet, so no tiles of zeros are drawn:
+/// one line says so instead.
+#[test]
+fn the_historys_period_filters_its_list_and_draws_no_figures_it_does_not_have() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let chats = s.home().join("chats");
+    std::fs::create_dir_all(&chats).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let day = 86_400_000;
+    for (n, text, at) in [(1, "eski iş", now - 10 * day), (2, "bugünkü iş", now)] {
+        let saved = json!({
+            "v": 1, "key": format!("hub:{n}"), "nickname": format!("Chat {n}"),
+            "account": "claude", "folder": s.dir.path(), "lastActivity": at, "closed": true,
+            "items": [{"kind": "user", "id": "u1", "text": text}],
+        });
+        std::fs::write(chats.join(format!("{n}.json")), saved.to_string()).unwrap();
+    }
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        // The listed chats' titles once they are `want`.
+        let listed = |want: Value| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .hs-list .items",
+                    "until": format!("return JSON.stringify([...document.querySelectorAll('#root .hs-list .items .hc .n')]\
+                        .map((n) => n.textContent)) === {:?} || null;", want.to_string()),
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let had = shell("return [...document.querySelectorAll('#root .hs-list .items .hc .n')].map((n) => n.textContent);");
+                format!("the list is not {want}: {e}; it has {had:?}")
+            })
+        };
+        let hepsi =
+            || shell("return document.querySelector('#root .hs-list .flt > span').textContent;");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]",
+                "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell",
+                "selector": "#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]"}),
+        )?;
+        // 7 days at first.
+        listed(json!(["bugünkü iş"]))?;
+        assert_eq!(hepsi()?, "Hepsi · 1");
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .hs .seg > a:last-child"}),
+        )?;
+        listed(json!(["bugünkü iş", "eski iş"]))?;
+        assert_eq!(hepsi()?, "Hepsi · 2");
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .hs .seg > a:first-child"}),
+        )?;
+        listed(json!(["bugünkü iş"]))?;
+        let on = shell("return document.querySelector('#root .hs .seg > a.on').textContent;")?;
+        assert_eq!(on, "Bugün");
+        // No figures: no tiles, chart or tables of zeros; a line in their place.
+        let figures = shell(
+            "return JSON.stringify({ drawn: document.querySelectorAll('#root .hs-cen .tiles, #root .hs-cen .chart, #root .hs-cen .two').length, \
+               note: (document.querySelector('#root .hs-cen > .fa-nofig') || {}).textContent || null });",
+        )?;
+        let figures: Value =
+            serde_json::from_str(figures.as_str().unwrap_or("{}")).map_err(|e| e.to_string())?;
+        assert_eq!(figures["drawn"], 0, "{figures}");
+        assert!(
+            figures["note"]
+                .as_str()
+                .is_some_and(|t| t.contains("henüz tutulmuyor")),
+            "{figures}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
@@ -2439,6 +2534,32 @@ fn the_right_panel_lists_the_chats_subagents() {
                 return [...document.querySelectorAll('#root .ctxp .pane .file')].map(f => f.textContent);"}),
         )?;
         assert_eq!(rows, json!(["A1Alt ajan · Find the start1 adımBİTTİ"]));
+        // Its row shows its box in the chat (its tip says so): focused, in sight in the log.
+        let tip = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root",
+                "until": "const f = document.querySelector('#root .ctxp .pane .file.fa-sub'); return f && f.title || null;",
+                "timeout_ms": 10000}),
+        )?;
+        assert_eq!(tip["text"], "Sohbetteki kutusuna git", "{tip}");
+        let after = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ctxp .pane .file.fa-sub"}),
+        )?;
+        let asked = r.event("chat_reveal", after)?;
+        let item = asked["item"].as_str().unwrap_or_default().to_string();
+        assert!(!item.is_empty(), "{asked}");
+        let js = format!(
+            "const a = document.activeElement; if (!a || a.dataset.id !== {item:?}) return null; \
+             const l = document.getElementById('log').getBoundingClientRect(), r = a.getBoundingClientRect(); \
+             if (r.bottom < l.top || r.top > l.bottom) return null; \
+             return a.textContent.includes('Find the start') ? 'shown' : 'another card';"
+        );
+        let shown = r
+            .call("island.wait_for", json!({"timeout_ms": 10000, "until": js}))
+            .map_err(|e| format!("its box is not shown: {e}"))?;
+        assert_eq!(shown["text"], "shown", "{shown}");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -3103,7 +3224,11 @@ fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
             said.contains("bağdaştırıcısını aşağıdaki komutla yeniden kur"),
             "{said}"
         );
-        assert!(said.contains("Sonra mesajını yeniden gönder."), "{said}");
+        // (The message waits: it goes once the agent starts.)
+        assert!(
+            said.contains("Mesajın sırada; ajan başlayınca gönderilecek."),
+            "{said}"
+        );
         // The command to reinstall the adapter on its own, not in the line, with "Kopyala"
         // always shown.
         let cmd = r.call(
