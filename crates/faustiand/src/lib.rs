@@ -14,6 +14,7 @@
 //! - [`ask`]: `faustiand ask`, a command-line client (start the hub if needed, send, print).
 
 pub mod ask;
+pub mod attach;
 pub mod chats;
 pub mod compaction;
 pub mod daemon;

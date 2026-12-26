@@ -385,6 +385,50 @@ pub struct UserItem {
     #[serde(rename = "textBytes")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_bytes: Option<u64>,
+    /// What came with the message (chat.send, agent.start): files by their path, and pasted images kept under the hub's data root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<Attachment>>,
+}
+
+/// An attachment of a user message, as the hub keeps it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Attachment {
+    /// file: a file the user attached, by its path; image: a pasted image, its bytes kept by the hub.
+    pub kind: AttachmentKind,
+    /// Its name (the file's, or the pasted image's).
+    pub name: String,
+    /// Its full path: the file's own, or where the hub keeps the image.
+    pub path: String,
+    /// An image's type (image/png, image/jpeg, image/gif, image/webp).
+    #[serde(rename = "mimeType")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    /// An image's bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AttachmentKind {
+    #[serde(rename = "file")]
+    File,
+    #[serde(rename = "image")]
+    Image,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl AttachmentKind {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            AttachmentKind::File => "file",
+            AttachmentKind::Image => "image",
+            AttachmentKind::Unknown => "",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

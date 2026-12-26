@@ -97,11 +97,54 @@
           "type": "integer",
           "minimum": 0,
           "description": "Light form: the whole text's length when it was cut."
+        },
+        "attachments": {
+          "type": "array",
+          "description": "What came with the message (chat.send, agent.start): files by their path, and pasted images kept under the hub's data root.",
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          }
         }
       },
       "required": [
         "kind",
         "text"
+      ]
+    },
+    "Attachment": {
+      "type": "object",
+      "description": "An attachment of a user message, as the hub keeps it.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "file",
+            "image"
+          ],
+          "description": "file: a file the user attached, by its path; image: a pasted image, its bytes kept by the hub."
+        },
+        "name": {
+          "type": "string",
+          "description": "Its name (the file's, or the pasted image's)."
+        },
+        "path": {
+          "type": "string",
+          "description": "Its full path: the file's own, or where the hub keeps the image."
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "An image's type (image/png, image/jpeg, image/gif, image/webp)."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "An image's bytes."
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "path"
       ]
     },
     "AgentItem": {

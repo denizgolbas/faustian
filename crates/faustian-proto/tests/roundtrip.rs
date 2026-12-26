@@ -463,6 +463,49 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             .contains("nickname_taken")
     );
 
+    // A message's attachments: a file by its path, a pasted image; the user item says them.
+    let send = serde_json::json!({"chat": "hub:1", "text": "look", "attachments": [
+        {"path": "/w/a.txt"}, {"name": "shot.png", "mimeType": "image/png", "data": "iVBORw=="}]});
+    same::<ChatSendArgs>(&send, "chat.send with attachments");
+    assert_eq!(check_args("chat.send", Some(&send)), "");
+    let eleven: Vec<serde_json::Value> = (0..11)
+        .map(|_| serde_json::json!({"path": "/w/a.txt"}))
+        .collect();
+    assert_ne!(
+        check_args(
+            "chat.send",
+            Some(&serde_json::json!({"chat": "hub:1", "text": "x", "attachments": eleven}))
+        ),
+        "",
+        "at most 10"
+    );
+    assert_ne!(
+        check_args(
+            "chat.send",
+            Some(&serde_json::json!({"chat": "hub:1", "text": "x", "attachments": [{"url": "x"}]}))
+        ),
+        "",
+        "a path or an image, nothing else"
+    );
+    let user = serde_json::json!({"kind": "user", "id": "i-3", "text": "look", "attachments": [
+        {"kind": "file", "name": "a.txt", "path": "/w/a.txt"},
+        {"kind": "image", "name": "shot.png", "path": "/h/attachments/1-0-shot.png",
+            "mimeType": "image/png", "size": 8}]});
+    same::<faustian_proto::generated::types::UserItem>(&user, "a user item with attachments");
+    for code in [
+        "attachment_too_many",
+        "attachment_missing",
+        "attachment_bad_type",
+        "attachment_bad_data",
+        "attachment_too_large",
+        "attachment_save_failed",
+    ] {
+        assert!(
+            op("chat.send").unwrap().description.contains(code),
+            "{code}"
+        );
+    }
+
     // A handover with a summary; a way it does not know is refused.
     let summary = serde_json::json!({"chat": "hub:1", "account": "other", "way": "summary"});
     same::<ChatHandoverArgs>(&summary, "chat.handover with a summary");

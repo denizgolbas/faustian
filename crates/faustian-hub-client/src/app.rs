@@ -159,6 +159,7 @@ impl AppHub {
             wait: None,
             timeout_seconds: None,
             queue: None,
+            attachments: None,
         };
         self.hub.call("chat.send", args).await
     }
@@ -200,6 +201,7 @@ fn start_args(account: &str, folder: &Path, prompt: Option<&str>) -> Value {
         timeout_seconds: None,
         session_id: None,
         worktree: None,
+        attachments: None,
     })
 }
 
@@ -311,6 +313,7 @@ mod tests {
         assert!(refuse_v2(&h.join("preview/run"), Some(h)).is_err());
     }
 
+    /// The app's start sends no attachments, nor a worktree: the folder itself, the text alone.
     #[test]
     fn a_chat_started_from_the_app_works_in_the_folder_itself() {
         assert_eq!(
@@ -321,6 +324,8 @@ mod tests {
             start_args("claude", Path::new("/w"), None),
             json!({"account": "claude", "folder": "/w"})
         );
+        let args = start_args("claude", Path::new("/w"), Some("hi"));
+        assert!(args.get("attachments").is_none() && args.get("worktree").is_none());
     }
 
     #[test]

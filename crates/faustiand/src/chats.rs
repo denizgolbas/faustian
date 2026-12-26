@@ -117,6 +117,8 @@ pub struct Chat {
     /// The user's messages waiting for the running turn to end (the hub's queue, as the meta
     /// says it).
     pub queued: Vec<String>,
+    /// The attachments of `queued`'s messages, by place (saved with them; not in the meta).
+    pub queued_attachments: Vec<Vec<Value>>,
     /// How many of `queued`, at its front, are held: they waited when the hub ended or the chat
     /// was closed, and go only when the user says (saved with it, as `queued` is).
     pub held: usize,
@@ -169,6 +171,7 @@ impl Chat {
             resets_at: None,
             not_started: None,
             queued: Vec::new(),
+            queued_attachments: Vec::new(),
             held: 0,
             usage: None,
             commands: Vec::new(),
@@ -197,6 +200,7 @@ impl Chat {
         c.handed_to = s.handed_to;
         c.held = s.queued.len();
         c.queued = s.queued;
+        c.queued_attachments = s.queued_attachments;
         c.stop = match s.stop.as_deref() {
             Some("done") => Some("done"),
             Some("interrupted") => Some("interrupted"),
@@ -223,6 +227,7 @@ impl Chat {
             handed_from: self.handed_from.clone(),
             handed_to: self.handed_to.clone(),
             queued: self.queued.clone(),
+            queued_attachments: self.queued_attachments.clone(),
             // A turn at work when the chat is written is cut short if the hub ends now.
             stop: if self.at_work() {
                 Some("interrupted".into())
@@ -293,6 +298,14 @@ impl Chat {
 
     /// The messages waiting now, and how many of them at the front are held (a delta with the
     /// meta when they changed; written at once: they are the user's words).
+    /// The attachments of the waiting messages, by place (written when they change).
+    pub fn set_queued_attachments(&mut self, attachments: Vec<Vec<Value>>) {
+        if self.queued_attachments != attachments {
+            self.queued_attachments = attachments;
+            self.keep();
+        }
+    }
+
     pub fn set_queued(&mut self, queued: Vec<String>, held: usize) {
         if self.queued != queued || self.held != held {
             self.queued = queued;
@@ -612,8 +625,13 @@ impl Chat {
 
     /// Adds an item (`kind`, `text`); its `n`.
     pub fn add(&mut self, kind: &str, text: &str) -> usize {
+        self.add_with(kind, text, &[])
+    }
+
+    /// [`Chat::add`] with the message's attachments (a user item's, [`crate::attach`]).
+    pub fn add_with(&mut self, kind: &str, text: &str, attachments: &[Value]) -> usize {
         let n = self.items.len();
-        let item = json!({
+        let mut item = json!({
             "kind": kind,
             "id": new_id(),
             "n": n,
@@ -621,6 +639,9 @@ impl Chat {
             "time": now_ms(),
             "text": text,
         });
+        if !attachments.is_empty() {
+            item["attachments"] = json!(attachments);
+        }
         self.items.push(item.clone());
         self.emit(vec![json!({"op": "upsert", "item": item})], false);
         if kind == "user" {
