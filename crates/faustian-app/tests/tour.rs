@@ -842,11 +842,7 @@ fn what_goes_wrong(w: &Words) {
         waits_on_disk(&s, &["bekleyen"])?;
         let hub = s.hub_pid().ok_or("no hub runs")?;
         let t = d.last_seq()?;
-        let killed = std::process::Command::new("kill")
-            .args(["-9", &hub.to_string()])
-            .status()
-            .is_ok_and(|s| s.success());
-        assert!(killed, "kill -9 {hub}");
+        assert!(Scratch::kill(hub), "the hub {hub} was not ended");
         let lost = event(d, "hub_lost", t)?;
         assert_eq!(lost["says"], w.lost, "{lost}");
         let back = event(d, "hub_back", t)?;
@@ -1091,11 +1087,7 @@ fn held_messages(w: &Words) {
 
         let hub = s.hub_pid().ok_or("no hub runs")?;
         let t = d.last_seq()?;
-        let killed = std::process::Command::new("kill")
-            .args(["-9", &hub.to_string()])
-            .status()
-            .is_ok_and(|s| s.success());
-        assert!(killed, "kill -9 {hub}");
+        assert!(Scratch::kill(hub), "the hub {hub} was not ended");
         event(d, "hub_lost", t)?;
         event(d, "hub_back", t)?;
         d.there("chat", "#go[data-act=\"send\"]")?;

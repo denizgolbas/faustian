@@ -55,11 +55,10 @@ impl Scratch {
 
     /// What an agent runs on, as installed for this test, and the environment that makes the
     /// hub find it there and nowhere else: files the program search takes for `node` and
-    /// `claude` (never run) and the adapter's entry point, as npm puts it. For a test on the
-    /// real agent's path (no stand-in) that is not about what is missing.
-    #[cfg(unix)]
+    /// `claude` (never run; `.exe` on Windows, where the search asks for that) and the
+    /// adapter's entry point, as npm puts it. For a test on the real agent's path (no stand-in)
+    /// that is not about what is missing.
     pub fn tools(&self) -> Vec<(&'static str, std::ffi::OsString)> {
-        use std::os::unix::fs::PermissionsExt;
         let bin = self.dir.path().join("bin");
         let adapters = self.dir.path().join("adapters");
         let dist = adapters.join("node_modules/@agentclientprotocol/claude-agent-acp/dist");
@@ -67,14 +66,34 @@ impl Scratch {
         std::fs::create_dir_all(&dist).unwrap();
         std::fs::write(dist.join("index.js"), "").unwrap();
         for name in ["node", "claude"] {
-            let p = bin.join(name);
+            let p = bin.join(if cfg!(windows) {
+                format!("{name}.exe")
+            } else {
+                name.to_string()
+            });
             std::fs::write(&p, "#!/bin/sh\n").unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
         }
         vec![
             ("FAUSTIAN_TEST_PROGRAM_DIRS", bin.into()),
             ("FAUSTIAN_ACP_ADAPTERS", adapters.into()),
         ]
+    }
+
+    /// Ends the process `pid` at once, as a crash would (the hub of a test that looks at what
+    /// the window does then). True if the system took the order.
+    pub fn kill(pid: u32) -> bool {
+        let pid = pid.to_string();
+        let order = if cfg!(windows) {
+            Command::new("taskkill").args(["/F", "/PID", &pid]).output()
+        } else {
+            Command::new("kill").args(["-9", &pid]).output()
+        };
+        order.is_ok_and(|done| done.status.success())
     }
 
     /// Runs git in `dir` with [`Scratch::own_env`] (and a name to commit with); its output.
