@@ -705,13 +705,40 @@ fn session_hint(root: &Path, account: &str) -> String {
 fn nickname_arg(v: Option<&str>) -> Result<Option<&str>, HubError> {
     let n = v.map(str::trim).filter(|n| !n.is_empty());
     if n.is_some_and(|n| n.chars().count() > 200) {
-        return Err(bad("nickname is longer than 200 characters"));
+        return Err(refused(
+            ErrorCode::BadArgs,
+            Notice::new(
+                "nickname_too_long",
+                json!({"max": 200}),
+                "nickname is longer than 200 characters",
+            ),
+        ));
     }
     Ok(n)
 }
 
 fn bad(msg: impl Into<String>) -> HubError {
     HubError::new(ErrorCode::BadArgs, msg)
+}
+
+/// A refusal the window can say in the user's language: `n`'s English text as the message, and
+/// its code and args as the error's `detail` (`{code, args}`, as a notice has them).
+fn refused(code: ErrorCode, n: Notice) -> HubError {
+    let mut e = HubError::new(code, n.text);
+    e.detail = json!({"code": n.code, "args": n.args}).as_object().cloned();
+    e
+}
+
+/// Another chat already has `nickname`.
+fn nickname_taken(nickname: &str) -> HubError {
+    refused(
+        ErrorCode::Conflict,
+        Notice::new(
+            "nickname_taken",
+            json!({"nickname": nickname}),
+            format!("another chat is named {nickname:?}"),
+        ),
+    )
 }
 
 impl Hub {
@@ -930,7 +957,12 @@ impl Hub {
 
     fn agent_start(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
-        let account = s("account").ok_or_else(|| bad("agent.start needs account"))?;
+        let account = s("account").ok_or_else(|| {
+            refused(
+                ErrorCode::BadArgs,
+                Notice::new("account_missing", json!({}), "agent.start needs account"),
+            )
+        })?;
         let folder = s("folder").unwrap_or("");
         let start_with = ["model", "effort", "mode"]
             .into_iter()
@@ -959,31 +991,32 @@ impl Hub {
         start_with: Vec<(&'static str, String)>,
         prepare: impl FnOnce(&mut Chat),
     ) -> Result<(String, String), HubError> {
-        agent::check_account(account).map_err(bad)?;
-        // Before anything is made: a folder picked wrong leaves nothing behind.
-        check_folder(Path::new(folder)).map_err(|n| {
-            // The words, and for the user's language their code and args.
-            let mut e = bad(n.text);
-            e.detail = json!({"code": n.code, "args": n.args}).as_object().cloned();
-            e
+        agent::check_account(account).map_err(|why| {
+            refused(
+                ErrorCode::BadArgs,
+                Notice::new("account_invalid", json!({"account": account}), why),
+            )
         })?;
+        // Before anything is made: a folder picked wrong leaves nothing behind.
+        check_folder(Path::new(folder)).map_err(|n| refused(ErrorCode::BadArgs, n))?;
         // Made before the answer, so an accounts.list right after it lists the account
         // (claude_command makes it too, for a session opened later).
         let dir = agent::account_dir(&self.root, account);
         faustian_hub_life::paths::ensure_private_dir(&dir).map_err(|e| {
-            HubError::new(
+            refused(
                 ErrorCode::Failed,
-                format!("account folder {}: {e}", dir.display()),
+                Notice::new(
+                    "account_folder_failed",
+                    json!({"account": account, "error": e.to_string()}),
+                    format!("account folder {}: {e}", dir.display()),
+                ),
             )
         })?;
         let nickname = nickname_arg(nickname)?;
         if let Some(n) = nickname
             && Self::name_taken(&self.chats.lock().unwrap(), n, None)
         {
-            return Err(HubError::new(
-                ErrorCode::Conflict,
-                format!("another chat is named {n:?}"),
-            ));
+            return Err(nickname_taken(n));
         }
         let n = self.next_chat.fetch_add(1, Ordering::Relaxed) + 1;
         let key = format!("hub:{n}");
@@ -1758,10 +1791,7 @@ impl Hub {
             .map(|e| e.chat.key.clone())
             .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
         if Self::name_taken(&chats, nickname, Some(&key)) {
-            return Err(HubError::new(
-                ErrorCode::Conflict,
-                format!("another chat is named {nickname:?}"),
-            ));
+            return Err(nickname_taken(nickname));
         }
         let e = chats.get_mut(&key).expect("found above");
         e.chat.rename(nickname);

@@ -417,9 +417,20 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "folder_unreachable",
         "folder_is_file",
         "folder_unreadable",
+        "account_missing",
+        "account_invalid",
+        "account_folder_failed",
+        "nickname_too_long",
+        "nickname_taken",
     ] {
         assert!(start.description.contains(code), "{code}");
     }
+    assert!(
+        op("chat.rename")
+            .unwrap()
+            .description
+            .contains("nickname_taken")
+    );
 
     // A chat's settings: set one, and the settings as they are now.
     let option = op("chat.option").unwrap();
