@@ -110,10 +110,14 @@ pub enum AgentEvent {
     },
     /// Any other `session/update` (plan, usage, mode, commands …), as the agent sent it.
     Other { session: SessionId, update: Value },
-    /// A turn ended (the answer to `session/prompt`), after all of its updates.
+    /// A turn ended (the answer to `session/prompt`), after all of its updates. `usage`: what
+    /// the answer says the turn spent, as the agent gives it (ACP's `usage`, with the agent's
+    /// `_meta` beside it as `meta`: Claude's adapter splits it by model there); null when it
+    /// says nothing.
     TurnEnded {
         session: SessionId,
         stop: StopReason,
+        usage: Value,
     },
     /// A turn failed: the agent answered `session/prompt` with an error; `data`, the error's
     /// own (null when none: Claude's adapter says `{errorKind, rateLimit?}`); `sign_in`, that
@@ -400,6 +404,7 @@ impl Shared {
                             session,
                             stop: stop_reason(r)
                                 .unwrap_or_else(|| StopReason::Other(String::new())),
+                            usage: turn_usage(r),
                         },
                         Err(e) => AgentEvent::TurnFailed {
                             session,
@@ -539,6 +544,21 @@ impl Shared {
             stderr_tail: tail,
         });
         self.events.lock().unwrap().take();
+    }
+}
+
+/// What a `session/prompt` answer says the turn spent: its `usage`, and its `_meta` as `meta`
+/// when there is one; null when it has no `usage`.
+fn turn_usage(result: &Value) -> Value {
+    match result.get("usage") {
+        Some(u) if u.is_object() => {
+            let mut v = json!({"usage": u});
+            if let Some(m) = result.get("_meta").filter(|m| m.is_object()) {
+                v["meta"] = m.clone();
+            }
+            v
+        }
+        _ => Value::Null,
     }
 }
 

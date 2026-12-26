@@ -98,6 +98,112 @@
         },
         "required": [],
         "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "description": "From the hub's token log (<root>/usage/<YYYY-MM>.jsonl: one line per finished turn, sums only, the owner's alone, the last three months kept). Days are local, oldest first, today last; costs are in dollars, rounded to cents (a turn in another currency adds its tokens, not its cost).",
+        "properties": {
+          "span": {
+            "type": "integer",
+            "description": "The days given: 1, 7 or 30 (another days asked for gives 7)."
+          },
+          "days": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "accounts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "account": {
+                        "type": "string"
+                      },
+                      "cost": {
+                        "type": "number"
+                      },
+                      "tokens": {
+                        "type": "integer"
+                      },
+                      "turns": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "account",
+                      "cost",
+                      "tokens",
+                      "turns"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "day",
+                "accounts"
+              ]
+            }
+          },
+          "accounts": {
+            "type": "array",
+            "description": "The accounts that spent in the span.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "tool"
+              ]
+            }
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "cost": {
+                "type": "number"
+              },
+              "tokens": {
+                "type": "integer"
+              },
+              "turns": {
+                "type": "integer"
+              },
+              "chats": {
+                "type": "integer",
+                "description": "How many chats spent in the span."
+              }
+            },
+            "required": [
+              "cost",
+              "tokens",
+              "turns",
+              "chats"
+            ]
+          }
+        },
+        "required": [
+          "span",
+          "days",
+          "accounts",
+          "total"
+        ]
       }
     }
   ]

@@ -43,6 +43,9 @@
 //! ("Claude Max"), "auth-api-key" an API key, "auth-none" signed out; the prompt is answered as
 //! ever after.
 //!
+//! What a turn spent: a prompt containing "spend" sends a `usage_update` whose `cost` (the
+//! session's so far, in USD) grows by 0.25, and its answer says `usage` (100 in, 20 out, 120).
+//!
 //! The usage limit: a prompt containing "hit-limit" is answered (as an ordinary end of turn)
 //! "You've hit your limit · resets 7pm (Europe/Istanbul)"; one containing "quota-error" fails its
 //! turn with "Claude AI usage limit reached|1767225600". Claude Code's rate limit events, as
@@ -153,6 +156,8 @@ fn main() {
     let mut effort = "medium".to_string();
     // The MCP servers its session was given.
     let mut servers: Vec<Value> = Vec::new();
+    // What its session has cost so far ("spend").
+    let mut spent = 0.0f64;
     let stuck = here.to_string_lossy().contains("stuck-mode");
     if here.to_string_lossy().contains("auto-mode") || stuck {
         mode = "bypassPermissions".into();
@@ -597,7 +602,18 @@ fn main() {
                 } else {
                     "end_turn"
                 };
-                send(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": stop}}));
+                let mut result = json!({"stopReason": stop});
+                if cue.contains("spend") {
+                    spent += 0.25;
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
+                            "cost": {"amount": spent, "currency": "USD"}}}}),
+                    );
+                    result["usage"] =
+                        json!({"inputTokens": 100, "outputTokens": 20, "totalTokens": 120});
+                }
+                send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
             }
             _ => send(
                 &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "not here"}}),

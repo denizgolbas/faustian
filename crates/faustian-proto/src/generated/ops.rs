@@ -1008,6 +1008,48 @@ pub struct UsageHistoryArgs {
     pub days: Option<u64>,
 }
 
+/// `usage.history` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageHistoryData {
+    /// The days given: 1, 7 or 30 (another days asked for gives 7).
+    pub span: i64,
+    pub days: Vec<UsageHistoryDataDays>,
+    /// The accounts that spent in the span.
+    pub accounts: Vec<UsageHistoryDataAccounts>,
+    pub total: UsageHistoryDataTotal,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageHistoryDataDaysAccounts {
+    pub account: String,
+    pub cost: f64,
+    pub tokens: i64,
+    pub turns: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageHistoryDataDays {
+    /// YYYY-MM-DD
+    pub day: String,
+    pub accounts: Vec<UsageHistoryDataDaysAccounts>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageHistoryDataAccounts {
+    pub id: String,
+    pub name: String,
+    pub tool: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageHistoryDataTotal {
+    pub cost: f64,
+    pub tokens: i64,
+    pub turns: i64,
+    /// How many chats spent in the span.
+    pub chats: i64,
+}
+
 /// `projects.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectsListArgs {
@@ -3604,7 +3646,7 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "days", kind: "integer", required: false, cli: false, description: "1, 7 (the default) or 30." },
         ],
-        has_data: false,
+        has_data: true,
     },
     OpInfo {
         name: "projects.list",
