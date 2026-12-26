@@ -19,6 +19,14 @@
 //! often, or by more, than `rest`; the same share and the same intervals in both is the
 //! machine. The verdict (`frames_over`) is not changed by this.
 //!
+//! A host that makes its web views on a thread of their own (`fa-island-host` on Windows)
+//! does no work on the UI thread while one is made: it waits. Such a wait is told apart
+//! from a call ([`Watchdog::begin_wait`]): it is not island work, and no frame is over
+//! because of it. The frames drawn while a wait lasts are reported as a group of their own
+//! (`waited`, beside `otherwise`), so that a creation that held frames after all, as the
+//! blocking creation did (one frame of 521 ms on a Windows runner), still shows: in the
+//! longest frame of that group.
+//!
 //! Calls may nest (WebView2 calls the IPC handler from inside the creation's message pump);
 //! the outer call covers the inner one.
 
@@ -130,6 +138,11 @@ pub struct Report {
     pub covered: Intervals,
     /// Every other frame: how late this machine draws with little or no island work.
     pub rest: Intervals,
+    /// The frames drawn while the host waited for something made on another thread
+    /// ([`Watchdog::begin_wait`]) for more than the limit of their interval.
+    pub waited: Intervals,
+    /// Every frame that is not in `waited`.
+    pub otherwise: Intervals,
     pub worst_frame_ms: f64,
     pub worst_call: Option<(String, f64)>,
     pub over: Vec<OverFrame>,
@@ -156,6 +169,12 @@ pub struct Watchdog {
     by_call: BTreeMap<&'static str, CallStats>,
     covered: Histogram,
     rest: Histogram,
+    /// The wait that is open, if any: since when, and how many waits it is.
+    wait: Option<(Instant, u32)>,
+    /// Waits that ended since the last frame: (start, end).
+    waits_done: Vec<(Instant, Instant)>,
+    waited: Histogram,
+    otherwise: Histogram,
 }
 
 impl Default for Watchdog {
@@ -186,6 +205,32 @@ impl Watchdog {
             by_call: BTreeMap::new(),
             covered: Histogram::default(),
             rest: Histogram::default(),
+            wait: None,
+            waits_done: Vec::new(),
+            waited: Histogram::default(),
+            otherwise: Histogram::default(),
+        }
+    }
+
+    /// From `at` on the host waits for something that is made for an island on another
+    /// thread (a web view). The UI thread is not in it: this is not island work. Waits may
+    /// overlap; together they are one, from the first to begin to the last to end.
+    pub fn begin_wait(&mut self, at: Instant) {
+        self.wait = Some(match self.wait {
+            Some((since, n)) => (since, n + 1),
+            None => (at, 1),
+        });
+    }
+
+    /// One wait is over.
+    pub fn end_wait(&mut self, at: Instant) {
+        match self.wait {
+            Some((since, 1)) => {
+                self.wait = None;
+                self.waits_done.push((since, at));
+            }
+            Some((since, n)) => self.wait = Some((since, n - 1)),
+            None => {}
         }
     }
 
@@ -242,12 +287,23 @@ impl Watchdog {
         if work > self.worst {
             self.worst = work;
         }
-        // The first frame has no frame before it: it is in neither group.
+        let waiting: Duration = self
+            .waits_done
+            .drain(..)
+            .map(|(s, e)| clip(s, e))
+            .chain(self.wait.map(|(since, _)| clip(since, at)))
+            .sum();
+        // The first frame has no frame before it: it is in no group.
         if let Some(interval) = interval {
             if work > self.limit {
                 self.covered.add(interval, late);
             } else {
                 self.rest.add(interval, late);
+            }
+            if waiting > self.limit {
+                self.waited.add(interval, late);
+            } else {
+                self.otherwise.add(interval, late);
             }
         }
         if late && work > self.limit {
@@ -275,6 +331,8 @@ impl Watchdog {
             frames_late: self.frames_late,
             covered: self.covered.stats(),
             rest: self.rest.stats(),
+            waited: self.waited.stats(),
+            otherwise: self.otherwise.stats(),
             worst_frame_ms: ms(self.worst),
             worst_call: self.worst_call.map(|(c, d)| (c.to_string(), ms(d))),
             over: self.over.clone(),
@@ -395,6 +453,62 @@ mod tests {
             r.over.iter().map(|o| o.interval_ms).collect::<Vec<_>>(),
             [33.0, 60.0]
         );
+    }
+
+    /// A wait is not island work: late frames drawn while a web view is made on another
+    /// thread are not over, but they are reported as a group, with the longest of them.
+    /// Work done on the UI thread during the wait counts as ever.
+    #[test]
+    fn frames_drawn_during_a_wait_are_reported_but_are_not_island_work() {
+        let t0 = Instant::now();
+        let mut w = Watchdog::default();
+        w.frame_at(t0);
+        w.frame_at(at(t0, 17));
+        // Two web views are made, one after the other; the waits overlap.
+        w.begin_wait(at(t0, 18));
+        w.begin_wait(at(t0, 20));
+        w.frame_at(at(t0, 34));
+        w.frame_at(at(t0, 80));
+        w.end_wait(at(t0, 85));
+        // Still waiting for the second: a 30 ms post on the UI thread delays a frame.
+        w.frame_at(at(t0, 97));
+        call(&mut w, "post", t0, 98, 128);
+        w.frame_at(at(t0, 130));
+        w.end_wait(at(t0, 131));
+        w.frame_at(at(t0, 147));
+        w.frame_at(at(t0, 164));
+        let r = w.report();
+        // The 46 ms frame during the wait is late, and not over; the post's frame is over.
+        assert_eq!((r.frames_late, r.frames_over), (2, 1), "{r:?}");
+        assert_eq!(r.over[0].calls, vec![("post".to_string(), 30.0)]);
+        assert_eq!(
+            r.waited,
+            Intervals {
+                frames: 3,
+                late: 2,
+                p50_ms: 33,
+                p99_ms: 46,
+                max_ms: 46.0
+            }
+        );
+        // Before the wait, the frame it began in (16 of its 17 ms) and after it.
+        assert_eq!((r.otherwise.frames, r.otherwise.late), (4, 0));
+        assert_eq!(r.otherwise.max_ms, 17.0);
+    }
+
+    /// Without a wait nothing is in the waited group, and ending one that never began
+    /// does nothing.
+    #[test]
+    fn a_host_that_never_waits_has_no_waited_frames() {
+        let t0 = Instant::now();
+        let mut w = Watchdog::default();
+        w.end_wait(t0);
+        w.frame_at(t0);
+        call(&mut w, "create", t0, 1, 40);
+        w.frame_at(at(t0, 41));
+        let r = w.report();
+        assert_eq!(r.waited, Intervals::default());
+        assert_eq!((r.otherwise.frames, r.frames_over), (1, 1));
     }
 
     /// Whole milliseconds, the longest ones in one bucket; nothing drawn reports zeros.

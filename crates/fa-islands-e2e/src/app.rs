@@ -109,6 +109,20 @@ fn limit_platform() -> LimitPlatform {
     LimitPlatform::current()
 }
 
+/// The longest a frame may take while a web view is being made on another thread (Windows).
+///
+/// Why this is what is judged there, and not "no late frame while a web view is made": the
+/// runners draw late frames by themselves. With the host that makes web views on their own
+/// thread (run 51907996930), of the frames drawn during the seven creations at the start
+/// 19 % (x64) and 30 % (arm64) were late, against 4 % and 5 % of the others; but in the
+/// chats5 phase of the same run, with no creation at all, 9 % and 28 % were late. A late
+/// frame there measures the runner, not the islands. What the blocking creation did was of
+/// another size: it held one frame for 521 ms (x64) and 159 ms (arm64) (run 51898892264,
+/// the scene's old host); with the new host the longest frame during a creation was 46.6 ms
+/// and 33.4 ms. So the longest frame is judged, with room for a few missed refreshes, and
+/// how often frames were late is in the check's detail, beside the other frames'.
+const CREATION_FRAME_MS: u32 = 100;
+
 type Snaps = Rc<RefCell<BTreeMap<usize, (PhysRect, bool)>>>;
 
 /// What a host wants done at every frame of the window, and the elements it wants laid out
@@ -271,6 +285,11 @@ impl Exec {
                 let url = origin::start_url(kind.name(), "/index.html");
                 self.count("create");
                 self.call("create", || self.hosts.create(id, url, self.rect(id)));
+                if fault::on(Fault::CreationHolds) {
+                    // Outside the call: this is the UI thread held while the web view is
+                    // made, not the host's own work.
+                    std::thread::sleep(Duration::from_millis(300));
+                }
             }
             Cmd::SetVisible(_, visible) => {
                 self.call("set_visible", || self.hosts.set_visible(id, visible))
@@ -609,6 +628,22 @@ impl Driver {
                     "worst_frame_island_ms": report.worst_frame_ms, "worst_call": report.worst_call,
                     "over": report.over }),
         );
+        // Windows, where the host waits for web views that are made on another thread: the
+        // longest frame drawn during such a wait.
+        if cfg!(windows) {
+            let share = |late: u64, frames: u64| {
+                (frames > 0).then(|| (late as f64 * 1000.0 / frames as f64).round() / 10.0)
+            };
+            self.check(
+                format!("{prev}: no frame over {CREATION_FRAME_MS} ms while an island was being made"),
+                report.waited.max_ms <= CREATION_FRAME_MS as f64,
+                // Reported, not judged: how often frames were late during a creation and
+                // otherwise (see `CREATION_FRAME_MS`).
+                json!({ "while_made": report.waited, "otherwise": report.otherwise,
+                        "late_percent_while_made": share(report.waited.late, report.waited.frames),
+                        "late_percent_otherwise": share(report.otherwise.late, report.otherwise.frames) }),
+            );
+        }
         self.phases
             .push(json!({ "phase": prev, "ms": ms(took), "watchdog": report }));
     }

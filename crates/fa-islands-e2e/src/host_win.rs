@@ -3,13 +3,14 @@
 //! made the web views on the UI thread; the watchdog's verdict was about that host, not the
 //! one the app uses.
 //!
-//! What the watchdog counts on the UI thread here:
+//! What the watchdog is told here:
 //!
-//! - `create`, from the island being asked for until its web view is made. The work is on
-//!   the island thread now, but a creation that still delayed frames (the two threads share
-//!   the machine, and their windows are parent and child) must show as it did before, so the
-//!   call stays open for as long as the creation lasts ([`Inner::each_frame`] closes it);
-//! - `ipc`: a page's message, taken from the island's inbox once a frame and handled here.
+//! - a **wait** from the island being asked for until its web view is made
+//!   ([`Inner::each_frame`] ends it). The work is on the island thread, so this is not
+//!   island work on the UI thread; the frames drawn meanwhile are reported apart, and the
+//!   scene judges the longest of them (`app.rs`, `CREATION_FRAME_MS`);
+//! - `ipc`: a page's message, taken from the island's inbox once a frame and handled here,
+//!   which is island work on the UI thread like every host call.
 //!
 //! The islands' web views follow elements laid out in the scene's root view
 //! ([`Hosts::frame_hook`]), as in the app's window.
@@ -77,7 +78,7 @@ struct Held {
     inbox: Reports,
     rect: PhysRect,
     visible: bool,
-    /// The web view is still being made: the watchdog's `create` call is open for it.
+    /// The web view is still being made: the watchdog's wait is open for it.
     making: bool,
 }
 
@@ -107,7 +108,7 @@ impl Inner {
             }
         }
         for (id, result) in ended {
-            self.wd.borrow_mut().end(now);
+            self.wd.borrow_mut().end_wait(now);
             if let Err(e) = result {
                 self.errors
                     .borrow_mut()
@@ -150,11 +151,11 @@ impl Inner {
             .collect()
     }
 
-    /// Takes island `id` out, closing its creation for the watchdog if it was still open.
+    /// Takes island `id` out, ending the watchdog's wait for it if it was still being made.
     fn take(&self, id: usize) -> Option<Held> {
         let held = self.views.borrow_mut().remove(&id);
         if held.as_ref().is_some_and(|h| h.making) {
-            self.wd.borrow_mut().end(Instant::now());
+            self.wd.borrow_mut().end_wait(Instant::now());
         }
         held
     }
@@ -215,8 +216,8 @@ impl Hosts {
                 // Under the no-freeze fault an island may be created again while its old
                 // view is kept: the old one goes.
                 drop(self.inner.take(id));
-                // Open until the web view is made (see the module comment).
-                self.inner.wd.borrow_mut().begin("create", Instant::now());
+                // Until the web view is made (see the module comment).
+                self.inner.wd.borrow_mut().begin_wait(Instant::now());
                 self.inner.views.borrow_mut().insert(
                     id,
                     Held {

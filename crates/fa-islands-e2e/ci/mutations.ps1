@@ -11,7 +11,9 @@ $cases = @(
     @('no-freeze', 'hidden web views ≤ 2'),
     @('cap-ignored', 'shown chat web views ≤ ui.liveIslands'),
     @('budget-blind', 'the budget holds or its breach is reported'),
-    @('slow-island', 'no frame over 16 ms from island work')
+    @('slow-island', 'no frame over 16 ms from island work'),
+    # The UI thread held while a web view is made, as when WebView2 was made on it.
+    @('creation-holds', 'no frame over 100 ms while an island was being made')
 )
 $missed = 0
 foreach ($c in $cases) {
