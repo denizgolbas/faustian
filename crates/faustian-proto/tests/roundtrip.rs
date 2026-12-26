@@ -368,6 +368,17 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "agent.start takes a nickname"
     );
+    let in_worktree = serde_json::json!({"account": "claude", "folder": "/w", "worktree": true});
+    same::<AgentStartArgs>(&in_worktree, "agent.start in a new worktree");
+    assert_eq!(check_args("agent.start", Some(&in_worktree)), "");
+    assert_ne!(
+        check_args(
+            "agent.start",
+            Some(&serde_json::json!({"account": "claude", "folder": "/w", "worktree": "yes"}))
+        ),
+        "",
+        "worktree is true or false"
+    );
 
     // A chat's meta: what waits, and how full the agent's context is.
     let meta = serde_json::json!({"nickname": "Notes", "state": "running",
@@ -422,6 +433,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "account_folder_failed",
         "nickname_too_long",
         "nickname_taken",
+        "worktree_no_repo",
+        "worktree_failed",
     ] {
         assert!(start.description.contains(code), "{code}");
     }
