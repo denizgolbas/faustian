@@ -195,6 +195,8 @@ pub struct Hub {
     /// Held while chats are written or deleted (before `chats`), so a save does not bring back
     /// the file of a chat deleted meanwhile.
     saving: Mutex<()>,
+    /// Told by a chat that wants writing at once ([`Chat::keep`]); the daemon then saves.
+    save_wanted: Arc<tokio::sync::Notify>,
 }
 
 /// Why a chat with `account` cannot start: Claude Code was never signed in with its folder (the
@@ -613,6 +615,7 @@ impl Hub {
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
             saving: Mutex::new(()),
+            save_wanted: Arc::new(tokio::sync::Notify::new()),
         })
     }
 
@@ -693,13 +696,19 @@ impl Hub {
             top = top.max(crate::store::number_of(&s.key).unwrap_or(0));
             let mut session = Session::new(VecDeque::new());
             session.saved_session = s.session_id.clone();
-            let chat = Chat::from_saved(s, self.epoch);
+            let mut chat = Chat::from_saved(s, self.epoch);
+            chat.saver = Some(self.save_wanted.clone());
             chats.insert(chat.key.clone(), Entry { chat, session });
         }
         // A deleted chat's number is not given again either.
         self.next_chat
             .fetch_max(top.max(self.store.last()), Ordering::Relaxed);
         chats.len()
+    }
+
+    /// Until a chat wants writing at once (then [`Hub::save_dirty`]).
+    pub async fn save_wanted(&self) {
+        self.save_wanted.notified().await;
     }
 
     /// Writes the chats that changed since they were last saved.
@@ -855,6 +864,7 @@ impl Hub {
             folder.into(),
             self.epoch,
         );
+        chat.saver = Some(self.save_wanted.clone());
         prepare(&mut chat);
         let mut queue = VecDeque::new();
         // The first message is the chat's first user item (its title), as one sent later is.
@@ -873,6 +883,8 @@ impl Hub {
                 },
             },
         );
+        // On disk at once (once it is in the list): a hub that dies right after keeps it.
+        self.save_wanted.notify_one();
         let me = self.clone();
         let (account, folder, k) = (account.to_string(), folder.to_string(), key.clone());
         tokio::spawn(async move { me.open_session(k, account, folder).await });
@@ -1622,7 +1634,7 @@ impl Hub {
         e.chat.set_state("idle");
         e.chat.asleep = true;
         e.chat.closed = true;
-        e.chat.dirty = true;
+        e.chat.keep();
         let key = e.chat.key.clone();
         {
             let mut events = self.events.lock().unwrap();

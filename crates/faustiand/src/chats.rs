@@ -6,8 +6,10 @@ use faustian_hub_wire::{Conn, Lane};
 use faustian_proto::{Event, Msg};
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::sync::Notify;
 
 /// Deltas kept per chat for `chat.subscribe {since}`.
 pub const RING: usize = 2000;
@@ -128,6 +130,9 @@ pub struct Chat {
     pub handed_from: Option<Value>,
     /// The chat it was handed over to: `{chat, name, account}`; saved with it.
     pub handed_to: Option<Value>,
+    /// Told when the chat changed in a way worth writing at once ([`Chat::keep`]): the hub saves
+    /// then instead of at its next tick, so a hub that dies does not take it along.
+    pub saver: Option<Arc<Notify>>,
 }
 
 impl Chat {
@@ -162,6 +167,7 @@ impl Chat {
             seen_options: Vec::new(),
             handed_from: None,
             handed_to: None,
+            saver: None,
         }
     }
 
@@ -225,6 +231,15 @@ impl Chat {
             m["handedTo"] = to.clone();
         }
         m
+    }
+
+    /// Asks the hub to write the chat now: it was opened, the user wrote, a turn ended, or it
+    /// was closed.
+    pub fn keep(&mut self) {
+        self.dirty = true;
+        if let Some(saver) = &self.saver {
+            saver.notify_one();
+        }
     }
 
     /// The meta changed but nothing happened in the chat: a delta with it, `lastActivity` kept.
@@ -565,6 +580,9 @@ impl Chat {
         });
         self.items.push(item.clone());
         self.emit(vec![json!({"op": "upsert", "item": item})], false);
+        if kind == "user" {
+            self.keep();
+        }
         n
     }
 
@@ -685,9 +703,13 @@ impl Chat {
 
     pub fn set_state(&mut self, state: &str) {
         if self.state != state {
+            let was_at_work = matches!(self.state.as_str(), "running" | "permission");
             self.state = state.into();
             self.asleep = false;
             self.emit(Vec::new(), true);
+            if was_at_work && matches!(state, "idle" | "failed") {
+                self.keep();
+            }
         }
     }
 }
@@ -837,6 +859,29 @@ mod tests {
             )
         );
         serde_json::from_value::<faustian_proto::generated::types::Item>(item.clone()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_chat_asks_to_be_written_at_once_when_the_user_writes_and_when_a_turn_ends() {
+        let saver = Arc::new(Notify::new());
+        let mut c = chat();
+        c.saver = Some(saver.clone());
+        let asked = || async {
+            tokio::time::timeout(std::time::Duration::from_millis(100), saver.notified())
+                .await
+                .is_ok()
+        };
+        c.add("agent", "streamed text waits for the tick");
+        assert!(!asked().await, "not for what the agent streams");
+        c.add("user", "hello");
+        assert!(asked().await, "the user's message");
+        c.set_state("running");
+        assert!(!asked().await, "not when a turn starts");
+        c.set_state("idle");
+        assert!(asked().await, "the turn's end");
+        c.set_state("running");
+        c.set_state("failed");
+        assert!(asked().await, "a turn that failed");
     }
 
     #[test]
