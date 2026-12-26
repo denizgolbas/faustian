@@ -375,8 +375,9 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
             "{:?}",
             names(&tree, "radiogroup")
         );
+        // (The work modes are two: the hub starts in "Her şeyi sor" and "Önce plan" only.)
         assert!(
-            with_role(&tree, "radio").len() >= 6,
+            with_role(&tree, "radio").len() >= 5,
             "{:?}",
             names(&tree, "radio")
         );

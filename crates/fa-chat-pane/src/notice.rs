@@ -189,12 +189,16 @@ fn command_words(lang: Lang, code: &str, args: &Value) -> Option<String> {
     } else {
         "Then send your message again."
     };
+    // What to type once Claude Code is open: `/login`, or nothing in a fresh account folder,
+    // where it opens on its sign-in by itself (`then` empty; an older hub does not say: /login).
+    let fresh = s("then").is_some_and(|t| t.trim().is_empty());
     let login = |to: &str, tr_to: &str| {
         command()?;
-        Some(if tr {
-            format!("{tr_to} {run}, Claude açılınca /login yaz. {again}")
-        } else {
-            format!("{to}, {run}, and type /login when Claude opens. {again}")
+        Some(match (tr, fresh) {
+            (true, false) => format!("{tr_to} {run}, Claude açılınca /login yaz. {again}"),
+            (true, true) => format!("{tr_to} {run}; Claude giriş ekranını açar. {again}"),
+            (false, false) => format!("{to}, {run}, and type /login when Claude opens. {again}"),
+            (false, true) => format!("{to}, {run}; Claude opens on its sign-in. {again}"),
         })
     };
     // A sentence's end after words that are not ours (an error's text may have its own stop).
@@ -974,6 +978,38 @@ mod tests {
 
     /// A notice that asks for a command in a terminal has it on its own, to copy: the install
     /// step, the sign-in, the adapter to reinstall; another has none, nor an empty one.
+    #[test]
+    fn a_fresh_account_folders_sign_in_does_not_say_to_type_login() {
+        let args = |then: Value| json!({"account": "a", "command": "c", "then": then});
+        let seen = words_in(Lang::Tr, "sign_in_needed", &args(json!("/login"))).unwrap();
+        assert!(seen.contains("Claude açılınca /login yaz."), "{seen}");
+        let fresh = words_in(Lang::Tr, "sign_in_needed", &args(json!(""))).unwrap();
+        assert!(
+            !fresh.contains("/login") && fresh.contains("Claude giriş ekranını açar."),
+            "{fresh}"
+        );
+        let en = words_in(Lang::En, "sign_in_needed", &args(json!(""))).unwrap();
+        assert!(
+            !en.contains("/login") && en.contains("Claude opens on its sign-in."),
+            "{en}"
+        );
+        // A hub that does not say: as before.
+        let old = words_in(
+            Lang::Tr,
+            "sign_in_needed",
+            &json!({"account": "a", "command": "c"}),
+        )
+        .unwrap();
+        assert!(old.contains("/login"), "{old}");
+        let again = words_in(
+            Lang::Tr,
+            "sign_in_again",
+            &json!({"account": "a", "command": "c", "then": "", "error": "e"}),
+        )
+        .unwrap();
+        assert!(!again.contains("/login"), "{again}");
+    }
+
     #[test]
     fn an_adapter_of_another_version_is_said_with_the_command_below() {
         let args = |found: Value| json!({"found": found, "tried": "0.116.0", "install": "npm i x@0.116.0"});

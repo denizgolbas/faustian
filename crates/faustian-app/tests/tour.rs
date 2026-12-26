@@ -543,6 +543,10 @@ struct Words {
     /// A notice's command's copy button, as a reader hears it, and what it says once it copied.
     copy_command: &'static str,
     copied: &'static str,
+    /// The sign-in notice of a fresh account folder: Claude Code opens on its sign-in.
+    opens_sign_in: &'static str,
+    /// How the notice of an adapter of another version (0.100.0) begins.
+    old_adapter: &'static str,
 }
 
 const TR: Words = Words {
@@ -584,6 +588,8 @@ const TR: Words = Words {
     started: "Bu sohbeti Chat 1 başlattı",
     copy_command: "Komutu kopyala",
     copied: "Kopyalandı",
+    opens_sign_in: "Claude giriş ekranını açar.",
+    old_adapter: "Claude Code'un kurulu ACP bağdaştırıcısı 0.100.0 sürümünde;",
 };
 
 const EN: Words = Words {
@@ -625,6 +631,8 @@ const EN: Words = Words {
     started: "Chat 1 started this chat",
     copy_command: "Copy the command",
     copied: "Copied",
+    opens_sign_in: "Claude opens on its sign-in.",
+    old_adapter: "Claude Code's ACP adapter 0.100.0 is installed;",
 };
 
 /// Waits until the hub wrote down that exactly `texts` wait in a chat (`queued` in one of
@@ -1497,6 +1505,40 @@ fn from_a_bare_computer(w: &Words) {
                     "const b = {COPY}; b.focus(); b.click(); return true;"
                 ))?;
                 text_in(d, "chat", "#fa-live", w.copied)?;
+
+                // The new agent dialog, opened all the same, says the same first step with its
+                // command, not how to sign in: the line is said to a reader, the command is a
+                // stop named for a reader and selected whole as it takes focus, to copy with
+                // ⌘C. Escape leaves the dialog.
+                open_dialog(d)?;
+                let step = text_in(
+                    d,
+                    "shell",
+                    ".na-modal .foot .fa-setup-step",
+                    "Claude Code kurulmalı",
+                )?;
+                let cmd = d.shell(
+                    "const f = document.querySelector('.na-modal .foot'); \
+                     const c = f.querySelector('.fa-setup-step .fa-cmd'); c.focus(); \
+                     return [c.textContent, c.tabIndex, c.getAttribute('role'), \
+                       c.getAttribute('aria-label'), String(getSelection()) === c.textContent, \
+                       [...f.querySelectorAll('button')].some((b) => b.textContent.includes('Giriş yap'))];",
+                )?;
+                assert_eq!(
+                    cmd,
+                    json!([
+                        "curl -fsSL https://claude.ai/install.sh | bash",
+                        0,
+                        "textbox",
+                        "Terminal komutu",
+                        true,
+                        false
+                    ]),
+                    "{step}"
+                );
+                text_in(d, "shell", "#fa-alert", "Claude Code kurulmalı")?;
+                assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+                d.there("shell", "body:not(:has(.na-modal:not([hidden])))")?;
             }
             // Installed; the message is sent (again).
             s.install(what, stand_in);
@@ -1508,7 +1550,11 @@ fn from_a_bare_computer(w: &Words) {
         let chat = d.chat(CHAT_JS)?;
         let why = chat["why"][0].as_str().unwrap_or_default();
         assert!(
-            why.contains("CLAUDE_CONFIG_DIR=") && why.contains("/login"),
+            // (A fresh account folder: Claude Code opens on its sign-in by itself, nothing
+            // to type in it.)
+            why.contains("CLAUDE_CONFIG_DIR=")
+                && !why.contains("/login")
+                && why.contains(w.opens_sign_in),
             "the notice has the command to run: {why}"
         );
         assert_eq!(chat["alert"], why, "{chat}");
@@ -1533,6 +1579,30 @@ fn from_a_bare_computer(w: &Words) {
         assert_eq!(chat["why"], json!([]), "{chat}");
         let said = text_of(d, "chat", "#fa-live")?;
         assert!(said.contains("echo: merhaba"), "{said}");
+        // The adapter installed is an older one than Faustian is tried with: the chat says so
+        // once, in the user's language, with the command that installs the one tried under
+        // it to copy (not in the line).
+        let old = d.chat(
+            "const n = [...document.querySelectorAll('#log > .notice')]\
+               .find((n) => n.textContent.includes('0.100.0')); \
+             if (!n) return null; const c = n.querySelector('pre.cmd'); \
+             const line = n.cloneNode(true); for (const x of line.querySelectorAll('pre')) x.remove(); \
+             return [line.textContent.trim(), c ? c.querySelector('code').textContent : null, \
+               !!(c && c.querySelector('button.copy'))];",
+        )?;
+        assert!(
+            old[0]
+                .as_str()
+                .is_some_and(|l| l.starts_with(w.old_adapter) && !l.contains("npm")),
+            "{old}"
+        );
+        assert!(
+            old[1]
+                .as_str()
+                .is_some_and(|c| c.starts_with("npm install --prefix")),
+            "{old}"
+        );
+        assert_eq!(old[2], true, "{old}");
         // The first screen is gone with the chat there.
         assert_eq!(
             d.shell(
@@ -2125,7 +2195,11 @@ fn not_signed_in(w: &Words) {
         )?;
         let why = why.as_str().unwrap_or_default().to_string();
         assert!(
-            why.contains("CLAUDE_CONFIG_DIR=") && why.contains("/login"),
+            // (A fresh account folder: Claude Code opens on its sign-in by itself, nothing
+            // to type in it.)
+            why.contains("CLAUDE_CONFIG_DIR=")
+                && !why.contains("/login")
+                && why.contains(w.opens_sign_in),
             "the notice has the command to run: {why}"
         );
         assert_eq!(text_of(d, "chat", "#fa-alert")?, why);
@@ -2151,6 +2225,28 @@ fn not_signed_in(w: &Words) {
             )?,
             json!([false, false, true])
         );
+
+        // The folder has been seen by Claude Code (run with it once, not signed in): the next
+        // try's notice says to type /login once it is open.
+        std::fs::write(
+            s.home().join("accounts/claude/.claude.json"),
+            r#"{"hasCompletedOnboarding": true}"#,
+        )
+        .unwrap();
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "merhaba"}),
+        )?;
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        assert_eq!(d.chat(&press("Enter", "Enter", ""))?, true);
+        d.call(
+            "island.wait_for",
+            json!({"island": "chat", "selector": "#log",
+                "until": "const n = [...document.querySelectorAll('#log > .notice.fa-failed')].pop(); \
+                  return n && n.textContent.includes('/login') ? n.textContent : null;",
+                "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("the notice of a seen folder does not say /login: {e}"))?;
         Ok(())
     });
 }
