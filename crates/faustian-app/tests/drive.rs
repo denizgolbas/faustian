@@ -2500,7 +2500,14 @@ fn the_panes_wiring_works_in_the_window() {
         let foot: Value = serde_json::from_str(foot.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {foot}"))?;
         let text = foot["text"].as_str().unwrap_or("");
-        assert!(text.contains("/login") && text.contains("claude"), "{foot}");
+        // The account's folder is new: Claude opens its sign-in by itself (the hub's `signIn`
+        // has no `then`), nothing to type in it.
+        assert!(
+            text.contains("Claude giriş ekranını açar")
+                && !text.contains("/login")
+                && text.contains("claude"),
+            "{foot}"
+        );
         assert!(
             text.contains(&*s.home().join("accounts").join("claude").to_string_lossy())
                 || text.contains("$HOME/"),

@@ -1700,6 +1700,13 @@ fn the_sign_in_text_has_the_hubs_command_on_its_own_and_makes_none_up() {
         "the command last, on its own line: {t}"
     );
     assert!(t.contains("/login yaz"), "{t}");
+    // No `then` (Claude opens its sign-in by itself): nothing said to type.
+    let t = sign_in_text(Some(&json!({"command": "CLAUDE_CONFIG_DIR='/r/a' claude"})));
+    assert!(
+        t.ends_with("\nCLAUDE_CONFIG_DIR='/r/a' claude") && !t.contains("/login"),
+        "{t}"
+    );
+    assert!(t.contains("Claude giriş ekranını açar"), "{t}");
     for none in [None, Some(json!({})), Some(json!({"command": " "}))] {
         let t = sign_in_text(none.as_ref());
         assert!(
