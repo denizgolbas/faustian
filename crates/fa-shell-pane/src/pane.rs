@@ -755,6 +755,11 @@ impl ShellPane {
     pub fn on_page(&mut self, env: &Envelope) -> Vec<Out> {
         // An image pasted or dropped in the new agent dialog, handed over: once whole, v2 is
         // given it as one of the dialog's files (its path the token), which v2 draws as a chip.
+        if env.t == "attach.cancel" {
+            let token = env.b.as_ref().and_then(|b| b["token"].as_str());
+            self.attachments.cancel(token.unwrap_or(""));
+            return vec![];
+        }
         if let Some(reply) = self.attachments.answer(env) {
             let token = env.b.as_ref().and_then(|b| b["token"].as_str());
             let file = match (env.t.as_str(), reply.ok, token) {

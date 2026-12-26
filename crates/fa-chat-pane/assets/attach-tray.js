@@ -8,7 +8,8 @@
 // know a dropped file's path, and the hub takes other files by their path only), which
 // `check(file)` says in the page's language.
 // `window.faustianAttachTray({ place, focus })` makes the chat page's tray: a chip per image,
-// with ✕ to take it off; `take()` gives the ready ones' tokens for the message going out and
+// with ✕ to take it off (the host is told, attach.cancel); `note(text)` says why a message came
+// back; `take()` gives the ready ones' tokens for the message going out and
 // clears them. `place()` gives where the tray goes, `{parent, before}`, or null while there is
 // no such place; `focus()` is where the focus goes after a chip is taken off. (The new agent
 // dialog has v2's own chips: shell/attach.js.)
@@ -49,6 +50,8 @@
     return btoa(bin);
   };
   const ok = (r) => !!r && r.ok === true;
+  // An attachment taken off before its message went: the host drops it.
+  const cancel = (token) => window.faustianBridge.send("attach.cancel", { token });
   // The host's refusal of a count or a size in all (attach.begin), in the page's language.
   const refusal = (code) =>
     code === "attachment_too_many" ? W().many : code === "attachment_total_too_large" ? W().total : null;
@@ -106,6 +109,8 @@
         x.addEventListener("click", () => {
           k.gone = true;
           kept.splice(kept.indexOf(k), 1);
+          // The host drops it (a host without attach.cancel drops it once a message goes).
+          if (k.token) cancel(k.token);
           said = "";
           draw();
           const f = focus && focus();
@@ -133,12 +138,17 @@
       kept.push(k);
       said = "";
       draw();
-      // One taken off on the way is still handed over whole: the host drops a whole one not
-      // named when the message goes, and has no word for one left half way.
+      // One taken off on the way stops (its ✕ said attach.cancel).
       try {
-        await upload(f, (token) => (k.token = token));
+        const began = (token) => {
+          k.token = token;
+          // Taken off before the host gave its token.
+          if (k.gone) cancel(token);
+        };
+        await upload(f, began, () => k.gone);
         k.state = "ready";
       } catch (e) {
+        if (k.gone) return;
         const why = refusal(e && e.message);
         if (why && !k.gone) {
           kept.splice(kept.indexOf(k), 1);
@@ -158,6 +168,8 @@
         }
         if (other) say(W().only);
       },
+      // Why a message came back (the host's chat.draft {note}), beside the box.
+      note: say,
       // The ready ones' tokens, for the message going out; they leave the tray.
       take() {
         const ready = kept.filter((k) => k.state === "ready");
@@ -172,6 +184,6 @@
   }
 
   Object.defineProperty(window, "faustianAttachTray", {
-    value: Object.freeze(Object.assign(tray, { hasFiles, hasImages, isImage, check, refusal, upload, words: W })),
+    value: Object.freeze(Object.assign(tray, { hasFiles, hasImages, isImage, check, refusal, upload, cancel, words: W })),
   });
 })();

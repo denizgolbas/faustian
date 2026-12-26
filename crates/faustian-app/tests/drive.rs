@@ -449,6 +449,49 @@ fn a_pasted_image_goes_with_the_message() {
     r.end(steps, "quit");
 }
 
+/// A message with an image the hub cannot keep (its attachments folder is a file here) comes
+/// back to the message box, and the box says why in the user's language (chat.draft {note}).
+#[test]
+fn a_message_whose_image_the_hub_cannot_keep_comes_back_with_why() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let kept = s.home().join("attachments");
+        let _ = std::fs::remove_dir_all(&kept);
+        std::fs::write(&kept, b"not a folder").map_err(|e| e.to_string())?;
+        r.call(
+            "island.eval",
+            json!({"js": "const dt = new DataTransfer(); \
+                dt.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'shot.png', {type: 'image/png'})); \
+                document.getElementById('input').dispatchEvent(new ClipboardEvent('paste', \
+                  {bubbles: true, cancelable: true, clipboardData: dt})); return true;"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-chip.ready", "text": "shot.png",
+                "timeout_ms": 20000}),
+        )?;
+        send(&r, "bak")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
+                "text": "\"shot.png\" saklanamadı", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the box does not say why the message came back: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#input",
+                "until": "return document.getElementById('input').value.includes('bak') || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the text did not come back to the box: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent cannot start ends failed with the hub's reason and what to do in its last
 /// notice; the page draws that one as an error (not v2's small faint notice), selectable.
 #[test]
