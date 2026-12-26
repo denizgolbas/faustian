@@ -235,16 +235,21 @@
     const lost = !a || a === document.body || !a.isConnected;
     if (L) {
       if (lost || !L.contains(a)) into(L);
+    } else if (landing && shown === "hs" && all[at]) {
+      // The history's chats came a moment after the view, while focus waited on its "back"
+      // button (v2 does not draw that column anew, so focus is not lost): it goes on to them.
+      landing = false;
+      toRow(all[at]);
     } else if (lost && (spot || entered)) {
       // A row that is gone (its chat was closed): the list's stop, else the column's first.
       const column = document.querySelector(PARTS.inbox);
-      const first = () => all[at] || (column && stops(column)[0]);
-      // The history's chats come a moment after the view: focus goes on to them then.
-      const el = landing && all[at] ? all[at] : spot ? find(spot) || (spot.row ? first() : null) : first();
-      if (el && el.matches(ROWS)) {
-        landing = false;
-        toRow(el);
-      } else if (el) el.focus({ preventScroll: true });
+      // (An empty history: its "back" button, not its search box, where v2's Escape does
+      // not leave the view.)
+      const back = shown === "hs" ? document.querySelector("#root .hs .hs-cen button.iconbtn") : null;
+      const first = () => all[at] || back || (column && stops(column)[0]);
+      const el = spot ? find(spot) || (spot.row ? first() : null) : first();
+      if (el && el.matches(ROWS)) toRow(el);
+      else if (el) el.focus({ preventScroll: true });
     }
     F.refresh();
   }
