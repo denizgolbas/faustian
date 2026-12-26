@@ -12,7 +12,7 @@ use crate::last;
 use fa_chat_live::PageIn;
 use fa_shell_live::{ShellIn, ToWindow};
 use faustian_hub_client::{
-    Account, AppHub, ConnectError, HubClient, HubOpts, HubProgram, StartError,
+    Account, AppHub, ConnectError, HubClient, HubOpts, HubProgram, StartError, Starter,
 };
 use faustian_link::{StreamItem, Subscription};
 use s1_bridge::envelope::Envelope;
@@ -79,18 +79,29 @@ pub enum ToHub {
     /// [`FromHub::NothingToReopen`].
     Reopen,
     /// The window is closing: `hub.stop {ifIdle}` (the hub ends now unless an agent is at work
-    /// or another client is connected), then close; answered with [`FromHub::Closed`].
+    /// or another client is connected), then close; answered with [`FromHub::Closed`]. Asking
+    /// it closes the hub starter at once ([`HubThread::ask`]).
     Close,
 }
 
 pub struct HubThread {
     rx: mpsc::Receiver<FromHub>,
     tx: tmpsc::UnboundedSender<ToHub>,
+    /// The connection's hub starter (its clones share what it spawned and whether it is
+    /// closed).
+    starter: Option<Starter>,
 }
 
 impl HubThread {
     /// Asks the hub thread for something; its answer comes through [`HubThread::try_recv`].
+    ///
+    /// [`ToHub::Close`] first closes the hub starter, here and now: a closing app starts no
+    /// hub behind it, though the hub thread reads the ask only once it is connected (a first
+    /// start still waiting for its hub) or after other work.
     pub fn ask(&self, what: ToHub) {
+        if let (ToHub::Close, Some(starter)) = (&what, &self.starter) {
+            starter.close();
+        }
         let _ = self.tx.send(what);
     }
 
@@ -125,6 +136,7 @@ pub fn opts() -> Result<HubOpts, ConnectError> {
 /// Starts the hub thread: connect (starting the hub when none answers), list accounts, then
 /// carry out what the window asks ([`ToHub`]).
 pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
+    let starter = opts.as_ref().ok().map(|o| o.starter.clone());
     let (tx, rx) = mpsc::channel();
     let (ask, mut asks) = tmpsc::unbounded_channel::<ToHub>();
     std::thread::Builder::new()
@@ -187,7 +199,11 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
             });
         })
         .expect("a thread can be spawned");
-    HubThread { rx, tx: ask }
+    HubThread {
+        rx,
+        tx: ask,
+        starter,
+    }
 }
 
 /// The kind of hub event [`watch`] subscribes to: one the hub never sends, so its stream carries
