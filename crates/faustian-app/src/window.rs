@@ -734,7 +734,8 @@ impl AppWindow {
                     report("chat_hidden", json!({"ms": ms(self.started), "chat": chat}));
                 }
             }
-            // A call on a chat was answered; an error shows in the status line.
+            // A call on a chat was answered; an error shows in the status line, but a rename's
+            // answer goes to the shell page, whose rename box says a refusal where it was typed.
             PaneApp::Called {
                 method,
                 chat,
@@ -744,7 +745,12 @@ impl AppWindow {
                     "chat_call",
                     json!({"method": method, "chat": chat, "error": error}),
                 );
-                if let Some(why) = error {
+                if method == "chat.rename" {
+                    if let Some(shell) = &self.shell {
+                        let answer = shell::rename_answer(&chat, error.as_deref());
+                        shell.island.post(&answer.to_page_script());
+                    }
+                } else if let Some(why) = error {
                     self.status = format!("{method}: {why}");
                 }
             }
