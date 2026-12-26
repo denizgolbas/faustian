@@ -306,6 +306,10 @@
 
 .ajanlar.hs .hs-rp { display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; }
 .ajanlar.hs .hs-rp > .empty { margin: 14px 16px; }
+/* An empty part of the history, as design/'s empty states: a title and what comes there. */
+.ajanlar.hs .fa-hs-empty { margin: 48px auto 0; max-width: 420px; padding: 0 20px; text-align: center; }
+.ajanlar.hs .fa-hs-empty h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--tx); }
+.ajanlar.hs .fa-hs-empty p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--tx3); }
 .ajanlar.hs .aj-blk { padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .ajanlar.hs .aj-blk.end { border-bottom: 0; }
 .ajanlar.hs .aj-blk h3 { font-size: 12.5px; font-weight: 600; margin-bottom: 10px; }

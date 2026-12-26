@@ -1950,10 +1950,10 @@ fn the_historys_period_filters_its_list_and_draws_no_figures_it_does_not_have() 
         listed(json!(["bugünkü iş"]))?;
         let on = shell("return document.querySelector('#root .hs .seg > a.on').textContent;")?;
         assert_eq!(on, "Bugün");
-        // No figures: no tiles, chart or tables of zeros; a line in their place.
+        // No turn logged: no tiles, chart or tables of zeros; the empty state says so.
         let figures = shell(
             "return JSON.stringify({ drawn: document.querySelectorAll('#root .hs-cen .tiles, #root .hs-cen .chart, #root .hs-cen .two').length, \
-               note: (document.querySelector('#root .hs-cen > .fa-nofig') || {}).textContent || null });",
+               note: (document.querySelector('#root .hs-cen > .fa-hs-empty h3') || {}).textContent || null });",
         )?;
         let figures: Value =
             serde_json::from_str(figures.as_str().unwrap_or("{}")).map_err(|e| e.to_string())?;
@@ -1961,7 +1961,7 @@ fn the_historys_period_filters_its_list_and_draws_no_figures_it_does_not_have() 
         assert!(
             figures["note"]
                 .as_str()
-                .is_some_and(|t| t.contains("henüz tutulmuyor")),
+                .is_some_and(|t| t == "Bugün kayıtlı tur yok"),
             "{figures}"
         );
         Ok(())

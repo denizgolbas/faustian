@@ -976,10 +976,17 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       hc.addEventListener('dblclick', () => post({ op: 'resume', id: c.id }));
       list.append(hc);
     }
-    if (!shown.length) { list.append(el('div', 'empty', q || histAccount || histProject ? 'Uyan sohbet yok.' : h.chats.length ? 'Bu dönemde sohbet yok.' : 'Henüz eski sohbet yok.')); }
-    col.append(srch, flt, list);
+    if (!shown.length) {
+      if (!h.chats.length) { list.append(histEmpty('Henüz eski sohbet yok', 'Kapattığın sohbetler burada kalır; birini seçip kaldığı yerden devam edersin.')); }
+      else { list.append(el('div', 'empty', q || histAccount || histProject ? 'Uyan sohbet yok.' : 'Bu dönemde sohbet yok.')); }
+    }
+    // No closed chat yet: no filters to pick from.
+    col.append(srch, ...(h.chats.length ? [flt] : []), list);
     return col;
   }
+
+  /** An empty part of the history, as the design's empty states are: what is not there yet, and when it comes. */
+  const histEmpty = (title, text) => { const e = el('div', 'fa-hs-empty'); e.append(el('h3', null, title), el('p', null, text)); return e; };
 
   function historyCenter(h) {
     const col = el('section', 'panel hs-cen');
@@ -990,19 +997,23 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     back.addEventListener('click', () => post({ op: 'route', route: 'chat' }));
     const seg = el('span', 'seg');
     for (const [d, label] of [[1, 'Bugün'], [7, '7 gün'], [30, '30 gün']]) { const a = el('a', h.days === d ? 'on' : '', label); a.addEventListener('click', () => post({ op: 'historyDays', days: d })); seg.append(a); }
-    row.append(back, el('h1', 'grow', 'Geçmiş ve istatistik'), seg, chip(icon('mon', 12), document.createTextNode(h.here)));
+    // The history is this computer's: said as "Bu bilgisayar", its name in the title.
+    const here = chip(icon('mon', 12), document.createTextNode('Bu bilgisayar'));
+    if (h.here) { here.title = h.here; }
+    row.append(back, el('h1', 'grow', 'Geçmiş ve istatistik'), seg, here);
     ph.append(row);
     col.append(ph);
-    // Figures the hub does not keep yet (`figures: false`) are not drawn as zeros.
-    if (h.figures === false) { col.append(el('div', 'empty fa-nofig', 'Harcama, süre ve tur sayıları henüz tutulmuyor; dönem, soldaki listeyi süzer.')); return col; }
+    // A period with no turn in the hub's token log (`figures: false`): no zeros drawn.
+    if (h.figures === false) { col.append(histEmpty(h.days === 1 ? 'Bugün kayıtlı tur yok' : `Son ${h.days} günde kayıtlı tur yok`, 'Bir ajan turunu bitirince harcadığı token burada günlere ve hesaplara göre görünür; dönem, soldaki listeyi de süzer.')); return col; }
     const val = (n) => (h.money ? money(n) : tokensText(Math.round(n)));
     const tiles = el('div', 'tiles');
     const tile = (v, l, ...d) => { const t = el('div', 'aj-tl'); const dd = el('div', 'd'); dd.append(...d); t.append(el('div', 'v', v), el('div', 'l', l), dd); return t; };
+    // What the log does not keep (null: the agents' time, the period before) is left out.
     tiles.append(
-      tile(val(h.total), h.money ? 'harcama' : 'token', ...(h.top ? [b(`%${h.top.share}`), document.createTextNode(`'i ${h.top.name}`)] : []), document.createTextNode(`${h.top ? ' · ' : ''}önceki dönem ${val(h.before)}`)),
-      tile(dur(h.ms).replace(/ \d+ dk$/, ''), 'ajan çalışma süresi', document.createTextNode('aynı anda en çok '), b(h.most), document.createTextNode(' ajan')),
+      tile(val(h.total), h.money ? 'harcama' : 'token', ...(h.top ? [b(`%${h.top.share}`), document.createTextNode(`'i ${h.top.name}`)] : []), ...(h.before != null ? [document.createTextNode(`${h.top ? ' · ' : ''}önceki dönem ${val(h.before)}`)] : [])),
+      ...(h.ms != null ? [tile(dur(h.ms).replace(/ \d+ dk$/, ''), 'ajan çalışma süresi', document.createTextNode('aynı anda en çok '), b(h.most), document.createTextNode(' ajan'))] : []),
       h.accepted != null ? tile(String(h.accepted), 'kabul edilen öğe', ...(h.reopened ? [b(h.reopened), document.createTextNode('\'ü yeniden açılıp sonra kabul')] : [document.createTextNode(`${h.chatsInPeriod} sohbette ${h.turns} tur`)])) : tile(String(h.turns), 'biten tur', document.createTextNode(`${h.chatsInPeriod} sohbette`)),
-      tile(h.turns ? dur(h.ms / h.turns) : '—', 'bir turun süresi, ort.', document.createTextNode(`${h.turns} tur · ${tokensText(h.tokens)} token`)),
+      ...(h.ms != null ? [tile(h.turns ? dur(h.ms / h.turns) : '—', 'bir turun süresi, ort.', document.createTextNode(`${h.turns} tur · ${tokensText(h.tokens)} token`))] : h.money ? [tile(tokensText(h.tokens), 'token', document.createTextNode(`${h.turns} turda`))] : []),
     );
     col.append(tiles);
     // Daily spending by account: stacked bars, a legend, direct labels and a tip on hover.
@@ -1015,13 +1026,15 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     chart.append(hd);
     const totals = h.bars.map((x) => Object.values(x.byAccount).reduce((n, v) => n + v, 0));
     const max = Math.max(...totals, 0);
-    if (!max) { chart.append(el('div', 'empty', 'Bu dönemde kayıtlı tur yok.')); }
+    // Turns logged that said no tokens (or cost): nothing to draw, and said so.
+    if (!max) { chart.append(el('div', 'empty', h.turns ? (h.money ? 'Turlar harcama bildirmedi.' : 'Turlar token bildirmedi.') : 'Bu dönemde kayıtlı tur yok.')); }
     else {
       const step = (() => { const raw = max / 2; const p = 10 ** Math.floor(Math.log10(raw)); return Math.ceil(raw / p) * p; })();
       const top = step * 2;
       const plot = el('div', 'plot');
       const yax = el('div', 'yax');
-      for (const [v, pos] of [[top, 0], [step, 50], [0, 100]]) { const s = el('span', null, h.money ? `$${Math.round(v)}` : tokensText(v)); s.style.top = `${pos}%`; yax.append(s); }
+      // Under ten dollars the axis says its cents, not "$0" thrice.
+      for (const [v, pos] of [[top, 0], [step, 50], [0, 100]]) { const s = el('span', null, h.money ? (top < 10 ? money(v) : `$${Math.round(v)}`) : tokensText(v)); s.style.top = `${pos}%`; yax.append(s); }
       const grid = el('div', 'aj-gr');
       for (const pos of [0, 50]) { const gl = el('i', 'aj-gl'); gl.style.top = `${pos}%`; grid.append(gl); }
       const bars = el('div', 'bcs');
@@ -1050,7 +1063,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       const xax = el('div', 'xax');
       h.bars.forEach((x, i) => {
         const d = new Date(x.at);
-        const label = h.days === 1 ? hhmm(x.at) : i === h.bars.length - 1 ? 'Bugün' : h.days === 30 ? (i % 5 === 0 ? `${d.getDate()}` : '') : SHORT_DAYS[d.getDay()];
+        // An hour's bar says its hour; a day's (the token log's) its day.
+        const label = h.days === 1 && h.bucket < 86400000 ? hhmm(x.at) : i === h.bars.length - 1 ? 'Bugün' : h.days === 30 ? (i % 5 === 0 ? `${d.getDate()}` : '') : SHORT_DAYS[d.getDay()];
         xax.append(el('span', i === h.bars.length - 1 && h.days !== 1 ? 'tod' : '', label));
       });
       plot.append(yax, grid, dl, xax);
@@ -1058,6 +1072,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       chart.append(plot);
     }
     col.append(chart);
+    // By project and the chats that used most: not in the token log (null), not drawn.
+    if (!Array.isArray(h.projects) || !Array.isArray(h.topChats)) { return col; }
     const two = el('div', 'two');
     const pbox = el('div', 'aj-box');
     pbox.append(el('h3', null, 'Projeye göre'));
@@ -1094,7 +1110,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const d = new Date(x.at);
     const total = ids.reduce((n, id) => n + x.byAccount[id], 0);
     const hh = el('div', 'h');
-    hh.append(el('span', null, h.days === 1 ? `${hhmm(x.at)}–${hhmm(x.at + h.bucket)}` : `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`), el('span', 'mono', h.money ? money(total) : tokensText(total)));
+    hh.append(el('span', null, h.days === 1 && h.bucket < 86400000 ? `${hhmm(x.at)}–${hhmm(x.at + h.bucket)}` : `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`), el('span', 'mono', h.money ? money(total) : tokensText(total)));
     t.append(hh);
     for (const id of ids.sort((p, q) => x.byAccount[q] - x.byAccount[p])) {
       const a = h.legend.find((y) => y.id === id) || { name: id, color: '' };
@@ -1114,14 +1130,15 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   function historyRight(h) {
     const col = el('aside', 'panel hs-rp');
     const c = h.pick;
-    if (!c) { col.append(el('div', 'empty', 'Bir sohbet seç.')); return col; }
+    // Nothing picked: what to do, while there is a chat to pick.
+    if (!c) { if (h.chats.length) { col.append(histEmpty('Bir sohbet seç', 'Soldaki listeden bir sohbet seçince ilk mesajı, hesabı ve klasörü burada görünür; oradan kaldığı yerden devam edersin.')); } return col; }
     const blk = (...kids) => { const x = el('div', 'aj-blk'); x.append(...kids); return x; };
     const kv = el('div', 'aj-kv');
     const pair = (k, v) => { kv.append(el('span', null, k), v instanceof Node ? v : el('span', null, v)); };
     if (c.name) { const r = el('span', 'row'); r.append(avatar(c.name, c.color, null, 'xs'), document.createTextNode(c.name)); pair('Ajan', r); }
     const acc = el('span', 'row'); acc.append(logo(c.tool), document.createTextNode([c.accountName, c.models[0]].filter(Boolean).join(' · '))); pair('Hesap', acc);
     pair('Klasör', el('span', 'mono ell', c.cwd || '~'));
-    pair('Bilgisayar', h.here);
+    pair('Bilgisayar', 'Bu bilgisayar');
     pair('Süre', [c.ms ? dur(c.ms) : '—', c.cost ? money(c.cost) : ''].filter(Boolean).join(' · '));
     const res = c.open ? ['', 'Açık · Ajanlar\'da'] : c.stop === 'end_turn' ? ['okc', 'Bitti'] : c.stop === 'cancelled' ? ['wc', 'Durduruldu'] : c.stop === 'error' ? ['errc', 'Hata ile bitti'] : c.stop ? ['', c.stop] : ['faint', 'Bu bilgisayarda tur kaydı yok'];
     pair('Sonuç', el('span', res[0], res[1]));
