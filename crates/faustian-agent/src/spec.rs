@@ -735,7 +735,10 @@ mod tests {
         let h = sign_in_hint(&dir);
         assert!(h.contains("then type /login"), "{h}");
         assert!(!signed_in(&dir), "run, not signed in");
-        assert!(used(&dir), "run: an API key would leave nothing here, its agent says");
+        assert!(
+            used(&dir),
+            "run: an API key would leave nothing here, its agent says"
+        );
         // Run once but left before its set-up ended: it opens on it again.
         std::fs::write(dir.join(".claude.json"), r#"{"numStartups": 1}"#).unwrap();
         assert_eq!(sign_in_then(&dir), None);
