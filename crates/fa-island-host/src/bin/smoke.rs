@@ -13,6 +13,9 @@
 //!
 //! `--quit` ends by quitting the GPUI app while the island still exists, as an app does:
 //! the window goes first and the web view with it, and the exit code must still be 0.
+//!
+//! `--picture` takes the engine's picture of the island that is laid out
+//! (`Island::snapshot`): it must be a PNG at least as wide as the island's 480 px slot.
 
 use std::time::{Duration, Instant};
 
@@ -305,6 +308,36 @@ fn main() {
                 }
                 println!("back, with a frame");
                 cx.background_executor().timer(Duration::from_secs(2)).await;
+                // And it must still be as wide as its slot: a web view that was hidden and
+                // shown again must not fall back to the size it was created with.
+                let (tx, rx) = std::sync::mpsc::channel::<String>();
+                let read = window.update(cx, |smoke, _, _| {
+                    smoke.pages[0]
+                        .island
+                        .read("innerWidth", move |v| drop(tx.send(v)));
+                });
+                if read.is_err() {
+                    fail("the window is gone");
+                }
+                let asked = Instant::now();
+                let width = loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(16))
+                        .await;
+                    match rx.try_recv() {
+                        Ok(v) => break v.trim().parse::<f64>().unwrap_or(0.0),
+                        Err(_) if asked.elapsed() > Duration::from_secs(5) => {
+                            fail("the island that came back did not answer")
+                        }
+                        Err(_) => {}
+                    }
+                };
+                if width < 400.0 {
+                    fail(format!(
+                        "the island that came back is {width} px wide in a 480 px slot"
+                    ));
+                }
+                println!("back, page width {width}");
             }
             // A page that has been idle asks for one animation frame and must get it: a chat
             // page draws an arriving answer in one, long after its first frame.
@@ -338,6 +371,49 @@ fn main() {
                     }
                     println!("a frame after idling, {} ms", since.elapsed().as_millis());
                 }
+            }
+            if std::env::args().any(|a| a == "--picture") {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let asked = window.update(cx, |smoke, _, _| {
+                    smoke.pages[smoke.shown]
+                        .island
+                        .snapshot(move |picture| drop(tx.send(picture)));
+                });
+                if asked.is_err() {
+                    fail("the window is gone");
+                }
+                let since = Instant::now();
+                let png = loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(16))
+                        .await;
+                    #[cfg(target_os = "macos")]
+                    if let Some(pump) = &pump {
+                        pump.draw();
+                    }
+                    match rx.try_recv() {
+                        Ok(Ok(png)) => break png,
+                        Ok(Err(e)) => fail(format!("no picture: {e}")),
+                        Err(_) if since.elapsed() > Duration::from_secs(10) => {
+                            fail("no picture in time")
+                        }
+                        Err(_) => {}
+                    }
+                };
+                // A PNG's size is in its first chunk: width at byte 16, height at 20.
+                let side = |at: usize| {
+                    png.get(at..at + 4)
+                        .map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+                };
+                if !png.starts_with(b"\x89PNG\r\n\x1a\n") || side(16) < 480 || side(20) == 0 {
+                    fail(format!(
+                        "the picture is no PNG of the island: {} bytes, {} x {}",
+                        png.len(),
+                        side(16),
+                        side(20)
+                    ));
+                }
+                println!("picture {} x {}, {} bytes", side(16), side(20), png.len());
             }
             println!("done in {} ms", started.elapsed().as_millis());
             if std::env::args().any(|a| a == "--quit") {

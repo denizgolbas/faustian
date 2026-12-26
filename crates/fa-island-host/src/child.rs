@@ -214,6 +214,16 @@ impl Island {
         }
     }
 
+    /// A picture of the page as the engine draws it, as PNG bytes, handed to `done` (on
+    /// Linux on the engine's thread). An island with no web view answers with the reason.
+    pub fn snapshot(&self, done: impl FnOnce(Result<Vec<u8>, String>) + Send + 'static) {
+        match &*self.state.borrow() {
+            State::Live(web) => web.snapshot(done),
+            State::Starting(_) => done(Err("the web view is not there yet".into())),
+            State::Failed => done(Err("the engine made no web view".into())),
+        }
+    }
+
     /// Loads another URL of the island's origin (the navigation rule still applies).
     pub fn load(&self, url: &str) -> bool {
         match &mut *self.state.borrow_mut() {

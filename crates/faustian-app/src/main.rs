@@ -6,9 +6,7 @@
 // Linux and Windows: the run loop and the island host.
 #[cfg(any(target_os = "linux", windows))]
 mod child;
-/// The test driver (`--automation`, cargo feature `automation`; its hooks are macOS-only so
-/// far, so parts of it and of the window are unused on Linux and Windows).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+/// The test driver (`--automation`, cargo feature `automation`).
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod drive;
 #[cfg(target_os = "macos")]
