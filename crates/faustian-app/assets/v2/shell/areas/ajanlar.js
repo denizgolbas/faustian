@@ -318,6 +318,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     else if (c.outcome === 'children') { l3.append(el('span', 'dot run'), document.createTextNode(c.outcomeText || `Alt işler yürütülüyor · ${c.childrenRunning}`)); }
     else if (c.outcome === 'interrupted') { l3.append(el('span', 'dot wait'), document.createTextNode('Yarım kaldı'), outcomeBtn('Devam et', () => post({ op: 'act', act: 'continue', chat: c.id }))); }
     else if (c.outcome === 'limit') { l3.append(el('span', 'dot err'), el('span', 'ell', c.outcomeText || 'Limit doldu'), outcomeBtn('Başka hesapla', () => post({ op: 'act', act: 'handover', chat: c.id }))); }
+    // Its agent never started (the hub's notStarted says why; the chat's notice says the rest).
+    else if (c.outcome === 'not_started') { l3.append(el('span', 'dot err'), el('span', 'ell', c.outcomeText || 'Başlamadı')); }
     else if (c.state === 'failed') { l3.append(el('span', 'dot err'), document.createTextNode('Hata')); }
     else if (c.state === 'sleeping') { l3.append(el('span', 'dot idle'), document.createTextNode('Uyuyor')); }
     else { const fin = c.outcome ? c.outcome === 'done' : !!c.title; l3.textContent = fin ? '✓ Bitti' : 'Mesajını bekliyor'; if (on && fin) { l3.classList.add('ok'); } }

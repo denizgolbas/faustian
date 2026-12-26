@@ -312,6 +312,28 @@ pub fn outcome_text(
     fa_chat_pane::outcome::words_in(language(), outcome, resets_at, now, tz)
 }
 
+/// The list line of a chat whose agent never started (faustiand's outcome `not_started`, its
+/// `notStarted` the code of the notice that says why): "Başlamadı · giriş gerekli", in the shell
+/// page's language; only "Başlamadı" for a code it does not know. The chat page's notice says the
+/// rest (what to run, the agent's own words).
+pub fn not_started_text(code: &str) -> String {
+    let why = match code {
+        "sign_in_needed" => say("giriş gerekli", "sign-in needed"),
+        "agent_did_not_start" => say("ajan açılmadı", "the agent did not open"),
+        "agent_too_slow" => say("ajan geç kaldı", "the agent was too slow"),
+        "start_failed" => say("başlatma hatası", "start error"),
+        "session_failed" => say("oturum açılamadı", "no session opened"),
+        "auto_mode_stuck" => say("otomatik mod açılamadı", "auto mode did not switch"),
+        _ => "",
+    };
+    let head = say("Başlamadı", "Not started");
+    if why.is_empty() {
+        head.into()
+    } else {
+        format!("{head} · {why}")
+    }
+}
+
 /// One chat row as v2's shell reads it (its `state.chats` entries).
 /// The question a chat waits on, as v2's row reads it (`ask {title, detail, item}`: "İzin:
 /// <title>" with the waiting mark, the "Seni bekliyor" group): none when it waits on none. The
@@ -358,12 +380,16 @@ pub fn chat_row(c: &Value) -> Value {
         "since": last,
         "last": last,
         "outcome": s("outcome"),
-        "outcomeText": outcome_text(
-            &s("outcome"),
-            c["resetsAt"].as_i64(),
-            Timestamp::now(),
-            &TimeZone::system(),
-        ),
+        "outcomeText": if s("outcome") == "not_started" {
+            not_started_text(&s("notStarted"))
+        } else {
+            outcome_text(
+                &s("outcome"),
+                c["resetsAt"].as_i64(),
+                Timestamp::now(),
+                &TimeZone::system(),
+            )
+        },
         "resumable": c["sleeping"] == true,
         "starred": c["starred"] == true,
         "important": c["important"] == true,
@@ -1350,6 +1376,11 @@ mod tests {
         let tz = TimeZone::UTC;
         let now: Timestamp = "2027-01-01T12:00:00Z".parse().unwrap();
         assert_eq!(outcome_text("interrupted", None, now, &tz), "Interrupted");
+        assert_eq!(
+            not_started_text("sign_in_needed"),
+            "Not started · sign-in needed"
+        );
+        assert_eq!(not_started_text(""), "Not started");
         set_language(Lang::Tr);
         assert_eq!(outcome_text("interrupted", None, now, &tz), "Yarım kaldı");
     }

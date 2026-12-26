@@ -164,6 +164,35 @@ fn a_chat_a_limit_stopped_says_when_it_opens_in_v2s_words() {
     );
 }
 
+/// A chat whose agent never started (faustiand's outcome `not_started`) is listed as such, with
+/// the code of the notice that says why in a few words; not "Yarım kaldı" with "Devam et", which
+/// had no turn to go on with.
+#[test]
+fn a_chat_whose_agent_never_started_is_listed_as_not_started_and_why() {
+    let mut c = summary();
+    c["state"] = json!("failed");
+    c["outcome"] = json!("not_started");
+    c["notStarted"] = json!("sign_in_needed");
+    let row = chat_row(&c);
+    assert_eq!(row["outcome"], "not_started");
+    assert_eq!(row["outcomeText"], "Başlamadı · giriş gerekli");
+    for (code, why) in [
+        ("agent_did_not_start", "ajan açılmadı"),
+        ("agent_too_slow", "ajan geç kaldı"),
+        ("start_failed", "başlatma hatası"),
+        ("session_failed", "oturum açılamadı"),
+        ("auto_mode_stuck", "otomatik mod açılamadı"),
+    ] {
+        c["notStarted"] = json!(code);
+        assert_eq!(chat_row(&c)["outcomeText"], format!("Başlamadı · {why}"));
+    }
+    // A code the shell does not know yet, or none: the words alone, nothing made up.
+    c["notStarted"] = json!("something_new");
+    assert_eq!(chat_row(&c)["outcomeText"], "Başlamadı");
+    c.as_object_mut().unwrap().remove("notStarted");
+    assert_eq!(chat_row(&c)["outcomeText"], "Başlamadı");
+}
+
 #[test]
 fn a_chat_kept_from_an_earlier_run_is_listed_as_sleeping() {
     let mut c = summary();
