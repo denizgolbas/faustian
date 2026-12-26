@@ -477,6 +477,39 @@ impl Shell {
     /// offered last (the hub's): the dialog's model chip is a menu of them, and what is picked
     /// goes to `agent.start` ([`Ask::StartWith`]). `model` is the current one's name, as v2's
     /// chip and card say it.
+    /// The accounts the hand-over menu offers a chat of account `own`: every other one, as
+    /// `{id, name, color, off, opens}`. `off` says why one cannot be picked: `"signedOut"`, or
+    /// `"limit"` at its usage limit (`opens`: when it opens, if the hub knows); null when it can.
+    pub fn handover_accounts(&self, own: &str) -> Vec<Value> {
+        self.accounts
+            .iter()
+            .filter(|a| a.id != own)
+            .map(|a| {
+                let off = if a.signed_in == Some(false) {
+                    json!("signedOut")
+                } else if a.limit {
+                    json!("limit")
+                } else {
+                    Value::Null
+                };
+                json!({
+                    "id": a.id,
+                    "name": a.label.clone().unwrap_or_else(|| a.id.clone()),
+                    "color": CLAUDE_COLOR,
+                    "off": off,
+                    "opens": a.resets_at,
+                })
+            })
+            .collect()
+    }
+
+    /// Whether the hand-over menu lets `account` be picked for a chat of account `own`.
+    pub fn can_hand_to(&self, own: &str, account: &str) -> bool {
+        self.handover_accounts(own)
+            .iter()
+            .any(|a| a["id"] == account && a["off"].is_null())
+    }
+
     pub fn dialog_accounts(&self) -> Vec<Value> {
         accounts_or_claude(&self.accounts)
             .into_iter()
@@ -733,9 +766,11 @@ pub enum Ask {
     Resume(String),
     /// Hand this chat to another account: the chat's "Devret", "Başka hesapla" on a row stopped
     /// by its limit (`act: "handover"`), the history's "Başka hesapla devam et"
-    /// (`resumeOther`). The chat is shown (opened again when closed) and its page offers the
-    /// accounts to pick from; nothing is handed over until the user picks one.
+    /// (`resumeOther`). The page's account menu opens (`assets/shell/handover.js`); nothing is
+    /// handed over until the user picks one there.
     Handover(String),
+    /// The account picked in that menu (`handoverTo {chat, account}`, the app's own message).
+    HandoverTo { chat: String, account: String },
     /// The new agent dialog's "Şuradan devam" menu: this account's earlier chats in this folder
     /// (v2's `newEarlier`; `cwd` empty for the dialog's default folder).
     Earlier { account: String, cwd: String },
@@ -808,6 +843,10 @@ pub fn ask(m: &Value) -> Ask {
                 },
                 Some("resume") => text(&a["id"]).map_or(Ask::Nothing, Ask::Resume),
                 Some("resumeOther") => text(&a["id"]).map_or(Ask::Nothing, Ask::Handover),
+                Some("handoverTo") => match (text(&a["chat"]), text(&a["account"])) {
+                    (Some(chat), Some(account)) => Ask::HandoverTo { chat, account },
+                    _ => Ask::Nothing,
+                },
                 Some("newEarlier") => match text(&a["account"]) {
                     Some(account) => Ask::Earlier {
                         account,
