@@ -44,6 +44,8 @@
   const log = document.getElementById("log");
   if (!log) return;
   const tr = !!(window.STR && window.STR.lang === "tr");
+  // The page's language, for a reader's voice: v2's page does not say it.
+  if (!document.documentElement.lang) document.documentElement.lang = tr ? "tr" : "en";
   const W = tr
     ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı" }
     : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue" };
