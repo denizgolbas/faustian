@@ -4306,6 +4306,28 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
     r.end(steps, "quit");
 }
 
+/// Quitting the app (⌘Q, the menu's or the Dock's "Çık": not the window's close button) with no
+/// agent at work tells the hub as closing the window does: the hub and its agent end at once,
+/// not after the hub's idle time (30 s) with nothing shown of them meanwhile.
+#[test]
+fn quitting_the_app_ends_an_idle_hub_and_its_agent_at_once() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let key = chat(&r, "merhaba");
+    r.end(key.map(drop), "quit");
+    let agent = s.stub_pid().expect("the agent wrote its pid");
+    let hub = s.hub_pid().expect("the hub runs");
+    assert!(
+        ends_within(agent, Duration::from_secs(10)),
+        "agent {agent} still runs 10 s after the app quit"
+    );
+    assert!(
+        ends_within(hub, Duration::from_secs(10)),
+        "hub {hub} still runs 10 s after the app quit"
+    );
+}
+
 #[test]
 fn after_the_window_is_closed_the_next_start_brings_the_last_chat_back() {
     let s = Scratch::new();

@@ -347,9 +347,11 @@ impl AppWindow {
                 None
             }
         };
-        // Quitting without closing the window first (the Dock's "Çık"): its place is kept too.
+        // Quitting without closing the window first (⌘Q, the Dock's "Çık"): the same as the close
+        // button, its place kept and the hub told (it stops now if idle, not after its idle
+        // time); `closing` runs once whichever comes first.
         cx.on_app_quit(|this, _| {
-            this.keep_place();
+            this.closing();
             async {}
         })
         .detach();
