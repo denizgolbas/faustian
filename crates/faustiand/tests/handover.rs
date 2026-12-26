@@ -148,6 +148,13 @@ async fn a_chat_handed_over_goes_on_with_another_account_from_its_transcript() {
         items[0]["text"],
         format!("Taken over from {old_name} (claude): fix the login page")
     );
+    assert_eq!(
+        (&items[0]["code"], &items[0]["args"]),
+        (
+            &json!("handed_from"),
+            &json!({"name": old_name, "account": "claude", "title": "fix the login page"})
+        )
+    );
     let prompt = items[1]["text"].as_str().unwrap();
     assert_eq!(items[1]["kind"], "user");
     assert!(
@@ -184,6 +191,13 @@ async fn a_chat_handed_over_goes_on_with_another_account_from_its_transcript() {
                 "Handed over to other ({new_name}). This chat closes once {new_name} is at \
                  work; it stays in the history."
             ))
+        )
+    );
+    assert_eq!(
+        (&last["code"], &last["args"]),
+        (
+            &json!("handed_to"),
+            &json!({"account": "other", "name": new_name})
         )
     );
     assert_eq!(page["meta"]["state"], "idle");
@@ -238,11 +252,12 @@ async fn a_chat_whose_new_chat_did_not_get_going_stays_open_and_says_so() {
     let new_name = r["nickname"].as_str().unwrap().to_string();
     let want = format!("{new_name} did not get going, so this chat stays open.");
     page_until(&c, &old, |p| {
-        p["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|i| i["kind"] == "notice" && i["text"] == want)
+        p["items"].as_array().unwrap().iter().any(|i| {
+            i["kind"] == "notice"
+                && i["text"] == want
+                && i["code"] == "handover_failed"
+                && i["args"] == json!({"name": new_name})
+        })
     })
     .await;
     let list = c.call_raw("chats.list", json!({})).await.unwrap();

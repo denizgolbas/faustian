@@ -333,5 +333,25 @@ async fn a_new_chat_starts_on_the_model_effort_and_mode_asked_for() {
              choose it in the chat's settings."
         ]
     );
+    let coded: Vec<(Value, Value)> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "notice")
+        .map(|i| (i["code"].clone(), i["args"].clone()))
+        .collect();
+    assert_eq!(
+        coded,
+        [
+            (
+                json!("setting_not_offered"),
+                json!({"kind": "model", "value": "gpt-9", "current": "Default (recommended)"})
+            ),
+            (
+                json!("setting_auto_mode"),
+                json!({"value": "bypassPermissions", "current": "Default"})
+            )
+        ]
+    );
     stop(c, &root).await;
 }

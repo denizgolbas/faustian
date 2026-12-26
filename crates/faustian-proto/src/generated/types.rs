@@ -719,6 +719,12 @@ pub struct NoticeItem {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// A notice of the hub's: a stable name the window can say in the user's language from args (text stays the English line; a code the window does not know, or none, shows text). sign_in_needed {account, command}; start_failed {error}; agent_note {note}; agent_did_not_start {error, install}; agent_too_slow {seconds, during: starting|loading|opening, install}; session_not_resumed {error: empty when the agent cannot load one}; session_failed {error, command}; auto_mode_stuck {from, to, error}; auto_mode_set_back {from, to}; setting_missing {kind, value}; setting_not_offered {kind, value, current}; setting_auto_mode {value, current}; setting_failed {kind, value, error: empty when it did not answer in time}; turn_ended {reason: empty when none given}; turn_failed {error}; agent_exited {code: null when none, error: empty when it said nothing}; handed_from {name, account, title}; handed_to {account, name}; handover_failed {name}. kind is model, effort or mode; command is a sign-in command for a terminal; install how to reinstall the adapter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// With code: its variable parts, by name (strings, a number for seconds and code).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
