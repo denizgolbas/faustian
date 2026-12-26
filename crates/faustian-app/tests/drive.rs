@@ -6158,7 +6158,7 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root section.panel.chat > .none button",
-                "text": "Yeni ajan", "timeout_ms": 20000}),
+                "text": "Ajana iş ver", "timeout_ms": 20000}),
         )?;
         let signs = shell("return document.querySelectorAll('.fa-signin').length;")?;
         assert_eq!(signs, 0, "the sign-in text is gone");

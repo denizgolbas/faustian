@@ -12,7 +12,7 @@
 //!   `0-setup-claude.png` (only `claude` missing); once that is installed too and the window is
 //!   active again, it says how to sign in;
 //! - with two signed-in accounts, the work folder a repository on `main`:
-//!   - `1-empty.png`: the shell before any chat;
+//!   - `1-empty.png`: the shell before any chat: design/'s one empty state;
 //!   - `2-chat.png`: a chat opened from the top bar and answered, in the shell's middle column;
 //!   - `2-changes.png`: the chat's edit of a file in its folder, in the right panel's
 //!     "Değişiklikler" by its path within that folder;
@@ -499,6 +499,15 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         let hub = l.ready()?;
         // 1. The shell alone.
         l.in_shell("#root section.panel.chat > .none", "")?;
+        // One empty state, the design's: "Henüz ajan yok" in the middle, "Ajana iş ver", and the
+        // list's plain line, not "Açık sohbet yok" twice.
+        l.in_shell("#root section.panel.chat > .none h1", "Henüz ajan yok")?;
+        l.in_shell("#root section.panel.chat > .none button", "Ajana iş ver")?;
+        l.in_shell("#root .list > .fa-nochat", "Henüz sohbet yok.")?;
+        let twice = l.shell(
+            "return document.querySelector('#root').textContent.includes('Açık sohbet yok');",
+        )?;
+        assert_eq!(twice, false, "\"Açık sohbet yok\" is still said");
         l.look("1-empty.png")?;
 
         // A chat that works in the repository, started on the hub: the dialog of step 3 has
