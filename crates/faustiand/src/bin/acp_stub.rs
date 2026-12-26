@@ -7,6 +7,8 @@
 //! with `stopReason` "refusal". `session/new` writes the stub's pid to `stub.pid` in the session's
 //! folder; in a folder whose name contains "no-session" it then fails. `session/load` replays a
 //! line of history and writes the session id to `loaded` in the folder ("no-load": it fails).
+//! It writes those files only in a scratch folder (under the system's temporary folder): in any
+//! other folder it writes nothing and still answers.
 //! Started in a folder whose name contains "exit-at-start", it writes a Node.js-like error to
 //! stderr and exits at once (as a broken adapter install does); in one containing "no-answer",
 //! `session/new` is never answered (an agent that hangs).
@@ -146,10 +148,7 @@ fn main() {
             }
             "session/new" => {
                 let cwd = m["params"]["cwd"].as_str().unwrap_or("");
-                let _ = std::fs::write(
-                    std::path::Path::new(cwd).join("stub.pid"),
-                    std::process::id().to_string(),
-                );
+                write_in_scratch(cwd, "stub.pid", &std::process::id().to_string());
                 if cwd.contains("no-answer") {
                     continue;
                 }
@@ -180,10 +179,7 @@ fn main() {
                     &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
                     "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "replayed"}}}}),
                 );
-                let _ = std::fs::write(
-                    std::path::Path::new(cwd).join("loaded"),
-                    sid.as_str().unwrap_or(""),
-                );
+                write_in_scratch(cwd, "loaded", sid.as_str().unwrap_or(""));
                 send(
                     &json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": config_options(&mode, &model, &effort)}}),
                 );
@@ -502,6 +498,28 @@ fn main() {
                 &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "not here"}}),
             ),
         }
+    }
+}
+
+/// Writes `name` in the session's folder `dir` only when that folder is a scratch one, under the
+/// system's temporary folder (where every test makes its folders): a stand-in started in a real
+/// folder (the user's, by mistake) leaves nothing there. It still answers.
+fn write_in_scratch(dir: &str, name: &str, body: &str) {
+    let real = |p: &std::path::Path| std::fs::canonicalize(p).ok();
+    let mut scratch = vec![std::env::temp_dir()];
+    if cfg!(unix) {
+        scratch.push("/tmp".into());
+    }
+    let inside = real(std::path::Path::new(dir)).is_some_and(|d| {
+        scratch
+            .iter()
+            .filter_map(|t| real(t))
+            .any(|t| d.starts_with(t))
+    });
+    if inside {
+        let _ = std::fs::write(std::path::Path::new(dir).join(name), body);
+    } else {
+        eprintln!("stand-in agent: {name} not written: the folder is not a scratch one");
     }
 }
 
