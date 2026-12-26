@@ -52,13 +52,18 @@
     if (no) return say(no);
     busy++;
     say(`${f.name || W().pasted}: ${W().loading}`);
+    let token = null;
     try {
-      await T.upload(f, null, () => !modal());
+      await T.upload(f, (t) => (token = t), () => !modal());
       busy--;
       if (!busy) say("");
     } catch (e) {
       busy--;
-      if (e && e.message === "gone") return say("");
+      // The dialog closed on the way: the host drops the half.
+      if (e && e.message === "gone") {
+        if (token) T.cancel(token);
+        return say("");
+      }
       say(T.refusal(e && e.message) || `${f.name || W().pasted}: ${W().failed}`);
     }
   }

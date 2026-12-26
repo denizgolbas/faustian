@@ -1623,6 +1623,38 @@ fn an_image_put_in_the_new_agent_dialog_goes_with_the_first_message() {
     assert!(c[0].args.get("attachments").is_none(), "{:?}", c[0].args);
 }
 
+/// An image in the new agent dialog taken off before it went (`attach.cancel`) does not go.
+#[test]
+fn an_image_cancelled_in_the_new_agent_dialog_does_not_go() {
+    let mut pane = ShellPane::new("/w/app", "/v2/tools/");
+    pane.on_page_ready();
+    pane.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let ask = |id: u32, t: &str, b: Value| Envelope::request(t, id, Some(b));
+    let out = pane.on_page(&ask(
+        1,
+        "attach.begin",
+        json!({"name": "a.png", "mime": "image/png", "size": 3}),
+    ));
+    let token = posts(&out)[0].b.clone().unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    pane.on_page(&ask(
+        2,
+        "attach.chunk",
+        json!({"token": token, "seq": 0, "data": "AQID"}),
+    ));
+    pane.on_page(&ask(3, "attach.end", json!({"token": token})));
+    let cancel = Envelope::event("attach.cancel", Some(json!({"token": token})));
+    // The shell page may send it (its kind's areas have "attach").
+    assert!(fa_island_proto::check_page("shell", false, &cancel).is_ok());
+    assert!(pane.on_page(&cancel).is_empty());
+    let start = area(json!({"op": "newStart", "account": "work", "task": "t", "files": [token]}));
+    let out = pane.on_page(&start);
+    let c = calls(&out);
+    assert!(c[0].args.get("attachments").is_none(), "{:?}", c[0].args);
+}
+
 #[test]
 fn the_sign_in_text_has_the_hubs_command_on_its_own_and_makes_none_up() {
     use fa_shell_pane::state::sign_in_text;

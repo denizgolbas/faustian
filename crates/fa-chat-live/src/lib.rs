@@ -19,7 +19,7 @@
 
 use fa_chat_pane::{Call, ChatPane, HubIn, Out};
 use faustian_hub_client::AppHub;
-use faustian_link::{EventStream, StreamItem, Subscription};
+use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
 use s1_bridge::envelope::Envelope;
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -134,17 +134,87 @@ async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
         return;
     }
     let got = app.hub().call_raw(op, args).await;
-    let back = match (got, tag) {
+    if let Some(back) = back(op, tag, got) {
+        let _ = done.send(Done::Hub(back));
+    }
+}
+
+/// The hub's answer to `op` (marked `tag`) as the pane reads it; `None` for one it does not read.
+fn back(op: &str, tag: Option<u32>, got: Result<Value, LinkError>) -> Option<HubIn> {
+    Some(match (got, tag) {
         (Ok(page), Some(tag)) if op == "chat.page" => HubIn::Paged { tag, page },
         (Ok(list), _) if op == "accounts.list" => HubIn::Accounts(list),
         (Ok(done), _) if op == "chat.handover" => HubIn::HandedOver(done),
         (Ok(done), _) if op == "chat.unqueue" => HubIn::Unqueued(done),
-        (Ok(_), _) => return,
-        (Err(e), tag) => HubIn::Failed {
-            op: op.into(),
-            tag,
-            msg: e.to_string(),
-        },
-    };
-    let _ = done.send(Done::Hub(back));
+        (Ok(_), _) => return None,
+        (Err(e), tag) => {
+            let msg = e.to_string();
+            match e {
+                // Why, by name: the pane says it in the page's language.
+                LinkError::Hub {
+                    detail: Some(detail),
+                    ..
+                } if detail.contains_key("code") => HubIn::Refused {
+                    op: op.into(),
+                    tag,
+                    msg,
+                    detail: Value::Object(detail),
+                },
+                _ => HubIn::Failed {
+                    op: op.into(),
+                    tag,
+                    msg,
+                },
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn hub_error(detail: Option<Value>) -> LinkError {
+        LinkError::Hub {
+            code: None,
+            message: "\"a.png\" could not be kept".into(),
+            detail: detail.and_then(|d| d.as_object().cloned()),
+            retry_after_ms: None,
+        }
+    }
+
+    /// A refusal that names why (its detail has a code) reaches the pane with it; one that
+    /// does not, or another error, as a plain failure; an answer the pane does not read, not.
+    #[test]
+    fn a_hub_refusal_with_a_code_reaches_the_pane_with_it() {
+        let detail = json!({"code": "attachment_save_failed", "args": {"name": "a.png"}});
+        match back("chat.send", Some(3), Err(hub_error(Some(detail.clone())))) {
+            Some(HubIn::Refused {
+                op,
+                tag,
+                msg,
+                detail: d,
+            }) => {
+                assert_eq!((op.as_str(), tag, d), ("chat.send", Some(3), detail));
+                assert!(msg.contains("could not be kept"), "{msg}");
+            }
+            other => panic!("{other:?}"),
+        }
+        for e in [
+            hub_error(None),
+            hub_error(Some(json!({"why": "no code"}))),
+            LinkError::Disconnected("gone".into()),
+        ] {
+            assert!(matches!(
+                back("chat.send", Some(3), Err(e)),
+                Some(HubIn::Failed { tag: Some(3), .. })
+            ),);
+        }
+        assert!(back("chat.send", Some(3), Ok(json!({}))).is_none());
+        assert!(matches!(
+            back("chat.page", Some(4), Ok(json!({"items": []}))),
+            Some(HubIn::Paged { tag: 4, .. })
+        ));
+    }
 }

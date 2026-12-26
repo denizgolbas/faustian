@@ -171,6 +171,11 @@
         "path": ".faustian/attachments/a.png"
       }
     },
+    "attach.cancel": {
+      "b": {
+        "token": "t1"
+      }
+    },
     "link.open": {
       "b": {
         "url": "https://example.com/",

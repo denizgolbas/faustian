@@ -67,6 +67,7 @@
     { "t": "attach.begin", "dir": "p2h", "req": true, "body": "AttachBegin", "replyBody": "AttachToken" },
     { "t": "attach.chunk", "dir": "p2h", "req": true, "body": "AttachChunk", "replyBody": "Empty" },
     { "t": "attach.end", "dir": "p2h", "req": true, "body": "AttachToken", "replyBody": "AttachPath" },
+    { "t": "attach.cancel", "dir": "p2h", "body": "AttachToken", "description": "An attachment taken off before its message went (begun, half way or whole): the host drops it. Without it the host drops a whole one once a message goes without it." },
     { "t": "link.open", "dir": "p2h", "body": "LinkOpen", "description": "http and https only; the host refuses any other scheme (javascript:, file:, mailto:)." },
     { "t": "file.open", "dir": "p2h", "body": "FileOpen", "description": "The host canonicalizes the path: inside the project root or the attachments folder." },
     { "t": "diff.open", "dir": "p2h", "body": "DiffOpen" },
@@ -388,7 +389,8 @@
       "required": ["text"],
       "properties": {
         "text": { "type": "string", "maxLength": 1000000, "description": "At most chat.draftMax (plan/18)." },
-        "prepend": { "type": "boolean" }
+        "prepend": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 2000, "description": "Host → page only: why the text came back (the hub refused the message), in the user's language; the page says it beside the message box and to a screen reader. Without it, the text alone comes back." }
       }
     },
     "ChatSkin": {

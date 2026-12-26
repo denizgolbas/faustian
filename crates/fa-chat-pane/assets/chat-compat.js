@@ -38,7 +38,9 @@
 // "dropFile" (a file read whole, posted for an extension to keep) is not reached. Another file
 // is not taken (a web page cannot know its path, and the hub takes other files by their path
 // only): its drag shows it cannot be dropped, and the box says only images can be attached.
-// A paste that also has text pastes the text. A sent message's images are chips under it. The
+// A paste that also has text pastes the text. A sent message's images are chips under it. A
+// message the hub refused comes back to the box (chat.draft {text, prepend}), its `note` (why, in
+// the user's language) said in the tray's line. The
 // tray itself is attach-tray.js (the shell's new agent dialog has it too), served before this.
 //
 // Style attributes: the island CSP has no 'unsafe-inline', so the `style="…"` v2's markup
@@ -58,7 +60,8 @@
   });
 
   // For the message going out (compat's "send"): the images ready, taken from the box.
-  Object.defineProperty(window, "faustianAttach", { value: Object.freeze({ take: tray.take }) });
+  // `note(text)`: why a message came back (chat.draft {note}), said beside the box.
+  Object.defineProperty(window, "faustianAttach", { value: Object.freeze({ take: tray.take, note: tray.note }) });
 
   // Before v2's own handlers (window, capture), which are then not reached: v2 would read a
   // dropped file whole and post it as {type: "dropFile"}, which nothing carries.
@@ -429,7 +432,11 @@
     step();
   }
   B.on("chat.insert", (env) => deliver({ type: "insert", ...env.b }));
-  B.on("chat.draft", (env) => deliver({ type: "draft", ...env.b }));
+  B.on("chat.draft", (env) => {
+    const { note, ...draft } = env.b || {};
+    deliver({ type: "draft", ...draft });
+    if (typeof note === "string" && note && window.faustianAttach) window.faustianAttach.note(note);
+  });
   // At most 64 KB as JSON: 15 000 characters stay under it whatever they are.
   const DRAFT_MAX = 15000;
   const box = () => document.getElementById("input");
