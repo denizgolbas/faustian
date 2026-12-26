@@ -46,6 +46,31 @@ fn a_smoke_run_that_is_not_ready_in_time_fails() {
     );
 }
 
+/// A hidden run ends on its own timer (`timeout_quit`, exit 0), well before the backstop that
+/// ends a run whose loop never started (`exit_backstop`, `timeout_exit`, exit 1).
+#[cfg(target_os = "macos")]
+#[test]
+fn a_hidden_run_ends_on_its_timer_before_the_backstop() {
+    let s = Scratch::new();
+    let out = s.app(&["--hidden", "--exit-after-ms", "1500"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "exit {:?}; {stdout}",
+        out.status.code()
+    );
+    let names: Vec<String> = events(&out)
+        .iter()
+        .filter_map(|v| v["event"].as_str().map(str::to_string))
+        .collect();
+    assert_eq!(
+        names.last().map(String::as_str),
+        Some("timeout_quit"),
+        "{stdout}"
+    );
+    assert!(!names.iter().any(|n| n == "timeout_exit"), "{stdout}");
+}
+
 #[test]
 fn a_wrong_argument_is_refused_with_usage() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_faustian-app"))
