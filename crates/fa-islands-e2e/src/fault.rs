@@ -13,14 +13,19 @@ pub enum Fault {
     BudgetBlind = 3,
     /// Every tenth streamed update's post takes 30 ms longer on the UI thread.
     SlowIsland = 4,
+    /// The UI thread is held for 300 ms each time a web view is asked for, as it was when
+    /// WebView2 was made on it (the scene's old Windows host: one frame of 521 ms). Only a
+    /// host that waits for its web views shows it as one (Windows): on Linux nothing waits.
+    CreationHolds = 5,
 }
 
 impl Fault {
-    pub const ALL: [Fault; 4] = [
+    pub const ALL: [Fault; 5] = [
         Fault::NoFreeze,
         Fault::CapIgnored,
         Fault::BudgetBlind,
         Fault::SlowIsland,
+        Fault::CreationHolds,
     ];
 
     pub fn name(self) -> &'static str {
@@ -29,6 +34,7 @@ impl Fault {
             Fault::CapIgnored => "cap-ignored",
             Fault::BudgetBlind => "budget-blind",
             Fault::SlowIsland => "slow-island",
+            Fault::CreationHolds => "creation-holds",
         }
     }
 
@@ -58,6 +64,15 @@ pub fn on(_fault: Fault) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fault that holds the UI thread while a web view is made is asked for by its name,
+    /// which the Windows self-check uses (`ci/mutations.ps1`).
+    #[test]
+    fn the_fault_of_a_creation_that_holds_the_ui_thread_has_its_name() {
+        assert_eq!(Fault::parse("creation-holds"), Some(Fault::CreationHolds));
+        assert_eq!(Fault::CreationHolds.name(), "creation-holds");
+        assert_eq!(Fault::ALL.len(), 5);
+    }
 
     #[test]
     fn names_round_trip() {
