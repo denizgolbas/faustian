@@ -18,7 +18,7 @@ use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use common::{Scratch, ends_within};
@@ -160,6 +160,25 @@ impl Run {
             .and_then(|e| e.last())
             .and_then(|e| e["seq"].as_u64())
             .unwrap_or(0))
+    }
+
+    /// Ends a run whose app quits by itself (the steps closed its window): checks that it closed
+    /// the driver's connection and exited 0; the event lines it wrote on stdout.
+    fn exited(mut self, steps: Result<(), String>) -> Vec<String> {
+        let steps = steps.and_then(|()| {
+            self.c
+                .wait_closed(Duration::from_secs(10))
+                .then_some(())
+                .ok_or_else(|| "the app did not close the connection".to_string())
+        });
+        if steps.is_err() {
+            let _ = self.app.kill();
+        }
+        let status = self.app.wait().unwrap();
+        let lines = self.lines.join().unwrap();
+        steps.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
+        assert!(status.success(), "exit {status:?}; app said {lines:#?}");
+        lines
     }
 
     /// Ends the run with `m` (`quit` or `close`) once `steps` went well (else kills the app),
@@ -4837,6 +4856,241 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
     r.end(steps, "quit");
 }
 
+/// A chat whose agent is at work: a slow answer (the stand-in streams it for 30 s) under way.
+fn a_working_chat(r: &Run) -> Result<String, String> {
+    let key = open_chat(r)?;
+    send(r, "slow")?;
+    drawn(r, "slow line 3")?;
+    Ok(key)
+}
+
+/// The close question as it is shown: its first line, or why it is not there.
+fn leave_question(r: &Run, after: u64) -> Result<Value, String> {
+    let asked = r.event("leave_asked", after)?;
+    r.call(
+        "wait_for",
+        json!({"cond": {"test_id": "app.label.leave", "exists": true}, "timeout_ms": 10000}),
+    )?;
+    for b in ["finish", "stop", "cancel"] {
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": format!("app.button.leave-{b}"), "exists": true},
+                "timeout_ms": 10000}),
+        )?;
+    }
+    Ok(asked)
+}
+
+/// Closing the window (its ✕, the menu's "Pencereyi kapat") while an agent works asks first, in
+/// the window: "1 ajan çalışıyor." with "Arka planda bitsin", "Durdur ve çık" and "Vazgeç".
+/// The chat's island makes room for it. "Vazgeç" (Escape) leaves everything as it was: the
+/// window stays, its chat is back and the turn goes on.
+#[test]
+fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        a_working_chat(&r)?;
+        // The close button: kept.
+        let after = r.seq()?;
+        let closed = r.call("window.close_button", json!({}))?;
+        assert_eq!(
+            closed["closed"], false,
+            "the window closed with an agent at work"
+        );
+        let asked = leave_question(&r, after)?;
+        assert_eq!(asked["working"], 1, "{asked}");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.leave", "text": "1 ajan çalışıyor."},
+                "timeout_ms": 10000}),
+        )?;
+        // Escape: "Vazgeç".
+        let after = r.seq()?;
+        r.call("key", json!({"keys": "escape"}))?;
+        assert_eq!(r.event("leave_chosen", after)?["choice"], "cancel");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.leave", "exists": false}, "timeout_ms": 10000}),
+        )?;
+        // The chat is drawn again and still at work.
+        let before = drawn(&r, "slow line")?.matches("slow line").count();
+        drawn(&r, &format!("slow line {}", before + 5))
+            .map_err(|e| format!("the turn did not go on: {e}"))?;
+        // The menu's "Pencereyi kapat" asks too; the mouse answers "Vazgeç".
+        let after = r.seq()?;
+        r.call("menu.run", json!({"name": "Pencereyi kapat"}))?;
+        leave_question(&r, after)?;
+        let after = r.seq()?;
+        r.call("click", json!({"test_id": "app.button.leave-cancel"}))?;
+        assert_eq!(r.event("leave_chosen", after)?["choice"], "cancel");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// "Durdur ve çık" (Tab to it, then Enter), asked when the Dock's "Çık" comes (macOS) or the
+/// menu's "Faustian'dan Çık" while an agent works: the turn stops and the hub ends now; within
+/// 10 s neither the agent nor the hub runs.
+#[test]
+fn stop_and_quit_ends_the_agent_and_the_hub_at_once() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let mut pids = None;
+    let steps = (|| {
+        a_working_chat(&r)?;
+        pids = Some((
+            s.stub_pid().ok_or("no agent")?,
+            s.hub_pid().ok_or("no hub")?,
+        ));
+        let after = r.seq()?;
+        if cfg!(target_os = "macos") {
+            r.call("app.terminate", json!({}))?;
+        } else {
+            r.call("menu.run", json!({"name": "Faustian'dan Çık"}))?;
+        }
+        leave_question(&r, after)?;
+        r.call("key", json!({"keys": "tab"}))?;
+        // The app goes with the answer: what it chose is read from its lines.
+        let _ = r.call("key", json!({"keys": "enter"}));
+        Ok(())
+    })();
+    let lines = r.exited(steps);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("leave_chosen") && l.contains("\"stop\"")),
+        "{lines:#?}"
+    );
+    let (agent, hub) = pids.expect("the chat was at work");
+    assert!(
+        ends_within(agent, Duration::from_secs(10)),
+        "agent {agent} still runs 10 s after \"Durdur ve çık\""
+    );
+    assert!(
+        ends_within(hub, Duration::from_secs(10)),
+        "hub {hub} still runs 10 s after \"Durdur ve çık\""
+    );
+}
+
+/// "Arka planda bitsin" (Enter: the default), asked for ⌘Q's "Faustian'dan Çık" while an agent
+/// works: the app ends now, the hub lets the turn finish; the app opened again shows the chat
+/// with the whole answer. With nothing at work then, closing asks nothing.
+#[test]
+fn let_them_finish_quits_now_and_the_turn_finishes_behind() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let (mut hub_pid, mut key) = (None, String::new());
+    let steps = (|| {
+        key = a_working_chat(&r)?;
+        hub_pid = s.hub_pid();
+        let after = r.seq()?;
+        r.call("menu.run", json!({"name": "Faustian'dan Çık"}))?;
+        leave_question(&r, after)?;
+        let _ = r.call("key", json!({"keys": "enter"}));
+        Ok(())
+    })();
+    let lines = r.exited(steps);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("leave_chosen") && l.contains("\"finish\"")),
+        "{lines:#?}"
+    );
+    // The hub goes on with the turn, until it is done (the stand-in's: 30 s).
+    let hub = hub_pid.expect("a hub ran");
+    assert!(
+        !ends_within(hub, Duration::from_secs(1)),
+        "the hub ended with the turn under way"
+    );
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let c = s.client(&rt);
+    let done = rt.block_on(async {
+        let mut tick = tokio::time::interval(Duration::from_millis(200));
+        tokio::time::timeout(Duration::from_secs(45), async {
+            loop {
+                tick.tick().await;
+                let st = c
+                    .call_raw("hub.status", json!({}))
+                    .await
+                    .unwrap_or_default();
+                if st["working"] == 0 {
+                    return;
+                }
+            }
+        })
+        .await
+    });
+    assert!(
+        done.is_ok(),
+        "the turn did not finish behind the closed window"
+    );
+    // The answer's last line as the hub keeps it: the stand-in streams for 30 s, so how many
+    // lines that is depends on the machine's load.
+    let read = rt
+        .block_on(c.call_raw("chat.page", json!({"chat": key, "tail": 5})))
+        .expect("chat.page");
+    rt.block_on(c.close());
+    let last = read["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| i["text"].as_str())
+        .flat_map(|t| t.split("slow line ").skip(1))
+        .filter_map(|n| {
+            n.split(|c: char| !c.is_ascii_digit())
+                .next()?
+                .parse::<u32>()
+                .ok()
+        })
+        .max()
+        .expect("the hub kept the answer's lines");
+    assert!(last > 3, "{read}");
+    let end = format!("slow line {last}");
+    // Opened again: the chat, with the answer's end.
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("chat_ready", 0)?;
+        // The answer's end is drawn on the chat page. That page may still be loaded again just
+        // after `chat_ready`, and a wait watches the page it was asked on: asked in rounds,
+        // each looking again first.
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            let asked = r.call(
+                "island.wait_for",
+                json!({"island": "chat", "selector": "#log", "text": end,
+                       "timeout_ms": 2000}),
+            );
+            match asked {
+                Ok(_) => break,
+                Err(e) if Instant::now() > until => {
+                    return Err(format!("the answer's end ({end}) is not there: {e}"));
+                }
+                Err(_) => {}
+            }
+        }
+        // Nothing at work: the close button closes, asking nothing.
+        let closed = r.call("window.close_button", json!({}))?;
+        assert_eq!(closed["closed"], true, "{closed}");
+        Ok(())
+    })();
+    let lines = r.exited(steps);
+    assert!(lines.iter().any(|l| l.contains("\"closed\"")), "{lines:#?}");
+    assert!(
+        !lines.iter().any(|l| l.contains("leave_asked")),
+        "{lines:#?}"
+    );
+}
+
 /// Quitting the app (⌘Q, the menu's or the Dock's "Çık": not the window's close button) with no
 /// agent at work tells the hub as closing the window does: the hub and its agent end at once,
 /// not after the hub's idle time (30 s) with nothing shown of them meanwhile.
@@ -4846,9 +5100,10 @@ fn quitting_the_app_ends_an_idle_hub_and_its_agent_at_once() {
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let key = chat(&r, "merhaba");
+    // Read while the hub runs: it may be gone, its pid file with it, right after the quit.
+    let hub = s.hub_pid().expect("the hub runs");
     r.end(key.map(drop), "quit");
     let agent = s.stub_pid().expect("the agent wrote its pid");
-    let hub = s.hub_pid().expect("the hub runs");
     assert!(
         ends_within(agent, Duration::from_secs(10)),
         "agent {agent} still runs 10 s after the app quit"

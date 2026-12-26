@@ -250,6 +250,52 @@ pub struct AppWindow {
     /// The island whose page the host gave up (`shell` or `chat`): the window says so under
     /// the top bar, with "Yeniden dene" ([`AppWindow::retry_page`]).
     page_failed: Option<&'static str>,
+    /// The close question, while it is asked ([`faustian_app::leave`]).
+    leaving: Option<Leaving>,
+    /// The question's buttons, in order: "Arka planda bitsin", "Durdur ve çık", "Vazgeç".
+    leave_stops: [gpui::FocusHandle; 3],
+    /// A close asked from a menu or a chord (it has no `Context`): carried out with the next tick.
+    close_wanted: bool,
+    /// "Durdur ve çık" was picked: the close stops the hub now ([`ToHub::CloseStopping`]).
+    stop_all: bool,
+}
+
+/// The close question ([`AppWindow::ask_before_leaving`]): how many agents work, and whether its
+/// default button was given the keyboard yet.
+struct Leaving {
+    working: usize,
+    focused: bool,
+}
+
+/// The close question's answers, in the order of its buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Leave {
+    /// "Arka planda bitsin": the window goes; the hub lets the turns finish, then ends.
+    Finish,
+    /// "Durdur ve çık": the turns stop and the hub ends now.
+    Stop,
+    /// "Vazgeç": nothing happens.
+    Cancel,
+}
+
+impl Leave {
+    const ALL: [Leave; 3] = [Leave::Finish, Leave::Stop, Leave::Cancel];
+
+    fn name(self) -> &'static str {
+        match self {
+            Leave::Finish => "finish",
+            Leave::Stop => "stop",
+            Leave::Cancel => "cancel",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Leave::Finish => lang::say("Arka planda bitsin", "Let them finish"),
+            Leave::Stop => lang::say("Durdur ve çık", "Stop and quit"),
+            Leave::Cancel => lang::say("Vazgeç", "Cancel"),
+        }
+    }
 }
 
 /// The system's file picker (several files), for [`AppWindow::files_picked`]; none under the
@@ -373,8 +419,8 @@ impl AppWindow {
         // The close button: the hub stops now if it is idle (no agent at work, no other client).
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |_, cx| {
-            let _ = this.update(cx, |this, _| this.closing());
-            true
+            this.update(cx, |this, cx| this.close_button(cx))
+                .unwrap_or(true)
         });
         // Back in the window (after signing in in a terminal, say): the accounts are read again.
         cx.observe_window_activation(window, |this, window, _| {
@@ -398,6 +444,8 @@ impl AppWindow {
         .detach();
         // The shell page's pane, on the hub thread from the start (it waits for the page).
         let hub = hub::spawn(hub::opts());
+        // The Dock's "Çık" asks the hub too (macOS: `mac::leave`).
+        faustian_app::leave::set_asker(hub.asker());
         let (to_shell, input) = tmpsc::unbounded_channel();
         let (out, from_shell) = tmpsc::unbounded_channel();
         hub.ask(ToHub::Shell {
@@ -427,6 +475,10 @@ impl AppWindow {
             slot: None,
             pick_for_shell: false,
             page_failed: None,
+            leaving: None,
+            leave_stops: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
+            close_wanted: false,
+            stop_all: false,
             focus_state: focus_glue::FocusState::new(cx),
             smoke_shell: args.smoke_shell.clone().map(|task| SmokeShell {
                 task,
@@ -464,6 +516,7 @@ impl AppWindow {
             self.on_hub(msg, window, cx);
         }
         self.watch_pages(cx);
+        self.leave_tick(window, cx);
         let said = self.shell.as_mut().map(Page::take).unwrap_or_default();
         for inbound in said {
             match inbound {
@@ -611,7 +664,10 @@ impl AppWindow {
             }
         }
         self.smoke_shell_tick();
-        self.focus_tick(window, cx);
+        // While the close question is asked, its buttons have the keyboard.
+        if self.leaving.is_none() {
+            self.focus_tick(window, cx);
+        }
         self.smoke_chat_tick(window);
     }
 
@@ -1188,14 +1244,129 @@ impl AppWindow {
         cx.notify();
     }
 
+    /// Asks the close question when an agent is at work (the hub says how many, within
+    /// [`faustian_app::leave::ASK_WAIT`]); true while it is asked, so the close waits for its
+    /// answer. False: close now (nothing at work, no answer, or the quit was allowed).
+    fn ask_before_leaving(&mut self, cx: &mut Context<Self>) -> bool {
+        use faustian_app::leave;
+        if self.leaving.is_some() {
+            return true;
+        }
+        if self.closed || leave::quit_allowed() {
+            return false;
+        }
+        let working = self.hub.asker().working(leave::ASK_WAIT);
+        if leave::on_quit(false, false, working) == leave::Quit::Now {
+            return false;
+        }
+        let working = working.unwrap_or(0);
+        report(
+            "leave_asked",
+            json!({"ms": ms(self.started), "working": working}),
+        );
+        self.leaving = Some(Leaving {
+            working,
+            focused: false,
+        });
+        cx.notify();
+        true
+    }
+
+    /// The window's close button: true closes it (the hub is told), false keeps it while the
+    /// close question is asked.
+    pub(crate) fn close_button(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.ask_before_leaving(cx) {
+            return false;
+        }
+        self.closing();
+        true
+    }
+
+    /// A close from a menu, a chord (⌘W, ⌘Q) or the Dock's "Çık" held back for it: the window
+    /// closes, after the question when an agent is at work.
+    pub(crate) fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ask_before_leaving(cx) {
+            self.close(window);
+        }
+    }
+
+    /// Each tick: a close wanted from a menu or a chord, a quit the Dock asked for (macOS), and
+    /// the question's keyboard.
+    fn leave_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.close_wanted) || faustian_app::leave::take_quit_asked() {
+            self.request_close(window, cx);
+        }
+        if let Some(l) = self.leaving.as_mut()
+            && !std::mem::replace(&mut l.focused, true)
+        {
+            window.focus(&self.leave_stops[0], cx);
+        }
+    }
+
+    /// The close question's answer.
+    fn leave(&mut self, answer: Leave, window: &mut Window, cx: &mut Context<Self>) {
+        if self.leaving.take().is_none() {
+            return;
+        }
+        report(
+            "leave_chosen",
+            json!({"ms": ms(self.started), "choice": answer.name()}),
+        );
+        match answer {
+            Leave::Finish => self.close(window),
+            Leave::Stop => {
+                self.stop_all = true;
+                self.close(window);
+            }
+            // Back as it was; the keyboard goes back to the window's ring.
+            Leave::Cancel => {
+                window.focus(&self.focus_state.root, cx);
+                cx.notify();
+            }
+        }
+    }
+
+    /// The close question's keys: Enter and Space press the button that has the keyboard
+    /// ("Arka planda bitsin" at first), Escape is "Vazgeç", Tab and Shift+Tab go round them.
+    fn leave_key(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = self
+            .leave_stops
+            .iter()
+            .position(|h| h.is_focused(window))
+            .unwrap_or(0);
+        let ks = &event.keystroke;
+        match ks.key.as_str() {
+            "enter" | "space" => self.leave(Leave::ALL[at], window, cx),
+            "escape" => self.leave(Leave::Cancel, window, cx),
+            "tab" => {
+                let next = if ks.modifiers.shift { at + 2 } else { at + 1 } % 3;
+                window.focus(&self.leave_stops[next % 3], cx);
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
     /// The window is closing: asks the hub to stop if idle and closes the connection, waiting
     /// a little for it (the process ends right after the window).
     fn closing(&mut self) {
         if std::mem::replace(&mut self.closed, true) {
             return;
         }
+        // The window goes: a quit after it asks nothing (macOS: the last window closed).
+        faustian_app::leave::allow_quit();
+        self.leaving = None;
         self.keep_place();
-        self.hub.ask(ToHub::Close);
+        self.hub.ask(if self.stop_all {
+            ToHub::CloseStopping
+        } else {
+            ToHub::Close
+        });
         let until = Instant::now() + CLOSE_WAIT;
         while let Some(left) = until.checked_duration_since(Instant::now()) {
             match self.hub.recv_timeout(left) {
@@ -1233,7 +1404,10 @@ impl AppWindow {
             return;
         }
         match &self.hub_state {
-            Some(FromHub::Ready { .. }) => cx.quit(),
+            Some(FromHub::Ready { .. }) => {
+                faustian_app::leave::allow_quit();
+                cx.quit()
+            }
             // GPUI's quit would end the process with 0.
             Some(FromHub::Failed { .. }) => std::process::exit(1),
             _ => {}
@@ -1438,6 +1612,57 @@ impl Render for AppWindow {
                         ),
                 )
         });
+        // The close question, in the islands' place (a native view would cover anything drawn
+        // over it): what works, and the three answers.
+        let question = self.leaving.as_ref().map(|l| {
+            let line = faustian_app::leave::working_line(l.working, lang::turkish());
+            let more = lang::say(
+                "Arka planda bitsin: pencere kapanır, ajanlar işlerini bitirince her şey kendiliğinden kapanır. Durdur ve çık: işler yarıda kalır, hemen kapanır.",
+                "Let them finish: the window closes, and everything ends by itself once the agents are done. Stop and quit: their work stops and everything ends now.",
+            );
+            let buttons: Vec<_> = Leave::ALL
+                .iter()
+                .zip(self.leave_stops.iter())
+                .map(|(&answer, stop)| {
+                    let label = answer.label();
+                    drive::tag(div(), format!("app.button.leave-{}", answer.name()), label)
+                        .track_focus(stop)
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(rgb(0x3a3d47))
+                        .focus(|style| style.border_color(rgb(FOCUS_RING)))
+                        .bg(rgb(if answer == Leave::Finish { 0x2f5a8a } else { 0x3a3d47 }))
+                        .cursor_pointer()
+                        .child(label)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| this.leave(answer, window, cx)),
+                        )
+                })
+                .collect();
+            div()
+                .absolute()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_key_down(cx.listener(Self::leave_key))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .p_4()
+                        .max_w(px(460.0))
+                        .rounded_md()
+                        .bg(rgb(0x2a2c33))
+                        .child(drive::tag(div(), "app.label.leave".into(), &line).text_sm().child(line.clone()))
+                        .child(div().text_xs().text_color(rgb(0xa0a4ad)).child(more))
+                        .child(div().flex().gap_2().children(buttons)),
+                )
+        });
         let shell_view = self.shell.as_ref().map(|p| p.island.view.clone());
         // The chat over the shell's middle column; over the whole area until the shell said
         // where; not shown while the shell has no room for it (the new agent dialog is open).
@@ -1515,8 +1740,9 @@ impl Render for AppWindow {
                     .flex_1()
                     .relative()
                     .bg(rgb(ISLAND_BG))
-                    .children(shell_view)
-                    .children(chat_view),
+                    .children(shell_view.filter(|_| question.is_none()))
+                    .children(chat_view.filter(|_| question.is_none()))
+                    .children(question),
             )
             .children(drive::frame_end())
     }

@@ -85,6 +85,26 @@ pub enum ToHub {
     /// or another client is connected), then close; answered with [`FromHub::Closed`]. Asking
     /// it closes the hub starter at once ([`HubThread::ask`]).
     Close,
+    /// As [`ToHub::Close`], but `hub.stop` without `ifIdle`: the hub stops now and its agents
+    /// with it, turns at work too (the close question's "Durdur ve çık").
+    CloseStopping,
+    /// How many agents are at work (`hub.status`'s `working`), on `reply`; none is sent when
+    /// the hub does not answer.
+    Working(mpsc::Sender<usize>),
+}
+
+/// Asks the hub thread how many agents are at work, from any thread (the macOS terminate
+/// hook's too).
+#[derive(Clone)]
+pub struct Asker(tmpsc::UnboundedSender<ToHub>);
+
+impl Asker {
+    /// How many agents are at work, as the hub says within `wait`; none when it does not.
+    pub fn working(&self, wait: std::time::Duration) -> Option<usize> {
+        let (reply, answer) = mpsc::channel();
+        self.0.send(ToHub::Working(reply)).ok()?;
+        answer.recv_timeout(wait).ok()
+    }
 }
 
 pub struct HubThread {
@@ -102,10 +122,15 @@ impl HubThread {
     /// hub behind it, though the hub thread reads the ask only once it is connected (a first
     /// start still waiting for its hub) or after other work.
     pub fn ask(&self, what: ToHub) {
-        if let (ToHub::Close, Some(starter)) = (&what, &self.starter) {
+        if let (ToHub::Close | ToHub::CloseStopping, Some(starter)) = (&what, &self.starter) {
             starter.close();
         }
         let _ = self.tx.send(what);
+    }
+
+    /// An [`Asker`] of this thread.
+    pub fn asker(&self) -> Asker {
+        Asker(self.tx.clone())
     }
 
     /// What the hub thread said since the last call, if anything.
@@ -184,13 +209,14 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                 tokio::spawn(watch(app.clone(), tx.clone()));
                 // Each request on its own task: a slow call never holds up the next one.
                 while let Some(what) = asks.recv().await {
-                    if let ToHub::Close = what {
+                    if let ToHub::Close | ToHub::CloseStopping = what {
+                        let if_idle = matches!(what, ToHub::Close);
                         // First the app's own connection (it may start a hub: asking on it,
                         // the hub stopping could start another), then hub.stop on one that
                         // cannot.
                         app.close().await;
                         if let Ok(c) = HubClient::connect(stop_opts).await {
-                            let _ = c.call_raw("hub.stop", json!({"ifIdle": true})).await;
+                            let _ = c.call_raw("hub.stop", json!({"ifIdle": if_idle})).await;
                             c.close().await;
                         }
                         let _ = tx.send(FromHub::Closed);
@@ -327,8 +353,14 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
                 None => FromHub::NothingToReopen,
             });
         }
-        // The ask loop handles it.
-        ToHub::Close => {}
+        ToHub::Working(reply) => {
+            if let Ok(status) = app.hub().call_raw("hub.status", json!({})).await {
+                let n = status["working"].as_u64().unwrap_or(0);
+                let _ = reply.send(usize::try_from(n).unwrap_or(usize::MAX));
+            }
+        }
+        // The ask loop handles them.
+        ToHub::Close | ToHub::CloseStopping => {}
     }
 }
 

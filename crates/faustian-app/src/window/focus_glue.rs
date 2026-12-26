@@ -311,12 +311,14 @@ impl AppWindow {
     }
 
     /// Runs an action of the key table, if the app has something for it today.
-    pub(super) fn focus_run(&mut self, action: &str, args: Option<&Value>, window: &mut Window) {
+    pub(super) fn focus_run(&mut self, action: &str, args: Option<&Value>, _window: &mut Window) {
         match focus::app_action(action, args) {
             Some(AppAction::StopTurn) => {
                 self.focus_stop_turn();
             }
-            Some(AppAction::CloseWindow) => self.close(window),
+            // After the close question when an agent is at work (with the next tick:
+            // `AppWindow::request_close` wants the window's context).
+            Some(AppAction::CloseWindow) => self.close_wanted = true,
             // Carried out with the next tick, like what a page asks for.
             Some(AppAction::FocusComposer) => {
                 let effects = self.focus_state.focus.focus_composer();
