@@ -1298,6 +1298,99 @@ fn a_chat_that_waits_for_a_sign_in_offers_neither_to_go_on_nor_to_start_again() 
     }
 }
 
+/// A message with an image the hub refuses comes back to the box with why, in the user's
+/// language when the code is known (chat.draft {note}), else the hub's own words; an image taken
+/// off the page (attach.cancel) is dropped at once.
+#[test]
+fn a_refused_message_comes_back_with_why_and_a_cancelled_image_goes() {
+    let mut pane = ChatPane::new(CHAT);
+    let ask = |id: u32, t: &str, b: Value| Envelope::request(t, id, Some(b));
+    let token_of = |out: Vec<Out>| match out.as_slice() {
+        [Out::Page(env)] => env.b.as_ref().unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+        _ => panic!("{out:?}"),
+    };
+    let whole = |pane: &mut ChatPane| {
+        let token = token_of(pane.on_page(&ask(
+            1,
+            "attach.begin",
+            json!({"name": "a.png", "mime": "image/png", "size": 3}),
+        )));
+        pane.on_page(&ask(
+            2,
+            "attach.chunk",
+            json!({"token": token, "seq": 0, "data": "AQID"}),
+        ));
+        pane.on_page(&ask(3, "attach.end", json!({"token": token})));
+        token
+    };
+    let send = |pane: &mut ChatPane, token: &str| {
+        let out = pane.on_page(&Envelope::event(
+            "chat.send",
+            Some(json!({"text": "look", "attachments": [token]})),
+        ));
+        match out.as_slice() {
+            [Out::Hub(c)] => c.tag.unwrap(),
+            _ => panic!("{out:?}"),
+        }
+    };
+    let draft = |out: Vec<Out>| match out.as_slice() {
+        [Out::Page(env)] if env.t == "chat.draft" => {
+            assert!(check_host(env).is_ok(), "{:?}", check_host(env));
+            env.b.clone().unwrap()
+        }
+        _ => panic!("{out:?}"),
+    };
+
+    let t = whole(&mut pane);
+    let tag = send(&mut pane, &t);
+    let back = draft(pane.on_hub(HubIn::Refused {
+        op: "chat.send".into(),
+        tag: Some(tag),
+        msg: "hub: attachment a.png is broken".into(),
+        detail: json!({"code": "attachment_bad_data", "args": {"name": "a.png"}}),
+    }));
+    assert_eq!(
+        back,
+        json!({"text": "look", "prepend": true, "note": "\"a.png\" bozuk geldi; yeniden yapıştır."})
+    );
+    // A code the pane does not know: the hub's words.
+    let t = whole(&mut pane);
+    let tag = send(&mut pane, &t);
+    let back = draft(pane.on_hub(HubIn::Refused {
+        op: "chat.send".into(),
+        tag: Some(tag),
+        msg: "hub: something new".into(),
+        detail: json!({"code": "something_new", "args": {}}),
+    }));
+    assert_eq!(back["note"], "hub: something new");
+    // Another call refused is as a failed one: nothing for the box.
+    let out = pane.on_hub(HubIn::Refused {
+        op: "chat.option".into(),
+        tag: None,
+        msg: "no".into(),
+        detail: json!({"code": "x"}),
+    });
+    assert!(out.is_empty(), "{out:?}");
+
+    // Taken off the page: gone at once, so ten more fit.
+    let t = whole(&mut pane);
+    assert!(
+        pane.on_page(&Envelope::event("attach.cancel", Some(json!({"token": t}))))
+            .is_empty()
+    );
+    for _ in 0..10 {
+        whole(&mut pane);
+    }
+    let send_it = pane.on_page(&Envelope::event(
+        "chat.send",
+        Some(json!({"text": "x", "attachments": [t]})),
+    ));
+    assert!(matches!(send_it.as_slice(), [Out::Hub(c)] if c.args.get("attachments").is_none()));
+}
+
 /// An image taken off the page (its ✕) is not said to the host; once a message goes, the whole
 /// ones it did not name are dropped, so they no longer count toward the most kept.
 #[test]
@@ -1392,7 +1485,8 @@ fn an_image_handed_over_goes_with_the_next_message() {
         (&calls(&out)[0].args, calls(&out)[0].tag),
         (&json!({"chat": CHAT, "text": "yine", "queue": true}), None)
     );
-    // Refused by the hub: the text back in the box.
+    // Refused by the hub: the text back in the box, with the hub's words for why (a refusal
+    // with no code to say in the user's language).
     let back = pane.on_hub(HubIn::Failed {
         op: "chat.send".into(),
         tag: c[0].tag,
@@ -1401,7 +1495,10 @@ fn an_image_handed_over_goes_with_the_next_message() {
     match &back[..] {
         [Out::Page(env)] => {
             assert_eq!(env.t, "chat.draft");
-            assert_eq!(env.b, Some(json!({"text": "bak", "prepend": true})));
+            assert_eq!(
+                env.b,
+                Some(json!({"text": "bak", "prepend": true, "note": "attachment_bad_data"}))
+            );
         }
         _ => panic!("{back:?}"),
     }

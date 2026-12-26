@@ -36,6 +36,15 @@ pub enum HubIn {
         tag: Option<u32>,
         msg: String,
     },
+    /// A call the hub refused with a code and args beside its message: its error's `detail
+    /// {code, args}`. A message with images that comes back to the box says why
+    /// ([`crate::notice::refused_in`], else `msg`); any other call is as [`HubIn::Failed`].
+    Refused {
+        op: String,
+        tag: Option<u32>,
+        msg: String,
+        detail: Value,
+    },
     /// `accounts.list`'s reply (`{accounts: [...]}`): the accounts the chat can be handed to.
     Accounts(Value),
     /// `chat.handover`'s reply (`{chat, nickname, state, from}`): the new chat goes on.
@@ -681,6 +690,11 @@ impl ChatPane {
                     tag,
                 })]
             }
+            // An image taken off the page before its message went.
+            "attach.cancel" => {
+                self.attachments.cancel(b["token"].as_str().unwrap_or(""));
+                vec![]
+            }
             "attach.begin" | "attach.chunk" | "attach.end" if env.is_request() => {
                 self.attachments.answer(env).map(post).into_iter().collect()
             }
@@ -845,19 +859,22 @@ impl ChatPane {
             HubIn::Failed { op, msg, .. } if op == "chat.handover" => {
                 vec![handed_over(json!({ "from": self.chat, "error": msg }))]
             }
-            HubIn::Failed {
-                op, tag: Some(tag), ..
+            HubIn::Refused {
+                op,
+                tag: Some(tag),
+                msg,
+                detail,
             } if op == "chat.send" && self.sending.iter().any(|(t, _)| *t == tag) => {
-                let at = self
-                    .sending
-                    .iter()
-                    .position(|(t, _)| *t == tag)
-                    .unwrap_or(0);
-                let (_, text) = self.sending.remove(at);
-                vec![post(Envelope::event(
-                    "chat.draft",
-                    Some(json!({ "text": text, "prepend": true })),
-                ))]
+                let why = crate::notice::refused_in(outcome::language(), &detail).unwrap_or(msg);
+                self.sent_back(tag, why)
+            }
+            HubIn::Refused { op, tag, msg, .. } => self.on_hub(HubIn::Failed { op, tag, msg }),
+            HubIn::Failed {
+                op,
+                tag: Some(tag),
+                msg,
+            } if op == "chat.send" && self.sending.iter().any(|(t, _)| *t == tag) => {
+                self.sent_back(tag, msg)
             }
             HubIn::Failed { tag, msg, .. } => match tag.and_then(|t| self.take_paging(t)) {
                 Some(Paging::Earlier(req)) => vec![post(Envelope::reply_err(
@@ -873,6 +890,22 @@ impl ChatPane {
                 None => vec![],
             },
         }
+    }
+
+    /// A message with images the hub would not take: its text back to the box, and why (the
+    /// page says it beside the box).
+    fn sent_back(&mut self, tag: u32, why: String) -> Vec<Out> {
+        let at = self
+            .sending
+            .iter()
+            .position(|(t, _)| *t == tag)
+            .unwrap_or(0);
+        let (_, text) = self.sending.remove(at);
+        let note: String = why.chars().take(2000).collect();
+        vec![post(Envelope::event(
+            "chat.draft",
+            Some(json!({ "text": text, "prepend": true, "note": note })),
+        ))]
     }
 
     fn earlier_came(&mut self, req: Envelope, page: &Value) -> Vec<Out> {
