@@ -14,11 +14,13 @@
 # concurrency     a workflow that starts on pull_request or on push to a branch has a concurrency
 #                 block whose group is "<name>-${{ (github.event_name == 'workflow_dispatch' ||
 #                 github.event_name == 'schedule') && github.run_id || github.ref }}" with
-#                 cancel-in-progress: true. One group per pull request and one for v3: a newer
-#                 push replaces the run that is still going, so only the newest head is tested.
-#                 Manual and scheduled runs are alone in their group and are never cancelled.
-#                 The one exception is v3-heavy (NO_CANCEL): `cancel-in-progress: false`, so a
-#                 run waiting for a runner is not cancelled by every push and does get to start
+#                 cancel-in-progress `${{ github.event_name == 'pull_request' }}` (CANCEL). One
+#                 group per pull request and one for v3. A newer push to a pull request replaces
+#                 its run that is still going; a run on v3 goes to its end, and a newer push
+#                 replaces only the one waiting behind it (with merges every few minutes a v3 run
+#                 that a push cancelled never finished). So a workflow on push to a branch has
+#                 CANCEL (or `false` without pull_request), one only on pull_request CANCEL or
+#                 `true`. Manual and scheduled runs are alone in their group and never cancelled
 # macos-on-pr     no job can get a macOS runner on pull_request: a macOS label is only allowed in
 #                 the branch of an expression that pull_request does not take (the event test
 #                 may name pull_request or another event), or in a job whose `if:` is false on
@@ -51,10 +53,8 @@ OLD_RULE = "github.event_name == 'pull_request' && github.ref || github.run_id"
 # request: the two CI lanes, and the start-time smoke that compares the PR's head with its base
 # (plan/09, T-1.8) and so has to see every crate.
 WORKSPACE_WIDE = %w[ci-pr-fast ci-pr-full perf-t1-smoke].freeze
-# A short job that must run to its end: with pushes every few minutes, each one cancelled the run
-# before it got a runner. Without cancelling, the run in the group finishes and a newer push only
-# replaces the one waiting behind it.
-NO_CANCEL = %w[v3-heavy].freeze
+# Cancels a pull request's older run, never a run on v3 (the concurrency rule).
+CANCEL = "${{ github.event_name == 'pull_request' }}"
 # A catch-all file that is one workflow's own source: deny.yml compares every stand-alone
 # workspace's deny.toml with the root one.
 OWN_FILE = { "deny" => %w[deny.toml] }.freeze
@@ -236,10 +236,11 @@ def check_file(path)
       add.call("concurrency", "group '#{group}' is the old form (pushes to v3 never cancelled); use '<name>-${{ #{RULE} }}'")
     elsif !group.include?(RULE)
       add.call("concurrency", "group '#{group}' is not '<name>-${{ #{RULE} }}'")
-    elsif NO_CANCEL.include?(name)
-      add.call("concurrency", "cancel-in-progress is not false: #{name} must run to its end") unless cancel == false
-    elsif cancel != true
-      add.call("concurrency", "cancel-in-progress is not true")
+    elsif branch_push && !(cancel.to_s == CANCEL || (!pr && cancel == false))
+      add.call("concurrency", "cancel-in-progress #{cancel.inspect} on push to a branch: use '#{CANCEL}' " \
+                              "(a run on v3 cancelled by the next push never finishes)")
+    elsif !branch_push && !(cancel.to_s == CANCEL || cancel == true)
+      add.call("concurrency", "cancel-in-progress #{cancel.inspect}: a pull request's older run is not cancelled")
     end
   end
 
@@ -361,7 +362,7 @@ GOOD = <<~YAML
     contents: read
   concurrency:
     group: good-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
-    cancel-in-progress: true
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
   jobs:
     test:
       runs-on: ${{ matrix.os }}
@@ -392,21 +393,21 @@ YAML
 # [label, expected rule, text to replace in GOOD, replacement]
 FAULTS = [
   ["second concurrency block", "duplicate-key",
-   "jobs:\n", "concurrency:\n  group: again-${{ #{RULE} }}\n  cancel-in-progress: true\njobs:\n"],
+   "jobs:\n", "concurrency:\n  group: again-${{ #{RULE} }}\n  cancel-in-progress: #{CANCEL}\njobs:\n"],
   ["same key twice inside a job", "duplicate-key",
    "    runs-on: macos-15\n", "    runs-on: macos-15\n    runs-on: macos-15\n"],
   ["group keyed on the ref", "concurrency",
    "good-${{ #{RULE} }}", "good-${{ github.ref }}"],
   ["no concurrency block", "concurrency",
-   "concurrency:\n  group: good-${{ #{RULE} }}\n  cancel-in-progress: true\n", ""],
+   "concurrency:\n  group: good-${{ #{RULE} }}\n  cancel-in-progress: #{CANCEL}\n", ""],
   ["the old pull-request-only group", "concurrency",
    "good-${{ #{RULE} }}", "good-${{ #{OLD_RULE} }}"],
   ["a group that never cancels a push (run id for everything but pull requests)", "concurrency",
    "good-${{ #{RULE} }}", "good-${{ github.event_name != 'pull_request' && github.run_id || github.ref }}"],
-  ["cancel-in-progress only on pull requests", "concurrency",
-   "cancel-in-progress: true", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}"],
-  ["cancel-in-progress false", "concurrency",
-   "cancel-in-progress: true", "cancel-in-progress: false"],
+  ["a push to v3 that cancels the run going on", "concurrency",
+   "cancel-in-progress: #{CANCEL}", "cancel-in-progress: true"],
+  ["cancel-in-progress false with a pull_request trigger", "concurrency",
+   "cancel-in-progress: #{CANCEL}", "cancel-in-progress: false"],
   ["macOS in the pull_request branch of the matrix", "macos-on-pr",
    %q('["ubuntu-24.04"]' ||), %q('["macos-15", "ubuntu-24.04"]' ||)],
   ["matrix that does not look at the event", "macos-on-pr",
@@ -491,7 +492,7 @@ def self_test
     File.write(pushed, push_only)
     found = check_file(pushed)
     failures << "a push-only workflow with the block is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
-    File.write(pushed, push_only.sub("concurrency:\n  group: good-${{ #{RULE} }}\n  cancel-in-progress: true\n", ""))
+    File.write(pushed, push_only.sub("concurrency:\n  group: good-${{ #{RULE} }}\n  cancel-in-progress: #{CANCEL}\n", ""))
     rules = check_file(pushed).map(&:rule)
     failures << "a push-only workflow without the block: expected [concurrency], got #{rules.inspect}" unless rules == ["concurrency"]
     failures << "the push-only fixture was not built" if push_only == GOOD || File.read(pushed).include?("concurrency:")
@@ -576,20 +577,24 @@ def self_test
       failures << "closed-only, #{label}: expected #{want.inspect}, got #{rules.inspect}" unless rules == want && closed_yaml.include?(from)
     end
 
-    # v3-heavy runs to its end: false is required there, and only there.
-    heavy = File.join(dir, "v3-heavy.yml")
-    File.write(heavy, GOOD.sub("cancel-in-progress: true", "cancel-in-progress: false").gsub("good-", "v3-heavy-"))
-    found = check_file(heavy)
-    failures << "v3-heavy without cancelling is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
-    File.write(heavy, GOOD.gsub("good-", "v3-heavy-"))
-    rules = check_file(heavy).map(&:rule)
-    failures << "v3-heavy that cancels: expected [concurrency], got #{rules.inspect}" unless rules == ["concurrency"]
+    # Push only: `false` will do too; `true` will not. Pull request only: `true` will do.
+    File.write(pushed, push_only.sub("cancel-in-progress: #{CANCEL}", "cancel-in-progress: false"))
+    found = check_file(pushed)
+    failures << "a push-only workflow that never cancels is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
+    File.write(pushed, push_only.sub("cancel-in-progress: #{CANCEL}", "cancel-in-progress: true"))
+    rules = check_file(pushed).map(&:rule)
+    failures << "a push-only workflow that cancels: expected [concurrency], got #{rules.inspect}" unless rules == ["concurrency"]
+    pr_only = File.join(dir, "pr-only.yml")
+    File.write(pr_only, GOOD.sub(%Q(  push:\n    branches: [v3]\n    paths: ["Cargo.lock", "crates/good/**", ".github/workflows/good.yml"]\n), "")
+                            .sub("cancel-in-progress: #{CANCEL}", "cancel-in-progress: true"))
+    found = check_file(pr_only)
+    failures << "a pull-request-only workflow that cancels is reported: #{found.map(&:to_s).join('; ')}" unless found.empty? && !File.read(pr_only).include?("push:")
 
     # A directory is read with both extensions: a faulty .yaml file is found.
     both = File.join(dir, "both")
     Dir.mkdir(both)
     File.write(File.join(both, "good.yml"), GOOD)
-    File.write(File.join(both, "other.yaml"), GOOD.sub("cancel-in-progress: true", "cancel-in-progress: false"))
+    File.write(File.join(both, "other.yaml"), GOOD.sub("cancel-in-progress: #{CANCEL}", "cancel-in-progress: false"))
     listed = workflow_files(both).map { |f| File.basename(f) }
     failures << "a directory is not read with both extensions: #{listed.inspect}" unless listed == %w[good.yml other.yaml]
     rules = workflow_files(both).flat_map { |f| check_file(f) }.map { |f| [File.basename(f.file), f.rule] }
