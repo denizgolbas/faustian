@@ -292,23 +292,35 @@ async fn a_folder_the_agent_cannot_work_in_is_refused_saying_why() {
                 Err(faustian_link::LinkError::Hub {
                     code: Some(faustian_proto::ErrorCode::BadArgs),
                     message,
+                    detail,
                     ..
-                }) => message,
+                }) => (message, Value::Object(detail.expect("a detail"))),
                 other => panic!("refused as BAD_ARGS, not {other:?}"),
             }
         }
     };
+    // The words, and beside them a code and args the window can say in the user's language.
     let gone = dir.path().join("gone");
-    let m = refused(gone.to_string_lossy().into_owned()).await;
+    let (m, d) = refused(gone.to_string_lossy().into_owned()).await;
     assert!(m.contains("does not exist") && m.contains("gone"), "{m}");
+    assert_eq!(
+        d,
+        json!({"code": "folder_missing", "args": {"folder": gone.to_string_lossy()}})
+    );
     let file = dir.path().join("notes.md");
     std::fs::write(&file, "x").unwrap();
-    let m = refused(file.to_string_lossy().into_owned()).await;
+    let (m, d) = refused(file.to_string_lossy().into_owned()).await;
     assert!(m.contains("is a file, not a folder"), "{m}");
-    let m = refused("work".into()).await;
+    assert_eq!(d["code"], "folder_is_file");
+    let (m, d) = refused("work".into()).await;
     assert!(m.contains("is not a full path"), "{m}");
-    let m = refused(String::new()).await;
+    assert_eq!(
+        d,
+        json!({"code": "folder_not_full_path", "args": {"folder": "work"}})
+    );
+    let (m, d) = refused(String::new()).await;
     assert!(m.contains("No folder was given"), "{m}");
+    assert_eq!(d, json!({"code": "folder_none", "args": {}}));
 
     // A folder this user may not read (where permissions say so: not on Windows, not as root).
     #[cfg(unix)]
@@ -318,10 +330,15 @@ async fn a_folder_the_agent_cannot_work_in_is_refused_saying_why() {
         std::fs::create_dir_all(&locked).unwrap();
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
         if std::fs::read_dir(&locked).is_err() {
-            let m = refused(locked.to_string_lossy().into_owned()).await;
+            let (m, d) = refused(locked.to_string_lossy().into_owned()).await;
             assert!(
                 m.contains("cannot be read") && m.contains("permission denied"),
                 "{m}"
+            );
+            assert_eq!(
+                d,
+                json!({"code": "folder_unreadable",
+                    "args": {"folder": locked.to_string_lossy(), "error": "permission denied"}})
             );
         }
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();

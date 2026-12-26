@@ -1,20 +1,22 @@
 /* The app's own rules over v2's shell (loaded after its stylesheets; v2's files stay as they
    are). Buttons of the agents area with nothing behind them in the app yet are hidden rather
    than left dead; each comes back when the shell pane (fa-shell-pane) can do what it asks:
-   - the chat header's "Kodda aç" (not its "Devret", the ghost one): no editor yet;
-   - the history's "İş olarak kaydet" (`saveJob`, the ghost one);
+   - the chat header's "Kodda aç" (the plain `button.sm`; "Devret" is the ghost one): no
+     editor yet;
+   - the history's "İş olarak kaydet" (`saveJob`, the ghost button);
    - in the new agent dialog: "+ Dosya ya da görsel ekle" (`newAttach`) and "İş olarak kaydet,
      zamanla…" (`saveJob`);
    - a chat's "Hepsini incele" (`act: reviewAll`): no review yet.
    The hand-over buttons ("Devret", "Başka hesapla" on a row stopped by its limit, the history's
-   "Başka hesapla devam et" and its note) open the app's account menu (handover.js); with a
-   single account there is nowhere to hand a chat to, and they stay hidden. */
+   "Başka hesapla devam et" and its note), which open the app's account menu (handover.js), are
+   hidden only while no other signed-in account could take the chat (`fa-one-account`,
+   compat.js), as the chat page does. */
 #root .ajan .chead > .row:first-child > button.sm:not(.ghost),
 #root .hs .acts > button.ghost,
-:root.fa-one-account #root .ajan .chead > .row:first-child > button.sm.ghost,
-:root.fa-one-account #root .ajan .it .dot.err ~ .onward,
-:root.fa-one-account #root .hs .acts > button:not(.primary),
-:root.fa-one-account #root .hs .end > .aj-note,
+.fa-one-account #root .ajan .chead > .row:first-child > button.sm.ghost,
+.fa-one-account #root .ajan .it .dot.err ~ .onward,
+.fa-one-account #root .hs .acts > button:not(.primary),
+.fa-one-account #root .hs .end > .aj-note,
 .ajanlar .na-modal .att > button.chip,
 .ajanlar .na-modal .foot > button.btn.ghost,
 #root .ajan .files .hd > button.sm,
@@ -100,5 +102,18 @@
    shown, in a git folder too, until it can. */
 .ajanlar .na-modal .opts > .wt,
 .ajanlar .na-modal .opts > .k:has(+ .wt) {
+  display: none !important;
+}
+
+/* The dialog's "Ekip" switch (v2's `team`: the agent may message the others and start helpers):
+   nothing takes it yet, so it is not shown until something does. */
+.ajanlar .na-modal .opts > .team,
+.ajanlar .na-modal .opts > .k:has(+ .team) {
+  display: none !important;
+}
+
+/* The dialog foot's "Ajanın adı:" while the shell pane gives no name (the hub names a new chat
+   when it starts it): an empty label is not shown. */
+.ajanlar .na-modal .foot .nm:has(> b:empty) {
   display: none !important;
 }

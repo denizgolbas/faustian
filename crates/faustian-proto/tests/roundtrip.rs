@@ -255,9 +255,17 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "chat.restart needs chat"
     );
     // A waiting message taken back.
-    let unqueued = serde_json::json!({"chat": "hub:1", "queued": ["third"]});
+    let unqueued = serde_json::json!({"chat": "hub:1", "text": "second", "queued": ["third"]});
     same::<faustian_proto::generated::ops::ChatUnqueueData>(&unqueued, "chat.unqueue");
     assert_eq!(check_data("chat.unqueue", Some(&unqueued)), "");
+    assert_ne!(
+        check_data(
+            "chat.unqueue",
+            Some(&serde_json::json!({"chat": "hub:1", "queued": ["third"]}))
+        ),
+        "",
+        "the text taken back comes with it"
+    );
     assert_eq!(
         check_args(
             "chat.unqueue",
@@ -378,6 +386,19 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "canSteer is true or false"
     );
+
+    // agent.start's refusal of a folder says its code and args for the user's language.
+    let start = op("agent.start").unwrap();
+    for code in [
+        "folder_none",
+        "folder_not_full_path",
+        "folder_missing",
+        "folder_unreachable",
+        "folder_is_file",
+        "folder_unreadable",
+    ] {
+        assert!(start.description.contains(code), "{code}");
+    }
 
     // A chat's settings: set one, and the settings as they are now.
     let option = op("chat.option").unwrap();

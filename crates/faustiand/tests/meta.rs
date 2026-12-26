@@ -88,6 +88,17 @@ async fn page_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) ->
 }
 
 /// The agent's answers on a page.
+/// The user items' texts.
+fn users(p: &Value) -> Vec<String> {
+    p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "user")
+        .filter_map(|i| i["text"].as_str().map(str::to_string))
+        .collect()
+}
+
 fn texts(p: &Value) -> Vec<String> {
     p["items"]
         .as_array()
@@ -266,11 +277,14 @@ async fn a_waiting_message_can_be_taken_back() {
             .await
             .unwrap();
     }
-    meta_until(&c, &chat, |m| {
-        m["queued"] == json!(["second", "third", "fourth"])
+    let page = page_until(&c, &chat, |p| {
+        p["meta"]["queued"] == json!(["second", "third", "fourth"])
     })
     .await;
+    // Waiting, they are no user items yet: the agent has not seen them.
+    assert_eq!(users(&page), ["slow"]);
 
+    // Taken back: its text comes back (for the message box), and the chat keeps nothing of it.
     let r = c
         .call_raw(
             "chat.unqueue",
@@ -278,7 +292,10 @@ async fn a_waiting_message_can_be_taken_back() {
         )
         .await
         .unwrap();
-    assert_eq!(r, json!({"chat": chat, "queued": ["third", "fourth"]}));
+    assert_eq!(
+        r,
+        json!({"chat": chat, "text": "second", "queued": ["third", "fourth"]})
+    );
     serde_json::from_value::<faustian_proto::generated::ops::ChatUnqueueData>(r).unwrap();
     let meta = meta_until(&c, &chat, |m| m["queued"] == json!(["third", "fourth"])).await;
     assert_eq!(meta["state"], "running", "the turn goes on");
@@ -328,6 +345,11 @@ async fn a_waiting_message_can_be_taken_back() {
             .iter()
             .any(|t| t == "echo: second" || t == "echo: fourth"),
         "{said:?}"
+    );
+    assert_eq!(
+        users(&page),
+        ["slow", "third"],
+        "a user item for what went, none for what was taken back"
     );
     stop(c, &root).await;
 }

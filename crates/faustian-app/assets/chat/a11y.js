@@ -44,6 +44,8 @@
   const log = document.getElementById("log");
   if (!log) return;
   const tr = !!(window.STR && window.STR.lang === "tr");
+  // The page's language, for a reader's voice: v2's page does not say it.
+  if (!document.documentElement.lang) document.documentElement.lang = tr ? "tr" : "en";
   const W = tr
     ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı" }
     : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue" };
@@ -160,9 +162,40 @@
     }
     dressMenu();
     for (const el of document.querySelectorAll("#log > .tail > i, button.mode > .bolt")) set(el, "aria-hidden", "true");
+    modeWords();
     for (const el of document.querySelectorAll("button.mode[title]")) {
       const value = clean(Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(" "));
       set(el, "aria-label", [el.title, value].filter(Boolean).join(": "));
+    }
+  }
+
+  // v2's chat skin writes the work mode in Turkish for every user (its shell page has no
+  // other language). On an English page its words are put into English right after it wrote
+  // them; v2's file stays as it is. (None of these is a name the skin would turn into Turkish
+  // again: it reads the agents' own names, "accept edits", "read only".)
+  const MODE_EN = {
+    "Her şeyi sor": "Ask every time",
+    "Düzenlemeleri onayla": "Approve edits",
+    "Önce plan": "Plan first",
+    Sormadan: "Without asking",
+    "Salt okuma": "Reading only",
+    Otomatik: "Automatic",
+    "Çalışma şekli": "Work mode",
+    'Faustian her izin sorusuna "bir kez izin ver" diyor': 'Faustian answers every permission question with "allow once"',
+  };
+  function modeWords() {
+    if (tr) return;
+    for (const el of document.querySelectorAll("#bar button.mode")) {
+      for (const n of el.childNodes) {
+        const en = n.nodeType === 3 && MODE_EN[n.nodeValue.trim()];
+        if (en) n.nodeValue = en;
+      }
+      if (MODE_EN[el.title]) el.title = MODE_EN[el.title];
+    }
+    if (!menu || menu.hidden) return;
+    for (const el of menu.querySelectorAll("h6, .it > span:nth-child(2)")) {
+      const en = MODE_EN[el.textContent.trim()];
+      if (en) el.textContent = en;
     }
   }
 
@@ -293,6 +326,7 @@
       polite.textContent = `${permName(perm)}. ${options.join(", ")}`;
     }
     const now = !!log.querySelector(":scope > .tail.working");
+    const was = working; // a turn ran before this drawing
     if (now) turned = true;
     if (working && !now) {
       const answers = log.querySelectorAll(":scope > .step > .md");
@@ -309,11 +343,12 @@
       }
     }
     working = now;
-    // The queue: a message that went in, and one the owner took back (one that left because
-    // its turn came is in the log by then, and is not said).
+    // The queue: a message that went in behind a running turn, and one the owner took back.
+    // (One that left because its turn came is in the log by then, and is not said; nor is one
+    // that only passes through the queue on its way to an agent that was not at work.)
     const queue = document.getElementById("queue");
     const count = queue ? queue.querySelectorAll(":scope > .q").length : 0;
-    if (count > waiting) {
+    if (count > waiting && was) {
       const text = queue.querySelector(":scope > .q:last-child > span");
       said.push(`${W.queued}: ${clean(text ? text.textContent : "")}`);
     } else if (count < waiting && tookBack) said.push(W.unqueued);

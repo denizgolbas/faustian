@@ -9,13 +9,15 @@
 //!   (named `Chat N` when no nickname is given; one another chat has is refused); the agent starts in the background (ACP
 //!   `initialize`, `session/new`), then the prompt is sent
 //! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
-//!   message sent while the agent is starting or busy waits its turn
+//!   message sent while the agent is starting or busy waits its turn (in the meta's `queued`),
+//!   and is a user item once it goes
 //! - `chat.subscribe {chat, tail?, since?}` → `ChatPage` (answered in the chat lane), then
 //!   `chat.delta` events; `chat.unsubscribe {sub}`
 //! - `chat.page {chat, before?|after?|around?, limit?}` → `ChatPage`
 //! - `chat.stop {chat}` → `{chat, state}`: cancels the running turn; the next waiting message
 //!   goes once it has ended (as v2)
-//! - `chat.unqueue {chat, index, text?}` → `{chat, queued}`: takes a waiting message back
+//! - `chat.unqueue {chat, index, text?}` → `{chat, text, queued}`: takes a waiting message back
+//!   (the agent never saw it, and the chat has no item of it)
 //! - `chat.steer {chat, index, text?}` → `{chat, outcome, queued}`: a waiting message goes into
 //!   the running turn (ACP `_session/steering`) when the agent can; else it waits again
 //! - `chat.handover {chat, account, nickname?}` → `{chat, nickname, state, from}`: the work goes
@@ -106,7 +108,7 @@ struct Session {
     agent: Option<Arc<Agent>>,
     session_id: Option<SessionId>,
     busy: bool,
-    queue: VecDeque<String>,
+    queue: VecDeque<Waiting>,
     /// Open permission questions: item id → the agent's request and the item's `n`.
     perms: HashMap<String, (PermissionId, usize)>,
     /// The session saved with the chat (a chat loaded from disk or closed, until its agent has
@@ -135,6 +137,13 @@ struct Session {
     handover: Option<Handover>,
 }
 
+/// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
+/// unless it was one from the start (`agent.start`'s prompt, the chat's title).
+struct Waiting {
+    text: String,
+    shown: bool,
+}
+
 /// A chat handed over and waiting to close.
 struct Handover {
     /// The new chat's key.
@@ -146,7 +155,7 @@ struct Handover {
 }
 
 impl Session {
-    fn new(queue: VecDeque<String>) -> Self {
+    fn new(queue: VecDeque<Waiting>) -> Self {
         Session {
             agent: None,
             session_id: None,
@@ -377,44 +386,78 @@ fn end_subagents(e: &mut Entry) {
 }
 
 /// Whether an agent can work in `folder`, and if not, why, in words the person who picked it
-/// understands: none given, not a full path, not there, a file, or not readable.
-pub fn check_folder(folder: &Path) -> Result<(), String> {
+/// understands (with a code and args for their language, as a notice has): none given
+/// (`folder_none`), not a full path (`folder_not_full_path`), not there (`folder_missing`),
+/// unreachable (`folder_unreachable`), a file (`folder_is_file`), or not readable
+/// (`folder_unreadable`).
+pub fn check_folder(folder: &Path) -> Result<(), Notice> {
     let shown = folder.display();
+    let f = json!({"folder": shown.to_string()});
+    let with = |error: String| json!({"folder": shown.to_string(), "error": error});
     if folder.as_os_str().is_empty() {
-        return Err("No folder was given for the agent to work in. Pick one.".into());
+        return Err(Notice::new(
+            "folder_none",
+            json!({}),
+            "No folder was given for the agent to work in. Pick one.",
+        ));
     }
     if !folder.is_absolute() {
-        return Err(format!(
-            "The folder \"{shown}\" is not a full path. Pick the folder again."
+        return Err(Notice::new(
+            "folder_not_full_path",
+            f,
+            format!("The folder \"{shown}\" is not a full path. Pick the folder again."),
         ));
     }
-    let meta = match std::fs::metadata(folder) {
-        Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(format!(
-                "The folder \"{shown}\" does not exist. Pick another one, or create it first."
-            ));
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            return Err(format!(
-                "The folder \"{shown}\" cannot be reached: permission denied. Pick another one, or allow access to it."
-            ));
-        }
-        Err(e) => return Err(format!("The folder \"{shown}\" cannot be reached: {e}.")),
-    };
-    if !meta.is_dir() {
-        return Err(format!(
-            "\"{shown}\" is a file, not a folder. Pick the folder it is in."
-        ));
-    }
-    if let Err(e) = std::fs::read_dir(folder) {
-        let why = if e.kind() == std::io::ErrorKind::PermissionDenied {
+    let denied = |e: &std::io::Error| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
             "permission denied".to_string()
         } else {
             e.to_string()
-        };
-        return Err(format!(
-            "The folder \"{shown}\" cannot be read: {why}. Pick another one, or allow access to it."
+        }
+    };
+    let meta = match std::fs::metadata(folder) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(Notice::new(
+                "folder_missing",
+                f,
+                format!(
+                    "The folder \"{shown}\" does not exist. Pick another one, or create it first."
+                ),
+            ));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(Notice::new(
+                "folder_unreachable",
+                with(denied(&e)),
+                format!(
+                    "The folder \"{shown}\" cannot be reached: permission denied. Pick another one, or allow access to it."
+                ),
+            ));
+        }
+        Err(e) => {
+            return Err(Notice::new(
+                "folder_unreachable",
+                with(e.to_string()),
+                format!("The folder \"{shown}\" cannot be reached: {e}."),
+            ));
+        }
+    };
+    if !meta.is_dir() {
+        return Err(Notice::new(
+            "folder_is_file",
+            f,
+            format!("\"{shown}\" is a file, not a folder. Pick the folder it is in."),
+        ));
+    }
+    if let Err(e) = std::fs::read_dir(folder) {
+        let why = denied(&e);
+        return Err(Notice::new(
+            "folder_unreadable",
+            with(why.clone()),
+            format!(
+                "The folder \"{shown}\" cannot be read: {why}. Pick another one, or allow access to it."
+            ),
         ));
     }
     Ok(())
@@ -520,12 +563,12 @@ fn take_waiting(
     e: &mut Entry,
     op: &str,
     args: &Map<String, Value>,
-) -> Result<(usize, String), HubError> {
+) -> Result<(usize, Waiting), HubError> {
     let index = args
         .get("index")
         .and_then(Value::as_u64)
         .ok_or_else(|| bad(format!("{op} needs index")))? as usize;
-    let Some(there) = e.session.queue.get(index).cloned() else {
+    let Some(there) = e.session.queue.get(index).map(|w| w.text.clone()) else {
         return Err(HubError::new(
             ErrorCode::NotFound,
             format!("no waiting message {index}: {} wait", e.session.queue.len()),
@@ -541,10 +584,22 @@ fn take_waiting(
             "that message is no longer waiting (it may have been sent)",
         ));
     }
-    e.session.queue.remove(index);
-    let waiting = e.session.queue.iter().cloned().collect();
+    let taken = e.session.queue.remove(index).expect("there");
+    set_waiting(e);
+    Ok((index, taken))
+}
+
+/// The meta's `queued`: the messages waiting now.
+fn set_waiting(e: &mut Entry) {
+    let waiting = e.session.queue.iter().map(|w| w.text.clone()).collect();
     e.chat.set_queued(waiting);
-    Ok((index, there))
+}
+
+/// A waiting message goes to the agent now: its user item, unless it had one.
+fn show_waiting(e: &mut Entry, w: &Waiting) {
+    if !w.shown {
+        e.chat.add("user", &w.text);
+    }
 }
 
 /// How long an agent may take to start (spawn, `initialize`, the session): 120 s, or
@@ -554,6 +609,29 @@ fn start_limit() -> Duration {
         .ok()
         .and_then(|v| v.parse().ok())
         .map_or(Duration::from_secs(120), Duration::from_millis)
+}
+
+/// The folder whose code folders `places.list` looks through: `FAUSTIAN_PLACES_HOME` when set
+/// (empty: none); else the user's `home`, only when the hub's data `root` is the user's own
+/// (`~/.faustian-preview` or `~/.faustian`) and no stand-in agent runs. A test or a driven app
+/// (a scratch data root, the stand-in agent) so never reads, nor starts an agent in, the user's
+/// real folders: it looks only where the variable points, a scratch home.
+fn places_home(home: Option<&Path>, root: &Path) -> Option<std::path::PathBuf> {
+    if let Some(h) = std::env::var_os("FAUSTIAN_PLACES_HOME") {
+        return (!h.is_empty()).then(|| h.into());
+    }
+    if std::env::var_os(agent::TEST_ACP_ENV).is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
+    let home = home?;
+    let same = |a: &Path, b: &Path| {
+        a == b
+            || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+    };
+    [".faustian-preview", ".faustian"]
+        .iter()
+        .any(|d| same(root, &home.join(d)))
+        .then(|| home.to_path_buf())
 }
 
 /// `text` as a sentence, then "Then send your message again."
@@ -835,7 +913,12 @@ impl Hub {
     ) -> Result<(String, String), HubError> {
         agent::check_account(account).map_err(bad)?;
         // Before anything is made: a folder picked wrong leaves nothing behind.
-        check_folder(Path::new(folder)).map_err(bad)?;
+        check_folder(Path::new(folder)).map_err(|n| {
+            // The words, and for the user's language their code and args.
+            let mut e = bad(n.text);
+            e.detail = json!({"code": n.code, "args": n.args}).as_object().cloned();
+            e
+        })?;
         // Made before the answer, so an accounts.list right after it lists the account
         // (claude_command makes it too, for a session opened later).
         let dir = agent::account_dir(&self.root, account);
@@ -870,9 +953,12 @@ impl Hub {
         // The first message is the chat's first user item (its title), as one sent later is.
         if let Some(p) = prompt.filter(|p| !p.is_empty()) {
             chat.add("user", p);
-            queue.push_back(p.to_string());
+            queue.push_back(Waiting {
+                text: p.to_string(),
+                shown: true,
+            });
         }
-        chat.queued = queue.iter().cloned().collect();
+        chat.queued = queue.iter().map(|w| w.text.clone()).collect();
         self.chats.lock().unwrap().insert(
             key.clone(),
             Entry {
@@ -1445,13 +1531,14 @@ impl Hub {
     }
 
     /// `chat.unqueue`: the waiting message at `index` (the meta's `queued`, oldest first) is taken
-    /// back, not sent. With `text`, only if that message is still the one there (it may have been
-    /// sent meanwhile); the messages waiting after it.
+    /// back, not sent; the chat keeps no item of it. With `text`, only if that message is still
+    /// the one there (it may have been sent meanwhile); its text (for the message box) and the
+    /// messages waiting after it.
     fn unqueue(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let mut chats = self.chats.lock().unwrap();
         let e = Self::find_named(&mut chats, "chat.unqueue", args)?;
-        take_waiting(e, "chat.unqueue", args)?;
-        Ok(json!({"chat": e.chat.key, "queued": e.chat.queued}))
+        let (_, taken) = take_waiting(e, "chat.unqueue", args)?;
+        Ok(json!({"chat": e.chat.key, "text": taken.text, "queued": e.chat.queued}))
     }
 
     /// The chat `args` names (its `chat`), or why not.
@@ -1469,8 +1556,8 @@ impl Hub {
     }
 
     /// `chat.steer`: the waiting message at `index` goes into the running turn instead of
-    /// waiting for its end (ACP `_session/steering`, when the agent can). Its user item is there
-    /// since it was sent. When the agent does not take it in (the turn ended meanwhile), it
+    /// waiting for its end (ACP `_session/steering`, when the agent can); its user item comes
+    /// once the agent took it. When the agent does not take it in (the turn ended meanwhile), it
     /// waits again in its place: `outcome` says which.
     fn steer_queued(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
         let go = (|| {
@@ -1491,24 +1578,30 @@ impl Hub {
                     "the chat's agent cannot take a message into a running turn",
                 ));
             }
-            let (index, text) = take_waiting(e, "chat.steer", args)?;
-            Ok((e.chat.key.clone(), agent, sid, index, text))
+            let (index, waiting) = take_waiting(e, "chat.steer", args)?;
+            Ok((e.chat.key.clone(), agent, sid, index, waiting))
         })();
-        let (key, agent, sid, index, text) = match go {
+        let (key, agent, sid, index, waiting) = match go {
             Ok(go) => go,
             Err(e) => return conn.reply(id, Err(e)),
         };
         let me = self.arc();
         let conn = conn.clone();
         tokio::spawn(async move {
-            let steered = tokio::time::timeout(start_limit(), agent.steer(&sid, &text)).await;
+            let steered =
+                tokio::time::timeout(start_limit(), agent.steer(&sid, &waiting.text)).await;
             let taken = matches!(steered, Ok(Ok(true)));
-            if !taken && me.is_current(&key, &agent) {
+            if taken {
+                // In the turn now: its user item, after what the agent said so far.
+                me.with_chat(&key, |e| {
+                    e.chat.close_open();
+                    show_waiting(e, &waiting);
+                });
+            } else if me.is_current(&key, &agent) {
                 me.with_chat(&key, |e| {
                     let at = index.min(e.session.queue.len());
-                    e.session.queue.insert(at, text);
-                    let waiting = e.session.queue.iter().cloned().collect();
-                    e.chat.set_queued(waiting);
+                    e.session.queue.insert(at, waiting);
+                    set_waiting(e);
                 });
                 // The turn may have ended while the agent was asked.
                 me.next_turn(&key);
@@ -1656,16 +1749,17 @@ impl Hub {
             if s.busy || s.session_id.is_none() || s.agent.is_none() {
                 return None;
             }
-            let text = s.queue.pop_front()?;
-            let waiting = s.queue.iter().cloned().collect();
-            e.chat.set_queued(waiting);
+            let next = s.queue.pop_front()?;
+            set_waiting(e);
             let s = &mut e.session;
             s.busy = true;
             // A new turn: its plan is a new item.
             s.plan = None;
             e.chat.close_open();
+            let go = (s.agent.clone()?, s.session_id.clone()?, next.text.clone());
+            show_waiting(e, &next);
             e.chat.set_state("running");
-            Some((s.agent.clone()?, s.session_id.clone()?, text))
+            Some(go)
         });
         let Some(Some((agent, sid, text))) = go else {
             return;
@@ -1969,8 +2063,11 @@ impl Hub {
             // A message to a closed chat opens it again.
             self.reopen(e);
             e.chat.close_open();
-            e.chat.add("user", text);
-            e.session.queue.push_back(text.to_string());
+            // Its user item once it goes ([`Hub::next_turn`]): taken back before, it leaves none.
+            e.session.queue.push_back(Waiting {
+                text: text.to_string(),
+                shown: false,
+            });
             // A chat loaded from disk, closed or failed has no agent: one starts now, and takes
             // up the saved session when it can (a failed chat tries again so).
             if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {
@@ -1985,8 +2082,7 @@ impl Hub {
         // What still waits, once the chat's state says why (starting, or a turn running): a
         // message sent at once never shows as waiting.
         self.with_chat(&key, |e| {
-            let waiting = e.session.queue.iter().cloned().collect();
-            e.chat.set_queued(waiting);
+            set_waiting(e);
         });
         Ok(json!({"chat": key, "status": "sent", "queued": queued}))
     }
@@ -2347,8 +2443,8 @@ impl Hub {
             .filter(|h| !h.is_empty())
             .map(std::path::PathBuf::from);
         // The home's code folders are looked through only when the used ones do not fill the list.
-        let found = match &home {
-            Some(h) if used.len() < limit => places::discover(h),
+        let found = match places_home(home.as_deref(), &self.root) {
+            Some(h) if used.len() < limit => places::discover(&h),
             _ => Vec::new(),
         };
         let rows: Vec<Value> = places::offer(&used, &found, limit)
@@ -2505,19 +2601,33 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ok = dir.path().join("work");
         std::fs::create_dir_all(&ok).unwrap();
-        assert_eq!(check_folder(&ok), Ok(()));
+        assert!(check_folder(&ok).is_ok());
         let why = |p: &Path| check_folder(p).unwrap_err();
-        assert!(why(Path::new("")).contains("No folder was given"));
-        assert!(why(Path::new("work")).contains("is not a full path"));
+        let n = why(Path::new(""));
+        assert!(n.text.contains("No folder was given"));
+        assert_eq!((n.code, &n.args), ("folder_none", &json!({})));
+        let n = why(Path::new("work"));
+        assert!(n.text.contains("is not a full path"));
+        assert_eq!(
+            (n.code, &n.args),
+            ("folder_not_full_path", &json!({"folder": "work"}))
+        );
         let gone = dir.path().join("gone");
-        let w = why(&gone);
+        let n = why(&gone);
+        let w = &n.text;
         assert!(
             w.contains("does not exist") && w.contains(&*gone.to_string_lossy()),
             "{w}"
         );
+        assert_eq!(
+            (n.code, &n.args),
+            ("folder_missing", &json!({"folder": gone.to_string_lossy()}))
+        );
         let file = dir.path().join("notes.md");
         std::fs::write(&file, "x").unwrap();
-        assert!(why(&file).contains("is a file, not a folder"));
+        let n = why(&file);
+        assert!(n.text.contains("is a file, not a folder"));
+        assert_eq!(n.code, "folder_is_file");
     }
 
     #[test]

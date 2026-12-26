@@ -7,8 +7,8 @@
 // (`off: "signedOut"`) or at its usage limit (`off: "limit"`, `opens`: when it opens) is shown
 // but cannot be picked. A pick goes back as `areaMsg {area: "ajanlar", msg: {op: "handoverTo",
 // chat, account}}`; nothing is handed over before it.
-// With a single account there is nowhere to hand a chat to: the page gets the `fa-one-account`
-// class and app.css keeps the three buttons hidden.
+// With no other signed-in account there is nowhere to hand a chat to: app.css keeps the three
+// buttons hidden (`fa-one-account`, set by compat.js).
 // Its words are in the page's language (`<html lang>`), as rowmenu.js's are.
 (() => {
   const F = window.faustianShell;
@@ -96,9 +96,19 @@
     const r = anchor && anchor.isConnected ? anchor.getBoundingClientRect() : { left: 16, bottom: 16, top: 16 };
     const w = menu.offsetWidth;
     const h = menu.offsetHeight;
-    menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+    let left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
     const below = r.bottom + 4;
-    menu.style.top = `${below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : below}px`;
+    const top = below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : below;
+    // The chat's island lies over its place in the middle column and would cover the menu: one
+    // that would reach into it goes beside it, to its right (over the right panel) or its left.
+    const slot = document.querySelector("#root .ajan .slot");
+    const s = slot ? slot.getBoundingClientRect() : null;
+    if (s && s.width > 1 && left < s.right && left + w > s.left && top < s.bottom && top + h > s.top) {
+      if (s.right + 4 + w <= window.innerWidth - 8) left = s.right + 4;
+      else if (s.left - 4 - w >= 8) left = s.left - 4 - w;
+    }
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
     open = menu;
     document.addEventListener("mousedown", onOutside, true);
     document.addEventListener("keydown", onKey, true);
@@ -111,8 +121,4 @@
     if (d.page !== "handover" || !d.msg || typeof d.msg.chat !== "string") return;
     show(d.msg.chat, Array.isArray(d.msg.accounts) ? d.msg.accounts : []);
   });
-
-  const count = () => document.documentElement.classList.toggle("fa-one-account", !F || F.accounts().length < 2);
-  window.addEventListener("faustian-state", count);
-  count();
 })();

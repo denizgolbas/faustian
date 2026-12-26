@@ -147,15 +147,18 @@ fn hear(d: &Driven, island: &str) -> Result<(), String> {
 /// The line with `want` in it that the page's polite region said since [`hear`], once there
 /// is one.
 fn said(d: &Driven, island: &str, want: &str) -> Result<String, String> {
-    d.call(
+    let waited = d.call(
         "island.wait_for",
         json!({"island": island, "selector": "#said", "text": want, "timeout_ms": WAIT_MS}),
-    )
-    .map_err(|e| format!("waiting for the {island} page to say {want:?}: {e}"))?;
+    );
     let lines = d.call(
         "island.eval",
         json!({"island": island, "js": "return [...document.querySelectorAll('#said > p')].map((p) => p.textContent);"}),
     )?;
+    // (A wait that ran out says what the page did say.)
+    waited.map_err(|e| {
+        format!("waiting for the {island} page to say {want:?}: {e}; it said {lines}")
+    })?;
     lines
         .as_array()
         .and_then(|l| {
@@ -248,9 +251,10 @@ fn the_chat_page_says_what_a_screen_reader_needs() {
 
         // Answered: the agent's answer is said when its turn is over, and is an article.
         d.chat("document.querySelector('button[data-act=\"decide\"][data-option=\"allow\"]').click(); return true;")?;
+        // (A line said just before it may come with it once more.)
         let line = said(d, "chat", "echo: permission please")?;
         assert!(
-            line.starts_with(word("Ajan: ", "Agent: ")),
+            line.contains(word("Ajan: echo: permission", "Agent: echo: permission")),
             "the answer was not said as the agent's: {line:?}"
         );
         d.there("chat", "#go[data-act=\"send\"]")?;
@@ -376,10 +380,11 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
             "{:?}",
             names(&tree, "radio")
         );
-        let switch = with_role(&tree, "switch")[0];
+        // Nor the "Ekip" switch (v2's `team`), which nothing takes yet (app.css).
         assert!(
-            switch["name"].as_str().is_some_and(|n| n.len() > 10),
-            "{switch}"
+            with_role(&tree, "switch").is_empty(),
+            "{:?}",
+            names(&tree, "switch")
         );
         let start = node(&tree, "button", "Başlat");
         assert_eq!(start["name"], "Başlat", "{start}");
