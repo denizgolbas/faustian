@@ -275,6 +275,13 @@ pub fn words_at(
             )
         }
         "handover_failed" => format!("{} işe koyulamadı; bu sohbet açık kalıyor.", s("name")?),
+        // A team's agents wrote to one another as many times in a row as they may: the chain
+        // stops in this chat until its owner writes.
+        "team_hops" => format!(
+            "Ajanların birbirine yazdığı iletiler burada durdu: art arda en çok {} olabilir. \
+             Devam etmesi için ajana yaz.",
+            args["max"].as_u64()?
+        ),
         // `agent_note` is the adapter's own line; a code that came after this table.
         _ => return None,
     })
@@ -438,6 +445,23 @@ mod tests {
     }
 
     #[test]
+    fn the_end_of_the_agents_chain_is_said_in_turkish() {
+        assert_eq!(
+            words_in(Lang::Tr, "team_hops", &json!({"max": 6})).as_deref(),
+            Some(
+                "Ajanların birbirine yazdığı iletiler burada durdu: art arda en çok 6 olabilir. \
+                 Devam etmesi için ajana yaz."
+            )
+        );
+        // English is the hub's own line; so is a notice whose `max` is no number.
+        assert_eq!(words_in(Lang::En, "team_hops", &json!({"max": 6})), None);
+        assert_eq!(
+            words_in(Lang::Tr, "team_hops", &json!({"max": "six"})),
+            None
+        );
+    }
+
+    #[test]
     fn the_handovers_way_is_said_in_turkish() {
         let say = |way: &str, reason: &str| {
             let args = json!({"way": way, "reason": reason, "name": "Chat 1"});
@@ -473,7 +497,7 @@ mod tests {
             "account": "a", "command": "c", "error": "e", "install": "i", "seconds": 5.0,
             "during": "starting", "from": "f", "to": "t", "kind": "mode", "value": "v",
             "current": "cur", "reason": "r", "code": 1, "name": "n", "title": "ti", "note": "no",
-            "way": "summary",
+            "way": "summary", "max": 3,
         });
         for code in [
             "sign_in_needed",
@@ -496,6 +520,7 @@ mod tests {
             "handed_to",
             "handover_failed",
             "handover_way",
+            "team_hops",
         ] {
             assert!(words_in(Lang::Tr, code, &args).is_some(), "{code}");
         }

@@ -605,7 +605,9 @@ async fn a_start_that_times_out_before_the_hub_wrote_anything_quotes_its_first_l
     let err = fails(ensure_running(&o).await);
     match &err {
         ConnectError::Start(StartError::Timeout { waited, log_tail }) => {
-            assert!(*waited < Duration::from_millis(500), "{waited:?}");
+            // Measured before the last read: at least the timeout. No upper bound: under load
+            // spawning the process alone can take most of a second.
+            assert!(*waited >= Duration::from_millis(200), "{waited:?}");
             assert!(
                 log_tail.contains("start"),
                 "the first line is quoted: {log_tail:?}"

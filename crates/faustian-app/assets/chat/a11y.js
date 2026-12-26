@@ -10,7 +10,8 @@
 //   istiyor: … . Bir kez izin ver, Reddet"), and the agent's answer once its turn is over (its
 //   first 600 characters), how the turn ended when it did not simply end ("Limit doldu ·
 //   18:00'de açılır", "Yarım kaldı"), a notice the hub wrote at the log's end (a turn that
-//   failed), and a message going into the queue or taken back from it. Nothing is said for a
+//   failed), a message going into the queue or taken back from it, and an image attached to
+//   the next message or taken off it. Nothing is said for a
 //   chat's history as it loads.
 // - `#fa-alert` (role alert): why a chat failed.
 // - The composer is named "Mesaj"; the work mode button says what it is and its value.
@@ -47,8 +48,8 @@
   // The page's language, for a reader's voice: v2's page does not say it.
   if (!document.documentElement.lang) document.documentElement.lang = tr ? "tr" : "en";
   const W = tr
-    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı", back: "Metni yazı kutusunda", held: "Gönderilmedi", sendNow: "Şimdi gönder" }
-    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue", back: "Its text is in the message box", held: "Not sent", sendNow: "Send now" };
+    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı", back: "Metni yazı kutusunda", held: "Gönderilmedi", sendNow: "Şimdi gönder", image: "Resim", file: "Dosya", sent: "Ekler", attached: "Eklendi", detached: "Kaldırıldı" }
+    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue", back: "Its text is in the message box", held: "Not sent", sendNow: "Send now", image: "Image", file: "File", sent: "Attachments", attached: "Attached", detached: "Removed" };
   const TOGGLE = '.io[data-act="toggle"] > .row:first-child > .lab';
   const SUB = '#log > .step > .sub-head[data-act="show-sub"]';
   // The buttons of the composer's bar that open the menu.
@@ -79,7 +80,7 @@
     const sign = (cls, mark, said) => `.diff .l.${cls} > .ln::before { content: "${mark}"; content: "${mark}" / "${said}"; }`;
     // v2 shows a copy button only under the pointer; one that has focus must be seen too. (By
     // an attribute as well: WebKit matches :focus only in the window that has the keyboard.)
-    const ring = "#bar button:focus-visible, #queue .q button:focus-visible, .diff .sb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }";
+    const ring = "#bar button:focus-visible, #queue .q button:focus-visible, #composer .fa-chip-x:focus-visible, .diff .sb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }";
     const still = "@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }";
     sheet.replaceSync(`${sign("a", "+", W.added)} ${sign("d", "−", W.removed)} button.copy:focus, button.copy[data-fa-focus] { opacity: 1; } ${ring} ${still}`);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
@@ -116,7 +117,10 @@
     for (const el of log.querySelectorAll(":scope > .user")) {
       const time = el.querySelector(":scope > time");
       set(el, "role", "article");
-      set(el, "aria-label", [W.you, time ? clean(time.textContent) : ""].filter(Boolean).join(", "));
+      // A message that is not the owner's own carries whose it is before its time (another
+      // agent's name, "Devir" for the hub's request): that is its name then, not "Sen".
+      const whose = time && time.querySelector(":scope > b");
+      set(el, "aria-label", whose ? clean(time.textContent) : [W.you, time ? clean(time.textContent) : ""].filter(Boolean).join(", "));
     }
     for (const el of log.querySelectorAll(":scope > .step")) {
       if (!el.querySelector(":scope > .md")) continue;
@@ -169,6 +173,18 @@
           set(up, "title", W.sendNow);
         }
       });
+    }
+    // Attachments (the chat pane's chips): their sign is a drawing, not a word; what went with
+    // a message is a list, each one named with what it is ("Resim: shot.png").
+    for (const el of document.querySelectorAll(".fa-chip-ic")) set(el, "aria-hidden", "true");
+    for (const row of log.querySelectorAll(".user > .fa-sent")) {
+      set(row, "role", "list");
+      set(row, "aria-label", W.sent);
+      for (const chip of row.querySelectorAll(":scope > .fa-chip")) {
+        const name = chip.querySelector(".fa-chip-nm");
+        set(chip, "role", "listitem");
+        set(chip, "aria-label", `${chip.classList.contains("image") ? W.image : W.file}: ${clean(name ? name.textContent : "")}`);
+      }
     }
     for (const el of document.querySelectorAll('button[data-act="settings"]')) set(el, "aria-label", `${W.settings}: ${clean(el.textContent)}`);
     for (const el of document.querySelectorAll(OPENERS)) {
@@ -310,6 +326,15 @@
   let ending = ""; // the outcome line that is shown
   let waiting = 0; // how many messages wait in the queue
   let tookBack = false; // the owner pressed a queued message's ✕
+  let attached = []; // the names of the images ready to go with the next message
+  let tookOff = false; // the owner pressed an attached image's ✕
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (e.target.closest && e.target.closest("#composer .fa-chip-x")) tookOff = true;
+    },
+    true,
+  );
   let held = 0; // how many of the queued messages, at the front, are held (the chat's `held`)
   let heldSaid = 0; // how many of them a reader was told of
   // The chat's header as the page gets it (v2 listens to the same message).
@@ -382,6 +407,15 @@
       takenBack = waitingTexts.find((t) => !texts.includes(t)) || null;
     }
     waitingTexts = texts;
+    // An image that is ready to go with the next message, and one the owner took off again
+    // (the ones that went with a message are in the log by then, and are not said).
+    const ready = Array.from(document.querySelectorAll("#composer .fa-attach .fa-chip.ready .fa-chip-nm"), (el) => clean(el.textContent));
+    const added = ready.filter((name, i) => ready.indexOf(name) === i && !attached.includes(name));
+    const gone = attached.filter((name) => !ready.includes(name));
+    if (added.length) said.push(`${W.attached}: ${added.join(", ")}`);
+    if (gone.length && tookOff) said.push(`${W.detached}: ${gone.join(", ")}`);
+    if (gone.length || added.length) tookOff = false;
+    attached = ready;
     // Held messages that are there now (the hub is back): a reader is told that they were not
     // sent.
     const kept = Math.min(held, count);

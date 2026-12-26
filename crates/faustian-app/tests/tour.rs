@@ -505,6 +505,16 @@ struct Words {
     taken: [&'static str; 2],
     summary: [&'static str; 2],
     no_summary: &'static str,
+    /// Attachments on the chat page: the tray's name, an image's ✕, what a reader is told when
+    /// one is ready or taken off, the note for a file that is no image, and what the ones
+    /// that went with a message are called.
+    tray: &'static str,
+    remove: &'static str,
+    attached: &'static str,
+    detached: &'static str,
+    only_images: &'static str,
+    sent: &'static str,
+    image: &'static str,
     /// A message that waited when the hub ended: its word, and its ↑'s name.
     held: &'static str,
     send_now: &'static str,
@@ -532,6 +542,13 @@ const TR: Words = Words {
     taken: ["", " (claude) sohbetinden devralındı: merhaba"],
     summary: ["Devir, ", " sohbetinin yazdığı özetle yapıldı."],
     no_summary: " özet yazamadı. Dökümü bu sohbet kendisi özetliyor.",
+    tray: "Eklenen resimler",
+    remove: "Kaldır",
+    attached: "Eklendi",
+    detached: "Kaldırıldı",
+    only_images: "Şimdilik yalnız resim",
+    sent: "Ekler",
+    image: "Resim",
     held: "Gönderilmedi",
     send_now: "Şimdi gönder",
     lost: "hub: bağlantı koptu, yeniden bağlanıyor…",
@@ -556,6 +573,13 @@ const EN: Words = Words {
     taken: ["Taken over from ", " (claude): merhaba"],
     summary: ["The handover is a summary ", " wrote."],
     no_summary: " could not write a summary. This chat summarizes the transcript itself.",
+    tray: "Attached images",
+    remove: "Remove",
+    attached: "Attached",
+    detached: "Removed",
+    only_images: "Only images",
+    sent: "Attachments",
+    image: "Image",
     held: "Not sent",
     send_now: "Send now",
     lost: "hub: the connection dropped, connecting again…",
@@ -1077,10 +1101,16 @@ fn hand_over(d: &Driven, account: &str, way: &str) -> Result<(), String> {
         json!(account)
     ))?;
     d.there("shell", ".fa-handover button.o[data-way]")?;
-    d.shell(&format!(
-        "document.querySelector('.fa-handover button.o[data-way={}]').click(); return true;",
+    let pressed = d.shell(&format!(
+        "const b = document.querySelector('.fa-handover button.o[data-way={}]'); \
+         if (b.disabled) return b.textContent; b.click(); return true;",
         json!(way)
     ))?;
+    if pressed != true {
+        return Err(format!(
+            "the menu does not let {way:?} be pressed: {pressed}"
+        ));
+    }
     Ok(())
 }
 
@@ -1109,6 +1139,9 @@ fn handed_over_with_a_summary(w: &Words) {
         event(d, "ready", 0)?;
         d.start_chat()?;
         say(d, "merhaba", "echo: merhaba")?;
+        // (The list knows a moment after the chat's page that the turn is over; the menu, which
+        // is the list's page's, lets "Özetle" be pressed only then.)
+        d.there("shell", "#root .inbox .list > .it.on .l3:not(:has(.dot))")?;
 
         // 1. Its agent writes the summary: the new chat, on the other account, says whom it
         // took over from and that the summary is that chat's.
@@ -1132,6 +1165,34 @@ fn handed_over_with_a_summary(w: &Words) {
         text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 2")?;
         // The summary is its first message, and it is answered.
         d.there("chat", "#log > .step > .md")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        // In the old chat the request for the summary stands among the user's messages with
+        // whose it is: the hub's, not the user's ("Devir" / "Handover", not "Sen" / "You").
+        let t = d.last_seq()?;
+        d.shell(&format!(
+            "{} row.focus(); row.click(); return true;",
+            row("Chat 1")
+        ))?;
+        event(d, "chat_ready", t)?;
+        d.there("chat", "#log > .user ~ .user")?;
+        let asked = d.chat(
+            "return [...document.querySelectorAll('#log > .user')].map((u) => \
+               [u.getAttribute('aria-label'), (u.querySelector('time > b') || {}).textContent || '']);",
+        )?;
+        let label = if w.lang == "tr" { "Devir" } else { "Handover" };
+        assert!(
+            asked[1][1] == label
+                && asked[1][0].as_str().is_some_and(|n| n.starts_with(label))
+                && asked[0][1] == ""
+                && asked[0][0].as_str().is_some_and(|n| !n.starts_with(label)),
+            "the old chat's messages, as a reader names them: {asked}"
+        );
+        let t = d.last_seq()?;
+        d.shell(&format!(
+            "{} row.focus(); row.click(); return true;",
+            row("Chat 2")
+        ))?;
+        event(d, "chat_ready", t)?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
         // 2. While the chat's turn runs it cannot write a summary: the menu says so on
@@ -1181,6 +1242,7 @@ fn handed_over_with_a_summary(w: &Words) {
         )?;
         d.call("island.click", json!({"selector": "#go"}))?;
         d.there("chat", "#log > .notice.fa-failed")?;
+        text_in(d, "shell", "#root .inbox .list > .it.on .l3", "Yarım kaldı")?;
         let t = d.last_seq()?;
         hand_over(d, "claude", "summary")?;
         let called = event(d, "chat_call", t)?;
@@ -1252,6 +1314,150 @@ fn nothing_of_the_machine_reaches_the_app_of_a_test() {
              .map((n) => n.dataset.what);",
         )?;
         assert_eq!(lacks, json!(["node", "adapter", "claude"]));
+        Ok(())
+    });
+}
+
+/// An image goes with a message. A file that is no image is not taken, and the box says so. An
+/// image pasted into the box, or dropped on the chat, is a chip above it, named, with a ✕ that
+/// says what it takes off;
+/// a reader is told when it is ready and when one is taken off. Sent, the agent gets the image,
+/// and the message shows it as a list of what went with it, each named with what it is.
+#[test]
+fn a_message_takes_an_image_with_it() {
+    an_image_with_a_message(&TR);
+}
+
+#[test]
+fn an_english_users_message_takes_an_image_with_it() {
+    an_image_with_a_message(&EN);
+}
+
+fn an_image_with_a_message(w: &Words) {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    // A file of `kind` named `name` pasted into the message box (eight bytes of it).
+    let paste = |d: &Driven, name: &str, kind: &str| {
+        d.chat(&format!(
+            "const dt = new DataTransfer(); \
+             dt.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], {}, \
+               {{ type: {} }})); \
+             const e = new ClipboardEvent('paste', \
+               {{ bubbles: true, cancelable: true, clipboardData: dt }}); \
+             document.getElementById('input').dispatchEvent(e); return true;",
+            json!(name),
+            json!(kind)
+        ))
+    };
+    // The tray as a reader gets it: its role and name, and each chip's role, text and ✕.
+    let tray = |d: &Driven| {
+        d.chat(
+            "const t = document.querySelector('#composer .fa-attach'); \
+             return [t.getAttribute('role'), t.getAttribute('aria-label'), \
+               [...t.querySelectorAll('.fa-chip')].map((c) => [c.getAttribute('role'), \
+                 c.querySelector('.fa-chip-nm').textContent, \
+                 c.querySelector('.fa-chip-ic').getAttribute('aria-hidden'), \
+                 c.querySelector('.fa-chip-x').getAttribute('aria-label')])];",
+        )
+    };
+    driven_on(&s, &drv, Some(w.locale), "quit", |d| {
+        event(d, "hub_ready", 0)?;
+        event(d, "ready", 0)?;
+        d.start_chat()?;
+        hear(d)?;
+
+        // A file that is no image: not taken, and the box says why, as a status.
+        paste(d, "notes.pdf", "application/pdf")?;
+        let note = text_in(
+            d,
+            "chat",
+            "#composer .fa-attach-note[role=\"status\"]",
+            w.only_images,
+        )?;
+        assert!(note.contains("PNG"), "{note}");
+        assert_eq!(tray(d)?[2], json!([]), "no chip for it");
+
+        // An image: a named chip, and a reader is told.
+        paste(d, "shot.png", "image/png")?;
+        d.there("chat", "#composer .fa-attach .fa-chip.ready")?;
+        let off = |name: &str| format!("{}: {name}", w.remove);
+        assert_eq!(
+            tray(d)?,
+            json!([
+                "list",
+                w.tray,
+                [["listitem", "shot.png", "true", off("shot.png")]]
+            ])
+        );
+        heard(d, &format!("{}: shot.png", w.attached))?;
+
+        // A second one, taken off with its ✕: the keyboard is in the message box again.
+        paste(d, "other.png", "image/png")?;
+        d.there(
+            "chat",
+            "#composer .fa-attach .fa-chip.ready ~ .fa-chip.ready",
+        )?;
+        heard(d, &format!("{}: other.png", w.attached))?;
+        d.chat(
+            "const x = [...document.querySelectorAll('#composer .fa-chip')]\
+               .find((c) => c.textContent.includes('other.png')).querySelector('.fa-chip-x'); \
+             x.focus(); x.click(); return true;",
+        )?;
+        heard(d, &format!("{}: other.png", w.detached))?;
+        assert_eq!(
+            d.chat(
+                "return [document.querySelectorAll('#composer .fa-chip').length, \
+                 document.activeElement.id];"
+            )?,
+            json!([1, "input"])
+        );
+
+        // An image dropped on the chat is taken the same way.
+        d.chat(
+            "const dt = new DataTransfer(); \
+             dt.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], \
+               'dropped.png', { type: 'image/png' })); \
+             for (const kind of ['dragenter', 'dragover', 'drop']) \
+               document.getElementById('log').dispatchEvent(new DragEvent(kind, \
+                 { bubbles: true, cancelable: true, dataTransfer: dt })); return true;",
+        )?;
+        d.there(
+            "chat",
+            "#composer .fa-attach .fa-chip.ready ~ .fa-chip.ready",
+        )?;
+        heard(d, &format!("{}: dropped.png", w.attached))?;
+        assert_eq!(
+            tray(d)?[2],
+            json!([
+                ["listitem", "shot.png", "true", off("shot.png")],
+                ["listitem", "dropped.png", "true", off("dropped.png")]
+            ])
+        );
+
+        // Sent: the agent got the two images, and the message lists what went with it.
+        say(d, "bak", "[image image/png, 8 bytes]")?;
+        let went = d.chat(
+            "const u = [...document.querySelectorAll('#log .user')].pop(); \
+             const row = u.querySelector('.fa-sent'); \
+             return [row.getAttribute('role'), row.getAttribute('aria-label'), \
+               [...row.querySelectorAll('.fa-chip')].map((c) => \
+                 [c.getAttribute('role'), c.getAttribute('aria-label')]), \
+               document.querySelectorAll('#composer .fa-attach .fa-chip').length];",
+        )?;
+        assert_eq!(
+            went,
+            json!([
+                "list",
+                w.sent,
+                [
+                    ["listitem", format!("{}: shot.png", w.image)],
+                    ["listitem", format!("{}: dropped.png", w.image)]
+                ],
+                0
+            ])
+        );
+        no_turkish_left(d, w, "with an image sent")?;
         Ok(())
     });
 }
