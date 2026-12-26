@@ -140,6 +140,9 @@ impl Driver {
         // A hidden macOS window gets no frames of its own.
         #[cfg(target_os = "macos")]
         self.hosts.pump();
+        // macOS: a web view that never started is made anew (`Hosts::remake_dead`).
+        #[cfg(target_os = "macos")]
+        self.hosts.remake_dead();
     }
 
     async fn pause(&self, d: Duration) {
@@ -1136,6 +1139,8 @@ fn times_json(island: &Island) -> Value {
         // How often the host loaded the page again (a page that did not start in time, or
         // whose web content process ended). Never silent: each time is in `life` too.
         "restarts": island.restarts,
+        // How often the host made the web view anew because loading again did not help.
+        "remade": island.remade,
     })
 }
 
