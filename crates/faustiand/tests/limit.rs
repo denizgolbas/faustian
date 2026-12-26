@@ -305,5 +305,22 @@ async fn an_account_says_what_its_agent_last_said_of_its_rate_limit() {
     assert!(rl.get("utilization").is_none(), "{row}");
     assert!(rl["seenAt"].as_i64().is_some_and(|t| t > 0), "{row}");
     assert!(row.get("limit").is_none(), "{row}");
+
+    // As Claude Code 2 says it, the use only in its windows: the type's window's is the use, and
+    // each window is there for both bars.
+    send(&c, &chat, "rate-windows").await;
+    row_until(&c, &chat, |r| r["outcome"] == "done").await;
+    let row = account(&c, "claude").await;
+    let rl = &row["rateLimit"];
+    assert_eq!(
+        (&rl["status"], &rl["type"], &rl["utilization"]),
+        (&json!("allowed"), &json!("seven_day"), &json!(0.23)),
+        "{row}"
+    );
+    assert_eq!(rl["windows"]["five_hour"]["utilization"], 0.5, "{row}");
+    assert_eq!(
+        rl["windows"]["seven_day"]["resetsAt"], 1_830_297_600_000i64,
+        "{row}"
+    );
     stop(c, &root).await;
 }

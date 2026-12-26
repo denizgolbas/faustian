@@ -117,6 +117,15 @@ fn the_op_table_is_complete() {
     assert_eq!(SCHEMA_HASH.len(), 64);
     // Every op has a cli block (ops_coverage).
     assert!(OPS.iter().all(|o| !matches!(o.cli, Cli::None(""))));
+    // An account's rate limit says each window its agents said, for both bars.
+    let accounts = op("accounts.list").unwrap();
+    assert!(
+        accounts
+            .description
+            .contains("windows: each window by its type"),
+        "{}",
+        accounts.description
+    );
     // A new chat's default name is in the hub's language (FAUSTIAN_LANG).
     let nickname = op("agent.start")
         .unwrap()

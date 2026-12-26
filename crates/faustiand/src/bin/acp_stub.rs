@@ -54,7 +54,9 @@
 //! one containing "rate-rejected" fails its turn with "Internal error" and the data
 //! `{errorKind: "rate_limit", rateLimit: {status: rejected, seven_day, 1830297600}}` (no limit
 //! in its words). One containing "rate-passed" sends a `usage_update` whose `_claude/rateLimit`
-//! is rejected (seven_day, utilization 1) with a reset long past (1767225600).
+//! is rejected (seven_day, utilization 1) with a reset long past (1767225600). One containing
+//! "rate-windows" sends one as Claude Code 2 does, the use only in `unifiedWindows` (allowed,
+//! seven_day; seven_day 0.23 and five_hour 0.5, each with its reset).
 //!
 //! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
@@ -401,6 +403,18 @@ fn main() {
                         "update": {"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
                             "_meta": {"_claude/rateLimit": {"status": "allowed_warning",
                                 "rateLimitType": "five_hour", "utilization": 0.8, "resetsAt": 1830297600}}}}}),
+                    );
+                }
+                if cue.contains("rate-windows") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
+                            "_meta": {"_claude/rateLimit": {"status": "allowed",
+                                "rateLimitType": "seven_day", "resetsAt": 1830297600,
+                                "overageStatus": "rejected", "isUsingOverage": false,
+                                "unifiedWindows": {
+                                    "seven_day": {"utilization": 0.23, "resetsAt": 1830297600, "status": "allowed"},
+                                    "five_hour": {"utilization": 0.5, "resetsAt": 1830297600, "status": "allowed"}}}}}}}),
                     );
                 }
                 if cue.contains("rate-passed") {
