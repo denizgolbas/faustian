@@ -96,9 +96,19 @@
     const r = anchor && anchor.isConnected ? anchor.getBoundingClientRect() : { left: 16, bottom: 16, top: 16 };
     const w = menu.offsetWidth;
     const h = menu.offsetHeight;
-    menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+    let left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
     const below = r.bottom + 4;
-    menu.style.top = `${below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : below}px`;
+    const top = below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : below;
+    // The chat's island lies over its place in the middle column and would cover the menu: one
+    // that would reach into it goes beside it, to its right (over the right panel) or its left.
+    const slot = document.querySelector("#root .ajan .slot");
+    const s = slot ? slot.getBoundingClientRect() : null;
+    if (s && s.width > 1 && left < s.right && left + w > s.left && top < s.bottom && top + h > s.top) {
+      if (s.right + 4 + w <= window.innerWidth - 8) left = s.right + 4;
+      else if (s.left - 4 - w >= 8) left = s.left - 4 - w;
+    }
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
     open = menu;
     document.addEventListener("mousedown", onOutside, true);
     document.addEventListener("keydown", onKey, true);

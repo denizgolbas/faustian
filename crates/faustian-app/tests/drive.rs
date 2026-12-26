@@ -1108,13 +1108,23 @@ fn the_shells_handover_opens_the_chats_account_menu() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
-        // The menu's rows as "name|why|disabled".
+        // The menu's rows as "name|why|disabled"; the menu is not where the chat's island lies
+        // over the shell (it would be covered).
         let menu = || -> Result<Value, String> {
             r.call(
                 "island.wait_for",
                 json!({"island": "shell", "selector": ".fa-handover button.o", "timeout_ms": 20000}),
             )
             .map_err(|e| format!("no hand-over menu: {e}"))?;
+            let clear = shell(
+                "const m = document.querySelector('.fa-handover').getBoundingClientRect(); \
+                 const slot = document.querySelector('#root .ajan .slot'); \
+                 const s = slot ? slot.getBoundingClientRect() : null; \
+                 if (!s || s.width < 1) return 'no chat place'; \
+                 return m.left < s.right && m.right > s.left && m.top < s.bottom && m.bottom > s.top \
+                   ? 'under the chat' : 'clear';",
+            )?;
+            assert_eq!(clear, "clear");
             shell(
                 "return [...document.querySelectorAll('.fa-handover button.o')].map((o) => \
                    [o.querySelector('.fa-h-name').textContent, \
