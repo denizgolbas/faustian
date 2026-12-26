@@ -30,6 +30,10 @@
 //   period are choices like the dialog's; a chat's name in "En çok kullanan sohbetler" is a
 //   link. When the view opens focus goes to its list, and back to what opened it when it
 //   closes (Escape, v2's key).
+// - The first screen (no chat yet: what to install, how to sign in) is the chat column's part
+//   while it is there: its command lines are Tab stops, and one that has focus is selected, to
+//   be copied.
+// - An alert line at the page's foot (a refused call) is closed with Escape.
 // - ⌘⌥J (the key table's `chat.search`) comes the same way, as msg: {search: true}: focus goes
 //   to the search box that is shown.
 // - ⌘1…⌘9 (the key table's `agent.goto`) come from the host as shell.pageMsg {page: "focus",
@@ -40,7 +44,7 @@
   // The agents view's columns, and the history view's.
   const PARTS = {
     inbox: "#root aside.panel.inbox, #root aside.panel.hs-list",
-    head: "#root section.panel.chat .chead, #root section.panel.hs-cen",
+    head: "#root section.panel.chat .chead, #root section.panel.chat > .none.fa-signin, #root section.panel.hs-cen",
     ctx: "#root aside.panel.ctxp, #root aside.panel.hs-rp",
   };
   F.start({ reserved: [] }, { escape: false, parts: PARTS });
@@ -205,7 +209,20 @@
     if (el) el.focus({ preventScroll: true });
   }
 
+  // The first screen's command lines (what to install, how to sign in: the app's firstrun.js)
+  // are stops, so that a keyboard reaches them. One that has focus is selected whole: Copy (⌘C,
+  // the Edit menu) then takes the command, with no mouse to drag over it.
+  const COMMANDS = "#root .none.fa-signin .fa-cmd";
+  document.addEventListener("focusin", (e) => {
+    if (!e.target.matches || !e.target.matches(COMMANDS)) return;
+    window.getSelection().selectAllChildren(e.target);
+  });
+  document.addEventListener("focusout", (e) => {
+    if (e.target.matches && e.target.matches(COMMANDS)) window.getSelection().removeAllRanges();
+  });
+
   function redrawn() {
+    for (const el of document.querySelectorAll(COMMANDS)) if (el.tabIndex !== 0) el.tabIndex = 0;
     dressLayers();
     const all = dress();
     const L = layer();
@@ -317,6 +334,16 @@
     const chord = F.chordOf(e);
     const L = layer();
     if (L) return layerKey(e, chord, L);
+    // The alert line at the page's foot (a call the hub refused: the app's rowmenu.js) takes no
+    // focus, and its "Kapat" is in no column. Escape closes it, before anything else Escape
+    // would do here.
+    const said = chord === "escape" ? document.querySelector(".fa-notice button") : null;
+    if (said) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      said.click();
+      return;
+    }
     const chat = e.target.closest ? e.target.closest(CHATS) : null;
     if (chat && (chord === "shift-f10" || e.key === "ContextMenu")) {
       // v2 opens the row's menu on a right click, where the pointer is.

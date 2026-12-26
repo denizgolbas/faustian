@@ -164,6 +164,35 @@ fn a_chat_a_limit_stopped_says_when_it_opens_in_v2s_words() {
     );
 }
 
+/// A chat whose agent never started (faustiand's outcome `not_started`) is listed as such, with
+/// the code of the notice that says why in a few words; not "Yarım kaldı" with "Devam et", which
+/// had no turn to go on with.
+#[test]
+fn a_chat_whose_agent_never_started_is_listed_as_not_started_and_why() {
+    let mut c = summary();
+    c["state"] = json!("failed");
+    c["outcome"] = json!("not_started");
+    c["notStarted"] = json!("sign_in_needed");
+    let row = chat_row(&c);
+    assert_eq!(row["outcome"], "not_started");
+    assert_eq!(row["outcomeText"], "Başlamadı · giriş gerekli");
+    for (code, why) in [
+        ("agent_did_not_start", "ajan açılmadı"),
+        ("agent_too_slow", "ajan geç kaldı"),
+        ("start_failed", "başlatma hatası"),
+        ("session_failed", "oturum açılamadı"),
+        ("auto_mode_stuck", "otomatik mod açılamadı"),
+    ] {
+        c["notStarted"] = json!(code);
+        assert_eq!(chat_row(&c)["outcomeText"], format!("Başlamadı · {why}"));
+    }
+    // A code the shell does not know yet, or none: the words alone, nothing made up.
+    c["notStarted"] = json!("something_new");
+    assert_eq!(chat_row(&c)["outcomeText"], "Başlamadı");
+    c.as_object_mut().unwrap().remove("notStarted");
+    assert_eq!(chat_row(&c)["outcomeText"], "Başlamadı");
+}
+
 #[test]
 fn a_chat_kept_from_an_earlier_run_is_listed_as_sleeping() {
     let mut c = summary();
@@ -1375,12 +1404,13 @@ fn a_folder_picked_in_the_dialog_is_listed_first_and_the_agent_starts_there() {
     assert!(pane.folder_picked(Some("  ".into())).is_empty());
 
     // Picked: the open dialog gets it as v2's `newPlace` (it lists it first and picks it).
+    // Whether it is a git folder is not known: no branch, so no new worktree offered.
     let out = pane.folder_picked(Some("/w/other".into()));
     let m = page_msg(&out);
     assert_eq!(m["msg"]["op"], "newPlace");
     assert_eq!(
         m["msg"]["place"],
-        json!({"path": "/w/other", "name": "other", "shown": "/w/other", "branch": "", "agents": 0})
+        json!({"path": "/w/other", "name": "other", "shown": "/w/other", "branch": null, "agents": 0})
     );
     // The page then starts with it as `cwd`: the agent works there.
     let out = pane.on_page(&area(
@@ -1778,6 +1808,75 @@ fn the_dialogs_new_worktree_goes_to_agent_start() {
         Some(Some("/root/worktrees/repo-1".into())),
         "{out:?}"
     );
+}
+
+/// "Çalışma yeri" is for a git folder only: a picked folder the host found in a repository
+/// is offered a new worktree (its branch "", v2's "git"), another one not (null, "git yok"); one
+/// the hub lists is as the hub knows it.
+#[test]
+fn a_picked_folder_is_offered_a_new_worktree_only_in_a_repository() {
+    let mut pane = ShellPane::new("/w/app", "/v2/tools/");
+    pane.on_page_ready();
+    let branch = |out: &[Out]| page_msg(out)["msg"]["place"]["branch"].clone();
+    assert_eq!(
+        branch(&pane.folder_picked_in(Some("/w/repo".into()), true)),
+        json!("")
+    );
+    assert_eq!(
+        branch(&pane.folder_picked_in(Some("/w/plain".into()), false)),
+        Value::Null
+    );
+    // The next dialog lists them so too.
+    let out = pane.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let places = page_msg(&out)["msg"]["data"]["places"].clone();
+    let of = |path: &str| {
+        places
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["path"] == path)
+            .map(|p| p["branch"].clone())
+    };
+    assert_eq!(of("/w/repo"), Some(json!("")));
+    assert_eq!(of("/w/plain"), Some(Value::Null));
+    assert_eq!(
+        of("/w/app"),
+        Some(Value::Null),
+        "the app's folder, not known either"
+    );
+}
+
+/// A chat working in a worktree the hub made (`places.list`'s `worktrees`): its card's chip
+/// names the repository, and the shown one's branch is beside it (v2's `project`, the panel's
+/// `branch`).
+#[test]
+fn a_chat_in_a_worktree_shows_its_repository_and_branch() {
+    let s = Shell {
+        chats: vec![
+            json!({"key": "hub:1", "nickname": "Chat 1", "state": "idle", "account": "work",
+                "folder": "/root/worktrees/app-1/src"}),
+            json!({"key": "hub:2", "nickname": "Chat 2", "state": "idle", "account": "work",
+                "folder": "/w/app"}),
+        ],
+        shown: Some("hub:1".into()),
+        detail: json!({"id": "hub:1", "changes": [], "subagents": []}),
+        worktrees: vec![
+            json!({"folder": "/root/worktrees/app-1", "branch": "faustian/app-1",
+            "repo": "/w/app", "chats": 1}),
+        ],
+        ..Shell::default()
+    };
+    let st = s.state();
+    assert_eq!(st["chats"][0]["project"], "app");
+    assert_eq!(st["chats"][1]["project"], "", "not in a worktree");
+    assert_eq!(st["areaData"]["detail"]["branch"], "faustian/app-1");
+    // Another chat shown: no branch from the first's worktree.
+    let other = Shell {
+        shown: Some("hub:2".into()),
+        detail: json!({"id": "hub:2", "changes": [], "subagents": []}),
+        ..s
+    };
+    assert!(other.state()["areaData"]["detail"].get("branch").is_none());
 }
 
 #[test]

@@ -151,7 +151,7 @@
   }
 
   /** Where a chat's work stands once its turn is over (chatoutcome.js), when it is not finished. */
-  const OUTCOME_TAG = { children: ['run', 'ALT İŞLER'], interrupted: ['wait', 'YARIM KALDI'], limit: ['err', 'LİMİT DOLDU'] };
+  const OUTCOME_TAG = { children: ['run', 'ALT İŞLER'], interrupted: ['wait', 'YARIM KALDI'], limit: ['err', 'LİMİT DOLDU'], not_started: ['err', 'BAŞLAMADI'] };
   const STATE_TAG = { permission: ['wait', 'BEKLİYOR'], running: ['run', 'ÇALIŞIYOR'], starting: ['run', 'BAŞLIYOR'], idle: ['idle', 'BOŞTA'], sleeping: ['idle', 'UYUYOR'], ended: ['idle', 'BİTTİ'], failed: ['idle', 'HATA'] };
   function agentCard(c) {
     const card = el('div', `card ag${c.state === 'ended' ? ' done' : ''}`);
@@ -369,7 +369,7 @@
     for (const c of s.chats) { c.done = c.state === 'idle' && !c.asking && finished(c) && c.trail.length > 0 && c.last && Date.now() - c.last < 30 * 60000 && archived[c.id] !== c.last; }
     // An agent's chat (chattree.js) folds into the card of the owner's chat that started it while
     // that one is on the board too; otherwise it has its own card, saying who started it.
-    const isBusy = (c) => c.state === 'running' || c.state === 'permission' || c.asking || c.done || ['children', 'interrupted', 'limit'].includes(c.outcome);
+    const isBusy = (c) => c.state === 'running' || c.state === 'permission' || c.asking || c.done || ['children', 'interrupted', 'limit', 'not_started'].includes(c.outcome);
     const byId = new Map(s.chats.map((c) => [c.id, c]));
     const folded = (c) => !!(c.under && byId.has(c.under) && isBusy(byId.get(c.under)));
     const busy = s.chats.filter((c) => isBusy(c) && !folded(c));

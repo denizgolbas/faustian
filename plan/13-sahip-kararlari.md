@@ -509,3 +509,14 @@ Sahibin çift tıklayıp deneyebileceği, imzasız bir `.app` yerelde üretilir.
 - Veri kökü `~/.faustian-preview` olarak kalır.
 - Yalnızca `target/` altına yazılır; `/Applications`'a kopyalanmaz, yüklenmez, etiketlenmez.
 - Sahibe kalan kararlar: gerçek sürümün kimliği ve veri kökü, Developer ID imzası, notarization, sürüm numarası, dağıtım.
+
+### v2 sayfa kopyalarında değişiklik (koordinatör kararı, 26 Aralık)
+
+`crates/faustian-app/assets/v2` v2'nin sayfalarının kopyasıdır. Bugüne kadar hiç değiştirilmedi; #444 ile ilk kez iki satır
+değişti (hiç başlamamış sohbetin "Başlamadı" satırı).
+
+- Karar: kopyalar v3'ündür ve değiştirilebilir, ama yalnız v3'ün kendi dosyalarından (`compat.js`, `app.css`, `a11y.js`)
+  yapılamayan şey için ve en küçük değişiklikle.
+- Her değişiklik `assets/v2/README.md`'deki "Burada değişenler" listesine yazılır (dosya, ne, hangi PR); v2'den yeniden
+  kopyalama yapılırsa bu liste yeniden uygulanır.
+- v2'nin kendisine (`main`) dokunulmaz.

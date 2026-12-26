@@ -250,13 +250,24 @@ impl ShellPane {
     /// open dialog lists it first and picks it (v2's `newPlace`), so the agent starts there;
     /// the next dialog lists it too.
     pub fn folder_picked(&mut self, path: Option<String>) -> Vec<Out> {
+        self.folder_picked_in(path, false)
+    }
+
+    /// [`Self::folder_picked`], the host having looked whether the folder is in a git repository
+    /// (`git`): one that is offers a new worktree in the dialog.
+    pub fn folder_picked_in(&mut self, path: Option<String>, git: bool) -> Vec<Out> {
         let Some(path) = path.filter(|p| !p.trim().is_empty()) else {
             return vec![];
         };
+        self.shell.git_picked.retain(|p| *p != path);
+        if git {
+            self.shell.git_picked.insert(0, path.clone());
+            self.shell.git_picked.truncate(PICKED_MAX);
+        }
         self.picked.retain(|p| *p != path);
         self.picked.insert(0, path.clone());
         self.picked.truncate(PICKED_MAX);
-        let place = state::place(&path);
+        let place = self.shell.place_card(&path);
         self.to_page(state::area_msg(json!({ "op": "newPlace", "place": place })))
             .into_iter()
             .collect()
@@ -865,7 +876,10 @@ impl ShellPane {
                     (Waiting::Changes { .. }, Err(_)) => vec![],
                     (Waiting::Places, Ok(v)) => {
                         self.shell.places = state::hub_places(&v);
-                        vec![]
+                        self.shell.worktrees =
+                            v["worktrees"].as_array().cloned().unwrap_or_default();
+                        // A chat in one of them shows its repository and branch.
+                        self.state().into_iter().collect()
                     }
                     // The app's folder and the picked ones are still offered.
                     (Waiting::Places, Err(_)) => vec![],

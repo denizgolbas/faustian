@@ -265,7 +265,8 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
 
 /// A chat on an account that is not signed in never starts: under the hub's notice (the
 /// command to sign in, then send again) the page offers nothing else, neither "Yarım kaldı ·
-/// Devam et" nor "Yeniden başlat" (no work had begun). With no stand-in agent: the hub checks
+/// Devam et" nor "Yeniden başlat" (no work had begun), and its row in the list says "Başlamadı ·
+/// giriş gerekli" (the hub's outcome not_started). With no stand-in agent: the hub checks
 /// the sign-in only for the real one, and never gets as far as starting it.
 #[test]
 fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
@@ -296,6 +297,25 @@ fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
         assert!(
             !offered["tail"].as_str().unwrap_or("").contains("outcome"),
             "{offered}"
+        );
+        // Its row in the list says it never started and why, with nothing to go on with.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l3",
+                "text": "Başlamadı · giriş gerekli", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the row does not say it never started: {e}"))?;
+        let row = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const l = document.querySelector('#root .ajan .list .it .l3'); \
+                return JSON.stringify({ text: l.textContent, onward: !!l.querySelector('.onward') });"}),
+        )?;
+        let row: Value = serde_json::from_str(row.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {row}"))?;
+        assert_eq!(row["onward"], false, "{row}");
+        assert!(
+            !row["text"].as_str().unwrap_or("").contains("Yarım kaldı"),
+            "{row}"
         );
         Ok(())
     })();
@@ -2603,9 +2623,10 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
     r.end(steps, "quit");
 }
 
-/// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder): the hub makes a new
-/// worktree of the folder's repository, with a branch of its own naming (so v2's field for a
-/// branch name is not shown), and the chat works there.
+/// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder; a folder in no
+/// repository has no such choice): the hub makes a new worktree of the folder's repository, with
+/// a branch of its own naming (so v2's field for a branch name is not shown), and the chat works
+/// there; its card names the repository and that branch.
 #[test]
 fn the_dialogs_new_worktree_is_where_the_chat_works() {
     let s = Scratch::new();
@@ -2626,6 +2647,8 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
     };
     git(&["init", "-q"]);
     git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    let plain = s.work().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let steps = (|| {
@@ -2648,7 +2671,23 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         )?;
         assert_eq!(pressed, "pressed");
         r.event("pick_folder", after)?;
+        // A folder in no repository first: no "Çalışma yeri" (a worktree is of a repository).
+        r.call("folder.pick", json!({"path": plain.display().to_string()}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+                "text": "plain", "timeout_ms": 10000}),
+        )?;
+        let wt = shell("return !!document.querySelector('.na-modal .opts > .wt');")?;
+        assert_eq!(
+            wt, false,
+            "a folder in no repository offers no new worktree"
+        );
         r.call("folder.pick", json!({"path": repo.display().to_string()}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .opts > .wt", "timeout_ms": 10000}),
+        )?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
@@ -2683,6 +2722,20 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         drawn(&r, "echo: burada")?;
         let branches = git(&["branch", "--list", "faustian/*"]);
         assert!(branches.contains("faustian/repo-"), "{branches}");
+        // Its card names the repository and the worktree's branch.
+        let chip = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .chead .chips",
+                    "until": "const c = [...document.querySelectorAll('#root .ajan .chead .chips .chip')]\
+                       .map(c => c.textContent).find(t => t.includes('faustian/repo-')); return c || null;",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the card does not name the worktree's branch: {e}"))?;
+        assert!(
+            chip["text"].as_str().is_some_and(|t| t.starts_with("repo")),
+            "{chip}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
