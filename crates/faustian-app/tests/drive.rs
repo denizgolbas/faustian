@@ -5123,6 +5123,12 @@ fn a_chat_the_hub_says_is_at_work_closes_after_durdur_ve_kapat() {
         let key = chat(&r, "merhaba")?;
         send(&r, "slow")?;
         drawn(&r, "slow line 1")?;
+        // Its row is drawn first: "Vazgeç keeps it" counts it (the chat may be there before it).
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no row: {e}"))?;
         // As a ✕ that did not ask (the row not at work by its look): close without stop.
         let close = format!(
             "window.faustianShell.post({{type: 'areaMsg', area: 'ajanlar', \
