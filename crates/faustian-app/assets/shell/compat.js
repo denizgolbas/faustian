@@ -100,14 +100,16 @@
   new MutationObserver(tell).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 
   // A changed file's row in the right panel shows the card of the file's last change in the chat
-  // (fa-shell-pane, #435), not the file in an editor: its tip says so, in the page's language
-  // (v2 puts "Kodda aç" on it, and draws the rows anew with each state).
-  const fileTip = (document.documentElement.lang || "tr").toLowerCase().startsWith("tr")
-    ? "Son düzenlemesine git"
-    : "Go to its last change";
+  // (fa-shell-pane, #435), not the file in an editor, and a subagent's row (`.fa-sub`, its
+  // `openSub`) its box: their tips say so, in the page's language (v2 puts "Kodda aç" on a file's,
+  // and draws the rows anew with each state).
+  const tr = (document.documentElement.lang || "tr").toLowerCase().startsWith("tr");
+  const fileTip = tr ? "Son düzenlemesine git" : "Go to its last change";
+  const subTip = tr ? "Sohbetteki kutusuna git" : "Go to its box in the chat";
   new MutationObserver(() => {
     for (const f of document.querySelectorAll("#root .ctxp .file")) {
-      if (f.title !== fileTip) f.title = fileTip;
+      const tip = f.classList.contains("fa-sub") ? subTip : fileTip;
+      if (f.title !== tip) f.title = tip;
     }
   }).observe(document.body, { subtree: true, childList: true });
 

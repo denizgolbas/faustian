@@ -661,6 +661,24 @@ impl ShellPane {
         }))
     }
 
+    /// A subagent row of the shown chat's right panel: the chat shows its box (one the panel does
+    /// not list, or of another chat, shows nothing).
+    fn reveal_sub(&self, chat: &str, item: &str) -> Option<Out> {
+        if self.shell.shown.as_deref() != Some(chat) || self.shell.detail["id"] != chat {
+            return None;
+        }
+        self.shell.detail["subagents"]
+            .as_array()?
+            .iter()
+            .any(|s| s["id"] == item)
+            .then(|| {
+                Out::App(App::Reveal {
+                    chat: chat.into(),
+                    item: item.into(),
+                })
+            })
+    }
+
     /// The account picked in the hand-over menu: `chat.handover` (a closed chat is opened again
     /// first), with the way picked there (`way`, none: the hub's default); one the menu did not
     /// let be picked is not asked for.
@@ -982,6 +1000,7 @@ impl ShellPane {
                 self.hand_over(&self.key_of(&chat), &account, way)
             }
             Ask::OpenFile { chat, path } => self.reveal_file(&chat, &path).into_iter().collect(),
+            Ask::OpenSub { chat, item } => self.reveal_sub(&chat, &item).into_iter().collect(),
             Ask::Earlier { account, cwd } => {
                 vec![self.call(
                     "chats.history",

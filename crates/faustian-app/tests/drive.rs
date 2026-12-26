@@ -2439,6 +2439,32 @@ fn the_right_panel_lists_the_chats_subagents() {
                 return [...document.querySelectorAll('#root .ctxp .pane .file')].map(f => f.textContent);"}),
         )?;
         assert_eq!(rows, json!(["A1Alt ajan · Find the start1 adımBİTTİ"]));
+        // Its row shows its box in the chat (its tip says so): focused, in sight in the log.
+        let tip = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root",
+                "until": "const f = document.querySelector('#root .ctxp .pane .file.fa-sub'); return f && f.title || null;",
+                "timeout_ms": 10000}),
+        )?;
+        assert_eq!(tip["text"], "Sohbetteki kutusuna git", "{tip}");
+        let after = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ctxp .pane .file.fa-sub"}),
+        )?;
+        let asked = r.event("chat_reveal", after)?;
+        let item = asked["item"].as_str().unwrap_or_default().to_string();
+        assert!(!item.is_empty(), "{asked}");
+        let js = format!(
+            "const a = document.activeElement; if (!a || a.dataset.id !== {item:?}) return null; \
+             const l = document.getElementById('log').getBoundingClientRect(), r = a.getBoundingClientRect(); \
+             if (r.bottom < l.top || r.top > l.bottom) return null; \
+             return a.textContent.includes('Find the start') ? 'shown' : 'another card';"
+        );
+        let shown = r
+            .call("island.wait_for", json!({"timeout_ms": 10000, "until": js}))
+            .map_err(|e| format!("its box is not shown: {e}"))?;
+        assert_eq!(shown["text"], "shown", "{shown}");
         Ok(())
     })();
     r.end(steps, "quit");
