@@ -117,6 +117,8 @@ pub enum StartError {
     Timeout { waited: Duration, log_tail: String },
     /// The data folder cannot be used (not a folder, no permission, cannot be made).
     Folder { path: PathBuf, error: String },
+    /// [`Starter::close`] was called: this starter starts no more hubs.
+    Closed,
 }
 
 impl fmt::Display for StartError {
@@ -148,6 +150,7 @@ impl fmt::Display for StartError {
                     path.display()
                 )
             }
+            StartError::Closed => write!(f, "closing: Faustian's service is not started"),
         }
     }
 }
@@ -169,8 +172,17 @@ pub struct Starter {
     /// `None`: [`HubProgram::from_env`] at the time of the start.
     pub program: Option<HubProgram>,
     pub timeout: Duration,
-    /// Every process this starter (and its clones) spawned.
-    spawned: Arc<Mutex<Vec<Spawned>>>,
+    /// Every process this starter (and its clones) spawned, and whether it was closed.
+    spawned: Arc<Mutex<Spawns>>,
+}
+
+#[derive(Debug, Default)]
+struct Spawns {
+    all: Vec<Spawned>,
+    /// [`Starter::close`]: no more spawns. Kept under the same lock as `all`, and a spawn holds
+    /// it until its process is listed, so nothing is spawned after `close` returns that the list
+    /// does not have.
+    closed: bool,
 }
 
 impl Starter {
@@ -190,16 +202,26 @@ impl Starter {
         self.spawned
             .lock()
             .unwrap()
+            .all
             .iter()
             .map(|s| (s.pid, s.exited()))
             .collect()
+    }
+
+    /// This starter and its clones start no more hubs: a start (also one inside a client's
+    /// reconnect) that has not spawned yet ends with [`StartError::Closed`]. A spawn under way
+    /// finishes first, so once this returns, [`Starter::spawned`] lists every process there will
+    /// be. For whoever is going away while a reconnect may still be starting a hub (a test
+    /// cleaning its folder, the app quitting).
+    pub fn close(&self) {
+        self.spawned.lock().unwrap().closed = true;
     }
 
     /// Waits until every process this starter spawned has ended (reaped), for at most `limit`.
     /// `true` when all have.
     pub fn wait_spawned(&self, limit: Duration) -> bool {
         let deadline = std::time::Instant::now() + limit;
-        let all: Vec<Spawned> = self.spawned.lock().unwrap().clone();
+        let all: Vec<Spawned> = self.spawned.lock().unwrap().all.clone();
         all.iter().all(|s| s.wait_until(deadline))
     }
 
@@ -258,8 +280,13 @@ impl Starter {
                 // Without the lock, another starter is spawning: wait for its hub. With it, look
                 // once more: the last holder may have just made the hub ready.
                 if lock.is_some() && !hub_alive(&self.root) {
+                    let mut listed = self.spawned.lock().unwrap();
+                    if listed.closed {
+                        return Err(StartError::Closed);
+                    }
                     let c = spawn_detached(&program, &self.root)?;
-                    self.spawned.lock().unwrap().push(c.clone());
+                    listed.all.push(c.clone());
+                    drop(listed);
                     child = Some(c);
                     spawns += 1;
                 }
