@@ -1529,10 +1529,17 @@ fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
             o.starts_with("shell") || o == "title" || o.starts_with("account:")
         })?;
         let after = r.seq()?;
-        r.call(
+        // Clicked where a person would: the row is what a click on its middle hits (the driver's
+        // click is the page's own, which no stylesheet stops).
+        let hit = r.call(
             "island.eval",
-            json!({"island": "shell", "js": "document.querySelector('#root .ctxp .pane .file').click(); return true;"}),
+            json!({"island": "shell", "js": "const f = document.querySelector('#root .ctxp .pane .file'); \
+                const b = f.getBoundingClientRect(); \
+                const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); \
+                if (getComputedStyle(f).pointerEvents === 'none' || !at || !f.contains(at)) return 'not hit'; \
+                f.click(); return 'hit';"}),
         )?;
+        assert_eq!(hit, "hit", "the row takes no click");
         let asked = r.event("chat_reveal", after)?;
         let item = asked["item"].as_str().unwrap_or_default().to_string();
         assert!(!item.is_empty(), "{asked}");
