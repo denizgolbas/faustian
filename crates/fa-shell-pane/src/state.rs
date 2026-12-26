@@ -865,8 +865,8 @@ pub fn earlier(history: &[Value], account: &str, cwd: &str, folder: &str) -> Val
 }
 
 /// Why the hub refused to start an agent, in the page's language, from the code and args it
-/// gives beside its English message (`agent.start`'s error `detail {code, args}`: a folder
-/// that will not do). `None` for a code this pane does not know, an arg that is missing, and
+/// gives beside its English message (`agent.start`'s error `detail {code, args}`: a folder,
+/// an account or a name that will not do). `None` for a code this pane does not know, an arg that is missing, and
 /// an English page: the hub's message is the English line.
 pub fn refusal(detail: &Value) -> Option<String> {
     refusal_in(language(), detail)
@@ -909,6 +909,25 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
             folder()?
         ),
         "folder_unreadable" => format!("\"{}\" klasörü okunamıyor: {}. {allow}", folder()?, why()?),
+        // The account and the name (the hub is about to name these too).
+        "account_missing" => "Hangi hesapla çalışacağı verilmedi. Bir hesap seç.".to_string(),
+        "account_invalid" => format!(
+            "\"{}\" bir hesap adı olamaz: yalnız harf, rakam, nokta, alt çizgi ve tire.",
+            args["account"].as_str()?
+        ),
+        "account_folder_failed" => format!(
+            "\"{}\" hesabının klasörü açılamadı: {}.",
+            args["account"].as_str()?,
+            why()?
+        ),
+        "nickname_too_long" => format!(
+            "Ad çok uzun: en çok {} karakter olabilir.",
+            args["max"].as_u64()?
+        ),
+        "nickname_taken" => format!(
+            "\"{}\" başka bir sohbetin adı. Başka bir ad seç.",
+            args["nickname"].as_str()?
+        ),
         _ => return None,
     })
 }
@@ -1055,6 +1074,22 @@ mod tests {
         );
         for code in ["folder_none", "folder_not_full_path", "folder_is_file"] {
             assert!(say(code, json!({"folder": "/w/x"})).is_some(), "{code}");
+        }
+        assert_eq!(
+            say("nickname_taken", json!({"nickname": "Ada"})).as_deref(),
+            Some("\"Ada\" başka bir sohbetin adı. Başka bir ad seç.")
+        );
+        assert_eq!(
+            say("nickname_too_long", json!({"max": 200})).as_deref(),
+            Some("Ad çok uzun: en çok 200 karakter olabilir.")
+        );
+        let account = json!({"account": "a b", "error": "permission denied"});
+        for code in [
+            "account_missing",
+            "account_invalid",
+            "account_folder_failed",
+        ] {
+            assert!(say(code, account.clone()).is_some(), "{code}");
         }
         // An arg that is missing, a code that is not known, an English page: the hub's words.
         assert_eq!(say("folder_missing", json!({})), None);
