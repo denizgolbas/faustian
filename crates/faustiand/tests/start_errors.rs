@@ -293,6 +293,9 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         r#"{"hasCompletedOnboarding": true}"#,
     )
     .unwrap();
+    // The adapter's "not signed in" comes after its refusal (as the hub may see the two): the
+    // refusal alone holds the next start back.
+    std::fs::write(root.path().join("accounts/claude/stub-auth-late"), "").unwrap();
     let accounts = c.call_raw("accounts.list", json!({})).await.unwrap();
     assert_eq!(
         accounts["accounts"][0]["signIn"]["then"], "/login",

@@ -2041,6 +2041,10 @@ impl Hub {
             // Tried as the folder could not say (`may_start_as`): the adapter says the account
             // is not signed in.
             Ok(Err(e)) if e.is_auth_required() => {
+                // Its "not signed in" is kept now: the adapter's `_auth/status_update` that said
+                // it too comes on the events, maybe after the next message, whose start it must
+                // hold back.
+                self.auth_refused(&account);
                 Err(sign_in_refused(&self.root, &account, &e.to_string()))
             }
             Ok(Err(e)) => Err(Notice::new(
@@ -3632,6 +3636,21 @@ impl Hub {
         let Some(account) = self.with_chat(key, |e| e.chat.account.clone()) else {
             return;
         };
+        self.auth_said_now(account, kind, label);
+    }
+
+    /// `account`'s adapter refused a session as not signed in (ACP `authRequired`): kept as its
+    /// agents' word ([`Hub::auth_seen`]) at once, with the words they said for it before, if any.
+    fn auth_refused(self: &Arc<Self>, account: &str) {
+        let label = self
+            .auth_said(account)
+            .filter(|a| !a.signed_in())
+            .map(|a| a.label)
+            .unwrap_or_default();
+        self.auth_said_now(account.to_string(), "none".into(), label);
+    }
+
+    fn auth_said_now(self: &Arc<Self>, account: String, kind: String, label: String) {
         let seen = AuthSeen {
             kind,
             label,
