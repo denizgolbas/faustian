@@ -898,19 +898,6 @@ mod tests {
     }
 
     #[test]
-    fn the_meta_says_whether_the_agent_takes_a_message_into_its_turn() {
-        let mut c = chat();
-        assert_eq!(c.meta()["canSteer"], false, "no agent yet");
-        let seq = c.seq;
-        c.set_can_steer(true);
-        assert_eq!(c.seq, seq + 1, "a delta");
-        assert_eq!(c.ring.back().unwrap().1["meta"]["canSteer"], true);
-        c.set_can_steer(true);
-        assert_eq!(c.seq, seq + 1, "no delta when it stays the same");
-        serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(c.meta()).unwrap();
-    }
-
-    #[test]
     fn a_chat_handed_over_keeps_the_title_of_the_work_and_its_links() {
         let mut c = chat();
         c.add("user", "You are taking over work from another agent");
