@@ -332,7 +332,7 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
             "the group has no name: {group}"
         );
         // Named by what it searches, not by its key hint ("⌘⌥J").
-        let search = node(&tree, "textbox", "Ajanlarda ve sohbetlerde ara");
+        let search = node(&tree, "textbox", "Sohbetlerde ara");
         assert_eq!(search["st"]["keyshortcuts"], "Meta+Alt+J", "{search}");
         // A row: the chat's name first, not its avatar's letters; it is the shown one.
         let row = node(&tree, "option", "Chat 1, ");

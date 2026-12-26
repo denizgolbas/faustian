@@ -21,7 +21,7 @@
     ["Açık sohbet yok.", "No open chats."],
     ["Açık sohbet yok", "No open chats"],
     ["Bir ajan başlat; sohbeti burada açılır.", "Start an agent; its chat opens here."],
-    ["Ajanlarda ve sohbetlerde ara", "Search agents and chats"],
+    ["Sohbetlerde ara", "Search chats"],
     ["Geçmiş ve istatistik", "History and statistics"],
     ["Aramaya uyan sohbet yok.", "No chat fits the search."],
     ["Uyan sohbet yok.", "No chat fits."],

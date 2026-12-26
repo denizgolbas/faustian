@@ -534,6 +534,14 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
 
         // 3. The new agent dialog: it opens on "Ev klasörü", where the chat works; the chat in
         // the repository gives that folder a card, its branch and agents.
+        // (Its button is waited for: the list's column draws it in its own time.)
+        l.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root",
+                "until": "return [...document.querySelectorAll('#root button')]\
+                    .some(b => b.textContent.includes('Yeni ajan')) || null;",
+                "timeout_ms": 20000}),
+        )?;
         let after = l.seq()?;
         let pressed = l.shell(
             "const b = [...document.querySelectorAll('#root button')]\

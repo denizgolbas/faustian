@@ -374,7 +374,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const top = el('div', 'searchrow');
     const search = el('label', 'search');
     const input = el('input');
-    input.placeholder = 'Ajanlarda ve sohbetlerde ara';
+    input.placeholder = 'Sohbetlerde ara';
     input.value = inboxQuery;
     input.addEventListener('input', () => { inboxQuery = input.value; redraw(); const again = document.querySelector('#root .ajan .search input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
     search.append(icon('search'), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
