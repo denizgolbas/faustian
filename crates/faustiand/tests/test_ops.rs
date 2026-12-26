@@ -34,8 +34,11 @@ async fn test_ops_emit_drop_and_echo_the_form() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     let mut opts = HubOpts::new(root.clone(), APP_NAME).may_start(true);
-    opts.starter.program =
-        Some(HubProgram::new(env!("CARGO_BIN_EXE_faustiand")).env("FAUSTIAN_TEST_OPS", "1"));
+    opts.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_OPS", "1"),
+    );
     let app = AppHub::open_with(opts).await.unwrap();
     let other = HubClient::connect(HubOpts::new(root, "faustian-cli"))
         .await

@@ -143,6 +143,7 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
     let mut opts = HubOpts::new(Root::from_flag(&home), "fa-chat-live-test").may_start(true);
     opts.starter.program = Some(
         HubProgram::new(&me)
+            .own_home()
             .env(ROLE, "hub")
             .env("FAUSTIAN_TEST_ACP", &me),
     );

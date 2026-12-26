@@ -79,6 +79,7 @@ async fn a_bare_computer_is_told_what_to_install_and_an_installed_one_nothing() 
         std::fs::create_dir_all(d).unwrap();
     }
     let program_env = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
         .env("FAUSTIAN_ACP_ADAPTERS", &adapters)
         .env("FAUSTIAN_TEST_PROGRAM_DIRS", &bin)
         .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &home);
@@ -130,6 +131,7 @@ async fn with_the_stand_in_agent_nothing_is_missing() {
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let program_env = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
         .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
         .env("FAUSTIAN_TEST_PROGRAM_DIRS", &bin)
         .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &bin);

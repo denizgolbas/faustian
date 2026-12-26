@@ -40,6 +40,7 @@ async fn a_hub_with_only_idle_chats_ends_when_its_last_client_leaves() {
     let mut opts = HubOpts::new(root.clone(), "faustian-app").may_start(true);
     opts.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
             .arg("--idle-ms")
             .arg("300")
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
@@ -113,6 +114,7 @@ async fn stop_if_idle_waits_for_other_clients_and_working_agents() {
     let mut opts = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
     opts.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
     let starter = HubClient::connect(opts).await.unwrap();

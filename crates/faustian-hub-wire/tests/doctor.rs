@@ -261,6 +261,9 @@ async fn the_command_prints_json_and_exits_1_on_a_failure() {
         .arg("--sidecars")
         .arg(&sc)
         .env_remove("FAUSTIAN_HOME")
+        // (A home of the test's own: nothing of who runs it is looked at.)
+        .env("HOME", dir.path())
+        .env("USERPROFILE", dir.path())
         .output()
         .unwrap();
     assert_eq!(
