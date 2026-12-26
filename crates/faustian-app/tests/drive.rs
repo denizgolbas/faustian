@@ -5216,10 +5216,20 @@ fn quitting_the_app_ends_an_idle_hub_and_its_agent_at_once() {
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let key = chat(&r, "merhaba");
-    // Read while the hub runs: it may be gone, its pid file with it, right after the quit.
-    let hub = s.hub_pid().expect("the hub runs");
+    // Both read while they run, before the quit: it ends the hub at once (its `hub.json` goes
+    // with it) and the agent with it.
+    let (agent, hub) = (s.stub_pid(), s.hub_pid());
+    let folders = [s.user(), s.work()].map(|d| {
+        let names = std::fs::read_dir(&d)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .collect::<Vec<_>>();
+        format!("{}: {names:?}", d.display())
+    });
     r.end(key.map(drop), "quit");
-    let agent = s.stub_pid().expect("the agent wrote its pid");
+    let agent = agent.unwrap_or_else(|| panic!("the agent wrote no pid: {folders:?}"));
+    let hub = hub.expect("the hub runs");
     assert!(
         ends_within(agent, Duration::from_secs(10)),
         "agent {agent} still runs 10 s after the app quit"
@@ -5239,16 +5249,18 @@ fn after_the_window_is_closed_the_next_start_brings_the_last_chat_back() {
     let first = Run::start(&s, &drv);
     let chat_key = chat(&first, "merhaba");
     let key = chat_key.clone().unwrap_or_default();
+    // Read while they run: the close ends the hub at once, its `hub.json` with it.
+    let (agent, hub) = (s.stub_pid(), s.hub_pid());
     first.end(chat_key.map(drop), "close");
 
     // Closed with no agent at work and no other client: the hub and its agent end, so what
     // comes back next is read from the disk, not from a hub that stayed up.
-    let agent = s.stub_pid().expect("the agent wrote its pid");
+    let agent = agent.expect("the agent wrote its pid");
     assert!(
         ends_within(agent, Duration::from_secs(10)),
         "agent {agent} still runs"
     );
-    if let Some(hub) = s.hub_pid() {
+    if let Some(hub) = hub {
         assert!(
             ends_within(hub, Duration::from_secs(10)),
             "hub {hub} still runs"
@@ -5943,7 +5955,7 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
         // Said in the top bar while it lasts (the restart takes a moment, but may be quick).
         let lost = r.event("hub_lost", after)?;
         assert_eq!(
-            lost["says"], "hub: bağlantı koptu, yeniden bağlanıyor…",
+            lost["says"], "hizmet: bağlantı koptu, yeniden bağlanıyor…",
             "{lost}"
         );
         let back = r.event("hub_back", after)?;
@@ -5956,7 +5968,7 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
         assert!(
             back["says"]
                 .as_str()
-                .is_some_and(|t| t.starts_with("hub: hazır")),
+                .is_some_and(|t| t.starts_with("hizmet: hazır")),
             "{back}"
         );
         r.call(
