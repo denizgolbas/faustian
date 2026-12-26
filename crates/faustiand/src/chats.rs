@@ -787,6 +787,61 @@ impl Chat {
         self.add_item(f).0
     }
 
+    /// A notice of why the chat's agent did not start. A step of its set-up (`setup_needed`,
+    /// `sign_in_needed`) said just before, the same but for whether a message waits, is said
+    /// again in place, not twice; the earlier steps' notices are done with ([`Chat::steps_done`]).
+    pub fn start_notice(&mut self, n: &Notice) {
+        let step = |code: &str| matches!(code, "setup_needed" | "sign_in_needed");
+        if step(n.code)
+            && let Some(Value::Object(last)) = self.items.last()
+            && last.get("kind") == Some(&json!("notice"))
+            && last.get("code") == Some(&json!(n.code))
+            && !last.contains_key("resolved")
+        {
+            let but_queued = |a: &Value| {
+                let mut a = a.clone();
+                if let Some(o) = a.as_object_mut() {
+                    o.remove("queued");
+                }
+                a
+            };
+            if last.get("args").map(but_queued) == Some(but_queued(&n.args)) {
+                let at = self.items.len() - 1;
+                self.update_item(at, |item| {
+                    item.insert("text".into(), json!(n.text));
+                    item.insert("args".into(), n.args.clone());
+                });
+                return;
+            }
+        }
+        if step(n.code) {
+            self.steps_done();
+        }
+        self.notice(n);
+    }
+
+    /// The set-up steps' notices said so far (`setup_needed`, `sign_in_needed`) are done with:
+    /// each gets `resolved: true`, so the window can fold it away; a later step, or the agent
+    /// starting, says what holds now.
+    pub fn steps_done(&mut self) {
+        let open: Vec<usize> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| {
+                i["kind"] == "notice"
+                    && matches!(i["code"].as_str(), Some("setup_needed" | "sign_in_needed"))
+                    && i.get("resolved").is_none()
+            })
+            .map(|(n, _)| n)
+            .collect();
+        for n in open {
+            self.update_item(n, |item| {
+                item.insert("resolved".into(), json!(true));
+            });
+        }
+    }
+
     /// Adds an item made of `fields` (its `kind` and the rest; `id`, `n`, `rev` and `time` are
     /// set here); its `n` and `id`.
     pub fn add_item(&mut self, fields: Map<String, Value>) -> (usize, String) {

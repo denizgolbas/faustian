@@ -462,6 +462,15 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
                 "queued": true}}))
         .unwrap();
     assert_eq!(waits.args.unwrap()["queued"], true);
+    // A step's notice whose step is done since: the window may fold it away.
+    let done: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-8",
+            "text": "Claude Code is not installed.", "code": "setup_needed",
+            "args": {"what": "claude", "command": "npm install y", "url": "", "looked": "",
+                "queued": true}, "resolved": true}))
+        .unwrap();
+    assert_eq!(done.resolved, Some(true));
+    assert_eq!(waits.resolved, None);
     assert_eq!(lacks.args.unwrap()["what"], "node");
     let lacking = serde_json::json!({"key": "hub:6", "nickname": "New", "state": "failed",
         "outcome": "not_started", "notStarted": "setup_needed"});

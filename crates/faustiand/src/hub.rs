@@ -1739,7 +1739,7 @@ impl Hub {
                 }
                 let why = waiting_said(why, !e.session.queue.is_empty());
                 e.chat.close_open();
-                e.chat.notice(&why);
+                e.chat.start_notice(&why);
                 e.chat.fail_start(why.code);
             });
         };
@@ -1751,6 +1751,12 @@ impl Hub {
         {
             return fail(&self, why);
         }
+        // Installed and signed in: what said otherwise is done with.
+        self.with_chat(&key, |e| {
+            if Some(e.session.closes) == closes {
+                e.chat.steps_done();
+            }
+        });
         let opts = ClaudeOpts {
             data_root: self.root.clone(),
             account_dir: Some(agent::account_dir(&self.root, &account)),

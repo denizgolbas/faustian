@@ -772,6 +772,9 @@ pub struct NoticeItem {
     /// With code: its variable parts, by name (strings, a number for seconds and code).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub args: Option<serde_json::Map<String, serde_json::Value>>,
+    /// A set-up step's notice (setup_needed, sign_in_needed) whose step is done since: a later step's notice, or the agent starting, says what holds now; the window may fold it away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
