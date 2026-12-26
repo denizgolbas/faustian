@@ -536,6 +536,30 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         // The shell's list has the chat's turn over too (its row says so).
         l.in_shell("#root .list", "Bitti")?;
         l.look("2-chat.png")?;
+        // Each agent its own colour: the list's two avatars differ, and the chat's mark on its
+        // page is drawn in its row's.
+        let colours = l.shell(
+            "return [...document.querySelectorAll('#root .list .it .av')]\
+               .map(a => a.style.getPropertyValue('--c'));",
+        )?;
+        let colours: Vec<&str> = colours
+            .as_array()
+            .map(|c| c.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        assert!(
+            colours.len() == 2 && colours[0] != colours[1],
+            "the list's avatars: {colours:?}"
+        );
+        let mark = l.call(
+            "island.eval",
+            json!({"js": "const v = getComputedStyle(document.documentElement).getPropertyValue('--agent-av'); \
+                const m = v.match(/base64,([^\"')]+)/); return m ? atob(m[1]) : v;"}),
+        )?;
+        assert!(
+            mark.as_str().is_some_and(|m| m.contains(colours[0])),
+            "the chat's mark is not in {}: {mark}",
+            colours[0]
+        );
 
         // The chat edits a file in its folder, which its agent says by the real path it works
         // in: the right panel says it within the chat's folder ("src/"), not that whole path.

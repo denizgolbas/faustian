@@ -334,7 +334,8 @@
   const drawAgent = (meta) => {
     const name = String(meta.nickname || "").slice(0, 40);
     const acc = meta.account && typeof meta.account === "object" ? meta.account : {};
-    const color = HEX.test(acc.color || "") ? acc.color : "";
+    // The agent's own colour (`agentColor`, the list's), else its account's.
+    const color = [meta.agentColor, acc.color].find((c) => HEX.test(c || "")) || "";
     const logo = typeof acc.logoSvg === "string" && /^\s*<svg[\s>]/.test(acc.logoSvg) ? acc.logoSvg : "";
     const key = JSON.stringify([name, color, logo.length]);
     if (key === drawn) return;
