@@ -454,6 +454,15 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(version.code.as_deref(), Some("adapter_version"));
     assert!(version.args.unwrap()["found"].is_null());
+    // The adapter is v2's install, read only: its folder and the command for v3's own.
+    let v2: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-5b",
+            "text": "using v2's adapter install at /h/.faustian/adapters (read only); install one for v3 with: npm install x",
+            "code": "adapter_from_v2",
+            "args": {"path": "/h/.faustian/adapters", "command": "npm install x"}}))
+        .unwrap();
+    assert_eq!(v2.code.as_deref(), Some("adapter_from_v2"));
+    assert_eq!(v2.args.unwrap()["command"], "npm install x");
     // A turn failed because the account's sign-in ended: how to sign in again.
     let again: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-4",

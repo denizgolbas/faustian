@@ -979,6 +979,55 @@ async fn an_adapter_of_another_version_is_said_with_its_own_code() {
     stop(c, &root).await;
 }
 
+/// An adapter taken from v2's install (`~/.faustian/adapters`, read only) is said once in a
+/// start with a code of its own (`adapter_from_v2 {path, command}`), for the window to say it in
+/// the user's language and put the command in a box of its own; the start goes on: here to the
+/// `node` that only exits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_adapter_from_v2s_install_is_said_with_its_own_code() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    let bin = dir.path().join("bin");
+    program(&bin, "node");
+    program(&bin, "claude");
+    let v2 = home.join(".faustian").join("adapters");
+    adapter(&v2);
+    let account = root.path().join("accounts").join("claude");
+    std::fs::create_dir_all(&account).unwrap();
+    std::fs::write(
+        account.join(".claude.json"),
+        r#"{"oauthAccount": {"accountUuid": "test"}}"#,
+    )
+    .unwrap();
+    let program_env = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
+        .env("FAUSTIAN_TEST_ACP", "")
+        .env("FAUSTIAN_TEST_PROGRAM_DIRS", &bin)
+        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &home);
+    let c = HubClient::connect(opts(&root, program_env)).await.unwrap();
+
+    let chat = start(&c, &dir.path().join("work")).await;
+    let notices = failed_notices(&c, &chat, 2).await;
+    let codes: Vec<&Value> = notices.iter().map(|n| &n["code"]).collect();
+    assert_eq!(
+        codes,
+        [&json!("adapter_from_v2"), &json!("agent_did_not_start")],
+        "{notices:?}"
+    );
+    let n = &notices[0];
+    assert_eq!(n["args"]["path"], v2.display().to_string(), "{n}");
+    let command = n["args"]["command"].as_str().unwrap();
+    assert_eq!(command, faustian_agent::install_hint(root.path()), "{n}");
+    // The English line says it all the same, the command last.
+    let text = n["text"].as_str().unwrap();
+    assert!(
+        text.contains("v2's adapter install") && text.ends_with(command),
+        "{n}"
+    );
+    stop(c, &root).await;
+}
+
 /// A message sent while something this computer lacks is missing waits (`queued: true` in the
 /// notice, which says so in place of "send your message again"), and goes by itself, once,
 /// when all is there: `claude` missing, then installed, then the adapter, then the sign-in,

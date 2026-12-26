@@ -1844,10 +1844,10 @@ impl Hub {
                 );
             }
         };
-        if let Some(p) = &spec.adapter_fallback {
+        if let Some(f) = &spec.adapter_fallback {
             (self.say)(
                 "adapter.fallback",
-                json!({"chat": key, "entry": p.display().to_string()}),
+                json!({"chat": key, "entry": f.entry.display().to_string()}),
             );
         }
         self.with_chat(&key, |e| {
@@ -1864,6 +1864,13 @@ impl Hub {
                         v.text(),
                         agent::install_hint(&self.root)
                     ),
+                ));
+            }
+            if let Some(f) = &spec.adapter_fallback {
+                e.chat.notice(&Notice::new(
+                    "adapter_from_v2",
+                    json!({"path": f.dir.display().to_string(), "command": f.install}),
+                    f.text(),
                 ));
             }
             for n in &spec.notes {
