@@ -1873,6 +1873,7 @@ dependencies = [
  "faustian-hub-life",
  "faustian-link",
  "faustiand",
+ "gethostname",
  "s1-bridge",
  "serde_json",
  "tempfile",

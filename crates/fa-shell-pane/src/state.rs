@@ -142,6 +142,9 @@ pub struct Shell {
     pub days: u32,
     /// The shown chat's right panel (v2's `areaData.detail`, [`detail`]); null until read.
     pub detail: Value,
+    /// This computer's name ([`machine_name`]): v2's `machines.here`, "Bu <name>" in the new
+    /// agent dialog; empty when not known ("Bu bilgisayar").
+    pub here: String,
 }
 
 impl Default for Shell {
@@ -156,6 +159,7 @@ impl Default for Shell {
             pick: None,
             days: 7,
             detail: Value::Null,
+            here: String::new(),
         }
     }
 }
@@ -401,7 +405,7 @@ impl Shell {
             "questions": [],
             "badges": {},
             "stats": {"turns": 0, "tokens": 0, "hours": [0, 0, 0, 0, 0, 0, 0, 0]},
-            "machines": {"here": "", "others": []},
+            "machines": {"here": self.here, "others": []},
             "later": [],
             "phones": false,
             "memory": {"total": 1, "free": 1, "parts": {}},
@@ -436,7 +440,7 @@ impl Shell {
             "legend": [],
             "pick": pick,
             "days": self.days,
-            "here": "",
+            "here": self.here,
             "money": false,
             "total": 0,
             "before": 0,
@@ -514,10 +518,18 @@ impl Shell {
             "places": places,
             "nickname": "",
             "machines": [],
-            "here": "",
+            "here": self.here,
             "team": {"agents": true, "mayStart": true},
         })
     }
+}
+
+/// The computer's name as v2 says it (`machines.here`): its host name without ".local", at
+/// most 40 characters.
+pub fn machine_name(host: &str) -> String {
+    let host = host.trim();
+    let host = host.strip_suffix(".local").unwrap_or(host);
+    host.chars().take(40).collect()
 }
 
 /// A folder as the new agent dialog lists it (v2's `places` entry; `newPlace {place}`): its path,
