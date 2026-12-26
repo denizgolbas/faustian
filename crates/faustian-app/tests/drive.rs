@@ -1089,25 +1089,35 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         chat(&r, "merhaba")?;
+        // The panel opens on "Değişiklikler" (the app's `compat.js`; v2's "Önizleme" has
+        // nothing behind it and is hidden).
         let none = r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ctxp .nofiles", "timeout_ms": 20000}),
+            json!({"island": "shell", "selector": "#root .ctxp .pane .empty", "timeout_ms": 20000}),
         )?;
         assert!(
             none["text"]
                 .as_str()
                 .unwrap_or("")
-                .contains("Henüz değişen dosya yok"),
+                .contains("Bu sohbette değişen dosya yok"),
             "{none}"
         );
         send(&r, "run-tools")?;
-        let file = r.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ctxp .files .file", "text": "notes.md",
+        let file = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ctxp .pane .file", "text": "notes.md",
                 "timeout_ms": 20000}),
-        )
-        .map_err(|e| format!("the edited file is not listed: {e}"))?;
+            )
+            .map_err(|e| format!("the edited file is not listed: {e}"))?;
         assert_eq!(file["text"], "/work/notes.md+1−1", "{file}");
+        // Seen, not only drawn: the panel is not hidden.
+        let shown = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const f = document.querySelector('#root .ctxp .pane .file'); \
+                return f.getBoundingClientRect().width > 0;"}),
+        )?;
+        assert_eq!(shown, true);
         Ok(())
     })();
     r.end(steps, "quit");

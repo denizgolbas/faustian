@@ -143,18 +143,31 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             assert_eq!(found.as_array().map(Vec::len), Some(1), "{id}: {found}");
         }
 
-        // The right panel, whose tabs have nothing behind them yet, is not shown: the chat's
-        // column runs to the page's right edge (v2's padding aside).
+        // The right panel, with a chat shown: only the tabs with something behind them
+        // ("Değişiklikler", "Alt ajanlar"), opened on the first, no editor preview, and file
+        // rows that take no click (no editor to open them in).
         let side = in_shell(
             "const p = document.querySelector('#root .ajan .ctxp'); \
+             const shown = (e) => !!e && getComputedStyle(e).display !== 'none'; \
+             const tabs = [...p.querySelectorAll('.aj-tabs > a')].filter(shown) \
+               .map(a => [a.childNodes[0].textContent, a.classList.contains('on')]); \
              const c = document.querySelector('#root .ajan .panel.chat').getBoundingClientRect(); \
-             return [p ? getComputedStyle(p).display : null, Math.round(innerWidth - c.right)];"
+             return [getComputedStyle(p).display, tabs, shown(p.querySelector('.pvslot')), \
+               p.querySelector('.pane .empty')?.textContent ?? null, \
+               Math.round(p.getBoundingClientRect().left - c.right)];"
                 .into(),
         )?;
-        assert_eq!(side[0], "none", "the right panel: {side}");
+        assert_ne!(side[0], "none", "the right panel: {side}");
+        assert_eq!(
+            side[1],
+            json!([["Değişiklikler", true], ["Alt ajanlar", false]]),
+            "{side}"
+        );
+        assert_eq!(side[2], false, "the editor preview's slot: {side}");
+        assert_eq!(side[3], "Bu sohbette değişen dosya yok.", "{side}");
         assert!(
-            side[1].as_i64().is_some_and(|gap| gap <= 12),
-            "the chat's column: {side}"
+            side[4].as_i64().is_some_and(|gap| gap >= 0),
+            "the panel is beside the chat: {side}"
         );
 
         // Chat 2 from the shell's dialog; it is shown when it starts.
