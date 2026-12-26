@@ -1103,3 +1103,84 @@ async fn a_message_waiting_for_an_install_goes_by_itself_once_it_is_done() {
     assert_eq!(p["meta"]["state"], "failed", "{p}");
     stop(c, &root).await;
 }
+
+/// With the daemon's look each second off, asking for the accounts (the window's "check
+/// again") is enough: a message waiting for `claude` goes on to the next step once it is put.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_waiting_for_an_install_goes_on_when_the_accounts_are_asked_for() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let empty = dir.path().join("empty");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&empty).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    let program_env = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
+        .env("FAUSTIAN_TEST_ACP", "")
+        .env("FAUSTIAN_SETUP_TICK_MS", "0")
+        .env("FAUSTIAN_TEST_PROGRAM_DIRS", &bin)
+        .env("FAUSTIAN_ACP_ADAPTERS", dir.path().join("adapters"))
+        .env("HOME", &empty);
+    let c = HubClient::connect(opts(&root, program_env)).await.unwrap();
+    let chat = start(&c, &dir.path().join("w")).await;
+    failed_notices(&c, &chat, 1).await;
+    c.call_raw("chat.send", json!({"chat": chat, "text": "merhaba"}))
+        .await
+        .unwrap();
+    // The last notice once `done` holds for it.
+    let last_notice = |done: fn(&Value) -> bool| {
+        let c = c.clone();
+        let chat = chat.clone();
+        async move {
+            let mut check = tokio::time::interval(Duration::from_millis(50));
+            let mut last = Value::Null;
+            let got = tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    check.tick().await;
+                    let p = c
+                        .call_raw("chat.page", json!({"chat": chat}))
+                        .await
+                        .unwrap();
+                    last = p["items"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .rev()
+                        .find(|i| i["kind"] == "notice")
+                        .cloned()
+                        .unwrap_or_default();
+                    if done(&last) {
+                        return last.clone();
+                    }
+                }
+            })
+            .await;
+            got.unwrap_or_else(|_| panic!("not in time: {last}"))
+        }
+    };
+    let n = last_notice(|n| n["args"]["queued"] == true).await;
+    assert_eq!(n["args"]["what"], "claude", "{n}");
+
+    program(&bin, "claude");
+    let r = c.call_raw("accounts.list", json!({})).await.unwrap();
+    let lacks: Vec<&Value> = r["setup"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| &n["what"])
+        .collect();
+    assert_eq!(lacks, [&json!("node"), &json!("adapter")], "{r}");
+    let n = last_notice(|n| n["args"]["what"] == "node").await;
+    assert_eq!(
+        (&n["code"], &n["args"]["queued"], n.get("resolved")),
+        (&json!("setup_needed"), &json!(true), None),
+        "{n}"
+    );
+    let p = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(p["meta"]["queued"], json!(["merhaba"]), "{}", p["meta"]);
+    stop(c, &root).await;
+}

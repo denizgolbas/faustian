@@ -195,6 +195,17 @@ fn save_tick() -> Duration {
         .map_or(Duration::from_millis(500), Duration::from_millis)
 }
 
+/// How often a chat waiting for something to be installed is looked at ([`Hub::setup_seen`]):
+/// each second; `FAUSTIAN_SETUP_TICK_MS` sets it, 0 for never (a test that the asking alone
+/// does it, `accounts.list`).
+fn setup_tick() -> Option<Duration> {
+    let ms = std::env::var("FAUSTIAN_SETUP_TICK_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1000);
+    (ms > 0).then(|| Duration::from_millis(ms))
+}
+
 async fn wait_for_stop(
     server: &Server,
     ops: &Arc<Hub>,
@@ -208,7 +219,8 @@ async fn wait_for_stop(
     let mut list_tick = tokio::time::interval(Duration::from_millis(150));
     list_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // A chat waiting for something to be installed starts once it is ([`Hub::setup_seen`]).
-    let mut setup_tick = tokio::time::interval(Duration::from_secs(1));
+    let setup_every = setup_tick();
+    let mut setup_tick = tokio::time::interval(setup_every.unwrap_or(Duration::from_secs(3600)));
     setup_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut quiet_since = tokio::time::Instant::now();
     loop {
@@ -216,7 +228,7 @@ async fn wait_for_stop(
             _ = stop.changed() => return "hub.stop",
             _ = terminated() => return "signal",
             _ = list_tick.tick() => ops.publish_list(),
-            _ = setup_tick.tick() => ops.setup_seen(),
+            _ = setup_tick.tick(), if setup_every.is_some() => ops.setup_seen(),
             _ = ops.save_wanted() => ops.save_dirty(),
             _ = tick.tick() => {
                 ops.save_dirty();

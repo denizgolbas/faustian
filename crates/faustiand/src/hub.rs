@@ -3121,10 +3121,16 @@ impl Handler for Hub {
             "chat.team" => self.set_team(&args),
             "team.stop" => self.team_stop(&args),
             "permission.answer" => self.answer_permission(&args),
-            "accounts.list" => Ok(json!({
-                "accounts": self.accounts(),
-                "setup": agent::setup(&self.root).iter().map(agent::Need::to_json).collect::<Vec<_>>(),
-            })),
+            "accounts.list" => {
+                // Asked again ("check again", say): a chat waiting for what is installed now
+                // starts at once, not at the daemon's next look.
+                let needs = agent::setup(&self.root);
+                me.setup_seen_with(&needs);
+                Ok(json!({
+                    "accounts": self.accounts(),
+                    "setup": needs.iter().map(agent::Need::to_json).collect::<Vec<_>>(),
+                }))
+            }
             "test.emit" if self.test_ops => self.test_emit(&args),
             "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
@@ -3339,9 +3345,18 @@ impl Hub {
     /// A chat that did not start for want of something this computer lacked (`setup_needed`)
     /// and whose message waits starts once more, once, when that step is done (installed in a
     /// terminal meanwhile): its message goes then, or the next step says what is missing. The
-    /// daemon looks each second; only waiting chats are looked at, so most of the time nothing
-    /// is.
+    /// daemon looks each second, and `accounts.list` each time it is asked; only waiting chats
+    /// are looked at, and with none nothing is.
     pub fn setup_seen(self: &Arc<Self>) {
+        self.setup_waiting(None);
+    }
+
+    /// [`Hub::setup_seen`] with what this computer lacks just looked at ([`agent::setup`]).
+    pub fn setup_seen_with(self: &Arc<Self>, needs: &[agent::Need]) {
+        self.setup_waiting(Some(needs));
+    }
+
+    fn setup_waiting(self: &Arc<Self>, needs: Option<&[agent::Need]>) {
         // Each waiting chat, with the step its last notice named.
         let waiting: Vec<(String, String, String)> = {
             let chats = self.chats.lock().unwrap();
@@ -3364,9 +3379,16 @@ impl Hub {
         if waiting.is_empty() {
             return;
         }
-        let needs = agent::setup(&self.root);
+        let looked;
+        let needs = match needs {
+            Some(n) => n,
+            None => {
+                looked = agent::setup(&self.root);
+                &looked
+            }
+        };
         for (key, account, what) in waiting {
-            let now = first_need(&needs, self.may_start_as(&account)).map(|n| n.what);
+            let now = first_need(needs, self.may_start_as(&account)).map(|n| n.what);
             if now == Some(what.as_str()) {
                 continue;
             }
