@@ -45,8 +45,11 @@ fn main() -> ExitCode {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["schema"] => run(false),
-        ["schema", "--check"] => run(true),
+        ["schema"] => run(false, true),
+        ["schema", "--check"] => run(true, true),
+        // The generated files only, not the golden cases (they need v2 and Node.js): for a
+        // workflow that checks no more than its own generated file (review-ledger.yml).
+        ["schema", "--check", "--no-golden"] => run(true, false),
         ["tokens"] => tokens::run(&repo(), false),
         ["tokens", "--check"] => tokens::run(&repo(), true),
         ["bridge"] => run_bridge(false),
@@ -54,7 +57,7 @@ fn main() -> ExitCode {
         ["feed", rest @ ..] => feed::main(rest),
         _ => {
             eprintln!(
-                "usage: cargo xtask schema [--check] | cargo xtask tokens [--check] | cargo xtask bridge [--check] | cargo xtask feed …"
+                "usage: cargo xtask schema [--check [--no-golden]] | cargo xtask tokens [--check] | cargo xtask bridge [--check] | cargo xtask feed …"
             );
             ExitCode::from(2)
         }
@@ -68,7 +71,7 @@ fn repo() -> PathBuf {
         .to_path_buf()
 }
 
-fn run(check: bool) -> ExitCode {
+fn run(check: bool, golden: bool) -> ExitCode {
     let root = repo();
     let outputs = match generate(&root) {
         Ok(o) => o,
@@ -80,7 +83,7 @@ fn run(check: bool) -> ExitCode {
     let dirs = ["crates/faustian-proto/src/generated", "schema/gen"];
     // schema/gen also holds the bridge's table; it is `cargo xtask bridge`'s, not stale here.
     let code = write_or_check(&root, "schema", check, &outputs, &dirs, bridge::OUTPUTS);
-    if code != ExitCode::SUCCESS {
+    if code != ExitCode::SUCCESS || !golden {
         return code;
     }
     // The golden cases are made from the generated JavaScript checker, so they come after it.
