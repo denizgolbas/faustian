@@ -76,7 +76,17 @@ pub struct Island {
     pub last: HashMap<String, Value>,
     pub denied_navigations: Vec<String>,
     pub foreign: u32,
+    /// What the engine did for this island, with the time since it was created: the files
+    /// it asked for, its page load starting and ending, its web content process ending
+    /// ([`Controller::note`]). An island that never says hello has nothing else to show.
+    pub life: Vec<(Duration, String)>,
+    /// Notes that were not kept ([`LIFE_KEPT`]).
+    pub life_dropped: u32,
 }
+
+/// How many notes of an island's life are kept: a page asks for some eighty files, and the
+/// first ones say whether it started at all.
+pub const LIFE_KEPT: usize = 40;
 
 pub struct Controller {
     pub platform: Platform,
@@ -122,8 +132,24 @@ impl Controller {
                 last: HashMap::new(),
                 denied_navigations: Vec::new(),
                 foreign: 0,
+                life: Vec::new(),
+                life_dropped: 0,
             },
         );
+    }
+
+    /// Something the engine did for island `id` (the host calls this from the engine's
+    /// callbacks). The first [`LIFE_KEPT`] are kept, the rest counted.
+    pub fn note(&mut self, id: usize, what: impl Into<String>, now: Instant) {
+        let Some(island) = self.islands.get_mut(&id) else {
+            return;
+        };
+        if island.life.len() < LIFE_KEPT {
+            let at = now.saturating_duration_since(island.created);
+            island.life.push((at, what.into()));
+        } else {
+            island.life_dropped += 1;
+        }
     }
 
     pub fn remove(&mut self, id: usize) -> Option<Island> {
@@ -271,6 +297,37 @@ mod tests {
 
     fn event(t: &str, b: Value) -> String {
         json!({ "v": 1, "t": t, "b": b }).to_string()
+    }
+
+    /// The engine's notes about an island are kept in order with the time since the island
+    /// was created; only the first ones are kept, the rest are counted; a note for an island
+    /// that is not there is dropped.
+    #[test]
+    fn an_islands_life_is_kept_in_order_and_capped() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(Platform::Mac);
+        c.add(3, Kind::Chat, None, vec![], t0);
+        c.note(3, "asked /index.html 200 OK", t0 + Duration::from_millis(5));
+        c.note(3, "load started", t0 + Duration::from_millis(9));
+        c.note(9, "no such island", t0);
+        let life = &c.islands[&3].life;
+        assert_eq!(
+            life.as_slice(),
+            [
+                (
+                    Duration::from_millis(5),
+                    "asked /index.html 200 OK".to_string()
+                ),
+                (Duration::from_millis(9), "load started".to_string()),
+            ]
+        );
+        for n in 0..LIFE_KEPT + 5 {
+            c.note(3, format!("asked /{n}.js 200 OK"), t0);
+        }
+        let island = &c.islands[&3];
+        assert_eq!(island.life.len(), LIFE_KEPT);
+        assert_eq!(island.life[1].1, "load started");
+        assert_eq!(island.life_dropped, 7);
     }
 
     fn posts(actions: &[Action]) -> Vec<&str> {

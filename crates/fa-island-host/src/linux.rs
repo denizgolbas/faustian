@@ -69,7 +69,7 @@ fn place(id: usize, rect: PhysRect) {
             if let Some(view) = v.borrow().get(&id)
                 && view.set_bounds(to_wry(rect)).is_err()
             {
-                eprintln!("fa-island-host: the child window refused its place");
+                errln!("fa-island-host: the child window refused its place");
             }
         });
     };
@@ -95,7 +95,7 @@ fn show(id: usize, visible: bool) {
         if let Some(view) = v.borrow().get(&id)
             && view.set_visible(visible).is_err()
         {
-            eprintln!("fa-island-host: the child window refused a change");
+            errln!("fa-island-host: the child window refused a change");
         }
     });
     if visible && let Some(rect) = PLACES.with(|places| places.borrow().get(&id).copied()) {
@@ -329,7 +329,7 @@ impl Web {
         let script = script.to_string();
         on_view(self.id, move |view| {
             if view.evaluate_script(&script).is_err() {
-                eprintln!("fa-island-host: island call failed");
+                errln!("fa-island-host: island call failed");
             }
         });
     }
@@ -340,7 +340,7 @@ impl Web {
         let js = js.to_string();
         on_view(self.id, move |view| {
             if view.evaluate_script_with_callback(&js, done).is_err() {
-                eprintln!("fa-island-host: island read failed");
+                errln!("fa-island-host: island read failed");
             }
         });
     }
@@ -373,7 +373,7 @@ impl Web {
         let url = url.to_string();
         on_view(self.id, move |view| {
             if view.load_url(&url).is_err() {
-                eprintln!("fa-island-host: load failed");
+                errln!("fa-island-host: load failed");
             }
         });
         true

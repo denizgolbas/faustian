@@ -75,6 +75,21 @@ use s1_bridge::{
     origin,
 };
 
+/// `eprintln!`, but a closed stderr (whoever started the app gone) takes nothing and stops
+/// nothing: `eprintln!` would panic, and in the system's callback the app would abort.
+#[allow(unused_macros)]
+macro_rules! errln {
+    ($($t:tt)*) => {
+        $crate::line_to(&mut std::io::stderr().lock(), format_args!($($t)*))
+    };
+}
+
+/// One line written to `to`; a write that fails (a closed pipe) is let go.
+#[allow(dead_code)]
+fn line_to(to: &mut impl std::io::Write, line: std::fmt::Arguments) {
+    let _ = writeln!(to, "{line}");
+}
+
 #[cfg(any(target_os = "linux", windows))]
 mod child;
 #[cfg(target_os = "linux")]
@@ -302,6 +317,27 @@ mod tests {
     use s1_bridge::origin::Platform;
 
     use super::*;
+
+    /// A line said to a closed pipe goes nowhere and stops nothing; to an open one it is there.
+    #[test]
+    fn a_line_to_a_closed_pipe_is_let_go() {
+        struct Closed;
+        impl std::io::Write for Closed {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+        }
+        line_to(
+            &mut Closed,
+            format_args!("fa-island-host: island call failed"),
+        );
+        let mut open = Vec::new();
+        line_to(&mut open, format_args!("island {} failed", 3));
+        assert_eq!(open, b"island 3 failed\n");
+    }
 
     const KIND: &str = "probe";
 

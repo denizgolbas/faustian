@@ -34,7 +34,10 @@ use gpui::{
 use objc2::{msg_send, rc::Retained, runtime::AnyObject};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use s1_bridge::{origin::SCHEME, test_run::Action};
-use wry::{NewWindowResponse, WebView, WebViewBuilder, WebViewExtMacOS};
+use wry::{
+    NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder, WebViewBuilderExtDarwin,
+    WebViewExtMacOS,
+};
 
 use crate::{PhysRect, Serve, app::Bar, control::Controller};
 
@@ -126,6 +129,9 @@ impl Hosts {
     pub fn create(&self, id: usize, url: String, rect: PhysRect) -> Result<(), String> {
         let serve = self.serve.clone();
         let (ipc, nav, new_window) = (self.ctl.clone(), self.ctl.clone(), self.ctl.clone());
+        // The island's life, for a page that never says hello: what was asked for, the page
+        // load, the web content process ending.
+        let (asked, loads, ended) = (self.ctl.clone(), self.ctl.clone(), self.ctl.clone());
         let slot: Slot = Rc::default();
         let ipc_slot = slot.clone();
         let made = self
@@ -141,7 +147,23 @@ impl Hosts {
                         .with_incognito(true)
                         .with_devtools(false)
                         .with_custom_protocol(SCHEME.into(), move |_id, request| {
-                            serve(&request.uri().to_string())
+                            let answer = serve(&request.uri().to_string());
+                            let what =
+                                format!("asked {} {}", request.uri().path(), answer.status());
+                            asked.lock().unwrap().note(id, what, Instant::now());
+                            answer
+                        })
+                        .with_on_page_load_handler(move |event, url| {
+                            let word = match event {
+                                PageLoadEvent::Started => "load started",
+                                PageLoadEvent::Finished => "load finished",
+                            };
+                            let what = format!("{word} {url}");
+                            loads.lock().unwrap().note(id, what, Instant::now());
+                        })
+                        .with_on_web_content_process_terminate_handler(move || {
+                            let what = "web content process ended";
+                            ended.lock().unwrap().note(id, what, Instant::now());
                         })
                         .with_navigation_handler(move |url| {
                             let mut ctl = nav.lock().unwrap();

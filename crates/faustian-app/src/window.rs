@@ -222,7 +222,7 @@ const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
 fn report(event: &str, fields: serde_json::Value) {
     drive::emit(event, &fields);
-    println!("{}", event_line(event, fields));
+    faustian_app::outln!("{}", event_line(event, fields));
 }
 
 /// The shell page as the window hands it to the island host.

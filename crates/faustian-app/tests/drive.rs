@@ -60,7 +60,37 @@ impl Run {
         exe: &std::path::Path,
         env: &[(&str, &str)],
     ) -> Run {
+        Run::spawn(s, drv, exe, env, false)
+    }
+
+    /// [`Run::start`] with the app's stdout and stderr closed as soon as it runs (pipes whose
+    /// reading end is gone, as when what started it went away): no event line is read.
+    fn start_unread(s: &Scratch, drv: &client::Scratch) -> Run {
+        Run::spawn(
+            s,
+            drv,
+            env!("CARGO_BIN_EXE_faustian-app").as_ref(),
+            &[],
+            true,
+        )
+    }
+
+    fn spawn(
+        s: &Scratch,
+        drv: &client::Scratch,
+        exe: &std::path::Path,
+        env: &[(&str, &str)],
+        unread: bool,
+    ) -> Run {
         drv.write_auth_file().unwrap();
+        // For an unread run: a pipe whose reading end is closed before the app starts.
+        let closed = || {
+            unread.then(|| {
+                let (reader, writer) = std::io::pipe().unwrap();
+                drop(reader);
+                Stdio::from(writer)
+            })
+        };
         let listener = Listener::bind().unwrap();
         std::fs::create_dir_all(s.work()).unwrap();
         let mut app = Command::new(exe)
@@ -80,16 +110,19 @@ impl Run {
             .env_remove("FAUSTIAN_HUBD")
             .env("LC_ALL", "tr_TR.UTF-8")
             .envs(env.iter().copied())
-            .stdout(Stdio::piped())
+            .stdout(closed().unwrap_or_else(Stdio::piped))
+            .stderr(closed().unwrap_or_else(Stdio::inherit))
             .spawn()
             .unwrap();
-        let stdout = app.stdout.take().unwrap();
-        let lines = std::thread::spawn(move || {
-            BufReader::new(stdout)
-                .lines()
-                .map_while(Result::ok)
-                .collect::<Vec<_>>()
-        });
+        let lines = match app.stdout.take() {
+            Some(stdout) => std::thread::spawn(move || {
+                BufReader::new(stdout)
+                    .lines()
+                    .map_while(Result::ok)
+                    .collect::<Vec<_>>()
+            }),
+            None => std::thread::spawn(Vec::new),
+        };
         match listener.accept(drv, Duration::from_secs(30)) {
             Ok((c, hello, _)) => {
                 assert_eq!(hello.pid, app.id());
@@ -3925,6 +3958,38 @@ fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
         Ok(())
     })();
     r.end(steps, "quit");
+}
+
+/// An app whose stdout and stderr were closed (the terminal or the runner that started it
+/// gone) goes on: its event lines and its notes go nowhere, nothing panics. A chat is started
+/// and answered and the app quits with 0; then, in a second run, the runner itself goes away
+/// (its note to stderr is the app's last word) and the app still ends with 0, not aborted.
+#[test]
+fn an_app_whose_stdout_and_stderr_are_closed_goes_on_and_ends_cleanly() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_unread(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        chat(&r, "merhaba")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+
+    let r = Run::start_unread(&s, &drv);
+    r.event("ready", 0).unwrap();
+    r.c.close();
+    let Run { mut app, .. } = r;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let pid = app.id();
+    std::thread::spawn(move || {
+        let _ = tx.send(app.wait());
+    });
+    let status = rx
+        .recv_timeout(Duration::from_secs(30))
+        .unwrap_or_else(|_| panic!("the app (pid {pid}) did not end once the runner went away"))
+        .unwrap();
+    assert!(status.success(), "exit {status:?}");
 }
 
 /// The window opens where it was when it last closed (`<root>/app/window.json`): the first run
