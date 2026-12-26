@@ -23,6 +23,8 @@
 #                 the branch of an expression that pull_request does not take (the event test
 #                 may name pull_request or another event), or in a job whose `if:` is false on
 #                 pull_request
+# windows-on-pr   the same for a Windows runner: on a pull request only Linux jobs run; macOS and
+#                 Windows run on v3 when v3-heavy starts them, or by hand on a branch
 # permissions     top-level permissions give `contents: read` and nothing but read; a workflow
 #                 with a pull_request trigger grants no write permission in any job. The one
 #                 exception is a closed-only workflow (below): a job of it may grant
@@ -163,18 +165,18 @@ def strings(value, out = [])
   out
 end
 
-# True when no macOS label in `text` can reach a pull_request run.
-def macos_guarded?(text)
-  return true unless text =~ /macos/i
+# True when no `label` (macOS by default) in `text` can reach a pull_request run.
+def macos_guarded?(text, label = /macos/i)
+  return true unless text =~ label
   return false unless text.include?("${{")
 
   literals = []
   text.scan(/'((?:[^']|'')*)'/) { literals << [Regexp.last_match(1), Regexp.last_match.begin(0)] }
-  # A macOS label outside every quoted literal of the expression is not guarded.
-  return false if text.gsub(/'(?:[^']|'')*'/, "") =~ /macos/i
+  # A label outside every quoted literal of the expression is not guarded.
+  return false if text.gsub(/'(?:[^']|'')*'/, "") =~ label
 
   literals.all? do |literal, start|
-    next true unless literal =~ /macos/i
+    next true unless literal =~ label
 
     before = text[0...start]
     # <false on pull_request> && '<macOS>'            (the literal may sit in fromJSON(...))
@@ -274,6 +276,9 @@ def check_file(path)
     texts += strings(job["with"]) if job["uses"]
     texts.reject { |t| macos_guarded?(t) }.uniq.each do |t|
       add.call("macos-on-pr", "job '#{id}' can get a macOS runner on pull_request: #{t.strip[0, 120]}")
+    end
+    texts.reject { |t| macos_guarded?(t, /windows/i) }.uniq.each do |t|
+      add.call("windows-on-pr", "job '#{id}' can get a Windows runner on pull_request: #{t.strip[0, 120]}")
     end
   end
 
@@ -423,6 +428,10 @@ FAULTS = [
    %q('["ubuntu-24.04"]' ||), %q('' ||)],
   ["choice between the lists that is not the event test", "macos-on-pr",
    %q{fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]'}, %q{fromJSON(inputs.small && '["ubuntu-24.04"]'}],
+  ["Windows in the pull_request branch of the matrix", "windows-on-pr",
+   %q('["ubuntu-24.04"]' ||), %q('["windows-2025", "ubuntu-24.04"]' ||)],
+  ["a plain Windows job on pull_request", "windows-on-pr",
+   "    if: github.event_name != 'pull_request'\n    runs-on: macos-15\n", "    runs-on: windows-2025\n"],
   ["macOS label built outside the quotes", "macos-on-pr",
    "    runs-on: ${{ matrix.os }}\n", "    runs-on: macos-${{ matrix.os }}\n"],
   ["top-level write permission", "permissions",
