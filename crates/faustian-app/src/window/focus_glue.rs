@@ -16,12 +16,13 @@
 //!
 //! On Linux and Windows the island is a child window (`fa-island-host`) with neither: there
 //! the page's `focus.js` alone sends reserved chords back as `key.chord`, and GPUI's focus
-//! has to be taken off a stop by hand when an island gets the keyboard, by the handover or
-//! by a click in it (left on the stop, the next tick reads it as a click on that stop and
-//! hands the keyboard back). The keyboard itself, the OS focus, is the child window's
-//! business: on Windows the host moves it into the web view and back (`Island::focus`,
-//! `Island::unfocus`); on Linux the host has no such call yet, so there the page is only
-//! told where. Each of these is said as a `focus_host` event, for the test driver.
+//! has to be taken off a stop by hand when an island gets the keyboard, by the handover
+//! (`focus_view`) or by a click in the island (`Effect::BlurNative`; said as a `focus_host`
+//! event): left on the stop, the next tick reads it as a click on that stop and hands the
+//! keyboard back. Focusing an island still only tells the page where. Moving the OS focus
+//! into the child window and back is not done: on Windows the host has the calls
+//! (`Island::focus`, `Island::unfocus`), but with them the driver's scenarios broke in ways
+//! not yet understood (pull request #538), and on Linux the host has none.
 
 use std::collections::HashMap;
 
@@ -59,7 +60,7 @@ pub(super) fn reserve(_: &Island) {}
 
 /// Gives the island's web view the keyboard (macOS: its first responder through GPUI).
 #[cfg(target_os = "macos")]
-fn focus_view(island: &Island, _name: &str, window: &mut Window, cx: &mut App) {
+fn focus_view(island: &Island, window: &mut Window, cx: &mut App) {
     use gpui::Focusable as _;
     let handle = island.view.focus_handle(cx);
     window.focus(&handle, cx);
@@ -68,22 +69,12 @@ fn focus_view(island: &Island, _name: &str, window: &mut Window, cx: &mut App) {
 /// A child window's island: GPUI's focus leaves the stop it was on, as it does on macOS when
 /// the island's view takes it. Left on the stop, the next tick took it for a click on that
 /// stop and handed the keyboard straight back (seen on Linux: `focus` chat, then the account
-/// button again). On Windows the host then gives the web view the keyboard; on Linux the
-/// page is only told where (see the module comment).
+/// button again). The OS focus is not moved yet (see the module comment); the page is told
+/// where.
 #[cfg(not(target_os = "macos"))]
-fn focus_view(island: &Island, name: &str, window: &mut Window, cx: &mut App) {
+fn focus_view(_: &Island, window: &mut Window, cx: &mut App) {
     window.blur(cx);
-    #[cfg(windows)]
-    {
-        island.focus();
-        report("focus_host", json!({"call": "focus", "island": name}));
-    }
-    #[cfg(not(windows))]
-    let _ = (island, name);
 }
-
-/// Whether [`focus_view`] moved the OS focus into the island's web view (Windows).
-const MOVES_KEYS: bool = cfg!(windows);
 
 pub(super) struct FocusState {
     focus: Focus,
@@ -96,10 +87,6 @@ pub(super) struct FocusState {
     pending: Vec<Effect>,
     started: bool,
     reported: Option<Owner>,
-    /// Windows: an island's web view has the OS focus, because the window asked the host to
-    /// give it or the page said it was clicked. Only then is there a keyboard to take back.
-    #[cfg_attr(not(windows), allow(dead_code))]
-    keys_in_island: bool,
 }
 
 impl FocusState {
@@ -125,7 +112,6 @@ impl FocusState {
             pending: Vec::new(),
             started: false,
             reported,
-            keys_in_island: false,
         }
     }
 
@@ -254,19 +240,6 @@ impl AppWindow {
         for effect in effects {
             match effect {
                 Effect::FocusNative { stop } => {
-                    // Windows: if an island's web view has the keyboard (it is a window of
-                    // its own), the GPUI window takes it back first, or the stop would look
-                    // focused while the keys went on to the page. Not otherwise: at the
-                    // start no island has it, and there is nothing to take.
-                    #[cfg(windows)]
-                    if std::mem::take(&mut self.focus_state.keys_in_island)
-                        && let Some(island) = self
-                            .focus_island(focus::SHELL)
-                            .or_else(|| self.focus_island(focus::CHAT))
-                    {
-                        island.unfocus();
-                        report("focus_host", json!({"call": "unfocus"}));
-                    }
                     let handle = self.focus_state.handle(&stop, cx);
                     window.focus(&handle, cx);
                     self.focus_state.native = Some(stop);
@@ -276,12 +249,10 @@ impl AppWindow {
                     part,
                     entry,
                 } => {
-                    let name = island;
-                    if let Some(island) = self.focus_island(&name) {
+                    if let Some(island) = self.focus_island(&island) {
                         // The web view becomes first responder; then the page is told where.
-                        focus_view(island, &name, window, cx);
+                        focus_view(island, window, cx);
                         island.post(&Focus::enter(entry, part.as_deref()).to_page_script());
-                        self.focus_state.keys_in_island = MOVES_KEYS;
                     }
                     self.focus_state.native = None;
                 }
@@ -294,8 +265,6 @@ impl AppWindow {
                     {
                         window.blur(cx);
                         report("focus_host", json!({"call": "blur"}));
-                        // The click gave the web view the OS focus by itself.
-                        self.focus_state.keys_in_island = MOVES_KEYS;
                     }
                 }
                 Effect::Run {

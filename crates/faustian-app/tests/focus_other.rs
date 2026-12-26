@@ -1,13 +1,11 @@
 //! The focus handover where an island is a child window of the GPUI window (Windows, Linux):
 //! what `tests/focus.rs` cannot show, because there (macOS) GPUI's own focus is the web
 //! view's first responder. Here the window has to take GPUI's focus off a top-bar stop by
-//! hand when an island gets the keyboard, and on Windows it asks the island host to move the
-//! OS focus into the web view and back. Each of these is said as a `focus_host` event.
+//! hand when an island gets the keyboard; for a click in the island it says so as a
+//! `focus_host` event.
 //!
-//! The driver's window never has the OS focus, so these tests show what the window asks
-//! for, not that the keys then reach the page: that is the island host's own try
-//! (`fa-island-host-smoke --focus`, in a window that does have the focus) and a person at a
-//! keyboard.
+//! The driver's window never has the OS focus, so this shows what the window does with its
+//! own focus, not where the keys go.
 
 #![cfg(not(target_os = "macos"))]
 
@@ -128,38 +126,6 @@ fn a_click_in_an_island_takes_gpuis_focus_off_the_stop_and_keeps_the_keyboard() 
         let (next, moved) = next_owner(d, key)?;
         assert_ne!(next, owner);
         assert_eq!(owners_between(d, after, moved)?, [owner]);
-        Ok(())
-    });
-}
-
-/// Windows, where the web view is a window of its own: when the handover gives an island the
-/// keyboard the window asks the host to move it into the web view (`focus_host`, `focus`,
-/// with the island), and when a stop of the top bar takes it back the host is asked to give
-/// it to the GPUI window first (`unfocus`).
-#[cfg(windows)]
-#[test]
-fn on_windows_the_host_moves_the_keyboard_into_an_island_and_back_out() {
-    driven(|d| {
-        // The chat page got the keyboard when it was ready.
-        d.start_chat()?;
-        let before = host_calls(d, 0)?;
-        assert!(
-            before.contains(&("focus".to_string(), "chat".to_string())),
-            "{before:?}"
-        );
-        // F6, from whichever page has the keyboard, until a stop of the top bar has it.
-        let start = d.last_seq()?;
-        to_the_top_bar(d, "chat", start)?;
-        let calls = host_calls(d, start)?;
-        assert!(
-            calls.contains(&("focus".to_string(), "shell".to_string())),
-            "the shell page took the keyboard on the way: {calls:?}"
-        );
-        assert_eq!(
-            calls.last(),
-            Some(&("unfocus".to_string(), String::new())),
-            "{calls:?}"
-        );
         Ok(())
     });
 }
