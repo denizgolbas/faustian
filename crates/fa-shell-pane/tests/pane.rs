@@ -798,6 +798,60 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
 }
 
 #[test]
+fn handing_a_chat_over_shows_it_and_asks_for_its_account_menu() {
+    // An open one ("Devret", "Başka hesapla" on its row): shown, then its account menu; the
+    // hub is asked nothing (the user picks the account on the chat's page).
+    let mut p = showing();
+    p.route(Route::History);
+    let out = p.on_page(&area(
+        json!({"op": "act", "act": "handover", "chat": "hub:3"}),
+    ));
+    assert!(calls(&out).is_empty(), "{out:?}");
+    assert_eq!(
+        apps(&out),
+        vec![
+            &App::Show("hub:3".into()),
+            &App::PickAccount("hub:3".into())
+        ]
+    );
+    assert_eq!(state_of(&out)["areaData"]["route"], "chat");
+
+    // A closed one (the history's "Başka hesapla devam et"): opened again first.
+    let out = p.on_page(&area(json!({"op": "resumeOther", "id": "hub:9"})));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("chat.resume", &json!({"chat": "hub:9"}))
+    );
+    assert!(apps(&out).is_empty(), "{out:?}");
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:9", "state": "idle"})),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![
+            &done("chat.resume", "hub:9"),
+            &App::Show("hub:9".into()),
+            &App::PickAccount("hub:9".into())
+        ]
+    );
+    // Not opened again: no menu for it.
+    let out = p.on_page(&area(json!({"op": "resumeOther", "id": "hub:8"})));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Err("NOT_FOUND".into()),
+    });
+    assert!(
+        !apps(&out)
+            .iter()
+            .any(|a| matches!(a, App::PickAccount(_) | App::Show(_))),
+        "{out:?}"
+    );
+}
+
+#[test]
 fn resuming_an_open_chat_shows_it_without_the_hub() {
     let mut p = showing();
     p.route(Route::History);
@@ -927,8 +981,13 @@ fn the_host_row_menus_names_and_a_rows_continue_are_carried_out() {
     );
     assert_eq!(
         a(json!({"op": "act", "act": "handover", "chat": "hub:3"})),
-        Ask::Nothing
+        Ask::Handover("hub:3".into())
     );
+    assert_eq!(
+        a(json!({"op": "resumeOther", "id": "hub:3"})),
+        Ask::Handover("hub:3".into())
+    );
+    assert_eq!(a(json!({"op": "act", "act": "handover"})), Ask::Nothing);
 
     // A name is sent as its key; one not known as it is (the hub takes nicknames too).
     let mut p = showing();

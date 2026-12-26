@@ -1,13 +1,16 @@
 //! What the window looks like, without showing it: the app opens hidden (test driver,
 //! `t01-driver`, as in `tests/focus.rs`) against the real hub and faustiand's stand-in agent;
-//! the driver's `island.snapshot` takes WKWebView's own picture of each island. Two looks are
-//! put together, top bar strip, shell page and the chat island at the place the shell gave it:
+//! the driver's `window.render` draws the window's own frame offscreen (GPUI's scene: the native
+//! top bar), and `island.snapshot` takes WKWebView's own picture of each island; neither is a
+//! screen capture or needs a permission. Two looks are put together, the frame with the shell
+//! page and the chat island laid over it at the places the shell gave them:
 //! - `1-empty.png`: the shell before any chat;
 //! - `2-chat.png`: a chat opened from the top bar and answered, in the shell's middle column.
 //!
 //! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them), else to the
-//! scratch folder. The test checks that each island drew something (not one flat colour) and
-//! that the chat's place lies inside the shell page.
+//! scratch folder. The test checks that the top bar and each island drew something (not one
+//! flat colour) and that the chat's place lies inside the shell page. The system's menu bar is
+//! not the window's: what it holds is checked by `menu.items` (`tests/drive.rs`).
 
 #![cfg(target_os = "macos")]
 
@@ -27,10 +30,8 @@ use t01_driver::client::{self, Listener};
 
 const ACP: &str = env!("CARGO_BIN_EXE_faustian-app-acp-stub");
 const CALL: Duration = Duration::from_secs(30);
-/// The native top bar's height and colour (`faustian_app::TOP_BAR_HEIGHT`, `window.rs`); the
-/// pictures are of the islands only, so the bar is drawn as its plain strip.
+/// The native top bar's height (`faustian_app::TOP_BAR_HEIGHT`, `window.rs`).
 const TOP_BAR: f32 = faustian_app::TOP_BAR_HEIGHT;
-const TOP_BAR_RGB: [u8; 3] = [0x2a, 0x2c, 0x33];
 
 /// The shell page's size in CSS px (the island area's logical size).
 const AREA_JS: &str = "return [innerWidth, innerHeight];";
@@ -47,12 +48,18 @@ fn colours(img: &RgbaImage, cap: usize) -> usize {
     seen.len()
 }
 
-/// The shell's picture under a top bar strip, and the chat's at `place` (CSS px) if given.
-fn window_look(shell: &RgbaImage, area_w: f64, chat: Option<(&RgbaImage, [f64; 4])>) -> RgbaImage {
+/// The window's frame (`window.render`) with the shell's picture over the island area under the
+/// top bar, and the chat's at `place` (CSS px) if given.
+fn window_look(
+    frame: &RgbaImage,
+    shell: &RgbaImage,
+    area_w: f64,
+    chat: Option<(&RgbaImage, [f64; 4])>,
+) -> RgbaImage {
     let scale = f64::from(shell.width()) / area_w;
     let bar = (f64::from(TOP_BAR) * scale).round() as u32;
-    let [r, g, b] = TOP_BAR_RGB;
-    let mut out = RgbaImage::from_pixel(shell.width(), shell.height() + bar, Rgba([r, g, b, 255]));
+    let mut out = RgbaImage::from_pixel(shell.width(), shell.height() + bar, Rgba([0, 0, 0, 255]));
+    imageops::overlay(&mut out, frame, 0, 0);
     imageops::overlay(&mut out, shell, 0, i64::from(bar));
     if let Some((pic, [x, y, w, h])) = chat {
         let (w, h) = ((w * scale).round() as u32, (h * scale).round() as u32);
@@ -133,10 +140,23 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         let area = call("island.eval", json!({"js": AREA_JS}))?;
         let area_w = area[0].as_f64().ok_or(format!("area {area}"))?;
 
+        // The window's own frame: its top bar drew the app's name and the account's button.
+        let frame = |path: &Path| -> Result<RgbaImage, String> {
+            call("window.render", json!({"path": path}))?;
+            let img = image::open(path)
+                .map_err(|e| format!("{path:?}: {e}"))?
+                .to_rgba8();
+            let bar = (f64::from(TOP_BAR) * f64::from(img.width()) / area_w).round() as u32;
+            let strip = imageops::crop_imm(&img, 0, 0, img.width(), bar).to_image();
+            assert!(colours(&strip, 30) >= 8, "the top bar drew nothing");
+            Ok(img)
+        };
+
         // 1. The shell alone.
         let (shell, _) = snap("shell", &dir.join("shell-empty.png"))?;
         assert!(colours(&shell, 50) >= 20, "the shell page drew nothing");
-        window_look(&shell, area_w, None)
+        let window = frame(&dir.join("frame-empty.png"))?;
+        window_look(&window, &shell, area_w, None)
             .save(dir.join("1-empty.png"))
             .map_err(|e| e.to_string())?;
 
@@ -192,7 +212,8 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
                 && y + h <= area_h + 1.0,
             "the chat's place {place:?} is not inside the shell page ({area_w} x {area_h})"
         );
-        window_look(&shell, area_w, Some((&chat, [x, y, w, h])))
+        let window = frame(&dir.join("frame-chat.png"))?;
+        window_look(&window, &shell, area_w, Some((&chat, [x, y, w, h])))
             .save(dir.join("2-chat.png"))
             .map_err(|e| e.to_string())?;
         println!("look: {}", dir.display());

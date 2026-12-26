@@ -472,6 +472,31 @@ mod on {
                 })
             }
             // Where the window is: x, y, w, h in screen points, and whether it fills the screen.
+            // The window's own frame (GPUI's scene: the native top bar and the islands'
+            // background) drawn offscreen into a PNG at `{path}`, as GPUI's visual tests do: no
+            // screen capture and no permission for one, and the window need not be shown. The
+            // islands are WKWebViews over it, taken by `island.snapshot`.
+            "window.render" => {
+                let path = p["path"].as_str().map(std::path::PathBuf::from);
+                let drawn = cx.update(|window, _| window.render_to_image());
+                let saved = match (path, drawn) {
+                    (None, _) => Err(("bad_args", "window.render needs a path".to_string())),
+                    (_, Err(e)) => Err(("gone", e.to_string())),
+                    (_, Ok(Err(e))) => Err(("failed", e.to_string())),
+                    (Some(path), Ok(Ok(img))) => {
+                        let (w, h) = img.dimensions();
+                        img.save(&path)
+                            .map(|()| (w, h))
+                            .map_err(|e| ("failed", e.to_string()))
+                    }
+                };
+                with(|d| {
+                    d.send(match saved {
+                        Ok((w, h)) => Response::ok(re, json!({"w": w, "h": h})),
+                        Err((code, msg)) => Response::err(re, code, msg),
+                    })
+                })
+            }
             "window.place" => {
                 let place = cx.update(|window, _| crate::window::place_of(window));
                 with(|d| {

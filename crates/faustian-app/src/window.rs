@@ -694,6 +694,13 @@ impl AppWindow {
                     self.open_chat(&chat, window, cx);
                 }
             }
+            // "Devret" and the like: the chat shown just now opens its account menu.
+            PaneApp::PickAccount(chat) => {
+                if let Some(c) = self.chat.as_ref().filter(|c| c.chat == chat) {
+                    let _ = c.to_pane.send(PageIn::PickAccount);
+                    report("chat_pick_account", json!({"chat": chat}));
+                }
+            }
             // Said when the chat gets a place or loses it (not the first "none yet").
             PaneApp::Slot(slot) => {
                 let at = slot.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h}));

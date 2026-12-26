@@ -34,6 +34,9 @@ pub enum PageIn {
     /// The page is gone (its island frozen or closed): nothing is posted until the next
     /// [`PageIn::Ready`], which gets the whole chat (`ChatPane::on_page_gone`).
     Gone,
+    /// The shell asked for the chat's account menu (`ChatPane::pick_account`): the user picks
+    /// the account to hand the chat to there.
+    PickAccount,
 }
 
 /// What a hub call came back with.
@@ -75,6 +78,7 @@ pub async fn run(
                 Some(PageIn::Ready) => outs = pane.on_page_ready(),
                 Some(PageIn::App(env)) => outs = pane.on_page(&env),
                 Some(PageIn::Gone) => pane.on_page_gone(),
+                Some(PageIn::PickAccount) => outs = pane.pick_account(),
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {

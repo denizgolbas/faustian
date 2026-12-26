@@ -1075,6 +1075,54 @@ fn a_chat_at_its_limit_goes_on_with_the_account_picked_for_it() {
         assert!(!new.is_empty() && new != old, "{handed}");
         let shown = r.event("chat_ready", after)?;
         assert_eq!(shown["chat"], json!(new), "the new chat is shown: {shown}");
+        // The old account is at its limit now: the new chat offers it nothing to go back to.
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#bar [data-act=\"account\"][disabled]", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the account at its limit is still offered: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+#[test]
+fn the_shells_handover_opens_the_chats_account_menu() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let old = chat(&r, "merhaba")?;
+        let after = r.seq()?;
+        // The chat header's "Devret" (clicked as the page would: the app's stylesheet may still
+        // hide it).
+        let clicked = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const b = [...document.querySelectorAll('#root .ajan .chead button')] \
+                .find((b) => b.textContent.trim() === 'Devret'); if (b) b.click(); return !!b;"}),
+        )?;
+        assert_eq!(clicked, true, "no \"Devret\" in the chat header");
+        let asked = r.event("chat_pick_account", after)?;
+        assert_eq!(asked["chat"], json!(old), "{asked}");
+        // The chat's own menu, to pick from: nothing is handed over before a pick.
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#menu:not([hidden]) [data-pick]", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no account menu on the chat: {e}"))?;
+        let offered = r.call(
+            "island.eval",
+            json!({"js": "return [...document.querySelectorAll('#menu [data-pick]')].map(i => i.textContent);"}),
+        )?;
+        assert_eq!(offered, json!(["●claude-2"]));
+        r.call(
+            "island.click",
+            json!({"selector": "#menu [data-pick=\"0\"]"}),
+        )?;
+        let handed = r.event("chat_handed_over", after)?;
+        assert_eq!(handed["from"], json!(old), "{handed}");
         Ok(())
     })();
     r.end(steps, "quit");

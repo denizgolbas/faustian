@@ -73,6 +73,10 @@ pub enum App {
     /// "Klasör seç…" was pressed in the new agent dialog: the window opens its folder picker
     /// and sends what was picked back ([`ShellPane::folder_picked`], `ShellIn::Folder`).
     PickFolder,
+    /// The user asked to hand this chat to another account ([`state::Ask::Handover`]); it
+    /// was shown just before ([`App::Show`]). The window asks the chat's pane to open its
+    /// account menu (`fa_chat_live::PageIn::PickAccount`).
+    PickAccount(String),
     /// `agent.start` made this chat (it is shown too: an [`App::Show`] follows).
     Started { chat: String, start: Start },
     /// `agent.start` failed.
@@ -137,7 +141,8 @@ enum Waiting {
     },
     Continue(String),
     History,
-    Resume(String),
+    /// `pick`: then the account menu ([`App::PickAccount`]).
+    Resume(String, bool),
     /// `chats.history` for the dialog's "Şuradan devam" menu.
     Earlier {
         account: String,
@@ -246,7 +251,7 @@ impl ShellPane {
             .collect()
     }
 
-    /// This computer's host name: the page says "Bu <name>" ([`state::machine_name`]).
+    /// This computer's host name: the page says "Bu `<name>`" ([`state::machine_name`]).
     pub fn with_host(mut self, host: &str) -> Self {
         self.shell.here = state::machine_name(host);
         self
@@ -476,14 +481,24 @@ impl ShellPane {
 
     /// Opens `chat` again and shows it: an open one at once, a closed one after `chat.resume`.
     pub fn resume(&mut self, chat: &str) -> Vec<Out> {
+        self.resume_then(chat, false)
+    }
+
+    /// [`Self::resume`]; `pick`: then the chat's account menu, to hand it over
+    /// ([`App::PickAccount`]).
+    fn resume_then(&mut self, chat: &str, pick: bool) -> Vec<Out> {
         if self.shell.chats.iter().any(|c| c["key"] == chat) {
             self.shell.route = Route::Chat;
-            return self.show(chat);
+            let mut out = self.show(chat);
+            if pick {
+                out.push(Out::App(App::PickAccount(chat.into())));
+            }
+            return out;
         }
         vec![self.call(
             "chat.resume",
             json!({ "chat": chat }),
-            Waiting::Resume(chat.into()),
+            Waiting::Resume(chat.into(), pick),
         )]
     }
 
@@ -687,6 +702,7 @@ impl ShellPane {
                 self.state().into_iter().collect()
             }
             Ask::Resume(chat) => self.resume(&chat),
+            Ask::Handover(chat) => self.resume_then(&self.key_of(&chat), true),
             Ask::Earlier { account, cwd } => {
                 vec![self.call(
                     "chats.history",
@@ -844,7 +860,7 @@ impl ShellPane {
                         out.extend(self.state());
                         out
                     }
-                    (Waiting::Resume(chat), Ok(v)) => {
+                    (Waiting::Resume(chat, pick), Ok(v)) => {
                         let key = key_in(&v, &chat);
                         self.shell.history.retain(|c| c["key"] != key.as_str());
                         if self.shell.pick.as_deref() == Some(key.as_str()) {
@@ -853,6 +869,9 @@ impl ShellPane {
                         self.shell.route = Route::Chat;
                         let mut out = vec![called("chat.resume", &key, None)];
                         out.extend(self.show(&key));
+                        if pick {
+                            out.push(Out::App(App::PickAccount(key)));
+                        }
                         out
                     }
                     (Waiting::Earlier { account, cwd }, result) => {
@@ -894,7 +913,9 @@ impl ShellPane {
                     (Waiting::Rename { chat, .. }, Err(e)) => {
                         vec![called("chat.rename", &chat, Some(e))]
                     }
-                    (Waiting::Resume(chat), Err(e)) => vec![called("chat.resume", &chat, Some(e))],
+                    (Waiting::Resume(chat, _), Err(e)) => {
+                        vec![called("chat.resume", &chat, Some(e))]
+                    }
                     (Waiting::Flag { chat, .. }, Err(e)) => {
                         vec![called("chat.flag", &chat, Some(e))]
                     }
