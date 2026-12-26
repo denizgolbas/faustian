@@ -429,6 +429,14 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             "looked": "PATH, ~/.nvm/versions/node/<version>/bin"}),
         "a setup row that says where node was looked for",
     );
+    // The installed adapter is another version: its own code, null when it does not say.
+    let version: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-5",
+            "text": "The adapter does not say its version.", "code": "adapter_version",
+            "args": {"found": null, "tried": "0.116.0", "install": "npm install x"}}))
+        .unwrap();
+    assert_eq!(version.code.as_deref(), Some("adapter_version"));
+    assert!(version.args.unwrap()["found"].is_null());
     // A turn failed because the account's sign-in ended: how to sign in again.
     let again: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-4",

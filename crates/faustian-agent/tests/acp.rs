@@ -1165,13 +1165,11 @@ fn the_adapter_is_looked_for_in_order() {
     .unwrap();
     assert_eq!(s.args, [named.to_string_lossy()]);
     assert_eq!(s.adapter_fallback, None);
-    assert!(
-        s.notes
-            .iter()
-            .any(|n| n.contains("0.200.0") && n.contains("0.116.0")),
-        "{:?}",
-        s.notes
-    );
+    // Another version: said on its own (a code of its own at the hub), not as a free note.
+    let version = s.version.expect("another version is said");
+    assert_eq!(version.found.as_deref(), Some("0.200.0"));
+    assert!(version.text().contains("0.116.0"), "{}", version.text());
+    assert!(s.notes.is_empty(), "{:?}", s.notes);
 }
 
 /// FAUSTIAN_TEST_ACP replaces the whole command (faustiand's and the app's tests use it).

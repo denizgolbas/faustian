@@ -801,3 +801,73 @@ async fn a_refused_start_says_a_code_for_the_users_language() {
     );
     stop(c, &root).await;
 }
+
+/// An adapter of another version than the one Faustian is tried with is said once in a start,
+/// with a code of its own (`adapter_version {found, tried, install}`) for the window to say it
+/// in the user's language, and the start goes on: here to the `node` that only exits. One whose
+/// `package.json` does not say its version is said with `found: null`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_adapter_of_another_version_is_said_with_its_own_code() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let empty = dir.path().join("empty");
+    let bin = dir.path().join("bin");
+    let adapters = dir.path().join("adapters");
+    std::fs::create_dir_all(&empty).unwrap();
+    program(&bin, "node");
+    program(&bin, "claude");
+    let entry = adapter(&adapters);
+    let package = entry
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("package.json");
+    std::fs::write(&package, r#"{"version": "0.200.0"}"#).unwrap();
+    let account = root.path().join("accounts").join("claude");
+    std::fs::create_dir_all(&account).unwrap();
+    std::fs::write(
+        account.join(".claude.json"),
+        r#"{"oauthAccount": {"accountUuid": "test"}}"#,
+    )
+    .unwrap();
+    let program_env = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
+        .env("FAUSTIAN_TEST_ACP", "")
+        .env("FAUSTIAN_TEST_PROGRAM_DIRS", &bin)
+        .env("FAUSTIAN_ACP_ADAPTERS", &adapters)
+        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
+    let c = HubClient::connect(opts(&root, program_env)).await.unwrap();
+    let tried = faustian_agent::ADAPTER_VERSION;
+
+    let chat = start(&c, &dir.path().join("work")).await;
+    let notices = failed_notices(&c, &chat, 2).await;
+    let codes: Vec<&Value> = notices.iter().map(|n| &n["code"]).collect();
+    assert_eq!(
+        codes,
+        [&json!("adapter_version"), &json!("agent_did_not_start")],
+        "{notices:?}"
+    );
+    let n = &notices[0];
+    assert_eq!(n["args"]["found"], "0.200.0", "{n}");
+    assert_eq!(n["args"]["tried"], tried, "{n}");
+    let install = n["args"]["install"].as_str().unwrap();
+    assert!(install.contains(&format!("@{tried}")), "{n}");
+    let text = n["text"].as_str().unwrap();
+    assert!(
+        text.contains("0.200.0") && text.contains(tried) && text.ends_with(install),
+        "{n}"
+    );
+
+    // Its package.json says no version: said all the same, as not known.
+    std::fs::write(&package, "{}").unwrap();
+    c.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
+        .await
+        .unwrap();
+    let notices = failed_notices(&c, &chat, 4).await;
+    let n = &notices[2];
+    assert_eq!(n["code"], "adapter_version", "{notices:?}");
+    assert!(n["args"]["found"].is_null(), "{n}");
+    assert_eq!(n["args"]["tried"], tried, "{n}");
+    stop(c, &root).await;
+}

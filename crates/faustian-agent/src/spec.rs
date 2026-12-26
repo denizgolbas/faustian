@@ -65,9 +65,12 @@ pub struct AgentSpec {
     /// Set on top.
     pub env: Vec<(String, String)>,
     pub cwd: PathBuf,
-    /// Things worth showing once (the adapter is not the pinned version, or comes from v2's
-    /// install); the agent runs anyway.
+    /// Things worth showing once (the adapter comes from v2's install, `claude` was not
+    /// found); the agent runs anyway.
     pub notes: Vec<String>,
+    /// The installed adapter is not the version this crate is tried with ([`version_note`]);
+    /// shown once with its own code, the agent runs anyway.
+    pub version: Option<VersionNote>,
     /// The adapter's entry point when it was taken from v2's install (`~/.faustian/adapters`,
     /// read only), for a log line; `None` otherwise. The note says it in words too.
     pub adapter_fallback: Option<PathBuf>,
@@ -83,6 +86,7 @@ impl AgentSpec {
             env: Vec::new(),
             cwd: cwd.into(),
             notes: Vec::new(),
+            version: None,
             adapter_fallback: None,
         }
     }
@@ -219,16 +223,35 @@ pub fn sign_in_command(dir: &Path) -> String {
     }
 }
 
+/// The installed adapter is not [`ADAPTER_VERSION`]: the version it is, `None` when its
+/// `package.json` does not say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionNote {
+    pub found: Option<String>,
+}
+
+impl VersionNote {
+    /// In words, as a line of the agent's start.
+    pub fn text(&self) -> String {
+        match &self.found {
+            Some(v) => format!(
+                "Claude Code's ACP adapter {v} is installed; Faustian is tried with {ADAPTER_VERSION}."
+            ),
+            None => format!(
+                "The installed Claude Code ACP adapter does not say its version; Faustian is \
+                 tried with {ADAPTER_VERSION}."
+            ),
+        }
+    }
+}
+
 /// A note when the installed adapter is not the pinned version.
-pub fn version_note(found: Option<&str>) -> Option<String> {
+pub fn version_note(found: Option<&str>) -> Option<VersionNote> {
     match found {
         Some(v) if v == ADAPTER_VERSION => None,
-        Some(v) => Some(format!(
-            "claude-agent-acp {v} is installed; this is tried with {ADAPTER_VERSION}"
-        )),
-        None => Some(format!(
-            "claude-agent-acp: version unknown; this is tried with {ADAPTER_VERSION}"
-        )),
+        found => Some(VersionNote {
+            found: found.map(str::to_string),
+        }),
     }
 }
 
@@ -286,8 +309,7 @@ pub fn claude_spec_in(
 
     let mut spec = AgentSpec::new(&node, &o.cwd);
     spec.args.push(entry.to_string_lossy().into_owned());
-    spec.notes
-        .extend(version_note(adapter_version(&entry).as_deref()));
+    spec.version = version_note(adapter_version(&entry).as_deref());
     if Some(&dir) == v2_adapters.as_ref() {
         spec.adapter_fallback = Some(entry.clone());
         spec.notes.push(format!(
@@ -764,12 +786,16 @@ mod tests {
     #[test]
     fn only_another_adapter_version_gets_a_note() {
         assert_eq!(version_note(Some(ADAPTER_VERSION)), None);
+        let other = version_note(Some("0.1.0")).unwrap();
+        assert_eq!(other.found.as_deref(), Some("0.1.0"));
+        let text = other.text();
         assert!(
-            version_note(Some("0.1.0"))
-                .unwrap()
-                .contains(ADAPTER_VERSION)
+            text.contains("0.1.0") && text.contains(ADAPTER_VERSION),
+            "{text}"
         );
-        assert!(version_note(None).is_some());
+        let unknown = version_note(None).unwrap();
+        assert_eq!(unknown.found, None);
+        assert!(unknown.text().contains(ADAPTER_VERSION));
     }
 
     #[test]
