@@ -80,7 +80,7 @@
 
   /** A permission request: what is asked, then its buttons, or the decision once it is made. */
   function permissionHtml(item) {
-    return `<div class="perm"><div class="head"><b>${esc(T('permission'))}</b><span class="sum">${esc(item.title)}</span></div>${ioBox(item.id, [['IN', item.detail]])}${item.decision
+    return `<div class="perm" data-kind="${esc(item.toolKind || '')}"><div class="head"><b>${esc(T('permission'))}</b><span class="sum">${esc(item.title)}</span></div>${ioBox(item.id, [['IN', item.detail]])}${item.decision
       ? `<div class="dec">${esc(T('decision', said(item.decisionKey, item.decision)))}</div>`
       : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}">${esc(said(o.key, o.label))}</button>`).join('')}</div>`}</div>`;
   }
