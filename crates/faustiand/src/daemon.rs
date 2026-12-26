@@ -217,8 +217,10 @@ async fn wait_for_stop(
     // the hub was told something may have changed (`Hub::poke`: a call, a connection that
     // ended, a chat's change), or while it may change unsaid (an agent at work).
     let save_after = save_tick();
-    // The chat list for events subscribers, at most one `chat.list` per 150 ms.
+    // The chat list for events subscribers, at most one `chat.list` per 150 ms: at once after
+    // a change when none went in the last 150 ms, else 150 ms after the last.
     let list_after = Duration::from_millis(150);
+    let mut list_last = Instant::now() - list_after;
     // A chat waiting for something to be installed starts once it is ([`Hub::setup_seen`]).
     let setup_every = setup_tick();
     let far = || Instant::now() + Duration::from_secs(86_400);
@@ -248,12 +250,13 @@ async fn wait_for_stop(
             _ = terminated() => return "signal",
             _ = ops.changed() => {
                 let now = Instant::now();
-                list_due.get_or_insert(now + list_after);
+                list_due.get_or_insert(now.max(list_last + list_after));
                 save_due.get_or_insert(now + save_after);
             }
             _ = ops.save_wanted() => ops.save_dirty(),
             _ = sleep_until(list_due.unwrap_or_else(far)), if list_due.is_some() => {
                 ops.publish_list();
+                list_last = Instant::now();
                 // An agent at work changes what its row says as it goes, without a call.
                 list_due = ops.busy().then(|| Instant::now() + list_after);
             }
