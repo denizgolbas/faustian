@@ -1,6 +1,7 @@
 //! Hub-wide events (`events.subscribe {kinds?, since?}`, plan/11 §7.3): `chat.list {list}` when
 //! the chat list changes (the hub looks every 150 ms), so a client needs no polling; `chat.gone
-//! {chat}` when a chat is deleted (`chat.forget`), before the list without it.
+//! {chat}` when a chat is deleted (`chat.forget`), before the list without it; `accounts.changed
+//! {accounts}` when an account is signed in or out ([`crate::signins`]).
 //!
 //! The answer is `{sub, seq, list}`: the list now and the last seq. Seqs start at the hub's epoch
 //! (ms), so a `since` from an earlier hub is older than any seq here. With a `since` whose
@@ -91,6 +92,13 @@ impl Events {
     /// Whether every event after `since` is kept (and `since` is one of this hub's).
     fn can_resume(&self, since: u64) -> bool {
         (self.floor..=self.seq).contains(&since)
+    }
+
+    /// An account was signed in or out: the accounts as `accounts.list` gives them.
+    pub fn accounts(&mut self, accounts: Vec<Value>) {
+        let mut data = Map::new();
+        data.insert("accounts".into(), Value::Array(accounts));
+        self.push("accounts.changed", data);
     }
 
     /// Chat `key` was deleted.

@@ -2830,7 +2830,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::Path(&["events"]),
-        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
         args: &[
             ArgInfo { name: "kinds", kind: "array", required: false, cli: false, description: "Only these events (all by default)." },
             ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume after this seq." },

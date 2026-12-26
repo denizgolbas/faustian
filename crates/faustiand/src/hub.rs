@@ -364,12 +364,16 @@ pub struct Hub {
     saving: Mutex<()>,
     /// Told by a chat that wants writing at once ([`Chat::keep`]); the daemon then saves.
     save_wanted: Arc<tokio::sync::Notify>,
+    /// The accounts signed in when last looked ([`Hub::accounts_seen`]).
+    signed_in: Mutex<std::collections::BTreeSet<String>>,
 }
 
 /// Why a chat with `account` cannot start: Claude Code was never signed in with its folder (the
 /// agent would fail later with a less clear error). The stand-in agent (tests) needs no sign-in.
 fn sign_in_needed(root: &Path, account: &str) -> Option<Notice> {
-    if std::env::var_os(agent::TEST_ACP_ENV).is_some_and(|v| !v.is_empty()) {
+    if std::env::var_os(agent::TEST_ACP_ENV).is_some_and(|v| !v.is_empty())
+        && std::env::var_os(TEST_SIGN_IN_ENV).is_none_or(|v| v != "1")
+    {
         return None;
     }
     let dir = agent::account_dir(root, account);
@@ -383,6 +387,19 @@ fn sign_in_needed(root: &Path, account: &str) -> Option<Notice> {
             ),
         )
     })
+}
+
+/// A test with the stand-in agent sets this to "1" to have the sign-in looked at all the same
+/// ([`sign_in_needed`]).
+pub const TEST_SIGN_IN_ENV: &str = "FAUSTIAN_TEST_SIGN_IN";
+
+/// The accounts signed in now, by their ids.
+fn signed_in(root: &Path) -> std::collections::BTreeSet<String> {
+    agent::list_accounts(root)
+        .iter()
+        .filter(|r| r["signedIn"] == true)
+        .filter_map(|r| Some(r["id"].as_str()?.to_string()))
+        .collect()
 }
 
 /// The account a root with none has (`accounts.list`): Claude Code's, under its own name.
@@ -969,6 +986,7 @@ impl Hub {
             events: Mutex::new(crate::events::Events::new(epoch)),
             saving: Mutex::new(()),
             save_wanted: Arc::new(tokio::sync::Notify::new()),
+            signed_in: Mutex::new(signed_in(root)),
         })
     }
 
@@ -3071,6 +3089,36 @@ impl Hub {
                 .collect()
         });
         Ok(Value::Array(rows))
+    }
+
+    /// An account may have been signed in or out ([`crate::signins`]): when one was (an
+    /// account folder made or removed alone is not), `accounts.changed` goes to events
+    /// subscribers, and each open chat of an account now signed in that did not start for want
+    /// of it starts once more (still not signed in, or failing otherwise, it says so again and
+    /// waits for the user).
+    pub fn accounts_seen(self: &Arc<Self>) {
+        let now = signed_in(&self.root);
+        let became: Vec<String> = {
+            let mut last = self.signed_in.lock().unwrap();
+            if *last == now {
+                return;
+            }
+            let became = now.difference(&last).cloned().collect();
+            *last = now;
+            became
+        };
+        let rows = self.accounts();
+        self.events.lock().unwrap().accounts(rows);
+        let mut chats = self.chats.lock().unwrap();
+        for e in chats.values_mut() {
+            if e.chat.not_started == Some("sign_in_needed")
+                && !e.chat.closed
+                && e.session.agent.is_none()
+                && became.contains(&e.chat.account)
+            {
+                self.start_again(e);
+            }
+        }
     }
 
     /// `places.list`: the folders to start an agent in ([`places`]): those chats worked in, the
