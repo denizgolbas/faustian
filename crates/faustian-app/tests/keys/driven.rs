@@ -26,7 +26,23 @@ pub struct Driven<'a> {
 
 impl Driven<'_> {
     pub fn call(&self, m: &str, p: Value) -> Result<Value, String> {
-        self.c.call(m, p, CALL).map_err(|f| format!("{m}: {f:?}"))
+        let island = p["island"].clone();
+        self.c.call(m, p, CALL).map_err(|f| {
+            // A click or typing that waited for its element to come into view and timed out:
+            // where the element was, and the page's size, when it was last seen out of view.
+            let unseen = if matches!(m, "island.click" | "island.type") {
+                self.c
+                    .call(
+                        "island.eval",
+                        json!({"island": island, "js": "return window.__faUnseen || null;"}),
+                        CALL,
+                    )
+                    .map_or_else(|_| String::new(), |v| format!(" (last out of view: {v})"))
+            } else {
+                String::new()
+            };
+            format!("{m}: {f:?}{unseen}")
+        })
     }
 
     pub fn last_seq(&self) -> Result<u64, String> {
