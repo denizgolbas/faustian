@@ -1125,6 +1125,10 @@ fn times_json(island: &Island) -> Value {
         "page_draw_ms": t.rendered.as_ref().map(|r| r.1["ms"].clone()),
         "items": t.rendered.as_ref().map(|r| r.1["items"].clone()),
         "items_drawn": t.rendered.as_ref().map(|r| r.1["drawn"].clone()),
+        // What the engine did for the island, in order: an island that never said hello
+        // still shows whether its page was asked for, loaded, or lost its process.
+        "life": island.life.iter().map(|(at, what)| json!([ms(*at), what])).collect::<Vec<_>>(),
+        "life_dropped": island.life_dropped,
     })
 }
 
