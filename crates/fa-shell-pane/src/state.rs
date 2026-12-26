@@ -593,7 +593,8 @@ impl Shell {
     }
 
     /// The history view's data (v2's `areaData.history`): the closed chats and the picked one;
-    /// the hub keeps no spending or turn counts yet, so the period's figures are empty.
+    /// the hub keeps no spending or turn counts yet, so the period's figures are empty and
+    /// `figures` is false: the page draws none of them, and its period (`days`) filters the list.
     pub fn history_data(&self) -> Value {
         let mut accounts: Vec<(String, u64)> = Vec::new();
         for c in &self.history {
@@ -627,6 +628,7 @@ impl Shell {
             },
             "here": self.here,
             "money": false,
+            "figures": false,
             "total": 0,
             "before": 0,
             "top": null,

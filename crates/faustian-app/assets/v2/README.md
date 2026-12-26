@@ -69,6 +69,12 @@ again. v2 itself (`main`) is not touched.
   the chats it found in place of v2's own match on the words shown, and one found by a message
   has its quote under its name (`.fa-found`, "Sen: …" or "Ajan: …"); the list is drawn again
   when `found` changes (its key).
+- `areas/ajanlar.js`, the history's period ("Bugün", "7 gün", "30 gün"): the list holds the
+  chats last at work in it (from today's midnight, 1, 7 or 30 days counting today), "Hepsi"
+  counts them, and it is drawn again when the period changes (its key). With `figures: false`
+  (the shell pane's: the hub keeps no spending or turn counts yet) the centre draws no tiles,
+  chart or tables of zeros, one line (`.fa-nofig`) in their place. v2's period changed the
+  figures only.
 - `areas/ajanlar.js`, the new agent dialog's account card: after "Boşta" (or how many agents
   work), "son okuma HH:MM" when the use its bars show (`usageSeen`, what the account's agents
   last said of its rate limit) was said more than 10 minutes ago. The bars cannot say how old
