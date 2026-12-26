@@ -134,10 +134,11 @@ jobs:
   windows-build:
     # The Windows build, checked from Linux: a pull request runs no Windows job, and twice this week
     # two pull requests that were each green on Linux left v3 not compiling on Windows (#465, #490).
-    # clippy for x86_64-pc-windows-msvc compiles every crate's Windows code without linking or
-    # running it. Build scripts get the runner's LLVM: llvm-rc for gpui's resources, clang-cl for
-    # ring's C; gpui's D3D11 shaders get placeholders in a debug build off Windows.
-    name: Windows build, checked on Linux (clippy, x86_64-pc-windows-msvc)
+    # clippy for x86_64-pc-windows-gnu compiles every crate's Windows code (`cfg(windows)`) without
+    # linking or running it. The GNU target, not MSVC: Ubuntu's MinGW cross compiler gives the C of
+    # ring and the like its headers, and windres gpui's resources; the MSVC headers are not on a
+    # Linux runner. gpui's D3D11 shaders get placeholders in a debug build off Windows.
+    name: Windows build, checked on Linux (clippy, x86_64-pc-windows-gnu)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -146,20 +147,12 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: ${{ inputs.cold && format('ci-fast-win-cold-{0}', github.run_id) || 'ci-fast-win' }}
-      - name: the Windows target and a resource compiler
+      - name: the Windows target and the MinGW cross compiler
         run: |
-          rustup target add x86_64-pc-windows-msvc
-          # The runner's LLVM: llvm-rc for gpui's resources, clang-cl and llvm-lib for the C of
-          # ring and the like (gcc does not build for an MSVC target).
-          bin=$(dirname "$(ls /usr/lib/llvm-*/bin/llvm-rc | sort -V | tail -1)")
-          for tool in llvm-rc clang-cl llvm-lib; do test -x "$bin/$tool"; done
-          echo "$bin" >> "$GITHUB_PATH"
-          {
-            echo "CC_x86_64_pc_windows_msvc=clang-cl"
-            echo "AR_x86_64_pc_windows_msvc=llvm-lib"
-          } >> "$GITHUB_ENV"
+          rustup target add x86_64-pc-windows-gnu
+          sudo apt-get install -yq --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
       - name: clippy for Windows
-        run: cargo clippy --locked --workspace --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features --target x86_64-pc-windows-gnu -- -D warnings
 
   deny:
     name: cargo-deny (licences, bans, sources, advisories)
