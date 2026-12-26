@@ -229,7 +229,12 @@ async fn a_team_message_goes_its_way_and_its_answer_comes_back() {
     c.call_raw("chat.send", json!({"chat": a, "text": later}))
         .await
         .unwrap();
-    page_until(&c, &b, |p| p["meta"]["queued"] == json!(["later"])).await;
+    let p = page_until(&c, &b, |p| p["meta"]["queued"] == json!(["later"])).await;
+    assert_eq!(
+        p["meta"]["queuedSteerable"],
+        json!([false]),
+        "another agent's message goes as its own turn"
+    );
     c.call_raw("chat.stop", json!({"chat": a})).await.unwrap();
     let cut = answered(&c, &a, &format!("echo: {later}")).await;
     assert!(
