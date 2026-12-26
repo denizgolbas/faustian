@@ -39,7 +39,7 @@ use fa_islands::{
     Cmd, IslandId, IslandManager, Kind, Limits, State,
     limits::{LIVE_ISLANDS, MEMORY_BUDGET, MemLimits, Platform as LimitPlatform, WARM_MAX},
     sched::Scheduler,
-    watchdog::Watchdog,
+    watchdog::{LongCall, MACHINE_CALLS_ALLOWED, Watchdog},
 };
 use gpui::{
     AnyElement, App, AppContext as _, AsyncApp, BackgroundExecutor, Bounds, Context, IntoElement,
@@ -84,7 +84,7 @@ const B14: &str = "total 400 MB on R-mac, 500 MB elsewhere; islands 195 MB, hub 
 
 static EXIT_CODE: AtomicI32 = AtomicI32::new(3);
 
-fn emit(event: &str, mut fields: Value) {
+pub(crate) fn emit(event: &str, mut fields: Value) {
     if let Some(map) = fields.as_object_mut() {
         map.insert("event".into(), event.into());
     }
@@ -123,7 +123,20 @@ fn over_detail(report: &fa_islands::watchdog::Report) -> Value {
         "worst_frame_island_ms": report.worst_frame_ms,
         "worst_call": report.worst_call,
         "over": report.over,
+        "long_calls": report.long_calls,
+        "machine_calls": report.machine_calls,
     })
+}
+
+/// The run's check on the calls the watchdog set down to the machine (a page's message the
+/// machine stopped, told by the UI thread's CPU time, Windows): at most
+/// [`MACHINE_CALLS_ALLOWED`] in the whole run, so that setting calls down is no quiet way past
+/// the 16 ms check. Each of them is in the detail with both its times.
+fn machine_check(count: u64, calls: &[LongCall]) -> (bool, Value) {
+    (
+        count <= MACHINE_CALLS_ALLOWED,
+        json!({ "machine_calls": count, "allowed": MACHINE_CALLS_ALLOWED, "calls": calls }),
+    )
 }
 
 /// The longest a frame may take while a web view is being made on another thread (Windows).
@@ -378,6 +391,9 @@ struct Driver {
     checks: Vec<Value>,
     phases: Vec<Value>,
     phase_began: Instant,
+    /// The calls set down to the machine in every phase so far: how many, and which.
+    machine_calls: u64,
+    machine_list: Vec<LongCall>,
     checkpoints: Vec<Value>,
     began: Instant,
 }
@@ -625,6 +641,9 @@ impl Driver {
     /// Ends the running phase with the watchdog's verdict and starts `next` ("" for none).
     fn phase(&mut self, next: &'static str) {
         let report = self.x.wd.replace(Watchdog::default()).report();
+        self.machine_calls += report.machine_calls;
+        self.machine_list
+            .extend(report.long_calls.iter().filter(|l| l.machine).cloned());
         let prev = self.x.phase.replace(next);
         let took = self.phase_began.elapsed();
         self.phase_began = Instant::now();
@@ -766,6 +785,12 @@ impl Driver {
             json!({ "shown_chat_views": truth::visible_chats(&views) }),
         );
         self.phase("");
+        let (few, detail) = machine_check(self.machine_calls, &self.machine_list);
+        self.check(
+            format!("at most {MACHINE_CALLS_ALLOWED} calls set down to the machine"),
+            few,
+            detail,
+        );
 
         let errors = self.x.hosts.errors_now();
         self.check(
@@ -999,6 +1024,8 @@ pub fn run(args: Args) -> i32 {
                 checks: Vec::new(),
                 phases: Vec::new(),
                 phase_began: now,
+                machine_calls: 0,
+                machine_list: Vec::new(),
                 checkpoints: Vec::new(),
                 began: now,
             };
@@ -1073,6 +1100,25 @@ mod tests {
             "{slow}"
         );
         assert_eq!(slow["over"][0]["calls"][0][0], "post");
+        // A message handler the machine stopped (its CPU time given): listed with both times
+        // and counted, and the frame is not over.
+        wd.begin("ipc", at(136_000));
+        let long = wd.end_cpu(at(232_900), Some(Duration::from_millis(7)));
+        wd.frame_at(at(233_600));
+        let stopped = over_detail(&wd.report());
+        assert_eq!(stopped["frames_over"], json!(1), "{stopped}");
+        assert_eq!(stopped["machine_calls"], json!(1));
+        // After the stalled 16.6 ms `ipc` (no CPU time: `null`) and the 30 ms post.
+        let long_calls = &stopped["long_calls"];
+        assert_eq!(long_calls[0]["cpu_ms"], Value::Null);
+        assert_eq!(long_calls[2]["wall_ms"], json!(96.9));
+        assert_eq!(long_calls[2]["cpu_ms"], json!(7.0));
+        // The run is red past three such calls.
+        let calls = vec![long.unwrap(); 4];
+        assert!(machine_check(3, &calls[..3]).0);
+        let (pass, detail) = machine_check(4, &calls);
+        assert!(!pass);
+        assert_eq!(detail["calls"].as_array().map(Vec::len), Some(4));
     }
 
     /// The app gives a host the bridge's start URL and hands the page's messages to S3's

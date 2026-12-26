@@ -15,9 +15,12 @@
 //!   the web views on a thread of its own; the watchdog counts a creation for as long as it
 //!   lasts, and the pages' messages as they are handled on the UI thread.
 //! - `mail`: the pages' messages, answered within each frame's budget.
+//! - `cpu`: the UI thread's CPU time on Windows, so the watchdog can tell a message handler the
+//!   machine stopped from one that worked.
 //! - `app`: the GPUI window, the scene and the report.
 
 pub mod args;
+pub mod cpu;
 pub mod fault;
 pub mod mail;
 pub mod truth;

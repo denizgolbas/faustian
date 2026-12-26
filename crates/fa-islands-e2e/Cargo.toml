@@ -36,3 +36,5 @@ gtk = "0.19"
 # The app's island host: on Windows the scene's islands are its islands (`host_win.rs`).
 [target.'cfg(windows)'.dependencies]
 fa-island-host = { path = "../fa-island-host" }
+# The UI thread's CPU time for the watchdog (`cpu.rs`).
+windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_WindowsProgramming"] }
