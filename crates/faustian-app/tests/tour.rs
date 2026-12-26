@@ -831,6 +831,15 @@ fn what_goes_wrong(w: &Words) {
 /// waits before it), and ✕ takes the other back into the message box: it is never sent.
 #[test]
 fn held_messages_go_or_come_back_one_by_one() {
+    held_messages(&TR);
+}
+
+#[test]
+fn an_english_users_held_messages_go_or_come_back_one_by_one() {
+    held_messages(&EN);
+}
+
+fn held_messages(w: &Words) {
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -850,7 +859,7 @@ fn held_messages_go_or_come_back_one_by_one() {
         text_in(d, "chat", "#queue .q:last-child", text)?;
         Ok(())
     };
-    driven_on(&s, &drv, Some(TR.locale), "quit", |d| {
+    driven_on(&s, &drv, Some(w.locale), "quit", |d| {
         event(d, "hub_ready", 0)?;
         event(d, "ready", 0)?;
         d.start_chat()?;
@@ -882,7 +891,15 @@ fn held_messages_go_or_come_back_one_by_one() {
             waiting(d)?,
             json!([["bir", true, both], ["iki", true, both]])
         );
-        heard(d, "Gönderilmedi: bir, iki")?;
+        heard(d, &format!("{}: bir, iki", w.held))?;
+        let named = d.chat(
+            "return [...document.querySelectorAll('#queue .q')].map((q) => \
+             [[...q.childNodes].find((n) => n.nodeType === 3).nodeValue, \
+              q.querySelector('button[data-act=\"steerQueued\"]').getAttribute('aria-label')]);",
+        )?;
+        let held = [w.held, w.send_now];
+        assert_eq!(named, json!([held, held]), "each says that it was not sent");
+        no_turkish_left(d, w, "with two held messages")?;
 
         // ↑ on the second: it alone goes, and is answered; the first still waits, held.
         d.chat(
@@ -899,7 +916,7 @@ fn held_messages_go_or_come_back_one_by_one() {
              b.focus(); b.click(); return true;",
         )?;
         d.there("chat", "#queue:not(:has(.q))")?;
-        heard(d, "Metni yazı kutusunda")?;
+        heard(d, w.back)?;
         assert_eq!(
             d.chat("return document.getElementById('input').value;")?,
             "bir"
