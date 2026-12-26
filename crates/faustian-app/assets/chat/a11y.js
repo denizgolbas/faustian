@@ -48,8 +48,8 @@
   // The page's language, for a reader's voice: v2's page does not say it.
   if (!document.documentElement.lang) document.documentElement.lang = tr ? "tr" : "en";
   const W = tr
-    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı", back: "Metni yazı kutusunda", held: "Gönderilmedi", sendNow: "Şimdi gönder", image: "Resim", file: "Dosya", sent: "Ekler", attached: "Eklendi", detached: "Kaldırıldı" }
-    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue", back: "Its text is in the message box", held: "Not sent", sendNow: "Send now", image: "Image", file: "File", sent: "Attachments", attached: "Attached", detached: "Removed" };
+    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı", back: "Metni yazı kutusunda", held: "Gönderilmedi", sendNow: "Şimdi gönder", image: "Resim", file: "Dosya", sent: "Eklenen dosyalar", attached: "Eklendi", detached: "Kaldırıldı" }
+    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue", back: "Its text is in the message box", held: "Not sent", sendNow: "Send now", image: "Image", file: "File", sent: "Attached files", attached: "Attached", detached: "Removed" };
   const TOGGLE = '.io[data-act="toggle"] > .row:first-child > .lab';
   const SUB = '#log > .step > .sub-head[data-act="show-sub"]';
   // The buttons of the composer's bar that open the menu.

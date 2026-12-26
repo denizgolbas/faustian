@@ -411,7 +411,7 @@ impl AppWindow {
             status: if shell.is_some() {
                 lang::say("yükleniyor", "loading")
             } else {
-                lang::say("ada açılamadı", "the page could not be opened")
+                lang::say("sayfa açılamadı", "the page could not be opened")
             }
             .into(),
             shell,
@@ -1176,7 +1176,8 @@ impl AppWindow {
                 }
                 Err(e) => {
                     report("error", json!({"stage": "island", "msg": e.to_string()}));
-                    self.status = lang::say("ada açılamadı", "the page could not be opened").into();
+                    self.status =
+                        lang::say("sayfa açılamadı", "the page could not be opened").into();
                 }
             }
         } else if let Some(c) = self.chat.as_mut() {

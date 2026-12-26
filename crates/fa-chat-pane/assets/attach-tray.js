@@ -36,9 +36,9 @@
         }
       : {
           tray: "Eklenen dosyalar", remove: "Kaldır", pasted: "yapıştırılan resim", loading: "ekleniyor…", failed: "eklenemedi",
-          large: (n) => `${n} 11 MB'tan büyük; bir ileti bu kadarını taşıyamaz.`,
-          many: "Bir iletide en çok 10 dosya olur.",
-          total: "Bir iletideki dosyaların toplamı en çok 11 MB olur.",
+          large: (n) => `${n} 11 MB'tan büyük; bir mesaj bu kadarını taşıyamaz.`,
+          many: "Bir mesajda en çok 10 dosya olabilir.",
+          total: "Bir mesajdaki dosyaların toplamı en çok 11 MB olabilir.",
           folder: "Klasör eklenemez; içindeki dosyaları seç.",
           missing: "Dosya bulunamadı.",
           empty: "Boş dosya eklenemez.",

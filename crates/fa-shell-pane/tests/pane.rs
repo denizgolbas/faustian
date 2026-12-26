@@ -180,7 +180,7 @@ fn a_chat_whose_agent_never_started_is_listed_as_not_started_and_why() {
         ("agent_did_not_start", "ajan açılmadı"),
         ("agent_too_slow", "ajan geç kaldı"),
         ("start_failed", "başlatma hatası"),
-        ("session_failed", "oturum açılamadı"),
+        ("session_failed", "oturum başlatılamadı"),
         ("auto_mode_stuck", "otomatik mod açılamadı"),
     ] {
         c["notStarted"] = json!(code);

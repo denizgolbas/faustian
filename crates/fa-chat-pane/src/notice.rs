@@ -56,7 +56,10 @@ pub fn refused_in(lang: Lang, detail: &Value) -> Option<String> {
     let mb = |key: &str| args[key].as_f64().map(|bytes| bytes / 1_048_576.0);
     Some(match detail["code"].as_str()? {
         "attachment_too_many" => {
-            format!("Bir mesajda en çok {} ek olabilir.", args["max"].as_u64()?)
+            format!(
+                "Bir mesajda en çok {} dosya olabilir.",
+                args["max"].as_u64()?
+            )
         }
         "attachment_missing" => format!(
             "\"{}\" dosyası yerinde yok (ya da tam yol değil); yeniden ekle.",
@@ -240,7 +243,7 @@ pub fn words_at(
             let during = match s("during")? {
                 "starting" => "başlarken",
                 "loading" => "önceki oturumunu alırken",
-                "opening" => "oturum açarken",
+                "opening" => "oturumunu başlatırken",
                 _ => return None,
             };
             format!(
@@ -257,7 +260,7 @@ pub fn words_at(
             }
         }
         "session_failed" => format!(
-            "Ajan oturum açamadı: {} Hesabın girişinin süresi dolduysa bir terminalde yeniden \
+            "Ajan oturumunu başlatamadı: {} Hesabın girişinin süresi dolduysa bir terminalde yeniden \
              giriş yap: {}{THEN_LOGIN}. {AGAIN}",
             stop(s("error")?),
             s("command")?
@@ -310,8 +313,8 @@ pub fn words_at(
         }
         "turn_ended" => match s("reason")? {
             "" => "Tur neden belirtilmeden bitti.".to_string(),
-            "max_tokens" => "Tur bitti: belirteç sınırına ulaşıldı.".to_string(),
-            "max_turn_requests" => "Tur bitti: bir turdaki istek sınırına ulaşıldı.".to_string(),
+            "max_tokens" => "Tur bitti: cevap uzunluk sınırına takıldı.".to_string(),
+            "max_turn_requests" => "Tur bitti: adım sınırına ulaşıldı.".to_string(),
             "refusal" => "Tur bitti: ajan devam etmeyi reddetti.".to_string(),
             r => format!("Tur bitti: {r}"),
         },
@@ -368,7 +371,7 @@ pub fn words_at(
         // A team's agents wrote to one another as many times in a row as they may: the chain
         // stops in this chat until its owner writes.
         "team_hops" => format!(
-            "Ajanların birbirine yazdığı iletiler burada durdu: art arda en çok {} olabilir. \
+            "Ajanların birbirine yazdığı mesajlar burada durdu: art arda en çok {} olabilir. \
              Devam etmesi için ajana yaz.",
             args["max"].as_u64()?
         ),
@@ -476,7 +479,7 @@ mod tests {
             )
             .as_deref(),
             Some(
-                "Ajan oturum açarken 30 saniye içinde cevap vermedi. Sürerse Claude Code \
+                "Ajan oturumunu başlatırken 30 saniye içinde cevap vermedi. Sürerse Claude Code \
                  bağdaştırıcısını yeniden kur: npm i x. Sonra mesajını yeniden gönder."
             )
         );
@@ -533,7 +536,7 @@ mod tests {
             |code: &str, args: Value| refused_in(Lang::Tr, &json!({"code": code, "args": args}));
         assert_eq!(
             say("attachment_too_many", json!({"max": 10})).as_deref(),
-            Some("Bir mesajda en çok 10 ek olabilir.")
+            Some("Bir mesajda en çok 10 dosya olabilir.")
         );
         assert_eq!(
             say("attachment_missing", json!({"path": "/w/a.txt"})).as_deref(),
@@ -622,7 +625,7 @@ mod tests {
         assert_eq!(
             words_in(Lang::Tr, "team_hops", &json!({"max": 6})).as_deref(),
             Some(
-                "Ajanların birbirine yazdığı iletiler burada durdu: art arda en çok 6 olabilir. \
+                "Ajanların birbirine yazdığı mesajlar burada durdu: art arda en çok 6 olabilir. \
                  Devam etmesi için ajana yaz."
             )
         );
