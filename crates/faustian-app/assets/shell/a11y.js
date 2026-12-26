@@ -91,7 +91,7 @@
   };
 
   const rowName = (row) =>
-    [textOf(row, ".nm"), textOf(row, ".l2"), textOf(row, ".l3").replace(/^✓\s*/, ""), textOf(row, ".l4"), textOf(row, ".tm")].filter(Boolean).join(", ");
+    [textOf(row, ".nm"), textOf(row, ".l2"), textOf(row, ".l3").replace(/^✓\s*/, ""), textOf(row, ".l4").replace(/^↳\s*/, ""), textOf(row, ".tm")].filter(Boolean).join(", ");
 
   // A heading and the rows that follow it, up to the next heading, as one group.
   let rowIds = 0;
@@ -180,6 +180,13 @@
     history();
     set(root.querySelector(".ctxp .aj-tabs"), "aria-label", W.tabs);
     set(root.querySelector(".rowmenu"), "aria-label", W.menu);
+    // A team chat's header (the app's team.js): the chip says whether its menu is open; the
+    // arrow before who started the chat is not read; what came of the menu is said below
+    // (`watchTeam`), not by the line itself.
+    set(root.querySelector(".chead .fa-team"), "aria-expanded", document.querySelector(".fa-team-menu") ? "true" : "false");
+    const by = root.querySelector(".chead .fa-started-by");
+    if (by) set(by, "aria-label", clean(by.textContent).replace(/^↳\s*/, ""));
+    set(root.querySelector(".chead .fa-team-note"), "aria-live", "off");
 
     const modal = document.querySelector(".na-modal");
     if (!modal) return;
@@ -253,6 +260,17 @@
     if (text) alert.textContent = text;
   }
 
+  // What came of a team chat's menu ("Ekip kapatıldı.", "Ekip durduruldu: 2 sohbet.", or why
+  // the hub refused), said when it comes: the line is put into the header with its text, and
+  // a status line that arrives with its text already in it is not read by every reader.
+  let teamSaid = "";
+  function watchTeam() {
+    const text = textOf(root, ".chead .fa-team-note");
+    if (text === teamSaid) return;
+    teamSaid = text;
+    if (text) polite.textContent = text;
+  }
+
   // The first screen's next step, said when it comes (the owner installed something, or signed
   // in, and came back to the window): its heading and what it asks for. What is there when the
   // page opens is not news.
@@ -276,6 +294,7 @@
     watch();
     watchDialog();
     watchFirstScreen();
+    watchTeam();
   }
   new MutationObserver(changed).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
   dress();

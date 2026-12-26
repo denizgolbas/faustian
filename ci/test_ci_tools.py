@@ -17,6 +17,7 @@ import flake_report  # noqa: E402
 import no_test_check as ntc  # noqa: E402
 import quarantine  # noqa: E402
 import sleep_lint  # noqa: E402
+import changed_tests  # noqa: E402
 
 
 def run(script, *args, cwd, env=None):
@@ -400,6 +401,119 @@ class FlakeReport(unittest.TestCase):
         self.assertEqual(len(json.load(open(os.path.join(d, "out", "flaky.json")))), 2)
         self.assertEqual(run("flake_report.py", cwd=d).returncode, 2)
 
+
+class ChangedTests(unittest.TestCase):
+    MANIFEST = '[package]\nname = "a-crate"\n'
+    BASE = (
+        "fn helper() -> u32 { 1 }\n"
+        "\n"
+        "#[test]\n"
+        "fn kept() {\n"
+        "    assert_eq!(helper(), 1);\n"
+        "}\n"
+        "\n"
+        "#[tokio::test]\n"
+        "async fn braces_in_strings() {\n"
+        "    let s = \"}}}\"; // }\n"
+        "    let c = '}';\n"
+        "    /* } */\n"
+        "    assert_eq!(s.len(), 3);\n"
+        "}\n"
+    )
+
+    def repo(self, extra=None):
+        files = {"crates/a/Cargo.toml": self.MANIFEST, "crates/a/tests/t.rs": self.BASE,
+                 "crates/own/Cargo.toml": '[package]\nname = "own"\n[workspace]\n',
+                 "crates/own/tests/t.rs": "#[test]\nfn alone() {}\n"}
+        files.update(extra or {})
+        return Repo(files)
+
+    def run_on(self, r):
+        out = run("changed_tests.py", "main", cwd=r.d)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out
+
+    def picked(self, r):
+        return self.run_on(r).stdout.strip()
+
+    def pr(self, files, extra=None, remove=()):
+        r = self.repo(extra)
+        r.git("checkout", "-qb", "pr")
+        for p in remove:
+            r.remove(p)
+        r.write(files)
+        r.commit()
+        return r
+
+    def test_finds_tests_and_their_ends(self):
+        self.assertEqual([t[0] for t in changed_tests.tests_in(self.BASE)], ["kept", "braces_in_strings"])
+        self.assertEqual(changed_tests.tests_in(self.BASE)[1][1:], (8, 14))
+
+    def test_nothing_changed_gives_nothing_and_says_why(self):
+        out = self.run_on(self.pr({"crates/a/src/lib.rs": "pub fn x() {}\n"}))
+        self.assertEqual(out.stdout.strip(), "")
+        self.assertIn("crates/a/src/lib.rs: has no tests", out.stderr)
+        self.assertIn("no test changed: the stress steps are skipped", out.stderr)
+
+    def test_no_rust_change_says_why(self):
+        out = self.run_on(self.pr({"README.md": "x\n"}))
+        self.assertEqual(out.stdout.strip(), "")
+        self.assertIn("no .rs file under crates/ changed", out.stderr)
+
+    def test_a_changed_body_is_picked_and_only_it(self):
+        r = self.pr({"crates/a/tests/t.rs": self.BASE.replace("s.len(), 3", "s.len(), 3 + 0")})
+        self.assertEqual(self.picked(r), "(package(a-crate) & test(/(^|::)braces_in_strings$/))")
+
+    def test_a_changed_string_counts(self):
+        r = self.pr({"crates/a/tests/t.rs": self.BASE.replace('"}}}"', '"}} }"')})
+        self.assertEqual(self.picked(r), "(package(a-crate) & test(/(^|::)braces_in_strings$/))")
+
+    def test_a_new_test_is_picked(self):
+        r = self.pr({"crates/a/tests/t.rs": self.BASE + "\n#[test]\nfn added() {\n    kept();\n}\n"})
+        self.assertEqual(self.picked(r), "(package(a-crate) & test(/(^|::)added$/))")
+
+    def test_a_comment_or_spacing_change_alone_picks_nothing(self):
+        out = self.run_on(self.pr({"crates/a/tests/t.rs": self.BASE
+                                   .replace("// }", "// } a new comment")
+                                   .replace("/* } */", "/* } */\n    // another")
+                                   .replace("assert_eq!(helper(), 1);", "assert_eq!( helper(),  1 );")}))
+        self.assertEqual(out.stdout.strip(), "")
+        self.assertIn("none of its 2 tests changed beyond comments or spacing", out.stderr)
+
+    def test_a_deleted_test_is_gone(self):
+        r = self.pr({"crates/a/tests/t.rs": self.BASE.split("#[tokio::test]")[0]})
+        self.assertEqual(self.picked(r), "")
+
+    def test_a_renamed_test_is_picked_by_its_new_name(self):
+        r = self.pr({"crates/a/tests/t.rs": self.BASE.replace("fn kept()", "fn kept_again()")})
+        self.assertEqual(self.picked(r), "(package(a-crate) & test(/(^|::)kept_again$/))")
+
+    def test_a_moved_file_keeps_its_unchanged_tests_out(self):
+        r = self.pr({"crates/a/tests/u.rs": self.BASE}, remove=["crates/a/tests/t.rs"])
+        self.assertEqual(self.picked(r), "")
+
+    def test_a_helper_change_takes_every_test_of_its_file(self):
+        out = self.run_on(self.pr({"crates/a/tests/t.rs": self.BASE.replace("{ 1 }", "{ 2 - 1 }")}))
+        self.assertEqual(out.stdout.strip(), "(package(a-crate) & test(/(^|::)braces_in_strings$/))"
+                         " | (package(a-crate) & test(/(^|::)kept$/))")
+        self.assertIn("all 2 of its tests taken", out.stderr)
+
+    LIB = ("pub fn shown() -> u32 { 1 }\n\n#[cfg(test)]\nmod tests {\n    fn helper() -> u32 { 1 }\n\n"
+           "    #[test]\n    fn one() {\n        assert_eq!(super::shown(), helper());\n    }\n\n"
+           "    #[test]\n    fn two() {}\n}\n")
+
+    def test_a_helper_in_a_test_module_takes_its_tests_but_product_code_does_not(self):
+        lib = {"crates/a/src/lib.rs": self.LIB}
+        r = self.pr({"crates/a/src/lib.rs": self.LIB.replace("    fn helper() -> u32 { 1 }", "    fn helper() -> u32 { 0 + 1 }")}, lib)
+        self.assertEqual(self.picked(r), "(package(a-crate) & test(/(^|::)one$/))"
+                         " | (package(a-crate) & test(/(^|::)two$/))")
+        r = self.pr({"crates/a/src/lib.rs": self.LIB.replace("shown() -> u32 { 1 }", "shown() -> u32 { 0 + 1 }")}, lib)
+        self.assertEqual(self.picked(r), "")
+
+    def test_a_crate_that_is_its_own_workspace_is_left_out(self):
+        out = self.run_on(self.pr({"crates/own/tests/t.rs": "#[test]\nfn alone() { let _ = 1; }\n"}))
+        self.assertEqual(out.stdout.strip(), "")
+        self.assertIn("not in the root workspace", out.stderr)
 
 if __name__ == "__main__":
     unittest.main()

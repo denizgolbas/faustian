@@ -163,7 +163,13 @@ jobs:
           done
 
   stress:
-    name: stress (changed crates x30, half under CPU load)
+    # The tests the pull request added or changed (ci/changed_tests.py), run again and again: plain,
+    # then with every core busy. Not the whole crate: with faustian-app's window tests that took
+    # longer than the job may (#537). No changed test, no run. Each half runs for 5, 3 or 2 minutes
+    # (up to 10, up to 30, more tests), and nextest finishes the round under way when that time is
+    # up, so the loaded half gets only what is left before minute 27 after what the plain half
+    # overran; the job's 30 minutes are never reached.
+    name: stress (changed tests, plain and under CPU load)
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -171,31 +177,58 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - name: Changed crates
-        id: crates
+      - name: Changed tests
+        id: tests
         run: |
-          pkgs=""
-          for d in $(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- crates | cut -d/ -f2 | sort -u); do
-            m="crates/$d/Cargo.toml"
-            [ -f "$m" ] || continue
-            grep -q '^\[workspace\]' "$m" && continue
-            pkgs="$pkgs -p $(sed -n 's/^name *= *"\(.*\)"/\1/p' "$m" | head -1)"
-          done
-          echo "pkgs=$pkgs" >> "$GITHUB_OUTPUT"
-          echo "changed crates:${pkgs:- none}"
+          echo "STRESS_START=$(date +%s)" >> "$GITHUB_ENV"
+          # Why each test is taken, or why none is, goes to the log (the script's stderr).
+          filter="$(python3 ci/changed_tests.py "origin/${{ github.base_ref }}")"
+          echo "filter=$filter" >> "$GITHUB_OUTPUT"
+          if [ -z "$filter" ]; then
+            echo "::notice title=stress skipped::no test was added or changed (reasons in this step's log)"
+          else
+            echo "changed tests: $filter"
+          fi
       - uses: ./.github/actions/rust-setup
-        if: steps.crates.outputs.pkgs != ''
+        if: steps.tests.outputs.filter != ''
         with:
           cache-key: ci-full
-      - name: stress, 15 plain runs then 15 with every core busy
-        if: steps.crates.outputs.pkgs != ''
+      # faustian-app's window tests need a screen: Xvfb and a session bus, as the tests job has.
+      - name: Linux screen for the window tests (Xvfb, session bus)
+        if: steps.tests.outputs.filter != ''
         run: |
-          filter="$(python3 ci/quarantine.py skip)"
+          sudo apt-get install -yq --no-install-recommends \
+            libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
+            xvfb x11-utils fonts-dejavu-core dbus dbus-x11 at-spi2-core
+      - name: stress, plain then with every core busy
+        if: steps.tests.outputs.filter != ''
+        env:
+          CHANGED: ${{ steps.tests.outputs.filter }}
+        run: |
+          filter="($CHANGED) & ($(python3 ci/quarantine.py skip))"
+          # Only the crates of the changed tests are built.
+          pkgs=$(grep -o 'package([^)]*)' <<<"$CHANGED" | sort -u | sed 's/package(\(.*\))/-p \1/')
+          cargo nextest run $pkgs --locked --all-features --all-targets --no-run
+          n=$(grep -o 'test(/' <<<"$CHANGED" | wc -l)
+          if [ "$n" -le 10 ]; then each=300; elif [ "$n" -le 30 ]; then each=180; else each=120; fi
+          deadline=$((STRESS_START + 27 * 60))
           run_stress() {
-            cargo nextest run ${{ steps.crates.outputs.pkgs }} --locked --all-features --all-targets \
-              --no-tests=pass --profile ci --retries 0 -E "$filter" --stress-count 15
+            echo "stress: $n tests for ${1}s"
+            dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" \
+              cargo nextest run $pkgs --locked --all-features --all-targets \
+              --no-tests=pass --profile ci --retries 0 -E "$filter" --stress-duration "${1}s"
           }
-          run_stress
+          # The plain half: its time, but no more than a third of what is left.
+          plain=$(( (deadline - $(date +%s)) / 3 )); [ "$plain" -lt "$each" ] || plain=$each
+          if [ "$plain" -lt 30 ]; then
+            echo "::warning title=stress cut::the build left no time to stress $n tests"; exit 0
+          fi
+          t0=$(date +%s); run_stress "$plain"; over=$(( $(date +%s) - t0 - plain ))
+          # The loaded half: its time, less the round it will overrun by (twice the plain one's: rounds are slower under load).
+          loaded=$(( deadline - $(date +%s) - 2 * over )); [ "$loaded" -lt "$each" ] || loaded=$each
+          if [ "$loaded" -lt 30 ]; then
+            echo "::warning title=stress cut::no time left for the half under CPU load (a plain round overran by ${over}s)"; exit 0
+          fi
           for i in $(seq "$(nproc)"); do (while :; do :; done) & done
           trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
-          run_stress
+          run_stress "$loaded"

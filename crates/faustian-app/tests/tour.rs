@@ -91,6 +91,8 @@ fn row(name: &str) -> String {
 /// Opens the new agent dialog from the list's "+ Yeni ajan" (a click is the browser's Enter on
 /// a focused button).
 fn open_dialog(d: &Driven) -> Result<(), String> {
+    // (The button is there once the page drew its list's column.)
+    text_in(d, "shell", "#root .inbox", "Yeni ajan")?;
     let t = d.last_seq()?;
     d.shell(
         "const b = [...document.querySelectorAll('#root button')]\

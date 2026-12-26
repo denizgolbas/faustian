@@ -156,6 +156,52 @@ fn a_chat_opens_with_its_composer_focused_and_f6_walks_on_to_the_top_bar() {
     });
 }
 
+/// The chat page put focus somewhere itself, on something that is no Tab stop (as it does for
+/// a card the shell's right panel asks it to show: `tabindex="-1"`, focused from script), and
+/// the host's "enter where focus was last" comes after that: focus stays where the page put
+/// it. It used to go back to the composer, so a card shown from the panel was scrolled to
+/// while the keyboard stayed in the message box.
+#[test]
+fn the_chat_page_keeps_the_focus_it_took_itself_when_the_keyboard_comes_back() {
+    /// What has focus in the chat page: the id of a message of the log, or of an element.
+    const AT_JS: &str = "const a = document.activeElement; \
+         return a ? (a.dataset.id ? 'item ' + a.dataset.id : a.id || a.tagName) : null;";
+    driven(|d| {
+        let t = d.start_chat()?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "merhaba"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "echo: merhaba", "timeout_ms": WAIT_MS}),
+        )?;
+        // The keyboard goes to the shell's list.
+        assert_eq!(d.chat(&press("F6", "F6", "shiftKey: true,"))?, true);
+        let t = d.owner(t, "shell:inbox")?;
+        // The page shows one of its messages, as for a card: no Tab stop, focused from script.
+        let shown = d.chat(
+            "const c = document.querySelector('#log > [data-id]'); c.tabIndex = -1; \
+             c.focus({ preventScroll: true }); return 'item ' + c.dataset.id;",
+        )?;
+        assert_eq!(
+            d.chat(AT_JS)?,
+            shown,
+            "the page could not focus its message"
+        );
+        // The keyboard comes back to the chat, where focus was last (F6 from the list).
+        assert_eq!(d.shell(&press("F6", "F6", ""))?, true);
+        d.owner(t, "chat")?;
+        assert_eq!(
+            d.chat(AT_JS)?,
+            shown,
+            "the composer took the focus the page had put on its message"
+        );
+        Ok(())
+    });
+}
+
 /// The app's shortcuts from the key table, pressed in the chat page (reserved chords, sent
 /// back as `key.chord`): ⌘. stops the turn that is running, ⌘W closes the window.
 #[test]
@@ -278,8 +324,9 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
             "a stop was asked for with no turn running: {after}"
         );
 
-        // ⌘W: the window closes, and the app ends with it.
-        call("island.eval", json!({"js": press("w", "KeyW")}))?;
+        // ⌘W: the window closes, and the app ends with it. (It may close the driver's
+        // connection before this call is answered: the call's answer is not what is checked.)
+        let _ = call("island.eval", json!({"js": press("w", "KeyW")}));
         assert!(
             c.wait_closed(Duration::from_secs(60)),
             "the app did not close"
@@ -412,6 +459,12 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
         call("click", json!({"test_id": button}))?;
         let first = chat_ready(t0)?;
         owner(t0, "chat")?;
+        // (The shell's page may be ready after the chat's: its list, with the chat's row and
+        // "Yeni ajan" over it, is waited for before it is used.)
+        call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .inbox .list > .it.on", "timeout_ms": WAIT_MS}),
+        )?;
 
         // The second, from the shell's new agent dialog (⌘Enter starts it).
         let t1 = last_seq()?;
@@ -692,6 +745,23 @@ fn said(d: &Driven, name: &str, after: u64) -> Result<Value, String> {
     Ok(e["event"]["data"].clone())
 }
 
+/// The keyboard's next owner after `after`, which moves on to that event.
+fn next_owner(d: &Driven, after: &mut u64) -> Result<String, String> {
+    let e = d
+        .call(
+            "wait_for",
+            json!({"cond": {"event": "focus", "after": *after}, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("waiting for the keyboard's next owner: {e}"))?;
+    *after = e["event"]["seq"]
+        .as_u64()
+        .ok_or("a focus event with no seq")?;
+    Ok(e["event"]["data"]["owner"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string())
+}
+
 /// A key at a stop of the top bar, as GPUI dispatches a typed one; whether something took it.
 fn bar_key(d: &Driven, keys: &str) -> Result<Value, String> {
     Ok(d.call("key", json!({"keys": keys}))?["taken"].clone())
@@ -717,12 +787,21 @@ fn a_shell_page_that_did_not_open_is_tried_again_from_the_keyboard() {
                 "by": "system"})
         );
 
-        // It is the bar's last stop, after the account's button.
-        let t = d.last_seq()?;
+        // It is the bar's last stop: Shift+Tab goes to the stop before it (an account's
+        // button once the hub said its accounts, which may be later than this; else the
+        // title), and Tab from the title comes back to it past whatever is between.
+        let mut t = d.last_seq()?;
         assert_eq!(bar_key(d, "shift-tab")?, true);
-        let t = d.owner(t, "account:claude")?;
-        assert_eq!(bar_key(d, "tab")?, true);
-        let t = d.owner(t, "page-retry")?;
+        let mut at = next_owner(d, &mut t)?;
+        assert!(at == "title" || at.starts_with("account:"), "{at}");
+        let mut tabs = 0;
+        while at != "page-retry" {
+            tabs += 1;
+            assert!(tabs <= 3, "Tab does not come back to the button: {at}");
+            assert_eq!(bar_key(d, "tab")?, true);
+            at = next_owner(d, &mut t)?;
+            assert!(at == "page-retry" || at.starts_with("account:"), "{at}");
+        }
 
         assert_eq!(bar_key(d, "enter")?, true);
         assert_eq!(said(d, "island_retried", t)?["island"], "shell");
@@ -857,6 +936,111 @@ fn a_rows_menu_opens_from_the_keyboard() {
         assert!(
             m["open"] == false && m["column"] == true,
             "focus is not back in the list: {m}"
+        );
+        Ok(())
+    });
+}
+
+/// A team chat's "Ekip açık" without a mouse (the app's team.js draws the chip in the chat's
+/// header and its menu on the page's body): Enter on the chip opens the menu with focus on its
+/// first option and the chip says that it is open; the arrows, Home and End walk the options
+/// and Tab stays among them; Escape closes the menu with focus back on the chip. An option
+/// taken: what came of it is said to a screen reader.
+#[test]
+fn a_team_chats_menu_is_walked_with_the_keyboard() {
+    /// The menu's options, which of them has focus, and what the chip says of the menu.
+    const TEAM_JS: &str = "const m = document.querySelector('.fa-team-menu'); \
+         const o = m ? [...m.querySelectorAll('[role=menuitem]')] : []; \
+         const a = document.activeElement; \
+         const chip = document.querySelector('#root .ajan .chead .fa-team'); \
+         return { open: !!m, n: o.length, at: o.indexOf(a), chip: !!chip && a === chip, \
+           expanded: chip ? chip.getAttribute('aria-expanded') : null };";
+    driven(|d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        // A chat with its team on, from the new agent dialog (whose button is there once the
+        // page drew its list's column).
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .inbox", "text": "Yeni ajan",
+                "timeout_ms": WAIT_MS}),
+        )?;
+        let t = d.last_seq()?;
+        d.shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find((x) => x.textContent.includes('Yeni ajan')); b.click(); return true;",
+        )?;
+        d.there("shell", ".na-modal .team [role=switch]")?;
+        d.shell(
+            "document.querySelector('.na-modal .team [role=switch]').click(); \
+             const ta = document.querySelector('.na-modal textarea.txt'); ta.value = 'bir'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); \
+             [...document.querySelectorAll('.na-modal .foot button')]\
+               .find((b) => b.textContent.trim().startsWith('Başlat')).click(); return true;",
+        )?;
+        d.event("chat_ready", t)?;
+        d.there("shell", "#root .ajan .chead .fa-team")?;
+        let m = d.shell(TEAM_JS)?;
+        assert!(m["open"] == false && m["expanded"] == "false", "{m}");
+
+        // Enter on the chip (a click is the browser's Enter on a focused button).
+        d.shell(
+            "const c = document.querySelector('#root .ajan .chead .fa-team'); \
+             c.focus(); c.click(); return true;",
+        )?;
+        let m = d.shell(TEAM_JS)?;
+        assert!(
+            m["open"] == true && m["at"] == 0 && m["expanded"] == "true",
+            "the menu is not open with focus on its first option: {m}"
+        );
+        let n = m["n"].as_i64().unwrap();
+        assert_eq!(n, 2, "{m}");
+        assert_eq!(d.shell(&press("ArrowDown", "ArrowDown", ""))?, true);
+        assert_eq!(d.shell(TEAM_JS)?["at"], 1);
+        assert_eq!(d.shell(&press("ArrowDown", "ArrowDown", ""))?, true);
+        assert_eq!(d.shell(TEAM_JS)?["at"], 0, "Down on the last goes round");
+        assert_eq!(d.shell(&press("End", "End", ""))?, true);
+        assert_eq!(d.shell(TEAM_JS)?["at"], n - 1);
+        assert_eq!(d.shell(&press("Home", "Home", ""))?, true);
+        assert_eq!(d.shell(TEAM_JS)?["at"], 0);
+        assert_eq!(d.shell(&press("ArrowUp", "ArrowUp", ""))?, true);
+        assert_eq!(d.shell(TEAM_JS)?["at"], n - 1, "Up on the first goes round");
+        // Tab does not leave the open menu.
+        assert_eq!(d.shell(&press("Tab", "Tab", ""))?, true);
+        let m = d.shell(TEAM_JS)?;
+        assert!(m["open"] == true && m["at"] == 0, "Tab left the menu: {m}");
+        assert_eq!(d.shell(&press("Tab", "Tab", "shiftKey: true,"))?, true);
+        let m = d.shell(TEAM_JS)?;
+        assert!(
+            m["open"] == true && m["at"] == n - 1,
+            "Shift+Tab left the menu: {m}"
+        );
+
+        // Escape: the menu goes, focus is on the chip, which says the menu is closed.
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        let m = d.shell(TEAM_JS)?;
+        assert!(
+            m["open"] == false && m["chip"] == true && m["expanded"] == "false",
+            "focus is not back on the chip: {m}"
+        );
+
+        // "Ekibi kapat" taken with the keyboard: what came of it is said (the line itself
+        // is kept from saying it a second time).
+        d.shell("document.activeElement.click(); return true;")?;
+        assert_eq!(d.shell(TEAM_JS)?["at"], 0);
+        d.shell("document.activeElement.click(); return true;")?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#fa-live", "text": "Ekip kapatıldı.",
+                "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("what came of the menu is not said: {e}"))?;
+        assert_eq!(
+            d.shell(
+                "const n = document.querySelector('#root .ajan .chead .fa-team-note'); \
+                 return [n.getAttribute('role'), n.getAttribute('aria-live'), n.textContent];"
+            )?,
+            json!(["status", "off", "Ekip kapatıldı."])
         );
         Ok(())
     });

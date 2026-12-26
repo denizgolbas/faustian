@@ -2036,11 +2036,47 @@ fn card_state_js(item: &str) -> String {
 }
 
 /// Where the chat page's focus is and whether the card `item` is in sight: what a failed wait
-/// for the card says, to read in a CI log.
+/// for the card says, to read in a CI log; with what moved the focus since [`trace_focus`].
 fn card_state(r: &Run, item: &str) -> String {
-    match r.call("island.eval", json!({ "js": card_state_js(item) })) {
+    let state = match r.call("island.eval", json!({ "js": card_state_js(item) })) {
         Ok(v) => v.as_str().unwrap_or_default().to_string(),
         Err(e) => format!("not read: {e}"),
+    };
+    format!("{state}; {}", focus_trace(r))
+}
+
+/// The chat page notes from now on each element that takes focus and when the page itself
+/// gains or loses it: the time, the element, whether the page has the keyboard, and the calls
+/// that led there (a script's `focus()` shows its caller; the web view's own focus shows only
+/// this listener). For the CI log of a card that did not keep the focus ([`focus_trace`]).
+fn trace_focus(r: &Run) -> Result<(), String> {
+    r.call(
+        "island.eval",
+        json!({"js": "if (window.__faFocus) return true; const t0 = performance.now(); \
+            const seen = []; window.__faFocus = seen; \
+            const note = (kind, el) => { \
+              const at = (new Error().stack || '').split('\\n').slice(2, 7).map((l) => l.trim()).join(' < '); \
+              const what = el && el.tagName ? el.tagName + '#' + el.id : String(el); \
+              seen.push(Math.round(performance.now() - t0) + 'ms ' + kind + ' ' + what \
+                + (document.hasFocus() ? '' : ' (page unfocused)') + (at ? ' at ' + at : '')); \
+              if (seen.length > 40) seen.shift(); }; \
+            document.addEventListener('focusin', (e) => note('focusin', e.target), true); \
+            window.addEventListener('focus', (e) => { if (e.target === window) note('page focus', window); }, true); \
+            window.addEventListener('blur', (e) => { if (e.target === window) note('page blur', window); }, true); \
+            return true;"}),
+    )
+    .map(drop)
+    .map_err(|e| format!("the focus trace: {e}"))
+}
+
+/// What [`trace_focus`] noted, oldest first.
+fn focus_trace(r: &Run) -> String {
+    match r.call(
+        "island.eval",
+        json!({"js": "return (window.__faFocus || ['no trace']).join(' ; ');"}),
+    ) {
+        Ok(v) => format!("focus trace: {}", v.as_str().unwrap_or_default()),
+        Err(e) => format!("focus trace not read: {e}"),
     }
 }
 
@@ -2083,6 +2119,7 @@ fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
         focus_owner(&r, t, |o| {
             o.starts_with("shell") || o == "title" || o.starts_with("account:")
         })?;
+        trace_focus(&r)?;
         let after = r.seq()?;
         // Clicked where a person would: the row is what a click on its middle hits (the driver's
         // click is the page's own, which no stylesheet stops).
@@ -2148,6 +2185,7 @@ fn a_changed_files_row_shows_its_card_while_an_answer_streams() {
         // A long answer streams (a line every 50 ms).
         send(&r, "slow")?;
         drawn(&r, "slow line 3")?;
+        trace_focus(&r)?;
         let after = r.seq()?;
         let hit = r.call(
             "island.eval",
@@ -2172,7 +2210,8 @@ fn a_changed_files_row_shows_its_card_while_an_answer_streams() {
         let line = line.as_str().unwrap_or_default();
         assert!(
             line.starts_with("focused, in sight"),
-            "while the answer streams: {line}"
+            "while the answer streams: {line}; {}",
+            focus_trace(&r)
         );
         Ok(())
     })();
