@@ -31,10 +31,38 @@
 //
 // Messages posted before sys.init arrived wait and go out in order.
 //
+// Files: v2's page takes a file dropped on it or pasted into the message box (its "dropping"
+// look, then {type: "dropFile"}), but nothing carries it to the agent yet, so it would be lost
+// without a word. The page takes no file: a drag of files shows that it cannot be dropped, and a
+// paste of files alone does nothing (a paste that also has text pastes the text).
+//
 // Style attributes: the island CSP has no 'unsafe-inline', so the `style="…"` v2's markup
 // strings carry (the account dot's colour, a menu mark's) would not apply. Each one is set
 // again through the CSSOM (`el.style.cssText`), which the CSP does not govern; the page's
 // stylesheets and scripts stay 'self' only.
+(() => {
+  const hasFiles = (dt) => !!dt && Array.prototype.some.call(dt.items || [], (i) => i.kind === "file");
+  // Before v2's own handlers (window, capture), which are then not reached.
+  const refuse = (e) => {
+    if (!hasFiles(e.dataTransfer)) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+  };
+  for (const kind of ["dragenter", "dragover", "dragleave", "drop"]) {
+    window.addEventListener(kind, refuse, true);
+  }
+  window.addEventListener(
+    "paste",
+    (e) => {
+      const dt = e.clipboardData;
+      if (!dt || !dt.files || !dt.files.length) return;
+      e.stopImmediatePropagation();
+      if (!dt.getData("text/plain")) e.preventDefault();
+    },
+    true,
+  );
+})();
 (() => {
   const restyled = new WeakMap();
   const restyle = (el) => {
