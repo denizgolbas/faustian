@@ -1691,6 +1691,21 @@ impl Hub {
             );
         }
         self.with_chat(&key, |e| {
+            if let Some(v) = &spec.version {
+                e.chat.notice(&Notice::new(
+                    "adapter_version",
+                    json!({
+                        "found": v.found,
+                        "tried": agent::ADAPTER_VERSION,
+                        "install": agent::install_hint(&self.root),
+                    }),
+                    format!(
+                        "{} If something does not work, install that one: {}",
+                        v.text(),
+                        agent::install_hint(&self.root)
+                    ),
+                ));
+            }
             for n in &spec.notes {
                 e.chat
                     .notice(&Notice::new("agent_note", json!({"note": n}), n.clone()));
