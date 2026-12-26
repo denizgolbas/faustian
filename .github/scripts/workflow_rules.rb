@@ -27,6 +27,10 @@
 #                 pull_request
 # windows-on-pr   the same for a Windows runner: on a pull request only Linux jobs run; macOS and
 #                 Windows run on v3 when v3-heavy starts them, or by hand on a branch
+# macos-listed    only the workflows on the MACOS list below may have a macOS job: GitHub is
+#                 short of macOS arm64 machines (nearly a third of the jobs got none), so macOS is kept
+#                 for what macOS alone can show (window, web view, accessibility, sockets and
+#                 process life); Linux tests the rest
 # permissions     top-level permissions give `contents: read` and nothing but read; a workflow
 #                 with a pull_request trigger grants no write permission in any job. The one
 #                 exception is a closed-only workflow (below): a job of it may grant
@@ -55,6 +59,28 @@ OLD_RULE = "github.event_name == 'pull_request' && github.ref || github.run_id"
 WORKSPACE_WIDE = %w[ci-pr-fast ci-pr-full perf-t1-smoke].freeze
 # Cancels a pull request's older run, never a run on v3 (the concurrency rule).
 CANCEL = "${{ github.event_name == 'pull_request' }}"
+# The workflows that may have a macOS job (macos-listed), and why macOS shows something there
+# that Linux does not. Chosen by hand: a scan for macOS-only code misses behaviour that differs,
+# such as a closed socket's peer credentials (#459).
+MACOS = {
+  "faustian-app" => "the app's window and its WKWebView",
+  "s3-chats" => "chat pages in WKWebView: drawing, memory",
+  "t01-driver" => "the driver against WKWebView",
+  "s1-focus" => "keyboard focus between the native window and the web view",
+  "s1-hello" => "the first window, Metal shaders, hidden mode",
+  "s2-a11y" => "NSAccessibility",
+  "t02-headless" => "headless drawing with Metal",
+  "faustian-hub-client" => "starting and reaching the hub: process life, sockets",
+  "faustian-hub-wire" => "the hub's socket and its peer credentials",
+  "faustian-listen" => "the Swift speech helper; it needs the macOS 26 SDK",
+  "ci-pr-full" => "the whole workspace, only when started by hand with `mac`",
+  "ci-nightly" => "scheduled; schedules fire only on main",
+  "bench-smoke" => "benchmarks per system, by hand",
+  "perf-t2" => "timings per system, by hand",
+  "s8-mac" => "signing and notarising for macOS",
+  "s8-mac-pool" => "s8-mac's runner pool",
+  "s8-queue-probe" => "measures the runner queues"
+}.freeze
 # A catch-all file that is one workflow's own source: deny.yml compares every stand-alone
 # workspace's deny.toml with the root one.
 OWN_FILE = { "deny" => %w[deny.toml] }.freeze
@@ -198,6 +224,9 @@ def triggers(doc)
   end
 end
 
+# The MACOS list check_file holds a workflow to; the self-test turns it off (nil) for its fixtures.
+$macos_listed = MACOS
+
 def check_file(path)
   name = File.basename(path, ".*")
   findings = []
@@ -261,6 +290,20 @@ def check_file(path)
         writes -= CLOSED_WRITES if actionless
       end
       add.call("permissions", "job '#{id}' grants #{writes.join(', ')}: write in a pull_request workflow") unless writes.empty?
+    end
+  end
+
+  # macos-listed
+  unless $macos_listed.nil? || $macos_listed.key?(name)
+    jobs.each do |id, job|
+      next unless job.is_a?(Hash)
+
+      texts = strings(job["runs-on"]) + strings(job["strategy"])
+      texts += strings(job["with"]) if job["uses"]
+      next unless texts.any? { |t| t =~ /macos/i }
+
+      add.call("macos-listed", "job '#{id}' has a macOS runner, but #{name} is not on the MACOS list " \
+                               "(GitHub is short of macOS machines; Linux tests what is not macOS-only)")
     end
   end
 
@@ -473,7 +516,27 @@ FAULTS = [
 
 def self_test
   failures = []
+  $macos_listed = nil
   Dir.mktmpdir("workflow-rules") do |dir|
+    # macos-listed: the good workflow (three macOS jobs) is fine on the list and not off it; a
+    # listed name's Linux-only workflow is fine anyway.
+    $macos_listed = { "listed" => "a test" }
+    listed = File.join(dir, "listed.yml")
+    File.write(listed, GOOD)
+    found = check_file(listed)
+    failures << "a listed workflow with macOS is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
+    unlisted = File.join(dir, "unlisted.yml")
+    File.write(unlisted, GOOD)
+    got = check_file(unlisted).map { |f| [f.rule, f.message[/job '[^']+'/]] }
+    want = [["macos-listed", "job 'test'"], ["macos-listed", "job 'include-form'"], ["macos-listed", "job 'push-only'"]]
+    failures << "an unlisted workflow with macOS: expected #{want.inspect}, got #{got.inspect}" unless got == want
+    linux = GOOD.gsub('"macos-15", ', "").gsub(%q('{"runner":"macos-15"},'), "''").sub("runs-on: macos-15", "runs-on: ubuntu-24.04")
+    File.write(unlisted, linux)
+    found = check_file(unlisted)
+    failures << "an unlisted Linux-only workflow is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
+    failures << "the Linux-only fixture still has macOS" if linux =~ /macos/i
+    $macos_listed = nil
+
     good = File.join(dir, "good.yml")
     File.write(good, GOOD)
     found = check_file(good)
@@ -654,8 +717,9 @@ def self_test
       failures << "#{label}: expected [#{rule}], got #{rules.inspect}" unless rules == [rule]
     end
   end
+  $macos_listed = MACOS
   if failures.empty?
-    puts "self-test: #{FAULTS.size} planted faults found, each under its own rule; 11 good files clean, 4 closed-only faults found; both extensions read; coverage on a small tree checked"
+    puts "self-test: #{FAULTS.size} planted faults found, each under its own rule; 13 good files clean, 3 off-list macOS jobs found, 4 closed-only faults found; both extensions read; coverage on a small tree checked"
     return true
   end
   failures.each { |f| warn "self-test FAILED: #{f}" }
