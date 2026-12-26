@@ -258,6 +258,58 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
     r.end(steps, "quit");
 }
 
+/// A click on an element that is only out of view (its page not laid out yet for the window, as
+/// on Linux a moment after a view changes) waits until it is in view, as a user would, and then
+/// clicks it; one that is not seen for another reason fails at once, saying why.
+#[test]
+fn a_click_waits_for_its_element_to_come_into_view() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        // Two buttons the test adds: one left of the page (no scrolling brings it in), one
+        // hidden. Each look at whether the first is seen is counted.
+        r.call(
+            "island.eval",
+            json!({"js": "for (const [id, css] of [['fa-late', 'position: fixed; left: -500px; top: 10px'], \
+                ['fa-unseen', 'visibility: hidden']]) { \
+                const b = document.createElement('button'); b.id = id; b.textContent = id; \
+                b.style.cssText = css; b.onclick = () => { window.__faClicked = id; }; \
+                document.body.append(b); } \
+              const why = window.__faWhy; \
+              window.__faWhy = (e) => { if (e.id === 'fa-late') window.__faLooked = (window.__faLooked || 0) + 1; \
+                return why(e); }; return true;"}),
+        )?;
+        let click = r.c.send("island.click", json!({"selector": "#fa-late"}));
+        // (The page runs the click's script before this one: it has looked, and waits.)
+        let then = r.call(
+            "island.eval",
+            json!({"js": "return [window.__faLooked > 0, window.__faClicked || null];"}),
+        )?;
+        assert_eq!(then, json!([true, null]), "the click did not wait");
+        // In view now: the page changed, the click is made.
+        r.call(
+            "island.eval",
+            json!({"js": "document.getElementById('fa-late').style.left = '10px'; return true;"}),
+        )?;
+        click
+            .wait(CALL)
+            .map_err(|Fail { code, msg }| format!("the waiting click: {code}: {msg}"))?;
+        assert_eq!(
+            r.call("island.eval", json!({"js": "return window.__faClicked;"}))?,
+            "fa-late"
+        );
+        // Hidden: no waiting.
+        let hidden = r
+            .call("island.click", json!({"selector": "#fa-unseen"}))
+            .expect_err("a hidden button was clicked");
+        assert!(hidden.contains("is hidden"), "{hidden}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The chat page as the user sees it: the agent's mark before its answer (its initials and
 /// Claude's logo, drawn from the chat's header), the composer's buttons no hub op answers
 /// hidden ("/" while the agent named no commands; "+" and the work mode are shown, wired) and

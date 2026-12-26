@@ -249,15 +249,20 @@ mod on {
         })
     }
 
-    /// A page message for the driver (`test.event` of an `island.wait_for`): true if taken.
+    /// A page message for the driver (`test.event` of an `island.wait_for`, or of a click or
+    /// typing that waited for its element to be in view: `act`, its answer): true if taken.
     pub fn on_page(env: &Envelope) -> bool {
         if env.t != "test.event" {
             return false;
         }
         let b = env.b.clone().unwrap_or(Value::Null);
         if let Some(re) = b["wait"].as_u64() {
+            let answer = match b.get("act") {
+                Some(act) => act.to_string(),
+                None => json!({"done": b}).to_string(),
+            };
             with(|d| {
-                d.answer_island(re, json!({"done": b}).to_string());
+                d.answer_island(re, answer);
                 d.flush();
             });
         }
@@ -781,16 +786,39 @@ mod on {
         // script runs, a click it makes itself (not one the page makes in answer to it) on an
         // element that is not shown, has no size, is see-through, or lies under something else
         // fails, saying so ([`SEEN_JS`]).
+        let act = format!(
+            "(() => {{ window.__faDriving = 1; \
+               try {{ const v = (() => {{ {body} }})(); return {{ok: v ?? null}}; }} \
+               catch (e) {{ return {{err: String(e)}}; }} \
+               finally {{ window.__faDriving = 0; }} }})"
+        );
+        if !matches!(m, "island.click" | "island.type") {
+            return format!("(() => {{ {SEEN_JS} return JSON.stringify({act}()); }})()");
+        }
+        // The element of a click or of typing that is only out of view, though scrolled to (its
+        // page not laid out yet for the window's size, as on Linux a moment after a view
+        // changes): the user waits until it is in view, then clicks or types. So does the call:
+        // done once the page changes or is resized and it is, answered through the bridge as a
+        // wait is. Any other reason it is not seen fails at once.
         format!(
-            "(() => {{ {SEEN_JS} window.__faDriving = 1; \
-               try {{ const v = (() => {{ {body} }})(); return JSON.stringify({{ok: v ?? null}}); }} \
-               catch (e) {{ return JSON.stringify({{err: String(e)}}); }} \
-               finally {{ window.__faDriving = 0; }} }})()"
+            "(() => {{ {SEEN_JS} const sel = {sel}, act = {act}; \
+               const ready = () => {{ const e = document.querySelector(sel); \
+                 return !e || window.__faWhy(e) !== 'out of view'; }}; \
+               if (ready()) return JSON.stringify(act()); \
+               const again = () => {{ if (!ready()) return; \
+                 o.disconnect(); window.removeEventListener('resize', again); \
+                 window.ipc.postMessage(JSON.stringify({{v: 1, t: 'test.event', \
+                   b: {{wait: {re}, act: act()}}}})); }}; \
+               const o = new MutationObserver(again); \
+               o.observe(document.documentElement, {{subtree: true, childList: true, characterData: true, attributes: true}}); \
+               window.addEventListener('resize', again); \
+               return JSON.stringify({{pending: true}}); }})()"
         )
     }
 
     /// Installed once in a page by every island call but a wait: `window.__faSeen(el, what)`
-    /// throws when a user could not do `what` to `el`, and a test's own `click()` asks it.
+    /// throws when a user could not do `what` to `el` (`window.__faWhy(el)`: why, or null),
+    /// and a test's own `click()` asks it.
     /// An element out of view is scrolled to first, as the user would scroll; one a style
     /// shows while the pointer is over it or its row (`:hover`) counts as seen, as the user
     /// would point at it first.
@@ -822,6 +850,7 @@ mod on {
             const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); \
             if (at && at !== e && !e.contains(at)) return 'under ' + name(at); \
             return null; }; \
+          window.__faWhy = why; \
           window.__faSeen = (e, what) => { const w = why(e); \
             if (w) throw new Error('a user cannot see what the test is ' + what + ': ' + name(e) \
               + ' (\"' + (e.textContent || '').trim().slice(0, 40) + '\") is ' + w); }; \
