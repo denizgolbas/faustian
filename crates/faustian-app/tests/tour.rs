@@ -228,6 +228,8 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         );
         text_in(d, "chat", "#log", "echo: ikinci")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
+        // It runs on the model picked in the dialog.
+        text_in(d, "chat", "#bar [data-act=\"settings\"]", "Opus")?;
         let (names, shown) = rows(d)?;
         assert_eq!(names.len(), 2, "{names:?}");
         assert_eq!(shown.as_deref(), Some("Chat 2"));
