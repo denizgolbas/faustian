@@ -687,21 +687,18 @@ impl Shell {
             .iter()
             .find(|(p, _)| p == path)
             .map(|(_, r)| r.as_str());
-        let paths: Vec<&str> = [Some(path), real]
+        let paths: Vec<String> = [Some(path), real]
             .into_iter()
             .flatten()
-            .map(|p| p.trim_end_matches('/'))
+            .map(path_key)
             .collect();
         self.worktrees
             .iter()
             .filter(|w| {
-                w["repo"].as_str().is_some_and(|repo| {
-                    let repo = repo.trim_end_matches('/');
-                    !repo.is_empty()
-                        && paths
-                            .iter()
-                            .any(|p| *p == repo || p.starts_with(&format!("{repo}/")))
-                })
+                w["repo"]
+                    .as_str()
+                    .map(path_key)
+                    .is_some_and(|repo| !repo.is_empty() && paths.iter().any(|p| within(p, &repo)))
             })
             .map(|w| {
                 let folder = w["folder"].as_str().unwrap_or("");
@@ -722,11 +719,11 @@ impl Shell {
         if folder.is_empty() {
             return None;
         }
+        let folder = path_key(folder);
         self.worktrees.iter().find(|w| {
-            w["folder"].as_str().is_some_and(|top| {
-                let top = top.trim_end_matches('/');
-                folder == top || folder.starts_with(&format!("{top}/"))
-            })
+            w["folder"]
+                .as_str()
+                .is_some_and(|top| within(&folder, &path_key(top)))
         })
     }
 
@@ -756,6 +753,32 @@ impl Shell {
             "team": {"agents": true, "mayStart": true},
         })
     }
+}
+
+/// A path as it is compared with another, never shown nor sent: Windows' verbatim prefix
+/// (`\\?\`, which the host's real paths carry there) dropped, its separators as `/` (git names a
+/// repository `C:/…` there), no `/` at its end, and on Windows in one case (its file system
+/// does not tell them apart).
+pub fn path_key(path: &str) -> String {
+    let p = match path.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => path.strip_prefix(r"\\?\").unwrap_or(path).to_string(),
+    };
+    let p = p.replace('\\', "/");
+    let p = p.trim_end_matches('/');
+    if cfg!(windows) {
+        p.to_lowercase()
+    } else {
+        p.to_string()
+    }
+}
+
+/// Whether the path `key` is the folder `top` or one under it (both [`path_key`]s).
+fn within(key: &str, top: &str) -> bool {
+    key == top
+        || key
+            .strip_prefix(top)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// `places.list`'s answer as the new agent dialog lists it: `{path, name, shown, branch,
