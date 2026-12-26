@@ -655,6 +655,8 @@ impl ChatPane {
                     .filter_map(Value::as_str)
                     .collect();
                 let images = self.attachments.take(&tokens);
+                // The others whole were taken off the page.
+                self.attachments.drop_ended();
                 let mut args = json!({
                     "chat": self.chat,
                     "text": text,

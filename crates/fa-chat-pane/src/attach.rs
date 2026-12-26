@@ -5,8 +5,13 @@
 //! disk here (the hub keeps an image's bytes).
 //!
 //! Only what the hub takes as an image: PNG, JPEG, GIF or WebP, at most [`MAX_IMAGE`] bytes, at
-//! most [`MAX_KEPT`] at a time (the hub's own most for one message). A web page cannot know a
-//! dropped file's path, and the hub takes other files only by their path, so they are not taken.
+//! most [`MAX_KEPT`] at a time (the hub's own most for one message), at most [`MAX_TOTAL`] bytes
+//! in all (one hub call is one frame of at most 16 MiB of JSON, the base64 in it). A web page
+//! cannot know a dropped file's path, and the hub takes other files only by their path, so they
+//! are not taken.
+//!
+//! The page has no way to say an image was taken off (its ✕): one whole but not named when a
+//! message goes is dropped then ([`Attachments::drop_ended`]).
 
 use s1_bridge::envelope::{Envelope, ErrorCode};
 use serde_json::{Value, json};
@@ -20,6 +25,10 @@ pub const MAX_IMAGE: u64 = 5 * 1024 * 1024;
 /// faustiand's most for one message (`attachment_too_many`), and so the most kept here.
 pub const MAX_KEPT: usize = 10;
 
+/// The most bytes kept at a time: their base64 (a third more) and the rest of the call stay
+/// under the hub's 16 MiB frame.
+pub const MAX_TOTAL: u64 = 11 * 1024 * 1024;
+
 /// Why an image was not taken: the code the page reads in the reply's message (faustiand's
 /// names for the same).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +36,8 @@ pub enum Refused {
     BadType,
     TooLarge,
     TooMany,
+    /// More than [`MAX_TOTAL`] bytes in all.
+    TooMuch,
     /// A token not given, or an image already ended.
     Unknown,
     /// Out of order, not base64, or more or less than it said.
@@ -39,6 +50,7 @@ impl Refused {
             Refused::BadType => "attachment_bad_type",
             Refused::TooLarge => "attachment_too_large",
             Refused::TooMany => "attachment_too_many",
+            Refused::TooMuch => "attachment_total_too_large",
             Refused::Unknown => "attachment_unknown",
             Refused::BadData => "attachment_bad_data",
         }
@@ -78,6 +90,9 @@ impl Attachments {
         }
         if self.images.len() >= MAX_KEPT {
             return Err(Refused::TooMany);
+        }
+        if self.images.iter().map(|i| i.size).sum::<u64>() + size > MAX_TOTAL {
+            return Err(Refused::TooMuch);
         }
         self.next += 1;
         let token = format!("a{}", self.next);
@@ -194,6 +209,12 @@ impl Attachments {
         out
     }
 
+    /// The whole ones dropped: once a message went with those it named, the others were taken
+    /// off the page. One still being handed over stays.
+    pub fn drop_ended(&mut self) {
+        self.images.retain(|i| !i.ended);
+    }
+
     /// How many are kept (being handed over or ready).
     pub fn len(&self) -> usize {
         self.images.len()
@@ -277,5 +298,36 @@ mod tests {
             .answer(&ask("attach.end", json!({"token": token})))
             .unwrap();
         assert_eq!(late.ok, Some(false));
+    }
+
+    /// At most [`MAX_TOTAL`] bytes are kept; the whole ones are dropped once a message went, one
+    /// still being handed over stays.
+    #[test]
+    fn the_bytes_kept_have_a_most_and_the_whole_ones_go_with_the_message() {
+        let mut a = Attachments::default();
+        a.begin("big.png", "image/png", MAX_IMAGE).unwrap();
+        a.begin("big2.png", "image/png", MAX_IMAGE).unwrap();
+        assert_eq!(
+            a.begin("big3.png", "image/png", MAX_IMAGE),
+            Err(Refused::TooMuch)
+        );
+        assert_eq!(Refused::TooMuch.code(), "attachment_total_too_large");
+        a.begin("fits.png", "image/png", MAX_TOTAL - 2 * MAX_IMAGE)
+            .unwrap();
+        assert_eq!(a.begin("one.png", "image/png", 1), Err(Refused::TooMuch));
+
+        let mut a = Attachments::default();
+        let whole = |a: &mut Attachments| {
+            let t = a.begin("a.png", "image/png", 3).unwrap();
+            a.chunk(&t, 0, "AQID").unwrap();
+            a.end(&t).unwrap();
+            t
+        };
+        let (t1, t2) = (whole(&mut a), whole(&mut a));
+        let going = a.begin("going.png", "image/png", 3).unwrap();
+        assert_eq!(a.take(&[&t1]).len(), 1);
+        a.drop_ended();
+        assert!(a.name(&t2).is_none(), "taken off the page, so dropped");
+        assert_eq!(a.name(&going), Some("going.png"), "still being handed over");
     }
 }

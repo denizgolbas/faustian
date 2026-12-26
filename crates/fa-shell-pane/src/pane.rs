@@ -133,12 +133,11 @@ enum Waiting {
     Accounts {
         dialog: bool,
     },
+    /// The dialog's images went with it: they go once the agent started and stay if it did not
+    /// (the dialog's "Başlat" may be pressed again).
     Start {
         start: Start,
         dialog: bool,
-        /// The dialog's images (their tokens): taken once the agent started, kept if it did not
-        /// (the dialog's "Başlat" may be pressed again).
-        images: Vec<String>,
     },
     Close(String),
     Forget(String),
@@ -642,6 +641,7 @@ impl ShellPane {
             let mut args = json!({ "chat": key, "text": text });
             let tokens: Vec<&str> = images.iter().map(String::as_str).collect();
             let files = self.attachments.take(&tokens);
+            self.attachments.drop_ended();
             if !files.is_empty() {
                 args["attachments"] = Value::Array(files);
             }
@@ -748,12 +748,7 @@ impl ShellPane {
         if !files.is_empty() {
             args["attachments"] = Value::Array(files);
         }
-        let waiting = Waiting::Start {
-            start: s,
-            dialog,
-            images,
-        };
-        vec![self.call("agent.start", args, waiting)]
+        vec![self.call("agent.start", args, Waiting::Start { start: s, dialog })]
     }
 
     /// A page → host envelope the island bridge let through (`Inbound::App`).
@@ -1136,14 +1131,7 @@ impl ShellPane {
                         vec![called("chat.flag", &chat, Some(e))]
                     }
                     (Waiting::Continue(chat), Err(e)) => vec![called("chat.send", &chat, Some(e))],
-                    (
-                        Waiting::Start {
-                            mut start,
-                            dialog,
-                            images,
-                        },
-                        result,
-                    ) => {
+                    (Waiting::Start { mut start, dialog }, result) => {
                         self.starting = false;
                         // In a new worktree the chat works in the hub's folder, not the one picked.
                         if let Some(f) = result.as_ref().ok().and_then(|v| v["folder"].as_str()) {
@@ -1158,8 +1146,8 @@ impl ShellPane {
                         let mut out = Vec::new();
                         match chat {
                             Ok(chat) => {
-                                let tokens: Vec<&str> = images.iter().map(String::as_str).collect();
-                                self.attachments.take(&tokens);
+                                // Gone with it; the others whole were taken off the dialog.
+                                self.attachments.drop_ended();
                                 if dialog {
                                     out.extend(self.to_page(state::new_done(None)));
                                 }

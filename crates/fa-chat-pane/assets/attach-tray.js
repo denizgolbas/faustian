@@ -3,7 +3,8 @@
 // new agent dialog's first message). Each image is handed to the host over bridge v1
 // (attach.begin {name, mime, size} → a token, attach.chunk {token, seq, data} in order,
 // attach.end) by `upload(file)`. What the hub takes as an image (faustiand, #449): PNG, JPEG, GIF
-// or WebP, at most 5 MB, at most 10 for one message; another file is not taken (a web page cannot
+// or WebP, at most 5 MB, at most 10 and 11 MB in all for one message (one hub call is one frame,
+// the host says so: `refusal(code)`); another file is not taken (a web page cannot
 // know a dropped file's path, and the hub takes other files by their path only), which
 // `check(file)` says in the page's language.
 // `window.faustianAttachTray({ place, focus })` makes the chat page's tray: a chip per image,
@@ -25,11 +26,13 @@
           tray: "Attached images", remove: "Remove", pasted: "pasted image", loading: "adding…", failed: "could not be added",
           only: "Only images (PNG, JPEG, GIF, WebP) can be attached for now.",
           large: (n) => `${n} is larger than 5 MB.`, many: "At most 10 images in one message.",
+          total: "At most 11 MB of images in one message.",
         }
       : {
           tray: "Eklenen resimler", remove: "Kaldır", pasted: "yapıştırılan resim", loading: "ekleniyor…", failed: "eklenemedi",
           only: "Şimdilik yalnız resim (PNG, JPEG, GIF, WebP) eklenebilir.",
           large: (n) => `${n} 5 MB'tan büyük.`, many: "Bir iletide en çok 10 resim olur.",
+          total: "Bir iletideki resimlerin toplamı en çok 11 MB olur.",
         };
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -46,6 +49,9 @@
     return btoa(bin);
   };
   const ok = (r) => !!r && r.ok === true;
+  // The host's refusal of a count or a size in all (attach.begin), in the page's language.
+  const refusal = (code) =>
+    code === "attachment_too_many" ? W().many : code === "attachment_total_too_large" ? W().total : null;
   // Why `f` is not taken, in the page's language; null when it is.
   const check = (f) => {
     if (!isImage(f)) return W().only;
@@ -127,11 +133,17 @@
       kept.push(k);
       said = "";
       draw();
+      // One taken off on the way is still handed over whole: the host drops a whole one not
+      // named when the message goes, and has no word for one left half way.
       try {
-        await upload(f, (token) => (k.token = token), () => k.gone);
+        await upload(f, (token) => (k.token = token));
         k.state = "ready";
       } catch (e) {
-        if (e && e.message === "gone") return;
+        const why = refusal(e && e.message);
+        if (why && !k.gone) {
+          kept.splice(kept.indexOf(k), 1);
+          return say(why);
+        }
         k.state = "failed";
       }
       if (!k.gone) draw();
@@ -154,19 +166,12 @@
         if (box) draw();
         return ready.map((k) => k.token);
       },
-      // All of them off (the dialog closed or opened anew).
-      clear() {
-        for (const k of kept) k.gone = true;
-        kept.length = 0;
-        said = "";
-        if (box) draw();
-      },
       draw,
       has: () => kept.length > 0 || !!said,
     });
   }
 
   Object.defineProperty(window, "faustianAttachTray", {
-    value: Object.freeze(Object.assign(tray, { hasFiles, hasImages, isImage, check, upload, words: W })),
+    value: Object.freeze(Object.assign(tray, { hasFiles, hasImages, isImage, check, refusal, upload, words: W })),
   });
 })();

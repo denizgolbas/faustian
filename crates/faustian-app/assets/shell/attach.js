@@ -59,7 +59,7 @@
     } catch (e) {
       busy--;
       if (e && e.message === "gone") return say("");
-      say(e && e.message === "attachment_too_many" ? W().many : `${f.name || W().pasted}: ${W().failed}`);
+      say(T.refusal(e && e.message) || `${f.name || W().pasted}: ${W().failed}`);
     }
   }
   const takeFiles = (list) => {
