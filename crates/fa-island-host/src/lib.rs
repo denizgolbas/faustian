@@ -140,6 +140,23 @@ impl Reports {
 
     fn push(&self, incoming: Incoming) {
         self.borrow_mut().push(incoming);
+        reported();
+    }
+}
+
+/// What a window calls when an island reported something ([`on_report`]).
+static ON_REPORT: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// `f` runs each time an island adds to its [`Reports`] or its [`FileDrops`], on the thread
+/// that added (the engine's): a window that reads them on a timer wakes it with this. The
+/// first one set stays.
+pub fn on_report(f: fn()) {
+    let _ = ON_REPORT.set(f);
+}
+
+fn reported() {
+    if let Some(f) = ON_REPORT.get() {
+        f();
     }
 }
 
@@ -171,6 +188,7 @@ impl FileDrops {
     #[cfg_attr(windows, allow(dead_code))]
     fn push(&self, drop: FileDrop) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).push(drop);
+        reported();
     }
 }
 
@@ -390,6 +408,29 @@ mod tests {
     use s1_bridge::origin::Platform;
 
     use super::*;
+
+    /// Each report and each file drop an island adds runs what [`on_report`] was given (a window
+    /// wakes its tick with it), after the list has it.
+    #[test]
+    fn a_report_or_a_drop_runs_what_on_report_was_given() {
+        // Counted on this thread only: the other tests here add reports on theirs.
+        thread_local!(static RAN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+        fn ran() {
+            RAN.with(|n| n.set(n.get() + 1));
+        }
+        on_report(ran);
+        let (reports, drops) = (Reports::default(), FileDrops::default());
+        reports.push(Incoming::NewWindowDenied("https://example.com/".into()));
+        assert_eq!(RAN.with(|n| n.get()), 1);
+        drops.push(FileDrop {
+            paths: vec![PathBuf::from("a.txt")],
+            x: 1,
+            y: 2,
+        });
+        assert_eq!(RAN.with(|n| n.get()), 2);
+        assert_eq!(reports.take().len(), 1);
+        assert_eq!(drops.take().len(), 1);
+    }
 
     /// A line said to a closed pipe goes nowhere and stops nothing; to an open one it is there.
     #[test]

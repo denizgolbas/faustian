@@ -50,7 +50,9 @@ mod off {
     pub fn on_page(_: &Envelope) -> bool {
         false
     }
-    pub fn tick(_: &WeakEntity<AppWindow>, _: &mut AsyncWindowContext) {}
+    pub fn tick(_: &WeakEntity<AppWindow>, _: &mut AsyncWindowContext) -> bool {
+        false
+    }
 }
 
 #[cfg(feature = "automation")]
@@ -149,9 +151,11 @@ mod on {
             &runner,
             move |r| {
                 let _ = tx.send(Msg::Req(r));
+                faustian_app::wake::wake();
             },
             move || {
                 let _ = closed.send(Msg::Closed);
+                faustian_app::wake::wake();
             },
         )
         .map_err(|e| format!("driver: {e}"))?;
@@ -261,10 +265,11 @@ mod on {
     }
 
     /// After each window tick: the runner's calls, the page's answers, the deadlines, then a
-    /// frame (a hidden window gets none by itself).
-    pub fn tick(this: &WeakEntity<AppWindow>, cx: &mut AsyncWindowContext) {
+    /// frame (a hidden window gets none by itself). True while a call waits for something (a
+    /// deadline is set): the window ticks often then.
+    pub fn tick(this: &WeakEntity<AppWindow>, cx: &mut AsyncWindowContext) -> bool {
         let Some(msgs) = with(|d| d.rx.try_iter().collect::<Vec<_>>()) else {
-            return;
+            return false;
         };
         #[cfg(target_os = "macos")]
         if with(|d| d.pump.is_none()) == Some(true) {
@@ -277,7 +282,7 @@ mod on {
                 Msg::Closed => {
                     faustian_app::errln!("faustian-app: the test runner went away");
                     let _ = cx.update(|_, cx| cx.quit());
-                    return;
+                    return false;
                 }
             }
         }
@@ -320,6 +325,7 @@ mod on {
         // it is only asked for its next frame.
         #[cfg(not(target_os = "macos"))]
         let _ = cx.update(|window, _| window.refresh());
+        with(|d| !d.deadlines.is_empty()).unwrap_or(false)
     }
 
     fn call(req: Request, this: &WeakEntity<AppWindow>, cx: &mut AsyncWindowContext) {
@@ -393,7 +399,10 @@ mod on {
                 // "island": "shell" | "chat" names one; without it, the one in front.
                 let sent = this.update(cx, |w, _| match w.island_named(p["island"].as_str()) {
                     Some(island) => {
-                        island.read(&js, move |v| answers.lock().unwrap().push((re, v)));
+                        island.read(&js, move |v| {
+                            answers.lock().unwrap().push((re, v));
+                            faustian_app::wake::wake();
+                        });
                         true
                     }
                     None => false,
@@ -434,6 +443,7 @@ mod on {
                             })
                             .unwrap_or_else(|e| json!({ "err": e }));
                         answers.lock().unwrap().push((re, answer.to_string()));
+                        faustian_app::wake::wake();
                     });
                     true
                 });
