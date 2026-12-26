@@ -415,6 +415,17 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(limit.code.as_deref(), Some("usage_limit"));
     assert!(limit.args.unwrap()["resetsAt"].is_null());
+    // What the computer lacks for the agent, one step at a time: its command, or none.
+    let lacks: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-3",
+            "text": "Node.js (`node`) was not found.", "code": "setup_needed",
+            "args": {"what": "node", "command": "", "url": "https://nodejs.org"}}))
+        .unwrap();
+    assert_eq!(lacks.code.as_deref(), Some("setup_needed"));
+    assert_eq!(lacks.args.unwrap()["what"], "node");
+    let lacking = serde_json::json!({"key": "hub:6", "nickname": "New", "state": "failed",
+        "outcome": "not_started", "notStarted": "setup_needed"});
+    same::<ChatSummary>(&lacking, "a row that lacks what its agent runs on");
     // A chat handed over to another account, and the two links in the chats' metas.
     let handed = serde_json::json!({"chat": "hub:2", "nickname": "Chat 2", "state": "starting",
         "from": "hub:1"});

@@ -1,14 +1,18 @@
 //! When an agent cannot start, the chat fails at once with a notice that says why and what to
-//! do, and its next message tries again: an account not signed in (`accounts.list` says so; the
-//! sign-in command is named), no adapter installed (the install command), an agent that exits
+//! do, and its next message tries again: what the computer lacks, one step at a time in the
+//! order it is done and each with its own command alone (the `claude` command, Node.js, the
+//! adapter), an account not signed in (`accounts.list` says so; the sign-in command is named),
+//! no adapter installed (the install command), an agent that exits
 //! at start (its error, and how to reinstall), one that does not answer (a time limit), and one
 //! that exits in a turn (the next message starts it anew, with its session). A folder the agent
 //! cannot work in (not there, a file, not readable, not a full path) is refused at once, saying
 //! why, and nothing is made. A chat whose agent failed to start says not_started (and why),
 //! not interrupted: no turn was cut short.
 //!
-//! The real `~/.faustian` is never reached: HOME is an empty scratch folder, and the adapters
-//! folder an empty one.
+//! The real `~/.faustian` is never reached: HOME is an empty scratch folder, the adapters folder
+//! a scratch one, and `FAUSTIAN_TEST_PROGRAM_DIRS` stands for the whole program search where
+//! the real agent's path is taken (what is installed there is files never run as programs,
+//! but for a `node` that only exits).
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -114,6 +118,47 @@ async fn outcome(c: &HubClient, chat: &str) -> (Value, Value) {
     got
 }
 
+/// A file the program search takes for `name` (`.exe` on Windows); a script that only exits.
+fn program(bin: &Path, name: &str) -> std::path::PathBuf {
+    let p = bin.join(if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    });
+    std::fs::create_dir_all(bin).unwrap();
+    std::fs::write(&p, "#!/bin/sh\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    p
+}
+
+/// The adapter's entry point in `adapters`, as npm puts it.
+fn adapter(adapters: &Path) -> std::path::PathBuf {
+    let entry = faustian_agent::adapter_entry(adapters);
+    std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+    std::fs::write(&entry, "").unwrap();
+    entry
+}
+
+/// The chat's notices once it has failed with `n` of them.
+async fn failed_notices(c: &HubClient, chat: &str, n: usize) -> Vec<Value> {
+    failed_with(c, chat, n).await;
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "notice")
+        .cloned()
+        .collect()
+}
+
 async fn start(c: &HubClient, folder: &Path) -> String {
     std::fs::create_dir_all(folder).unwrap();
     let r = c
@@ -132,10 +177,17 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     let root = Root::from_flag(dir.path().join("h"));
     let empty = dir.path().join("empty");
     std::fs::create_dir_all(&empty).unwrap();
-    // No stand-in agent: the real path (the sign-in check, then the adapter search).
+    // No stand-in agent: the real path. What it runs on is installed, so the sign-in is what
+    // is missing; the adapter goes after.
+    let bin = dir.path().join("bin");
+    let adapters = dir.path().join("adapters");
+    program(&bin, "node");
+    program(&bin, "claude");
+    let entry = adapter(&adapters);
     let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
         .own_home()
-        .env("FAUSTIAN_ACP_ADAPTERS", &empty)
+        .env("FAUSTIAN_TEST_PROGRAM_DIRS", &bin)
+        .env("FAUSTIAN_ACP_ADAPTERS", &adapters)
         .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
     let c = HubClient::connect(opts(&root, program)).await.unwrap();
     // A new root: the default account, not signed in, saying how to sign in; its folder made.
@@ -204,9 +256,10 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     assert!(n.contains(command), "the notice says the same command: {n}");
     assert_eq!(sign_in["then"], "/login");
 
-    // Signed in (what /login writes, as far as faustiand reads it): accounts.list says so, and
-    // the next message tries again; now the adapter is missing, and the notice says how to
-    // install it.
+    // Signed in (what /login writes, as far as faustiand reads it), the adapter gone meanwhile:
+    // accounts.list says so, and the next message tries again; now the adapter is missing, and
+    // the notice says how to install it.
+    std::fs::remove_file(&entry).unwrap();
     std::fs::write(
         root.path()
             .join("accounts")
@@ -230,7 +283,119 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     assert!(n.ends_with("Then send your message again."), "{n}");
     let (said, why) = outcome(&c, &chat).await;
     assert_eq!(said, "not_started");
-    assert_ne!(why, "sign_in_needed", "the reason is the latest start's");
+    assert_eq!(why, "setup_needed", "the reason is the latest start's");
+    stop(c, &root).await;
+}
+
+/// A computer with nothing installed and an account not signed in hears of one step at a time,
+/// in the order it is done, each notice with that step's command alone: the `claude` command
+/// (the sign-in runs it), Node.js, the adapter, then the sign-in. Signed in, the `claude`
+/// command is no longer needed (the adapter has its own copy): the start goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bare_computer_hears_of_claude_then_node_then_the_adapter_then_the_sign_in() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let empty = dir.path().join("empty");
+    let bin = dir.path().join("bin");
+    let adapters = dir.path().join("adapters");
+    for d in [&empty, &bin, &adapters] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let program_env = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
+        .env("FAUSTIAN_TEST_ACP", "")
+        .env("FAUSTIAN_TEST_PROGRAM_DIRS", &bin)
+        .env("FAUSTIAN_ACP_ADAPTERS", &adapters)
+        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
+    let c = HubClient::connect(opts(&root, program_env)).await.unwrap();
+    // The marks of each step's command: a notice has its own and none of the others'.
+    let claude = "https://claude.ai/install.";
+    let npm = "npm install --prefix";
+    let sign_in = "CLAUDE_CONFIG_DIR";
+    let only = |n: &Value, mine: &str| {
+        let text = n["text"].as_str().unwrap();
+        for other in [claude, npm, sign_in, "brew install", "winget install"] {
+            assert_eq!(text.contains(other), other == mine, "{other}: {n}");
+        }
+        assert!(text.ends_with("Then send your message again."), "{n}");
+    };
+
+    let chat = start(&c, &dir.path().join("work")).await;
+    let n = &failed_notices(&c, &chat, 1).await[0];
+    assert_eq!(
+        (&n["code"], &n["args"]["what"]),
+        (&json!("setup_needed"), &json!("claude")),
+        "{n}"
+    );
+    assert!(
+        n["args"]["command"].as_str().unwrap().contains(claude),
+        "{n}"
+    );
+    only(n, claude);
+    assert_eq!(
+        outcome(&c, &chat).await,
+        (json!("not_started"), json!("setup_needed"))
+    );
+
+    program(&bin, "claude");
+    c.call_raw("chat.send", json!({"chat": chat, "text": "one"}))
+        .await
+        .unwrap();
+    let n = &failed_notices(&c, &chat, 2).await[1];
+    assert_eq!(
+        (&n["code"], &n["args"]["what"]),
+        (&json!("setup_needed"), &json!("node")),
+        "{n}"
+    );
+    assert_eq!(n["args"]["url"], "https://nodejs.org", "{n}");
+    let node = if cfg!(target_os = "macos") {
+        "brew install"
+    } else if cfg!(windows) {
+        "winget install"
+    } else {
+        "https://nodejs.org"
+    };
+    assert!(n["text"].as_str().unwrap().contains(node), "{n}");
+    only(n, node);
+
+    program(&bin, "node");
+    c.call_raw("chat.send", json!({"chat": chat, "text": "two"}))
+        .await
+        .unwrap();
+    let n = &failed_notices(&c, &chat, 3).await[2];
+    assert_eq!(
+        (&n["code"], &n["args"]["what"]),
+        (&json!("setup_needed"), &json!("adapter")),
+        "{n}"
+    );
+    assert!(
+        n["args"]["command"].as_str().unwrap().starts_with(npm),
+        "{n}"
+    );
+    only(n, npm);
+
+    adapter(&adapters);
+    c.call_raw("chat.send", json!({"chat": chat, "text": "three"}))
+        .await
+        .unwrap();
+    let n = &failed_notices(&c, &chat, 4).await[3];
+    assert_eq!(n["code"], "sign_in_needed", "{n}");
+    only(n, sign_in);
+
+    // Signed in, `claude` gone: no step is missing, so the start goes on, by itself on the
+    // sign-in (to the `node` here, which only exits: the agent did not start).
+    std::fs::remove_file(program(&bin, "claude")).unwrap();
+    let account = root.path().join("accounts").join("claude");
+    std::fs::write(
+        account.join(".claude.json"),
+        r#"{"oauthAccount": {"accountUuid": "test"}}"#,
+    )
+    .unwrap();
+    let n = &failed_notices(&c, &chat, 5).await[4];
+    assert!(
+        n["code"] != "setup_needed" && n["code"] != "sign_in_needed",
+        "{n}"
+    );
     stop(c, &root).await;
 }
 

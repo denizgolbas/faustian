@@ -389,6 +389,39 @@ fn sign_in_needed(root: &Path, account: &str) -> Option<Notice> {
     })
 }
 
+/// What this computer still lacks for a chat with `account` to start, as the first notice to
+/// say, in the order it is done: the `claude` command when the account is not signed in yet
+/// (the sign-in command runs it; signed in, the adapter does with its bundled copy), Node.js,
+/// then the adapter. Its command alone, not the next steps' ([`agent::setup`]: nothing with the
+/// stand-in agent).
+fn setup_needed(root: &Path, account: &str) -> Option<Notice> {
+    let needs = agent::setup(root);
+    let signed_in = || agent::signed_in(&agent::account_dir(root, account));
+    let need = ["claude", "node", "adapter"]
+        .into_iter()
+        .filter(|w| *w != "claude" || !signed_in())
+        .find_map(|w| needs.iter().find(|n| n.what == w))?;
+    let how = match (&need.command, need.url) {
+        (Some(c), _) => format!("Install it in a terminal: {c}"),
+        (None, Some(u)) => format!("Install it as {u} says"),
+        (None, None) => "Install it".into(),
+    };
+    let what = match need.what {
+        "claude" => "Claude Code (the `claude` command) is not installed; signing in needs it.",
+        "node" => "Node.js (`node`) was not found; Claude Code's adapter runs on it.",
+        _ => "Claude Code's ACP adapter is not installed.",
+    };
+    Some(Notice::new(
+        "setup_needed",
+        json!({
+            "what": need.what,
+            "command": need.command.clone().unwrap_or_default(),
+            "url": need.url.unwrap_or_default(),
+        }),
+        then_again(&format!("{what} {how}")),
+    ))
+}
+
 /// A test with the stand-in agent sets this to "1" to have the sign-in looked at all the same
 /// ([`sign_in_needed`]).
 pub const TEST_SIGN_IN_ENV: &str = "FAUSTIAN_TEST_SIGN_IN";
@@ -1582,7 +1615,11 @@ impl Hub {
                 e.chat.fail_start(why.code);
             });
         };
-        if let Some(why) = sign_in_needed(&self.root, &account) {
+        // What is missing, one step at a time and each with its own command: the `claude`
+        // command (the sign-in runs it), what the adapter needs, then the sign-in.
+        if let Some(why) =
+            setup_needed(&self.root, &account).or_else(|| sign_in_needed(&self.root, &account))
+        {
             return fail(&self, why);
         }
         let opts = ClaudeOpts {
