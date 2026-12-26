@@ -174,6 +174,18 @@ pub fn driven_on(
     end: &str,
     run: impl FnOnce(&Driven) -> Result<(), String>,
 ) {
+    driven_with(s, drv, language, &[], end, run)
+}
+
+/// [`driven_on`] with more environment (the hub the app starts inherits it).
+pub fn driven_with(
+    s: &Scratch,
+    drv: &client::Scratch,
+    language: Option<&str>,
+    env: &[(&str, &str)],
+    end: &str,
+    run: impl FnOnce(&Driven) -> Result<(), String>,
+) {
     drv.write_auth_file().unwrap();
     let listener = Listener::bind().unwrap();
     std::fs::create_dir_all(s.work()).unwrap();
@@ -194,6 +206,9 @@ pub fn driven_on(
         .stdout(Stdio::piped());
     if let Some(language) = language {
         command.env("LC_ALL", language);
+    }
+    for (k, v) in env {
+        command.env(k, v);
     }
     let mut app = command.spawn().unwrap();
     let stdout = app.stdout.take().unwrap();

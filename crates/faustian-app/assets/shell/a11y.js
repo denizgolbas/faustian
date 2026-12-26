@@ -8,6 +8,7 @@
 //   `#fa-live` (role status, polite) and `#fa-alert` (role alert) instead: a chat that is not
 //   the one shown asks for permission ("Chat 2 izin istiyor: …"), or stops working ("Chat 2:
 //   Bitti"; at most one such line in five seconds, the names together), or fails (the alert).
+//   Why the new agent dialog did not start a chat is an alert too.
 //   The shown chat's own page says its own.
 // - The columns are named landmarks ("Sohbetler", "Sohbet: <title>", "Bağlam"), the list is
 //   named, and a row is named by its chat's name, title, state and time, not by its avatar's
@@ -222,11 +223,23 @@
     primed = true;
   }
 
+  // Why the new agent dialog did not start a chat (a folder that is gone, say): said when it
+  // appears or changes. Focus stays in the dialog, where nothing else would read it.
+  let refused = "";
+  function watchDialog() {
+    const err = document.querySelector(".na-modal .foot .err");
+    const text = err ? clean(err.textContent) : "";
+    if (text === refused) return;
+    refused = text;
+    if (text) alert.textContent = text;
+  }
+
   // Right after v2 drew (before anything is read or painted): a name must be there when focus
   // or a reader's cursor arrives. What this writes itself brings it here once more, to no change.
   function changed() {
     dress();
     watch();
+    watchDialog();
   }
   new MutationObserver(changed).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
   dress();
