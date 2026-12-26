@@ -208,6 +208,50 @@
         "at",
         "kind"
       ]
+    },
+    "SearchRow": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "$ref": "#/$defs/ChatSummary"
+        },
+        "closed": {
+          "type": "boolean",
+          "description": "In the history (chat.resume opens it again), not the open list."
+        },
+        "match": {
+          "type": "object",
+          "properties": {
+            "where": {
+              "type": "string",
+              "enum": [
+                "name",
+                "user",
+                "agent"
+              ],
+              "description": "The chat's name, or a message of the user's or of its agent."
+            },
+            "item": {
+              "type": "string",
+              "description": "The message's item id (as the chat's page and deltas carry it); none for a name."
+            },
+            "snippet": {
+              "type": "string",
+              "description": "The quote around the match."
+            }
+          },
+          "required": [
+            "where",
+            "snippet"
+          ]
+        }
+      },
+      "required": [
+        "chat",
+        "closed",
+        "match"
+      ],
+      "description": "One chat chats.search found: its row, whether it is closed and where it matched."
     }
   },
   "ops": [
@@ -276,6 +320,42 @@
         "type": "array",
         "items": {
           "$ref": "#/$defs/ChatSummary"
+        }
+      }
+    },
+    {
+      "name": "chats.search",
+      "grant": "read",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the history view's search box"
+      },
+      "description": "The chats, open and closed, whose name (nickname or title) or messages hold a text, letters' case aside (Turkish i, dotted or not, as i); the most recently active first (by lastActivity), one row a chat. A chat matches by its name first, else by its newest user or agent message holding the text. Each row says where, with a short quote around the match (at most 40 characters before it and 80 after, on one line, … where cut).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "What to look for: 1 to 200 characters, spaces around it ignored (none left: bad_args).",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "description": "At most this many rows (50 by default).",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/SearchRow"
         }
       }
     },
