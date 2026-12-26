@@ -113,8 +113,8 @@ pub fn labelled(item: &Value) -> Value {
 
 /// `agent_did_not_start` by the hub's `kind` of it, in `lang`: why in short (its process exited
 /// with a code, or a signal stopped it when `code` is null; its command was not found; it may
-/// not be run; another reason) and what to do (reinstall the adapter, then send again); and the
-/// agent's own words (`error`), for under the line. `None` without a kind this pane knows (the
+/// not be run; another reason) and what to do (reinstall the adapter, then send again, or that
+/// the message waits: [`waits`]); and the agent's own words (`error`), for under the line. `None` without a kind this pane knows (the
 /// line with the agent's words, [`words_in`], or the hub's).
 pub fn did_not_start(lang: Lang, args: &Value) -> Option<(String, String)> {
     let error = args["error"].as_str()?;
@@ -143,9 +143,16 @@ pub fn did_not_start(lang: Lang, args: &Value) -> Option<(String, String)> {
         return None;
     }
     Some((
-        format!("{why} {}", reinstall(lang)),
+        format!("{why} {}", reinstall(lang, waits(args))),
         error.trim().to_string(),
     ))
+}
+
+/// The hub's `queued` of a start that failed: the chat's message waits (it reached no agent)
+/// and goes once the agent starts, by itself once an install or a sign-in is done. False, or
+/// not said (an older hub): nothing waits, the message is sent again.
+fn waits(args: &Value) -> bool {
+    args["queued"].as_bool() == Some(true)
 }
 
 /// How to run the command a notice asks for. The command is not in the line: the page draws it
@@ -160,16 +167,25 @@ fn run_below(lang: Lang) -> &'static str {
     }
 }
 
-/// Reinstalling the adapter, with the command below, then sending again.
-fn reinstall(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Tr => {
+/// Reinstalling the adapter, with the command below, then sending again; or, when the message
+/// waits (`queued`), that it goes once the agent starts.
+fn reinstall(lang: Lang, queued: bool) -> &'static str {
+    match (lang, queued) {
+        (Lang::Tr, false) => {
             "Sürerse Claude Code bağdaştırıcısını aşağıdaki komutla yeniden kur. Sonra mesajını \
              yeniden gönder."
         }
-        Lang::En => {
+        (Lang::Tr, true) => {
+            "Sürerse Claude Code bağdaştırıcısını aşağıdaki komutla yeniden kur. Mesajın \
+             sırada; ajan başlayınca gönderilecek."
+        }
+        (Lang::En, false) => {
             "If it keeps happening, reinstall Claude Code's adapter with the command below. \
              Then send your message again."
+        }
+        (Lang::En, true) => {
+            "If it keeps happening, reinstall Claude Code's adapter with the command below. \
+             Your message waits and goes once the agent starts."
         }
     }
 }
@@ -184,11 +200,25 @@ fn command_words(lang: Lang, code: &str, args: &Value) -> Option<String> {
     let install = || s("install").filter(|c| !c.trim().is_empty());
     let tr = lang == Lang::Tr;
     let run = run_below(lang);
-    let again = if tr {
-        "Sonra mesajını yeniden gönder."
-    } else {
-        "Then send your message again."
+    // Then the message is sent again; or it waits, and goes by itself once the step this line
+    // asks for is done (the hub sees an install and a sign-in): `queued`.
+    let again = match (waits(args), code, tr) {
+        (true, "setup_needed", true) => {
+            "Mesajın sırada; kurulum bitince kendiliğinden gönderilecek."
+        }
+        (true, "setup_needed", false) => {
+            "Your message waits and goes by itself once it is installed."
+        }
+        (true, "sign_in_needed", true) => {
+            "Mesajın sırada; giriş bitince kendiliğinden gönderilecek."
+        }
+        (true, "sign_in_needed", false) => {
+            "Your message waits and goes by itself once you are signed in."
+        }
+        (_, _, true) => "Sonra mesajını yeniden gönder.",
+        (_, _, false) => "Then send your message again.",
     };
+    let reinstall = |lang| reinstall(lang, waits(args));
     // What to type once Claude Code is open: `/login`, or nothing in a fresh account folder,
     // where it opens on its sign-in by itself (`then` empty; an older hub does not say: /login).
     let fresh = s("then").is_some_and(|t| t.trim().is_empty());
@@ -978,6 +1008,84 @@ mod tests {
 
     /// A notice that asks for a command in a terminal has it on its own, to copy: the install
     /// step, the sign-in, the adapter to reinstall; another has none, nor an empty one.
+    #[test]
+    fn a_message_that_waits_is_said_to_go_by_itself_or_once_the_agent_starts() {
+        let with = |queued: Value| {
+            move |mut args: Value| {
+                args["queued"] = queued.clone();
+                args
+            }
+        };
+        let setup = json!({"what": "node", "command": "brew install node", "url": ""});
+        let sign_in = json!({"account": "a", "command": "c", "then": "/login"});
+        let slow = json!({"seconds": 30.0, "during": "starting", "install": "npm i -g x"});
+        let exited = json!({"kind": "exited", "code": 1, "error": "e", "install": "npm i -g x"});
+        // Waits: by itself once the install or the sign-in is done; once the agent starts.
+        let q = with(json!(true));
+        for (lang, code, args, end) in [
+            (
+                Lang::Tr,
+                "setup_needed",
+                &setup,
+                "Mesajın sırada; kurulum bitince kendiliğinden gönderilecek.",
+            ),
+            (
+                Lang::En,
+                "setup_needed",
+                &setup,
+                "Your message waits and goes by itself once it is installed.",
+            ),
+            (
+                Lang::Tr,
+                "sign_in_needed",
+                &sign_in,
+                "Mesajın sırada; giriş bitince kendiliğinden gönderilecek.",
+            ),
+            (
+                Lang::En,
+                "sign_in_needed",
+                &sign_in,
+                "Your message waits and goes by itself once you are signed in.",
+            ),
+            (
+                Lang::Tr,
+                "agent_too_slow",
+                &slow,
+                "Mesajın sırada; ajan başlayınca gönderilecek.",
+            ),
+            (
+                Lang::En,
+                "agent_too_slow",
+                &slow,
+                "Your message waits and goes once the agent starts.",
+            ),
+            (
+                Lang::Tr,
+                "agent_did_not_start",
+                &exited,
+                "Mesajın sırada; ajan başlayınca gönderilecek.",
+            ),
+        ] {
+            let line = words_in(lang, code, &q(args.clone())).unwrap();
+            assert!(
+                line.ends_with(end) && !line.contains("gönder.") && !line.contains("send your"),
+                "{code}: {line}"
+            );
+        }
+        let (line, _) = did_not_start(Lang::En, &q(exited.clone())).unwrap();
+        assert!(
+            line.ends_with("Your message waits and goes once the agent starts."),
+            "{line}"
+        );
+        // Nothing waits (false, or a hub that does not say): the message is sent again.
+        for args in [with(json!(false))(setup.clone()), setup.clone()] {
+            let line = words_in(Lang::Tr, "setup_needed", &args).unwrap();
+            assert!(line.ends_with("Sonra mesajını yeniden gönder."), "{line}");
+        }
+        let line = words_in(Lang::En, "agent_too_slow", &with(json!(false))(slow)).unwrap();
+        assert!(line.ends_with("Then send your message again."), "{line}");
+    }
+
     #[test]
     fn a_fresh_account_folders_sign_in_does_not_say_to_type_login() {
         let args = |then: Value| json!({"account": "a", "command": "c", "then": then});

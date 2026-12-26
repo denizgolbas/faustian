@@ -1,0 +1,216 @@
+"use strict";
+// The shell page in English. v2's shell (its copy in assets/v2: shell.js, areas/ajanlar.js)
+// writes its words in Turkish in its code, with no table to look them up in; this script puts
+// the English in their place as they are drawn, when the page's language is English
+// (`<html lang>`, given before this runs: focus.rs `shell_start_js`). It changes what is shown
+// only: text, and the title, placeholder and aria-label attributes. A text is changed when it is
+// one of `WORDS` as a whole (spaces around it kept), or fits one of `SHAPES` (words with
+// numbers, names or times in them). Anything else is left as v2 wrote it.
+//
+// It is the first script of the page to watch it, so the app's other scripts (a11y.js names
+// things by their text) read the English. The app's own scripts on this page have their own
+// words in both languages and need none of this.
+(() => {
+  const english = () => (document.documentElement.lang || "tr").toLowerCase().startsWith("en");
+
+  // v2's words, as a whole text, and their English.
+  const WORDS = new Map([
+    // The list's column.
+    ["+ Yeni ajan", "+ New agent"],
+    ["Yeni ajan", "New agent"],
+    ["Açık sohbet yok.", "No open chats."],
+    ["Açık sohbet yok", "No open chats"],
+    ["Bir ajan başlat; sohbeti burada açılır.", "Start an agent; its chat opens here."],
+    ["Ajanlarda ve sohbetlerde ara", "Search agents and chats"],
+    ["Geçmiş ve istatistik", "History and statistics"],
+    ["Aramaya uyan sohbet yok.", "No chat fits the search."],
+    ["Uyan sohbet yok.", "No chat fits."],
+    ["Bugün", "Today"],
+    ["Dün", "Yesterday"],
+    ["Daha önce", "Earlier"],
+    ["Diğer", "Other"],
+    ["Ajanların açtığı sohbetler", "Chats agents opened"],
+    ["Henüz mesaj yok", "No message yet"],
+    ["şimdi", "now"],
+    ["✓ Bitti", "✓ Done"],
+    ["Bitti", "Done"],
+    ["Başlıyor", "Starting"],
+    ["Başlıyor…", "Starting…"],
+    ["Çalışıyor", "Running"],
+    ["Düşünüyor", "Thinking"],
+    ["Yarım kaldı", "Interrupted"],
+    ["Devam et", "Continue"],
+    ["Mesajını bekliyor", "Waiting for your message"],
+    ["Hata ile bitti", "Ended with an error"],
+    ["Durduruldu", "Stopped"],
+    ["Boşta", "Idle"],
+    ["Başlamadı", "Not started"],
+    ["Adsız sohbet", "Untitled chat"],
+    // A row's menu.
+    ["Takip et", "Follow"],
+    ["Takibi bırak", "Unfollow"],
+    ["Önemli olarak işaretle", "Mark Important"],
+    ["Önemli işaretini kaldır", "Not Important"],
+    ["Sohbeti kapat", "Close Chat"],
+    ["Önemli", "Important"],
+    // The chat's header and its column.
+    ["Devret", "Hand over"],
+    ["Sohbet açılıyor…", "Opening the chat…"],
+    ["Başka hesapla", "With another account"],
+    ["Başka hesapla devam et ▾", "Go on with another account ▾"],
+    ["Durdur ve kapat", "Stop and close"],
+    // The context panel.
+    ["Değişiklikler", "Changes"],
+    ["Alt ajanlar", "Subagents"],
+    ["Değişen dosyalar", "Changed files"],
+    ["Bu sohbette değişen dosya yok.", "No file changed in this chat."],
+    ["Henüz değişen dosya yok.", "No file changed yet."],
+    ["Bu sohbette alt ajan çalışmadı.", "No subagent ran in this chat."],
+    ["Alt ajan", "Subagent"],
+    ["Kodda aç", "Open in code"],
+    ["Dosya artık yok.", "The file is not there any more."],
+    // The new agent dialog.
+    ["Yeni ajan · ne yapılsın?", "New agent · what should it do?"],
+    ["+ Dosya ya da görsel ekle", "+ Add a file or an image"],
+    ["Şuradan devam:", "Go on from:"],
+    ["Yeni sohbet", "New chat"],
+    ["Hangi hesapla", "With which account"],
+    ["çubuklar: 5 saat · hafta", "bars: 5 hours · week"],
+    ["EN BOŞ", "MOST FREE"],
+    ["varsayılan model", "default model"],
+    ["Varsayılan model", "Default model"],
+    ["Modeller, bu araçla bir ajan açılınca burada seçilebilir.", "The models can be picked here once an agent of this tool has run."],
+    ["Nerede", "Where"],
+    ["Klasör seç…", "Choose a folder…"],
+    ["Ev klasörü", "Home folder"],
+    ["proje dışı", "outside a project"],
+    ["Bilgisayar", "Computer"],
+    ["Diğer bilgisayarda hesap ve klasör orada sorulur.", "On another computer, the account and the folder are asked there."],
+    ["Yeni worktree", "New worktree"],
+    ["Çalışma şekli", "Way of working"],
+    ["Her şeyi sor", "Ask about everything"],
+    ["Düzenlemeleri onayla", "Approve the edits"],
+    ["Önce plan", "Plan first"],
+    ["Otomatik", "Automatic"],
+    ["Ekip", "Team"],
+    ["Bu ajan diğer ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir.", "This agent may write to the other team agents and start helper agents in its folder."],
+    ["Bu ajan diğer ekip ajanlarına yazabilir.", "This agent may write to the other team agents."],
+    ["· ajanlar arası araç ayarlarda kapalı", "· the tool between agents is off in the settings"],
+    ["Ajana ne yapacağını yaz…", "Write what the agent should do…"],
+    ["Ajanın adı:", "The agent's name:"],
+    ["Vazgeç", "Cancel"],
+    ["Başlat", "Start"],
+    ["Giriş yap", "Sign in"],
+    ["Oturum kapalı", "Signed out"],
+    ["Oturum kapalı · süresi doldu", "Signed out · expired"],
+    ["Limit doldu", "Limit reached"],
+    ["Okunuyor…", "Reading…"],
+    ["kullanımı okunamıyor", "its use cannot be read"],
+    ["Bu hesabın oturumu kapalı.", "This account is signed out."],
+    ["Bu hesabın oturumu kapalı: önce giriş yap.", "This account is signed out: sign in first."],
+    ["İş olarak kaydet", "Save as a job"],
+    ["İş olarak kaydet, zamanla…", "Save as a job, schedule…"],
+    ["Bakiye 0 · ücretsiz modeller kullanılabilir", "Balance 0 · free models can be used"],
+    ["Çalışma yeri", "Workplace"],
+    ["Ana klasör", "Main folder"],
+    ["Komutu kopyala", "Copy the command"],
+    ["Kopyala", "Copy"],
+    ["Kopyalandı", "Copied"],
+    ["Yeniden denetle", "Check again"],
+    // The history view.
+    ["Kaldığı yerden devam et", "Go on where it left off"],
+    ["Sohbete git", "Go to the chat"],
+    ["Sohbetlere dön", "Back to the chats"],
+    ["Henüz eski sohbet yok.", "No earlier chat yet."],
+    ["Eski sohbetlerde ara", "Search earlier chats"],
+    ["Eski sohbetlerde ara…", "Search earlier chats…"],
+    ["Bir sohbet seç.", "Pick a chat."],
+  ]);
+
+  // Words with something in them that changes, and their English.
+  const DAYS = { Pzt: "Mon", Sal: "Tue", Çar: "Wed", Per: "Thu", Cum: "Fri", Cmt: "Sat", Paz: "Sun" };
+  const WHAT = { "Claude Code": "Claude Code", "Node.js": "Node.js", bağdaştırıcı: "adapter" };
+  const SHAPES = [
+    [/^Çalışıyor · (\d+)$/, (m) => `Running · ${m[1]}`],
+    [/^(\d+) dk$/, (m) => `${m[1]} min`],
+    [/^(\d+) sa$/, (m) => `${m[1]} h`],
+    [/^(\d+) (dk|sa) önce$/, (m) => `${m[1]} ${m[2] === "dk" ? "min" : "h"} ago`],
+    [/^(\d+) alt ajan$/, (m) => `${m[1]} subagent${m[1] === "1" ? "" : "s"}`],
+    [/^(\d+) çalışıyor$/, (m) => `${m[1]} working`],
+    [/^(\d+) seni bekliyor$/, (m) => `${m[1]} waiting for you`],
+    [/^(\d+) ajan çalışıyor$/, (m) => `${m[1]} agent${m[1] === "1" ? "" : "s"} working`],
+    [/^Boşta · son okuma (\d\d:\d\d)$/, (m) => `Idle · last read ${m[1]}`],
+    [/^(\d+) ajan çalışıyor · son okuma (\d\d:\d\d)$/, (m) => `${m[1]} agent${m[1] === "1" ? "" : "s"} working · last read ${m[2]}`],
+    [/^son okuma (\d\d:\d\d)$/, (m) => `last read ${m[1]}`],
+    [/^Kurulum gerekli · (.+)$/, (m) => `Setup needed · ${WHAT[m[1]] || m[1]}`],
+    [/^↳ (.+) başlattı$/, (m) => `↳ started by ${m[1]}`],
+    [/^Alt işler yürütülüyor · (\d+)$/, (m) => `Helpers at work · ${m[1]}`],
+    [/^ve (\d+) dosya daha$/, (m) => `and ${m[1]} more file${m[1] === "1" ? "" : "s"}`],
+    [/^(.+) · ücretsiz$/, (m) => `${m[1]} · free`],
+    [/^(Pzt|Sal|Çar|Per|Cum|Cmt|Paz) (\d\d:\d\d)$/, (m) => `${DAYS[m[1]]} ${m[2]}`],
+    // The dialog's "Bilgisayar" choice: this computer, by its name (one word).
+    [/^Bu (\S+)$/, (m) => `This ${m[1]}`],
+  ];
+
+  const english_of = (text) => {
+    const key = text.trim();
+    if (!key) return null;
+    let to = WORDS.get(key);
+    if (to === undefined) {
+      for (const [shape, make] of SHAPES) {
+        const m = shape.exec(key);
+        if (m) {
+          to = make(m);
+          break;
+        }
+      }
+    }
+    return to === undefined ? null : text.replace(key, to);
+  };
+
+  const ATTRS = ["title", "placeholder", "aria-label"];
+  function attrs(el) {
+    for (const name of ATTRS) {
+      const v = el.getAttribute(name);
+      if (v === null) continue;
+      const to = english_of(v);
+      if (to !== null && to !== v) el.setAttribute(name, to);
+    }
+  }
+  function text(node) {
+    const to = english_of(node.nodeValue);
+    if (to !== null && to !== node.nodeValue) node.nodeValue = to;
+  }
+  // Everything in `node`: its texts, its elements' attributes.
+  function under(node) {
+    if (node.nodeType === Node.TEXT_NODE) return text(node);
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    if (node.closest("script, style")) return;
+    attrs(node);
+    const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (n.nodeType === Node.TEXT_NODE) text(n);
+      else attrs(n);
+    }
+  }
+
+  new MutationObserver((records) => {
+    if (!english()) return;
+    for (const r of records) {
+      if (r.type === "characterData") text(r.target);
+      else if (r.type === "attributes") attrs(r.target);
+      else for (const n of r.addedNodes) under(n);
+    }
+  }).observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ATTRS,
+  });
+  const all = () => {
+    if (english() && document.body) under(document.body);
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", all, { once: true });
+  else all();
+})();
