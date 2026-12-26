@@ -245,8 +245,24 @@ impl Island {
         }
     }
 
+    /// Windows: gives the web view the keyboard. Nothing while the web view is not there.
+    #[cfg(windows)]
+    pub fn focus(&self) {
+        if let State::Live(web) = &*self.state.borrow() {
+            web.focus();
+        }
+    }
+
+    /// Windows: gives the keyboard back to the GPUI window.
+    #[cfg(windows)]
+    pub fn unfocus(&self) {
+        if let State::Live(web) = &*self.state.borrow() {
+            web.unfocus();
+        }
+    }
+
     /// A picture of the page as the engine draws it, as PNG bytes, handed to `done` (on
-    /// Linux on the engine's thread). An island with no web view answers with the reason.
+    /// the engine's thread). An island with no web view answers with the reason.
     pub fn snapshot(&self, done: impl FnOnce(Result<Vec<u8>, String>) + Send + 'static) {
         match &*self.state.borrow() {
             State::Live(web) => web.snapshot(done),

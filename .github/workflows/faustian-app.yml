@@ -148,6 +148,10 @@ jobs:
           cargo build --locked -p fa-island-host --features smoke
       - name: the window, for real (island host, shell, a chat; one run must fail)
         run: crates/faustian-app/ci/window-smoke.sh target/debug out
+      # The Windows host has a thread of its own for the web views; its test runs only here.
+      - name: the island host's own tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p fa-island-host --all-features
       # The job is not on pull requests (its `if:` above).
       - name: the driver's scenarios (tests/drive.rs, tests/tour.rs)
         if: ${{ !cancelled() }}

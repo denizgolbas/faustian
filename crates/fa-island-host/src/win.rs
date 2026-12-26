@@ -1,8 +1,19 @@
 //! The Windows host: a WebView2 web view as a child window of the GPUI window.
 //!
-//! From the S3 host (`s3-chats/src/host_win.rs`) and S1's before it. Everything runs on the
-//! main thread. wry pumps the message loop while WebView2 starts, so [`Web::open`] must
-//! not run while GPUI's app state is borrowed: call it from a task, between updates.
+//! From the S3 host (`s3-chats/src/host_win.rs`) and S1's before it, with one difference:
+//! the web views do not live on the window's thread. wry makes a WebView2 view in one
+//! blocking call (the environment, the controller and the page's set-up, pumping the message
+//! loop while it waits), and on the window's thread that held frames: the first island of a
+//! process for half a second, each later one for several frames (the `fa-islands` scene's
+//! watchdog on the Windows runners). So, as on Linux, the islands live on one thread of
+//! their own that runs a message loop, and every call crosses to it as a queued job
+//! ([`queue`]). The window's thread never waits for that thread: [`Web::create`] returns at
+//! once and the web view appears when it is made; what is asked of the island before that is
+//! done in the order it was asked, after it. The engine's reports come from the island
+//! thread, which is why [`Reports`] can cross threads.
+//!
+//! The island's child window belongs to the island thread and its parent to the window's
+//! thread. Windows allows that and ties the two threads' input together.
 //!
 //! The start URL is the bridge's (`faustian-island://<kind>.localhost/…`), so wry's
 //! workaround serves the island at `https://faustian-island.<kind>.localhost/`.
@@ -17,9 +28,17 @@
 
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     num::NonZeroIsize,
     path::PathBuf,
-    rc::{Rc, Weak},
+    rc::Rc,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
+    thread,
+    time::Duration,
 };
 
 use gpui::{AnyElement, AnyWindowHandle, AsyncApp, Window};
@@ -31,8 +50,19 @@ use webview2_com::{
     CapturePreviewCompletedHandler,
     Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
 };
-use windows::Win32::System::Com::{
-    IStream, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET, StructuredStorage::CreateStreamOnHGlobal,
+use windows::Win32::{
+    Foundation::{LPARAM, WPARAM},
+    System::{
+        Com::{
+            IStream, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET,
+            StructuredStorage::CreateStreamOnHGlobal,
+        },
+        Threading::GetCurrentThreadId,
+    },
+    UI::WindowsAndMessaging::{
+        DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+        TranslateMessage, WM_APP,
+    },
 };
 use wry::{
     MemoryUsageLevel, NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder,
@@ -47,8 +77,105 @@ use crate::{
 };
 
 thread_local! {
-    /// The live islands of this process, for the shared environment.
-    static LIVE: RefCell<Vec<Weak<WebView>>> = const { RefCell::new(Vec::new()) };
+    /// The web views, on the island thread only.
+    static VIEWS: RefCell<HashMap<usize, Rc<WebView>>> = RefCell::new(HashMap::new());
+}
+
+static NEXT: AtomicUsize = AtomicUsize::new(1);
+
+/// How long the window's thread waits for the island thread to start (once per process).
+/// It waits for nothing else of that thread.
+const START: Duration = Duration::from_secs(10);
+
+/// The thread message that tells the island thread to look at its jobs.
+const WAKE: u32 = WM_APP + 0x1fa;
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+/// The island thread: its Windows thread id and the way to hand it a job.
+struct IslandThread {
+    id: u32,
+    jobs: Mutex<mpsc::Sender<Job>>,
+}
+
+/// Runs the jobs that are waiting, oldest first. A job may pump messages (wry does while
+/// WebView2 makes a view) and so take the wake-up of a job queued meanwhile; that job is
+/// still in the list, and this loop finds it when the running one returns. Only this
+/// function runs jobs, and it is never entered twice: jobs run one after the other.
+fn run_jobs(jobs: &mpsc::Receiver<Job>) {
+    while let Ok(job) = jobs.try_recv() {
+        job();
+    }
+}
+
+/// The island thread, started at the first island. None if it could not start (said once).
+fn island_thread() -> Option<&'static IslandThread> {
+    static THREAD: OnceLock<Option<IslandThread>> = OnceLock::new();
+    THREAD
+        .get_or_init(|| {
+            let (jobs, waiting) = mpsc::channel::<Job>();
+            let (started, start) = mpsc::channel();
+            let spawned = thread::Builder::new()
+                .name("fa-islands".into())
+                .spawn(move || {
+                    let mut msg = MSG::default();
+                    // SAFETY: plain Win32 calls on this thread, with a MSG it owns. The
+                    // first call makes the thread's message queue, so that a wake-up
+                    // posted right after the id is known is not refused.
+                    unsafe {
+                        let _ = PeekMessageW(&mut msg, None, WM_APP, WM_APP, PM_NOREMOVE);
+                        let _ = started.send(GetCurrentThreadId());
+                        // The thread is never ended: it goes with the process.
+                        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                            if msg.hwnd.is_invalid() && msg.message == WAKE {
+                                run_jobs(&waiting);
+                            } else {
+                                let _ = TranslateMessage(&msg);
+                                DispatchMessageW(&msg);
+                            }
+                        }
+                    }
+                });
+            let id = spawned.ok().and_then(|_| start.recv_timeout(START).ok());
+            if id.is_none() {
+                eprintln!("fa-island-host: the island thread did not start");
+            }
+            id.map(|id| IslandThread {
+                id,
+                jobs: Mutex::new(jobs),
+            })
+        })
+        .as_ref()
+}
+
+/// Queues `f` for the island thread. Always queued, never run inline, and never waited for.
+fn queue(f: impl FnOnce() + Send + 'static) {
+    let Some(thread) = island_thread() else {
+        return;
+    };
+    let sent = thread
+        .jobs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .send(Box::new(f))
+        .is_ok();
+    // SAFETY: posts a message with no pointers in it to a thread of this process.
+    let woken =
+        sent && unsafe { PostThreadMessageW(thread.id, WAKE, WPARAM(0), LPARAM(0)) }.is_ok();
+    if !woken {
+        eprintln!("fa-island-host: the island thread took no job");
+    }
+}
+
+/// Runs `f` with island `id`'s web view on the island thread, if it has one. The web view is
+/// not kept borrowed: `f` may pump messages.
+fn on_view(id: usize, f: impl FnOnce(&WebView) + Send + 'static) {
+    queue(move || {
+        let view = VIEWS.with(|v| v.borrow().get(&id).cloned());
+        if let Some(view) = view {
+            f(&view);
+        }
+    });
 }
 
 struct Parent(NonZeroIsize);
@@ -56,8 +183,8 @@ struct Parent(NonZeroIsize);
 impl HasWindowHandle for Parent {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         let raw = RawWindowHandle::Win32(Win32WindowHandle::new(self.0));
-        // SAFETY: the HWND belongs to the GPUI window the island lives in; the island is
-        // created after that window opened and dropped before it closes.
+        // SAFETY: the HWND belongs to the GPUI window the island lives in; a window that
+        // is gone by the time the island thread uses it makes the creation fail, no more.
         Ok(unsafe { WindowHandle::borrow_raw(raw) })
     }
 }
@@ -80,15 +207,62 @@ fn to_wry(rect: PhysRect) -> Rect {
     }
 }
 
-/// One island: its web view, a child window that follows [`Web::element`].
+/// Makes island `id`'s web view. On the island thread; wry pumps this thread's messages
+/// while WebView2 starts.
+fn build(id: usize, spec: Spec, inbox: Reports, parent: NonZeroIsize) -> Result<(), String> {
+    let start = spec.start.clone();
+    let (files, rule) = (spec.clone(), spec);
+    let (nav, popups, messages) = (inbox.clone(), inbox.clone(), inbox);
+    let mut context = WebContext::new(Some(data_dir()));
+    let mut builder = WebViewBuilder::new_with_web_context(&mut context)
+        // Out of sight until the layout places it.
+        .with_bounds(to_wry(PhysRect {
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+        }))
+        .with_visible(false)
+        .with_incognito(true)
+        // Creating an island must not move keyboard focus.
+        .with_focused(false)
+        .with_devtools(false)
+        .with_https_scheme(true)
+        .with_custom_protocol(SCHEME.into(), move |_id, request| {
+            respond(&files, &request.uri().to_string())
+        })
+        .with_navigation_handler(move |url| navigation(&rule, &nav, url))
+        .with_new_window_req_handler(move |url, _| {
+            new_window(&popups, url);
+            NewWindowResponse::Deny
+        })
+        .with_download_started_handler(|_, _| false)
+        .with_ipc_handler(move |request| {
+            let from = request.uri().to_string();
+            message(&messages, from, request.into_body());
+        })
+        .with_url(start);
+    // Taken out of the list before the build: the build pumps messages.
+    let first = VIEWS.with(|v| v.borrow().values().next().cloned());
+    if let Some(first) = first {
+        builder = builder.with_environment(first.environment());
+    }
+    let view = builder
+        .build_as_child(&Parent(parent))
+        .map_err(|e| format!("web view: {e}"))?;
+    VIEWS.with(|v| v.borrow_mut().insert(id, Rc::new(view)));
+    Ok(())
+}
+
+/// One island: its web view lives on the island thread, this is its handle.
 pub struct Web {
-    webview: Rc<WebView>,
+    id: usize,
     slot: Rc<Slot>,
 }
 
 impl Web {
-    /// Creates the island in `window`, from a task (outside any window update). The same
-    /// call on every OS.
+    /// Starts the island in `window`, from a task or an update. The same call on every OS,
+    /// but here it does not wait for the web view: see [`Web::create`].
     pub fn open(
         spec: Spec,
         inbox: Reports,
@@ -99,64 +273,31 @@ impl Web {
         Self::create(spec, inbox, parent)
     }
 
-    /// `parent` is the GPUI window's HWND. Not inside a GPUI update.
+    /// `parent` is the GPUI window's HWND. Returns at once: the web view is made on the
+    /// island thread and appears when it is there. A web view that cannot be made is said
+    /// on stderr, and the island stays empty.
     pub fn create(spec: Spec, inbox: Reports, parent: NonZeroIsize) -> anyhow::Result<Self> {
-        let start = spec.start.clone();
-        let (files, rule) = (spec.clone(), spec);
-        let (nav, popups, messages) = (inbox.clone(), inbox.clone(), inbox);
-        let mut context = WebContext::new(Some(data_dir()));
-        let mut builder = WebViewBuilder::new_with_web_context(&mut context)
-            // Out of sight until the layout places it.
-            .with_bounds(to_wry(PhysRect {
-                x: 0,
-                y: 0,
-                w: 1,
-                h: 1,
-            }))
-            .with_visible(false)
-            .with_incognito(true)
-            // Creating an island must not move keyboard focus.
-            .with_focused(false)
-            .with_devtools(false)
-            .with_https_scheme(true)
-            .with_custom_protocol(SCHEME.into(), move |_id, request| {
-                respond(&files, &request.uri().to_string())
-            })
-            .with_navigation_handler(move |url| navigation(&rule, &nav, url))
-            .with_new_window_req_handler(move |url, _| {
-                new_window(&popups, url);
-                NewWindowResponse::Deny
-            })
-            .with_download_started_handler(|_, _| false)
-            .with_ipc_handler(move |request| {
-                let from = request.uri().to_string();
-                message(&messages, from, request.into_body());
-            })
-            .with_url(start);
-        let first = LIVE.with(|live| live.borrow().iter().find_map(Weak::upgrade));
-        if let Some(first) = first {
-            builder = builder.with_environment(first.environment());
+        if island_thread().is_none() {
+            anyhow::bail!("the island thread did not start");
         }
-        let webview = Rc::new(builder.build_as_child(&Parent(parent))?);
-        LIVE.with(|live| {
-            let mut live = live.borrow_mut();
-            live.retain(|w| w.strong_count() > 0);
-            live.push(Rc::downgrade(&webview));
-        });
-        let child = Rc::downgrade(&webview);
-        let slot = Slot::new(move |change| {
-            let Some(webview) = child.upgrade() else {
-                return;
-            };
-            let done = match change {
-                Change::Bounds(rect) => webview.set_bounds(to_wry(rect)),
-                Change::Visible(visible) => webview.set_visible(visible),
-            };
-            if done.is_err() {
-                eprintln!("fa-island-host: the child window refused a change");
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        queue(move || {
+            if let Err(e) = build(id, spec, inbox, parent) {
+                eprintln!("fa-island-host: the island could not be created: {e}");
             }
         });
-        Ok(Self { webview, slot })
+        let slot = Slot::new(move |change| {
+            on_view(id, move |view| {
+                let done = match change {
+                    Change::Bounds(rect) => view.set_bounds(to_wry(rect)),
+                    Change::Visible(visible) => view.set_visible(visible),
+                };
+                if done.is_err() {
+                    eprintln!("fa-island-host: the child window refused a change");
+                }
+            });
+        });
+        Ok(Self { id, slot })
     }
 
     /// The island as an element: the child window follows where this is laid out, and is
@@ -171,82 +312,130 @@ impl Web {
     }
 
     /// The warm state of plan/03 §4.8: WebView2's `MemoryUsageTargetLevel`, `Low` while the
-    /// island is hidden. True when the engine took it.
+    /// island is hidden. The level is set on the island thread, so this cannot tell whether
+    /// the engine took it: true means it was asked.
     pub fn set_memory_low(&self, low: bool) -> bool {
         let level = if low {
             MemoryUsageLevel::Low
         } else {
             MemoryUsageLevel::Normal
         };
-        self.webview.set_memory_usage_level(level).is_ok()
+        on_view(self.id, move |view| {
+            if view.set_memory_usage_level(level).is_err() {
+                eprintln!("fa-island-host: the memory level was refused");
+            }
+        });
+        true
     }
 
-    /// Hands the page one script (a bridge envelope's `to_page_script`). False when the
-    /// engine refused the call.
+    /// Queues one script for the page (a bridge envelope's `to_page_script`). The call
+    /// happens on the island thread, so this cannot tell whether the engine took it.
     pub fn try_post(&self, script: &str) -> bool {
-        self.webview.evaluate_script(script).is_ok()
+        self.post(script);
+        true
     }
 
-    /// [`Web::try_post`], with a refusal written to stderr.
+    /// Hands the page one script; a refusal is written to stderr.
     pub fn post(&self, script: &str) {
-        if !self.try_post(script) {
-            eprintln!("fa-island-host: island call failed");
-        }
+        let script = script.to_string();
+        on_view(self.id, move |view| {
+            if view.evaluate_script(&script).is_err() {
+                eprintln!("fa-island-host: island call failed");
+            }
+        });
     }
 
-    /// Runs `js` in the page and hands its result, as JSON, to `done`.
+    /// Runs `js` in the page and hands its result, as JSON, to `done` (called on the island
+    /// thread).
     pub fn read(&self, js: &str, done: impl Fn(String) + Send + 'static) {
-        if self
-            .webview
-            .evaluate_script_with_callback(js, done)
-            .is_err()
-        {
-            eprintln!("fa-island-host: island read failed");
-        }
+        let js = js.to_string();
+        on_view(self.id, move |view| {
+            if view.evaluate_script_with_callback(&js, done).is_err() {
+                eprintln!("fa-island-host: island read failed");
+            }
+        });
+    }
+
+    /// Gives the web view the keyboard (WebView2's `MoveFocus`), on the island thread.
+    pub fn focus(&self) {
+        on_view(self.id, |view| {
+            if view.focus().is_err() {
+                eprintln!("fa-island-host: the web view did not take the focus");
+            }
+        });
+    }
+
+    /// Gives the keyboard back to the GPUI window.
+    pub fn unfocus(&self) {
+        on_view(self.id, |view| {
+            if view.focus_parent().is_err() {
+                eprintln!("fa-island-host: the window did not take the focus back");
+            }
+        });
     }
 
     /// A picture of the page as WebView2 draws it (`CapturePreview`), as PNG bytes, handed
-    /// to `done` on this thread; a refusal answers with the reason.
+    /// to `done` on the island thread; a refusal, or an island with no web view, answers
+    /// with the reason.
     pub fn snapshot(&self, done: impl FnOnce(Result<Vec<u8>, String>) + Send + 'static) {
-        type Done = Box<dyn FnOnce(Result<Vec<u8>, String>)>;
-        // Shared by the handler and this call: whichever ends the snapshot takes it.
-        let done: Rc<Cell<Option<Done>>> = Rc::new(Cell::new(Some(Box::new(done))));
-        let answer = |done: &Cell<Option<Done>>, picture: Result<Vec<u8>, String>| {
-            if let Some(done) = done.take() {
-                done(picture);
+        let id = self.id;
+        queue(move || {
+            let view = VIEWS.with(|v| v.borrow().get(&id).cloned());
+            match view {
+                Some(view) => capture(&view, done),
+                None => done(Err("the web view is not there".into())),
             }
-        };
-        // SAFETY: COM calls on the UI thread that owns the web view; the stream and the
-        // handler are reference counted and live until the handler has run.
-        let stream: IStream = match unsafe { CreateStreamOnHGlobal(Default::default(), true) } {
-            Ok(stream) => stream,
-            Err(e) => return answer(&done, Err(format!("stream: {e}"))),
-        };
-        let (read_from, in_handler) = (stream.clone(), done.clone());
-        let handler = CapturePreviewCompletedHandler::create(Box::new(move |hr| {
-            let picture = match hr {
-                Ok(()) => read_png(&read_from),
-                Err(e) => Err(format!("CapturePreview failed: {e}")),
-            };
-            answer(&in_handler, picture);
-            Ok(())
-        }));
-        let core = self.webview.webview();
-        // SAFETY: as above.
-        if let Err(e) = unsafe {
-            core.CapturePreview(
-                COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
-                &stream,
-                &handler,
-            )
-        } {
-            answer(&done, Err(format!("CapturePreview: {e}")));
-        }
+        });
     }
 
-    /// Loads another URL of the island's origin (the navigation rule still applies).
+    /// Loads another URL of the island's origin (the navigation rule still applies). True
+    /// means it was asked: the load happens on the island thread.
     pub fn load(&self, url: &str) -> bool {
-        self.webview.load_url(url).is_ok()
+        let url = url.to_string();
+        on_view(self.id, move |view| {
+            if view.load_url(&url).is_err() {
+                eprintln!("fa-island-host: load failed");
+            }
+        });
+        true
+    }
+}
+
+/// WebView2's picture of `view`, as PNG bytes. On the island thread.
+fn capture(view: &WebView, done: impl FnOnce(Result<Vec<u8>, String>) + 'static) {
+    type Done = Box<dyn FnOnce(Result<Vec<u8>, String>)>;
+    // Shared by the handler and this call: whichever ends the snapshot takes it.
+    let done: Rc<Cell<Option<Done>>> = Rc::new(Cell::new(Some(Box::new(done))));
+    let answer = |done: &Cell<Option<Done>>, picture: Result<Vec<u8>, String>| {
+        if let Some(done) = done.take() {
+            done(picture);
+        }
+    };
+    // SAFETY: COM calls on the thread that owns the web view; the stream and the handler
+    // are reference counted and live until the handler has run.
+    let stream: IStream = match unsafe { CreateStreamOnHGlobal(Default::default(), true) } {
+        Ok(stream) => stream,
+        Err(e) => return answer(&done, Err(format!("stream: {e}"))),
+    };
+    let (read_from, in_handler) = (stream.clone(), done.clone());
+    let handler = CapturePreviewCompletedHandler::create(Box::new(move |hr| {
+        let picture = match hr {
+            Ok(()) => read_png(&read_from),
+            Err(e) => Err(format!("CapturePreview failed: {e}")),
+        };
+        answer(&in_handler, picture);
+        Ok(())
+    }));
+    let core = view.webview();
+    // SAFETY: as above.
+    if let Err(e) = unsafe {
+        core.CapturePreview(
+            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+            &stream,
+            &handler,
+        )
+    } {
+        answer(&done, Err(format!("CapturePreview: {e}")));
     }
 }
 
@@ -274,17 +463,64 @@ fn read_png(stream: &IStream) -> Result<Vec<u8>, String> {
 }
 
 impl Drop for Web {
+    /// Asks the island thread to destroy the web view and does not wait for it: the window's
+    /// thread goes on, and a window that closes first takes its child windows with it.
     fn drop(&mut self) {
-        let last = LIVE.with(|live| {
-            live.borrow()
-                .iter()
-                .filter(|w| w.strong_count() > 0)
-                .count()
-        }) <= 1;
-        if last {
-            // Best effort, and only once the last web view is gone: the browser process may
-            // still hold files for a moment.
-            let _ = std::fs::remove_dir_all(data_dir());
-        }
+        let id = self.id;
+        queue(move || {
+            let view = VIEWS.with(|v| v.borrow_mut().remove(&id));
+            let last = VIEWS.with(|v| v.borrow().is_empty());
+            // Outside the borrow: destroying a web view sends window messages.
+            drop(view);
+            if last {
+                // Best effort, and only once the last web view is gone: the browser process
+                // may still hold files for a moment.
+                let _ = std::fs::remove_dir_all(data_dir());
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Jobs queued from another thread run on the island thread, one after the other in the
+    /// order they were queued; a job queued by a running job runs after it, not inside it.
+    #[test]
+    fn jobs_run_on_the_island_thread_in_the_order_they_were_queued() {
+        let thread = island_thread().expect("the island thread starts").id;
+        let (said, heard) = mpsc::channel::<(u32, &'static str)>();
+        // SAFETY: asks Windows for the calling thread's id.
+        let here = move || unsafe { GetCurrentThreadId() };
+        let (first, second, inner) = (said.clone(), said.clone(), said);
+        // The first job starts only when the second is queued behind it, so that what it
+        // queues itself comes after the second whatever the threads' timing.
+        let (go, gate) = mpsc::channel::<()>();
+        queue(move || {
+            let _ = gate.recv_timeout(START);
+            // Queued while this job runs: it must wait for the job to end.
+            queue(move || {
+                let _ = inner.send((here(), "queued by the first"));
+            });
+            let _ = first.send((here(), "first"));
+        });
+        queue(move || {
+            let _ = second.send((here(), "second"));
+        });
+        go.send(()).unwrap();
+        let got: Vec<_> = (0..3)
+            .map(|_| heard.recv_timeout(START).expect("the job ran"))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (thread, "first"),
+                (thread, "second"),
+                (thread, "queued by the first")
+            ]
+        );
+        // SAFETY: as above.
+        assert_ne!(thread, unsafe { GetCurrentThreadId() });
     }
 }

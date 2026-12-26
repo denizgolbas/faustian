@@ -33,10 +33,11 @@
 //! island.read("document.title", |json| …);
 //! ```
 //!
-//! On Windows and Linux the web view itself appears a moment after `create` returns (WebView2
-//! must not start inside a GPUI update); what is posted or read before that is kept and
-//! handed over in order. `Island::open(spec, inbox, window_handle, cx)` is the same from a
-//! task, with the web view there when it returns.
+//! On Windows and Linux the web view itself appears a moment after `create` returns; what is
+//! posted or read before that is kept and handed over in order. `Island::open(spec, inbox,
+//! window_handle, cx)` is the same from a task; on Linux the web view is there when it
+//! returns, on Windows it is still being made on the island thread (`win`), which the
+//! window's thread never waits for.
 //!
 //! An island whose view is left out of a draw is hidden (on macOS by GPUI, on the other
 //! two by this crate after every draw), so a window swaps islands by laying out one or the
