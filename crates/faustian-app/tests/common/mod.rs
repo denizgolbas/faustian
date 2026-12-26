@@ -157,13 +157,17 @@ impl Scratch {
         self.dir.path().join("w")
     }
 
-    /// The stand-in agent's pid, from its `stub.pid` in [`Scratch::work`].
+    /// The stand-in agent's pid, from its `stub.pid` in the folder its chat works in: the
+    /// test's home ([`Scratch::user`]) for a chat the window started with no folder picked,
+    /// [`Scratch::work`] for `--chat-check`'s.
     pub fn stub_pid(&self) -> Option<u32> {
-        std::fs::read_to_string(self.work().join("stub.pid"))
-            .ok()?
-            .trim()
-            .parse()
-            .ok()
+        [self.user(), self.work()].iter().find_map(|dir| {
+            std::fs::read_to_string(dir.join("stub.pid"))
+                .ok()?
+                .trim()
+                .parse()
+                .ok()
+        })
     }
 
     /// Connects to this root's hub as another client (it keeps an idle hub running).

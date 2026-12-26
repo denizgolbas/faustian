@@ -1140,7 +1140,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       data: { accounts, places: Array.isArray(d.places) ? d.places : [], machines: Array.isArray(d.machines) ? d.machines : [], here: d.here || '', nickname: d.nickname || '', best: d.best || null, team: d.team || { agents: true, mayStart: true } },
       task: text || (nw && nw.task) || '', files: [], account: d.best || (usable[0] || accounts[0] || {}).id || null,
       cwd: (d.places && d.places[0] && d.places[0].path) || null, worktree: false, branch: '', where: 'here', mode: 'ask', resume: null, earlier: null, menu: false, busy: false, error: '',
-      model: null, level: null, team: !d.team || d.team.agents !== false,
+      model: null, level: null, team: false,
     };
     document.body.classList.add('na-open');
     scrim.hidden = false;
@@ -1377,7 +1377,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       sw.disabled = !team.agents;
       sw.append(el('i'));
       sw.addEventListener('click', () => { nw.team = !nw.team; drawNew(); });
-      tg.append(sw, el('span', null, team.mayStart ? 'Diğer ajanlara yazabilir ve yardımcı ajan başlatabilir' : 'Diğer ajanlara yazabilir'));
+      tg.append(sw, el('span', null, team.mayStart ? 'Bu ajan diğer ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir.' : 'Bu ajan diğer ekip ajanlarına yazabilir.'));
       if (!team.agents) { tg.append(el('span', 'faint', '· ajanlar arası araç ayarlarda kapalı')); }
       else if (team.mayStart && account && account.group) { tg.append(el('span', 'faint', `· yalnız ${account.group} grubu hesaplarıyla`)); }
       opts.append(el('span', 'k', 'Ekip'), tg);

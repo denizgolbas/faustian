@@ -1020,6 +1020,15 @@ pub fn dialog_images(m: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The new agent dialog's "Ekip" was on when it started (v2's `newStart {team: true}`; off by
+/// default): the agent may write to the other team agents and start helpers in its folder.
+pub fn dialog_team(m: &Value) -> bool {
+    m["type"] == "areaMsg"
+        && m["area"] == AREA
+        && m["msg"]["op"] == "newStart"
+        && m["msg"]["team"] == true
+}
+
 /// Reads a v2 message from the page (the `msg` of `shell.pageMsg {page: "v2"}`).
 pub fn ask(m: &Value) -> Ask {
     let text = |v: &Value| {

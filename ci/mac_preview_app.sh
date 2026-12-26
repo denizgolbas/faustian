@@ -7,9 +7,11 @@
 #   ci/mac_preview_app.sh --exe BIN --out DIR
 #                                            the app around a binary already built, in DIR (tests)
 #
-# The app is one binary: the hub runs from it as `faustian-app --hubd`, and the pages are inside
-# it. Its name and icon come from Info.plist (`src/mac/identity.rs` leaves a bundle's alone); its
-# data root stays ~/.faustian-preview. node, Claude Code's adapter and `claude` are the user's.
+# The app is one binary, named as the app ("Faustian Preview", so the window's and the hub's
+# processes are that in Activity Monitor and `ps`, not `faustian-app`, nor the installed
+# Faustian's "Faustian"): the hub runs from it with `--hubd`, and the pages are inside it. Its
+# name and icon come from Info.plist (`src/mac/identity.rs` leaves a bundle's alone); its data
+# root stays ~/.faustian-preview. node, Claude Code's adapter and `claude` are the user's.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,12 +38,13 @@ fi
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -n 1)"
 [ -n "$version" ] || { echo "no version in $crate/Cargo.toml" >&2; exit 1; }
 
-app="$out/Faustian Preview.app"
+name="Faustian Preview"
+app="$out/$name.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # A hard link when it can be (the same volume), else a copy.
-ln -f "$exe" "$app/Contents/MacOS/faustian-app" 2>/dev/null \
-    || cp "$exe" "$app/Contents/MacOS/faustian-app"
+ln -f "$exe" "$app/Contents/MacOS/$name" 2>/dev/null \
+    || cp "$exe" "$app/Contents/MacOS/$name"
 cp "$crate/assets/v2/icon.icns" "$app/Contents/Resources/icon.icns"
 
 cat > "$app/Contents/Info.plist" <<EOF
@@ -50,13 +53,13 @@ cat > "$app/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>Faustian Preview</string>
+    <string>$name</string>
     <key>CFBundleDisplayName</key>
-    <string>Faustian Preview</string>
+    <string>$name</string>
     <key>CFBundleIdentifier</key>
     <string>dev.faustian.preview</string>
     <key>CFBundleExecutable</key>
-    <string>faustian-app</string>
+    <string>$name</string>
     <key>CFBundleIconFile</key>
     <string>icon</string>
     <key>CFBundlePackageType</key>

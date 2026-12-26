@@ -102,7 +102,8 @@ impl Run {
                 "--exit-after-ms",
                 "120000",
             ])
-            // The chat's agent works there (the stand-in writes its stub.pid in it).
+            // Another folder than the home: a chat with no folder picked works in the home
+            // (`s.user()`), not there; `--chat-check`'s works there.
             .current_dir(s.work())
             .env("FAUSTIAN_HOME", s.home())
             .envs(s.own_env())
@@ -2764,6 +2765,87 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
     r.end(steps, "quit");
 }
 
+/// A chat with no folder picked works in the home folder, wherever the app was started: the
+/// app here runs in another folder (`s.work()`); the new agent dialog's "Ev klasörü" (no
+/// folder: `cwd` null) and the top bar's account button both start the agent in the home (the test's,
+/// `s.user()`), as the hub keeps the chat and as the agent writes its `stub.pid`.
+#[test]
+fn a_chat_with_no_folder_picked_works_in_the_home_folder() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let home = std::fs::canonicalize(s.user()).unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let chosen = shell(
+            "const h = [...document.querySelectorAll('.na-modal .where .proj')]\
+               .find(c => c.querySelector('.nm') && c.querySelector('.nm').textContent === 'Ev klasörü'); \
+             if (!h) return 'none'; h.click(); \
+             const c = document.querySelector('.na-modal .where .proj.on .nm'); \
+             return c ? c.textContent : 'none';",
+        )?;
+        assert_eq!(chosen, "Ev klasörü");
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'first'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: first")?;
+        assert!(
+            s.user().join("stub.pid").is_file() && !s.work().join("stub.pid").exists(),
+            "the agent works in the home, not where the app was started"
+        );
+        // The top bar's account button: the home too.
+        open_chat(&r)?;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let hub = s.client(&rt);
+        let listed = rt
+            .block_on(hub.call_raw("chats.list", json!({})))
+            .map_err(|e| e.to_string())?;
+        rt.block_on(hub.close());
+        let rows = listed
+            .get("chats")
+            .or_else(|| listed.get("list"))
+            .unwrap_or(&listed)
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let folders: Vec<std::path::PathBuf> = rows
+            .iter()
+            .filter_map(|c| c["folder"].as_str().or_else(|| c["cwd"].as_str()))
+            .map(|f| std::fs::canonicalize(f).unwrap_or_else(|_| f.into()))
+            .collect();
+        assert_eq!(folders.len(), 2, "two chats: {listed}");
+        assert!(
+            folders.iter().all(|f| *f == home),
+            "{folders:?} not {home:?}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's "Bilgisayar" names this computer ("Bu <its name>"), as v2 did, not
 /// "Bu bilgisayar".
 #[test]
@@ -3069,7 +3151,8 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
 /// The new agent dialog's work mode ("Çalışma şekli") is the one the new chat starts in: "Önce
 /// plan" starts in Claude Code's plan mode (the hub sets it before the first message, so the
 /// first turn already runs in it); "Otomatik" acts without asking, so the hub starts in the
-/// default and the chat says why.
+/// default and the chat says why. That is why the dialog does not show "Otomatik" (app.css); it
+/// is still in v2's markup, so a chat asked for in it is checked as well.
 #[test]
 fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
     let s = Scratch::new();
@@ -3087,6 +3170,30 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
             )?;
             assert_eq!(pressed, "pressed");
             r.event("new_agent_dialog", after)?;
+            // The modes shown: no "Otomatik", for Claude (four in v2's markup) and for another
+            // tool (two: v2 draws "Her şeyi sor" and "Otomatik" only; a copy of its markup).
+            let shown = shell(
+                "const shown = (sg) => [...sg.querySelectorAll(':scope > a')]\
+                   .filter(a => getComputedStyle(a).display !== 'none')\
+                   .map(a => a.textContent.trim()); \
+                 const sg = [...document.querySelectorAll('.na-modal .opts > .row > .seg')]\
+                   .find(sg => sg.textContent.includes('Her şeyi sor')); \
+                 if (!sg) return 'none'; \
+                 const row = document.createElement('div'); row.className = 'row'; \
+                 const two = document.createElement('span'); two.className = 'seg'; \
+                 for (const t of ['Her şeyi sor', 'Otomatik']) { \
+                   const a = document.createElement('a'); a.textContent = t; two.append(a); } \
+                 row.append(two); sg.closest('.opts').append(row); \
+                 const out = [shown(sg), shown(two)]; row.remove(); return out;",
+            )?;
+            assert_eq!(
+                shown,
+                json!([
+                    ["Her şeyi sor", "Düzenlemeleri onayla", "Önce plan"],
+                    ["Her şeyi sor"]
+                ]),
+                "the dialog shows a mode the hub does not start in"
+            );
             let picked = shell(&format!(
                 "const a = [...document.querySelectorAll('.na-modal .seg a')]\
                    .find(a => a.textContent.trim() === {}); \
@@ -3346,6 +3453,73 @@ fn files_dropped_on_the_shell_go_to_the_open_new_agent_dialog() {
         r.event("chat_ready", after)?;
         drawn(&r, "[link notes.txt file://")
             .map_err(|e| format!("the first message went without its file: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The new agent dialog's "Ekip" is off when it opens, and says what it gives: "Bu ajan diğer
+/// ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir." Turned on, the agent
+/// starts with its team (`agent.start {team: true}`): it has the team's tools (the stand-in's
+/// "team-tools" lists them).
+#[test]
+fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_team() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .team [role=switch]", "timeout_ms": 20000}),
+        )?;
+        let team = shell(
+            "const t = document.querySelector('.na-modal .team'); \
+             return JSON.stringify({on: t.querySelector('[role=switch]').getAttribute('aria-checked'), \
+               text: t.textContent});",
+        )?;
+        let team: Value = serde_json::from_str(team.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {team}"))?;
+        assert_eq!(team["on"], "false", "{team}");
+        assert!(
+            team["text"].as_str().unwrap_or_default().contains(
+                "Bu ajan diğer ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir."
+            ),
+            "{team}"
+        );
+        let on = shell(
+            "document.querySelector('.na-modal .team [role=switch]').click(); \
+             return document.querySelector('.na-modal .team [role=switch]').getAttribute('aria-checked');",
+        )?;
+        assert_eq!(on, "true");
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'team-tools'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(
+            &r,
+            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent]",
+        )
+        .map_err(|e| format!("the agent started without its team: {e}"))?;
         Ok(())
     })();
     r.end(steps, "quit");
@@ -4018,7 +4192,7 @@ fn after_the_window_is_closed_the_next_start_brings_the_last_chat_back() {
             !text.contains("replayed"),
             "the agent's replayed history was added again: {text:?}"
         );
-        let loaded = std::fs::read_to_string(s.work().join("loaded"))
+        let loaded = std::fs::read_to_string(s.user().join("loaded"))
             .map_err(|e| format!("the agent did not load a session: {e}"))?;
         assert_eq!(
             loaded, "stub-1",
@@ -4408,7 +4582,9 @@ fn the_dock_and_the_menu_bar_say_faustian_with_v2s_icon() {
 
 /// The preview app `ci/mac_preview_app.sh` builds (plan/13), here around this build's binary:
 /// its `Info.plist` names it and gives it v2's icon, so the app leaves both alone; the hub runs
-/// from the app's one binary as before.
+/// from the app's one binary as before. The binary is named as the app, so its processes (the
+/// window's and the hub's) are "Faustian Preview" in Activity Monitor and `ps` too, never
+/// `faustian-app`, and never the installed Faustian's "Faustian".
 #[cfg(target_os = "macos")]
 #[test]
 fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
@@ -4434,13 +4610,14 @@ fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
     let r = Run::start_exe(
         &s,
         &drv,
-        &app.join("Contents/MacOS/faustian-app"),
+        &app.join("Contents/MacOS/Faustian Preview"),
         &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", "")],
     );
     let steps = (|| {
         r.event("ready", 0)?;
         let id = r.call("app.identity", json!({}))?;
         assert_eq!(id["bundle"], "Faustian Preview", "{id}");
+        assert_eq!(id["process"], "Faustian Preview", "{id}");
         assert_eq!(id["id"], "dev.faustian.preview", "{id}");
         assert_eq!(
             id["gaveIcon"], false,
@@ -4452,8 +4629,125 @@ fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
             .as_f64()
             .ok_or(format!("no icon: {id}"))?;
         assert!(distance < 8.0, "the Dock's icon is not v2's: {id}");
-        // The hub, started from the app's own binary (`--hubd`), answers.
+        // The hub, started from the app's own binary (`--hubd`), answers, under its name.
         r.event("hub_ready", 0)?;
+        let hub = s.hub_pid().ok_or("no hub")?;
+        let ps = Command::new("ps")
+            .args(["-o", "comm=", "-p", &hub.to_string()])
+            .output()
+            .map_err(|e| e.to_string())?;
+        let comm = String::from_utf8_lossy(&ps.stdout).trim().to_string();
+        assert!(
+            comm.ends_with("/Contents/MacOS/Faustian Preview"),
+            "the hub runs as {comm:?}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The names of the app's events after seq `after`, in order.
+#[cfg(target_os = "macos")]
+fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
+    Ok(r.call("events", json!({}))?
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["seq"].as_u64().unwrap_or(0) > after)
+        .filter_map(|e| e["name"].as_str().map(str::to_string))
+        .collect())
+}
+
+/// The shell's page never asks for its first file (a web view that loads nothing, seen on
+/// macOS): the host loads it again three times, each said (`island_restarted`), then gives it
+/// up. The window does not keep saying "yükleniyor" over an empty pane: it says the page did
+/// not open, under the top bar, and its "Yeniden dene" makes the island again, which starts.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shell_page_that_never_starts_is_said_and_tried_again() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "shell")]);
+    let steps = (|| {
+        let gave_up = r.event("island_gave_up", 0)?;
+        assert_eq!(gave_up["island"], "shell", "{gave_up}");
+        assert_eq!(gave_up["restarts"], 3, "{gave_up}");
+        let said: Vec<String> = event_names(&r, 0)?;
+        let restarted = said.iter().filter(|e| *e == "island_restarted").count();
+        assert_eq!(restarted, 3, "each load again is said: {said:?}");
+        assert!(!said.iter().any(|e| e == "ready"), "{said:?}");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.page-failure", "text": "Faustian'ın sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı."}, "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the window does not say the page did not open: {e}"))?;
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.button.page-retry", "text": "Yeniden dene"}, "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        r.call("click", json!({"test_id": "app.button.page-retry"}))?;
+        assert_eq!(r.event("island_retried", after)?["island"], "shell");
+        r.event("ready", after)
+            .map_err(|e| format!("the page made again did not start: {e}"))?;
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.page-failure", "exists": false}, "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the failure is still said after the page started: {e}"))?;
+        // The shell works as any other: its agents area is there.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root", "text": "Yeni ajan", "timeout_ms": 20000}),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The same for a chat's page: the chat opens, its page never starts, the window says so;
+/// "Yeniden dene" makes the chat's island again, bound to the same chat, and it is ready.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_chat_page_that_never_starts_is_said_and_tried_again() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "chat")]);
+    let steps = (|| {
+        let ready = r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let account = ready["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let button = format!("app.button.account-{account}");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        r.call("click", json!({"test_id": button}))?;
+        let chat = r.event("chat_started", after)?["chat"].clone();
+        let gave_up = r.event("island_gave_up", after)?;
+        assert_eq!(gave_up["island"], "chat", "{gave_up}");
+        assert!(
+            !event_names(&r, after)?.iter().any(|e| e == "chat_ready"),
+            "the page never started"
+        );
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.page-failure", "text": "Sohbetin sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı."}, "timeout_ms": 10000}),
+        )?;
+        let again = r.seq()?;
+        r.call("click", json!({"test_id": "app.button.page-retry"}))?;
+        assert_eq!(r.event("island_retried", again)?["island"], "chat");
+        let ready = r.event("chat_ready", again)?;
+        assert_eq!(ready["chat"], chat, "{ready}");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.page-failure", "exists": false}, "timeout_ms": 10000}),
+        )?;
         Ok(())
     })();
     r.end(steps, "quit");
