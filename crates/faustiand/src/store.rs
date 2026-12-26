@@ -2,8 +2,8 @@
 //! temporary file and a rename, owner-only (folder 0700, file 0600). Only under the data root:
 //! a chat's content never goes to the log.
 //!
-//! The file: `{v: 1, key, nickname, account, folder, sessionId?, lastActivity, items}`; the items
-//! are the chat's `ChatPage` items as they are.
+//! The file: `{v: 1, key, nickname, account, folder, sessionId?, lastActivity, items, stop?,
+//! resetsAt?, ...}`; the items are the chat's `ChatPage` items as they are.
 
 use serde_json::{Value, json};
 use std::fs::OpenOptions;
@@ -31,6 +31,11 @@ pub struct Saved {
     /// The chats it was handed over from and to (`chat.handover`).
     pub handed_from: Option<Value>,
     pub handed_to: Option<Value>,
+    /// How its last turn ended ("done", "interrupted" or "limit"; "interrupted" too when it was
+    /// saved while a turn ran, so a hub that died meanwhile says the turn was cut short), and
+    /// with "limit", when the limit opens again (ms).
+    pub stop: Option<String>,
+    pub resets_at: Option<i64>,
 }
 
 impl Saved {
@@ -64,6 +69,12 @@ impl Saved {
                 v[k] = l.clone();
             }
         }
+        if let Some(stop) = &self.stop {
+            v["stop"] = json!(stop);
+        }
+        if let Some(at) = self.resets_at {
+            v["resetsAt"] = json!(at);
+        }
         v
     }
 
@@ -85,6 +96,8 @@ impl Saved {
             important: v["important"].as_bool() == Some(true),
             handed_from: v.get("handedFrom").filter(|l| l.is_object()).cloned(),
             handed_to: v.get("handedTo").filter(|l| l.is_object()).cloned(),
+            stop: s("stop"),
+            resets_at: v["resetsAt"].as_i64(),
         })
     }
 }
@@ -239,6 +252,8 @@ mod tests {
             ),
             handed_to: (n == 10)
                 .then(|| json!({"chat": "hub:11", "name": "Chat 11", "account": "b"})),
+            stop: Some(if n == 10 { "limit" } else { "interrupted" }.into()),
+            resets_at: (n == 10).then_some(1767225600000),
         }
     }
 
