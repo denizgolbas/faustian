@@ -543,6 +543,8 @@ struct Words {
     /// A notice's command's copy button, as a reader hears it, and what it says once it copied.
     copy_command: &'static str,
     copied: &'static str,
+    /// The sign-in notice of a fresh account folder: Claude Code opens on its sign-in.
+    opens_sign_in: &'static str,
 }
 
 const TR: Words = Words {
@@ -584,6 +586,7 @@ const TR: Words = Words {
     started: "Bu sohbeti Chat 1 başlattı",
     copy_command: "Komutu kopyala",
     copied: "Kopyalandı",
+    opens_sign_in: "Claude giriş ekranını açar.",
 };
 
 const EN: Words = Words {
@@ -625,6 +628,7 @@ const EN: Words = Words {
     started: "Chat 1 started this chat",
     copy_command: "Copy the command",
     copied: "Copied",
+    opens_sign_in: "Claude opens on its sign-in.",
 };
 
 /// Waits until the hub wrote down that exactly `texts` wait in a chat (`queued` in one of
@@ -1542,7 +1546,11 @@ fn from_a_bare_computer(w: &Words) {
         let chat = d.chat(CHAT_JS)?;
         let why = chat["why"][0].as_str().unwrap_or_default();
         assert!(
-            why.contains("CLAUDE_CONFIG_DIR=") && why.contains("/login"),
+            // (A fresh account folder: Claude Code opens on its sign-in by itself, nothing
+            // to type in it.)
+            why.contains("CLAUDE_CONFIG_DIR=")
+                && !why.contains("/login")
+                && why.contains(w.opens_sign_in),
             "the notice has the command to run: {why}"
         );
         assert_eq!(chat["alert"], why, "{chat}");
@@ -2159,7 +2167,11 @@ fn not_signed_in(w: &Words) {
         )?;
         let why = why.as_str().unwrap_or_default().to_string();
         assert!(
-            why.contains("CLAUDE_CONFIG_DIR=") && why.contains("/login"),
+            // (A fresh account folder: Claude Code opens on its sign-in by itself, nothing
+            // to type in it.)
+            why.contains("CLAUDE_CONFIG_DIR=")
+                && !why.contains("/login")
+                && why.contains(w.opens_sign_in),
             "the notice has the command to run: {why}"
         );
         assert_eq!(text_of(d, "chat", "#fa-alert")?, why);
