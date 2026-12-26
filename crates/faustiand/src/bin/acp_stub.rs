@@ -91,6 +91,7 @@
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -187,6 +188,21 @@ fn main() {
                 write_in_scratch(cwd, "mcp.json", &json!(servers).to_string());
                 if cwd.contains("no-answer") {
                     continue;
+                }
+                match signed_in_as() {
+                    Some(("none", label)) => {
+                        send(
+                            &json!({"jsonrpc": "2.0", "method": "_auth/status_update", "params": {"authStatus": {"kind": "none", "label": label}}}),
+                        );
+                        send(
+                            &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication required"}}),
+                        );
+                        continue;
+                    }
+                    Some((kind, label)) => send(
+                        &json!({"jsonrpc": "2.0", "method": "_auth/status_update", "params": {"authStatus": {"kind": kind, "label": label}}}),
+                    ),
+                    None => {}
                 }
                 if cwd.contains("no-session") {
                     send(
@@ -636,6 +652,27 @@ fn attached(prompt: &Value) -> String {
             _ => String::new(),
         })
         .collect()
+}
+
+/// Who Claude Code is signed in as with the account folder (`CLAUDE_CONFIG_DIR`), as Claude's
+/// adapter finds it at `session/new`, for a folder Claude Code has been run with (its
+/// `.claude.json` is there) and names no `oauthAccount`: an `apiKeyHelper` in its
+/// `settings.json` is an API key; else none, and the session is refused (ACP's `authRequired`).
+/// No folder, a fresh one or one signed in: nothing is said here and the session opens (most
+/// tests; the cues say who it is signed in as).
+fn signed_in_as() -> Option<(&'static str, &'static str)> {
+    let dir = PathBuf::from(std::env::var_os("CLAUDE_CONFIG_DIR")?);
+    let read = |name: &str| -> Option<Value> {
+        serde_json::from_slice(&std::fs::read(dir.join(name)).ok()?).ok()
+    };
+    let claude = read(".claude.json")?;
+    if claude.get("oauthAccount").is_some_and(|a| !a.is_null()) {
+        return None;
+    }
+    if read("settings.json").is_some_and(|s| s["apiKeyHelper"].is_string()) {
+        return Some(("api_key", "Anthropic API key"));
+    }
+    Some(("none", "Not logged in"))
 }
 
 fn write_in_scratch(dir: &str, name: &str, body: &str) {

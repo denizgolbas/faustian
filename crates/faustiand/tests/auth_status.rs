@@ -205,15 +205,37 @@ async fn an_ended_sign_in_the_agent_says_is_shown_and_does_not_hold_back_a_start
 async fn an_account_signed_in_with_an_api_key_is_signed_in() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let c = HubClient::connect(opts(&root, false)).await.unwrap();
+    let c = HubClient::connect(opts(&root, true)).await.unwrap();
     let (_, mut events) = c.subscribe(Subscription::events(Map::new())).await.unwrap();
-    // Its folder says no sign-in (an API key leaves none there).
-    let chat = start(&c, &dir.path().join("work"), "hello").await;
-    answered(&c, &chat, 1).await;
+    // Claude Code has run with its folder, which says no sign-in (an API key leaves none
+    // there; the stand-in finds one in its settings, as Claude Code does an `apiKeyHelper`).
+    let folder = root.path().join("accounts").join("claude");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".claude.json"),
+        r#"{"hasCompletedOnboarding": true}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("settings.json"),
+        r#"{"apiKeyHelper": "echo test"}"#,
+    )
+    .unwrap();
     let row = account(&c).await;
     assert_eq!(row["signedIn"], false, "{row}");
+    // Its first start, before any agent said who it is signed in as, is not held back: the
+    // agent is asked, and the message goes.
+    let chat = start(&c, &dir.path().join("work"), "hello").await;
+    let page = answered(&c, &chat, 1).await;
+    assert!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["code"] != "sign_in_needed"),
+        "{page}"
+    );
 
-    send(&c, &chat, "auth-api-key").await;
     let row = changed(&mut events).await;
     assert_eq!(row["signedIn"], true, "{row}");
     assert_eq!(

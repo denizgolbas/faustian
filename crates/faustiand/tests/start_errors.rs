@@ -135,11 +135,34 @@ fn program(bin: &Path, name: &str) -> std::path::PathBuf {
     p
 }
 
-/// The adapter's entry point in `adapters`, as npm puts it.
+/// The stand-in agent as the program `name` in `bin`: what the real path starts (`node` with
+/// the adapter's entry) is then the stand-in, which answers as Claude's adapter does.
+fn stand_in(bin: &Path, name: &str) -> std::path::PathBuf {
+    let p = bin.join(if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    });
+    std::fs::create_dir_all(bin).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_faustian-acp-stub"), &p).unwrap();
+    p
+}
+
+/// The adapter's entry point in `adapters`, as npm puts it, of the version tried.
 fn adapter(adapters: &Path) -> std::path::PathBuf {
     let entry = faustian_agent::adapter_entry(adapters);
     std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
     std::fs::write(&entry, "").unwrap();
+    std::fs::write(
+        entry
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("package.json"),
+        json!({"version": faustian_agent::ADAPTER_VERSION}).to_string(),
+    )
+    .unwrap();
     entry
 }
 
@@ -178,10 +201,11 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     let empty = dir.path().join("empty");
     std::fs::create_dir_all(&empty).unwrap();
     // No stand-in agent: the real path. What it runs on is installed, so the sign-in is what
-    // is missing; the adapter goes after.
+    // is missing; the adapter goes after. (`node` is the stand-in, as the adapter it runs
+    // answers: a folder Claude Code was run with but not signed in is refused.)
     let bin = dir.path().join("bin");
     let adapters = dir.path().join("adapters");
-    program(&bin, "node");
+    stand_in(&bin, "node");
     program(&bin, "claude");
     let entry = adapter(&adapters);
     let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
@@ -275,8 +299,18 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     c.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
         .await
         .unwrap();
+    // The folder cannot say whether it is signed in (an API key leaves nothing there): the
+    // agent is asked, and refuses, in its own words.
     let n = &failed_notices(&c, &chat, 2).await[1];
+    assert_eq!(n["code"], "sign_in_needed", "{n}");
     assert_eq!(n["args"]["then"], "/login", "{n}");
+    assert!(
+        n["args"]["error"]
+            .as_str()
+            .unwrap()
+            .ends_with("Authentication required"),
+        "{n}"
+    );
     // The message sent waits (it reached no agent), and goes once signed in.
     assert_eq!(n["args"]["queued"], true, "{n}");
     let text = n["text"].as_str().unwrap();
@@ -285,6 +319,38 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
             && text.ends_with("Your message waits and goes by itself once that is done."),
         "{n}"
     );
+    // Its word holds the next start back before it is tried: the same notice, said in place.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "and again"}))
+        .await
+        .unwrap();
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let p = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat}))
+                .await
+                .unwrap();
+            if p["meta"]["queued"] == json!(["again", "and again"])
+                && p["meta"]["state"] == "failed"
+                && p["items"].as_array().unwrap().last().unwrap()["args"]
+                    .get("error")
+                    .is_none()
+            {
+                return p;
+            }
+        }
+    })
+    .await
+    .expect("held back in time");
+    let ns: Vec<&Value> = p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "notice")
+        .collect();
+    assert_eq!(ns.len(), 2, "{ns:?}");
+    assert_eq!(ns[1]["code"], "sign_in_needed", "{ns:?}");
 
     // Signed in (what /login writes, as far as faustiand reads it), the adapter gone meanwhile:
     // accounts.list says so, and the next message tries again; now the adapter is missing, and

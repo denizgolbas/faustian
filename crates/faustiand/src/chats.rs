@@ -788,8 +788,9 @@ impl Chat {
     }
 
     /// A notice of why the chat's agent did not start. A step of its set-up (`setup_needed`,
-    /// `sign_in_needed`) said just before, the same but for whether a message waits, is said
-    /// again in place, not twice; the earlier steps' notices are done with ([`Chat::steps_done`]).
+    /// `sign_in_needed`) said just before, the same but for whether a message waits and for the
+    /// agent's own words (`error`, when it was the agent that refused), is said again in place,
+    /// not twice; the earlier steps' notices are done with ([`Chat::steps_done`]).
     pub fn start_notice(&mut self, n: &Notice) {
         let step = |code: &str| matches!(code, "setup_needed" | "sign_in_needed");
         if step(n.code)
@@ -802,6 +803,7 @@ impl Chat {
                 let mut a = a.clone();
                 if let Some(o) = a.as_object_mut() {
                     o.remove("queued");
+                    o.remove("error");
                 }
                 a
             };

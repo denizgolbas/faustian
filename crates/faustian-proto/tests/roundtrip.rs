@@ -454,6 +454,15 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
                 "command": "CLAUDE_CONFIG_DIR='/r/accounts/work' claude", "then": ""}}))
         .unwrap();
     assert_eq!(fresh.args.unwrap()["then"], "");
+    // The agent was asked (the folder could not say) and refused, in its own words.
+    let refused: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-6b",
+            "text": "The account \"work\" is not signed in to Claude Code (the agent said: x).",
+            "code": "sign_in_needed", "args": {"account": "work",
+                "command": "CLAUDE_CONFIG_DIR='/r/accounts/work' claude", "then": "/login",
+                "error": "Authentication required"}}))
+        .unwrap();
+    assert_eq!(refused.args.unwrap()["error"], "Authentication required");
     // The chat's message waits, and goes by itself once the step is done.
     let waits: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-7",

@@ -210,14 +210,21 @@ fn plan(dir: &Path) -> Option<String> {
 /// `.claude.json` is not there, or says neither `hasCompletedOnboarding` nor an
 /// `oauthAccount`): Claude Code then opens on its sign-in by itself.
 pub fn sign_in_then(dir: &Path) -> Option<&'static str> {
-    let seen = std::fs::read(dir.join(".claude.json"))
+    used(dir).then_some("/login")
+}
+
+/// Whether Claude Code has been run with the account folder `dir`: its `.claude.json` says
+/// `hasCompletedOnboarding` or an `oauthAccount`. A fresh folder (none of it) cannot be signed
+/// in any way; a used one may be with what the folder does not show (an API key in the
+/// keychain, say), so only its agent can say ([`signed_in`] reads the folder alone).
+pub fn used(dir: &Path) -> bool {
+    std::fs::read(dir.join(".claude.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .is_some_and(|v| {
             v["hasCompletedOnboarding"] == true
                 || v.get("oauthAccount").is_some_and(|a| !a.is_null())
-        });
-    seen.then_some("/login")
+        })
 }
 
 /// How to sign in once with the account folder `dir`: the command for a terminal, then
