@@ -2920,3 +2920,101 @@ fn a_chat_an_agent_started_folds_under_its_starter_or_says_its_starter_is_closed
     );
     assert_eq!(row("hub:5")["kids"], 0);
 }
+
+#[test]
+fn the_dialog_and_the_handover_menu_show_the_use_an_accounts_agents_last_said() {
+    // `rateLimit`: what the account's agents last said of its rate limit (none read from the
+    // service). Its `utilization` is the bar of its window: the 5-hour one, the week's (any
+    // `seven_day…`), or another's; `rejected` is its limit, open at `resetsAt`.
+    let answer = json!({"accounts": [
+        {"id": "own", "signedIn": true},
+        {"id": "five", "signedIn": true, "rateLimit": {"status": "allowed_warning",
+            "type": "five_hour", "utilization": 0.8, "resetsAt": 1_830_297_600_000i64,
+            "seenAt": 1_800_000_000_000i64}},
+        {"id": "week", "signedIn": true, "rateLimit": {"status": "allowed",
+            "type": "seven_day_opus", "utilization": 0.426, "seenAt": 7}},
+        {"id": "other", "signedIn": true, "rateLimit": {"status": "allowed",
+            "type": "overage", "utilization": 0.1, "seenAt": 7}},
+        {"id": "said", "signedIn": true, "rateLimit": {"status": "rejected",
+            "type": "seven_day", "utilization": 1, "resetsAt": 1_830_297_600_000i64,
+            "seenAt": 7}},
+        // Its reset passed: allowed again, with nothing left of the use it measured.
+        {"id": "passed", "signedIn": true, "rateLimit": {"status": "allowed",
+            "type": "seven_day", "resetsAt": 5, "seenAt": 7}},
+        {"id": "bare", "signedIn": true, "rateLimit": {"utilization": 0.5}},
+    ]});
+    let shell = Shell {
+        accounts: Account::list(&answer),
+        ..Shell::default()
+    };
+    let d = shell.dialog_accounts();
+    let bars: Vec<_> = d
+        .iter()
+        .map(|a| {
+            (
+                a["id"].as_str().unwrap(),
+                a["h5"].clone(),
+                a["week"].clone(),
+                a["windows"].clone(),
+                a["usageSeen"].clone(),
+            )
+        })
+        .collect();
+    let none = || (Value::Null, Value::Null, json!([]), Value::Null);
+    let row =
+        |id, (h5, week, windows, seen): (Value, Value, Value, Value)| (id, h5, week, windows, seen);
+    assert_eq!(
+        bars,
+        vec![
+            row("own", none()),
+            row(
+                "five",
+                (
+                    json!(80),
+                    Value::Null,
+                    json!([]),
+                    json!(1_800_000_000_000i64)
+                )
+            ),
+            row("week", (Value::Null, json!(43), json!([]), json!(7))),
+            row(
+                "other",
+                (
+                    Value::Null,
+                    Value::Null,
+                    json!([{"type": "overage", "percent": 10}]),
+                    json!(7)
+                )
+            ),
+            row("said", (Value::Null, json!(100), json!([]), json!(7))),
+            row("passed", none()),
+            row("bare", none()),
+        ]
+    );
+    // v2's card says "Limit doldu" and when it opens for the one its agents said is refused.
+    let full: Vec<_> = d.iter().map(|a| (&a["full"], &a["opens"])).collect();
+    assert_eq!(full[4], (&json!(true), &json!(1_830_297_600_000i64)));
+    for (i, f) in full.iter().enumerate().filter(|(i, _)| *i != 4) {
+        assert_eq!(*f, (&json!(false), &Value::Null), "{i}");
+    }
+
+    // The hand-over menu: the same use under each name; the refused one cannot be picked.
+    let menu = shell.handover_accounts("own");
+    let offered: Vec<_> = menu
+        .iter()
+        .map(|a| (a["id"].as_str().unwrap(), &a["off"], &a["h5"], &a["week"]))
+        .collect();
+    assert_eq!(
+        offered,
+        vec![
+            ("five", &Value::Null, &json!(80), &Value::Null),
+            ("week", &Value::Null, &Value::Null, &json!(43)),
+            ("other", &Value::Null, &Value::Null, &Value::Null),
+            ("said", &json!("limit"), &Value::Null, &json!(100)),
+            ("passed", &Value::Null, &Value::Null, &Value::Null),
+            ("bare", &Value::Null, &Value::Null, &Value::Null),
+        ]
+    );
+    assert_eq!(menu[3]["opens"], 1_830_297_600_000i64);
+    assert!(!shell.can_hand_to("own", "said") && shell.can_hand_to("own", "five"));
+}

@@ -60,3 +60,7 @@ again. v2 itself (`main`) is not touched.
   starts nothing then. v2's dialog only knew a signed-out account. The command has a
   "Kopyala" beside it (`.fa-cmd-box > button.copy`, "Komutu kopyala" to a reader; shell/dialog.js
   copies), and the account's card says "Kurulum gerekli · <the step>" in place of "Oturum kapalı".
+- `areas/ajanlar.js`, the new agent dialog's account card: after "Boşta" (or how many agents
+  work), "son okuma HH:MM" when the use its bars show (`usageSeen`, what the account's agents
+  last said of its rate limit) was said more than 10 minutes ago. The bars cannot say how old
+  they are.

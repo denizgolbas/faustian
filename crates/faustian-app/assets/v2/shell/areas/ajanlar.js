@@ -1299,7 +1299,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
             // A zero balance is said as it is, with what still works; the card stays usable.
             : a.noCredit ? el('span', null, a.balance || 'Bakiye 0 · ücretsiz modeller kullanılabilir')
             : vals[0] == null && vals[1] == null ? el('span', null, 'kullanımı okunamıyor')
-              : el('span', null, a.running ? `${a.running} ajan çalışıyor` : 'Boşta');
+              : el('span', null, [a.running ? `${a.running} ajan çalışıyor` : 'Boşta', a.usageSeen && Date.now() - a.usageSeen > 600000 ? `son okuma ${hhmm(a.usageSeen)}` : ''].filter(Boolean).join(' · '));
       const free = a.noCredit && a.freeModel ? (a.models || []).find((x) => x.value === a.freeModel) : null;
       const right = LIMIT_FULL(a) ? el('span', null, opens) : free ? el('span', null, `${free.name} · ücretsiz`) : el('span', a.modelKnown === false ? 'faint' : null, a.model || 'varsayılan model');
       m.append(left, right);
