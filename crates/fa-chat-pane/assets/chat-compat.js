@@ -31,14 +31,13 @@
 //
 // Messages posted before sys.init arrived wait and go out in order.
 //
-// Images: one dropped on the page or pasted into the message box (PNG, JPEG, GIF, WebP, at most
-// 5 MB, at most 10) is handed to the host (attach.begin, attach.chunk in order, attach.end: a
-// token) and shown as a chip above the box, with ✕ to take it off; the next message carries the
-// ready ones' tokens (chat.send {attachments}), which the pane sends the hub as images. v2's own
-// "dropFile" (a file read whole, posted for an extension to keep) is not reached. Another file
-// is not taken (a web page cannot know its path, and the hub takes other files by their path
-// only): its drag shows it cannot be dropped, and the box says only images can be attached.
-// A paste that also has text pastes the text. A sent message's images are chips under it. A
+// Files: one dropped on the page or pasted into the message box (any type, at most 10 and 11 MB
+// in all) is handed to the host (attach.begin, attach.chunk in order, attach.end: a token) and
+// shown as a chip above the box, with ✕ to take it off; the next message carries the ready
+// ones' tokens (chat.send {attachments}), which the pane sends the hub with their bytes (a web
+// page cannot know their path): images as images, the others as files. v2's own "dropFile" (a
+// file read whole, posted for an extension to keep) is not reached.
+// A paste that also has text pastes the text. A sent message's files are chips under it. A
 // message the hub refused comes back to the box (chat.draft {text, prepend}), its `note` (why, in
 // the user's language) said in the tray's line. The
 // tray itself is attach-tray.js (the shell's new agent dialog has it too), served before this.
@@ -59,7 +58,7 @@
     focus: () => document.getElementById("input"),
   });
 
-  // For the message going out (compat's "send"): the images ready, taken from the box.
+  // For the message going out (compat's "send"): the files ready, taken from the box.
   // `note(text)`: why a message came back (chat.draft {note}), said beside the box.
   Object.defineProperty(window, "faustianAttach", { value: Object.freeze({ take: tray.take, note: tray.note }) });
 
@@ -74,11 +73,10 @@
     if (!T.hasFiles(e.dataTransfer)) return;
     e.stopImmediatePropagation();
     e.preventDefault();
-    const images = T.hasImages(e.dataTransfer);
-    if (e.dataTransfer) e.dataTransfer.dropEffect = images ? "copy" : "none";
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
     if (e.type === "dragenter") {
       depth++;
-      document.body.classList.toggle("dropping", images);
+      document.body.classList.add("dropping");
     } else if (e.type === "dragleave" && --depth <= 0) done();
   };
   for (const kind of ["dragenter", "dragover", "dragleave"]) window.addEventListener(kind, onDrag, true);
