@@ -333,8 +333,9 @@
     const tab = e.target.closest ? e.target.closest(TABS) : null;
     if (tab) {
       // Showing a tab draws the panel anew; focus comes back to the panel's Tab stop, the
-      // tab that is shown then.
-      const tabs = Array.from(document.querySelectorAll(TABS));
+      // tab that is shown then. Only the tabs on screen: the app hides those with nothing
+      // behind them (app.css).
+      const tabs = Array.from(document.querySelectorAll(TABS)).filter((t) => t.getClientRects().length > 0);
       const i = tabs.indexOf(tab);
       const to = { left: i - 1, right: i + 1, home: 0, end: tabs.length - 1, enter: i, space: i };
       if (!Object.prototype.hasOwnProperty.call(to, chord)) return;
