@@ -22,13 +22,17 @@
 #                 may name pull_request or another event), or in a job whose `if:` is false on
 #                 pull_request
 # permissions     top-level permissions give `contents: read` and nothing but read; a workflow
-#                 with a pull_request trigger grants no write permission in any job
+#                 with a pull_request trigger grants no write permission in any job. The one
+#                 exception is a closed-only workflow (below): a job of it may grant
+#                 `actions: write`, and nothing else, if none of its steps `uses:` an action
 # pr-target       no workflow uses pull_request_target (it runs on every pull request with the
 #                 base repository's token)
 # pr-paths        a pull_request trigger has `paths`. Outside the workspace-wide checks no pattern
 #                 matches Cargo.lock, the root Cargo.toml, rust-toolchain.toml or deny.toml, no
 #                 pattern matches two different crates, and a path under crates/ names its crate:
-#                 a pull request starts only the workflows of the parts it touches
+#                 a pull request starts only the workflows of the parts it touches. A closed-only
+#                 workflow (`pull_request: types: [closed]`) has no paths: it tidies up after
+#                 every pull request, whatever it touched
 # pr-coverage     for the directory: every tracked file starts at least one pull_request workflow
 #                 or is on the EXEMPT list below (and every entry of that list is still needed);
 #                 each root configuration file starts both CI lanes
@@ -88,6 +92,8 @@ EXEMPT = {
   "spikes/y92dkr/**" => "spike code; the s8-* release workflows run on tags only"
 }.merge(EVIDENCE.to_h { |ext| ["spikes/**/*.#{ext}", "spike evidence (#{ext})"] }).freeze
 IS_PR = "github.event_name == 'pull_request'"
+# What a job of a closed-only workflow may write: the runs of the closed pull request's branch.
+CLOSED_WRITES = %w[actions].freeze
 # A test on the event that is false on pull_request (`!= 'pull_request'`, `== 'push'`, …) and one
 # that is true on it (`== 'pull_request'`, `!= 'push'`, …).
 OTHER_EVENT = "'(?!pull_request')[a-z_]+'"
@@ -199,6 +205,9 @@ def check_file(path)
 
   on = triggers(doc)
   pr = on.key?("pull_request")
+  # Only the closing of a pull request starts it: no paths, and the runs of its branch may be
+  # cancelled with `actions: write` by steps that run no action (so no code of the branch).
+  closed_only = pr && on["pull_request"].is_a?(Hash) && on["pull_request"]["types"] == ["closed"]
   push = on.key?("push")
   if on.key?("pull_request_target")
     add.call("pr-target", "pull_request_target is not allowed: it runs on every pull request with the base repository's token")
@@ -234,6 +243,11 @@ def check_file(path)
       perms = job.is_a?(Hash) ? job["permissions"] : nil
       writes = perms.is_a?(Hash) ? perms.select { |_, v| v.to_s == "write" }.keys : []
       writes = ["write-all"] if perms.to_s == "write-all"
+      if closed_only
+        steps = job.is_a?(Hash) && job["steps"].is_a?(Array) ? job["steps"] : []
+        actionless = steps.none? { |step| step.is_a?(Hash) && step.key?("uses") } && !job["uses"]
+        writes -= CLOSED_WRITES if actionless
+      end
       add.call("permissions", "job '#{id}' grants #{writes.join(', ')}: write in a pull_request workflow") unless writes.empty?
     end
   end
@@ -258,7 +272,7 @@ def check_file(path)
   pr_trigger = on["pull_request"]
   paths = pr_trigger.is_a?(Hash) ? pr_trigger["paths"] : nil
   if !paths.is_a?(Array) || paths.empty?
-    add.call("pr-paths", "pull_request trigger without paths") unless GATE.include?(name)
+    add.call("pr-paths", "pull_request trigger without paths") unless GATE.include?(name) || closed_only
   elsif !WORKSPACE_WIDE.include?(name)
     paths.map(&:to_s).each do |entry|
       next if OWN_PATTERN.fetch(name, []).include?(entry)
@@ -513,6 +527,37 @@ def self_test
     found = check_file(gate)
     failures << "the gate without paths is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
 
+    # A closed-only workflow has no paths and may cancel runs with actions: write; nothing more.
+    closed = File.join(dir, "closed.yml")
+    closed_yaml = <<~CLOSED
+      on:
+        pull_request:
+          types: [closed]
+      permissions:
+        contents: read
+      concurrency:
+        group: closed-${{ #{RULE} }}
+        cancel-in-progress: true
+      jobs:
+        cancel:
+          runs-on: ubuntu-24.04
+          permissions:
+            actions: write
+          steps:
+            - run: 'true'
+    CLOSED
+    File.write(closed, closed_yaml)
+    found = check_file(closed)
+    failures << "a closed-only workflow is reported: #{found.map(&:to_s).join('; ')}" unless found.empty?
+    [["contents: write next to actions: write", "      actions: write\n", "      actions: write\n      contents: write\n", %w[permissions]],
+     ["actions: write with a step that uses an action", "      - run: 'true'\n", "      - uses: actions/checkout@v4\n", %w[permissions]],
+     ["actions: write on opened as well", "types: [closed]", "types: [opened, closed]", %w[permissions pr-paths]],
+     ["actions: write with no types", "    types: [closed]\n", "", %w[permissions pr-paths]]].each do |label, from, to, want|
+      File.write(closed, closed_yaml.sub(from, to))
+      rules = check_file(closed).map(&:rule).uniq.sort
+      failures << "closed-only, #{label}: expected #{want.inspect}, got #{rules.inspect}" unless rules == want && closed_yaml.include?(from)
+    end
+
     # A directory is read with both extensions: a faulty .yaml file is found.
     both = File.join(dir, "both")
     Dir.mkdir(both)
@@ -578,7 +623,7 @@ def self_test
     end
   end
   if failures.empty?
-    puts "self-test: #{FAULTS.size} planted faults found, each under its own rule; 10 good files clean; both extensions read; coverage on a small tree checked"
+    puts "self-test: #{FAULTS.size} planted faults found, each under its own rule; 11 good files clean, 4 closed-only faults found; both extensions read; coverage on a small tree checked"
     return true
   end
   failures.each { |f| warn "self-test FAILED: #{f}" }
