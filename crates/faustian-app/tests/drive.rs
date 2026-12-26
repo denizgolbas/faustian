@@ -1381,6 +1381,64 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
 /// The shell's right panel lists the shown chat's subagents ("Alt ajanlar"), each with its title,
 /// steps and state, the tab counting them.
 #[test]
+fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        send(&r, "run-tools")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ctxp .pane .file", "text": "notes.md",
+                "timeout_ms": 20000}),
+        )?;
+        // Later messages push the card up, out of sight.
+        let sight = "const c = [...document.querySelectorAll('#log > [data-id]')]\
+               .filter((n) => n.textContent.includes('notes.md')).pop(); if (!c) return 'none'; \
+             const l = document.getElementById('log').getBoundingClientRect(), r = c.getBoundingClientRect(); \
+             return r.bottom < l.top || r.top > l.bottom ? 'out' : 'in';";
+        for i in 0..30 {
+            if r.call("island.eval", json!({ "js": sight }))? == "out" {
+                break;
+            }
+            let text = format!("mesaj {i}\n{}", "satır\n".repeat(6));
+            send(&r, &text)?;
+            drawn(&r, &format!("mesaj {i}"))?;
+        }
+        assert_eq!(r.call("island.eval", json!({ "js": sight }))?, "out");
+        let after = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "document.querySelector('#root .ctxp .pane .file').click(); return true;"}),
+        )?;
+        let asked = r.event("chat_reveal", after)?;
+        let item = asked["item"].as_str().unwrap_or_default().to_string();
+        assert!(!item.is_empty(), "{asked}");
+        // The card has the focus, in sight in the log, and it is the edit of the file.
+        let js = format!(
+            "const a = document.activeElement; if (!a || a.dataset.id !== {item:?}) return 'focus on ' + (a && (a.dataset.id || a.tagName)); \
+             const l = document.getElementById('log').getBoundingClientRect(), r = a.getBoundingClientRect(); \
+             if (r.bottom < l.top || r.top > l.bottom) return 'out of sight'; \
+             return a.textContent.includes('notes.md') ? 'shown' : 'another card: ' + a.textContent.slice(0, 80);"
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let v = r.call("island.eval", json!({ "js": js }))?;
+            if v == "shown" {
+                break;
+            }
+            if std::time::Instant::now() > deadline {
+                return Err(format!("the card is not shown: {v}"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+#[test]
 fn the_right_panel_lists_the_chats_subagents() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();

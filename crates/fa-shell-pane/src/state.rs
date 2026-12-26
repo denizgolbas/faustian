@@ -771,6 +771,9 @@ pub enum Ask {
     Handover(String),
     /// The account picked in that menu (`handoverTo {chat, account}`, the app's own message).
     HandoverTo { chat: String, account: String },
+    /// A file row of the right panel's "Değişiklikler" clicked (v2's `openFile {chat, path}`;
+    /// no editor in the app): the chat shows the card of its last change.
+    OpenFile { chat: String, path: String },
     /// The new agent dialog's "Şuradan devam" menu: this account's earlier chats in this folder
     /// (v2's `newEarlier`; `cwd` empty for the dialog's default folder).
     Earlier { account: String, cwd: String },
@@ -843,6 +846,10 @@ pub fn ask(m: &Value) -> Ask {
                 },
                 Some("resume") => text(&a["id"]).map_or(Ask::Nothing, Ask::Resume),
                 Some("resumeOther") => text(&a["id"]).map_or(Ask::Nothing, Ask::Handover),
+                Some("openFile") => match (text(&a["chat"]), text(&a["path"])) {
+                    (Some(chat), Some(path)) => Ask::OpenFile { chat, path },
+                    _ => Ask::Nothing,
+                },
                 Some("handoverTo") => match (text(&a["chat"]), text(&a["account"])) {
                     (Some(chat), Some(account)) => Ask::HandoverTo { chat, account },
                     _ => Ask::Nothing,
@@ -930,12 +937,13 @@ pub fn diff_lines(old_text: &str, new_text: &str) -> (u64, u64) {
 }
 
 /// What a chat's edits changed, file by file (v2's `detail.changes`, the right panel's
-/// "Değişiklikler"): `{path, dir, name, add, del}` from the tool items' diffs, the file changed
-/// last first; `dir` is the folder within `cwd` (with its "/", empty at its top) or the whole
-/// one outside it.
+/// "Değişiklikler"): `{path, dir, name, add, del, item}` from the tool items' diffs, the file
+/// changed last first; `dir` is the folder within `cwd` (with its "/", empty at its top) or the
+/// whole one outside it; `item` the id of the item that changed it last (the app's own field:
+/// a click on the row shows that card in the chat).
 pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
-    // path -> (added, removed, the n of its last change)
-    let mut files: Vec<(String, u64, u64, u64)> = Vec::new();
+    // path -> (added, removed, the n of its last change, that item's id)
+    let mut files: Vec<(String, u64, u64, u64, Value)> = Vec::new();
     for (i, item) in items.iter().enumerate() {
         let at = item["n"].as_u64().unwrap_or(i as u64);
         for d in item["diffs"].as_array().into_iter().flatten() {
@@ -950,9 +958,12 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
                 Some(f) => {
                     f.1 += add;
                     f.2 += del;
-                    f.3 = f.3.max(at);
+                    if at >= f.3 {
+                        f.3 = at;
+                        f.4 = item["id"].clone();
+                    }
                 }
-                None => files.push((path.to_string(), add, del, at)),
+                None => files.push((path.to_string(), add, del, at, item["id"].clone())),
             }
         }
     }
@@ -960,7 +971,7 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
     let top = cwd.trim_end_matches('/');
     files
         .into_iter()
-        .map(|(path, add, del, _)| {
+        .map(|(path, add, del, _, item)| {
             let inside = path
                 .strip_prefix(top)
                 .filter(|r| !top.is_empty() && r.starts_with('/'))
@@ -970,7 +981,7 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
                 Some(i) => (&shown[..=i], &shown[i + 1..]),
                 None => ("", shown),
             };
-            json!({ "path": path, "dir": dir, "name": name, "add": add, "del": del })
+            json!({ "path": path, "dir": dir, "name": name, "add": add, "del": del, "item": item })
         })
         .collect()
 }

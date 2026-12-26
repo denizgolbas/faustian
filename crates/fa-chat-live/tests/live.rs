@@ -212,6 +212,12 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
         assert_eq!(pick["meta"]["pickAccount"], true, "{pick}");
         assert!(pick["meta"]["accounts"].is_array(), "{pick}");
 
+        // A file row of the shell's right panel: the page is told once which card to show.
+        let id = again["order"][0].as_str().unwrap().to_string();
+        page_tx.send(PageIn::Reveal(id.clone())).unwrap();
+        let shown = post(&mut post_rx).await.b.unwrap();
+        assert_eq!(shown["meta"]["revealItem"], json!(id), "{shown}");
+
         drop(page_tx);
         let _ = timeout(Duration::from_secs(10), pane).await;
         let hub = faustian_hub_life::hub_json::read(&Root::from_flag(&home).hub_json())

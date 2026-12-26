@@ -83,6 +83,9 @@ pub struct ChatPane {
     /// The shell asked for the account menu ([`ChatPane::pick_account`]): the next update
     /// drawn with the accounts says so once (`meta.pickAccount`).
     pick: bool,
+    /// The item the shell asked to show ([`ChatPane::reveal`]): the next update says so once
+    /// (`meta.revealItem`).
+    reveal: Option<String>,
 }
 
 /// The page's envelope (never posted to it; the window takes it) saying the chat was handed
@@ -434,6 +437,7 @@ impl ChatPane {
             accounts: Vec::new(),
             accounts_read: false,
             pick: false,
+            reveal: None,
         }
     }
 
@@ -485,11 +489,29 @@ impl ChatPane {
         self.partial(&[]).into_iter().collect()
     }
 
-    /// Whether this update says `pickAccount` (and the ask is used up).
-    fn take_pick(&mut self) -> bool {
-        let take = self.pick && self.accounts_read && self.page_ready && self.model.is_some();
-        self.pick &= !take;
-        take
+    /// A file row of the shell's right panel was clicked: the page shows the card of item `id`
+    /// (the file's last change), scrolled to and focused, once (drawing earlier items when it
+    /// is above those drawn).
+    pub fn reveal(&mut self, id: &str) -> Vec<Out> {
+        self.reveal = Some(id.to_string());
+        self.partial(&[]).into_iter().collect()
+    }
+
+    /// What this update asks of the page once (`pickAccount`, `revealItem`), and the asks used
+    /// up.
+    fn take_once(&mut self) -> Vec<(&'static str, Value)> {
+        let mut out = Vec::new();
+        if !self.page_ready || self.model.is_none() {
+            return out;
+        }
+        if self.pick && self.accounts_read {
+            self.pick = false;
+            out.push(("pickAccount", json!(true)));
+        }
+        if let Some(id) = self.reveal.take() {
+            out.push(("revealItem", json!(id)));
+        }
+        out
     }
 
     fn subscribe(&self) -> Out {
@@ -526,7 +548,7 @@ impl ChatPane {
         if self.model.is_none() {
             return vec![];
         }
-        let pick = self.take_pick();
+        let once = self.take_once();
         let Some(m) = &self.model else {
             return vec![];
         };
@@ -545,8 +567,10 @@ impl ChatPane {
             .map(|(i, chunk)| {
                 // The page draws on the full update, so it comes last, with every item held.
                 let mut meta = self.meta_for_page(&m.meta);
-                if pick && i == last {
-                    meta["pickAccount"] = json!(true);
+                if i == last {
+                    for (k, v) in &once {
+                        meta[*k] = v.clone();
+                    }
                 }
                 post(Envelope::event(
                     "chat.update",
@@ -563,7 +587,7 @@ impl ChatPane {
         if !self.page_ready {
             return None;
         }
-        let pick = self.take_pick();
+        let once = self.take_once();
         let m = self.model.as_ref()?;
         let items: Vec<Value> = ids
             .iter()
@@ -571,8 +595,8 @@ impl ChatPane {
             .map(page_item)
             .collect();
         let mut meta = self.meta_for_page(&m.meta);
-        if pick {
-            meta["pickAccount"] = json!(true);
+        for (k, v) in once {
+            meta[k] = v;
         }
         let b = json!({ "meta": meta, "order": m.order(), "items": items, "full": false });
         Some(post(Envelope::event("chat.update", Some(b))))
