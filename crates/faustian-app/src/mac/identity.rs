@@ -1,9 +1,10 @@
 //! macOS: the app's name and icon when no `.app` is around the binary (`cargo run`). Without
 //! these the Dock and the menu bar show the binary's name, `faustian-app`, and the generic icon
-//! of a command-line tool. A packaged app's `Info.plist` already names it; `name` then leaves
-//! the bundle alone.
+//! of a command-line tool. A packaged app's `Info.plist` already names it and gives its icon
+//! (`ci/mac_preview_app.sh`); `name` and `icon` then leave the bundle alone.
 
 use std::ffi::{CStr, c_void};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
@@ -19,6 +20,9 @@ unsafe fn ns_string(s: &CStr) -> *mut AnyObject {
     unsafe { msg_send![class!(NSString), stringWithUTF8String: s.as_ptr()] }
 }
 
+/// Whether `icon` gave the application v2's icon (no bundle's icon was there).
+static GAVE_ICON: AtomicBool = AtomicBool::new(false);
+
 /// The main bundle's `Info.plist` keys (for an unbundled binary, the ones AppKit made up).
 unsafe fn info() -> *mut AnyObject {
     let bundle: *mut AnyObject = unsafe { msg_send![class!(NSBundle), mainBundle] };
@@ -28,26 +32,40 @@ unsafe fn info() -> *mut AnyObject {
     unsafe { msg_send![bundle, infoDictionary] }
 }
 
+/// Whether the main bundle's `Info.plist` has `key` (a packaged app's has its name and icon).
+unsafe fn has(key: &CStr) -> bool {
+    unsafe {
+        let info = info();
+        if info.is_null() {
+            return false;
+        }
+        let value: *mut AnyObject = msg_send![info, objectForKey: ns_string(key)];
+        !value.is_null()
+    }
+}
+
 /// Names the process "Faustian" before the application starts: the menu bar takes the
 /// bundle's `CFBundleName` and the Dock the process's name when the app registers, so this
-/// runs before `gpui_platform::application()`. On the main thread.
+/// runs before `gpui_platform::application()`. A packaged app (its `Info.plist` has a
+/// `CFBundleName`) is left as it is. On the main thread.
 pub fn name() {
     // SAFETY: Foundation calls on the main thread before AppKit starts. The info dictionary of
     // an unbundled binary is the mutable one CFBundle made; it is only written when it has no
-    // `CFBundleName` (a packaged app's `Info.plist` has one and is left as it is).
+    // `CFBundleName`.
     unsafe {
+        if has(c"CFBundleName") {
+            return;
+        }
         let name = ns_string(NAME);
         let process: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
         if !process.is_null() {
             let _: () = msg_send![process, setProcessName: name];
         }
         let info = info();
-        let key = ns_string(c"CFBundleName");
         if !info.is_null() {
-            let had: *mut AnyObject = msg_send![info, objectForKey: key];
             let mutable: Bool = msg_send![info, respondsToSelector: objc2::sel!(setObject:forKey:)];
-            if had.is_null() && mutable.as_bool() {
-                let _: () = msg_send![info, setObject: name, forKey: key];
+            if mutable.as_bool() {
+                let _: () = msg_send![info, setObject: name, forKey: ns_string(c"CFBundleName")];
             }
         }
     }
@@ -69,12 +87,16 @@ unsafe fn v2_icon() -> *mut AnyObject {
     }
 }
 
-/// Gives the running application v2's icon (the Dock's, and the About panel's). After the
-/// application has started, on the main thread.
+/// Gives the running application v2's icon (the Dock's, and the About panel's), unless it is a
+/// packaged app with its own (`CFBundleIconFile`). After the application has started, on the
+/// main thread.
 pub fn icon() {
     // SAFETY: AppKit calls on the main thread once NSApplication exists (GPUI's launch
     // callback). The application keeps its own copy; ours is released.
     unsafe {
+        if has(c"CFBundleIconFile") {
+            return;
+        }
         let image = v2_icon();
         if image.is_null() {
             return;
@@ -82,6 +104,7 @@ pub fn icon() {
         let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
         if !app.is_null() {
             let _: () = msg_send![app, setApplicationIconImage: image];
+            GAVE_ICON.store(true, Ordering::Relaxed);
         }
         let _: () = msg_send![image, release];
     }
@@ -204,7 +227,9 @@ mod check {
     }
 
     /// What the Dock and the menu bar are given, for the test driver (`app.identity`): the
-    /// process's name, the bundle's `CFBundleName`, and how far the application's icon is from
+    /// process's name, the bundle's `CFBundleName` and `CFBundleIdentifier`, whether `icon` gave
+    /// the application its icon (`gaveIcon`; a packaged app's comes from its bundle), and how
+    /// far the application's icon is from
     /// v2's (the mean difference of their 32 px thumbnails' channels, 0–255; AppKit keeps a copy
     /// of the image it is given, so the image itself cannot be compared).
     pub fn report() -> Value {
@@ -217,11 +242,15 @@ mod check {
                 text(msg_send![process, processName])
             };
             let info = info();
-            let bundle_name = if info.is_null() {
-                None
-            } else {
-                text(msg_send![info, objectForKey: ns_string(c"CFBundleName")])
+            let key = |k: &CStr| -> Option<String> {
+                if info.is_null() {
+                    None
+                } else {
+                    text(msg_send![info, objectForKey: ns_string(k)])
+                }
             };
+            let bundle_name = key(c"CFBundleName");
+            let bundle_id = key(c"CFBundleIdentifier");
             let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
             let shown = if app.is_null() {
                 None
@@ -251,6 +280,8 @@ mod check {
             json!({
                 "process": process_name,
                 "bundle": bundle_name,
+                "id": bundle_id,
+                "gaveIcon": GAVE_ICON.load(Ordering::Relaxed),
                 "iconDistance": distance,
             })
         }

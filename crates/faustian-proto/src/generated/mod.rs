@@ -15,6 +15,6 @@ pub const MIN_PROTOCOL: u32 = 3;
 /// The chat item schema version (`items-ui:N`).
 pub const ITEMS_UI: u32 = 2;
 /// sha256 of schema/ops.json: `welcome.schema`.
-pub const SCHEMA_HASH: &str = "d430658251f9221c1bdb1080782b246dc5982b57429f79cb912f2cb75dafb288";
+pub const SCHEMA_HASH: &str = "14cde5703dababb030bdaf90a72c54aaa3b3382bc7ae438365bbdc18c063318e";
 /// The light form's limits (chat-items.json x-light), as JSON.
 pub const LIGHT: &str = "{\"textMax\":16384,\"outputHeadBytes\":2048,\"outputHeadLines\":8}";

@@ -48,10 +48,20 @@ impl Run {
 
     /// [`Run::start`] with more variables for the app (`LANG`, …).
     fn start_with(s: &Scratch, drv: &client::Scratch, env: &[(&str, &str)]) -> Run {
+        Run::start_exe(s, drv, env!("CARGO_BIN_EXE_faustian-app").as_ref(), env)
+    }
+
+    /// [`Run::start_with`] for the app binary at `exe` (a packaged app's).
+    fn start_exe(
+        s: &Scratch,
+        drv: &client::Scratch,
+        exe: &std::path::Path,
+        env: &[(&str, &str)],
+    ) -> Run {
         drv.write_auth_file().unwrap();
         let listener = Listener::bind().unwrap();
         std::fs::create_dir_all(s.work()).unwrap();
-        let mut app = Command::new(env!("CARGO_BIN_EXE_faustian-app"))
+        let mut app = Command::new(exe)
             .args([
                 "--automation",
                 &listener.addr.to_string(),
@@ -3013,12 +3023,64 @@ fn the_dock_and_the_menu_bar_say_faustian_with_v2s_icon() {
         let id = r.call("app.identity", json!({}))?;
         assert_eq!(id["process"], "Faustian", "{id}");
         assert_eq!(id["bundle"], "Faustian", "{id}");
+        assert_eq!(id["gaveIcon"], true, "{id}");
         // AppKit's own icon for a command-line tool is far from v2's (tens); v2's, scaled by
         // AppKit and drawn again, is within a few steps of it.
         let distance = id["iconDistance"]
             .as_f64()
             .ok_or(format!("no icon: {id}"))?;
         assert!(distance < 4.0, "the Dock's icon is not v2's: {id}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The preview app `ci/mac_preview_app.sh` builds (plan/13), here around this build's binary:
+/// its `Info.plist` names it and gives it v2's icon, so the app leaves both alone; the hub runs
+/// from the app's one binary as before.
+#[test]
+fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let out = s.dir.path().join("preview");
+    let made = Command::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../ci/mac_preview_app.sh"
+    ))
+    .args(["--exe", env!("CARGO_BIN_EXE_faustian-app"), "--out"])
+    .arg(&out)
+    .output()
+    .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let app = out.join("Faustian Preview.app");
+    assert!(app.join("Contents/Resources/icon.icns").is_file());
+    let r = Run::start_exe(
+        &s,
+        &drv,
+        &app.join("Contents/MacOS/faustian-app"),
+        &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", "")],
+    );
+    let steps = (|| {
+        r.event("ready", 0)?;
+        let id = r.call("app.identity", json!({}))?;
+        assert_eq!(id["bundle"], "Faustian Preview", "{id}");
+        assert_eq!(id["id"], "dev.faustian.preview", "{id}");
+        assert_eq!(
+            id["gaveIcon"], false,
+            "the app put its own icon over the bundle's: {id}"
+        );
+        // The bundle's icon.icns is v2's icon too (its own small drawing: a few steps further
+        // than the PNG scaled down, far from the generic icon's tens).
+        let distance = id["iconDistance"]
+            .as_f64()
+            .ok_or(format!("no icon: {id}"))?;
+        assert!(distance < 8.0, "the Dock's icon is not v2's: {id}");
+        // The hub, started from the app's own binary (`--hubd`), answers.
+        r.event("hub_ready", 0)?;
         Ok(())
     })();
     r.end(steps, "quit");

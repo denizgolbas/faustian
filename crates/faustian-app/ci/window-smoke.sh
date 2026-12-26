@@ -19,7 +19,9 @@
 #               the chat page
 # Exit 1 if a step did not end as it must.
 set -uo pipefail
-target="$1"; out="$2"
+# Both as full paths: each step runs from a work folder of its own.
+target="$(cd "$1" && pwd)" || { echo "no target dir: $1"; exit 2; }
+out="$2"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 exe=""; wrap=()

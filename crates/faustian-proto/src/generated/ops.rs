@@ -744,6 +744,8 @@ pub struct ChatUnqueueArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatUnqueueData {
     pub chat: String,
+    /// The message taken back, for the message box.
+    pub text: String,
     /// The messages waiting now.
     pub queued: Vec<String>,
 }
@@ -3250,7 +3252,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's queue box only"),
-        description: "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent. With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND.",
+        description: "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent, and the chat keeps no item of it (a waiting message is a user item only once it goes). With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },
@@ -3273,7 +3275,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's queue box only"),
-        description: "Sends a message waiting for the running turn (its place in the chat's meta queued, oldest first 0) into that turn now, when the chat's agent can take one in (ACP _session/steering); its user item is there since it was sent. outcome injected: the agent took it; queued: it did not (the turn ended meanwhile), and the message waits again in its place. With text, only if that message is still the one there; else NOT_FOUND. No turn running: BAD_ARGS; an agent that cannot: REFUSED.",
+        description: "Sends a message waiting for the running turn (its place in the chat's meta queued, oldest first 0) into that turn now, when the chat's agent can take one in (ACP _session/steering); its user item comes once the agent took it. outcome injected: the agent took it; queued: it did not (the turn ended meanwhile), and the message waits again in its place. With text, only if that message is still the one there; else NOT_FOUND. No turn running: BAD_ARGS; an agent that cannot: REFUSED.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },

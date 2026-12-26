@@ -1368,7 +1368,7 @@
       "cli": {
         "none": "the chat page's queue box only"
       },
-      "description": "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent. With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND.",
+      "description": "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent, and the chat keeps no item of it (a waiting message is a user item only once it goes). With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND.",
       "args": {
         "type": "object",
         "properties": {
@@ -1401,6 +1401,10 @@
           "chat": {
             "type": "string"
           },
+          "text": {
+            "type": "string",
+            "description": "The message taken back, for the message box."
+          },
           "queued": {
             "type": "array",
             "items": {
@@ -1411,6 +1415,7 @@
         },
         "required": [
           "chat",
+          "text",
           "queued"
         ]
       }
@@ -1423,7 +1428,7 @@
       "cli": {
         "none": "the chat page's queue box only"
       },
-      "description": "Sends a message waiting for the running turn (its place in the chat's meta queued, oldest first 0) into that turn now, when the chat's agent can take one in (ACP _session/steering); its user item is there since it was sent. outcome injected: the agent took it; queued: it did not (the turn ended meanwhile), and the message waits again in its place. With text, only if that message is still the one there; else NOT_FOUND. No turn running: BAD_ARGS; an agent that cannot: REFUSED.",
+      "description": "Sends a message waiting for the running turn (its place in the chat's meta queued, oldest first 0) into that turn now, when the chat's agent can take one in (ACP _session/steering); its user item comes once the agent took it. outcome injected: the agent took it; queued: it did not (the turn ended meanwhile), and the message waits again in its place. With text, only if that message is still the one there; else NOT_FOUND. No turn running: BAD_ARGS; an agent that cannot: REFUSED.",
       "args": {
         "type": "object",
         "properties": {

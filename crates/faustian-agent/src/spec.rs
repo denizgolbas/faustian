@@ -346,10 +346,15 @@ fn node_missing() -> AgentError {
     )
 }
 
-/// `PATH`, then the folders programs are usually installed in.
+/// `PATH`, then the folders programs are usually installed in. An empty entry (an empty `PATH`
+/// is one) is left out: it would mean the working folder.
 fn search_dirs(path: Option<OsString>, home: Option<&Path>) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = path
-        .map(|p| std::env::split_paths(&p).collect())
+        .map(|p| {
+            std::env::split_paths(&p)
+                .filter(|d| !d.as_os_str().is_empty())
+                .collect()
+        })
         .unwrap_or_default();
     let mut more: Vec<PathBuf> = Vec::new();
     if let Some(h) = home {
