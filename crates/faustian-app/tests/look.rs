@@ -24,7 +24,8 @@
 //!     the other account to pick;
 //!   - `5-limit.png`: the chat at its usage limit ("Limit doldu", "Başka hesapla");
 //!   - `6-limit-handover.png`: the list's "Başka hesapla": the account menu by that button;
-//!   - `7-team.png`: a team chat whose agent started a helper, its header's "Konuşabilir: 1 ajan".
+//!   - `7-team.png`: a team chat whose agent started a helper, its header's "Konuşabilir: 1 ajan";
+//!   - `8-history.png`: the history after a turn that spent: the period's figures by account.
 //!
 //! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them); only then is each
 //! look put together, which is most of a run's time in a debug build (PNGs read, laid over each
@@ -718,7 +719,28 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
             json!({"selector": "#log", "text": "[team start_agent: ", "timeout_ms": 20000}),
         )?;
         l.in_shell("#root .ajan .chead .fa-team", "Konuşabilir: 1 ajan")?;
-        l.look("7-team.png")
+        l.look("7-team.png")?;
+
+        // 8. A turn that spent (the stand-in's "spend": its tokens and cost), then the history:
+        // the period's figures from the hub's token log, tiles and a chart by account.
+        l.call(
+            "island.type",
+            json!({"selector": "#input", "text": "spend"}),
+        )?;
+        l.call("island.click", json!({"selector": "#go"}))?;
+        l.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "echo: spend", "timeout_ms": 20000}),
+        )?;
+        let opened = l.shell(
+            "const b = document.querySelector('#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]'); \
+             if (!b) return 'none'; b.click(); return 'opened';",
+        )?;
+        assert_eq!(opened, "opened", "no history button");
+        l.in_shell("#root .hs-cen .tiles", "harcama")?;
+        l.in_shell("#root .hs-cen .chart .bc", "")?;
+        l.in_shell("#root .hs-cen .row .chip", "Bu bilgisayar")?;
+        l.look("8-history.png")
     })();
     l.end(steps);
 }

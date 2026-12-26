@@ -86,6 +86,48 @@ impl Scheduler {
     }
 }
 
+/// What the pages said, carried out in the order it came until the frame's island work reached
+/// the budget; the rest waits for the next frame. One item runs in every frame, so one longer
+/// than the budget still goes (alone). A host that read five pages' messages in one frame
+/// answered them all in it: each answer to a chat page that is ready is its whole chat.
+pub struct Spread<T> {
+    queue: VecDeque<T>,
+    pub budget: Duration,
+}
+
+impl<T> Default for Spread<T> {
+    fn default() -> Self {
+        Self {
+            queue: VecDeque::new(),
+            budget: FRAME_BUDGET,
+        }
+    }
+}
+
+impl<T> Spread<T> {
+    pub fn push(&mut self, items: impl IntoIterator<Item = T>) {
+        self.queue.extend(items);
+    }
+
+    pub fn pending(&self) -> usize {
+        self.queue.len()
+    }
+
+    /// Runs this frame's share: `run` carries one item out and returns how long it took on the
+    /// UI thread. Returns how many ran and the time they took.
+    pub fn frame(&mut self, mut run: impl FnMut(T) -> Duration) -> (usize, Duration) {
+        let (mut ran, mut used) = (0, Duration::ZERO);
+        while used < self.budget {
+            let Some(item) = self.queue.pop_front() else {
+                break;
+            };
+            used += run(item);
+            ran += 1;
+        }
+        (ran, used)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +174,33 @@ mod tests {
             s.frame(|_| Duration::from_millis(1)).ran,
             vec![Cmd::Create(id(1))]
         );
+    }
+
+    /// Five chat pages ready in one frame, each answer 7 ms (as on Windows x64): two go in it
+    /// (14 ms), two in the next, the last in the third, in the order they came. One answer
+    /// longer than the budget goes alone in its frame.
+    #[test]
+    fn what_the_pages_said_is_spread_over_frames_in_order() {
+        let mut m = Spread::default();
+        m.push(0..5);
+        let mut done = Vec::new();
+        let mut frame = |m: &mut Spread<u32>| {
+            m.frame(|n| {
+                done.push(n);
+                Duration::from_millis(7)
+            })
+        };
+        assert_eq!(frame(&mut m), (2, Duration::from_millis(14)));
+        assert_eq!(frame(&mut m), (2, Duration::from_millis(14)));
+        assert_eq!(frame(&mut m), (1, Duration::from_millis(7)));
+        assert_eq!(m.pending(), 0);
+        assert_eq!(done, vec![0, 1, 2, 3, 4]);
+        m.push([5, 6]);
+        assert_eq!(
+            m.frame(|_| Duration::from_millis(30)),
+            (1, Duration::from_millis(30))
+        );
+        assert_eq!(m.pending(), 1);
+        assert_eq!(m.frame(|_| Duration::ZERO), (1, Duration::ZERO));
     }
 }

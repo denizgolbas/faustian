@@ -73,10 +73,14 @@ again. v2 itself (`main`) is not touched.
   when `found` changes (its key).
 - `areas/ajanlar.js`, the history's period ("Bugün", "7 gün", "30 gün"): the list holds the
   chats last at work in it (from today's midnight, 1, 7 or 30 days counting today), "Hepsi"
-  counts them, and it is drawn again when the period changes (its key). With `figures: false`
-  (the shell pane's: the hub keeps no spending or turn counts yet) the centre draws no tiles,
-  chart or tables of zeros, one line (`.fa-nofig`) in their place. v2's period changed the
-  figures only.
+  counts them, and it is drawn again when the period changes (its key). The figures are the
+  hub's token log's (`usage.history`): with no turn logged in the period (`figures: false`) the
+  centre draws no tiles, chart or tables of zeros but an empty state (`.fa-hs-empty`); what the
+  log does not keep (null: the agents' time, the period before, the projects, the chats that used
+  most) is left out. A day's bar says its day. v2's period changed the figures only.
+- `areas/ajanlar.js`, the history is this computer's: "Bu bilgisayar", its name only in the
+  chip's title; no filters while no chat is closed, and "Bir sohbet seç" only while there is
+  one to pick.
 - `areas/ajanlar.js`, the new agent dialog's account card: after "Boşta" (or how many agents
   work), "son okuma HH:MM" when the use its bars show (`usageSeen`, what the account's agents
   last said of its rate limit) was said more than 10 minutes ago. The bars cannot say how old
