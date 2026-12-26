@@ -106,11 +106,11 @@ pub fn did_not_start(lang: Lang, args: &Value) -> Option<(String, String)> {
     let install = args["install"].as_str()?;
     let tr = lang == Lang::Tr;
     let why = match (args["kind"].as_str()?, args["code"].as_i64(), tr) {
-        ("exited", Some(code), true) => format!("Ajan başlamadı: süreci {code} koduyla kapandı."),
+        ("exited", Some(code), true) => format!("Ajan başlamadı: {code} koduyla kapandı."),
         ("exited", Some(code), false) => {
             format!("The agent did not start: its process exited with code {code}.")
         }
-        ("exited", None, true) => "Ajan başlamadı: süreci bir sinyalle durduruldu.".into(),
+        ("exited", None, true) => "Ajan başlamadı: bir sinyalle durduruldu.".into(),
         ("exited", None, false) => {
             "The agent did not start: its process was stopped by a signal.".into()
         }
@@ -681,15 +681,11 @@ mod tests {
         let then = "Sürerse Claude Code bağdaştırıcısını yeniden kur: npm i -g x. Sonra mesajını \
                     yeniden gönder.";
         for (kind, code, why) in [
-            (
-                "exited",
-                json!(1),
-                "Ajan başlamadı: süreci 1 koduyla kapandı.",
-            ),
+            ("exited", json!(1), "Ajan başlamadı: 1 koduyla kapandı."),
             (
                 "exited",
                 Value::Null,
-                "Ajan başlamadı: süreci bir sinyalle durduruldu.",
+                "Ajan başlamadı: bir sinyalle durduruldu.",
             ),
             (
                 "not_found",
