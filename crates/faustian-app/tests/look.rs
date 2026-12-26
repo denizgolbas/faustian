@@ -20,9 +20,11 @@
 //!     the other account to pick;
 //!   - `5-limit.png`: the chat at its usage limit ("Limit doldu", "Başka hesapla").
 //!
-//! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them), else to the
-//! scratch folder. The test checks that the top bar and each island drew something (not one
-//! flat colour) and that the chat's place lies inside the shell page. The system's menu bar is
+//! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them); only then is each
+//! look put together, which is most of a run's time in a debug build (PNGs read, laid over each
+//! other and written, unoptimised). Without it the parts go to the scratch folder and are only
+//! checked. The test checks that the top bar and each island drew something (not one flat
+//! colour) and that the chat's place lies inside the shell page. The system's menu bar is
 //! not the window's: what it holds is checked by `menu.items` (`tests/drive.rs`).
 
 #![cfg(target_os = "macos")]
@@ -94,6 +96,8 @@ struct Look {
     c: Client,
     lines: JoinHandle<Vec<String>>,
     dir: PathBuf,
+    /// `FAUSTIAN_LOOK_DIR` is set: someone will look, so each look is put together.
+    keep: bool,
     /// The shell page's width in CSS px.
     area_w: f64,
     area_h: f64,
@@ -109,9 +113,9 @@ impl Look {
         drv.write_auth_file().unwrap();
         let listener = Listener::bind().unwrap();
         std::fs::create_dir_all(s.work()).unwrap();
-        let dir: PathBuf = std::env::var_os("FAUSTIAN_LOOK_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| s.dir.path().join("look"));
+        let kept = std::env::var_os("FAUSTIAN_LOOK_DIR").map(PathBuf::from);
+        let keep = kept.is_some();
+        let dir: PathBuf = kept.unwrap_or_else(|| s.dir.path().join("look"));
         std::fs::create_dir_all(&dir).unwrap();
         let mut app = Command::new(env!("CARGO_BIN_EXE_faustian-app"))
             .current_dir(s.work())
@@ -152,6 +156,7 @@ impl Look {
             c,
             lines,
             dir,
+            keep,
             area_w: 0.0,
             area_h: 0.0,
         }
@@ -225,8 +230,9 @@ impl Look {
         Ok(img)
     }
 
-    /// The window as it is now, saved as `name`: the frame, the shell, and the chat where the
-    /// shell placed it (when one is shown).
+    /// The window as it is now: its frame, the shell and the chat (when one is shown) checked,
+    /// and, when someone will look, saved together as `name` with the chat where the shell
+    /// placed it.
     fn look(&self, name: &str) -> Result<(), String> {
         let stem = name.trim_end_matches(".png");
         let (shell, _) = self.snap("shell", &format!("{stem}-shell.png"))?;
@@ -258,6 +264,9 @@ impl Look {
             );
         }
         let frame = self.frame(&format!("{stem}-frame.png"))?;
+        if !self.keep {
+            return Ok(());
+        }
         window_look(
             &frame,
             &shell,
