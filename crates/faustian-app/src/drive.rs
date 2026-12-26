@@ -622,6 +622,7 @@ mod on {
                     })
                 })
             }
+            // The run is over: the app quits without the close question.
             "quit" => {
                 with(|d| {
                     d.send(Response::ok(re, json!({})));
@@ -629,7 +630,30 @@ mod on {
                         o.close();
                     }
                 });
+                faustian_app::leave::allow_quit();
                 let _ = cx.update(|_, cx| cx.quit());
+                Some(())
+            }
+            // The window's close button (✕): closed, or kept while the close question is asked.
+            "window.close_button" => {
+                let closed = this.update(cx, |w, cx| w.close_button(cx)).unwrap_or(true);
+                with(|d| {
+                    d.send(Response::ok(re, json!({"closed": closed})));
+                    // The answer is out before the window goes and the app with it (as `close`).
+                    if closed && let Some(o) = d.outbox.take() {
+                        o.close();
+                    }
+                });
+                if closed {
+                    let _ = this.update_in(cx, |_, window, _| window.remove_window());
+                }
+                Some(())
+            }
+            // The Dock's "Çık" (macOS: `terminate:`, as the Dock asks for it).
+            "app.terminate" => {
+                with(|d| d.send(Response::ok(re, json!({}))));
+                #[cfg(target_os = "macos")]
+                let _ = cx.update(|_, _| crate::mac::leave::terminate());
                 Some(())
             }
             other => with(|d| {

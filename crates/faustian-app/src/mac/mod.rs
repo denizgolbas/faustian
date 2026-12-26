@@ -3,6 +3,7 @@
 
 pub mod announce;
 pub mod identity;
+pub mod leave;
 
 use std::time::Instant;
 
@@ -51,6 +52,8 @@ pub fn run(args: Args) -> i32 {
     }
     app.run(move |cx: &mut App| {
         identity::icon();
+        // The Dock's "Çık" with an agent at work asks first (`leave`).
+        leave::hook();
         // The last window closed: the app ends (the window has told the hub by then).
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
@@ -100,6 +103,8 @@ pub fn run(args: Args) -> i32 {
                     // Not ready in time; GPUI's quit would end the process with 0.
                     std::process::exit(1);
                 }
+                // A timer's quit is no one's to ask about.
+                faustian_app::leave::allow_quit();
                 cx.update(|cx| cx.quit());
             })
             .detach();
