@@ -585,6 +585,22 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
         // The dialog covered the chat, which had the keyboard: it has it again.
         let t = d.owner(t, "chat")?;
 
+        // ⌘⌥J in the chat (the key the search box names): the keyboard goes to the shell page,
+        // into that box; Escape there is the page's, and ⌘J from the chat goes on below.
+        assert_eq!(
+            d.chat(&press("j", "KeyJ", "metaKey: true, altKey: true,"))?,
+            true
+        );
+        let t = d.owner(t, "shell:inbox")?;
+        assert_eq!(
+            d.shell("return document.activeElement.matches('#root .ajan .search input');")?,
+            true,
+            "focus is not in the search box"
+        );
+        // F6 from the list column: the chat again.
+        assert_eq!(d.shell(&press("F6", "F6", ""))?, true);
+        let t = d.owner(t, "chat")?;
+
         // ⌘J in the chat (the key the button names; ⌘N does the same): the dialog opens in
         // the shell page, which gets the keyboard.
         assert_eq!(d.chat(&press("j", "KeyJ", "metaKey: true,"))?, true);

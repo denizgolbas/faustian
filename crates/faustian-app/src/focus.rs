@@ -113,6 +113,8 @@ pub enum AppAction {
     GotoChat(u64),
     /// Open the shell's new agent dialog.
     NewAgent,
+    /// Put focus in the shell's search box (the list's, or the history's while it is open).
+    Search,
 }
 
 /// The app's answer to an action id of the key table; `None` for the actions it has nothing
@@ -131,6 +133,7 @@ pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
         "pane.close" | "app.quit" => Some(AppAction::CloseWindow),
         "chat.focusComposer" => Some(AppAction::FocusComposer),
         "agent.new" | "chat.new" => Some(AppAction::NewAgent),
+        "chat.search" => Some(AppAction::Search),
         "agent.goto" => args
             .and_then(|a| a["index"].as_u64())
             .filter(|n| *n >= 1)
@@ -147,6 +150,15 @@ pub fn goto_msg(n: u64) -> Envelope {
     Envelope::event(
         "shell.pageMsg",
         Some(json!({"page": "focus", "msg": {"goto": n}})),
+    )
+}
+
+/// What tells the shell page to put focus in its search box ([`AppAction::Search`]), the way
+/// [`goto_msg`] goes.
+pub fn search_msg() -> Envelope {
+    Envelope::event(
+        "shell.pageMsg",
+        Some(json!({"page": "focus", "msg": {"search": true}})),
     )
 }
 
@@ -421,6 +433,22 @@ impl Focus {
         }
     }
 
+    /// The keyboard to the shell page's list column, where it was there last ([`AppAction::
+    /// Search`]: the page put focus in the column's search box just before). Nothing while the
+    /// page has no such column.
+    pub fn focus_list(&mut self) -> Vec<Effect> {
+        let list = self
+            .handover
+            .ring()
+            .on_island(SHELL)
+            .find(|s| matches!(s, Stop::Island { part: Some(p), .. } if p == "inbox"))
+            .cloned();
+        match list {
+            Some(stop) => self.handover.focus_stop(&stop, Entry::Restore),
+            None => vec![],
+        }
+    }
+
     /// The envelope that tells a page where to put focus, for [`Effect::FocusIsland`].
     pub fn enter(entry: Entry, part: Option<&str>) -> Envelope {
         let body = match part {
@@ -632,6 +660,12 @@ mod tests {
         // ⌘N and ⌘J: the new agent dialog.
         assert_eq!(action(&key(&mut f, "cmd-n")), Some(AppAction::NewAgent));
         assert_eq!(action(&key(&mut f, "cmd-j")), Some(AppAction::NewAgent));
+        // ⌘⌥J: the search box of the shell page.
+        assert_eq!(action(&key(&mut f, "alt-cmd-j")), Some(AppAction::Search));
+        assert_eq!(
+            search_msg().to_json(),
+            r#"{"v":1,"t":"shell.pageMsg","b":{"page":"focus","msg":{"search":true}}}"#
+        );
         // Bound in the table, nothing in the app yet; and not bound at all.
         assert_eq!(action(&key(&mut f, "cmd-k")), None);
         assert_eq!(key(&mut f, "cmd-b"), vec![]);
