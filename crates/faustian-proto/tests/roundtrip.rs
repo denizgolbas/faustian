@@ -454,6 +454,14 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
                 "command": "CLAUDE_CONFIG_DIR='/r/accounts/work' claude", "then": ""}}))
         .unwrap();
     assert_eq!(fresh.args.unwrap()["then"], "");
+    // The chat's message waits, and goes by itself once the step is done.
+    let waits: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-7",
+            "text": "Claude Code's ACP adapter is not installed.", "code": "setup_needed",
+            "args": {"what": "adapter", "command": "npm install x", "url": "", "looked": "",
+                "queued": true}}))
+        .unwrap();
+    assert_eq!(waits.args.unwrap()["queued"], true);
     assert_eq!(lacks.args.unwrap()["what"], "node");
     let lacking = serde_json::json!({"key": "hub:6", "nickname": "New", "state": "failed",
         "outcome": "not_started", "notStarted": "setup_needed"});

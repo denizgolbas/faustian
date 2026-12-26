@@ -442,6 +442,15 @@ fn did_not_start_kind(e: &agent::AgentError) -> Map<String, Value> {
     args
 }
 
+/// The first of `needs` ([`agent::setup`]) a chat must have before it starts: `claude` only
+/// while its account is not signed in, then Node.js, then the adapter.
+fn first_need(needs: &[agent::Need], signed_in: bool) -> Option<&agent::Need> {
+    ["claude", "node", "adapter"]
+        .into_iter()
+        .filter(|w| *w != "claude" || !signed_in)
+        .find_map(|w| needs.iter().find(|n| n.what == w))
+}
+
 /// What this computer still lacks for a chat with `account` to start, as the first notice to
 /// say, in the order it is done: the `claude` command when the account is not signed in yet
 /// (the sign-in command runs it; signed in, the adapter does with its bundled copy), Node.js,
@@ -449,10 +458,7 @@ fn did_not_start_kind(e: &agent::AgentError) -> Map<String, Value> {
 /// stand-in agent).
 fn setup_needed(root: &Path, signed_in: bool) -> Option<Notice> {
     let needs = agent::setup(root);
-    let need = ["claude", "node", "adapter"]
-        .into_iter()
-        .filter(|w| *w != "claude" || !signed_in)
-        .find_map(|w| needs.iter().find(|n| n.what == w))?;
+    let need = first_need(&needs, signed_in)?;
     // A command is followed by spaces, never by a period: copied with one it breaks (npm reads
     // `@0.116.0.` as the version).
     let how = match (&need.command, need.url) {
@@ -993,6 +999,29 @@ fn places_home(home: Option<&Path>, root: &Path) -> Option<std::path::PathBuf> {
 /// What follows a command to paste in a notice: spaces, then "Then send your message again."
 /// (a period right after the command would be copied with it).
 const THEN_AGAIN: &str = "   Then send your message again.";
+
+/// A notice of a start that failed (`setup_needed`, `sign_in_needed`, `agent_did_not_start`,
+/// `agent_too_slow`) says in `queued` whether the chat's message waits (it reached no agent).
+/// One that waits goes once the agent starts, so its text says that in place of "Then send
+/// your message again.": by itself once the step is done (an install or a sign-in, which the
+/// hub sees: [`Hub::setup_seen`], [`Hub::accounts_seen`]), else once the agent starts again.
+fn waiting_said(mut n: Notice, queued: bool) -> Notice {
+    let by_itself = match n.code {
+        "setup_needed" | "sign_in_needed" => true,
+        "agent_did_not_start" | "agent_too_slow" => false,
+        _ => return n,
+    };
+    n.args["queued"] = json!(queued);
+    if queued && let Some(t) = n.text.strip_suffix("Then send your message again.") {
+        let tail = if by_itself {
+            "Your message waits and goes by itself once that is done."
+        } else {
+            "Your message waits and goes once the agent starts."
+        };
+        n.text = format!("{t}{tail}");
+    }
+    n
+}
 
 /// `text` as a sentence, then "Then send your message again."
 fn then_again(text: &str) -> String {
@@ -1708,6 +1737,7 @@ impl Hub {
                 if Some(e.session.closes) != closes {
                     return;
                 }
+                let why = waiting_said(why, !e.session.queue.is_empty());
                 e.chat.close_open();
                 e.chat.notice(&why);
                 e.chat.fail_start(why.code);
@@ -3298,6 +3328,48 @@ impl Hub {
     /// waits for the user).
     pub fn accounts_seen(self: &Arc<Self>) {
         self.accounts_looked(false);
+    }
+
+    /// A chat that did not start for want of something this computer lacked (`setup_needed`)
+    /// and whose message waits starts once more, once, when that step is done (installed in a
+    /// terminal meanwhile): its message goes then, or the next step says what is missing. The
+    /// daemon looks each second; only waiting chats are looked at, so most of the time nothing
+    /// is.
+    pub fn setup_seen(self: &Arc<Self>) {
+        // Each waiting chat, with the step its last notice named.
+        let waiting: Vec<(String, String, String)> = {
+            let chats = self.chats.lock().unwrap();
+            chats
+                .values()
+                .filter(|e| {
+                    e.chat.not_started == Some("setup_needed")
+                        && !e.chat.closed
+                        && e.session.agent.is_none()
+                        && !e.session.queue.is_empty()
+                })
+                .filter_map(|e| {
+                    let what = e.chat.items.iter().rev().find_map(|i| {
+                        (i["code"] == "setup_needed").then(|| i["args"]["what"].as_str())?
+                    })?;
+                    Some((e.chat.key.clone(), e.chat.account.clone(), what.to_string()))
+                })
+                .collect()
+        };
+        if waiting.is_empty() {
+            return;
+        }
+        let needs = agent::setup(&self.root);
+        for (key, account, what) in waiting {
+            let now = first_need(&needs, self.may_start_as(&account)).map(|n| n.what);
+            if now == Some(what.as_str()) {
+                continue;
+            }
+            self.with_chat(&key, |e| {
+                if e.chat.not_started == Some("setup_needed") && e.session.agent.is_none() {
+                    self.start_again(e);
+                }
+            });
+        }
     }
 
     /// [`Hub::accounts_seen`]; `changed`: something of an account changed though who is signed
