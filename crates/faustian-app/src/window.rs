@@ -34,7 +34,7 @@ use serde_json::json;
 use tokio::sync::mpsc as tmpsc;
 
 use crate::drive;
-use fa_island_host::{Inbox, Incoming, Island, Spec};
+use fa_island_host::{FileDrops, Inbox, Incoming, Island, Spec};
 
 mod focus_glue;
 pub(crate) mod menus;
@@ -50,6 +50,9 @@ struct Page {
     inbox: Inbox,
     bridge: IslandBridge,
     ready: bool,
+    /// Files dropped on the island, which the host took (macOS and Linux; on Windows the page
+    /// reads a drop itself): the window hands their paths to the island's pane.
+    drops: FileDrops,
 }
 
 impl Page {
@@ -60,7 +63,8 @@ impl Page {
         cx: &mut gpui::App,
     ) -> anyhow::Result<Page> {
         let inbox: Inbox = Rc::default();
-        let island = Island::create(spec, inbox.clone(), window, cx)?;
+        let drops = FileDrops::default();
+        let island = Island::create(spec.with_file_drops(&drops), inbox.clone(), window, cx)?;
         island.view.set_background(rgb(ISLAND_BG), cx);
         let bridge = IslandBridge::new(kind, Platform::current(), drive::active())
             .ok_or_else(|| anyhow::anyhow!("the schema has no island kind {kind}"))?;
@@ -69,7 +73,17 @@ impl Page {
             inbox,
             bridge,
             ready: false,
+            drops,
         })
+    }
+
+    /// The paths of the files dropped on the island since the last tick, one drop at a time.
+    fn dropped(&self) -> Vec<Vec<String>> {
+        self.drops
+            .take()
+            .into_iter()
+            .map(|d| d.paths.iter().map(|p| p.display().to_string()).collect())
+            .collect()
     }
 
     /// What the page said since the last tick, through its bridge (replies are posted here).
@@ -409,6 +423,16 @@ impl AppWindow {
                 _ => {}
             }
         }
+        // Files dropped on the shell page: the new agent dialog's, if it is open (the pane
+        // keeps nothing otherwise), wherever on the page they fell.
+        let dropped = self.shell.as_ref().map(Page::dropped).unwrap_or_default();
+        for paths in dropped {
+            report(
+                "files_dropped",
+                json!({"island": "shell", "count": paths.len()}),
+            );
+            self.files_given("shell", paths);
+        }
         while let Ok(to) = self.from_shell.try_recv() {
             match to {
                 ToWindow::Post(env) => {
@@ -418,6 +442,16 @@ impl AppWindow {
                 }
                 ToWindow::App(a) => self.on_shell_pane(a, window, cx),
             }
+        }
+        // Files dropped on the chat page, in its composer or anywhere else on it: the next
+        // message's, by their path.
+        let dropped = self.chat.as_ref().and_then(|c| c.page.as_ref());
+        for paths in dropped.map(Page::dropped).unwrap_or_default() {
+            report(
+                "files_dropped",
+                json!({"island": "chat", "count": paths.len()}),
+            );
+            self.files_given("chat", paths);
         }
         if let Some(c) = self.chat.as_mut() {
             let inbound = c.page.as_mut().map(Page::take).unwrap_or_default();
@@ -868,6 +902,18 @@ impl AppWindow {
     /// for the next message (the dialog's: its first) and tells the page; a folder, or a path
     /// with nothing there, is refused.
     pub(crate) fn files_picked(&mut self, paths: Vec<String>) {
+        let to = if self.pick_for_shell { "shell" } else { "chat" };
+        report("files_picked", json!({"count": paths.len()}));
+        if !paths.is_empty() {
+            self.files_given(to, paths);
+        }
+    }
+
+    /// Files picked or dropped for the shell page's new agent dialog (`to` "shell") or the
+    /// chat page (`to` "chat"), by their path: each is looked at here
+    /// ([`fa_chat_pane::attach::found`]: a folder, or nothing there, is refused) and that pane
+    /// keeps them and tells its page (`attach.added`).
+    fn files_given(&mut self, to: &str, paths: Vec<String>) {
         let files: Vec<(String, fa_chat_pane::attach::Found)> = paths
             .into_iter()
             .map(|p| {
@@ -875,11 +921,7 @@ impl AppWindow {
                 (p, found)
             })
             .collect();
-        report("files_picked", json!({"count": files.len()}));
-        if files.is_empty() {
-            return;
-        }
-        if self.pick_for_shell {
+        if to == "shell" {
             let _ = self.to_shell.send(ShellIn::Files(files));
         } else if let Some(c) = &self.chat {
             let _ = c.to_pane.send(PageIn::Picked(files));

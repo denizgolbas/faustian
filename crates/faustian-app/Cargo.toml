@@ -20,6 +20,7 @@ test-acp-stub = []
 # It also turns on GPUI's `test-support` for the driver's `window.render` (the window's frame
 # drawn offscreen, `Window::render_to_image`), as `s1-hello`'s `screenshot` feature does.
 automation = [
+    "fa-island-host/test-hooks",
     "dep:t01-driver",
     "t01-driver/automation",
     "gpui/test-support",
