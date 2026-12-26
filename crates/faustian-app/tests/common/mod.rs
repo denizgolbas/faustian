@@ -37,19 +37,36 @@ impl Scratch {
         user
     }
 
-    /// The environment of every process a test starts: [`Scratch::user`] as its home (`HOME`,
-    /// `USERPROFILE`), and git kept off the user's and the system's settings. Nothing of who
-    /// runs the test is looked at (the adapter v2 installed in `~/.faustian`, `~/.gitconfig`,
-    /// the folders under the home). The app's hub, and the hub's git, inherit it.
+    /// The environment of every process a test starts, so that nothing of the machine it runs
+    /// on decides how it ends:
+    /// - the language: Turkish (`LC_ALL`, `LC_MESSAGES`, `LANG`), whatever the machine speaks;
+    ///   a test for another language gives its own after this;
+    /// - the home: [`Scratch::user`] (`HOME`, `USERPROFILE`), and git kept off the user's and
+    ///   the system's settings: nothing of who runs the test is looked at (the adapter v2
+    ///   installed in `~/.faustian`, `~/.gitconfig`, the folders under the home);
+    /// - the programs: nothing an agent runs on is installed (an empty program search and an
+    ///   empty adapters folder), whatever the machine has; a test that needs them gives
+    ///   [`Scratch::tools`] after this. The stand-in agent needs none.
+    ///
+    /// The app's hub, and the hub's git, inherit it.
     pub fn own_env(&self) -> Vec<(&'static str, std::ffi::OsString)> {
         let user = self.user();
         let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        let none = self.dir.path().join("none");
+        for dir in ["bin", "adapters"] {
+            std::fs::create_dir_all(none.join(dir)).unwrap();
+        }
         vec![
+            ("LC_ALL", "tr_TR.UTF-8".into()),
+            ("LC_MESSAGES", "tr_TR.UTF-8".into()),
+            ("LANG", "tr_TR.UTF-8".into()),
             ("HOME", user.clone().into()),
             ("USERPROFILE", user.clone().into()),
             ("XDG_CONFIG_HOME", user.join(".config").into()),
             ("GIT_CONFIG_GLOBAL", null.into()),
             ("GIT_CONFIG_NOSYSTEM", "1".into()),
+            ("FAUSTIAN_TEST_PROGRAM_DIRS", none.join("bin").into()),
+            ("FAUSTIAN_ACP_ADAPTERS", none.join("adapters").into()),
         ]
     }
 
@@ -100,6 +117,8 @@ impl Scratch {
     pub fn git(&self, dir: &std::path::Path, args: &[&str]) -> String {
         let done = Command::new("git")
             .envs(self.own_env())
+            // (Git's own words as it writes them everywhere.)
+            .env("LC_ALL", "C")
             .arg("-C")
             .arg(dir)
             .args([

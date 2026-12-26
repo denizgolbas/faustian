@@ -149,8 +149,9 @@ pub fn driven(run: impl FnOnce(&Driven) -> Result<(), String>) {
     driven_in(None, true, run);
 }
 
-/// [`driven`] with the user's language given (`LC_ALL`, as `tr_TR.UTF-8`; `None`: whatever
-/// the machine has), and with the stand-in's account signed in or not.
+/// [`driven`] with the user's language given (`LC_ALL`, as `en_US.UTF-8`; `None`: Turkish, as
+/// every test's own environment has it, whatever the machine speaks), and with the stand-in's
+/// account signed in or not.
 pub fn driven_in(
     language: Option<&str>,
     signed_in: bool,
@@ -186,6 +187,22 @@ pub fn driven_with(
     end: &str,
     run: impl FnOnce(&Driven) -> Result<(), String>,
 ) {
+    driven_on_machine(&[], s, drv, language, env, end, run)
+}
+
+/// [`driven_with`] as on a machine whose own environment is `machine` (its language, its home,
+/// its program search): given to the app first, before what the test's own environment sets
+/// ([`Scratch::own_env`], then `language` and `env`). For the guard that nothing of the machine
+/// reaches the app.
+pub fn driven_on_machine(
+    machine: &[(&str, &str)],
+    s: &Scratch,
+    drv: &client::Scratch,
+    language: Option<&str>,
+    env: &[(&str, &str)],
+    end: &str,
+    run: impl FnOnce(&Driven) -> Result<(), String>,
+) {
     drv.write_auth_file().unwrap();
     let listener = Listener::bind().unwrap();
     std::fs::create_dir_all(s.work()).unwrap();
@@ -200,6 +217,7 @@ pub fn driven_with(
             "--exit-after-ms",
             "600000",
         ])
+        .envs(machine.iter().copied())
         .env("FAUSTIAN_HOME", s.home())
         .envs(s.own_env())
         .env("FAUSTIAN_TEST_ACP", ACP)
