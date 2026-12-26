@@ -6076,7 +6076,7 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         let open = r.call("island.query", json!({"selector": ALLOW}))?;
         assert_eq!(open.as_array().map(Vec::len), Some(1), "{open}");
         // The question is to write a file: its input is not said as a shell command ("$"),
-        // which only a command's is (a tool of the kind `execute`).
+        // which only a command's is (a tool of the kind `execute`); a "›" opens its box.
         let mark = |kind: Option<&str>| -> Result<String, String> {
             let set = kind.map_or(String::new(), |k| format!("card.dataset.kind = '{k}';"));
             let seen = r.call(
@@ -6089,7 +6089,7 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         };
         let edit = mark(None)?;
         assert!(
-            edit.starts_with("[\"edit\",") && !edit.contains('$'),
+            edit.starts_with("[\"edit\",") && edit.contains('›') && !edit.contains('$'),
             "{edit}"
         );
         let command = mark(Some("execute"))?;
