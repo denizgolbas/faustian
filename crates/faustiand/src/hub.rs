@@ -421,6 +421,20 @@ fn sign_in_needed(root: &Path, account: &str, signed_in: bool) -> Option<Notice>
     })
 }
 
+/// The agent refused to open a session for want of a sign-in (ACP's `authRequired`): as
+/// [`sign_in_needed`], with the agent's own words (`error`).
+fn sign_in_refused(root: &Path, account: &str, error: &str) -> Notice {
+    let dir = agent::account_dir(root, account);
+    Notice::new(
+        "sign_in_needed",
+        json!({"account": account, "command": agent::sign_in_command(&dir), "then": agent::sign_in_then(&dir).unwrap_or_default(), "error": error}),
+        format!(
+            "The account \"{account}\" is not signed in to Claude Code (the agent said: {error}). Sign in once in a terminal: {}",
+            sign_in_then_again(&dir)
+        ),
+    )
+}
+
 /// What kind of failure an agent that did not start had, for the window to say it in a short
 /// sentence of the user's language before the raw error (`agent_did_not_start`'s args):
 /// `exited` (with `code`, null when a signal ended it), `not_found` and `no_permission` (its
@@ -1930,6 +1944,11 @@ impl Hub {
         }
         let why = match opened {
             Ok(Ok(sid)) => Ok(sid),
+            // Tried as the folder could not say (`may_start_as`): the adapter says the account
+            // is not signed in.
+            Ok(Err(e)) if e.is_auth_required() => {
+                Err(sign_in_refused(&self.root, &account, &e.to_string()))
+            }
             Ok(Err(e)) => Err(Notice::new(
                 "session_failed",
                 json!({
@@ -3450,12 +3469,18 @@ impl Hub {
     }
 
     /// Whether a chat with `account` may start without a sign-in first: its folder says it is
-    /// signed in, or its agents said so (an API key, say). What they said only lets a start go
-    /// on, never stops one: an account signed in again in a terminal since is not held back,
-    /// and an ended sign-in fails the turn with how to sign in again.
+    /// signed in, or its agents said so (an API key, say), or none of them has said anything
+    /// since its folder was last written and Claude Code has been run with it: the agent then
+    /// says (an API key the folder does not show starts; one signed out is refused by the
+    /// adapter, said as `sign_in_needed`, and the next start is held back by its word). Only a
+    /// fresh folder, or an agent's "not signed in", holds a start back before it is tried; an
+    /// account signed in again in a terminal since is not.
     fn may_start_as(&self, account: &str) -> bool {
-        agent::signed_in(&agent::account_dir(&self.root, account))
-            || self.auth_said(account).is_some_and(|a| a.signed_in())
+        let dir = agent::account_dir(&self.root, account);
+        agent::signed_in(&dir)
+            || self
+                .auth_said(account)
+                .map_or_else(|| agent::used(&dir), |a| a.signed_in())
     }
 
     /// A chat's agent said who it is signed in as ([`AgentEvent::Auth`]): kept for its account,

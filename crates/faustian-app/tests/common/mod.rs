@@ -72,8 +72,9 @@ impl Scratch {
 
     /// What an agent runs on, as installed for this test, and the environment that makes the
     /// hub find it there and nowhere else: files the program search takes for `node` and
-    /// `claude` (never run; `.exe` on Windows, where the search asks for that) and the
-    /// adapter's entry point, as npm puts it. For a test on the real agent's path (no stand-in)
+    /// `claude` (`.exe` on Windows, where the search asks for that; `node` is the stand-in
+    /// agent where the test has it, `claude` is never run) and the adapter's entry point, as
+    /// npm puts it. For a test on the real agent's path (no stand-in)
     /// that is not about what is missing.
     pub fn tools(&self) -> Vec<(&'static str, std::ffi::OsString)> {
         let bin = self.dir.path().join("bin");
@@ -88,6 +89,14 @@ impl Scratch {
             } else {
                 name.to_string()
             });
+            // `node` runs the adapter: the stand-in agent, where it is built, answers as the
+            // adapter does (a folder Claude Code was run with but not signed in is refused).
+            if let Some(stand_in) = option_env!("CARGO_BIN_EXE_faustian-app-acp-stub")
+                && name == "node"
+            {
+                std::fs::copy(stand_in, &p).unwrap();
+                continue;
+            }
             std::fs::write(&p, "#!/bin/sh\n").unwrap();
             #[cfg(unix)]
             {
