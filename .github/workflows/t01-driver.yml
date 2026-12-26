@@ -5,9 +5,7 @@ name: t01-driver
 # front. The scenario runs on Linux (Xvfb) and Windows on every PR; macOS only on push to v3
 # or by hand (the free macOS queue is slow; locally: ci/drive-macos.sh).
 on:
-  push:
-    branches: [v3]
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t01-driver/**", "crates/s1-bridge/**", "crates/s1-island-linux/**", ".github/workflows/t01-driver.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).

@@ -12,19 +12,7 @@ name: s4-bench
 # Every result goes to the job summary and an artifact. macOS is left out on purpose: the free
 # macOS queue does not start in useful time (plan/13: no reference machines).
 on:
-  push:
-    branches: [v3]
-    paths:
-      - "spikes/s4/crates/**"
-      - "spikes/s4/Cargo.lock"
-      - "spikes/s4/Cargo.toml"
-      - "spikes/s4/rust-toolchain.toml"
-      - "spikes/s4/scripts/instr-kit.sh"
-      - "spikes/s4/scripts/instr-compare.py"
-      - "spikes/s4/scripts/instr-compare-selftest.py"
-      - "spikes/s4/scripts/bench-table.py"
-      - "spikes/s4/scripts/search-2g.sh"
-      - ".github/workflows/s4-bench.yml"
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths:
       - "spikes/s4/crates/**"

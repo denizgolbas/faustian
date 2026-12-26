@@ -5,12 +5,7 @@ name: s4-bigfile
 # viewing. The fixture is generated in $RUNNER_TEMP, never committed. Raw results are uploaded as
 # an artifact and printed into the job summary. Unit tests and lint run in s4-kod.yml.
 on:
-  push:
-    branches: [v3]
-    paths:
-      - "spikes/s4/crates/kod_bigfile/**"
-      - "spikes/s4/scripts/bigfile-1g.sh"
-      - ".github/workflows/s4-bigfile.yml"
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths:
       - "spikes/s4/crates/kod_bigfile/**"

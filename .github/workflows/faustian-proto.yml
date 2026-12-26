@@ -11,15 +11,7 @@ name: faustian-proto
 # fmt, clippy and the Rust tests run in crates.yml; drift and golden cases in schema.yml. macOS is
 # left out: the free macOS queue does not get a runner in time.
 on:
-  push:
-    branches: [v3]
-    paths:
-      - "crates/faustian-proto/**"
-      - "schema/**"
-      - "xtask/**"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".github/workflows/faustian-proto.yml"
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).

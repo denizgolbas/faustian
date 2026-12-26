@@ -6,9 +6,7 @@ name: s4-kod-text
 # Both keep their output as an artifact. Build, debug tests, fmt, clippy and cargo-deny for the
 # whole S4 workspace stay in s4-kod.yml.
 on:
-  push:
-    branches: [v3]
-    paths: ["spikes/s4/crates/kod_text/**", ".github/workflows/s4-kod-text.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     paths: ["spikes/s4/crates/kod_text/**", ".github/workflows/s4-kod-text.yml"]
   workflow_dispatch:
