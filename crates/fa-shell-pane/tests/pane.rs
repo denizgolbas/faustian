@@ -2524,3 +2524,27 @@ fn files_picked_in_the_new_agent_dialog_go_with_the_first_message_by_their_path(
     // A picker closed with nothing picked says nothing.
     assert!(pane.files_picked(&[]).is_empty());
 }
+
+#[test]
+fn files_dropped_on_the_shell_page_go_to_the_new_agent_dialog_only_while_it_is_open() {
+    let mut pane = ShellPane::new("/w/app", "/v2/tools/");
+    pane.on_page_ready();
+    let dropped = || vec![("/w/notes.txt".to_string(), Ok(12))];
+    // No dialog yet: nothing is kept and the page is told nothing.
+    assert!(pane.files_picked(&dropped()).is_empty());
+    pane.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let out = pane.files_picked(&dropped());
+    let p = posts(&out);
+    assert_eq!(p[0].t, "attach.added", "{out:?}");
+    assert_eq!(p[0].b.as_ref().unwrap()["files"][0]["name"], "notes.txt");
+    // v2 closed the dialog (given up, or started): a drop is kept nowhere again.
+    assert_eq!(
+        ask(&json!({"type": "areaMsg", "area": AREA, "msg": {"op": "newClosed"}})),
+        Ask::DialogClosed
+    );
+    assert!(pane.on_page(&area(json!({"op": "newClosed"}))).is_empty());
+    assert!(pane.files_picked(&dropped()).is_empty());
+    // Opened again, it takes them again.
+    pane.on_page(&area(json!({"op": "newAgent"})));
+    assert!(!pane.files_picked(&dropped()).is_empty());
+}

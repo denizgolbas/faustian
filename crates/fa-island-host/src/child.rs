@@ -245,6 +245,12 @@ impl Island {
         }
     }
 
+    /// How often the host loaded the page again because it had not started (macOS watches
+    /// for that, see `StartWatch`). Not watched on Windows and Linux: always 0.
+    pub fn restarts(&self) -> u32 {
+        0
+    }
+
     /// Windows: gives the web view the keyboard. Nothing while the web view is not there.
     #[cfg(windows)]
     pub fn focus(&self) {

@@ -27,6 +27,10 @@
 //! it has the focus (`document.hasFocus()`), then that it has not. The web view's window
 //! belongs to another thread than the GPUI window; this is what that must not break.
 //!
+//! `--late-start` (macOS) makes the island without its start page, as a web view that never
+//! asks for it: the host's watch must load the page after a while, the page must become
+//! ready as ever, and the island must say it was loaded again once.
+//!
 //! `--picture` takes the engine's picture of the island that is laid out
 //! (`Island::snapshot`): it must be a PNG at least as wide as the island's 480 px slot.
 
@@ -228,6 +232,12 @@ fn main() {
             // The first island takes file drops when asked to (`--drop`).
             let drops = FileDrops::default();
             let dropping = std::env::args().any(|a| a == "--drop");
+            #[cfg(target_os = "macos")]
+            let late = std::env::args().any(|a| a == "--late-start");
+            #[cfg(target_os = "macos")]
+            if late {
+                fa_island_host::mac::start_nowhere_for_test();
+            }
             for (round, kind) in KINDS.into_iter().enumerate().take(rounds) {
                 let spec = match round {
                     0 if dropping => spec(round).with_file_drops(&drops),
@@ -460,6 +470,14 @@ fn main() {
                         }
                     }
                     println!("focus {word}");
+                }
+            }
+            #[cfg(target_os = "macos")]
+            if late {
+                match window.update(cx, |smoke, _, _| smoke.pages[0].island.restarts()) {
+                    Ok(1) => println!("loaded again 1"),
+                    Ok(n) => fail(format!("the island was loaded again {n} times, not once")),
+                    Err(_) => fail("the window is gone"),
                 }
             }
             if dropping {

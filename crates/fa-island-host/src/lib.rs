@@ -67,7 +67,7 @@ use std::{
     path::PathBuf,
     rc::Rc,
     sync::{Arc, Mutex, MutexGuard},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use http::{HeaderValue, header};
@@ -171,6 +171,63 @@ impl FileDrops {
     #[cfg_attr(windows, allow(dead_code))]
     fn push(&self, drop: FileDrop) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).push(drop);
+    }
+}
+
+/// Whether an island's page started, and how often the host had to load it again.
+///
+/// A web view may never ask for its start page: on the arm64 macOS runner one WKWebView in
+/// six now and then stayed blank white, with no request to the scheme handler, no page load
+/// and no word that its web content process had ended (`s3-chats`, run 51902652591). Such
+/// an island says nothing, so nothing else would notice. The host watches for the first
+/// request instead ([`StartWatch::asked`]) and loads the start page again when none came in
+/// [`StartWatch::WAIT`], and when the web content process ended; never silently: every time
+/// is counted ([`StartWatch::restarts`]) and said on stderr.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StartWatch {
+    asked: bool,
+    restarts: u32,
+}
+
+impl StartWatch {
+    /// How long a page may take to ask for its first file before it is loaded again. A page
+    /// asks about 1.3 s after its island was made on the slowest runner seen.
+    pub const WAIT: Duration = Duration::from_secs(4);
+    /// How often an island is loaded again before the host leaves it as it is.
+    pub const TRIES: u32 = 3;
+
+    /// The page asked the scheme handler for a file: it started.
+    pub fn asked(&mut self) {
+        self.asked = true;
+    }
+
+    /// [`StartWatch::WAIT`] has passed since the page was last loaded. True: load it again
+    /// (this counts it). False: it started, or it was loaded again often enough.
+    pub fn waited(&mut self) -> bool {
+        !self.asked && self.again()
+    }
+
+    /// The web content process ended, and the page with it. True: load it again (this
+    /// counts it).
+    pub fn ended(&mut self) -> bool {
+        self.asked = false;
+        self.again()
+    }
+
+    fn again(&mut self) -> bool {
+        let more = self.restarts < Self::TRIES;
+        self.restarts += u32::from(more);
+        more
+    }
+
+    /// Whether the page asked for a file since it was last loaded.
+    pub fn started(&self) -> bool {
+        self.asked
+    }
+
+    /// How often the page was loaded again.
+    pub fn restarts(&self) -> u32 {
+        self.restarts
     }
 }
 
@@ -522,6 +579,46 @@ style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'none'";
             assert!(!dragged(&drops, event.clone()), "{event:?}");
         }
         assert!(drops.take().is_empty());
+    }
+
+    /// A page that asks for its first file in time is left alone; one that does not is loaded
+    /// again, each time counted, and after the last try it is left as it is.
+    #[test]
+    fn a_page_that_does_not_start_is_loaded_again_a_few_times() {
+        let mut started = StartWatch::default();
+        started.asked();
+        assert!(!started.waited(), "a page that started is not loaded again");
+        assert_eq!((started.started(), started.restarts()), (true, 0));
+
+        let mut silent = StartWatch::default();
+        for n in 1..=StartWatch::TRIES {
+            assert!(silent.waited(), "try {n}");
+            assert_eq!(silent.restarts(), n);
+        }
+        assert!(!silent.waited(), "after the last try it is left as it is");
+        assert_eq!(silent.restarts(), StartWatch::TRIES);
+
+        // The second load worked: no third.
+        let mut late = StartWatch::default();
+        assert!(late.waited());
+        late.asked();
+        assert!(!late.waited());
+        assert_eq!(late.restarts(), 1);
+    }
+
+    /// A web content process that ends takes the page with it, even one that had started:
+    /// it is loaded again and counted, within the same number of tries.
+    #[test]
+    fn a_page_whose_process_ended_is_loaded_again() {
+        let mut watch = StartWatch::default();
+        watch.asked();
+        assert!(watch.ended());
+        assert_eq!((watch.started(), watch.restarts()), (false, 1));
+        // The page did not come back by itself in time either.
+        assert!(watch.waited());
+        assert!(watch.ended());
+        assert!(!watch.ended(), "three times is enough");
+        assert_eq!(watch.restarts(), StartWatch::TRIES);
     }
 
     /// A page that did not ask for file drops has no queue: the host binds no drag handler.

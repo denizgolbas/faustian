@@ -44,6 +44,8 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The island host's watch for a page that never starts (`StartWatch`): the same rule here.
+fa-island-host = { path = "../fa-island-host" }
 wry = { version = "=0.58.2", default-features = false }
 objc2 = "0.6"
 # Process list and `phys_footprint` (libproc).
