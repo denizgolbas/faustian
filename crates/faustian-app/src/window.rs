@@ -61,6 +61,21 @@ struct Page {
     gave_up: bool,
 }
 
+/// What the window says under the top bar of a page the host gave up (`shell` or `chat`).
+fn page_failure_text(kind: &str) -> &'static str {
+    if kind == "shell" {
+        lang::say(
+            "Faustian'ın sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.",
+            "Faustian's page did not open: it was loaded three more times and did not start.",
+        )
+    } else {
+        lang::say(
+            "Sohbetin sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.",
+            "The chat's page did not open: it was loaded three more times and did not start.",
+        )
+    }
+}
+
 /// TEST ONLY: `FAUSTIAN_TEST_ISLAND_NEVER=shell|chat` makes the first island of that kind
 /// one whose page never starts (the host loads it again, then gives it up); the next one,
 /// the user's "Yeniden dene", starts as any other. macOS only: the host watches there.
@@ -347,9 +362,11 @@ impl AppWindow {
                 None
             }
         };
-        // Quitting without closing the window first (the Dock's "Çık"): its place is kept too.
+        // Quitting without closing the window first (⌘Q, the Dock's "Çık"): the same as the close
+        // button, its place kept and the hub told (it stops now if idle, not after its idle
+        // time); `closing` runs once whichever comes first.
         cx.on_app_quit(|this, _| {
-            this.keep_place();
+            this.closing();
             async {}
         })
         .detach();
@@ -1112,7 +1129,30 @@ impl AppWindow {
             self.page_failed = Some(failed);
         }
         self.status = lang::say("sayfa açılamadı", "the page did not open").into();
+        self.say_page_failure();
         cx.notify();
+    }
+
+    /// The line under the top bar, said to a screen reader as it appears: the window's own
+    /// elements are in no accessibility tree. The shell page says it in its alert region when
+    /// it is there (a chat's page did not open); with no shell page, macOS is asked to announce
+    /// it (`mac::announce`), and on Linux and Windows nothing says it yet.
+    fn say_page_failure(&self) {
+        let Some(kind) = self.page_failed else {
+            return;
+        };
+        let text = page_failure_text(kind);
+        let by = match self.shell.as_ref().filter(|p| p.ready && kind != "shell") {
+            Some(shell) => {
+                let alert = faustian_app::focus::alert_msg(text);
+                shell.island.post(&alert.to_page_script());
+                "page"
+            }
+            #[cfg(target_os = "macos")]
+            None if crate::mac::announce::say(text) => "system",
+            None => "nothing",
+        };
+        report("announced", json!({"text": text, "by": by}));
     }
 
     /// "Yeniden dene" under a page the host gave up: that island is made again (a new web
@@ -1362,18 +1402,11 @@ impl Render for AppWindow {
             _ => None,
         };
         // A page the host gave up: what happened, and "Yeniden dene", under the top bar.
+        // "Yeniden dene" is a stop of the keyboard's ring (`focus::RETRY`): Enter or Space
+        // on it tries again (`focus_glue`'s key handler).
+        let retry = self.focus_state.handle(faustian_app::focus::RETRY, cx);
         let page_failure = self.page_failed.map(|kind| {
-            let why = if kind == "shell" {
-                lang::say(
-                    "Faustian'ın sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.",
-                    "Faustian's page did not open: it was loaded three more times and did not start.",
-                )
-            } else {
-                lang::say(
-                    "Sohbetin sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.",
-                    "The chat's page did not open: it was loaded three more times and did not start.",
-                )
-            };
+            let why = page_failure_text(kind);
             let again = lang::say("Yeniden dene", "Try again");
             div()
                 .flex()
@@ -1387,9 +1420,13 @@ impl Render for AppWindow {
                 .child(drive::tag(div(), "app.label.page-failure".into(), why).child(why))
                 .child(
                     drive::tag(div(), "app.button.page-retry".into(), again)
+                        .track_focus(&retry)
                         .px_2()
                         .py_1()
                         .rounded_md()
+                        .border_1()
+                        .border_color(rgb(0x5a2f33))
+                        .focus(|style| style.border_color(rgb(FOCUS_RING)))
                         .bg(rgb(0x5a2f33))
                         .text_color(rgb(0xf2f2f2))
                         .cursor_pointer()

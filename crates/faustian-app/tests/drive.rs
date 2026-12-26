@@ -3788,6 +3788,120 @@ fn a_team_chats_header_turns_its_team_off_or_stops_it() {
     r.end(steps, "quit");
 }
 
+/// A chat a team agent started folds under the chat that started it ("1 alt ajan"); shown, its
+/// header says who started it ("↳ <name> başlattı"), a button to that chat. Once the starter is
+/// closed, the chat goes to the agents' own group ("Ajanların açtığı sohbetler"), and its header
+/// and its line in the list say "başlatanı kapandı".
+#[test]
+fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let in_shell = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("shell {selector} {text:?}: {e}"))
+        };
+        let click = |selector: &str, text: &str| -> Result<(), String> {
+            let js = format!(
+                "const e = [...document.querySelectorAll({})].find(e => e.textContent.includes({})); \
+                 if (!e) return 'none'; e.click(); return 'clicked';",
+                json!(selector),
+                json!(text)
+            );
+            match shell(&js)?.as_str() {
+                Some("clicked") => Ok(()),
+                _ => Err(format!("nothing to click: {selector} {text:?}")),
+            }
+        };
+        let shown = || -> Result<String, String> {
+            let v = shell(
+                "const b = document.querySelector('#root .ajan .chead .row.chips .chip b'); \
+                return b ? b.textContent : '';",
+            )?;
+            Ok(v.as_str().unwrap_or("").to_string())
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        click("#root button", "Yeni ajan")?;
+        r.event("new_agent_dialog", after)?;
+        in_shell(".na-modal .team [role=switch]", "")?;
+        let js = format!(
+            "document.querySelector('.na-modal .team [role=switch]').click(); \
+             const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             ta.value = {}; ta.dispatchEvent(new Event('input', {{ bubbles: true }})); go.click(); \
+             return 'started';",
+            json!(r#"team-call start_agent {"prompt": "yardım"}"#)
+        );
+        assert_eq!(shell(&js)?, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "[team start_agent: ")?;
+        // The helper's answer comes back: the starter's turn is over after it.
+        drawn(&r, "[The answer from")?;
+        let starter = shown()?;
+        assert!(!starter.is_empty());
+
+        // Folded under its starter; unfolded and shown, its header says who started it.
+        in_shell("#root .ajan .list .fold", "1 alt ajan")?;
+        click("#root .ajan .list .fold", "1 alt ajan")?;
+        in_shell("#root .ajan .list .it.kid", "")?;
+        click("#root .ajan .list .it.kid", "")?;
+        in_shell(
+            "#root .ajan .chead .row.chips .fa-started-by",
+            &format!("↳ {starter} başlattı"),
+        )?;
+        let helper = shown()?;
+        assert_ne!(helper, starter);
+        // A button to the starter.
+        click("#root .ajan .chead .fa-started-by", "")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead",
+                "until": format!("const b = document.querySelector('#root .ajan .chead .row.chips .chip b'); \
+                    return b && b.textContent === {} || null;", json!(starter)),
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the starter is not shown: {e}"))?;
+
+        // The starter closed: the helper is in the agents' own group; its starter is closed.
+        let closed = shell(&format!(
+            "const it = [...document.querySelectorAll('#root .ajan .list .it')]\
+               .find(i => i.querySelector('.l1 .nm').textContent === {}); \
+             if (!it) return 'none'; it.querySelector('button.x').click(); return 'closed';",
+            json!(starter)
+        ))?;
+        assert_eq!(closed, "closed");
+        in_shell("#root .ajan .list .fold", "Ajanların açtığı sohbetler")?;
+        let showing = shown()?;
+        if showing != helper {
+            click("#root .ajan .list .fold", "Ajanların açtığı sohbetler")?;
+            click("#root .ajan .list .it.kid", &helper)?;
+        }
+        let closed_text = format!("↳ {starter} başlattı · başlatanı kapandı");
+        in_shell("#root .ajan .chead .row.chips .fa-started-by", &closed_text)
+            .map_err(|e| format!("the header does not say the starter is closed: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list",
+                "until": format!("return [...document.querySelectorAll('#root .ajan .list .it .l4')]\
+                    .some(l => l.textContent === {}) || null;", json!(closed_text)),
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the list does not say the starter is closed: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder; a folder in no
 /// repository has no such choice): the hub makes a new worktree of the folder's repository, with
 /// a branch of its own naming (so v2's field for a branch name is not shown), and the chat works
@@ -4406,6 +4520,28 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
         Ok(())
     })();
     r.end(steps, "quit");
+}
+
+/// Quitting the app (⌘Q, the menu's or the Dock's "Çık": not the window's close button) with no
+/// agent at work tells the hub as closing the window does: the hub and its agent end at once,
+/// not after the hub's idle time (30 s) with nothing shown of them meanwhile.
+#[test]
+fn quitting_the_app_ends_an_idle_hub_and_its_agent_at_once() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let key = chat(&r, "merhaba");
+    r.end(key.map(drop), "quit");
+    let agent = s.stub_pid().expect("the agent wrote its pid");
+    let hub = s.hub_pid().expect("the hub runs");
+    assert!(
+        ends_within(agent, Duration::from_secs(10)),
+        "agent {agent} still runs 10 s after the app quit"
+    );
+    assert!(
+        ends_within(hub, Duration::from_secs(10)),
+        "hub {hub} still runs 10 s after the app quit"
+    );
 }
 
 #[test]

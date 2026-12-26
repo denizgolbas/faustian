@@ -1,6 +1,7 @@
 //! macOS: the app's run loop. The window itself is `crate::window`, shared with Linux and
 //! Windows; its islands are `fa-island-host`'s WKWebViews.
 
+pub mod announce;
 pub mod identity;
 
 use std::time::Instant;

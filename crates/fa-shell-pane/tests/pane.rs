@@ -2733,3 +2733,64 @@ fn summary_of(key: &str) -> Value {
     c["nickname"] = json!(format!("Chat {}", &key[4..]));
     c
 }
+
+#[test]
+fn a_chat_an_agent_started_folds_under_its_starter_or_says_its_starter_is_closed() {
+    let started = |key: &str, by: Value| {
+        let mut c = summary_of(key);
+        c["startedBy"] = by;
+        c
+    };
+    let mut waiting = started("hub:6", json!({"chat": "hub:3", "name": "Chat 3"}));
+    waiting["state"] = json!("permission");
+    let mut working = started("hub:5", json!({"chat": "hub:3", "name": "Chat 3"}));
+    working["state"] = json!("running");
+    let mut idle = started("hub:7", json!({"chat": "hub:3", "name": "Chat 3"}));
+    idle["state"] = json!("idle");
+    let rows_of = |list: Vec<Value>| {
+        let mut p = ShellPane::new("/w", "/v2/tools/");
+        p.start();
+        p.on_page_ready();
+        p.on_hub(HubIn::List(list));
+        let out = p.show("hub:3");
+        state_of(&out)["chats"].as_array().unwrap().clone()
+    };
+    let rows = rows_of(vec![
+        summary_of("hub:3"),
+        working.clone(),
+        waiting,
+        idle,
+        started(
+            "hub:8",
+            json!({"chat": "hub:2", "name": "Chat 2", "closed": true}),
+        ),
+        started("hub:9", json!({"chat": "hub:1", "name": "Chat 1"})),
+    ]);
+    let row = |key: &str| rows.iter().find(|r| r["id"] == key).unwrap().clone();
+    let place = |key: &str| {
+        let r = row(key);
+        (
+            r["under"].clone(),
+            r["orphan"].clone(),
+            r["starter"].clone(),
+        )
+    };
+    // Under its starter, open.
+    assert_eq!(
+        place("hub:5"),
+        (json!("hub:3"), json!(false), json!("Chat 3"))
+    );
+    // Its starter closed, or not open here: the agents' own group.
+    assert_eq!(place("hub:8"), (json!(""), json!(true), json!("Chat 2")));
+    assert_eq!(place("hub:9"), (json!(""), json!(true), json!("Chat 1")));
+    // Started by no agent.
+    assert_eq!(place("hub:3").0, json!(""));
+    assert_eq!(place("hub:3").1, json!(false));
+    // The starter counts its chats: one waits for the user, one works.
+    let s = row("hub:3");
+    assert_eq!(
+        (&s["kids"], &s["kidsWaiting"], &s["kidsRunning"]),
+        (&json!(3), &json!(1), &json!(1))
+    );
+    assert_eq!(row("hub:5")["kids"], 0);
+}
