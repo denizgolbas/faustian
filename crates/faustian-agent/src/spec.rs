@@ -146,9 +146,17 @@ pub fn check_account(id: &str) -> Result<(), String> {
     }
 }
 
-/// The Claude Code config folder of account `id` in `root`.
+/// The Claude Code config folder of account `id` in `root`: `<root>/accounts/<id>`, or, when
+/// that is a link (to v2's folder of the account, say), the folder the link names. Claude Code
+/// keeps a folder's sign-in in the keychain under the folder's path as it is given, so it gets
+/// the path the account was signed in with, not the link's.
 pub fn account_dir(root: &Path, id: &str) -> PathBuf {
-    root.join("accounts").join(id)
+    let accounts = root.join("accounts");
+    let dir = accounts.join(id);
+    match std::fs::read_link(&dir) {
+        Ok(to) => accounts.join(to),
+        Err(_) => dir,
+    }
 }
 
 /// The Claude Code config folders under `<root>/accounts`, sorted, as `accounts.list` items
@@ -701,6 +709,46 @@ fn is_program(p: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// A plain account folder is `<root>/accounts/<id>`; a link there gives the folder it names,
+    /// as written (an absolute one) or under `accounts` (a relative one), and so do the sign-in
+    /// command and the agent's `CLAUDE_CONFIG_DIR`.
+    #[cfg(unix)]
+    #[test]
+    fn an_account_folder_that_is_a_link_is_the_folder_it_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        let elsewhere = tmp.path().join("v2/accounts/work");
+        std::fs::create_dir_all(root.join("accounts/plain")).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::create_dir_all(root.join("shared")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, root.join("accounts/work")).unwrap();
+        std::os::unix::fs::symlink("../shared", root.join("accounts/rel")).unwrap();
+        assert_eq!(account_dir(&root, "plain"), root.join("accounts/plain"));
+        assert_eq!(account_dir(&root, "work"), elsewhere);
+        assert_eq!(account_dir(&root, "rel"), root.join("accounts/../shared"));
+        assert_eq!(account_dir(&root, "none"), root.join("accounts/none"));
+        let a = list_accounts(&root);
+        let work = a.iter().find(|v| v["id"] == "work").unwrap();
+        assert_eq!(work["signIn"]["command"], sign_in_command(&elsewhere));
+        let o = ClaudeOpts {
+            data_root: root.clone(),
+            account_dir: Some(account_dir(&root, "work")),
+            cwd: tmp.path().to_path_buf(),
+            ..Default::default()
+        };
+        let spec = claude_spec_in(&o, &|k| {
+            (k == TEST_ACP_ENV).then(|| std::ffi::OsString::from("/bin/true"))
+        })
+        .unwrap();
+        assert!(
+            spec.env
+                .iter()
+                .any(|(k, v)| k == "CLAUDE_CONFIG_DIR" && *v == elsewhere.to_string_lossy()),
+            "{:?}",
+            spec.env
+        );
+    }
+
     use super::*;
 
     #[test]
