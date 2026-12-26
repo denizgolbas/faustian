@@ -3,12 +3,10 @@
 //! of a command-line tool. A packaged app's `Info.plist` already names it; `name` then leaves
 //! the bundle alone.
 
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, c_void};
 
-use objc2::encode::{Encode, Encoding};
 use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
-use serde_json::{Value, json};
 
 /// The name the Dock and the menu bar show.
 pub const NAME: &CStr = c"Faustian";
@@ -19,19 +17,6 @@ static ICON: &[u8] = include_bytes!("../../assets/v2/icon-512.png");
 /// An `NSString` for `s` (autoreleased).
 unsafe fn ns_string(s: &CStr) -> *mut AnyObject {
     unsafe { msg_send![class!(NSString), stringWithUTF8String: s.as_ptr()] }
-}
-
-/// `s` as Rust text; `None` for nil.
-unsafe fn text(s: *mut AnyObject) -> Option<String> {
-    if s.is_null() {
-        return None;
-    }
-    let utf8: *const c_char = unsafe { msg_send![s, UTF8String] };
-    (!utf8.is_null()).then(|| {
-        unsafe { CStr::from_ptr(utf8) }
-            .to_string_lossy()
-            .into_owned()
-    })
 }
 
 /// The main bundle's `Info.plist` keys (for an unbundled binary, the ones AppKit made up).
@@ -102,147 +87,172 @@ pub fn icon() {
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Point {
-    x: f64,
-    y: f64,
-}
+#[cfg(feature = "automation")]
+pub use check::report;
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Size {
-    w: f64,
-    h: f64,
-}
+/// What the test driver reads back (`app.identity`); a build without the driver has none of it.
+#[cfg(feature = "automation")]
+mod check {
+    use super::*;
+    use objc2::encode::{Encode, Encoding};
+    use serde_json::{Value, json};
+    use std::ffi::c_char;
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Rect {
-    origin: Point,
-    size: Size,
-}
-
-// SAFETY: the layouts above are CoreGraphics' CGPoint, CGSize and CGRect on 64-bit macOS.
-unsafe impl Encode for Point {
-    const ENCODING: Encoding = Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
-}
-unsafe impl Encode for Size {
-    const ENCODING: Encoding = Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]);
-}
-unsafe impl Encode for Rect {
-    const ENCODING: Encoding = Encoding::Struct("CGRect", &[Point::ENCODING, Size::ENCODING]);
-}
-
-/// The side of the thumbnails `report` compares.
-const THUMB: usize = 32;
-
-/// `image` drawn into a THUMB × THUMB RGBA bitmap; `None` if AppKit gives no bitmap.
-unsafe fn thumb(image: *mut AnyObject) -> Option<Vec<u8>> {
-    unsafe {
-        let rep: *mut AnyObject = msg_send![class!(NSBitmapImageRep), alloc];
-        let rep: *mut AnyObject = msg_send![
-            rep,
-            initWithBitmapDataPlanes: std::ptr::null_mut::<*mut u8>(),
-            pixelsWide: THUMB as isize,
-            pixelsHigh: THUMB as isize,
-            bitsPerSample: 8isize,
-            samplesPerPixel: 4isize,
-            hasAlpha: Bool::YES,
-            isPlanar: Bool::NO,
-            colorSpaceName: ns_string(c"NSDeviceRGBColorSpace"),
-            bytesPerRow: (THUMB * 4) as isize,
-            bitsPerPixel: 32isize
-        ];
-        if rep.is_null() {
+    /// `s` as Rust text; `None` for nil.
+    unsafe fn text(s: *mut AnyObject) -> Option<String> {
+        if s.is_null() {
             return None;
         }
-        let context: *mut AnyObject =
-            msg_send![class!(NSGraphicsContext), graphicsContextWithBitmapImageRep: rep];
-        let mut out = None;
-        if !context.is_null() {
-            let _: () = msg_send![class!(NSGraphicsContext), saveGraphicsState];
-            let _: () = msg_send![class!(NSGraphicsContext), setCurrentContext: context];
-            let to = Rect {
-                origin: Point { x: 0.0, y: 0.0 },
-                size: Size {
-                    w: THUMB as f64,
-                    h: THUMB as f64,
-                },
-            };
-            let all = Rect {
-                origin: Point { x: 0.0, y: 0.0 },
-                size: Size { w: 0.0, h: 0.0 },
-            };
-            // NSCompositingOperationCopy.
-            let _: () = msg_send![
-                image,
-                drawInRect: to,
-                fromRect: all,
-                operation: 1usize,
-                fraction: 1.0f64
-            ];
-            let _: () = msg_send![context, flushGraphics];
-            let _: () = msg_send![class!(NSGraphicsContext), restoreGraphicsState];
-            let bytes: *const u8 = msg_send![rep, bitmapData];
-            if !bytes.is_null() {
-                out = Some(std::slice::from_raw_parts(bytes, THUMB * THUMB * 4).to_vec());
-            }
-        }
-        let _: () = msg_send![rep, release];
-        out
-    }
-}
-
-/// What the Dock and the menu bar are given, for the test driver (`app.identity`): the
-/// process's name, the bundle's `CFBundleName`, and how far the application's icon is from
-/// v2's (the mean difference of their 32 px thumbnails' channels, 0–255; AppKit keeps a copy
-/// of the image it is given, so the image itself cannot be compared).
-pub fn report() -> Value {
-    // SAFETY: reads on the main thread (the driver's calls run there).
-    unsafe {
-        let process: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
-        let process_name = if process.is_null() {
-            None
-        } else {
-            text(msg_send![process, processName])
-        };
-        let info = info();
-        let bundle_name = if info.is_null() {
-            None
-        } else {
-            text(msg_send![info, objectForKey: ns_string(c"CFBundleName")])
-        };
-        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-        let shown = if app.is_null() {
-            None
-        } else {
-            let image: *mut AnyObject = msg_send![app, applicationIconImage];
-            if image.is_null() { None } else { thumb(image) }
-        };
-        let v2 = v2_icon();
-        let wanted = if v2.is_null() {
-            None
-        } else {
-            let t = thumb(v2);
-            let _: () = msg_send![v2, release];
-            t
-        };
-        let distance = match (shown, wanted) {
-            (Some(a), Some(b)) => {
-                let sum: u64 = a
-                    .iter()
-                    .zip(&b)
-                    .map(|(x, y)| u64::from(x.abs_diff(*y)))
-                    .sum();
-                Some(sum as f64 / a.len() as f64)
-            }
-            _ => None,
-        };
-        json!({
-            "process": process_name,
-            "bundle": bundle_name,
-            "iconDistance": distance,
+        let utf8: *const c_char = unsafe { msg_send![s, UTF8String] };
+        (!utf8.is_null()).then(|| {
+            unsafe { CStr::from_ptr(utf8) }
+                .to_string_lossy()
+                .into_owned()
         })
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Point {
+        x: f64,
+        y: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Size {
+        w: f64,
+        h: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Rect {
+        origin: Point,
+        size: Size,
+    }
+
+    // SAFETY: the layouts above are CoreGraphics' CGPoint, CGSize and CGRect on 64-bit macOS.
+    unsafe impl Encode for Point {
+        const ENCODING: Encoding = Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
+    }
+    unsafe impl Encode for Size {
+        const ENCODING: Encoding = Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]);
+    }
+    unsafe impl Encode for Rect {
+        const ENCODING: Encoding = Encoding::Struct("CGRect", &[Point::ENCODING, Size::ENCODING]);
+    }
+
+    /// The side of the thumbnails `report` compares.
+    const THUMB: usize = 32;
+
+    /// `image` drawn into a THUMB × THUMB RGBA bitmap; `None` if AppKit gives no bitmap.
+    unsafe fn thumb(image: *mut AnyObject) -> Option<Vec<u8>> {
+        unsafe {
+            let rep: *mut AnyObject = msg_send![class!(NSBitmapImageRep), alloc];
+            let rep: *mut AnyObject = msg_send![
+                rep,
+                initWithBitmapDataPlanes: std::ptr::null_mut::<*mut u8>(),
+                pixelsWide: THUMB as isize,
+                pixelsHigh: THUMB as isize,
+                bitsPerSample: 8isize,
+                samplesPerPixel: 4isize,
+                hasAlpha: Bool::YES,
+                isPlanar: Bool::NO,
+                colorSpaceName: ns_string(c"NSDeviceRGBColorSpace"),
+                bytesPerRow: (THUMB * 4) as isize,
+                bitsPerPixel: 32isize
+            ];
+            if rep.is_null() {
+                return None;
+            }
+            let context: *mut AnyObject =
+                msg_send![class!(NSGraphicsContext), graphicsContextWithBitmapImageRep: rep];
+            let mut out = None;
+            if !context.is_null() {
+                let _: () = msg_send![class!(NSGraphicsContext), saveGraphicsState];
+                let _: () = msg_send![class!(NSGraphicsContext), setCurrentContext: context];
+                let to = Rect {
+                    origin: Point { x: 0.0, y: 0.0 },
+                    size: Size {
+                        w: THUMB as f64,
+                        h: THUMB as f64,
+                    },
+                };
+                let all = Rect {
+                    origin: Point { x: 0.0, y: 0.0 },
+                    size: Size { w: 0.0, h: 0.0 },
+                };
+                // NSCompositingOperationCopy.
+                let _: () = msg_send![
+                    image,
+                    drawInRect: to,
+                    fromRect: all,
+                    operation: 1usize,
+                    fraction: 1.0f64
+                ];
+                let _: () = msg_send![context, flushGraphics];
+                let _: () = msg_send![class!(NSGraphicsContext), restoreGraphicsState];
+                let bytes: *const u8 = msg_send![rep, bitmapData];
+                if !bytes.is_null() {
+                    out = Some(std::slice::from_raw_parts(bytes, THUMB * THUMB * 4).to_vec());
+                }
+            }
+            let _: () = msg_send![rep, release];
+            out
+        }
+    }
+
+    /// What the Dock and the menu bar are given, for the test driver (`app.identity`): the
+    /// process's name, the bundle's `CFBundleName`, and how far the application's icon is from
+    /// v2's (the mean difference of their 32 px thumbnails' channels, 0–255; AppKit keeps a copy
+    /// of the image it is given, so the image itself cannot be compared).
+    pub fn report() -> Value {
+        // SAFETY: reads on the main thread (the driver's calls run there).
+        unsafe {
+            let process: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
+            let process_name = if process.is_null() {
+                None
+            } else {
+                text(msg_send![process, processName])
+            };
+            let info = info();
+            let bundle_name = if info.is_null() {
+                None
+            } else {
+                text(msg_send![info, objectForKey: ns_string(c"CFBundleName")])
+            };
+            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let shown = if app.is_null() {
+                None
+            } else {
+                let image: *mut AnyObject = msg_send![app, applicationIconImage];
+                if image.is_null() { None } else { thumb(image) }
+            };
+            let v2 = v2_icon();
+            let wanted = if v2.is_null() {
+                None
+            } else {
+                let t = thumb(v2);
+                let _: () = msg_send![v2, release];
+                t
+            };
+            let distance = match (shown, wanted) {
+                (Some(a), Some(b)) => {
+                    let sum: u64 = a
+                        .iter()
+                        .zip(&b)
+                        .map(|(x, y)| u64::from(x.abs_diff(*y)))
+                        .sum();
+                    Some(sum as f64 / a.len() as f64)
+                }
+                _ => None,
+            };
+            json!({
+                "process": process_name,
+                "bundle": bundle_name,
+                "iconDistance": distance,
+            })
+        }
     }
 }
