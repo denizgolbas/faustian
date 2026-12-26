@@ -4662,6 +4662,89 @@ fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
     r.end(steps, "quit");
 }
 
+/// A computer without what an agent runs on (its programs folder, the whole search for `node`
+/// and `claude`, and its adapters folder both empty; no stand-in agent), the account not signed
+/// in: the new agent dialog says what to install first in the hub's order, `claude` (the
+/// sign-in command runs it), with its command, and "Yeniden denetle" in place of "Giriş yap".
+/// With `claude` there, looking again says Node.js is next.
+#[cfg(unix)]
+#[test]
+fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new();
+    let bin = s.dir.path().join("bin");
+    let adapters = s.dir.path().join("adapters");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&adapters).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(
+        &s,
+        &drv,
+        &[
+            ("FAUSTIAN_TEST_ACP", ""),
+            ("FAUSTIAN_TEST_PROGRAM_DIRS", bin.to_str().unwrap()),
+            ("FAUSTIAN_ACP_ADAPTERS", adapters.to_str().unwrap()),
+        ],
+    );
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let foot = || {
+            shell(
+                "const f = document.querySelector('.na-modal .foot'); \
+                 return JSON.stringify({ \
+                   step: (f.querySelector('.fa-setup-step') || {}).textContent || null, \
+                   cmd: (f.querySelector('.fa-setup-step .fa-cmd') || {}).textContent || null, \
+                   buttons: [...f.querySelectorAll('button')].map((b) => b.textContent) });",
+            )
+            .and_then(|v| {
+                serde_json::from_str::<Value>(v.as_str().unwrap_or("{}")).map_err(|e| e.to_string())
+            })
+        };
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .fa-setup-step",
+                "text": "Claude Code kurulmalı", "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the dialog does not say what to install: {e}"))?;
+        let f = foot()?;
+        // Its command on its own, as it is to paste.
+        assert_eq!(
+            f["cmd"], "curl -fsSL https://claude.ai/install.sh | bash",
+            "{f}"
+        );
+        assert!(f["buttons"].to_string().contains("Yeniden denetle"), "{f}");
+        assert!(!f["buttons"].to_string().contains("Giriş yap"), "{f}");
+
+        // `claude` installed (a file the search takes for it; never run here), then looked at
+        // again: Node.js is next.
+        let claude = bin.join("claude");
+        std::fs::write(&claude, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        shell(
+            "[...document.querySelectorAll('.na-modal .foot button')]\
+               .find((b) => b.textContent === 'Yeniden denetle').click(); return true;",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .fa-setup-step",
+                "text": "Node.js kurulmalı", "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("looking again does not go on to Node.js: {e} {:?}", foot()))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A folder that will not do (faustiand's `agent.start` says why, #328): picked, then gone
 /// before "Başlat", the dialog stays open and its foot says why, and no chat starts.
 #[test]
