@@ -6626,3 +6626,54 @@ fn the_dialogs_error_goes_once_another_folder_is_picked() {
     })();
     r.end(steps, "quit");
 }
+
+/// The use an account's agents last said of its rate limit (faustiand's `accounts.list`
+/// `rateLimit`, #499; the stand-in agent's "rate-warning": the 5-hour window, 80% used) is the
+/// new agent dialog's card's bar, with its header note; the week it said nothing of is "—".
+#[test]
+fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        chat(&r, "rate-warning")?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        // (The accounts are read again as the dialog opens.)
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .nacc .b", "text": "%80",
+                "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the card has no bar of the use: {e}"))?;
+        let card = shell(
+            "const shown = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0; \
+             const c = document.querySelector('.na-modal .nacc'); \
+             const seen = (e) => shown(e) ? e.textContent : null; \
+             return JSON.stringify({ \
+               bars: [...c.querySelectorAll('.b')].map(shown), \
+               pc: [...c.querySelectorAll('.b .pc')].map(seen), \
+               width: (c.querySelector('.b .bar i') || {style: {}}).style.width, \
+               note: [...document.querySelectorAll('.na-modal .nsec .hd .faint')].filter(shown).map((e) => e.textContent), \
+               m: [...c.querySelectorAll('.m > span')].map(seen) });",
+        )?;
+        let card: Value = serde_json::from_str(card.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {card}"))?;
+        assert_eq!(card["bars"], json!([true]), "{card}");
+        assert_eq!(card["pc"], json!(["%80", "—"]), "{card}");
+        assert_eq!(card["width"], "80%", "{card}");
+        assert!(card["note"].to_string().contains("çubuklar"), "{card}");
+        // Said just now: no "son okuma".
+        assert_eq!(card["m"][0], "Boşta", "{card}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
