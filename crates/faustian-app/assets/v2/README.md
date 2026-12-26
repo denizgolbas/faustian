@@ -23,3 +23,5 @@ page draws is built by the `fa-shell-pane` crate.
 
 `icon-512.png` is v2's app icon (`assets/icon-512.png`, the same file at `main` f99859e). With no
 `.app` around the binary (`cargo run`), macOS shows it in the Dock (`src/mac/identity.rs`).
+`icon.icns` is the same icon in macOS's format (v2's `assets/icon.icns`, unchanged, at the same
+commit); `ci/mac_preview_app.sh` puts it in the preview app's `Contents/Resources`.
