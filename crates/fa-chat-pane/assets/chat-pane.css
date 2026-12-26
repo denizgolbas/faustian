@@ -86,3 +86,7 @@
    own, to select or copy, its "Kopyala" always shown (v2's code-block copy shows on hover). */
 #log > .notice > pre.cmd { position: relative; margin: 6px 0 2px; padding: 6px 76px 6px 10px; border: 1px solid var(--line2); border-radius: 7px; background: var(--raised); color: var(--fg); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; user-select: text; -webkit-user-select: text; }
 #log > .notice > pre.cmd > button.copy { top: 4px; right: 4px; opacity: 1; }
+
+/* A step to install or to sign in that a later one followed is done (the hub says the next one
+   as each is done): only the last is shown, not one under another. */
+#log > .notice:is([data-code="setup_needed"], [data-code="sign_in_needed"]):has(~ .notice:is([data-code="setup_needed"], [data-code="sign_in_needed"])) { display: none; }
