@@ -156,6 +156,52 @@ fn a_chat_opens_with_its_composer_focused_and_f6_walks_on_to_the_top_bar() {
     });
 }
 
+/// The chat page put focus somewhere itself, on something that is no Tab stop (as it does for
+/// a card the shell's right panel asks it to show: `tabindex="-1"`, focused from script), and
+/// the host's "enter where focus was last" comes after that: focus stays where the page put
+/// it. It used to go back to the composer, so a card shown from the panel was scrolled to
+/// while the keyboard stayed in the message box.
+#[test]
+fn the_chat_page_keeps_the_focus_it_took_itself_when_the_keyboard_comes_back() {
+    /// What has focus in the chat page: the id of a message of the log, or of an element.
+    const AT_JS: &str = "const a = document.activeElement; \
+         return a ? (a.dataset.id ? 'item ' + a.dataset.id : a.id || a.tagName) : null;";
+    driven(|d| {
+        let t = d.start_chat()?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "merhaba"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "echo: merhaba", "timeout_ms": WAIT_MS}),
+        )?;
+        // The keyboard goes to the shell's list.
+        assert_eq!(d.chat(&press("F6", "F6", "shiftKey: true,"))?, true);
+        let t = d.owner(t, "shell:inbox")?;
+        // The page shows one of its messages, as for a card: no Tab stop, focused from script.
+        let shown = d.chat(
+            "const c = document.querySelector('#log > [data-id]'); c.tabIndex = -1; \
+             c.focus({ preventScroll: true }); return 'item ' + c.dataset.id;",
+        )?;
+        assert_eq!(
+            d.chat(AT_JS)?,
+            shown,
+            "the page could not focus its message"
+        );
+        // The keyboard comes back to the chat, where focus was last (F6 from the list).
+        assert_eq!(d.shell(&press("F6", "F6", ""))?, true);
+        d.owner(t, "chat")?;
+        assert_eq!(
+            d.chat(AT_JS)?,
+            shown,
+            "the composer took the focus the page had put on its message"
+        );
+        Ok(())
+    });
+}
+
 /// The app's shortcuts from the key table, pressed in the chat page (reserved chords, sent
 /// back as `key.chord`): ⌘. stops the turn that is running, ⌘W closes the window.
 #[test]
