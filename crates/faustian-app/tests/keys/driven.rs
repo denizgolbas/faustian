@@ -158,11 +158,23 @@ pub fn driven_in(
 ) {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    drv.write_auth_file().unwrap();
     // The new agent dialog asks `accounts.list`: the stand-in's account reads as signed in.
     if signed_in {
         s.sign_in("claude");
     }
+    driven_on(&s, &drv, language, "quit", run);
+}
+
+/// One run of the app on a home that is kept (`s`), so that a next run finds what this one
+/// left. It ends with the driver's `end`: `quit`, or `close` (the window's close button).
+pub fn driven_on(
+    s: &Scratch,
+    drv: &client::Scratch,
+    language: Option<&str>,
+    end: &str,
+    run: impl FnOnce(&Driven) -> Result<(), String>,
+) {
+    drv.write_auth_file().unwrap();
     let listener = Listener::bind().unwrap();
     std::fs::create_dir_all(s.work()).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_faustian-app"));
@@ -192,10 +204,10 @@ pub fn driven_in(
             .collect::<Vec<_>>()
     });
     let all = || -> Result<(), String> {
-        let (c, _, _) = listener.accept(&drv, Duration::from_secs(120))?;
+        let (c, _, _) = listener.accept(drv, Duration::from_secs(120))?;
         let d = Driven { c: &c };
         run(&d)?;
-        d.call("quit", json!({}))?;
+        d.call(end, json!({}))?;
         if !c.wait_closed(Duration::from_secs(60)) {
             return Err("the app did not close".into());
         }
