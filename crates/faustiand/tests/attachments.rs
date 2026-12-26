@@ -1,7 +1,7 @@
 //! A message's attachments (`agent.start`, `chat.send`): a file by its path and a pasted image
 //! go to the agent beside the text (a link, an image block; a link to the kept image when the
-//! agent takes no images); the user item says each, and is saved; a pasted image's bytes are
-//! kept under the data root. What cannot be taken is refused with a code and args, and nothing
+//! agent takes no images), as pasted bytes of another type do (a link with its type); the user
+//! item says each, and is saved; pasted bytes are kept under the data root. What cannot be taken is refused with a code and args, and nothing
 //! is kept or shown.
 
 use base64::Engine as _;
@@ -179,9 +179,59 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
     .unwrap();
     let said = answer(&c, &other, "see").await;
     assert!(
-        said.starts_with("echo: see [link shot.png file://") && said.ends_with(".png]"),
+        said.starts_with("echo: see [link shot.png file://") && said.ends_with(".png image/png]"),
         "{said}"
     );
+
+    // Pasted bytes of another type (a page knows no path): kept as a file, a link with its type.
+    let pdf = base64::engine::general_purpose::STANDARD.encode(b"%PDF-1.7\n");
+    c.call_raw(
+        "chat.send",
+        json!({"chat": chat, "text": "read", "attachments": [
+            {"name": "plan.pdf", "mimeType": "application/pdf", "data": pdf},
+            {"name": "old.bmp", "mimeType": "image/bmp", "data": data},
+            {"data": pdf},
+        ]}),
+    )
+    .await
+    .unwrap();
+    let said = answer(&c, &chat, "read").await;
+    let item = user_item(&c, &chat, "read").await;
+    let atts = item["attachments"].as_array().expect("attachments").clone();
+    let mut want = String::from("echo: read");
+    for (a, (name, mime, size, ext)) in atts.iter().zip([
+        ("plan.pdf", "application/pdf", 9, "pdf"),
+        ("old.bmp", "image/bmp", 8, "bmp"),
+        ("pasted file", "application/octet-stream", 9, "bin"),
+    ]) {
+        assert_eq!(
+            (&a["kind"], &a["name"], &a["mimeType"], &a["size"]),
+            (&json!("file"), &json!(name), &json!(mime), &json!(size)),
+            "{a}"
+        );
+        let at = Path::new(a["path"].as_str().unwrap()).to_path_buf();
+        assert!(at.starts_with(root.path().join("attachments")));
+        assert_eq!(at.extension().unwrap(), ext);
+        let uri = faustiand::attach::file_uri(&at);
+        want.push_str(&format!(" [link {name} {uri} {mime}]"));
+    }
+    assert_eq!(atts.len(), 3);
+    assert_eq!(said, want);
+    serde_json::from_value::<faustian_proto::generated::types::UserItem>(item.clone()).unwrap();
+
+    // A start refused after its attachments were checked keeps none, and leaves the user's file.
+    let before = kept(&root).len();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "no/such", "folder": work.to_string_lossy(), "prompt": "x",
+                "attachments": [{"path": notes.to_string_lossy()},
+                    {"name": "plan.pdf", "mimeType": "application/pdf", "data": pdf}]}),
+        )
+        .await;
+    assert!(r.is_err(), "{r:?}");
+    assert_eq!(kept(&root).len(), before, "the pasted file goes");
+    assert!(notes.exists(), "the user's own file stays");
 
     // What cannot be taken: refused, saying why; nothing kept, nothing shown.
     let before = kept(&root).len();
@@ -210,6 +260,8 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         .map(|_| json!({"path": notes.to_string_lossy()}))
         .collect();
     let big = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 5 * 1024 * 1024 + 1]);
+    let big_file =
+        base64::engine::general_purpose::STANDARD.encode(vec![0u8; 10 * 1024 * 1024 + 1]);
     for (attachments, want) in [
         (
             json!(many),
@@ -224,8 +276,13 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
             json!({"code": "attachment_missing", "args": {"path": "notes.txt"}}),
         ),
         (
-            json!([{"name": "a.bmp", "mimeType": "image/bmp", "data": data}]),
-            json!({"code": "attachment_bad_type", "args": {"name": "a.bmp", "mimeType": "image/bmp"}}),
+            json!([{"name": "a.txt", "mimeType": "text", "data": data}]),
+            json!({"code": "attachment_bad_type", "args": {"name": "a.txt", "mimeType": "text"}}),
+        ),
+        (
+            json!([{"name": "big.zip", "mimeType": "application/zip", "data": big_file}]),
+            json!({"code": "attachment_too_large",
+                "args": {"name": "big.zip", "size": 10 * 1024 * 1024 + 1, "max": 10 * 1024 * 1024}}),
         ),
         (
             json!([{"name": "a.png", "mimeType": "image/png", "data": "not base64!"}]),

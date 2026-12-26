@@ -5,7 +5,7 @@
 export const PROTOCOL = 4;
 export const MIN_PROTOCOL = 3;
 export const ITEMS_UI = 2;
-export const SCHEMA_HASH = '597998b7ae1ca6d96fdd5a511993801a051b12533a3fa0d5979267ffa232a66d';
+export const SCHEMA_HASH = 'ee17e266806818996c96bcad5fef3dffecc273442a1d7b3c100161d4697c8d16';
 export const ERROR_CODES: Record<ErrorCode, { word: string; exit: number }> = {"BAD_ARGS":{"word":"usage","exit":2},"UNKNOWN_OP":{"word":"unknown-op","exit":1},"NOT_FOUND":{"word":"no-{what}","exit":4},"AMBIGUOUS":{"word":"ambiguous","exit":4},"REFUSED":{"word":"not-allowed","exit":5},"NOT_CONNECTED":{"word":"unauthenticated","exit":5},"UNAUTHENTICATED":{"word":"unauthenticated","exit":5},"NEEDS_CONFIRM":{"word":"needs-confirmation","exit":5},"MANAGED":{"word":"managed","exit":5},"PERMISSION_WAITING":{"word":"permission","exit":6},"SKIPPED":{"word":"skipped","exit":7},"OFFLINE":{"word":"offline","exit":8},"NO_WINDOW":{"word":"no-window","exit":9},"PROTOCOL":{"word":"protocol","exit":10},"CONFLICT":{"word":"conflict","exit":11},"LIMIT":{"word":"limit","exit":12},"AUTH":{"word":"auth","exit":13},"TIMEOUT":{"word":"timeout","exit":124},"RATE_LIMITED":{"word":"rate-limited","exit":1},"DRAINING":{"word":"draining","exit":3},"TOO_LARGE":{"word":"too-large","exit":1},"TOO_SLOW":{"word":"disconnected","exit":3},"INTERNAL":{"word":"internal","exit":1},"FAILED":{"word":"failed","exit":1}};
 
 export const CLIENT_CODES: Record<string, { exit: number }> = {"not-running":{"exit":3},"disconnected":{"exit":3},"wrong-owner":{"exit":5},"interrupted":{"exit":130}};
@@ -149,15 +149,15 @@ export interface UserItem {
 }
 /** An attachment of a user message, as the hub keeps it. */
 export interface Attachment {
-  /** file: a file the user attached, by its path; image: a pasted image, its bytes kept by the hub. */
+  /** file: a file the user attached by its path, or pasted bytes of a type that is no image the agents take, kept by the hub; image: a pasted image, its bytes kept by the hub. */
   kind: "file" | "image";
-  /** Its name (the file's, or the pasted image's). */
+  /** Its name (the file's, or the pasted one's). */
   name: string;
-  /** Its full path: the file's own, or where the hub keeps the image. */
+  /** Its full path: the file's own, or where the hub keeps the pasted bytes. */
   path: string;
-  /** An image's type (image/png, image/jpeg, image/gif, image/webp). */
+  /** The type of what was pasted (an image's is image/png, image/jpeg, image/gif or image/webp). */
   mimeType?: string;
-  /** An image's bytes. */
+  /** The pasted bytes' count. */
   size?: number;
 }
 export interface AgentItem {
@@ -900,7 +900,7 @@ export type ChatSendArgs = {
   timeoutSeconds?: number;
   /** Wait for the running turn to end instead of joining it. */
   queue?: boolean;
-  /** What comes with the message (at most 10): a file by its full path {path}, or a pasted image {name?, mimeType: image/png|image/jpeg|image/gif|image/webp, data: its bytes in base64, at most 5 MiB}. The agent gets a file as a link to it and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType}; attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED). */
+  /** What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image (at most 5 MiB); of any other type (application/octet-stream without one) a file kept by the hub (at most 10 MiB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it (with its type when known) and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED). */
   attachments?: {
     /** A file's full path. */
     path?: string;
@@ -973,7 +973,7 @@ export type AgentStartArgs = {
   timeoutSeconds?: number;
   /** Continue this earlier chat of the account instead of starting a new one. */
   sessionId?: string;
-  /** What comes with the message (at most 10): a file by its full path {path}, or a pasted image {name?, mimeType: image/png|image/jpeg|image/gif|image/webp, data: its bytes in base64, at most 5 MiB}. The agent gets a file as a link to it and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType}; attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED). */
+  /** What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image (at most 5 MiB); of any other type (application/octet-stream without one) a file kept by the hub (at most 10 MiB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it (with its type when known) and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED). */
   attachments?: {
     /** A file's full path. */
     path?: string;
