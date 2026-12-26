@@ -1700,6 +1700,10 @@ impl Render for AppWindow {
             })
             .collect();
         let title = self.focus_state.handle(faustian_app::focus::TITLE, cx);
+        // The ring on a stop of the top bar once the keyboard moved focus, not before (the
+        // window starts on the title) and not after a click.
+        let keyed = self.focus_state.keyed;
+        let ring = move |own: u32| if keyed { FOCUS_RING } else { own };
         // Drawn with a chat open too: each starts a new chat with its account, beside the
         // app's name.
         let buttons: Vec<_> = ids
@@ -1715,15 +1719,17 @@ impl Render for AppWindow {
                     .rounded_md()
                     .border_1()
                     .border_color(rgb(BUTTON_EDGE))
-                    .focus(|style| style.border_color(rgb(FOCUS_RING)))
+                    .focus(move |style| style.border_color(rgb(ring(BUTTON_EDGE))))
                     .bg(rgb(BUTTON_BG))
                     .cursor_pointer()
                     .child(text)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
-                            // Not a drag of the window (the top bar's own press).
+                            // Not a drag of the window (the top bar's own press); a click,
+                            // so no ring.
                             cx.stop_propagation();
+                            this.focus_state.keyed = false;
                             this.start_chat(id.clone(), cx)
                         }),
                     )
@@ -1768,7 +1774,7 @@ impl Render for AppWindow {
                         .rounded_md()
                         .border_1()
                         .border_color(rgb(0x5a2f33))
-                        .focus(|style| style.border_color(rgb(FOCUS_RING)))
+                        .focus(move |style| style.border_color(rgb(ring(0x5a2f33))))
                         .bg(rgb(0x5a2f33))
                         .text_color(rgb(0xf2f2f2))
                         .cursor_pointer()
@@ -1863,6 +1869,10 @@ impl Render for AppWindow {
             .text_color(rgb(0xededf2))
             .track_focus(&self.focus_state.root)
             .on_key_down(cx.listener(Self::focus_key))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.focus_state.keyed = false),
+            )
             .child(
                 div()
                     .h(px(TOP_BAR_HEIGHT))
@@ -1905,7 +1915,7 @@ impl Render for AppWindow {
                                     .rounded_md()
                                     .border_1()
                                     .border_color(rgb(TOP_BAR_BG))
-                                    .focus(|style| style.border_color(rgb(FOCUS_RING)))
+                                    .focus(move |style| style.border_color(rgb(ring(TOP_BAR_BG))))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child("Faustian"),
                             )

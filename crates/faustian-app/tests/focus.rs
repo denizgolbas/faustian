@@ -1399,3 +1399,38 @@ fn the_chat_pages_menus_are_walked_with_the_keyboard() {
         Ok(())
     });
 }
+
+/// The ring on a stop of the top bar is drawn once the keyboard moved focus (Tab to the account
+/// button), and not after a click, as a page's `:focus-visible`: the window starts on the
+/// title, and a ring there before any key was pressed was only noise.
+#[test]
+fn the_focus_ring_is_drawn_once_the_keyboard_moves_focus() {
+    /// The ring's yellow (window.rs's `FOCUS_RING`, #ffd60a) in the window's own frame.
+    fn ring_pixels(d: &Driven, name: &str) -> Result<usize, String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let path = dir.path().join(format!("{name}.png"));
+        d.call("window.render", json!({"path": path}))?;
+        let img = image::open(&path).map_err(|e| e.to_string())?.to_rgba8();
+        Ok(img
+            .pixels()
+            .filter(|p| p[0] > 0xf0 && (0xc8..0xe4).contains(&p[1]) && p[2] < 0x30)
+            .count())
+    }
+    driven(|d| {
+        d.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.button.account-claude", "exists": true},
+                "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(ring_pixels(d, "start")?, 0, "a ring before any key");
+        let t = d.last_seq()?;
+        d.key("tab")?;
+        d.owner(t, "account:claude")?;
+        assert!(ring_pixels(d, "tab")? > 0, "no ring after Tab");
+        let t = d.last_seq()?;
+        d.call("click", json!({"test_id": "app.label.title"}))?;
+        d.owner(t, "title")?;
+        assert_eq!(ring_pixels(d, "click")?, 0, "a ring after a click");
+        Ok(())
+    });
+}

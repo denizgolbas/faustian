@@ -353,7 +353,7 @@ pub fn history_row(c: &Value) -> Value {
         "account": s("account"),
         "accountName": s("account"),
         "project": s("project"),
-        "color": CLAUDE_COLOR,
+        "color": fa_chat_pane::pane::agent_color(&s("key")),
         "at": c["lastActivity"].as_u64().unwrap_or(0),
         "ms": 0,
         "open": false,
@@ -498,7 +498,7 @@ pub fn chat_row(c: &Value) -> Value {
         "toolName": s("toolName"),
         "account": s("account"),
         "accountId": s("account"),
-        "color": CLAUDE_COLOR,
+        "color": fa_chat_pane::pane::agent_color(&s("key")),
         "project": s("project"),
         "since": last,
         "last": last,
@@ -1614,9 +1614,11 @@ pub fn changes(items: &[Value], cwds: &[&str]) -> Vec<Value> {
         .collect()
 }
 
-/// A chat's subagents as v2's right panel lists them ("Alt ajanlar"): `{title, steps, state, id}`
-/// from its subagent items, the newest first; `state` is the hub's (running, completed, failed),
-/// `steps` its tool calls and `id` its item's (a click on the row shows its box in the chat).
+/// A chat's subagents as v2's right panel lists them ("Alt ajanlar"): `{title, type, steps,
+/// state, id}` from its subagent items, the newest first; `type` is its agent's ("Explore") when
+/// the title is another, as the chat's box tags it; `state` is the hub's (running, completed,
+/// failed), `steps` its tool calls and `id` its item's (a click on the row shows its box in the
+/// chat).
 pub fn subagents(items: &[Value]) -> Vec<Value> {
     let mut subs: Vec<&Value> = items.iter().filter(|i| i["kind"] == "subagent").collect();
     subs.sort_by_key(|i| std::cmp::Reverse(i["n"].as_u64().unwrap_or(0)));
@@ -1630,8 +1632,13 @@ pub fn subagents(items: &[Value]) -> Vec<Value> {
             let steps = i["toolsTotal"]
                 .as_u64()
                 .unwrap_or_else(|| i["tools"].as_array().map_or(0, |t| t.len() as u64));
+            let kind = i["agentType"]
+                .as_str()
+                .map(str::trim)
+                .filter(|k| !k.is_empty() && *k != title);
             json!({
                 "title": title,
+                "type": kind,
                 "steps": steps,
                 "state": i["state"].as_str().unwrap_or(""),
                 "id": i["id"].clone(),

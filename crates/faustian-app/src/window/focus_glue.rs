@@ -89,6 +89,10 @@ pub(super) struct FocusState {
     /// A stop of the top bar took the keyboard before: the next one is said (`say_stop`).
     entered: bool,
     reported: Option<Owner>,
+    /// The keyboard moved focus since the last click: only then is the focus ring drawn on a
+    /// stop of the top bar (as a page's `:focus-visible`). The window starts on the title, and
+    /// a ring there before any key was pressed is only noise.
+    pub(super) keyed: bool,
 }
 
 impl FocusState {
@@ -115,6 +119,7 @@ impl FocusState {
             started: false,
             entered: false,
             reported,
+            keyed: false,
         }
     }
 
@@ -132,6 +137,8 @@ impl FocusState {
         if !(env.t.starts_with("focus.") || env.t.starts_with("key.")) {
             return false;
         }
+        // A key in the page moved the keyboard (Tab or F6 out of it).
+        self.keyed |= env.t.starts_with("key.");
         let effects = self.focus.page(island, env);
         self.pending.extend(effects);
         true
@@ -469,6 +476,7 @@ impl AppWindow {
         let Some(chord) = chord_of(&event.keystroke) else {
             return;
         };
+        self.focus_state.keyed = true;
         if let Owner::Native(stop) = self.focus_state.focus.owner()
             && matches!(chord.to_string().as_str(), "enter" | "space")
             && let Some(account) = focus::stop_account(stop)

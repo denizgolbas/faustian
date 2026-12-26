@@ -1,6 +1,7 @@
 "use strict";
 // A chat's team ("Ekip"), shown without touching v2's files (plan/13). The shown chat's header
-// says when its team is on (the shell pane's row `team`): a chip, "Ekip açık", whose menu turns
+// says when its team is on (the shell pane's row `team`): a chip, "Konuşabilir: N ajan" (the other
+// open chats with the team on; "Ekip açık" while there is none), whose menu turns
 // it off ("Ekibi kapat": its agent no longer writes to the other team agents nor starts helpers;
 // `areaMsg {op: "teamOff", chat}`, the hub's `chat.team {on: false}`) or stops the whole team
 // ("Ekibi durdur": this chat and every chat its agents started, down the chain; `teamStop`, the
@@ -18,6 +19,8 @@
   const W = tr
     ? {
         on: "Ekip açık",
+        talks: "Konuşabilir: ",
+        agents: (n) => `${n} ajan`,
         onHint: "Bu ajan diğer ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir.",
         off: "Ekibi kapat",
         offHint: "Bu ajan artık diğer ekip ajanlarına yazamaz ve yardımcı ajan başlatamaz.",
@@ -33,6 +36,8 @@
       }
     : {
         on: "Team on",
+        talks: "Talks with: ",
+        agents: (n) => `${n} agent${n === 1 ? "" : "s"}`,
         onHint: "This agent may write to the other team agents and start helper agents in its folder.",
         off: "Turn the team off",
         offHint: "This agent no longer writes to the other team agents nor starts helper agents.",
@@ -164,13 +169,25 @@
     if (!c || c.team !== true) {
       if (chip) chip.remove();
       if (menu) closeMenu(false);
-    } else if (!chip) {
-      chip = el("button", "chip link fa-team", W.on);
-      chip.type = "button";
-      chip.title = W.onHint;
-      chip.setAttribute("aria-haspopup", "menu");
-      chip.addEventListener("click", () => (menu ? closeMenu(true) : openMenu(chip)));
-      chips.append(chip);
+    } else {
+      if (!chip) {
+        chip = el("button", "chip link fa-team");
+        chip.type = "button";
+        chip.setAttribute("aria-haspopup", "menu");
+        chip.addEventListener("click", () => (menu ? closeMenu(true) : openMenu(chip)));
+        chips.append(chip);
+      }
+      // Whom it may write to, as the design and v2 say it: "Konuşabilir: 3 ajan", the other
+      // open chats with the team on; with none of them yet, "Ekip açık".
+      const others = chats.filter((x) => x.team === true && x.id !== c.id);
+      const label = others.length ? W.talks + W.agents(others.length) : W.on;
+      if (chip.textContent !== label) {
+        chip.textContent = "";
+        if (others.length) chip.append(document.createTextNode(W.talks), el("b", null, W.agents(others.length)));
+        else chip.append(W.on);
+      }
+      const title = [W.onHint, ...others.map((x) => x.name)].join("\n");
+      if (chip.title !== title) chip.title = title;
     }
     let note = chips.querySelector(":scope > .fa-team-note");
     const text = said && said.chat === shown ? said.text : "";

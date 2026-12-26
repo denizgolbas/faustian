@@ -153,3 +153,79 @@ async fn a_chat_is_renamed_and_keeps_its_name() {
     assert_eq!(list[0]["nickname"], "Notes");
     stop(c, &root).await;
 }
+
+async fn start_in(c: &HubClient, folder: &std::path::Path) -> Value {
+    c.call_raw(
+        "agent.start",
+        json!({"account": "claude", "folder": folder.to_string_lossy()}),
+    )
+    .await
+    .unwrap()
+}
+
+/// A new chat without a nickname is named in the language the app started the hub with
+/// (`FAUSTIAN_LANG`): `Sohbet N` in Turkish, else `Chat N`; the name is kept as it is, so
+/// another chat cannot take it and it is found by it. A chat named before keeps its name in a
+/// hub started in another language.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_chat_is_named_in_the_language_the_hub_was_started_in() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let in_lang = |lang: Option<&str>| {
+        let mut o = opts(&root);
+        if let Some(l) = lang {
+            o.starter.program = o.starter.program.take().map(|p| p.env("FAUSTIAN_LANG", l));
+        }
+        o
+    };
+
+    let c = HubClient::connect(in_lang(Some("tr"))).await.unwrap();
+    let first = start_in(&c, &folder).await;
+    let page = c
+        .call_raw("chat.page", json!({"chat": "Sohbet 1"}))
+        .await
+        .unwrap();
+    assert_eq!(page["meta"]["nickname"], "Sohbet 1", "{first}");
+    let second = start_in(&c, &folder).await["chat"].clone();
+    assert_eq!(
+        code(
+            c.call_raw(
+                "chat.rename",
+                json!({"chat": second, "nickname": "Sohbet 1"})
+            )
+            .await
+        ),
+        Some(ErrorCode::Conflict),
+        "one name, one chat"
+    );
+    stop(c, &root).await;
+
+    // Another language: the chats there keep their names, a new one is named in it.
+    let c = HubClient::connect(in_lang(None)).await.unwrap();
+    let third = start_in(&c, &folder).await["chat"].clone();
+    let names: Vec<(String, String)> = c
+        .call_raw("chats.list", json!({}))
+        .await
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["key"].as_str().unwrap().to_string(),
+                r["nickname"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("hub:1".to_string(), "Sohbet 1".to_string()),
+            ("hub:2".to_string(), "Sohbet 2".to_string()),
+            (third.as_str().unwrap().to_string(), "Chat 3".to_string()),
+        ]
+    );
+    stop(c, &root).await;
+}
