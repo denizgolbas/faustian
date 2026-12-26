@@ -387,6 +387,19 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "canSteer is true or false"
     );
 
+    // agent.start's refusal of a folder says its code and args for the user's language.
+    let start = op("agent.start").unwrap();
+    for code in [
+        "folder_none",
+        "folder_not_full_path",
+        "folder_missing",
+        "folder_unreachable",
+        "folder_is_file",
+        "folder_unreadable",
+    ] {
+        assert!(start.description.contains(code), "{code}");
+    }
+
     // A chat's settings: set one, and the settings as they are now.
     let option = op("chat.option").unwrap();
     assert!(option.has_data);
