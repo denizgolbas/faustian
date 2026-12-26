@@ -547,9 +547,11 @@ impl ChatPane {
         self.partial(&[]).into_iter().collect()
     }
 
-    /// Files picked with the page's "+" (the host's file picker after `attach.pick`; `path`,
-    /// `size` each): kept by their path for the next message, the page told (`attach.added`).
-    pub fn picked(&mut self, files: &[(String, u64)]) -> Vec<Out> {
+    /// Paths picked with the page's "+" (the host's file picker after `attach.pick`), each with
+    /// what is there ([`crate::attach::found`]): the files kept by their path for the next
+    /// message, the page told (`attach.added`, with why one was not taken). Nothing picked
+    /// (the picker closed) tells the page nothing.
+    pub fn picked(&mut self, files: &[(String, crate::attach::Found)]) -> Vec<Out> {
         self.attachments
             .add_paths(files)
             .map(Out::Page)

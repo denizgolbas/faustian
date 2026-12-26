@@ -30,12 +30,18 @@
           large: (n) => `${n} is larger than 11 MB, more than one message can carry.`,
           many: "At most 10 files in one message.",
           total: "At most 11 MB of files in one message.",
+          folder: "A folder cannot be attached; pick the files in it.",
+          missing: "The file is not there.",
+          empty: "An empty file cannot be attached.",
         }
       : {
           tray: "Eklenen dosyalar", remove: "Kaldır", pasted: "yapıştırılan resim", loading: "ekleniyor…", failed: "eklenemedi",
           large: (n) => `${n} 11 MB'tan büyük; bir ileti bu kadarını taşıyamaz.`,
           many: "Bir iletide en çok 10 dosya olur.",
           total: "Bir iletideki dosyaların toplamı en çok 11 MB olur.",
+          folder: "Klasör eklenemez; içindeki dosyaları seç.",
+          missing: "Dosya bulunamadı.",
+          empty: "Boş dosya eklenemez.",
         };
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -53,9 +59,16 @@
   const ok = (r) => !!r && r.ok === true;
   // An attachment taken off before its message went: the host drops it.
   const cancel = (token) => window.faustianBridge.send("attach.cancel", { token });
-  // The host's refusal of a count or a size in all (attach.begin), in the page's language.
+  // The host's refusal (attach.begin, attach.added's `refused`) in the page's language; null
+  // for another code.
   const refusal = (code) =>
-    code === "attachment_too_many" ? W().many : code === "attachment_total_too_large" ? W().total : null;
+    ({
+      attachment_too_many: W().many,
+      attachment_total_too_large: W().total,
+      attachment_folder: W().folder,
+      attachment_missing: W().missing,
+      attachment_empty: W().empty,
+    })[code] || null;
   // Why `f` is not taken, in the page's language; null when it is.
   const check = (f) => {
     if (f.size > MAX) return W().large(f.name || W().pasted);

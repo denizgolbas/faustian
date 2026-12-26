@@ -40,9 +40,9 @@ pub enum PageIn {
     /// A file row of the shell's right panel was clicked: the page shows this item, the card
     /// of the file's last change (`ChatPane::reveal`).
     Reveal(String),
-    /// Files picked with the page's "+" (the system's picker after its `attach.pick`): their
-    /// full paths and sizes (`ChatPane::picked`).
-    Picked(Vec<(String, u64)>),
+    /// Paths picked with the page's "+" (the system's picker after its `attach.pick`), each
+    /// with what is there (`fa_chat_pane::attach::found`; `ChatPane::picked`).
+    Picked(Vec<(String, fa_chat_pane::attach::Found)>),
 }
 
 /// What a hub call came back with.

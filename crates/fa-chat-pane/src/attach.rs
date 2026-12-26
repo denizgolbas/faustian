@@ -44,6 +44,12 @@ pub enum Refused {
     Unknown,
     /// Empty, out of order, not base64, or more or less than it said.
     BadData,
+    /// A file given by its path that has nothing in it.
+    Empty,
+    /// A folder given by its path (its files are not taken one by one).
+    Folder,
+    /// A path with nothing there (or that cannot be read).
+    Missing,
 }
 
 impl Refused {
@@ -54,6 +60,9 @@ impl Refused {
             Refused::TooMuch => "attachment_total_too_large",
             Refused::Unknown => "attachment_unknown",
             Refused::BadData => "attachment_bad_data",
+            Refused::Empty => "attachment_empty",
+            Refused::Folder => "attachment_folder",
+            Refused::Missing => "attachment_missing",
         }
     }
 }
@@ -73,6 +82,19 @@ struct Image {
     ended: bool,
     /// Kept by its full path (picked), not by its bytes.
     path: Option<String>,
+}
+
+/// What is at a path the host was given: a file's size, or why it is not taken.
+pub type Found = Result<u64, Refused>;
+
+/// What is at `path` (its metadata read; the file is not opened): a file's size, a folder, or
+/// nothing that can be read.
+pub fn found(path: &str) -> Found {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_dir() => Err(Refused::Folder),
+        Ok(m) => Ok(m.len()),
+        Err(_) => Err(Refused::Missing),
+    }
 }
 
 /// The images being handed over and those ready for the next message.
@@ -127,14 +149,26 @@ impl Attachments {
             .sum()
     }
 
-    /// Files the host took by their full path (`path`, `size` each; the system's picker after
-    /// the page's `attach.pick`): each ready at once, sent as `{path}`. Those past [`MAX_KEPT`]
-    /// are left out. The page's `attach.added` (`{files: [{name, mime, size, token}],
-    /// refused?}`), none when there was nothing to take.
-    pub fn add_paths(&mut self, files: &[(String, u64)]) -> Option<Envelope> {
+    /// Files the host was given by their full path (the system's picker after the page's
+    /// `attach.pick`), each with what [`found`] found there: a file is ready at once, sent as
+    /// `{path}`; a folder, nothing, or an empty file is not taken, nor those past [`MAX_KEPT`].
+    /// The page's `attach.added` (`{files: [{name, mime, size, token}], refused?}`, the code of
+    /// why one was not taken), none when nothing was given.
+    pub fn add_paths(&mut self, files: &[(String, Found)]) -> Option<Envelope> {
         let mut added = Vec::new();
         let mut refused = None;
-        for (path, size) in files {
+        for (path, found) in files {
+            let size = match *found {
+                Ok(0) => Err(Refused::Empty),
+                other => other,
+            };
+            let size = match size {
+                Ok(size) => size,
+                Err(why) => {
+                    refused = Some(why.code());
+                    continue;
+                }
+            };
             if self.images.len() >= MAX_KEPT {
                 refused = Some(Refused::TooMany.code());
                 break;
@@ -153,15 +187,15 @@ impl Attachments {
                 token,
                 name,
                 mime: String::new(),
-                size: *size,
+                size,
                 data: String::new(),
-                got: *size,
+                got: size,
                 next_seq: 0,
                 ended: true,
                 path: Some(path.clone()),
             });
         }
-        if added.is_empty() && refused.is_none() {
+        if files.is_empty() {
             return None;
         }
         let mut b = json!({ "files": added });
@@ -431,7 +465,10 @@ mod tests {
         let mut a = Attachments::default();
         let big = 50 * 1024 * 1024;
         let added = a
-            .add_paths(&[("/w/docs/notes.pdf".into(), big), ("/w/Shot.PNG".into(), 8)])
+            .add_paths(&[
+                ("/w/docs/notes.pdf".into(), Ok(big)),
+                ("/w/Shot.PNG".into(), Ok(8)),
+            ])
             .unwrap();
         assert_eq!(added.t, "attach.added");
         assert_eq!(
@@ -462,8 +499,8 @@ mod tests {
     #[test]
     fn no_more_files_are_picked_than_a_message_takes() {
         let mut a = Attachments::default();
-        let many: Vec<(String, u64)> = (0..MAX_KEPT + 2)
-            .map(|n| (format!("/w/{n}.txt"), 1))
+        let many: Vec<(String, Found)> = (0..MAX_KEPT + 2)
+            .map(|n| (format!("/w/{n}.txt"), Ok(1)))
             .collect();
         let b = a.add_paths(&many).unwrap().b.unwrap();
         assert_eq!(b["files"].as_array().unwrap().len(), MAX_KEPT);
@@ -471,5 +508,43 @@ mod tests {
         assert_eq!(a.len(), MAX_KEPT);
         let b = a.add_paths(&many[..1]).unwrap().b.unwrap();
         assert_eq!(b, json!({"files": [], "refused": "attachment_too_many"}));
+    }
+
+    #[test]
+    fn a_folder_nothing_or_an_empty_file_is_not_taken_by_its_path() {
+        let dir = std::env::temp_dir().join(format!("fa-chat-pane-found-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        std::fs::write(&file, "abc").unwrap();
+        let at = |p: &std::path::Path| p.display().to_string();
+        assert_eq!(found(&at(&file)), Ok(3));
+        assert_eq!(found(&at(&dir)), Err(Refused::Folder));
+        assert_eq!(found(&at(&dir.join("none"))), Err(Refused::Missing));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let mut a = Attachments::default();
+        let b = a
+            .add_paths(&[
+                ("/w".into(), Err(Refused::Folder)),
+                ("/w/a.txt".into(), Ok(3)),
+            ])
+            .unwrap()
+            .b
+            .unwrap();
+        assert_eq!(b["files"][0]["name"], "a.txt");
+        assert_eq!(b["refused"], "attachment_folder");
+        let b = a
+            .add_paths(&[("/w/e.txt".into(), Ok(0))])
+            .unwrap()
+            .b
+            .unwrap();
+        assert_eq!(b, json!({"files": [], "refused": "attachment_empty"}));
+        let b = a
+            .add_paths(&[("/w/gone".into(), Err(Refused::Missing))])
+            .unwrap()
+            .b
+            .unwrap();
+        assert_eq!(b["refused"], "attachment_missing");
+        assert_eq!(a.len(), 1);
     }
 }

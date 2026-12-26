@@ -493,10 +493,11 @@ fn a_pasted_image_goes_with_the_message() {
 }
 
 /// The composer's "+" (shown) opens the system's file picker (`attach.pick`, reported as
-/// `pick_files`); under the driver no panel opens and `files.pick` gives the paths instead. Each
-/// file picked is a chip at once, of any size (it goes by its path: the hub reads it), and goes
-/// with the next message: the agent gets each as a link to it (the hub gives a file by its path
-/// so, an image too).
+/// `pick_files`); under the driver no panel opens and `files.pick` gives the paths instead. A
+/// picker closed with nothing picked changes nothing. Each file picked is a chip at once, of
+/// any size (it goes by its path: the hub reads it), and goes with the next message: the agent
+/// gets each as a link to it (the hub gives a file by its path so, an image too). A folder
+/// picked is not taken, and the box says why.
 #[test]
 fn files_picked_with_the_plus_go_with_the_message_by_their_path() {
     let s = Scratch::new();
@@ -518,12 +519,17 @@ fn files_picked_with_the_plus_go_with_the_message_by_their_path() {
         )?;
         assert_eq!(pressed, "pressed");
         r.event("pick_files", after)?;
+        r.call("files.pick", json!({"paths": []}))?;
+        let picked = r.event("files_picked", after)?;
+        assert_eq!(picked["count"], 0, "{picked}");
+        let after = r.seq()?;
+        let folder = s.work().display().to_string();
         r.call(
             "files.pick",
-            json!({"paths": [big.display().to_string(), shot.display().to_string()]}),
+            json!({"paths": [big.display().to_string(), shot.display().to_string(), folder]}),
         )?;
         let picked = r.event("files_picked", after)?;
-        assert_eq!(picked["count"], 2, "{picked}");
+        assert_eq!(picked["count"], 3, "{picked}");
         r.call(
             "island.wait_for",
             json!({"selector": "#composer .fa-attach",
@@ -531,6 +537,12 @@ fn files_picked_with_the_plus_go_with_the_message_by_their_path() {
                 "timeout_ms": 20000}),
         )
         .map_err(|e| format!("no chips for the picked files: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
+                "text": "Klasör eklenemez", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the box does not say a folder is not taken: {e}"))?;
         let chips = r.call(
             "island.eval",
             json!({"js": "return JSON.stringify([...document.querySelectorAll('#composer .fa-attach .fa-chip')]\

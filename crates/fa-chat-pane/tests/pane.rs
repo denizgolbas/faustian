@@ -1586,7 +1586,7 @@ fn an_image_handed_over_goes_with_the_next_message() {
 #[test]
 fn a_picked_file_goes_with_the_next_message_by_its_path() {
     let mut pane = ChatPane::new(CHAT);
-    let out = pane.picked(&[("/w/big.zip".into(), 40 * 1024 * 1024)]);
+    let out = pane.picked(&[("/w/big.zip".into(), Ok(40 * 1024 * 1024))]);
     let token = match out.as_slice() {
         [Out::Page(env)] if env.t == "attach.added" => {
             let f = &env.b.as_ref().unwrap()["files"][0];

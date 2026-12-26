@@ -841,15 +841,15 @@ impl AppWindow {
         let _ = self.to_shell.send(ShellIn::Folder(path));
     }
 
-    /// The files picked with the chat page's "+" (none when the picker was closed): the chat's
-    /// pane keeps each file there by its path (with its size) for the next message and tells the
-    /// page. A path that is no file is left out.
+    /// The paths picked with the chat page's "+" (none when the picker was closed: the page is
+    /// told nothing): the chat's pane keeps each file there by its path for the next message
+    /// and tells the page; a folder, or a path with nothing there, is refused.
     pub(crate) fn files_picked(&mut self, paths: Vec<String>) {
-        let files: Vec<(String, u64)> = paths
+        let files: Vec<(String, fa_chat_pane::attach::Found)> = paths
             .into_iter()
-            .filter_map(|p| {
-                let meta = std::fs::metadata(&p).ok().filter(|m| m.is_file())?;
-                Some((p, meta.len()))
+            .map(|p| {
+                let found = fa_chat_pane::attach::found(&p);
+                (p, found)
             })
             .collect();
         report("files_picked", json!({"count": files.len()}));

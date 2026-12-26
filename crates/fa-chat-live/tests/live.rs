@@ -244,7 +244,7 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
 
         // Files picked with the page's "+": the page is told each one's token (attach.added).
         let picked = folder.join("notes.pdf").display().to_string();
-        page_tx.send(PageIn::Picked(vec![(picked, 7)])).unwrap();
+        page_tx.send(PageIn::Picked(vec![(picked, Ok(7))])).unwrap();
         let added = post(&mut post_rx).await;
         assert_eq!(added.t, "attach.added");
         assert_eq!(added.b.unwrap()["files"][0]["name"], "notes.pdf");
