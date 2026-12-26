@@ -140,6 +140,8 @@ pub struct Shell {
     pub pick: Option<String>,
     /// The history's period in days (v2's 1, 7 or 30).
     pub days: u32,
+    /// The shown chat's right panel (v2's `areaData.detail`, [`detail`]); null until read.
+    pub detail: Value,
 }
 
 impl Default for Shell {
@@ -153,6 +155,7 @@ impl Default for Shell {
             history: Vec::new(),
             pick: None,
             days: 7,
+            detail: Value::Null,
         }
     }
 }
@@ -382,7 +385,7 @@ impl Shell {
                 "route": match self.route { Route::Chat => "chat", Route::History => "history" },
                 "chat": self.shown,
                 "held": [],
-                "detail": null,
+                "detail": self.detail,
                 "history": match self.route {
                     Route::Chat => Value::Null,
                     Route::History => self.history_data(),
@@ -799,6 +802,83 @@ pub fn new_done(error: Option<&str>) -> Value {
         None => area_msg(json!({"op": "newDone", "ok": true})),
         Some(e) => area_msg(json!({"op": "newDone", "ok": false, "error": e})),
     }
+}
+
+/// Lines `new_text` adds and `old_text` loses: what differs once the lines both start and end
+/// with are set aside (an edit's diff is the part of the file it changed).
+pub fn diff_lines(old_text: &str, new_text: &str) -> (u64, u64) {
+    let old: Vec<&str> = old_text.lines().collect();
+    let new: Vec<&str> = new_text.lines().collect();
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..]
+        .iter()
+        .rev()
+        .zip(new[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    (
+        (new.len() - head - tail) as u64,
+        (old.len() - head - tail) as u64,
+    )
+}
+
+/// What a chat's edits changed, file by file (v2's `detail.changes`, the right panel's
+/// "Değişiklikler"): `{path, dir, name, add, del}` from the tool items' diffs, the file changed
+/// last first; `dir` is the folder within `cwd` (with its "/", empty at its top) or the whole
+/// one outside it.
+pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
+    // path -> (added, removed, the n of its last change)
+    let mut files: Vec<(String, u64, u64, u64)> = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let at = item["n"].as_u64().unwrap_or(i as u64);
+        for d in item["diffs"].as_array().into_iter().flatten() {
+            let Some(path) = d["path"].as_str().filter(|p| !p.is_empty()) else {
+                continue;
+            };
+            let (add, del) = diff_lines(
+                d["oldText"].as_str().unwrap_or(""),
+                d["newText"].as_str().unwrap_or(""),
+            );
+            match files.iter_mut().find(|f| f.0 == path) {
+                Some(f) => {
+                    f.1 += add;
+                    f.2 += del;
+                    f.3 = f.3.max(at);
+                }
+                None => files.push((path.to_string(), add, del, at)),
+            }
+        }
+    }
+    files.sort_by_key(|f| std::cmp::Reverse(f.3));
+    let top = cwd.trim_end_matches('/');
+    files
+        .into_iter()
+        .map(|(path, add, del, _)| {
+            let inside = path
+                .strip_prefix(top)
+                .filter(|r| !top.is_empty() && r.starts_with('/'))
+                .map(|r| &r[1..]);
+            let shown = inside.unwrap_or(&path);
+            let (dir, name) = match shown.rfind('/') {
+                Some(i) => (&shown[..=i], &shown[i + 1..]),
+                None => ("", shown),
+            };
+            json!({ "path": path, "dir": dir, "name": name, "add": add, "del": del })
+        })
+        .collect()
+}
+
+/// The shown chat's right panel as v2 reads it (`areaData.detail`): its changed files; the
+/// previews, subagents and terminal are not filled.
+pub fn detail(chat: &str, changes: Vec<Value>) -> Value {
+    json!({
+        "id": chat,
+        "files": [],
+        "changes": changes,
+        "subagents": [],
+        "terminal": [],
+        "select": null,
+    })
 }
 
 #[cfg(test)]
