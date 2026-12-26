@@ -201,6 +201,31 @@ impl Run {
     }
 }
 
+/// Presses the list's "+ Yeni ajan" once the page has drawn it and waits for its dialog. The
+/// list's column draws it a moment after the window is ready, later on a loaded machine: a
+/// test that looks for it once right after `ready` misses it. The events' count before the
+/// press.
+fn new_agent(r: &Run) -> Result<u64, String> {
+    const FIND: &str = "[...document.querySelectorAll('#root button')]\
+                        .find(b => b.textContent.includes('Yeni ajan'))";
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": "#root",
+            "until": format!("return {FIND} ? true : null;"), "timeout_ms": 20000}),
+    )
+    .map_err(|e| format!("no \"Yeni ajan\" drawn: {e}"))?;
+    let after = r.seq()?;
+    let js = format!("const b = {FIND}; if (!b) return 'none'; b.click(); return 'pressed';");
+    let pressed = r.call("island.eval", json!({"island": "shell", "js": js}))?;
+    if pressed != "pressed" {
+        return Err(format!(
+            "\"Yeni ajan\" went before it was pressed: {pressed}"
+        ));
+    }
+    r.event("new_agent_dialog", after)?;
+    Ok(after)
+}
+
 /// Starts a chat from the top bar's account button; the chat's key once its page is ready.
 fn open_chat(r: &Run) -> Result<String, String> {
     // The hub is there and its accounts are drawn as buttons in the native top bar.
@@ -2721,14 +2746,7 @@ fn the_panes_wiring_works_in_the_window() {
         in_shell("#root .ajan .list", "Chat 1")?;
 
         // "Giriş yap": the dialog's foot says how, the command on its own line, selectable.
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         in_shell(".na-modal .foot button.primary", "Giriş yap")?;
         shell("document.querySelector('.na-modal .foot button.primary').click(); return 'ok';")?;
         in_shell(".na-modal .foot .err", "CLAUDE_CONFIG_DIR=")?;
@@ -3064,14 +3082,7 @@ fn the_dialogs_pick_folder_reaches_the_window() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         let after = r.seq()?;
         let pressed = shell(
             "const b = [...document.querySelectorAll('.na-modal button')]\
@@ -3125,14 +3136,7 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         let after = r.seq()?;
         let pressed = shell(
             "const b = [...document.querySelectorAll('.na-modal button')]\
@@ -3693,14 +3697,7 @@ fn the_new_agent_dialog_opens_on_ev_klasoru() {
     let steps = (|| {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let open = || -> Result<Value, String> {
-            let after = r.seq()?;
-            let pressed = shell(
-                "const b = [...document.querySelectorAll('#root button')]\
-                   .find(b => b.textContent.includes('Yeni ajan')); \
-                 if (!b) return 'none'; b.click(); return 'pressed';",
-            )?;
-            assert_eq!(pressed, "pressed");
-            r.event("new_agent_dialog", after)?;
+            new_agent(&r)?;
             r.call(
                 "island.wait_for",
                 json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "timeout_ms": 20000}),
@@ -3804,14 +3801,7 @@ fn a_chat_with_no_folder_picked_works_in_the_home_folder() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         let chosen = shell(
             "const h = [...document.querySelectorAll('.na-modal .where .proj')]\
                .find(c => c.querySelector('.nm') && c.querySelector('.nm').textContent === 'Ev klasörü'); \
@@ -3881,14 +3871,7 @@ fn the_dialog_names_this_computer() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         let here = shell(
             "const k = [...document.querySelectorAll('.na-modal .opts > .k')]\
                .find(k => k.textContent === 'Bilgisayar'); \
@@ -3913,7 +3896,6 @@ fn the_dialog_says_an_account_at_its_limit_is_full() {
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let steps = (|| {
-        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         chat(&r, "merhaba")?;
         send(&r, "hit-limit")?;
         r.call(
@@ -3921,14 +3903,7 @@ fn the_dialog_says_an_account_at_its_limit_is_full() {
             json!({"island": "shell", "selector": "#root .ajan .list .it .l3", "text": "Limit doldu",
                 "timeout_ms": 20000}),
         )?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         // (The accounts are read again as the dialog opens.)
         let card = r
             .call(
@@ -3961,14 +3936,7 @@ fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
     let steps = (|| {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let open_dialog = || -> Result<(), String> {
-            let after = r.seq()?;
-            let pressed = shell(
-                "const b = [...document.querySelectorAll('#root button')]\
-                   .find(b => b.textContent.includes('Yeni ajan')); \
-                 if (!b) return 'none'; b.click(); return 'pressed';",
-            )?;
-            assert_eq!(pressed, "pressed");
-            r.event("new_agent_dialog", after)?;
+            new_agent(&r)?;
             Ok(())
         };
         r.event("hub_ready", 0)?;
@@ -4044,14 +4012,7 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
     let steps = (|| {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let open_dialog = || -> Result<(), String> {
-            let after = r.seq()?;
-            let pressed = shell(
-                "const b = [...document.querySelectorAll('#root button')]\
-                   .find(b => b.textContent.includes('Yeni ajan')); \
-                 if (!b) return 'none'; b.click(); return 'pressed';",
-            )?;
-            assert_eq!(pressed, "pressed");
-            r.event("new_agent_dialog", after)?;
+            new_agent(&r)?;
             Ok(())
         };
         let start = |task: &str| -> Result<Value, String> {
@@ -4188,14 +4149,7 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
     let steps = (|| {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let start_in = |mode: &str, task: &str| -> Result<(), String> {
-            let after = r.seq()?;
-            let pressed = shell(
-                "const b = [...document.querySelectorAll('#root button')]\
-                   .find(b => b.textContent.includes('Yeni ajan')); \
-                 if (!b) return 'none'; b.click(); return 'pressed';",
-            )?;
-            assert_eq!(pressed, "pressed");
-            r.event("new_agent_dialog", after)?;
+            let after = new_agent(&r)?;
             // The modes shown: no "Otomatik" nor "Düzenlemeleri onayla", for Claude (four in v2's
             // markup) and for another tool (two: v2 draws "Her şeyi sor" and "Otomatik" only; a
             // copy of its markup).
@@ -4270,14 +4224,7 @@ fn an_image_pasted_in_the_new_agent_dialog_goes_with_its_first_message() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        let after = new_agent(&r)?;
         let paste = |name: &str, kind: &str| {
             shell(&format!(
                 "const dt = new DataTransfer(); \
@@ -4345,14 +4292,7 @@ fn files_picked_in_the_new_agent_dialog_go_with_its_first_message() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         let after = r.seq()?;
         let pressed = shell(
             "const b = [...document.querySelectorAll('.na-modal .att > button.chip')]\
@@ -4432,14 +4372,7 @@ fn files_dropped_on_the_shell_go_to_the_open_new_agent_dialog() {
         }
         let dropped = r.event("files_dropped", after)?;
         assert_eq!(dropped["island"], "shell", "{dropped}");
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".na-modal textarea.txt", "timeout_ms": 20000}),
@@ -4491,14 +4424,7 @@ fn a_sign_in_in_a_terminal_turns_the_open_dialogs_sign_in_into_start() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         // The foot's main button: "Giriş yap" for an account signed out, else "Başlat".
         let foot = |text: &str| {
             r.call(
@@ -4543,14 +4469,7 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".na-modal .team [role=switch]", "timeout_ms": 20000}),
@@ -4617,14 +4536,7 @@ fn a_team_chats_header_turns_its_team_off_or_stops_it() {
         };
         // A team chat started from the dialog with `task`, shown.
         let start = |task: &str| -> Result<(), String> {
-            let after = r.seq()?;
-            let pressed = shell(
-                "const b = [...document.querySelectorAll('#root button')]\
-                   .find(b => b.textContent.includes('Yeni ajan')); \
-                 if (!b) return 'none'; b.click(); return 'pressed';",
-            )?;
-            assert_eq!(pressed, "pressed");
-            r.event("new_agent_dialog", after)?;
+            let after = new_agent(&r)?;
             in_shell(".na-modal .team [role=switch]", "")?;
             let js = format!(
                 "document.querySelector('.na-modal .team [role=switch]').click(); \
@@ -4730,18 +4642,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         };
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        // (The list column draws its "Yeni ajan" a moment after the window is ready.)
-        r.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": "#root",
-                "until": "return [...document.querySelectorAll('#root button')]\
-                    .some(b => b.textContent.includes('Yeni ajan')) || null;",
-                "timeout_ms": 20000}),
-        )
-        .map_err(|e| format!("no Yeni ajan: {e}"))?;
-        let after = r.seq()?;
-        click("#root button", "Yeni ajan")?;
-        r.event("new_agent_dialog", after)?;
+        let after = new_agent(&r)?;
         keep_states(&r)?;
         in_shell(".na-modal .team [role=switch]", "")?;
         let js = format!(
@@ -4854,14 +4755,7 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         let after = r.seq()?;
         let pressed = shell(
             "const b = [...document.querySelectorAll('.na-modal button')]\
@@ -4951,14 +4845,7 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         // The dialog again, on the repository: the worktree still stands, listed under
         // "Çalışma yeri" with its branch, its work not committed and its open chat. Only shown.
         std::fs::write(std::path::Path::new(&folder).join("draft.txt"), "x").unwrap();
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         let after = r.seq()?;
         shell(
             "[...document.querySelectorAll('.na-modal button')]\
@@ -5019,14 +4906,7 @@ fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".na-modal .nacc .m", "timeout_ms": 10000}),
@@ -5095,14 +4975,7 @@ fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         let foot = || {
             shell(
                 "const f = document.querySelector('.na-modal .foot'); \
@@ -5236,14 +5109,7 @@ fn the_dialog_says_why_a_picked_folder_will_not_do() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         let after = r.seq()?;
         let pressed = shell(
             "const b = [...document.querySelectorAll('.na-modal button')]\
@@ -5329,14 +5195,7 @@ fn the_dialog_goes_on_with_an_earlier_chat_picked_there() {
             "{call}"
         );
 
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".na-modal .att > .menuwrap > button.chip",
@@ -7014,12 +6873,7 @@ fn the_dialogs_error_goes_once_another_folder_is_picked() {
         };
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
-        let after = r.seq()?;
-        shell(
-            "[...document.querySelectorAll('#root button')]\
-               .find((b) => b.textContent.includes('Yeni ajan')).click(); return true;",
-        )?;
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         pick(&gone, "gitti")?;
         std::fs::remove_dir(&gone).unwrap();
         let after = start()?;
@@ -7072,14 +6926,7 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
     let steps = (|| {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         chat(&r, "rate-warning")?;
-        let after = r.seq()?;
-        let pressed = shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find(b => b.textContent.includes('Yeni ajan')); \
-             if (!b) return 'none'; b.click(); return 'pressed';",
-        )?;
-        assert_eq!(pressed, "pressed");
-        r.event("new_agent_dialog", after)?;
+        new_agent(&r)?;
         // (The accounts are read again as the dialog opens.)
         r.call(
             "island.wait_for",
