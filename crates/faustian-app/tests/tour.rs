@@ -332,6 +332,35 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
              .find((o) => o.textContent.trim() === 'Yeniden adlandır').click(); return true;",
         )?;
         d.there("shell", ".fa-rename input")?;
+        // The other chat's name first: the hub refuses it. The box stays open and says why
+        // as an alert, in the page's language and without the hub call's name; the name can
+        // be written again.
+        d.shell(
+            "const i = document.querySelector('.fa-rename input'); i.value = 'Chat 2'; \
+             i.dispatchEvent(new Event('input', { bubbles: true })); \
+             [...document.querySelectorAll('.fa-rename button')]\
+               .find((b) => b.textContent.trim() === 'Kaydet').click(); return true;",
+        )?;
+        let refused = text_in(d, "shell", ".fa-rename [role=\"alert\"]", "Chat 2")?;
+        assert_eq!(
+            refused, "\"Chat 2\" başka bir sohbetin adı. Başka bir ad seç.",
+            "the rename box says why"
+        );
+        let seen = d.call("tree", json!({}))?.to_string();
+        assert!(
+            !seen.contains("chat.rename"),
+            "the top bar shows the hub call's name: {seen}"
+        );
+        assert_eq!(
+            d.shell(
+                "const a = document.activeElement; \
+                 return [a.tagName, !!a.closest('.fa-rename'), \
+                   [...document.querySelectorAll('#root .inbox .list > .it .nm')]\
+                     .map((n) => n.textContent).sort()];"
+            )?,
+            json!(["INPUT", true, ["Chat 1", "Chat 2"]]),
+            "focus is in the box again and no name changed"
+        );
         d.shell(
             "const i = document.querySelector('.fa-rename input'); i.value = 'Ödeme akışı'; \
              i.dispatchEvent(new Event('input', { bubbles: true })); \
