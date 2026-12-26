@@ -15,3 +15,23 @@ publish = false
 [workspace.dependencies]
 gpui = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "x11"] }
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "x11"] }
+
+# The PNG crates optimised in debug builds too: tests that read and write pictures (look.rs,
+# the driver's snapshots and window renders) spend most of their time in them otherwise. The
+# release build is not affected.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+[profile.dev.package.adler2]
+opt-level = 3
+[profile.dev.package.simd-adler32]
+opt-level = 3
