@@ -127,12 +127,15 @@ pub async fn run(
                 Some(ShellIn::Continue(chat)) => outs = pane.go_on(&chat),
                 Some(ShellIn::Accounts) => outs = pane.read_accounts(),
                 Some(ShellIn::Folder(path)) => {
-                    // Whether it is in a git repository (a look on the disk, off this task).
-                    let git = match path.clone() {
-                        Some(p) => tokio::task::spawn_blocking(move || in_git(&p)).await.unwrap_or(false),
-                        None => false,
+                    // Whether it is in a git repository, and its real path (a look on the disk,
+                    // off this task).
+                    let (git, real) = match path.clone() {
+                        Some(p) => tokio::task::spawn_blocking(move || (in_git(&p), real_path(&p)))
+                            .await
+                            .unwrap_or((false, None)),
+                        None => (false, None),
                     };
-                    outs = pane.folder_picked_in(path, git)
+                    outs = pane.folder_picked_real(path, git, real)
                 }
                 None => return,
             },
@@ -220,9 +223,35 @@ pub fn in_git(folder: &str) -> bool {
         .any(|a| a.join(".git").exists())
 }
 
+/// `folder`'s real path, links resolved (git names a repository so: the hub's worktrees say
+/// theirs that way); none when it cannot be read.
+pub fn real_path(folder: &str) -> Option<String> {
+    std::fs::canonicalize(folder)
+        .ok()
+        .map(|p| p.display().to_string())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::in_git;
+    use super::{in_git, real_path};
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_through_a_link_has_its_real_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = std::fs::canonicalize(dir.path()).unwrap().join("repo");
+        std::fs::create_dir(&real).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(
+            real_path(&link.display().to_string()),
+            Some(real.display().to_string())
+        );
+        assert_eq!(
+            real_path(&dir.path().join("gone").display().to_string()),
+            None
+        );
+    }
 
     #[test]
     fn a_folder_in_a_repository_is_in_git_and_one_outside_is_not() {

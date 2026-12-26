@@ -153,6 +153,10 @@ pub struct Shell {
     /// Folders picked in the dialog that are in a git repository (the host looked): v2 offers a
     /// new worktree in them though the hub does not list them.
     pub git_picked: Vec<String>,
+    /// Folders picked in the dialog with their real paths (links resolved, as git names the
+    /// repository of the hub's worktrees), where the host gave one: a picked folder's standing
+    /// worktrees are found by either.
+    pub real_paths: Vec<(String, String)>,
     /// `places.list`'s worktrees, the ones the hub made for chats (`{folder, branch, repo, …}`),
     /// as last read: a chat working in one shows its repository and branch.
     pub worktrees: Vec<Value>,
@@ -178,6 +182,7 @@ impl Default for Shell {
             detail: Value::Null,
             places: Vec::new(),
             git_picked: Vec::new(),
+            real_paths: Vec::new(),
             worktrees: Vec::new(),
             here: String::new(),
             setup: Vec::new(),
@@ -652,7 +657,8 @@ impl Shell {
     /// for it (one is only for a git folder), unless it was picked and is in a repository (its
     /// branch then "", v2's "git", the worktree made from HEAD).
     pub fn place_card(&self, path: &str) -> Value {
-        self.places
+        let mut card = self
+            .places
             .iter()
             .find(|p| p["path"] == path)
             .cloned()
@@ -662,7 +668,53 @@ impl Shell {
                     card["branch"] = json!("");
                 }
                 card
+            });
+        let standing = self.standing_worktrees(path);
+        if !standing.is_empty() {
+            card["worktrees"] = json!(standing);
+        }
+        card
+    }
+
+    /// The worktrees the hub made of the repository `path` is in (its top or a folder under it),
+    /// still on the disk, as the dialog shows them under "Çalışma yeri" (the app's
+    /// `worktree.js`): the worktree's folder name, its branch, whether it holds work not
+    /// committed, how many commits only its branch has, how many open chats work in it. Only
+    /// shown; nothing removes one.
+    pub fn standing_worktrees(&self, path: &str) -> Vec<Value> {
+        let real = self
+            .real_paths
+            .iter()
+            .find(|(p, _)| p == path)
+            .map(|(_, r)| r.as_str());
+        let paths: Vec<&str> = [Some(path), real]
+            .into_iter()
+            .flatten()
+            .map(|p| p.trim_end_matches('/'))
+            .collect();
+        self.worktrees
+            .iter()
+            .filter(|w| {
+                w["repo"].as_str().is_some_and(|repo| {
+                    let repo = repo.trim_end_matches('/');
+                    !repo.is_empty()
+                        && paths
+                            .iter()
+                            .any(|p| *p == repo || p.starts_with(&format!("{repo}/")))
+                })
             })
+            .map(|w| {
+                let folder = w["folder"].as_str().unwrap_or("");
+                json!({
+                    "name": place(folder)["name"],
+                    "folder": folder,
+                    "branch": w["branch"].as_str().unwrap_or(""),
+                    "uncommitted": w["uncommitted"] == true,
+                    "unmerged": w["unmerged"].as_u64().unwrap_or(0),
+                    "chats": w["chats"].as_u64().unwrap_or(0),
+                })
+            })
+            .collect()
     }
 
     /// The worktree the hub made that `folder` is in (the worktree's own folder or one under it).

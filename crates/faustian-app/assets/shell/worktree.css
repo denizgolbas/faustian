@@ -1,2 +1,10 @@
 /* worktree.js: the branch line under a chat's row in v2's list. */
 .ajanlar.ajan .it .l4.fa-branch { font-family: var(--mono); }
+/* worktree.js: the worktrees still standing, under the new agent dialog's "Çalışma yeri". */
+.na-modal .opts > .fa-wts { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.na-modal .fa-wts .fa-wts-t { font-size: 11.5px; color: var(--tx3); }
+.na-modal .fa-wts .fa-wt { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; }
+.na-modal .fa-wts .fa-wt-nm { color: var(--tx); flex: none; }
+.na-modal .fa-wts .fa-wt-br { font-family: var(--mono); color: var(--tx2); flex: none; }
+.na-modal .fa-wts .fa-wt-s { color: var(--tx3); font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.na-modal .fa-wts .fa-wt-s.dirty { color: var(--a-amber); }

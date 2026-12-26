@@ -2666,6 +2666,8 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
 /// repository has no such choice): the hub makes a new worktree of the folder's repository, with
 /// a branch of its own naming (so v2's field for a branch name is not shown), and the chat works
 /// there; its card names the repository and that branch, and its row in the list the branch.
+/// Opened again on the repository, the dialog lists the worktree still standing (its branch, its
+/// work not committed, its chat); nothing there removes it.
 #[test]
 fn the_dialogs_new_worktree_is_where_the_chat_works() {
     let s = Scratch::new();
@@ -2787,6 +2789,60 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
             "return String(document.querySelectorAll('#root .ajan .list .it .fa-branch').length);",
         )?;
         assert_eq!(lines, "1", "one chat works in a worktree");
+
+        // The dialog again, on the repository: the worktree still stands, listed under
+        // "Çalışma yeri" with its branch, its work not committed and its open chat. Only shown.
+        std::fs::write(std::path::Path::new(&folder).join("draft.txt"), "x").unwrap();
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let after = r.seq()?;
+        shell(
+            "[...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')).click(); return 'pressed';",
+        )?;
+        r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": repo.display().to_string()}))?;
+        let row = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".na-modal .opts > .wt + .fa-wts-k + .fa-wts .fa-wt",
+                    "text": "faustian/repo-", "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the dialog does not list the worktree still standing: {e}"))?;
+        let row = row["text"].as_str().unwrap_or_default().to_string();
+        assert!(
+            row.starts_with("repo-")
+                && row.contains("kaydedilmemiş iş var")
+                && row.contains("1 sohbet"),
+            "{row}"
+        );
+        let title =
+            shell("return document.querySelector('.na-modal .fa-wts .fa-wts-t').textContent;")?;
+        assert_eq!(title, "Duran worktree'ler");
+        let buttons =
+            shell("return document.querySelectorAll('.na-modal .fa-wts button').length;")?;
+        assert_eq!(buttons, 0, "nothing there removes a worktree");
+        // A folder in no repository: no list.
+        let after = r.seq()?;
+        shell(
+            "[...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')).click(); return 'pressed';",
+        )?;
+        r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": plain.display().to_string()}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+                "text": "plain", "timeout_ms": 10000}),
+        )?;
+        let listed = shell("return !!document.querySelector('.na-modal .fa-wts');")?;
+        assert_eq!(listed, false, "{listed}");
         Ok(())
     })();
     r.end(steps, "quit");
