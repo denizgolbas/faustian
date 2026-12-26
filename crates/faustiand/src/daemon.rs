@@ -36,11 +36,11 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
     let mut hub = match faustian_hub_life::Hub::begin(root, &info, &SystemClock) {
         Ok(Begin::Owner(h)) => h,
         Ok(Begin::AlreadyRunning { pid, state }) => {
-            eprintln!("faustiand: already running (pid {pid:?}, {state:?})");
+            crate::errln!("faustiand: already running (pid {pid:?}, {state:?})");
             return 0;
         }
         Err(e) => {
-            eprintln!("faustiand: cannot start: {e}");
+            crate::errln!("faustiand: cannot start: {e}");
             return 1;
         }
     };
@@ -58,7 +58,7 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
     {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("faustiand: {e}");
+            crate::errln!("faustiand: {e}");
             return 1;
         }
     };
@@ -119,14 +119,14 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
             match hub.stop() {
                 Ok(()) => 0,
                 Err(e) => {
-                    eprintln!("faustiand: stopping: {e}");
+                    crate::errln!("faustiand: stopping: {e}");
                     1
                 }
             }
         }
         Err(e) => {
             say("failed", json!({"error": e.to_string()}));
-            eprintln!("faustiand: {e}");
+            crate::errln!("faustiand: {e}");
             1
         }
     }

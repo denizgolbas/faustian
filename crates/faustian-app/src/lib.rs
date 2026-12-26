@@ -8,6 +8,26 @@
 
 use std::time::Duration;
 
+/// A line on stdout, as `println!` writes it, but a stdout that is closed (the runner or the
+/// terminal that started the app gone) takes nothing and stops nothing: `println!` would
+/// panic there, and in a callback of the system's that cannot unwind the app would abort.
+#[macro_export]
+macro_rules! outln {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout().lock(), $($t)*);
+    }};
+}
+
+/// [`outln!`] for stderr (`eprintln!`'s place).
+#[macro_export]
+macro_rules! errln {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr().lock(), $($t)*);
+    }};
+}
+
 pub mod chat;
 pub mod focus;
 pub mod hub;
@@ -39,7 +59,7 @@ pub fn exit_backstop(at: Duration, exit: impl FnOnce() + Send + 'static) {
             exit();
         })
         .map(drop)
-        .unwrap_or_else(|e| eprintln!("exit backstop: {e}"));
+        .unwrap_or_else(|e| errln!("exit backstop: {e}"));
 }
 
 #[derive(Debug, Default, PartialEq)]

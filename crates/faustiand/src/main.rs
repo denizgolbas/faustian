@@ -11,9 +11,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 fn usage(e: &str) -> ExitCode {
-    eprintln!("faustiand: {e}");
-    eprintln!("usage: faustiand [--detach] [--idle-ms N] [--home DIR]");
-    eprintln!(
+    faustiand::errln!("faustiand: {e}");
+    faustiand::errln!("usage: faustiand [--detach] [--idle-ms N] [--home DIR]");
+    faustiand::errln!(
         "       faustiand ask [--account ID] [--folder DIR] [--timeout-s N] [--home DIR] TEXT"
     );
     ExitCode::from(2)

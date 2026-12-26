@@ -132,7 +132,7 @@ impl Island {
     /// [`Island::try_post`], with a refusal written to stderr.
     pub fn post(&self, script: &str) {
         if !self.try_post(script) {
-            eprintln!("fa-island-host: island call failed");
+            errln!("fa-island-host: island call failed");
         }
     }
 
@@ -143,7 +143,7 @@ impl Island {
             .evaluate_script_with_callback(js, done)
             .is_err()
         {
-            eprintln!("fa-island-host: island read failed");
+            errln!("fa-island-host: island read failed");
         }
     }
 
