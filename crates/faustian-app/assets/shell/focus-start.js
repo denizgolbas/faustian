@@ -97,6 +97,12 @@
   let view = null; // "hs" while the history view is shown, else "main"
   let before = null; // where focus was when the history view opened
   let landing = false; // the history view opened and its list was not there yet
+  // Focus was put back on a stop counted from its part's first one, after v2 drew the part
+  // anew: `{ spot, el }`. Other scripts add their own stops to what v2 drew (the app's options
+  // in a row's menu, "Devret" in the chat's header) and their observers run after this one, so
+  // the count is made again each time the page changes, until the user moves.
+  let owed = null;
+  let putting = false; // this script is putting focus back: it is no move of the user's
 
   function spotOf(el) {
     if (!el || !el.closest) return null;
@@ -201,12 +207,21 @@
     if (show) row.scrollIntoView({ block: "nearest" });
   }
 
+  // Focus back on the stop `s` names, which is `el` as the page is now. `spot` stays what it
+  // was: the stop may be further on than the part has stops yet (see `owed`).
+  function putBack(s, el) {
+    owed = { spot: s, el };
+    putting = true;
+    el.focus({ preventScroll: true });
+    putting = false;
+  }
+
   // Focus into a layer: where it was in it, else its first stop.
   function into(L) {
     const all = stops(L);
     const was = spot && spot.layer === layerOf(L) ? all[Math.min(spot.index, all.length - 1)] : null;
-    const el = was || all[0];
-    if (el) el.focus({ preventScroll: true });
+    if (was) putBack(spot, was);
+    else if (all[0]) all[0].focus({ preventScroll: true });
   }
 
   // The first screen's command lines (what to install, how to sign in: the app's firstrun.js)
@@ -266,9 +281,16 @@
       // not leave the view.)
       const back = shown === "hs" ? document.querySelector("#root .hs .hs-cen button.iconbtn") : null;
       const first = () => all[at] || back || (column && stops(column)[0]);
-      const el = spot ? find(spot) || (spot.row ? first() : null) : first();
+      const there = spot ? find(spot) : null;
+      const el = spot ? there || (spot.row ? first() : null) : first();
       if (el && el.matches(ROWS)) toRow(el);
+      else if (el && el === there) putBack(spot, el);
       else if (el) el.focus({ preventScroll: true });
+    }
+    // The part may have more stops now than when focus was put back: the same count again.
+    if (owed && document.activeElement === owed.el) {
+      const el = find(owed.spot);
+      if (el && el !== owed.el) putBack(owed.spot, el);
     }
     F.refresh();
   }
@@ -287,6 +309,8 @@
   }
 
   document.addEventListener("focusin", (e) => {
+    if (putting) return;
+    owed = null;
     const L = layer();
     if (L && !L.contains(e.target) && !e.target.hasAttribute("data-faustian-sentinel")) into(L);
     else seen(e.target);
@@ -296,6 +320,7 @@
     "mousedown",
     (e) => {
       landing = false;
+      owed = null;
       seen(e.target.closest ? e.target.closest(STOPS) : null);
     },
     true,
@@ -329,6 +354,7 @@
   document.addEventListener("keydown", (e) => {
     // A key says where focus is, too.
     landing = false;
+    owed = null;
     seen(e.target);
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const chord = F.chordOf(e);
