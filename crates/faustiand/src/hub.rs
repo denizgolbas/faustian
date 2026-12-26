@@ -62,7 +62,9 @@
 //!   models, model, levels, level, limit?, resetsAt?}]}` (folders
 //!   under `<root>/accounts`); one not signed in has `signIn: {command, then}`, the command to
 //!   paste in a terminal and what to type in it after (`/login`); one whose last turn stopped
-//!   at its usage limit has `limit: true` (and `resetsAt`, ms, when the agent said) until then.
+//!   at its usage limit has `limit: true` (and `resetsAt`, ms, when the agent said) until then;
+//!   `rateLimit {status, type?, utilization?, resetsAt?, seenAt}`: what its agents last said of
+//!   its rate limit (Claude Code's rate limit events), since the hub started.
 //!   A root with no account folder yet gets the default one, `claude` (its folder made, not
 //!   signed in), so the sign-in command is there from the first start
 //! - `chats.list` → `ChatSummary` rows of the open chats
@@ -710,11 +712,20 @@ fn at_the_limit(chat: &Chat, n: Notice, error: &str) -> Notice {
     Notice::new("usage_limit", args, text)
 }
 
-/// A turn ended on `error` (or its agent's last words): on the usage limit, or cut off.
-fn stopped_by(e: &mut Entry, error: &str) {
-    if limit::is_limit_error(error) {
-        e.chat
-            .set_stop("limit", limit::resets_at(error, Timestamp::now()));
+/// A turn ended on `error` (or its agent's last words; `data`, its error's data): on the usage
+/// limit, or cut off. The limit's reset from what Claude Code said of it when it says one, else
+/// from the words.
+fn stopped_by(e: &mut Entry, error: &str, data: &Value) {
+    let now = Timestamp::now();
+    let said = limit::rate_limit(&data["rateLimit"], now);
+    if let Some(rl) = &said {
+        e.chat.rate_limit = Some(rl.clone());
+    }
+    if data["errorKind"] == "rate_limit" || limit::is_limit_error(error) {
+        let at = said
+            .and_then(|rl| rl["resetsAt"].as_i64())
+            .or_else(|| limit::resets_at(error, now));
+        e.chat.set_stop("limit", at);
     } else {
         e.chat.set_stop("interrupted", None);
     }
@@ -2461,10 +2472,10 @@ impl Hub {
                         team_ops::answer_out(e, reply);
                         end_turn(e)
                     }
-                    AgentEvent::TurnFailed { error, .. } => {
+                    AgentEvent::TurnFailed { error, data, .. } => {
                         cancel_perms(e);
                         e.chat.close_open();
-                        stopped_by(e, &error);
+                        stopped_by(e, &error, &data);
                         end_tools(e);
                         let n = Notice::new(
                             "turn_failed",
@@ -2479,7 +2490,7 @@ impl Hub {
                     AgentEvent::Exited { .. } if e.session.agent.is_none() => false,
                     AgentEvent::Exited { code, stderr_tail } => {
                         if e.session.busy || limit::is_limit_error(&stderr_tail) {
-                            stopped_by(e, &stderr_tail);
+                            stopped_by(e, &stderr_tail, &Value::Null);
                         }
                         if e.session.busy {
                             team_ops::answer_out(e, "(its agent stopped during the turn)".into());
@@ -2518,6 +2529,13 @@ impl Hub {
                             (update["used"].as_u64(), update["size"].as_u64())
                         {
                             e.chat.set_usage(used, size);
+                        }
+                        // What Claude Code says of the account's rate limit rides along.
+                        if let Some(rl) = limit::rate_limit(
+                            &update["_meta"]["_claude/rateLimit"],
+                            Timestamp::now(),
+                        ) {
+                            e.chat.rate_limit = Some(rl);
                         }
                         false
                     }
@@ -2889,7 +2907,8 @@ impl Hub {
     /// else another account's (all are Claude Code; v2's new agent dialog does the same). An
     /// account whose last turn to end stopped at its usage limit has `limit: true` and the
     /// `resetsAt` its agent said, until that time passes or a later turn ends otherwise (no
-    /// usage read from Anthropic: that needs the account's token).
+    /// usage read from Anthropic: that needs the account's token). `rateLimit`: what its agents
+    /// last said of its rate limit ([`limit::rate_limit`]), since the hub started.
     fn accounts(&self) -> Vec<Value> {
         let mut rows = agent::list_accounts(&self.root);
         // A root with no account yet has the default one, not signed in, so the first screen
@@ -2954,6 +2973,15 @@ impl Hub {
                 if let Some(at) = e.chat.resets_at {
                     row["resetsAt"] = json!(at);
                 }
+            }
+            // What its agents last said of its rate limit (none read from the service).
+            if let Some(rl) = chats
+                .values()
+                .filter(|e| e.chat.account == id)
+                .filter_map(|e| e.chat.rate_limit.as_ref())
+                .max_by_key(|rl| rl["seenAt"].as_i64().unwrap_or(0))
+            {
+                row["rateLimit"] = rl.clone();
             }
         }
         rows

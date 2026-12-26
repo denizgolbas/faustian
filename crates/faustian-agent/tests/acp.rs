@@ -247,7 +247,7 @@ fn fake_agent() {
                     }
                     "error" => send(
                         &mut out,
-                        json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "nope"}}),
+                        json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "nope", "data": {"why": "a test"}}}),
                     ),
                     // Says it has the prompt, then waits for session/cancel.
                     "wait" => {
@@ -644,7 +644,8 @@ async fn an_error_answer_fails_the_turn() {
         other => panic!("{other:?}"),
     }
     assert!(drain(&mut events).iter().any(|e| matches!(e,
-        AgentEvent::TurnFailed { session, error } if session == &s && error.contains("nope"))));
+        AgentEvent::TurnFailed { session, error, data }
+            if session == &s && error.contains("nope") && data == &serde_json::json!({"why": "a test"}))));
     agent.shutdown().await;
 }
 

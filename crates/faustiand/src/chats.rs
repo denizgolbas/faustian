@@ -111,6 +111,9 @@ pub struct Chat {
     /// came back from disk); with "limit", when the limit opens again (ms), if the agent said.
     pub stop: Option<&'static str>,
     pub resets_at: Option<i64>,
+    /// What its agent last said of the account's rate limit ([`crate::limit::rate_limit`]);
+    /// kept in memory only.
+    pub rate_limit: Option<Value>,
     /// Failed while its agent was starting, so no turn ran (not cut short): the code of the
     /// notice that says why (`sign_in_needed`, `agent_did_not_start`…). Gone once the chat is
     /// anything but failed; not saved (a chat back from disk is idle, its next message starts
@@ -182,6 +185,7 @@ impl Chat {
             options: Vec::new(),
             stop: None,
             resets_at: None,
+            rate_limit: None,
             not_started: None,
             queued: Vec::new(),
             queued_attachments: Vec::new(),

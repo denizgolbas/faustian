@@ -649,6 +649,14 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
     });
     same::<AccountsListData>(&answer, "accounts.list");
     assert_eq!(check_data("accounts.list", Some(&answer)), "");
+    // What its agents last said of its rate limit rides in the row.
+    let said = serde_json::json!({"accounts": [{"id": "claude", "label": "claude",
+        "limit": true, "resetsAt": 1830297600000i64,
+        "rateLimit": {"status": "rejected", "type": "seven_day", "resetsAt": 1830297600000i64,
+            "seenAt": 1800000000000i64}}]});
+    same::<AccountsListData>(&said, "accounts.list with a rate limit");
+    assert_eq!(check_data("accounts.list", Some(&said)), "");
+    assert!(list.description.contains("rateLimit"));
     let older = serde_json::json!({"accounts": []});
     same::<AccountsListData>(&older, "accounts.list without setup");
     assert_eq!(check_data("accounts.list", Some(&older)), "");

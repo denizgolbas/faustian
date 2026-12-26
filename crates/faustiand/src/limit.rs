@@ -4,7 +4,10 @@
 //! "rate limit", "quota"). Running out of balance or credit is not a limit that opens again.
 //!
 //! The hub reads no account's usage from the service (that needs its sign-in token), so the
-//! time comes from these words only, and is left out when they give none.
+//! time comes from what the agent says only, and is left out when it says none. Claude's
+//! adapter says more than words: Claude Code's rate limit events (`_claude/rateLimit` in a
+//! `usage_update`'s `_meta`, and `rateLimit` in a turn's error data when the limit refused
+//! it): [`rate_limit`] keeps what they say.
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -50,6 +53,28 @@ static RESETS: LazyLock<Regex> = LazyLock::new(|| {
 const MONTHS: [&str; 12] = [
     "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
 ];
+
+/// What Claude Code said of its account's rate limit (`SDKRateLimitInfo`: `status` allowed,
+/// allowed_warning or rejected; `rateLimitType`, `utilization`, `resetsAt`), as the hub keeps
+/// it: `{status, type?, utilization?, resetsAt? (ms), seenAt (ms)}`; none without a status.
+pub fn rate_limit(info: &serde_json::Value, now: Timestamp) -> Option<serde_json::Value> {
+    let status = info["status"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 40)?;
+    let mut v = serde_json::json!({"status": status, "seenAt": now.as_millisecond()});
+    if let Some(t) = info["rateLimitType"].as_str().filter(|t| t.len() <= 40) {
+        v["type"] = serde_json::json!(t);
+    }
+    if let Some(u) = info["utilization"].as_f64() {
+        v["utilization"] = serde_json::json!(u);
+    }
+    if let Some(at) = info["resetsAt"].as_f64().filter(|a| *a > 0.0) {
+        // Seconds, as Claude Code gives it (a time in ms is taken as it is).
+        let ms = if at < 1e11 { at * 1000.0 } else { at };
+        v["resetsAt"] = serde_json::json!(ms as i64);
+    }
+    Some(v)
+}
 
 /// Whether a turn's error is the usage limit (its last line: what comes before is often
 /// retries that later passed).
@@ -125,6 +150,36 @@ pub fn resets_at(text: &str, now: Timestamp) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rate_limit_event_is_kept_as_it_says_with_its_reset_in_ms() {
+        let now = Timestamp::from_millisecond(1_800_000_000_000).unwrap();
+        let info = serde_json::json!({"status": "allowed_warning", "rateLimitType": "five_hour",
+            "utilization": 0.8, "resetsAt": 1830297600, "overageStatus": "allowed"});
+        assert_eq!(
+            rate_limit(&info, now),
+            Some(
+                serde_json::json!({"status": "allowed_warning", "type": "five_hour",
+                "utilization": 0.8, "resetsAt": 1830297600000i64, "seenAt": 1_800_000_000_000i64})
+            )
+        );
+        assert_eq!(
+            rate_limit(
+                &serde_json::json!({"status": "rejected", "resetsAt": 1830297600000i64}),
+                now
+            )
+            .unwrap()["resetsAt"],
+            1830297600000i64,
+            "a time in ms stays"
+        );
+        for none in [
+            serde_json::json!(null),
+            serde_json::json!({"resetsAt": 5}),
+            serde_json::json!({"status": ""}),
+        ] {
+            assert_eq!(rate_limit(&none, now), None, "{none}");
+        }
+    }
 
     fn ts(s: &str) -> Timestamp {
         s.parse().unwrap()

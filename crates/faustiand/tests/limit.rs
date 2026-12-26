@@ -208,3 +208,83 @@ async fn last_notice(c: &HubClient, chat: &str) -> Value {
         .cloned()
         .expect("a notice")
 }
+
+/// The account's row in `accounts.list`.
+async fn account(c: &HubClient, id: &str) -> Value {
+    let r = c.call_raw("accounts.list", json!({})).await.unwrap();
+    r["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("no account {id}: {r}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_says_what_its_agent_last_said_of_its_rate_limit() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "hello"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    row_until(&c, &chat, |r| r["outcome"] == "done").await;
+    assert!(
+        account(&c, "claude").await.get("rateLimit").is_none(),
+        "nothing said yet"
+    );
+
+    // A warning in a usage update: kept as it said, its reset in ms; no limit yet.
+    send(&c, &chat, "rate-warning").await;
+    row_until(&c, &chat, |r| r["outcome"] == "done").await;
+    let row = account(&c, "claude").await;
+    let rl = &row["rateLimit"];
+    assert_eq!(
+        (
+            &rl["status"],
+            &rl["type"],
+            &rl["utilization"],
+            &rl["resetsAt"]
+        ),
+        (
+            &json!("allowed_warning"),
+            &json!("five_hour"),
+            &json!(0.8),
+            &json!(1_830_297_600_000i64)
+        ),
+        "{row}"
+    );
+    assert!(rl["seenAt"].as_i64().is_some_and(|t| t > 0), "{row}");
+    assert!(row.get("limit").is_none(), "{row}");
+
+    // Refused by the limit, said only in the error's data: the turn stopped at the limit, with
+    // the reset Claude Code gave; the account says both.
+    send(&c, &chat, "rate-rejected").await;
+    let summary = row_until(&c, &chat, |r| r["outcome"] == "limit").await;
+    assert_eq!(summary["resetsAt"], 1_830_297_600_000i64);
+    let row = account(&c, "claude").await;
+    assert_eq!(
+        (
+            &row["limit"],
+            &row["resetsAt"],
+            &row["rateLimit"]["status"],
+            &row["rateLimit"]["type"]
+        ),
+        (
+            &json!(true),
+            &json!(1_830_297_600_000i64),
+            &json!("rejected"),
+            &json!("seven_day")
+        ),
+        "{row}"
+    );
+    stop(c, &root).await;
+}
