@@ -1485,7 +1485,8 @@ fn an_image_handed_over_goes_with_the_next_message() {
         (&calls(&out)[0].args, calls(&out)[0].tag),
         (&json!({"chat": CHAT, "text": "yine", "queue": true}), None)
     );
-    // Refused by the hub: the text back in the box.
+    // Refused by the hub: the text back in the box, with the hub's words for why (a refusal
+    // with no code to say in the user's language).
     let back = pane.on_hub(HubIn::Failed {
         op: "chat.send".into(),
         tag: c[0].tag,
@@ -1494,7 +1495,10 @@ fn an_image_handed_over_goes_with_the_next_message() {
     match &back[..] {
         [Out::Page(env)] => {
             assert_eq!(env.t, "chat.draft");
-            assert_eq!(env.b, Some(json!({"text": "bak", "prepend": true})));
+            assert_eq!(
+                env.b,
+                Some(json!({"text": "bak", "prepend": true, "note": "attachment_bad_data"}))
+            );
         }
         _ => panic!("{back:?}"),
     }
