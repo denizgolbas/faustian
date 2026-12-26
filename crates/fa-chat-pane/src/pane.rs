@@ -35,6 +35,10 @@ pub enum HubIn {
         tag: Option<u32>,
         msg: String,
     },
+    /// `accounts.list`'s reply (`{accounts: [...]}`): the accounts the chat can be handed to.
+    Accounts(Value),
+    /// `chat.handover`'s reply (`{chat, nickname, state, from}`): the new chat goes on.
+    HandedOver(Value),
 }
 
 /// A hub call to make. `tag` comes back in [`HubIn::Paged`] / [`HubIn::Failed`].
@@ -72,6 +76,33 @@ pub struct ChatPane {
     /// `chat.page` calls out, by tag.
     paging: Vec<(u32, Paging)>,
     next_tag: u32,
+    /// `accounts.list`'s rows (`[]` until it answers).
+    accounts: Vec<Value>,
+}
+
+/// The page's envelope (never posted to it; the window takes it) saying the chat was handed
+/// over: `{chat, from}`, the new chat to show.
+pub const HANDED_OVER: &str = "chat.handedOver";
+
+/// The accounts v2's page offers to hand the chat to (its account pill's menu, "Başka hesapla" on
+/// a limit): `accounts.list`'s signed-in ones but the chat's own, as `{id, name, color,
+/// noCredit}` (`noCredit`: at its usage limit, `limit`).
+pub fn page_accounts(rows: &[Value], own: &str) -> Value {
+    rows.iter()
+        .filter(|a| a["signedIn"] != json!(false))
+        .filter_map(|a| {
+            let id = a["id"].as_str().filter(|id| !id.is_empty() && *id != own)?;
+            let name = a["label"].as_str().filter(|l| !l.is_empty()).unwrap_or(id);
+            let tool = a["tool"]
+                .as_str()
+                .unwrap_or_else(|| id.split(['-', '_', ':', '.']).next().unwrap_or(id));
+            let mut row = json!({ "id": id, "name": name, "noCredit": a["limit"] == json!(true) });
+            if tool == "claude" {
+                row["color"] = json!(CLAUDE_COLOR);
+            }
+            Some(row)
+        })
+        .collect()
 }
 
 /// Claude's colour (v2's `TOOL_COLORS.claude`).
@@ -348,6 +379,11 @@ pub fn page_item(item: &Value) -> Value {
     Value::Object(out)
 }
 
+/// [`HANDED_OVER`] for the window (not the page's, so not checked against its rows).
+fn handed_over(b: Value) -> Out {
+    Out::Page(Envelope::event(HANDED_OVER, Some(b)))
+}
+
 fn post(env: Envelope) -> Out {
     debug_assert!(
         check_host(&env).is_ok(),
@@ -387,6 +423,7 @@ impl ChatPane {
             page_ready: false,
             paging: Vec::new(),
             next_tag: 1,
+            accounts: Vec::new(),
         }
     }
 
@@ -398,9 +435,24 @@ impl ChatPane {
         self.model.as_ref()
     }
 
-    /// The first call: open the chat.
+    /// The first calls: open the chat, and read the accounts it can be handed to.
     pub fn start(&mut self) -> Vec<Out> {
-        vec![self.subscribe()]
+        vec![
+            self.subscribe(),
+            Out::Hub(Call {
+                op: "accounts.list",
+                args: json!({}),
+                tag: None,
+            }),
+        ]
+    }
+
+    /// The chat's header for the page: [`page_meta`], with the accounts it can be handed to.
+    fn meta_for_page(&self, meta: &Value) -> Value {
+        let mut out = page_meta(meta);
+        let own = meta["account"].as_str().unwrap_or("");
+        out["accounts"] = page_accounts(&self.accounts, own);
+        out
     }
 
     fn subscribe(&self) -> Out {
@@ -453,7 +505,7 @@ impl ChatPane {
                 // The page draws on the full update, so it comes last, with every item held.
                 post(Envelope::event(
                     "chat.update",
-                    Some(json!({ "meta": page_meta(&m.meta), "order": order, "items": chunk, "full": i == last })),
+                    Some(json!({ "meta": self.meta_for_page(&m.meta), "order": order, "items": chunk, "full": i == last })),
                 ))
             })
             .collect()
@@ -470,7 +522,7 @@ impl ChatPane {
             .filter_map(|id| m.by_id(id))
             .map(page_item)
             .collect();
-        let b = json!({ "meta": page_meta(&m.meta), "order": m.order(), "items": items, "full": false });
+        let b = json!({ "meta": self.meta_for_page(&m.meta), "order": m.order(), "items": items, "full": false });
         Some(post(Envelope::event("chat.update", Some(b))))
     }
 
@@ -527,6 +579,16 @@ impl ChatPane {
             // its text, so one sent meanwhile is not taken in its stead.
             "chat.unqueue" => self.queued_call("chat.unqueue", b),
             "chat.steerQueued" => self.queued_call("chat.steer", b),
+            // The account pill's menu and a limit's "Başka hesapla": the chat goes on with the
+            // account the user picked there (none picked: nothing).
+            "chat.handover" => match b["account"].as_str().filter(|a| !a.is_empty()) {
+                Some(account) => vec![Out::Hub(Call {
+                    op: "chat.handover",
+                    args: json!({ "chat": self.chat, "account": account }),
+                    tag: None,
+                })],
+                None => vec![],
+            },
             // chat.rendered, chat.view, chat.draft: nothing for the hub in Ü0.
             _ => vec![],
         }
@@ -622,6 +684,18 @@ impl ChatPane {
                 }
                 None => vec![],
             },
+            HubIn::Accounts(list) => {
+                self.accounts = list["accounts"].as_array().cloned().unwrap_or_default();
+                // Drawn already: its header again, now with them.
+                self.partial(&[]).into_iter().collect()
+            }
+            HubIn::HandedOver(done) => vec![handed_over(json!({
+                "chat": done["chat"],
+                "from": self.chat,
+            }))],
+            HubIn::Failed { op, msg, .. } if op == "chat.handover" => {
+                vec![handed_over(json!({ "from": self.chat, "error": msg }))]
+            }
             HubIn::Failed { tag, msg, .. } => match tag.and_then(|t| self.take_paging(t)) {
                 Some(Paging::Earlier(req)) => vec![post(Envelope::reply_err(
                     &req,

@@ -435,6 +435,24 @@ impl AppWindow {
                 }
             }
             while let Ok(env) = c.posts.try_recv() {
+                // Handed to another account (the user's pick on the page): the new chat is
+                // shown; a refused one is said in the status line. Not the page's.
+                if env.t == fa_chat_pane::pane::HANDED_OVER {
+                    let b = env.b.unwrap_or_default();
+                    match b["chat"].as_str() {
+                        Some(chat) => {
+                            report("chat_handed_over", json!({"chat": chat, "from": b["from"]}));
+                            let _ = self.to_shell.send(ShellIn::Show(chat.to_string()));
+                        }
+                        None => {
+                            let why = b["error"].as_str().unwrap_or("").to_string();
+                            report("chat_handover_failed", json!({"why": why}));
+                            self.status =
+                                format!("{}: {why}", lang::say("devredilemedi", "not handed over"));
+                        }
+                    }
+                    continue;
+                }
                 c.seen.on_post(&env);
                 if let Some(page) = &c.page {
                     page.island.post(&env.to_page_script());
