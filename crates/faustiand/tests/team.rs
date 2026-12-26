@@ -1,0 +1,288 @@
+//! "Ekip" ([`faustiand::team`]): a chat started with `team: true` gets the hub's MCP server
+//! (`faustiand mcp`); through it its agent lists the team chats and reads them, and sees no
+//! other chat. The server reaches the hub over the team socket with a token of the chat's
+//! session, which opens nothing once the session or the hub is gone, and is written nowhere.
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fs")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+/// Sends `text` (none: the chat's first message is on its way) and waits for the agent's answer
+/// to it, once the chat is idle.
+async fn said(c: &HubClient, chat: &str, text: Option<&str>, start: &str) -> String {
+    if let Some(t) = text {
+        c.call_raw("chat.send", json!({"chat": chat, "text": t}))
+            .await
+            .unwrap();
+    }
+    let want = format!("echo: {start}");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let got = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+                .await
+                .unwrap();
+            let said = p["items"].as_array().unwrap().iter().rev().find_map(|i| {
+                i["text"]
+                    .as_str()
+                    .filter(|t| i["kind"] == "agent" && t.starts_with(&want))
+                    .map(str::to_string)
+            });
+            if let Some(s) = said.filter(|_| p["meta"]["state"] == "idle") {
+                return s;
+            }
+        }
+    })
+    .await;
+    match got {
+        Ok(s) => s,
+        Err(_) => {
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 6}))
+                .await
+                .unwrap();
+            panic!("not answered in time: {p}")
+        }
+    }
+}
+
+async fn start(c: &HubClient, folder: &Path, prompt: &str, team: bool) -> String {
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": prompt,
+                "team": team}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    said(c, &chat, None, prompt).await;
+    chat
+}
+
+/// The MCP servers the stand-in's session was given (its `mcp.json`).
+fn servers(folder: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(folder.join("mcp.json")).unwrap()).unwrap()
+}
+
+/// The token in the "faustian" server the stand-in was given.
+fn token_of(folder: &Path) -> String {
+    let s = servers(folder);
+    let env = s[0]["env"].as_array().unwrap();
+    let token = env
+        .iter()
+        .find(|e| e["name"] == "FAUSTIAN_TEAM_TOKEN")
+        .and_then(|e| e["value"].as_str())
+        .unwrap()
+        .to_string();
+    assert_eq!(token.len(), 64, "256 bits");
+    token
+}
+
+/// The team socket's first answer to `token`, said straight to it (as `faustiand mcp` does).
+#[cfg(unix)]
+fn hello(root: &Root, token: &str) -> Value {
+    use std::io::{BufRead, Write};
+    let s = std::os::unix::net::UnixStream::connect(root.path().join("remote/team.sock")).unwrap();
+    let mut w = s.try_clone().unwrap();
+    writeln!(w, "{}", json!({"token": token})).unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(s).read_line(&mut line).unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+
+/// Every file under `dir`, read whole.
+fn files(dir: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if e.file_type().unwrap().is_dir() {
+            out.extend(files(&p));
+        } else if let Ok(b) = std::fs::read(&p) {
+            out.push((p, b));
+        }
+    }
+    out
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let [a, b, other] = ["a", "b", "other"].map(|n| dir.path().join(n));
+    for d in [&a, &b, &other] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let mine = start(&c, &a, "hello a", true).await;
+    let peer = start(&c, &b, "notes from b", true).await;
+    let outside = start(&c, &other, "private words", false).await;
+
+    // Only a team chat's session gets the server: faustiand itself, with the token and the
+    // team socket in its environment.
+    let s = servers(&a);
+    assert_eq!(
+        (&s[0]["name"], &s[0]["args"], &s[0]["command"]),
+        (
+            &json!("faustian"),
+            &json!(["mcp"]),
+            &json!(env!("CARGO_BIN_EXE_faustiand"))
+        )
+    );
+    let token = token_of(&a);
+    assert_ne!(token, token_of(&b), "a token per chat");
+    assert_eq!(servers(&other), json!([]), "no team: no server");
+    let page = c
+        .call_raw("chat.page", json!({"chat": mine, "tail": 1}))
+        .await
+        .unwrap();
+    assert_eq!(page["meta"]["team"], true);
+    let page = c
+        .call_raw("chat.page", json!({"chat": outside, "tail": 1}))
+        .await
+        .unwrap();
+    assert!(page["meta"].get("team").is_none());
+
+    // The tools; the team lists itself, not the chat outside it.
+    let tools = said(&c, &mine, Some("team-tools"), "team-tools").await;
+    assert!(tools.ends_with(" [tools list_chats,read_chat]"), "{tools}");
+    let listed = said(
+        &c,
+        &mine,
+        Some("team-call list_chats"),
+        "team-call list_chats",
+    )
+    .await;
+    for (key, there) in [(&mine, true), (&peer, true), (&outside, false)] {
+        assert_eq!(
+            listed.contains(&format!("\"chat\":\"{key}\"")),
+            there,
+            "{key}: {listed}"
+        );
+    }
+    assert!(listed.contains("\"you\":true"), "{listed}");
+
+    // Another team chat is read: its messages; the chat outside is as one that is not there.
+    let ask = format!("team-call read_chat {}", json!({"chat": peer}));
+    let read = said(&c, &mine, Some(&ask), &ask).await;
+    assert!(
+        read.contains("\"text\":\"notes from b\"")
+            && read.contains("\"text\":\"echo: notes from b\""),
+        "{read}"
+    );
+    let refused = |key: &str| {
+        let c = &c;
+        let mine = mine.clone();
+        let ask = format!("team-call read_chat {}", json!({"chat": key}));
+        async move { said(c, &mine, Some(&ask), &ask).await }
+    };
+    let not_team = refused(&outside).await;
+    let nowhere = refused("hub:99").await;
+    assert!(
+        not_team.contains(&format!(
+            "[team read_chat refused: team_unknown_chat: There is no team chat \"{outside}\""
+        )),
+        "{not_team}"
+    );
+    assert_eq!(
+        not_team.replace(&outside, "X"),
+        nowhere.replace("hub:99", "X"),
+        "a chat outside the team says no more than one that does not exist"
+    );
+    assert!(!not_team.contains("private words"));
+
+    // Only the right token opens the team socket.
+    #[cfg(unix)]
+    {
+        assert_eq!(hello(&root, &token)["ok"], true);
+        let forged = format!("{}0", &token[..63]);
+        for t in [forged.as_str(), ""] {
+            let h = hello(&root, t);
+            assert_eq!(h["error"]["code"], "team_off", "{h}");
+            assert!(!h.to_string().contains(&token));
+        }
+    }
+
+    // A later hub: the old token opens nothing; the chat's next session gets a new one
+    // (`session/load`), and its tools work again.
+    stop(c, &root).await;
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    #[cfg(unix)]
+    assert_eq!(hello(&root, &token)["error"]["code"], "team_off");
+    let again = said(
+        &c,
+        &mine,
+        Some("team-call list_chats"),
+        "team-call list_chats",
+    )
+    .await;
+    assert!(again.contains(&format!("\"chat\":\"{peer}\"")), "{again}");
+    let later = token_of(&a);
+    assert_ne!(later, token);
+    std::fs::read_to_string(a.join("loaded")).expect("its session was taken up");
+
+    // Closed: its token opens nothing.
+    c.call_raw("chat.close", json!({"chat": mine}))
+        .await
+        .unwrap();
+    #[cfg(unix)]
+    assert_eq!(hello(&root, &later)["error"]["code"], "team_off");
+    stop(c, &root).await;
+
+    // Neither token is in anything the hub wrote: the chats' files, their items, the log.
+    let all = files(root.path());
+    assert!(
+        all.iter().any(|(p, _)| p.ends_with("hub.log")),
+        "the log is read"
+    );
+    for (p, bytes) in all {
+        let text = String::from_utf8_lossy(&bytes);
+        for t in [&token, &later] {
+            assert!(!text.contains(t.as_str()), "a token in {}", p.display());
+        }
+    }
+}

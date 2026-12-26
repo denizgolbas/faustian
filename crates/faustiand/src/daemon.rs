@@ -86,6 +86,19 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         serve.features = vec!["page".into()];
         let server = Server::new(serve, ops.clone());
         ops.set_server(server.clone());
+        // The team socket ([`crate::team`]); without it team chats get no tools.
+        let team_at = crate::team::address(root.path(), &root.address());
+        if let faustian_link::discover::Address::Socket(p) = &team_at {
+            // One an earlier hub left (this one holds the lock).
+            let _ = std::fs::remove_file(p);
+        }
+        match Listener::bind(&team_at) {
+            Ok(l) => {
+                ops.set_team_address(team_at);
+                tokio::spawn(ops.clone().serve_team(l));
+            }
+            Err(e) => (say)("team.unavailable", json!({"error": e.to_string()})),
+        }
         let loaded = ops.load();
         if loaded > 0 {
             (say)("chats.loaded", json!({"chats": loaded}));

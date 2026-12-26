@@ -4,11 +4,12 @@
 //! - `hub.stop {ifIdle?}` → `{stopping}`: stops the hub (its agents are shut down). With
 //!   `ifIdle: true` (the app's window closing) only when no other client is connected and no
 //!   agent is at work; else `{stopping: false, clients, working}` and the idle rule ends it later
-//! - `agent.start {account, folder, prompt?, nickname?, model?, effort?, mode?, worktree?}` →
-//!   `{chat, nickname, state, folder?, branch?}`: a new chat
+//! - `agent.start {account, folder, prompt?, nickname?, model?, effort?, mode?, worktree?,
+//!   team?}` → `{chat, nickname, state, folder?, branch?}`: a new chat
 //!   (named `Chat N` when no nickname is given; one another chat has is refused), in a new git
 //!   worktree of the folder's repository with `worktree: true` ([`crate::worktree`]; its folder
-//!   and branch are in the answer); the agent starts in the background (ACP
+//!   and branch are in the answer); with `team: true` its agent gets the team tools (saved
+//!   with the chat; [`crate::team`]); the agent starts in the background (ACP
 //!   `initialize`, `session/new`), then the prompt is sent
 //! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
 //!   message sent while the agent is starting or busy waits its turn (in the meta's `queued`),
@@ -92,6 +93,8 @@ use crate::options;
 use crate::places;
 use crate::subagents;
 use crate::tools;
+
+mod team_ops;
 use faustian_agent::{
     self as agent, Agent, AgentEvent, ClaudeOpts, PermAnswer, PermissionId, PermissionPolicy,
     SessionId, SessionOpts, StopReason,
@@ -141,6 +144,8 @@ struct Session {
     /// Handed over (`chat.handover`) and to close once the new chat is at work
     /// ([`handover`]).
     handover: Option<Handover>,
+    /// A team chat's token for this session ([`crate::team`]): only in memory.
+    team_token: Option<String>,
 }
 
 /// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
@@ -285,6 +290,7 @@ impl Session {
             compactions: HashMap::new(),
             start_with: Vec::new(),
             handover: None,
+            team_token: None,
         }
     }
 }
@@ -310,6 +316,8 @@ pub struct Hub {
     store: crate::store::Store,
     /// The server, for how many clients are connected (set once it exists).
     server: std::sync::OnceLock<faustian_hub_wire::Server>,
+    /// The team socket's address, once it listens ([`crate::team`]); none: no team tools.
+    team_address: std::sync::OnceLock<faustian_link::discover::Address>,
     /// The connections that made a call, by `welcome.client` (only with `test_ops`).
     conns: Mutex<HashMap<String, Conn>>,
     /// Hub-wide events and their subscribers (locked after `chats`, never before).
@@ -881,6 +889,7 @@ impl Hub {
             say,
             store: crate::store::Store::new(root),
             server: std::sync::OnceLock::new(),
+            team_address: std::sync::OnceLock::new(),
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
             saving: Mutex::new(()),
@@ -1090,6 +1099,7 @@ impl Hub {
             .filter_map(|k| s(k).filter(|v| !v.is_empty()).map(|v| (k, v.to_string())))
             .collect();
         let worktree = args.get("worktree").and_then(Value::as_bool) == Some(true);
+        let team = args.get("team").and_then(Value::as_bool) == Some(true);
         let attachments = take_attachments(&self.root, args)?;
         let started = self.new_chat(
             account,
@@ -1099,7 +1109,7 @@ impl Hub {
             s("prompt"),
             attachments.clone(),
             start_with,
-            |_| {},
+            |c| c.team = team,
         );
         let (key, nickname, made) = match started {
             Ok(s) => s,
@@ -1575,6 +1585,8 @@ impl Hub {
                 }
             }
         });
+        // A team chat's agent gets the team's MCP server, with a token for this session.
+        let servers = self.team_servers(&key);
         // A chat loaded from disk (or closed): take its agent session up again if it can.
         let saved = self
             .with_chat(&key, |e| e.session.saved_session.clone())
@@ -1582,8 +1594,11 @@ impl Hub {
         if let Some(old) = saved {
             let old = SessionId(old);
             let why = if agent.can_load_session() {
-                let loaded =
-                    tokio::time::timeout(limit, agent.load_session(&old, Path::new(&folder))).await;
+                let loaded = tokio::time::timeout(
+                    limit,
+                    agent.load_session_with(&old, Path::new(&folder), &servers),
+                )
+                .await;
                 if !self.is_current(&key, &agent) {
                     return;
                 }
@@ -1617,7 +1632,13 @@ impl Hub {
         }
         let opened = tokio::time::timeout(
             limit,
-            agent.new_session(Path::new(&folder), &SessionOpts::default()),
+            agent.new_session(
+                Path::new(&folder),
+                &SessionOpts {
+                    mcp_servers: servers,
+                    ..SessionOpts::default()
+                },
+            ),
         )
         .await;
         if !self.is_current(&key, &agent) {

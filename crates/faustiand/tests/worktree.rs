@@ -90,7 +90,7 @@ async fn a_new_chat_can_work_in_a_new_worktree_the_hub_picks() {
     std::fs::create_dir_all(repo.join("app")).unwrap();
     std::fs::write(repo.join("app/main.txt"), "hello\n").unwrap();
     // What the stand-in agent may write where it works is not the user's work.
-    std::fs::write(repo.join(".gitignore"), "stub.pid\nloaded\n").unwrap();
+    std::fs::write(repo.join(".gitignore"), "stub.pid\nloaded\nmcp.json\n").unwrap();
     git(&home, &repo, &["init", "-q"]);
     git(&home, &repo, &["add", "."]);
     git(&home, &repo, &["commit", "-q", "-m", "first"]);

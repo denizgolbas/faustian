@@ -411,6 +411,9 @@ pub struct AgentStartArgs {
     /// What comes with the message (at most 10): a file by its full path {path}, or a pasted image {name?, mimeType: image/png|image/jpeg|image/gif|image/webp, data: its bytes in base64, at most 5 MiB}. The agent gets a file as a link to it and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType}; attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<AgentStartArgsAttachments>>,
+    /// Start with the team on ("Ekip"; false by default): its agent gets the hub's MCP server (list_chats, read_chat), through which it sees the other team chats; a chat without it sees none and is seen by none. Saved with the chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2997,6 +3000,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "timeoutSeconds", kind: "integer", required: false, cli: false, description: "How long to wait (45 by default)." },
             ArgInfo { name: "sessionId", kind: "string", required: false, cli: true, description: "Continue this earlier chat of the account instead of starting a new one." },
             ArgInfo { name: "attachments", kind: "array", required: false, cli: false, description: "What comes with the message (at most 10): a file by its full path {path}, or a pasted image {name?, mimeType: image/png|image/jpeg|image/gif|image/webp, data: its bytes in base64, at most 5 MiB}. The agent gets a file as a link to it and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType}; attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED)." },
+            ArgInfo { name: "team", kind: "boolean", required: false, cli: false, description: "Start with the team on (\"Ekip\"; false by default): its agent gets the hub's MCP server (list_chats, read_chat), through which it sees the other team chats; a chat without it sees none and is seen by none. Saved with the chat." },
         ],
         has_data: false,
     },

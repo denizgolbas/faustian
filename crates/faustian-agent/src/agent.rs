@@ -165,11 +165,17 @@ pub struct SessionOpts {
     /// `false` is passed to Claude Code's adapter as `_meta.claudeCode.options.persistSession`;
     /// other agents ignore it.
     pub persist: bool,
+    /// The MCP servers the session gets (ACP `mcpServers`: `{name, command, args, env: [{name,
+    /// value}]}` for a stdio one); none by default.
+    pub mcp_servers: Vec<Value>,
 }
 
 impl Default for SessionOpts {
     fn default() -> Self {
-        Self { persist: true }
+        Self {
+            persist: true,
+            mcp_servers: Vec::new(),
+        }
     }
 }
 
@@ -661,13 +667,13 @@ impl Agent {
         self.pid
     }
 
-    /// Opens a session working in `cwd` (`session/new`, no MCP servers).
+    /// Opens a session working in `cwd` (`session/new`, with `opts`' MCP servers).
     pub async fn new_session(
         &self,
         cwd: &Path,
         opts: &SessionOpts,
     ) -> Result<SessionId, AgentError> {
-        let mut params = json!({"cwd": cwd.to_string_lossy(), "mcpServers": []});
+        let mut params = json!({"cwd": cwd.to_string_lossy(), "mcpServers": opts.mcp_servers});
         if !opts.persist {
             params["_meta"] = json!({"claudeCode": {"options": {"persistSession": false}}});
         }
@@ -755,6 +761,16 @@ impl Agent {
     /// replays while loading is not reported (the caller has it). Check
     /// [`Agent::can_load_session`] first.
     pub async fn load_session(&self, session: &SessionId, cwd: &Path) -> Result<(), AgentError> {
+        self.load_session_with(session, cwd, &[]).await
+    }
+
+    /// [`Agent::load_session`] with these MCP servers (as [`SessionOpts::mcp_servers`]).
+    pub async fn load_session_with(
+        &self,
+        session: &SessionId,
+        cwd: &Path,
+        mcp_servers: &[Value],
+    ) -> Result<(), AgentError> {
         self.shared
             .loading
             .lock()
@@ -764,7 +780,7 @@ impl Agent {
             .shared
             .request(
                 "session/load",
-                json!({"sessionId": session.0, "cwd": cwd.to_string_lossy(), "mcpServers": []}),
+                json!({"sessionId": session.0, "cwd": cwd.to_string_lossy(), "mcpServers": mcp_servers}),
                 None,
             )
             .await;

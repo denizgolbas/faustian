@@ -1008,6 +1008,9 @@ pub struct ChatMeta {
     #[serde(rename = "notStarted")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_started: Option<String>,
+    /// Started with the team on (agent.start team): its agent has the team tools; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<bool>,
     /// The chat this one was handed over from (chat.handover): its key, nickname (at most 40 characters), title and account; absent when it was not.
     #[serde(rename = "handedFrom")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1788,6 +1791,9 @@ pub struct ChatSummary {
     pub starred: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub important: Option<bool>,
+    /// Started with the team on (agent.start team); absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<bool>,
     /// The permission question the chat waits on (state permission): its title (at most 120 characters) and its item id (permission.answer's item); absent when none is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<ChatSummaryPermission>,
