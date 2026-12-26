@@ -79,6 +79,9 @@ pub fn asset(path: &str) -> Option<Asset> {
         // A chat in a worktree the hub made says its branch under its row.
         "/shell/worktree.js" => (JS, include_bytes!("../assets/shell/worktree.js")),
         "/shell/worktree.css" => (CSS, include_bytes!("../assets/shell/worktree.css")),
+        // A chat's team ("Ekip"): its header says it is on, and turns it off or stops it.
+        "/shell/team.js" => (JS, include_bytes!("../assets/shell/team.js")),
+        "/shell/team.css" => (CSS, include_bytes!("../assets/shell/team.css")),
         // An image pasted or dropped in the new agent dialog goes with its first message: the
         // chat page's hand-over (fa-chat-pane's), and the dialog's part.
         "/shell/attach-tray.js" => (JS, fa_chat_pane::page::ATTACH_TRAY_JS.as_bytes()),
