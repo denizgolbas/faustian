@@ -1,7 +1,8 @@
 //! `faustian-app`: the Faustian window (Ü0). `--hidden` never shows it; `--smoke` is hidden
 //! and quits when the shell page is ready (exit 0) or at the exit timer (exit 1). One JSON
 //! event per line on stdout. `--hub-check` connects to the hub (starting it) without a window;
-//! `--hubd` is the hub itself (faustiand), as the app starts it.
+//! `--hubd` is the hub itself (faustiand), as the app starts it; `mcp` is a team chat's MCP
+//! server (faustiand's), as the hub gives it to that chat's agent.
 
 // Linux and Windows: the run loop and the island host.
 #[cfg(any(target_os = "linux", windows))]
@@ -38,6 +39,23 @@ fn run_hub() -> i32 {
         return 1;
     }
     faustiand::daemon::run(&root, &faustiand::daemon::Opts::default())
+}
+
+/// `faustian-app mcp`: a team chat's MCP server (`faustiand::mcp`), on stdin and stdout. The hub
+/// runs from this executable (`--hubd`), so the team servers it gives a chat's agent are this
+/// executable with `mcp` (`current_exe`, as faustiand gives itself). Nothing else of the app
+/// runs: no window, no Dock icon, nothing written on stdout but the protocol. Run without the
+/// team token the hub gives the agent, it says so on stderr and exits 2.
+fn run_mcp() -> i32 {
+    let token = std::env::var_os(faustiand::team::TOKEN_ENV).unwrap_or_default();
+    if token.is_empty() {
+        faustian_app::errln!(
+            "faustian-app mcp: no team token ({}): only a team chat's agent runs this",
+            faustiand::team::TOKEN_ENV
+        );
+        return 2;
+    }
+    faustiand::mcp::run()
 }
 
 /// `--hub-check`: the hub connection without a window.
@@ -146,6 +164,10 @@ fn chat_check(text: &str) -> i32 {
 }
 
 fn main() {
+    // Before anything else of the app (its words, its arguments, a window).
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        std::process::exit(run_mcp());
+    }
     if std::env::args().nth(1).as_deref() == Some(HUBD_ARG) {
         std::process::exit(run_hub());
     }

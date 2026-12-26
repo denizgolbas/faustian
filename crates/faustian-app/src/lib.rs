@@ -152,16 +152,11 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
     Ok(out)
 }
 
-/// Where a new chat's agent works: the folder the app was started in (`cwd`), unless that is
-/// a file system root (an app started from the Finder or a launcher gets `/`); then the home
-/// folder; `/` only when neither is known.
-pub fn chat_folder(
-    cwd: Option<std::path::PathBuf>,
-    home: Option<std::path::PathBuf>,
-) -> std::path::PathBuf {
-    cwd.filter(|d| d.parent().is_some())
-        .or(home)
-        .unwrap_or_else(|| std::path::PathBuf::from("/"))
+/// Where a new chat's agent works when no folder is picked (the new agent dialog's "Ev
+/// klasörü", the top bar's account buttons): the home folder, wherever the app was started
+/// (a terminal's folder is not the home); `/` only when no home is known.
+pub fn chat_folder(home: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    home.unwrap_or_else(|| std::path::PathBuf::from("/"))
 }
 
 /// One event line on stdout (JSON), for the checks that run the window hidden.
@@ -237,19 +232,11 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_works_where_the_app_was_started_but_never_in_the_root() {
+    fn a_chat_with_no_folder_picked_works_in_the_home_folder() {
         use std::path::PathBuf;
-        let (work, home) = (PathBuf::from("/srv/work"), PathBuf::from("/home/u"));
-        assert_eq!(chat_folder(Some(work.clone()), Some(home.clone())), work);
-        assert_eq!(
-            chat_folder(Some(PathBuf::from("/")), Some(home.clone())),
-            home
-        );
-        assert_eq!(chat_folder(None, Some(home.clone())), home);
-        assert_eq!(
-            chat_folder(Some(PathBuf::from("/")), None),
-            PathBuf::from("/")
-        );
+        let home = PathBuf::from("/home/u");
+        assert_eq!(chat_folder(Some(home.clone())), home);
+        assert_eq!(chat_folder(None), PathBuf::from("/"));
     }
 
     #[test]
