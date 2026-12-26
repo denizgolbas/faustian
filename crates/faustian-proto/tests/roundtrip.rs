@@ -50,6 +50,20 @@ fn samples_round_trip_through_the_types() {
     for v in t["ChatDelta"].as_array().unwrap() {
         same::<ChatDelta>(v, "ChatDelta");
     }
+    // A tool says when it ended, a subagent's too: with its time, how long it took.
+    let tool = serde_json::json!({"kind": "tool", "id": "i1", "time": 1767225600000u64,
+        "toolId": "t1", "status": "completed", "endedAt": 1767225600300u64,
+        "toolKind": "read", "title": "Read a.rs"});
+    same::<Item>(&tool, "a tool that ended");
+    assert_eq!(validate("Item", Some(&tool)), "");
+    let Item::Tool(t) = serde_json::from_value(tool).unwrap() else {
+        panic!("a tool item");
+    };
+    assert_eq!(t.ended_at, Some(1767225600300));
+    let sub = serde_json::json!({"kind": "subagent", "id": "i2", "subId": "s1",
+        "tools": [{"id": "n1", "time": 1, "toolId": "t2", "status": "failed", "endedAt": 2}]});
+    same::<Item>(&sub, "a subagent's tool that ended");
+    assert_eq!(validate("Item", Some(&sub)), "");
     let d = &s["data"];
     same::<HubStatusData>(&d["hub.status"], "hub.status");
     same::<ChatsListData>(&d["chats.list"], "chats.list");
