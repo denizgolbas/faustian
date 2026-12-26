@@ -755,7 +755,8 @@ fn take_waiting(
     Ok((index, taken))
 }
 
-/// The meta's `queued`: the messages waiting now, and how many of them at the front are held.
+/// The meta's `queued`: the messages waiting now, how many of them at the front are held, and
+/// how many attachments each has (`queuedAttachments`).
 fn set_waiting(e: &mut Entry) {
     let waiting = e.session.queue.iter().map(|w| w.text.clone()).collect();
     let held = e.session.queue.iter().take_while(|w| w.held).count();
@@ -765,8 +766,7 @@ fn set_waiting(e: &mut Entry) {
         .iter()
         .map(|w| w.attachments.clone())
         .collect();
-    e.chat.set_queued_attachments(attachments);
-    e.chat.set_queued(waiting, held);
+    e.chat.set_queued(waiting, held, attachments);
 }
 
 /// Whether a message waits that goes by itself (not a held one).

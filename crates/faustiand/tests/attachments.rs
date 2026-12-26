@@ -77,6 +77,14 @@ async fn answer(c: &HubClient, chat: &str, start: &str) -> String {
     .expect("answered in time")
 }
 
+/// The chat's meta now.
+async fn meta(c: &HubClient, chat: &str) -> Value {
+    c.call_raw("chat.page", json!({"chat": chat, "tail": 1}))
+        .await
+        .unwrap()["meta"]
+        .clone()
+}
+
 /// The chat's user item with `text`.
 async fn user_item(c: &HubClient, chat: &str, text: &str) -> Value {
     let p = c
@@ -181,6 +189,56 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
     assert!(
         said.starts_with("echo: see [link shot.png file://") && said.ends_with(".png image/png]"),
         "{said}"
+    );
+
+    // Waiting behind a running turn: the meta says how many attachments each waiting message
+    // has, and one with them is not taken into the turn; it goes as its own.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "slow"}))
+        .await
+        .unwrap();
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while meta(&c, &chat).await["state"] != "running" {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the slow turn runs");
+    for (text, attachments) in [("plain", json!([])), ("with", json!([image, image]))] {
+        c.call_raw(
+            "chat.send",
+            json!({"chat": chat, "text": text, "queue": true, "attachments": attachments}),
+        )
+        .await
+        .unwrap();
+    }
+    let m = meta(&c, &chat).await;
+    assert_eq!(
+        (&m["queued"], &m["queuedAttachments"]),
+        (&json!(["plain", "with"]), &json!([0, 2])),
+        "{m}"
+    );
+    serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(m).unwrap();
+    match c
+        .call_raw(
+            "chat.steer",
+            json!({"chat": chat, "index": 1, "text": "with"}),
+        )
+        .await
+    {
+        Err(faustian_link::LinkError::Hub {
+            code: Some(faustian_proto::ErrorCode::Refused),
+            ..
+        }) => {}
+        other => panic!("refused, not {other:?}"),
+    }
+    c.call_raw("chat.stop", json!({"chat": chat}))
+        .await
+        .unwrap();
+    answer(&c, &chat, "with").await;
+    assert!(
+        meta(&c, &chat).await.get("queuedAttachments").is_none(),
+        "none waits"
     );
 
     // Pasted bytes of another type (a page knows no path): kept as a file, a link with its type.
