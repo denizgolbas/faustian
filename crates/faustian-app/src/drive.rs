@@ -10,8 +10,9 @@
 //! Calls: `query`, `tree`, `events`, `wait_for` (an app event: each `report` line is one; or an
 //! element's text or presence), `click` (a tagged native element), `island.query`,
 //! `island.click`, `island.type`, `island.eval` (a synchronous function body), `island.wait_for`
-//! (a selector whose text contains `text`; a MutationObserver in the page answers through the
-//! bridge's `test.event`, nothing polls), `island.snapshot` (WKWebView's picture of an island,
+//! (a selector whose text contains `text`, or `until`: a function body whose value, once it is
+//! not null, false or undefined, is the answer; a MutationObserver in the page answers through
+//! the bridge's `test.event`, nothing polls), `island.snapshot` (WKWebView's picture of an island,
 //! as PNG), `close` (the window, as its close button), `quit`. The island calls take
 //! `island: "shell" | "chat"`; without it they go to the chat once one is open.
 
@@ -629,12 +630,21 @@ mod on {
             _ => {
                 // island.wait_for: answered now, or by a MutationObserver through the bridge.
                 let text = json!(p["text"].as_str());
+                let until = match p["until"].as_str() {
+                    Some(body) => format!(
+                        "const v = (() => {{ {body} }})(); \
+                         return v === null || v === undefined || v === false ? null \
+                           : typeof v === 'string' ? v : JSON.stringify(v);"
+                    ),
+                    None => "const e = document.querySelector(sel); \
+                         if (!e) return null; const s = e.textContent; \
+                         return want === null || s.includes(want) ? s : null;"
+                        .to_string(),
+                };
                 return format!(
                     "(() => {{ const sel = {sel}, want = {text}, t0 = performance.now(); \
                        let evals = 0; \
-                       const check = () => {{ evals++; const e = document.querySelector(sel); \
-                         if (!e) return null; const s = e.textContent; \
-                         return want === null || s.includes(want) ? s : null; }}; \
+                       const check = () => {{ evals++; {until} }}; \
                        const hit = check(); \
                        if (hit !== null) return JSON.stringify({{done: {{text: hit, evals, waited_ms: 0}}}}); \
                        const o = new MutationObserver(() => {{ const h = check(); if (h === null) return; \
