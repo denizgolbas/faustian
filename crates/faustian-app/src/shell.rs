@@ -142,6 +142,19 @@ pub fn rename_answer(chat: &str, error: Option<&str>) -> Envelope {
     )
 }
 
+/// A call on a chat the hub refused (closing, deleting, a mark, opening again, sending on, handing
+/// over; a rename has [`rename_answer`]): `shell.pageMsg {page: "refused", msg: {method, chat,
+/// error}}`. The shell page (`assets/shell/rowmenu.js`) says it in an alert line, in its own
+/// words for what did not happen and then the hub's; the op's name is not shown.
+pub fn call_refused(method: &str, chat: &str, error: &str) -> Envelope {
+    Envelope::event(
+        "shell.pageMsg",
+        Some(
+            serde_json::json!({"page": "refused", "msg": {"method": method, "chat": chat, "error": error}}),
+        ),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
