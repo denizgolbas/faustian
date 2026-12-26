@@ -490,6 +490,57 @@ async fn starters_at_once_reach_one_hub() {
     fails_at_once(&clients[1]).await;
 }
 
+/// A client that keeps its hub (the app, its window open) is not left without one when the hub
+/// stops on purpose under it (another app's window closed as this one opened, say, and the hub
+/// it reached was stopping): its next dial starts the next hub, in a bounded time. Closing its
+/// starter (the app closing) ends that: the hub stopped then stays stopped.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_that_keeps_its_hub_starts_the_next_one_after_a_stop_on_purpose() {
+    let scratch = Scratch::new();
+    let app = HubClient::connect(scratch.opts(true).keep_hub(true))
+        .await
+        .unwrap();
+    let old = scratch.hub_pid().unwrap();
+    let other = HubClient::connect(scratch.opts(false)).await.unwrap();
+    stop_hub(&other, &scratch).await;
+    other.close().await;
+
+    let end = Instant::now() + Duration::from_secs(20);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let now = loop {
+        if let Ok(st) = timeout(
+            Duration::from_secs(2),
+            app.call_raw("hub.status", json!({})),
+        )
+        .await
+        .unwrap_or(Err(LinkError::Timeout("hub.status".into())))
+            && let Some(pid) = st["pid"].as_u64()
+        {
+            break pid as u32;
+        }
+        assert!(
+            Instant::now() < end,
+            "no hub again within 20 s: no_hub {:?}, dials {}",
+            app.no_hub(),
+            app.dials()
+        );
+        check.tick().await;
+    };
+    assert_ne!(now, old, "the next hub");
+    assert_eq!(scratch.hub_pid(), Some(now));
+
+    // The app closes: its starter first, so the hub it stops is not started again.
+    scratch.starter.close();
+    let spawned = scratch.starter.spawned().len();
+    stop_hub(&app, &scratch).await;
+    app.close().await;
+    assert_eq!(
+        scratch.starter.spawned().len(),
+        spawned,
+        "no start after the close"
+    );
+}
+
 /// The hub dies (`kill -9`): the client's next dial finds nothing, starts a new hub, and the
 /// subscription comes back as `reset` (new epoch: nothing to replay from).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

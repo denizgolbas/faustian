@@ -366,6 +366,9 @@ pub struct Hub {
     save_wanted: Arc<tokio::sync::Notify>,
     /// The accounts signed in when last looked ([`Hub::accounts_seen`]).
     signed_in: Mutex<std::collections::BTreeSet<String>>,
+    /// Whether the hub still takes new connections ([`Hub::not_listening`]): `hub.stop` is
+    /// answered once it does not.
+    listening: watch::Sender<bool>,
 }
 
 /// Why a chat with `account` cannot start: Claude Code was never signed in with its folder (the
@@ -1055,7 +1058,14 @@ impl Hub {
             saving: Mutex::new(()),
             save_wanted: Arc::new(tokio::sync::Notify::new()),
             signed_in: Mutex::new(signed_in(root)),
+            listening: watch::channel(true).0,
         })
+    }
+
+    /// The hub takes no new connection any more (it is stopping): the daemon says so once its
+    /// listener is gone, and `hub.stop` is answered.
+    pub fn not_listening(&self) {
+        self.listening.send_replace(false);
     }
 
     /// Test ops only: makes the chat `name` (no agent behind it) when there is none.
@@ -2967,7 +2977,17 @@ impl Handler for Hub {
                     Ok(json!({"stopping": false, "clients": others, "working": working}))
                 } else {
                     let _ = self.stop.send(true);
-                    Ok(json!({"stopping": true}))
+                    // Answered once the hub takes no new connection: a client that comes after
+                    // the answer finds no hub and starts the next one, instead of reaching this
+                    // one as it goes (and losing it at once).
+                    let mut listening = self.listening.subscribe();
+                    let (conn, id) = (conn.clone(), call.id);
+                    tokio::spawn(async move {
+                        let closed = listening.wait_for(|on| !*on);
+                        let _ = tokio::time::timeout(Duration::from_secs(2), closed).await;
+                        conn.reply(id, Ok(json!({"stopping": true})));
+                    });
+                    return;
                 }
             }
             "agent.start" => me.agent_start(&args),

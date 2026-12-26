@@ -20,8 +20,12 @@
 //! starting until a connection works again. So N clients after a crash do not spawn N processes
 //! a round, for ever.
 //!
-//! A hub that stopped on purpose (`stopping`: `faustian hub stop`, idle exit, an upgrade's old
-//! hub, or `failed`) is not started again by a client that merely stayed connected; the link keeps
+//! A client that keeps its hub ([`HubOpts::keep_hub`]: the app, its window open) starts one again
+//! whenever a reconnect finds none, a hub that stopped on purpose too (one that was stopping as
+//! the app came, say, after its last window closed); closing its starter ([`Starter::close`], a
+//! closing app) ends that. Any other client does not start a hub that stopped on purpose
+//! (`stopping`: `faustian hub stop`, idle exit, an upgrade's old
+//! hub, or `failed`) when it merely stayed connected; the link keeps
 //! dialling with its back-off and finds the next hub whoever starts it (an upgrade's new hub). In
 //! the meantime a call does not wait for its timeout: it fails at once with `not-running`, as
 //! plan/05 §2.3 step 2 has it for a caller that may not start the hub, and the caller runs
@@ -75,6 +79,10 @@ pub struct HubOpts {
     pub welcome_timeout: Duration,
     /// The oldest protocol accepted. 4: a v2 hub (3) is reported, not used.
     pub min_protocol: u64,
+    /// With `may_start`: a reconnect that finds no hub starts one even when the last stopped
+    /// on purpose, not only after a crash (the app while its window is open; see the module
+    /// docs). Off by default.
+    pub keep_hub: bool,
 }
 
 impl HubOpts {
@@ -90,11 +98,17 @@ impl HubOpts {
             may_start: false,
             welcome_timeout: Duration::from_secs(5),
             min_protocol: 4,
+            keep_hub: false,
         }
     }
 
     pub fn may_start(mut self, on: bool) -> Self {
         self.may_start = on;
+        self
+    }
+
+    pub fn keep_hub(mut self, on: bool) -> Self {
+        self.keep_hub = on;
         self
     }
 }
@@ -182,6 +196,8 @@ impl std::error::Error for ConnectError {}
 struct LocalDial {
     target: Target,
     starter: Option<Starter>,
+    /// [`HubOpts::keep_hub`]: a reconnect starts a hub that stopped on purpose too.
+    keep: bool,
     /// Starting from inside a dial is armed after the first connection: before it,
     /// [`ensure_running`] runs the start itself and reports its errors as they are.
     armed: AtomicBool,
@@ -207,7 +223,11 @@ impl LocalDial {
     }
 
     async fn redial(&self, why: String) -> Result<faustian_link::transport::Dialed, LinkError> {
-        let Some(starter) = self.starter.as_ref().filter(|s| crashed(&s.root)) else {
+        let Some(starter) = self
+            .starter
+            .as_ref()
+            .filter(|s| self.keep || crashed(&s.root))
+        else {
             return Err(self.gone(why));
         };
         if self.failed_starts.load(Ordering::Relaxed) >= MAX_RESTARTS {
@@ -295,6 +315,7 @@ async fn ensure(opts: &HubOpts) -> Result<(Link, Arc<LocalDial>), ConnectError> 
     let dial = Arc::new(LocalDial {
         target: Target::from(opts.root.address()),
         starter: opts.may_start.then(|| opts.starter.clone()),
+        keep: opts.keep_hub,
         armed: AtomicBool::new(false),
         dials: AtomicU64::new(0),
         failed_starts: AtomicU32::new(0),
