@@ -1603,6 +1603,12 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
                 return f.getBoundingClientRect().width > 0;"}),
         )?;
         assert_eq!(shown, true);
+        // Its tip says what a click does (the card of its last change), not v2's "Kodda aç".
+        let tip = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.querySelector('#root .ctxp .pane .file').title;"}),
+        )?;
+        assert_eq!(tip, "Son düzenlemesine git");
         Ok(())
     })();
     r.end(steps, "quit");
