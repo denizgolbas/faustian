@@ -17,6 +17,7 @@ import flake_report  # noqa: E402
 import no_test_check as ntc  # noqa: E402
 import quarantine  # noqa: E402
 import sleep_lint  # noqa: E402
+import changed_tests  # noqa: E402
 
 
 def run(script, *args, cwd, env=None):
@@ -399,6 +400,77 @@ class FlakeReport(unittest.TestCase):
         self.assertIn("`c wobbly`", open(summ).read())
         self.assertEqual(len(json.load(open(os.path.join(d, "out", "flaky.json")))), 2)
         self.assertEqual(run("flake_report.py", cwd=d).returncode, 2)
+
+
+class ChangedTests(unittest.TestCase):
+    MANIFEST = '[package]\nname = "a-crate"\n'
+    BASE = (
+        "fn helper() -> u32 { 1 }\n"
+        "\n"
+        "#[test]\n"
+        "fn kept() {\n"
+        "    assert_eq!(helper(), 1);\n"
+        "}\n"
+        "\n"
+        "#[tokio::test]\n"
+        "async fn braces_in_strings() {\n"
+        "    let s = \"}}}\"; // }\n"
+        "    let c = '}';\n"
+        "    /* } */\n"
+        "    assert_eq!(s.len(), 3);\n"
+        "}\n"
+    )
+
+    def repo(self, extra=None):
+        files = {"crates/a/Cargo.toml": self.MANIFEST, "crates/a/tests/t.rs": self.BASE,
+                 "crates/own/Cargo.toml": '[package]\nname = "own"\n[workspace]\n',
+                 "crates/own/tests/t.rs": "#[test]\nfn alone() {}\n"}
+        files.update(extra or {})
+        return Repo(files)
+
+    def picked(self, r):
+        out = run("changed_tests.py", "main", cwd=r.d)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout.strip()
+
+    def test_finds_tests_and_their_ends(self):
+        self.assertEqual([t[0] for t in changed_tests.tests_in(self.BASE)], ["kept", "braces_in_strings"])
+        self.assertEqual(changed_tests.tests_in(self.BASE)[1][1:], (8, 14))
+
+    def test_nothing_changed_gives_nothing(self):
+        r = self.repo()
+        r.git("checkout", "-qb", "pr")
+        r.write({"crates/a/src/lib.rs": "pub fn x() {}\n"})
+        r.commit()
+        self.assertEqual(self.picked(r), "")
+
+    def test_a_changed_body_is_picked_and_only_it(self):
+        r = self.repo()
+        r.git("checkout", "-qb", "pr")
+        r.write({"crates/a/tests/t.rs": self.BASE.replace("s.len(), 3", "s.len(), 3 + 0")})
+        r.commit()
+        self.assertEqual(self.picked(r), "(package(a-crate) & test(/(^|::)braces_in_strings$/))")
+
+    def test_a_new_test_is_picked(self):
+        r = self.repo()
+        r.git("checkout", "-qb", "pr")
+        r.write({"crates/a/tests/t.rs": self.BASE + "\n#[test]\nfn added() {\n    kept();\n}\n"})
+        r.commit()
+        self.assertEqual(self.picked(r), "(package(a-crate) & test(/(^|::)added$/))")
+
+    def test_a_helper_change_alone_picks_nothing(self):
+        r = self.repo()
+        r.git("checkout", "-qb", "pr")
+        r.write({"crates/a/tests/t.rs": self.BASE.replace("{ 1 }", "{ 2 - 1 }")})
+        r.commit()
+        self.assertEqual(self.picked(r), "")
+
+    def test_a_crate_that_is_its_own_workspace_is_left_out(self):
+        r = self.repo()
+        r.git("checkout", "-qb", "pr")
+        r.write({"crates/own/tests/t.rs": "#[test]\nfn alone() { let _ = 1; }\n"})
+        r.commit()
+        self.assertEqual(self.picked(r), "")
 
 
 if __name__ == "__main__":

@@ -163,7 +163,10 @@ jobs:
           done
 
   stress:
-    name: stress (changed crates x30, half under CPU load)
+    # The tests the pull request added or changed (ci/changed_tests.py), run again and again: six
+    # minutes plain, then six with every core busy. Not the whole crate: with faustian-app's window
+    # tests that took longer than the job may (#537). No changed test, no run.
+    name: stress (changed tests, 6 min plain and 6 under CPU load)
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -171,29 +174,36 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - name: Changed crates
-        id: crates
+      - name: Changed tests
+        id: tests
         run: |
-          pkgs=""
-          for d in $(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- crates | cut -d/ -f2 | sort -u); do
-            m="crates/$d/Cargo.toml"
-            [ -f "$m" ] || continue
-            grep -q '^\[workspace\]' "$m" && continue
-            pkgs="$pkgs -p $(sed -n 's/^name *= *"\(.*\)"/\1/p' "$m" | head -1)"
-          done
-          echo "pkgs=$pkgs" >> "$GITHUB_OUTPUT"
-          echo "changed crates:${pkgs:- none}"
+          filter="$(python3 ci/changed_tests.py "origin/${{ github.base_ref }}")"
+          echo "filter=$filter" >> "$GITHUB_OUTPUT"
+          echo "changed tests: ${filter:-none}"
       - uses: ./.github/actions/rust-setup
-        if: steps.crates.outputs.pkgs != ''
+        if: steps.tests.outputs.filter != ''
         with:
           cache-key: ci-full
-      - name: stress, 15 plain runs then 15 with every core busy
-        if: steps.crates.outputs.pkgs != ''
+      # faustian-app's window tests need a screen: Xvfb and a session bus, as the tests job has.
+      - name: Linux screen for the window tests (Xvfb, session bus)
+        if: steps.tests.outputs.filter != ''
         run: |
-          filter="$(python3 ci/quarantine.py skip)"
+          sudo apt-get install -yq --no-install-recommends \
+            libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
+            xvfb x11-utils fonts-dejavu-core dbus dbus-x11 at-spi2-core
+      - name: stress, 6 min plain then 6 min with every core busy
+        if: steps.tests.outputs.filter != ''
+        env:
+          CHANGED: ${{ steps.tests.outputs.filter }}
+        run: |
+          filter="($CHANGED) & ($(python3 ci/quarantine.py skip))"
+          # Only the crates of the changed tests are built.
+          pkgs=$(grep -o 'package([^)]*)' <<<"$CHANGED" | sort -u | sed 's/package(\(.*\))/-p \1/')
+          cargo nextest run $pkgs --locked --all-features --all-targets --no-run
           run_stress() {
-            cargo nextest run ${{ steps.crates.outputs.pkgs }} --locked --all-features --all-targets \
-              --no-tests=pass --profile ci --retries 0 -E "$filter" --stress-count 15
+            dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" \
+              cargo nextest run $pkgs --locked --all-features --all-targets \
+              --no-tests=pass --profile ci --retries 0 -E "$filter" --stress-duration 6m
           }
           run_stress
           for i in $(seq "$(nproc)"); do (while :; do :; done) & done
