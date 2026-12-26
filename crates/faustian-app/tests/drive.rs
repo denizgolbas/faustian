@@ -2375,10 +2375,10 @@ fn the_dialog_says_why_a_picked_folder_will_not_do() {
         )?;
         assert_eq!(started, "started");
         let failed = r.event("chat_start_failed", after)?;
-        assert!(failed.to_string().contains("does not exist"), "{failed}");
+        assert!(failed.to_string().contains("klasörü yok"), "{failed}");
         let foot = r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .foot .err", "text": "does not exist",
+            json!({"island": "shell", "selector": ".na-modal .foot .err", "text": "klasörü yok",
                 "timeout_ms": 10000}),
         )?;
         assert!(

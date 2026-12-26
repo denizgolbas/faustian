@@ -228,6 +228,8 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         );
         text_in(d, "chat", "#log", "echo: ikinci")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
+        // It runs on the model picked in the dialog.
+        text_in(d, "chat", "#bar [data-act=\"settings\"]", "Opus")?;
         let (names, shown) = rows(d)?;
         assert_eq!(names.len(), 2, "{names:?}");
         assert_eq!(shown.as_deref(), Some("Chat 2"));
@@ -449,8 +451,8 @@ struct Words {
     mode_name: &'static str,
     /// In the limit's line.
     limit: [&'static str; 2],
-    /// In the notice of a turn the agent refused at the account's limit: a failed turn's, or
-    /// the limit's own (the hub is moving from the first to the second).
+    /// The notice of a turn the agent refused at the account's limit: how it begins, and how
+    /// it ends after the time the limit opens.
     refused: [&'static str; 2],
     queued: &'static str,
     unqueued: &'static str,
@@ -470,7 +472,7 @@ const TR: Words = Words {
     mode: "Her şeyi sor",
     mode_name: "Çalışma şekli: Her şeyi sor",
     limit: ["Limit doldu", "açılır"],
-    refused: ["Tur başarısız oldu", "Hesabın kullanım limiti doldu"],
+    refused: ["Hesabın kullanım limiti doldu; ", "'de açılır."],
     queued: "Sıraya eklendi",
     unqueued: "Sıradan çıkarıldı",
     lost: "hub: bağlantı koptu, yeniden bağlanıyor…",
@@ -487,7 +489,7 @@ const EN: Words = Words {
     mode: "Ask every time",
     mode_name: "Work mode: Ask every time",
     limit: ["Limit reached", "opens"],
-    refused: ["the turn failed", "The account's usage limit is reached"],
+    refused: ["The account's usage limit is reached; it opens at ", "."],
     queued: "Queued",
     unqueued: "Taken out of the queue",
     lost: "hub: the connection dropped, connecting again…",
@@ -576,7 +578,7 @@ fn what_goes_wrong(w: &Words) {
         let why = event(d, "chat_start_failed", t)?;
         let err = text_in(d, "shell", ".na-modal .foot .err", "gitti")?;
         assert!(
-            err.contains("does not exist") && err.contains("Pick another one"),
+            err.contains("klasörü yok") && err.contains("Başka bir klasör seç"),
             "the dialog says what to do: {err}; {why}"
         );
         assert_eq!(rows(d)?.0.len(), 0, "no chat was started");
@@ -650,8 +652,9 @@ fn what_goes_wrong(w: &Words) {
         heard(d, w.limit[0])?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
-        // 4. A turn the agent refuses with an error: the log says it (the agent's error as it
-        // came, after the window's own words), and a reader is told.
+        // 4. A turn the agent refuses at the account's limit: the log says the limit and when
+        // it opens (the hub's `usage_limit` notice, in the user's language), and a reader is
+        // told.
         d.call(
             "island.type",
             json!({"selector": "#input", "text": "quota-error"}),
@@ -660,9 +663,11 @@ fn what_goes_wrong(w: &Words) {
         d.there("chat", "#log > .notice ~ .notice")?;
         let refused = text_of(d, "chat", "#log > .notice ~ .notice")?;
         assert!(
-            w.refused.iter().any(|line| refused.contains(line)),
+            refused.starts_with(w.refused[0]) && refused.ends_with(w.refused[1]),
             "the notice of the refused turn: {refused}"
         );
+        // (Not the agent's raw words, which end in the time as a number.)
+        assert!(!refused.contains('|'), "{refused}");
         heard(d, &refused)?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
