@@ -235,18 +235,25 @@ pub fn real_path(folder: &str) -> Option<String> {
 mod tests {
     use super::{in_git, real_path};
 
-    #[cfg(unix)]
     #[test]
     fn a_folder_through_a_link_has_its_real_path() {
         let dir = tempfile::tempdir().unwrap();
         let real = std::fs::canonicalize(dir.path()).unwrap().join("repo");
         std::fs::create_dir(&real).unwrap();
-        let link = dir.path().join("link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
         assert_eq!(
-            real_path(&link.display().to_string()),
+            real_path(&real.display().to_string()),
             Some(real.display().to_string())
         );
+        // A link needs no rights on Unix (on Windows it does), so the link part runs there.
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            assert_eq!(
+                real_path(&link.display().to_string()),
+                Some(real.display().to_string())
+            );
+        }
         assert_eq!(
             real_path(&dir.path().join("gone").display().to_string()),
             None
