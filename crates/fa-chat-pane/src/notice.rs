@@ -273,6 +273,12 @@ pub fn words_at(
             )
         }
         "handover_failed" => format!("{} işe koyulamadı; bu sohbet açık kalıyor.", s("name")?),
+        // A chat an agent of the team started says so at its head: who, and that it runs with
+        // that chat's account in that chat's folder.
+        "started_by" => format!(
+            "Bu sohbeti {} başlattı: ekibin bir ajanı, onun hesabıyla, onun klasöründe.",
+            s("name")?
+        ),
         // A team's agents wrote to one another as many times in a row as they may: the chain
         // stops in this chat until its owner writes.
         "team_hops" => format!(
@@ -452,6 +458,21 @@ mod tests {
     }
 
     #[test]
+    fn who_started_a_teams_chat_is_said_in_turkish() {
+        let args = json!({"name": "Chat 1", "chat": "hub:1"});
+        assert_eq!(
+            words_in(Lang::Tr, "started_by", &args).as_deref(),
+            Some("Bu sohbeti Chat 1 başlattı: ekibin bir ajanı, onun hesabıyla, onun klasöründe.")
+        );
+        // English is the hub's own line; a notice with no name keeps the hub's too.
+        assert_eq!(words_in(Lang::En, "started_by", &args), None);
+        assert_eq!(
+            words_in(Lang::Tr, "started_by", &json!({"chat": "hub:1"})),
+            None
+        );
+    }
+
+    #[test]
     fn the_end_of_the_agents_chain_is_said_in_turkish() {
         assert_eq!(
             words_in(Lang::Tr, "team_hops", &json!({"max": 6})).as_deref(),
@@ -528,6 +549,7 @@ mod tests {
             "handover_failed",
             "handover_way",
             "team_hops",
+            "started_by",
         ] {
             assert!(words_in(Lang::Tr, code, &args).is_some(), "{code}");
         }
