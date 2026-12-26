@@ -362,7 +362,8 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
                .find((b) => b.textContent.trim() === 'Devret'); if (b) b.click(); return !!b;",
         )?;
         assert_eq!(clicked, true, "no \"Devret\" in the chat header");
-        l.in_shell(".fa-handover button.o", "")?;
+        // The other signed-in account is what it offers (the chat's own is not).
+        l.in_shell(".fa-handover button.o", "claude-2")?;
         l.look("4-handover.png")?;
         l.shell(
             "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'ok';",
