@@ -132,7 +132,16 @@ impl Account {
             running: row["running"].as_u64().unwrap_or(0),
             models: choices(&row["models"]),
             model: s("model").unwrap_or_default(),
-            levels: choices(&row["levels"]),
+            // The reasoning efforts in the user's language ("yüksek"; the agent says "High").
+            levels: choices(&row["levels"])
+                .into_iter()
+                .map(|mut c| {
+                    let value = c["value"].as_str().unwrap_or("").to_string();
+                    let name = c["name"].as_str().unwrap_or("").to_string();
+                    c["name"] = json!(fa_chat_pane::notice::effort_name(language(), &value, &name));
+                    c
+                })
+                .collect(),
             level: s("level").unwrap_or_default(),
             limit: row["limit"] == true,
             resets_at: row["resetsAt"].as_i64().filter(|_| row["limit"] == true),

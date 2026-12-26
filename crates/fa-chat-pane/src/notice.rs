@@ -435,6 +435,32 @@ pub fn mode_name(lang: Lang, agent: &str) -> String {
     .to_string()
 }
 
+/// An agent's reasoning effort ("low", "High", "xhigh", "max"…, its value or its name) as the
+/// user reads it in `lang`: Turkish says the level ("yüksek", as design/ shows it after
+/// "efor"); English and a level it does not know keep `name`, the agent's own.
+pub fn effort_name(lang: Lang, value: &str, name: &str) -> String {
+    if lang == Lang::En {
+        return name.to_string();
+    }
+    let squeezed = |s: &str| -> String {
+        s.to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect()
+    };
+    let level = |s: &str| match squeezed(s).as_str() {
+        "low" | "minimal" => Some("düşük"),
+        "medium" | "mid" => Some("orta"),
+        "high" => Some("yüksek"),
+        "xhigh" | "extrahigh" | "veryhigh" => Some("çok yüksek"),
+        "max" | "maximum" => Some("en yüksek"),
+        _ => None,
+    };
+    level(value)
+        .or_else(|| level(name))
+        .map_or_else(|| name.to_string(), str::to_string)
+}
+
 /// The line for `code` with `args` in `lang`, if this pane has one of its own.
 pub fn words_in(lang: Lang, code: &str, args: &Value) -> Option<String> {
     words_at(lang, code, args, Timestamp::now(), &TimeZone::system())
@@ -1097,6 +1123,41 @@ mod tests {
             assert!(words_in(Lang::Tr, code, &args).is_some(), "{code}");
         }
         assert_eq!(words_in(Lang::Tr, "agent_note", &args), None);
+    }
+
+    /// The agent's reasoning efforts ("High") are said in Turkish as levels, by their value
+    /// or their name; English and an effort not known keep the agent's name.
+    #[test]
+    fn an_effort_is_said_as_a_level() {
+        for (value, name, tr) in [
+            ("low", "Low", "düşük"),
+            ("medium", "Medium", "orta"),
+            ("high", "High", "yüksek"),
+            ("xhigh", "Extra high", "çok yüksek"),
+            ("max", "Max", "en yüksek"),
+            ("e2", "High", "yüksek"),
+            ("full", "Full", "Full"),
+        ] {
+            assert_eq!(effort_name(Lang::Tr, value, name), tr, "{value}");
+            assert_eq!(effort_name(Lang::En, value, name), name, "{value}");
+        }
+        // A page row's levels: the names change, the values stay.
+        let meta = crate::pane::page_meta(&json!({"options": [{"id": "effort",
+            "category": "thought_level", "current": "high", "currentName": "High",
+            "choices": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]},
+            {"id": "model", "category": "model", "current": "opus", "currentName": "High",
+            "choices": [{"value": "opus", "name": "High"}]}]}));
+        let effort = &meta["options"][0];
+        assert_eq!(
+            (&effort["currentName"], &effort["current"]),
+            (&json!("yüksek"), &json!("high"))
+        );
+        assert_eq!(
+            effort["choices"][0],
+            json!({"value": "low", "name": "düşük"})
+        );
+        // Not the model's row.
+        assert_eq!(meta["options"][1]["currentName"], "High");
     }
 
     /// The agent's own mode names ("Auto", "Manual") are said as the new agent dialog and the

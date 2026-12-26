@@ -204,7 +204,13 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         );
 
         // 4. A second agent, on another model: the dialog offers what the first one had.
-        text_in(d, "chat", "#bar [data-act=\"settings\"]", "Medium")?;
+        // (The agent's "Medium" is a level, "orta", in Turkish.)
+        text_in(
+            d,
+            "chat",
+            "#bar [data-act=\"settings\"]",
+            sh(w.lang, "orta"),
+        )?;
         open_dialog(d)?;
         d.there(
             "shell",
@@ -528,6 +534,7 @@ fn sh(lang: &str, tr: &'static str) -> &'static str {
         "Çalışma yeri" => "Workplace",
         "Kopyalandı" => "Copied",
         "Chat 1 başlattı" => "started by Chat 1",
+        "orta" => "Medium",
         "Claude Code kurulmalı" => "Claude Code comes first",
         "klasörü yok" => "does not exist",
         "Başka bir klasör seç" => "Pick another one",

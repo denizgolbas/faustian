@@ -4060,7 +4060,7 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
         // Its settings are known once its page shows them.
         r.call(
             "island.wait_for",
-            json!({"selector": "#bar [data-act=\"settings\"]", "text": "Medium", "timeout_ms": 20000}),
+            json!({"selector": "#bar [data-act=\"settings\"]", "text": "orta", "timeout_ms": 20000}),
         )?;
 
         // The next dialog offers them: the current ones on the chip, all in its menu.
@@ -4072,10 +4072,7 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
                 "selector": ".na-modal :not(.att) > .menuwrap > button.chip:not(.still)",
                 "timeout_ms": 10000}),
         )?;
-        assert_eq!(
-            chip_now["text"], "Default (recommended)Medium▾",
-            "{chip_now}"
-        );
+        assert_eq!(chip_now["text"], "Default (recommended)orta▾", "{chip_now}");
         let pick = |name: &str| -> Result<(), String> {
             let picked = shell(&format!(
                 "const c = {chip}; if (!c) return 'no chip'; c.click(); \
@@ -4101,9 +4098,10 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
                 "Default (recommended)",
                 "Opus",
                 "Haiku",
-                "Low",
-                "Medium",
-                "High"
+                // The agent's efforts as levels (it says "Low", "Medium", "High").
+                "düşük",
+                "orta",
+                "yüksek"
             ])
         );
         // faustiand applies the pick (#363): the open menu has no note saying it does not.
@@ -4115,9 +4113,9 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
         ))?;
         assert_eq!(note, "none", "{note}");
         pick("Opus")?;
-        pick("High")?;
+        pick("yüksek")?;
         let label = shell(&format!("return {chip}.textContent;"))?;
-        assert_eq!(label, "OpusHigh▾");
+        assert_eq!(label, "Opusyüksek▾");
         let chat = start("second")?;
         assert!(chat["chat"].is_string(), "{chat}");
         // The new chat runs on them: its page's settings pill says so.
@@ -4128,7 +4126,7 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
             )
             .map_err(|e| format!("the new chat is not on Opus: {e}"))?;
         let pill = pill["text"].as_str().unwrap_or_default().to_string();
-        assert!(pill.contains("High"), "{pill}");
+        assert!(pill.contains("yüksek"), "{pill}");
         Ok(())
     })();
     r.end(steps, "quit");

@@ -607,7 +607,7 @@ const ACTIVE_JS: &str = "const a = document.activeElement; \
        text: a.textContent.trim(), checked: a.getAttribute('aria-checked'), \
        inDialog: !!(m && m.contains(a)), dialog: !!m };";
 
-/// The new agent dialog without a mouse: ⌘J opens it from the chat and it takes the keyboard;
+/// The new agent dialog without a mouse: ⌘N opens it from the chat and it takes the keyboard;
 /// Tab goes round inside it and stops at the choices v2 draws as plain elements (the account,
 /// the folder, the segments); Enter picks one and focus stays on it though the dialog is
 /// drawn again; Escape closes it and the keyboard is back where it was. Opened from its
@@ -634,7 +634,7 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
         let t = d.owner(t, "chat")?;
 
         // ⌘⌥J in the chat (the key the search box names): the keyboard goes to the shell page,
-        // into that box; Escape there is the page's, and ⌘J from the chat goes on below.
+        // into that box; Escape there is the page's, and ⌘N from the chat goes on below.
         assert_eq!(
             d.chat(&press("j", "KeyJ", "metaKey: true, altKey: true,"))?,
             true
@@ -649,9 +649,9 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
         assert_eq!(d.shell(&press("F6", "F6", ""))?, true);
         let t = d.owner(t, "chat")?;
 
-        // ⌘J in the chat (the key the button names; ⌘N does the same): the dialog opens in
-        // the shell page, which gets the keyboard.
-        assert_eq!(d.chat(&press("j", "KeyJ", "metaKey: true,"))?, true);
+        // ⌘N in the chat (the key the button names, as design/KLAVYE.md has it; ⌘J does the
+        // same for now): the dialog opens in the shell page, which gets the keyboard.
+        assert_eq!(d.chat(&press("n", "KeyN", "metaKey: true,"))?, true);
         d.event("new_agent_dialog", t)?;
         d.there("shell", "textarea.txt")?;
         let t = d.owner(t, "shell:inbox")?;
