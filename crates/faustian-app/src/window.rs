@@ -694,10 +694,13 @@ impl AppWindow {
                     self.open_chat(&chat, window, cx);
                 }
             }
-            // A file row of the right panel: the shown chat shows the card of its last change.
+            // A file row of the right panel: the shown chat shows the card of its last change, and
+            // takes the keyboard (h5mf9j's `focus_chat`, applied at the end of this tick, before
+            // the pane's answer can reach the page: the card's own focus comes after it).
             PaneApp::Reveal { chat, item } => {
                 if let Some(c) = self.chat.as_ref().filter(|c| c.chat == chat) {
                     let _ = c.to_pane.send(PageIn::Reveal(item.clone()));
+                    self.focus_state.focus_chat();
                     report("chat_reveal", json!({"chat": chat, "item": item}));
                 }
             }

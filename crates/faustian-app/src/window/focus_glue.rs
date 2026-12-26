@@ -131,6 +131,14 @@ impl FocusState {
         reserved
     }
 
+    /// The keyboard to the chat page, where it was last (`Focus::focus_chat`): for a card the
+    /// page then focuses itself (a file row of the shell's right panel). Carried out with this
+    /// tick, before the page hears of the card.
+    pub(super) fn focus_chat(&mut self) {
+        let effects = self.focus.focus_chat();
+        self.pending.extend(effects);
+    }
+
     /// The chat island shows another page now.
     pub(super) fn page_changed(&mut self) {
         let effects = self.focus.page_changed(focus::CHAT);

@@ -1263,6 +1263,23 @@ fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat(
     r.end(steps, "quit");
 }
 
+/// Waits for a `focus` event after seq `after` whose owner `want` takes; that owner.
+fn focus_owner(r: &Run, mut after: u64, want: impl Fn(&str) -> bool) -> Result<String, String> {
+    loop {
+        let e = r.call(
+            "wait_for",
+            json!({"cond": {"event": "focus", "after": after}, "timeout_ms": 20000}),
+        )?;
+        after = e["event"]["seq"]
+            .as_u64()
+            .ok_or("a focus event with no seq")?;
+        let owner = e["event"]["data"]["owner"].as_str().unwrap_or_default();
+        if want(owner) {
+            return Ok(owner.to_string());
+        }
+    }
+}
+
 /// The shell list's rows as (name, shown), in their order.
 fn list_rows(r: &Run) -> Result<Vec<(String, bool)>, String> {
     let v = r.call(
@@ -1501,6 +1518,16 @@ fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
             drawn(&r, &format!("mesaj {i}"))?;
         }
         assert_eq!(r.call("island.eval", json!({ "js": sight }))?, "out");
+        // The keyboard on the shell, as after a click there (F6 from the chat page).
+        let t = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"js": "(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', \
+                { key: 'F6', code: 'F6', bubbles: true, cancelable: true })); return true;"}),
+        )?;
+        focus_owner(&r, t, |o| {
+            o.starts_with("shell") || o == "title" || o.starts_with("account:")
+        })?;
         let after = r.seq()?;
         r.call(
             "island.eval",
@@ -1520,6 +1547,8 @@ fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
             .call("island.wait_for", json!({"timeout_ms": 10000, "until": js}))
             .map_err(|e| format!("the card is not shown: {e}"))?;
         assert_eq!(shown["text"], "shown", "{shown}");
+        // The keyboard went to the chat page with it.
+        focus_owner(&r, after, |o| o == "chat")?;
         Ok(())
     })();
     r.end(steps, "quit");
