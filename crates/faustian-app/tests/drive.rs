@@ -5093,6 +5093,93 @@ fn stop_and_quit_ends_the_agent_and_the_hub_at_once() {
     );
 }
 
+/// The quit chord (⌘Q) typed while an agent is still starting (its `session/new` not answered
+/// yet) asks too: a starting agent is at work. "Durdur ve çık" then ends it and the hub within
+/// 10 s: no agent is left behind half started.
+#[test]
+fn the_quit_chord_while_an_agent_still_starts_asks_and_stop_ends_it() {
+    use s1_bridge::origin::Platform;
+    use s1_focus::keymap::{DEFAULT, KeyTable};
+    let table = KeyTable::builtin(DEFAULT).unwrap();
+    let quit = table
+        .chord_for(Platform::current(), "app.quit")
+        .expect("the table binds app.quit")
+        .to_string();
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // The stand-in never answers `session/new` in a folder named so: it stays starting.
+    let folder = s.work().join("no-answer");
+    std::fs::create_dir_all(&folder).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut pids = None;
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        let started = rt
+            .block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": folder.display().to_string()}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))?;
+        assert_eq!(started["state"], "starting", "{started}");
+        // The agent runs (it wrote its pid at `session/new`) and is not ready.
+        let agent = rt
+            .block_on(async {
+                let mut tick = tokio::time::interval(Duration::from_millis(20));
+                tokio::time::timeout(Duration::from_secs(20), async {
+                    loop {
+                        tick.tick().await;
+                        let pid = std::fs::read_to_string(folder.join("stub.pid"));
+                        if let Some(pid) = pid.ok().and_then(|p| p.trim().parse::<u32>().ok()) {
+                            return pid;
+                        }
+                    }
+                })
+                .await
+            })
+            .map_err(|_| "the agent wrote no pid in 20 s")?;
+        let status = rt
+            .block_on(hub.call_raw("hub.status", json!({})))
+            .map_err(|e| format!("hub.status: {e}"))?;
+        assert_eq!(
+            status["working"], 1,
+            "the starting agent is at work: {status}"
+        );
+        rt.block_on(hub.close());
+        pids = Some((agent, s.hub_pid().ok_or("no hub")?));
+        let after = r.seq()?;
+        r.call("key", json!({"keys": quit}))?;
+        let asked = leave_question(&r, after)?;
+        assert_eq!(asked["working"], 1, "{asked}");
+        r.call("key", json!({"keys": "tab"}))?;
+        // The app goes with the answer: what it chose is read from its lines.
+        let _ = r.call("key", json!({"keys": "enter"}));
+        Ok(())
+    })();
+    let lines = r.exited(steps);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("leave_chosen") && l.contains("\"stop\"")),
+        "{lines:#?}"
+    );
+    let (agent, hub) = pids.expect("the agent was starting");
+    assert!(
+        ends_within(agent, Duration::from_secs(10)),
+        "agent {agent} still runs 10 s after \"Durdur ve çık\""
+    );
+    assert!(
+        ends_within(hub, Duration::from_secs(10)),
+        "hub {hub} still runs 10 s after \"Durdur ve çık\""
+    );
+}
+
 /// "Arka planda bitsin" (Enter: the default), asked for ⌘Q's "Faustian'dan Çık" while an agent
 /// works: the app ends now, the hub lets the turn finish; the app opened again shows the chat
 /// with the whole answer. With nothing at work then, closing asks nothing.
