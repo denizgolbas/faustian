@@ -663,12 +663,12 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
         // A segment is picked with Enter; v2 draws the dialog again and focus stays on it.
         d.shell(
             "[...document.querySelectorAll('.na-modal .seg > a')]\
-             .find((x) => x.textContent === 'Otomatik').focus(); return true;",
+             .find((x) => x.textContent === 'Önce plan').focus(); return true;",
         )?;
         assert_eq!(d.shell(&press("Enter", "Enter", ""))?, true);
         let a = d.shell(ACTIVE_JS)?;
         assert!(
-            a["text"] == "Otomatik" && a["checked"] == "true" && a["inDialog"] == true,
+            a["text"] == "Önce plan" && a["checked"] == "true" && a["inDialog"] == true,
             "the choice was not made or focus was lost: {a}"
         );
 

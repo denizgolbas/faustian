@@ -141,3 +141,12 @@
 .ajanlar .na-modal .foot .nm:has(> b:empty) {
   display: none !important;
 }
+
+/* The dialog's "Otomatik" work mode (v2's `auto`, Claude Code's bypassPermissions): the hub does
+   not start a chat in it (it starts in the default and says why) and the chat's mode menu does
+   not offer it, so the dialog does not either. v2 draws the modes as "Her şeyi sor",
+   ("Düzenlemeleri onayla",) "Otomatik", ("Önce plan"): the bracketed two only for Claude. */
+.ajanlar .na-modal .opts > .row > .seg > a:nth-child(3):nth-last-child(2),
+.ajanlar .na-modal .opts > .row > .seg > a:nth-child(2):last-child {
+  display: none !important;
+}
