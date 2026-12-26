@@ -133,6 +133,26 @@ pub fn page_accounts(rows: &[Value], own: &str) -> Value {
 
 /// Claude's colour (v2's `TOOL_COLORS.claude`).
 pub const CLAUDE_COLOR: &str = "#d97757";
+
+/// The agents' colours, design/tokens.css's `--a1`…`--a8` (its dark theme's).
+const AGENT_COLORS: [&str; 8] = [
+    "#a993ff", "#36cfb8", "#72adff", "#f27bba", "#a6da52", "#e5c266", "#9299ff", "#5fd1e7",
+];
+
+/// A chat's agent's own colour (its avatar in the list and on its page), from its key, which a
+/// rename keeps: the hub numbers its chats ("hub:3"), so the ones after each other differ; a key
+/// of another shape is hashed.
+pub fn agent_color(chat: &str) -> &'static str {
+    let digits = chat.trim_end_matches(|c: char| !c.is_ascii_digit());
+    let digits = &digits[digits.trim_end_matches(|c: char| c.is_ascii_digit()).len()..];
+    let n = match digits.parse::<u64>() {
+        Ok(n) if !digits.is_empty() => n.wrapping_sub(1),
+        _ => chat.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+        }),
+    };
+    AGENT_COLORS[(n % AGENT_COLORS.len() as u64) as usize]
+}
 /// Claude's logo (`assets/tools/claude.svg`, as v2's `media/tools/claude.svg`).
 pub const CLAUDE_SVG: &str = include_str!("../assets/tools/claude.svg");
 
@@ -551,6 +571,8 @@ impl ChatPane {
     /// kaldı · Devam et", no "Yeniden başlat".
     fn meta_for_page(&self, meta: &Value) -> Value {
         let mut out = page_meta(meta);
+        // The agent's own colour, as the shell's list draws its avatar.
+        out["agentColor"] = json!(agent_color(&self.chat));
         let own = meta["account"].as_str().unwrap_or("");
         out["accounts"] = page_accounts(&self.accounts, own);
         if let (Some(m), Some(o)) = (&self.model, out.as_object_mut())
