@@ -18,16 +18,24 @@ fn scratch() -> tempfile::TempDir {
     return tempfile::tempdir().unwrap();
 }
 
-/// The hub with `home` as the user's home.
-fn opts(root: &Root, home: &Path) -> HubOpts {
+/// The hub with `home` as the user's home, and the folder its code folders are looked in
+/// (`FAUSTIAN_PLACES_HOME`; none: not set).
+fn opts_looking(root: &Root, home: &Path, look: Option<&Path>) -> HubOpts {
     let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
-    o.starter.program = Some(
-        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
-            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
-            .env("HOME", home)
-            .env("USERPROFILE", home),
-    );
+    let mut p = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+        .env("HOME", home)
+        .env("USERPROFILE", home);
+    if let Some(l) = look {
+        p = p.env("FAUSTIAN_PLACES_HOME", l);
+    }
+    o.starter.program = Some(p);
     o
+}
+
+/// The hub with `home` as the user's home, looked in for repositories.
+fn opts(root: &Root, home: &Path) -> HubOpts {
+    opts_looking(root, home, Some(home))
 }
 
 async fn stop(c: HubClient, root: &Root) {
@@ -136,5 +144,29 @@ async fn the_places_are_the_folders_used_newest_first_then_the_repositories_foun
         .await
         .unwrap();
     assert_eq!(r["places"].as_array().unwrap().len(), 1);
+    stop(c, &root).await;
+}
+
+/// A test (the stand-in agent) looks through no home unless `FAUSTIAN_PLACES_HOME` names one:
+/// the user's real repositories are never offered to a test, which might start an agent there.
+#[tokio::test]
+async fn a_test_looks_through_no_home_it_was_not_given() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    repo(&home.join("Projects").join("found"), "main");
+    let c = HubClient::connect(opts_looking(&root, &home, None))
+        .await
+        .unwrap();
+    let r = c.call_raw("places.list", json!({})).await.unwrap();
+    assert_eq!(r["places"], json!([]), "HOME alone is not looked through");
+    stop(c, &root).await;
+
+    let root = Root::from_flag(dir.path().join("h2"));
+    let c = HubClient::connect(opts_looking(&root, &home, Some(Path::new(""))))
+        .await
+        .unwrap();
+    let r = c.call_raw("places.list", json!({})).await.unwrap();
+    assert_eq!(r["places"], json!([]), "empty: nowhere");
     stop(c, &root).await;
 }

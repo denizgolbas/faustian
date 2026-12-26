@@ -577,6 +577,18 @@ fn start_limit() -> Duration {
         .map_or(Duration::from_secs(120), Duration::from_millis)
 }
 
+/// The folder whose code folders `places.list` looks through: `FAUSTIAN_PLACES_HOME` when set
+/// (empty: none), else the user's `home`. With the stand-in agent (a test) only that variable
+/// names one, so a test never looks through, and never starts an agent in, the real home's
+/// repositories.
+fn places_home(home: Option<&Path>) -> Option<std::path::PathBuf> {
+    match std::env::var_os("FAUSTIAN_PLACES_HOME") {
+        Some(h) => (!h.is_empty()).then(|| h.into()),
+        None if std::env::var_os(agent::TEST_ACP_ENV).is_some_and(|v| !v.is_empty()) => None,
+        None => home.map(Path::to_path_buf),
+    }
+}
+
 /// `text` as a sentence, then "Then send your message again."
 fn then_again(text: &str) -> String {
     let t = text.trim_end();
@@ -2381,8 +2393,8 @@ impl Hub {
             .filter(|h| !h.is_empty())
             .map(std::path::PathBuf::from);
         // The home's code folders are looked through only when the used ones do not fill the list.
-        let found = match &home {
-            Some(h) if used.len() < limit => places::discover(h),
+        let found = match places_home(home.as_deref()) {
+            Some(h) if used.len() < limit => places::discover(&h),
             _ => Vec::new(),
         };
         let rows: Vec<Value> = places::offer(&used, &found, limit)
