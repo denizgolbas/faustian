@@ -1287,6 +1287,8 @@ pub enum Ask {
     Rename { chat: String, nickname: String },
     /// Go on with this chat's interrupted turn (a row's "Devam et", v2's `act: "continue"`).
     Continue(String),
+    /// Stop the turn this chat is running (the chat head's "Durdur", `act: "stop"`).
+    Stop(String),
     /// Set or clear a mark (`starred` or `important`) on this chat.
     Flag { chat: String, flag: Flag, on: bool },
     /// Turn this chat's team off (the chat header's "Ekip açık" menu, `assets/shell/team.js`:
@@ -1398,6 +1400,9 @@ pub fn ask(m: &Value) -> Ask {
                 },
                 Some("act") if a["act"] == "continue" => {
                     text(&a["chat"]).map_or(Ask::Nothing, Ask::Continue)
+                }
+                Some("act") if a["act"] == "stop" => {
+                    text(&a["chat"]).map_or(Ask::Nothing, Ask::Stop)
                 }
                 Some("act") if a["act"] == "handover" => {
                     text(&a["chat"]).map_or(Ask::Nothing, Ask::Handover)

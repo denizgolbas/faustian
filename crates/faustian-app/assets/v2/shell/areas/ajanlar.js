@@ -23,6 +23,7 @@
     search: [['circle', { cx: 11, cy: 11, r: 7 }], ['line', { x1: 21, y1: 21, x2: 16.5, y2: 16.5 }]],
     hand: [['path', { d: 'M17 1l4 4-4 4' }], ['path', { d: 'M3 11V9a4 4 0 0 1 4-4h14' }], ['path', { d: 'M7 23l-4-4 4-4' }], ['path', { d: 'M21 13v2a4 4 0 0 1-4 4H3' }]],
     code: [['polyline', { points: '16 18 22 12 16 6' }], ['polyline', { points: '8 6 2 12 8 18' }]],
+    stop: [['rect', { x: 6, y: 6, width: 12, height: 12, rx: 2 }]],
     branch: [['line', { x1: 6, y1: 3, x2: 6, y2: 15 }], ['circle', { cx: 18, cy: 6, r: 3 }], ['circle', { cx: 6, cy: 18, r: 3 }], ['path', { d: 'M18 9a9 9 0 0 1-9 9' }]],
     file: [['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }], ['polyline', { points: '14 2 14 8 20 8' }]],
     term: [['polyline', { points: '4 17 10 11 4 5' }], ['line', { x1: 12, y1: 19, x2: 20, y2: 19 }]],
@@ -473,13 +474,23 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const head = el('div', 'chead');
     const r1 = el('div', 'row');
     const act = (text, iconName, cls, what) => { const x = btn('', `sm ${cls}`, () => post({ op: 'act', chat: c.id, act: what })); x.prepend(icon(iconName)); x.append(document.createTextNode(text)); return x; };
-    r1.append(el('h1', `grow ell${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'), headFlags(c), act('Devret', 'hand', 'ghost', 'handover'), act('Kodda aç', 'code', '', 'openCode'));
+    // design/'s pane head: the agent's mark and name, "tool · account · model", where it works,
+    // how it is, and "Durdur" while it works (its title, the first message, is the list's).
+    const name = el('h1', 'ell', c.name);
+    if (c.title) { name.title = c.title; }
+    const meta = el('span', 'fa-meta ell', [c.toolName, c.account, [c.model, d && d.level].filter(Boolean).join(' ')].filter(Boolean).join(' · '));
+    const wt = c.project ? el('span', 'fa-wt') : null;
+    if (wt) { wt.append(icon('branch', 12), el('span', 'ell', [c.project, d && d.branch].filter(Boolean).join(' · '))); }
+    const working = c.state === 'running' || c.state === 'starting';
+    // Not one of the row's `button.sm`s (shell/app.css hides those it has no account for).
+    const stop = working ? el('button', 'fa-stop') : null;
+    if (stop) {
+      stop.type = 'button';
+      stop.append(icon('stop', 12), document.createTextNode('Durdur'), el('span', 'k', MAC ? '⌘.' : 'Ctrl+.'));
+      stop.addEventListener('click', () => post({ op: 'act', chat: c.id, act: 'stop' }));
+    }
+    r1.append(avatar(c.name, c.color, null, 'sm'), name, meta, ...(wt ? [wt] : []), headState(c), el('span', 'grow'), ...(stop ? [stop] : []), headFlags(c), act('Devret', 'hand', 'ghost', 'handover'), act('Kodda aç', 'code', '', 'openCode'));
     const r2 = el('div', 'row chips');
-    const who = chip(logo(c.logo || c.tool), b(c.name), document.createTextNode(`· ${c.account || c.toolName}`));
-    who.style.borderColor = `color-mix(in srgb, ${c.color} 40%, transparent)`;
-    r2.append(who);
-    if (c.model) { r2.append(chip(b(c.model), ...(d && d.level ? [document.createTextNode(d.level)] : []))); }
-    if (c.project) { r2.append(chip(icon('branch', 12), b(c.project), ...(d && d.branch ? [document.createTextNode(d.branch)] : []))); }
     // How full the agent's context is, when its agent reports it.
     if (c.ctx != null) { r2.append(chip(document.createTextNode('Bağlam '), b(`${c.ctx}%`))); }
     // The other open agents it may message through Faustian (list_chats' canMessage); a click opens
@@ -497,6 +508,22 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     if (!frames.has(c.id)) { slot.append(el('div', 'loading', 'Sohbet açılıyor…')); }
     col.append(head, slot);
     return col;
+  }
+
+  /** The head's state, as the list's line says it, in design/'s badge (`.st` and its tone). */
+  function headState(c) {
+    const [tone, text] = c.ask ? ['wait', 'İzin istiyor']
+      : c.asking ? ['wait', 'Soru soruyor']
+      : c.state === 'starting' ? ['run', 'Başlıyor']
+      : c.state === 'running' ? ['run', 'Çalışıyor']
+      : c.outcome === 'children' ? ['sub', 'Alt işler yürütülüyor']
+      : c.outcome === 'interrupted' ? ['halt', 'Yarım kaldı']
+      : c.outcome === 'limit' ? ['limit', 'Limit doldu']
+      : c.outcome === 'not_started' ? ['err', 'Başlamadı']
+      : c.state === 'failed' ? ['err', 'Hata']
+      : c.state === 'sleeping' ? ['idle', 'Uyuyor']
+      : (c.outcome ? c.outcome === 'done' : !!c.title) ? ['done', 'Bitti'] : ['idle', 'Mesajını bekliyor'];
+    return el('span', `st fa-st ${tone}`, text);
   }
 
   /** The head's marks: follow (the star) and important (the flag), each a toggle. */

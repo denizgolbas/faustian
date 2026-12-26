@@ -91,3 +91,9 @@ again. v2 itself (`main`) is not touched.
 - `chat.js`, a permission question's card says its tool's kind (`data-kind`, the hub's
   `toolKind`), and `shell/chat-skin.css` puts the "$" before its input only for a command
   (`execute`): v2 put it before a file's path too.
+- `areas/ajanlar.js` and `areas/ajanlar.css`, the chat's head as design/ draws a pane's: one line,
+  the agent's mark and name (its first message only as the name's title), "tool · account ·
+  model", where it works (`.fa-wt`), its state as a badge (`.st`, the list's words), and
+  "Durdur ⌘." while it works (`.fa-stop`, `act: "stop"`, the hub's `chat.stop`), then its marks
+  and buttons. The chips row holds only what is added there (the team, who started it, the
+  context) and is not drawn empty. v2's head was the first message as a title over chips.

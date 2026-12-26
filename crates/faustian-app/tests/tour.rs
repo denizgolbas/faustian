@@ -1927,12 +1927,7 @@ fn team_tour(w: &Words) {
             "document.querySelector('#root .ajan .chead .fa-started-by').click(); return true;",
         )?;
         event(d, "chat_ready", t)?;
-        text_in(
-            d,
-            "shell",
-            "#root .ajan .chead .row.chips > .chip",
-            "Chat 1",
-        )?;
+        text_in(d, "shell", "#root .ajan .chead h1", "Chat 1")?;
         // With other team chats open, the chip says whom it may write to: "Konuşabilir: N ajan".
         d.call(
             "island.wait_for",

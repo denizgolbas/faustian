@@ -4640,7 +4640,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         };
         let shown = || -> Result<String, String> {
             let v = shell(
-                "const b = document.querySelector('#root .ajan .chead .row.chips .chip b'); \
+                "const b = document.querySelector('#root .ajan .chead h1'); \
                 return b ? b.textContent : '';",
             )?;
             Ok(v.as_str().unwrap_or("").to_string())
@@ -4685,7 +4685,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan .chead",
-                "until": format!("const b = document.querySelector('#root .ajan .chead .row.chips .chip b'); \
+                "until": format!("const b = document.querySelector('#root .ajan .chead h1'); \
                     return b && b.textContent === {} || null;", json!(starter)),
                 "timeout_ms": 20000}),
         )
@@ -4820,12 +4820,12 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         drawn(&r, "echo: burada")?;
         let branches = git(&["branch", "--list", "faustian/*"]);
         assert!(branches.contains("faustian/repo-"), "{branches}");
-        // Its card names the repository and the worktree's branch.
+        // Its head names the repository and the worktree's branch.
         let chip = r
             .call(
                 "island.wait_for",
-                json!({"island": "shell", "selector": "#root .ajan .chead .chips",
-                    "until": "const c = [...document.querySelectorAll('#root .ajan .chead .chips .chip')]\
+                json!({"island": "shell", "selector": "#root .ajan .chead",
+                    "until": "const c = [...document.querySelectorAll('#root .ajan .chead .fa-wt')]\
                        .map(c => c.textContent).find(t => t.includes('faustian/repo-')); return c || null;",
                     "timeout_ms": 20000}),
             )
@@ -6103,6 +6103,74 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         );
         r.call("island.click", json!({"selector": ALLOW}))?;
         drawn(&r, "echo: permission please (allowed)")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The chat's head as design/ draws it: the agent's mark and name (not the first message),
+/// "tool · account", its state as a badge; while the agent works, "Durdur" (with ⌘.) in it,
+/// which ends the turn (`chat.stop`) as the composer's stop button does.
+#[test]
+fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let head = |r: &Run| -> Result<Value, String> {
+        let v = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const h = document.querySelector('#root .ajan .chead'); \
+                const t = (s) => { const e = h && h.querySelector(s); return e ? e.textContent : null; }; \
+                return JSON.stringify({ name: t('h1'), meta: t('.fa-meta'), state: t('.st'), \
+                  av: !!(h && h.querySelector('.av')), stop: t('.fa-stop') });"}),
+        )?;
+        serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
+    };
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "slow please")?;
+        drawn(&r, "slow line 3")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-stop",
+                "text": "Durdur", "timeout_ms": 10000}),
+        )?;
+        let working = head(&r)?;
+        assert_eq!(
+            working["name"], "Chat 1",
+            "the agent's name, not its message: {working}"
+        );
+        assert_eq!(working["av"], true, "{working}");
+        assert!(
+            working["meta"]
+                .as_str()
+                .is_some_and(|m| m.contains("claude")),
+            "{working}"
+        );
+        assert_eq!(working["state"], "Çalışıyor", "{working}");
+        assert!(
+            working["stop"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("Durdur") && t.contains('.')),
+            "{working}"
+        );
+        // "Durdur" ends the turn: the composer takes a message again, the badge and the button go.
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "document.querySelector('#root .ajan .chead .fa-stop').click(); return true;"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead",
+                "until": "return document.querySelector('#root .ajan .chead .fa-stop') ? null : true;",
+                "timeout_ms": 10000}),
+        )?;
+        let stopped = head(&r)?;
+        assert_ne!(stopped["state"], "Çalışıyor", "{stopped}");
         Ok(())
     })();
     r.end(steps, "quit");
