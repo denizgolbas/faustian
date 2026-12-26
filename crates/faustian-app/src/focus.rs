@@ -410,6 +410,20 @@ impl Focus {
             .focus_stop(&Stop::island(CHAT), Entry::Composer)
     }
 
+    /// The keyboard to the shell page, for a layer that opens in it ([`AppAction::NewAgent`]:
+    /// the dialog takes focus itself, and keeps it). A chat that had the keyboard gets it back
+    /// when it is shown again: the dialog covers its place while it is open.
+    pub fn focus_shell(&mut self) -> Vec<Effect> {
+        if *self.handover.owner() == Stop::island(CHAT) {
+            self.composer_wanted = true;
+        }
+        let stop = self.handover.ring().on_island(SHELL).next().cloned();
+        match stop {
+            Some(stop) => self.handover.focus_stop(&stop, Entry::Restore),
+            None => vec![],
+        }
+    }
+
     /// The keyboard to the shell page's list column, where it was there last ([`AppAction::
     /// Search`]: the page put focus in the column's search box just before). Nothing while the
     /// page has no such column.
@@ -421,20 +435,6 @@ impl Focus {
             .find(|s| matches!(s, Stop::Island { part: Some(p), .. } if p == "inbox"))
             .cloned();
         match list {
-            Some(stop) => self.handover.focus_stop(&stop, Entry::Restore),
-            None => vec![],
-        }
-    }
-
-    /// The keyboard to the shell page, for a layer that opens in it ([`AppAction::NewAgent`]:
-    /// the dialog takes focus itself, and keeps it). A chat that had the keyboard gets it back
-    /// when it is shown again: the dialog covers its place while it is open.
-    pub fn focus_shell(&mut self) -> Vec<Effect> {
-        if *self.handover.owner() == Stop::island(CHAT) {
-            self.composer_wanted = true;
-        }
-        let stop = self.handover.ring().on_island(SHELL).next().cloned();
-        match stop {
             Some(stop) => self.handover.focus_stop(&stop, Entry::Restore),
             None => vec![],
         }
