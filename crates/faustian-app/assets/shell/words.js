@@ -125,6 +125,26 @@
     ["Eski sohbetlerde ara", "Search earlier chats"],
     ["Eski sohbetlerde ara…", "Search earlier chats…"],
     ["Bir sohbet seç.", "Pick a chat."],
+    ["Bir sohbet seç", "Pick a chat"],
+    ["Soldaki listeden bir sohbet seçince ilk mesajı, hesabı ve klasörü burada görünür; oradan kaldığı yerden devam edersin.",
+      "Pick a chat in the list on the left to see its first message, account and folder here; from there you go on where it left off."],
+    ["Bu bilgisayar", "This computer"],
+    ["Bugün kayıtlı tur yok", "No turn logged today"],
+    ["Bir ajan turunu bitirince harcadığı token burada günlere ve hesaplara göre görünür; dönem, soldaki listeyi de süzer.",
+      "Once an agent finishes a turn, the tokens it spent show here by day and account; the period filters the list on the left too."],
+    ["harcama", "spent"],
+    ["token", "tokens"],
+    ["biten tur", "turns finished"],
+    ["Günlük token, hesaba göre", "Tokens per day, by account"],
+    ["Günlük harcama, hesaba göre", "Spending per day, by account"],
+    ["Bugünkü token, hesaba göre", "Today's tokens, by account"],
+    ["Bugünkü harcama, hesaba göre", "Today's spending, by account"],
+    ["Bu dönemde kayıtlı tur yok.", "No turn logged in this period."],
+    ["Turlar token bildirmedi.", "The turns said no tokens."],
+    ["Turlar harcama bildirmedi.", "The turns said no spending."],
+    ["Henüz eski sohbet yok", "No earlier chat yet"],
+    ["Kapattığın sohbetler burada kalır; birini seçip kaldığı yerden devam edersin.",
+      "The chats you close stay here; pick one to go on where it left off."],
   ]);
 
   // Words with something in them that changes, and their English.
@@ -149,6 +169,12 @@
     [/^ve (\d+) dosya daha$/, (m) => `and ${m[1]} more file${m[1] === "1" ? "" : "s"}`],
     [/^(.+) · ücretsiz$/, (m) => `${m[1]} · free`],
     [/^(Pzt|Sal|Çar|Per|Cum|Cmt|Paz) (\d\d:\d\d)$/, (m) => `${DAYS[m[1]]} ${m[2]}`],
+    // The history's figures: its empty state, the tiles' lines, the chart's days.
+    [/^Son (\d+) günde kayıtlı tur yok$/, (m) => `No turn logged in the last ${m[1]} days`],
+    [/^(\d+) sohbette$/, (m) => `in ${m[1]} chat${m[1] === "1" ? "" : "s"}`],
+    [/^(\d+) turda$/, (m) => `in ${m[1]} turn${m[1] === "1" ? "" : "s"}`],
+    [/^· (\$|token) · bugün (\d\d:\d\d)'e kadar$/, (m) => `· ${m[1] === "$" ? "$" : "tokens"} · today until ${m[2]}`],
+    [/^(Pzt|Sal|Çar|Per|Cum|Cmt|Paz)$/, (m) => DAYS[m[1]]],
     // The dialog's "Bilgisayar" choice: this computer, by its name (one word).
     [/^Bu (\S+)$/, (m) => `This ${m[1]}`],
   ];
