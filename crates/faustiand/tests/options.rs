@@ -273,3 +273,65 @@ async fn an_agent_that_starts_acting_without_asking_is_set_to_a_mode_that_asks()
     ends(pid).await;
     stop(c, &root).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_chat_starts_on_the_model_effort_and_mode_asked_for() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("with-effort");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let start = |args: Value| c.call_raw("agent.start", args);
+    let base =
+        json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "options?"});
+    let with = |more: Value| {
+        let mut a = base.clone();
+        a.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        a
+    };
+
+    // Set before the first message goes: it is answered on them.
+    let chat = start(with(
+        json!({"model": "opus", "effort": "high", "mode": "plan"}),
+    ))
+    .await
+    .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let page = page_until(&c, &chat, |p| !texts(p, "agent").is_empty()).await;
+    assert_eq!(
+        texts(&page, "agent"),
+        ["echo: options? [mode=plan model=opus]"]
+    );
+    assert_eq!(current(&page["meta"]["options"], "effort"), "high");
+    assert!(
+        texts(&page, "notice").is_empty(),
+        "{:?}",
+        texts(&page, "notice")
+    );
+
+    // One the agent does not offer, and a mode that acts without asking: said, not set.
+    let chat = start(with(json!({"model": "gpt-9", "mode": "bypassPermissions"})))
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let page = page_until(&c, &chat, |p| !texts(p, "agent").is_empty()).await;
+    assert_eq!(
+        texts(&page, "agent"),
+        ["echo: options? [mode=default model=default]"]
+    );
+    assert_eq!(
+        texts(&page, "notice"),
+        [
+            "\"gpt-9\" is not a model the agent offers; the chat starts on Default (recommended).",
+            "The mode \"bypassPermissions\" acts without asking, so the chat starts in Default; \
+             choose it in the chat's settings."
+        ]
+    );
+    stop(c, &root).await;
+}

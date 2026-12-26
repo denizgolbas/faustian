@@ -21,7 +21,7 @@
 //! `session/load` answers): `mode` (default, acceptEdits, plan, bypassPermissions) and `model`
 //! (default, opus, haiku); `session/set_config_option` sets one and answers with them all. In a
 //! folder whose name contains "with-effort" there is also an `effort` (thought_level: low, medium,
-//! high). In a folder whose name contains "auto-mode" the session starts in bypassPermissions ("stuck-mode":
+//! high; settable). In a folder whose name contains "auto-mode" the session starts in bypassPermissions ("stuck-mode":
 //! and the mode cannot be set). A prompt containing "options?" adds "[mode=… model=…]" to its
 //! echo; one containing "switch" first sends its own `config_option_update` (mode plan), then
 //! a subagent's (mode acceptEdits, to be ignored).
@@ -71,8 +71,8 @@ fn send(v: &Value) {
 }
 
 /// The stub's settings as ACP `configOptions` (in a folder whose name contains "with-effort",
-/// also an effort: low, medium, high; medium now).
-fn config_options(mode: &str, model: &str) -> Value {
+/// also an effort: low, medium, high, at `effort`).
+fn config_options(mode: &str, model: &str, effort: &str) -> Value {
     let mut all = json!([
         {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": mode,
          "options": [
@@ -92,7 +92,7 @@ fn config_options(mode: &str, model: &str) -> Value {
     {
         list.push(
             json!({"id": "effort", "name": "Effort", "category": "thought_level",
-                "type": "select", "currentValue": "medium", "options": [
+                "type": "select", "currentValue": effort, "options": [
                 {"value": "low", "name": "Low"}, {"value": "medium", "name": "Medium"},
                 {"value": "high", "name": "High"}]}),
         );
@@ -119,6 +119,7 @@ fn main() {
     let mut held: std::collections::VecDeque<String> = Default::default();
     let mut next = 1000u64;
     let (mut mode, mut model) = ("default".to_string(), "default".to_string());
+    let mut effort = "medium".to_string();
     let stuck = here.to_string_lossy().contains("stuck-mode");
     if here.to_string_lossy().contains("auto-mode") || stuck {
         mode = "bypassPermissions".into();
@@ -159,7 +160,7 @@ fn main() {
                 } else {
                     send(
                         &json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "stub-1",
-                        "configOptions": config_options(&mode, &model)}}),
+                        "configOptions": config_options(&mode, &model, &effort)}}),
                     )
                 }
             }
@@ -184,7 +185,7 @@ fn main() {
                     sid.as_str().unwrap_or(""),
                 );
                 send(
-                    &json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": config_options(&mode, &model)}}),
+                    &json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": config_options(&mode, &model, &effort)}}),
                 );
             }
             "session/set_config_option" => {
@@ -201,11 +202,18 @@ fn main() {
                         model = value;
                         true
                     }
+                    Some("effort")
+                        if here.to_string_lossy().contains("with-effort")
+                            && ["low", "medium", "high"].contains(&value.as_str()) =>
+                    {
+                        effort = value;
+                        true
+                    }
                     _ => false,
                 };
                 if ok {
                     send(
-                        &json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": config_options(&mode, &model)}}),
+                        &json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": config_options(&mode, &model, &effort)}}),
                     );
                 } else {
                     send(
@@ -288,9 +296,9 @@ fn main() {
                     mode = "plan".into();
                     send(
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
-                        "update": {"sessionUpdate": "config_option_update", "configOptions": config_options(&mode, &model)}}}),
+                        "update": {"sessionUpdate": "config_option_update", "configOptions": config_options(&mode, &model, &effort)}}}),
                     );
-                    let sub = config_options("acceptEdits", &model);
+                    let sub = config_options("acceptEdits", &model, &effort);
                     send(
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
                         "update": {"sessionUpdate": "config_option_update", "configOptions": sub,

@@ -70,7 +70,7 @@ pub fn parse(raw: &Value) -> Vec<Value> {
 /// Whether `option` decides how much the agent may do on its own.
 /// ACP's category "mode", or an id that says so. A model or an effort (ACP's "model" and
 /// "thought_level") is never a mode, though "model" contains "mode".
-fn is_mode(option: &Value) -> bool {
+pub fn is_mode(option: &Value) -> bool {
     match option["category"].as_str().unwrap_or("") {
         "mode" => return true,
         "model" | "thought_level" => return false,
