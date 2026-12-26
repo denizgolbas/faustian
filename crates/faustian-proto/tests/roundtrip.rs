@@ -463,6 +463,22 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             .contains("nickname_taken")
     );
 
+    // A handover with a summary; a way it does not know is refused.
+    let summary = serde_json::json!({"chat": "hub:1", "account": "other", "way": "summary"});
+    same::<ChatHandoverArgs>(&summary, "chat.handover with a summary");
+    assert_eq!(check_args("chat.handover", Some(&summary)), "");
+    assert_ne!(
+        check_args(
+            "chat.handover",
+            Some(&serde_json::json!({"chat": "hub:1", "account": "other", "way": "both"}))
+        ),
+        "",
+        "way is transcript or summary"
+    );
+    let handover = op("chat.handover").unwrap();
+    assert!(handover.description.contains("handover_way"));
+    assert!(handover.description.contains("handover_busy"));
+
     // A chat's settings: set one, and the settings as they are now.
     let option = op("chat.option").unwrap();
     assert!(option.has_data);
