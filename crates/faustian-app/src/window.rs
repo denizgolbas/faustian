@@ -347,9 +347,11 @@ impl AppWindow {
                 None
             }
         };
-        // Quitting without closing the window first (the Dock's "Çık"): its place is kept too.
+        // Quitting without closing the window first (⌘Q, the Dock's "Çık"): the same as the close
+        // button, its place kept and the hub told (it stops now if idle, not after its idle
+        // time); `closing` runs once whichever comes first.
         cx.on_app_quit(|this, _| {
-            this.keep_place();
+            this.closing();
             async {}
         })
         .detach();
@@ -731,6 +733,27 @@ impl AppWindow {
                     "hub_back",
                     json!({"ms": ms(self.started), "accounts": ids, "says": says}),
                 );
+            }
+            // Signed in or out in a terminal: the top bar's buttons are the accounts now, and
+            // the shell pane reads them again (the list, and the new agent dialog if it is open:
+            // its "Giriş yap" becomes "Başlat"), with no need to come back to the window.
+            FromHub::Accounts { accounts } => {
+                let ids: Vec<&str> = accounts.iter().map(|a| a.id.as_str()).collect();
+                let signed: Vec<&str> = accounts
+                    .iter()
+                    .filter(|a| a.raw["signedIn"] == true)
+                    .map(|a| a.id.as_str())
+                    .collect();
+                report(
+                    "accounts_changed",
+                    json!({"ms": ms(self.started), "accounts": ids, "signedIn": signed}),
+                );
+                self.accounts = accounts.clone();
+                if let Some(FromHub::Ready { accounts: shown }) = self.hub_state.as_mut() {
+                    *shown = accounts;
+                }
+                let _ = self.to_shell.send(ShellIn::Accounts);
+                cx.notify();
             }
             FromHub::Failed { word, why } => {
                 report("hub_failed", json!({"word": word, "why": why}));
