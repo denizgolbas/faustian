@@ -445,7 +445,7 @@
           "events"
         ]
       },
-      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
       "args": {
         "type": "object",
         "properties": {
@@ -494,7 +494,8 @@
       },
       "events": [
         "chat.list",
-        "chat.gone"
+        "chat.gone",
+        "accounts.changed"
       ]
     },
     {

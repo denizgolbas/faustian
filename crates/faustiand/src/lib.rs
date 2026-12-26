@@ -38,6 +38,7 @@ pub mod mcp;
 pub mod options;
 pub mod places;
 pub mod search;
+pub mod signins;
 pub mod store;
 pub mod subagents;
 pub mod team;
