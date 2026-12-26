@@ -350,7 +350,12 @@ fn a_click_waits_for_its_element_to_come_into_view() {
               window.__faWhy = (e) => { if (e.id === 'fa-late') window.__faLooked = (window.__faLooked || 0) + 1; \
                 return why(e); }; return true;"}),
         )?;
-        let click = r.c.send("island.click", json!({"selector": "#fa-late"}));
+        // (Its time is the test's: a hidden window on a loaded runner is slow to answer.)
+        let sent = std::time::Instant::now();
+        let click = r.c.send(
+            "island.click",
+            json!({"selector": "#fa-late", "timeout_ms": CALL.as_millis() as u64}),
+        );
         // (The page runs the click's script before this one: it has looked, and waits.)
         let then = r.call(
             "island.eval",
@@ -369,9 +374,24 @@ fn a_click_waits_for_its_element_to_come_into_view() {
             "island.eval",
             json!({"js": "document.getElementById('fa-late').style.left = '10px'; return true;"}),
         )?;
-        click
-            .wait(CALL)
-            .map_err(|Fail { code, msg }| format!("the waiting click: {code}: {msg}"))?;
+        click.wait(CALL).map_err(|Fail { code, msg }| {
+            // What the page says of the button then, for a run that fails where it cannot be
+            // watched (macOS and Windows CI).
+            let page = r.call(
+                "island.eval",
+                json!({"js": "const e = document.getElementById('fa-late'); \
+                    const r = e && e.getBoundingClientRect(); \
+                    return {why: e ? window.__faWhy(e) : 'gone', \
+                      at: r ? [r.left, r.top, r.width, r.height].map(Math.round) : null, \
+                      view: [innerWidth, innerHeight], clicked: window.__faClicked || null, \
+                      looked: window.__faLooked || 0, unseen: window.__faUnseen || null, \
+                      hidden: document.hidden, now: Math.round(performance.now())};"}),
+            );
+            format!(
+                "the waiting click: {code}: {msg} after {:?}; the page then: {page:?}",
+                sent.elapsed()
+            )
+        })?;
         assert_eq!(
             r.call("island.eval", json!({"js": "return window.__faClicked;"}))?,
             "fa-late"
