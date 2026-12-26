@@ -2447,3 +2447,44 @@ fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
     assert!(p.on_page(&open("hub:3", "/w/none")).is_empty());
     assert!(p.on_page(&open("hub:4", "/w/a.rs")).is_empty());
 }
+
+/// On Windows git names a repository `C:/…`, the picker gives `C:\…` and the host's real path
+/// `\\?\C:\…`: the dialog's folder lists the repository's standing worktrees whichever way it
+/// came, and a chat's folder finds its worktree so too. Only compared that way: what is shown
+/// and sent stays as it came.
+#[test]
+fn a_repositorys_worktrees_are_found_whichever_way_its_path_is_written() {
+    use fa_shell_pane::state::path_key;
+    assert_eq!(
+        path_key(r"\\?\C:\Users\u\repo\"),
+        path_key("C:/Users/u/repo")
+    );
+    assert_eq!(
+        path_key(r"\\?\UNC\server\share\repo"),
+        path_key("//server/share/repo")
+    );
+    assert_eq!(path_key("/w/app/"), "/w/app");
+    let s = Shell {
+        worktrees: vec![
+            json!({"folder": "C:/Users/u/worktrees/repo-1", "branch": "faustian/repo-1",
+            "repo": "C:/Users/u/repo", "chats": 1, "uncommitted": true, "unmerged": 0}),
+        ],
+        real_paths: vec![(r"D:\link\repo".into(), r"\\?\C:\Users\u\repo".into())],
+        ..Shell::default()
+    };
+    for picked in [r"C:\Users\u\repo", r"C:\Users\u\repo\src", r"D:\link\repo"] {
+        let card = s.place_card(picked);
+        assert_eq!(
+            card["worktrees"][0]["branch"], "faustian/repo-1",
+            "{picked}"
+        );
+        assert_eq!(card["path"], picked, "shown as it came");
+        assert_eq!(
+            card["worktrees"][0]["folder"],
+            "C:/Users/u/worktrees/repo-1"
+        );
+    }
+    assert!(s.place_card(r"C:\Users\u\repos").get("worktrees").is_none());
+    assert!(s.worktree_of(r"C:\Users\u\worktrees\repo-1\src").is_some());
+    assert!(s.worktree_of(r"C:\Users\u\worktrees\repo-10").is_none());
+}

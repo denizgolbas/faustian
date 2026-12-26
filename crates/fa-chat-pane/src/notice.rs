@@ -24,8 +24,8 @@ pub fn for_page(item: &Value) -> Value {
 
 /// Why the hub refused a message's attachments (`chat.send`'s and `agent.start`'s error
 /// `detail {code, args}`), in `lang`: too many, a file that is gone, one whose type is no media
-/// type, one that came broken, one too large (an image may be 5 MB, another file 10: the hub
-/// says which in `max`), one that could not be kept. An attachment is an image or any other
+/// type, one that came broken, one too large (the hub says the most a file may be in `max`:
+/// 5 MB today, for every type), one that could not be kept. An attachment is an image or any other
 /// file, so the lines name neither. `None`
 /// for another code, an arg that is missing, and English: the hub's message stays.
 pub fn refused_in(lang: Lang, detail: &Value) -> Option<String> {
@@ -417,7 +417,7 @@ mod tests {
             .as_deref(),
             Some("\"a.png\" 6.5 MB; en çok 5 MB olabilir.")
         );
-        // Another file may be larger than an image: the hub says the most in `max`.
+        // The most a file may be is the hub's word (`max`), not the line's.
         assert_eq!(
             say(
                 "attachment_too_large",

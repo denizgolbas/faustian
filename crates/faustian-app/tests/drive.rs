@@ -1939,6 +1939,33 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
     r.end(steps, "quit");
 }
 
+/// The chat page's script that says where its focus is and whether the card `item` is in
+/// sight in its log: it begins "focused, in sight" when all is well (", page unfocused" after
+/// it where the web view does not have the system's focus).
+fn card_state_js(item: &str) -> String {
+    format!(
+        "const a = document.activeElement; \
+         const c = [...document.querySelectorAll('#log > [data-id]')].find((n) => n.dataset.id === {item:?}); \
+         if (!c) return 'no card ' + {item:?} + ' among ' + document.querySelectorAll('#log > [data-id]').length; \
+         const l = document.getElementById('log').getBoundingClientRect(), r = c.getBoundingClientRect(); \
+         const seen = !(r.bottom < l.top || r.top > l.bottom); \
+         return (a === c ? 'focused' : 'focus on ' + (a ? a.tagName + '#' + a.id + '.' + a.className : 'none')) \
+           + (seen ? ', in sight' : ', out of sight (card ' + Math.round(r.top) + '..' + Math.round(r.bottom) \
+             + ', log ' + Math.round(l.top) + '..' + Math.round(l.bottom) + ', scrollTop ' \
+             + Math.round(document.getElementById('log').scrollTop) + ')') \
+           + (document.hasFocus() ? '' : ', page unfocused');"
+    )
+}
+
+/// Where the chat page's focus is and whether the card `item` is in sight: what a failed wait
+/// for the card says, to read in a CI log.
+fn card_state(r: &Run, item: &str) -> String {
+    match r.call("island.eval", json!({ "js": card_state_js(item) })) {
+        Ok(v) => v.as_str().unwrap_or_default().to_string(),
+        Err(e) => format!("not read: {e}"),
+    }
+}
+
 /// The shell's right panel lists the shown chat's subagents ("Alt ajanlar"), each with its title,
 /// steps and state, the tab counting them.
 #[test]
@@ -2002,10 +2029,73 @@ fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
         );
         let shown = r
             .call("island.wait_for", json!({"timeout_ms": 10000, "until": js}))
-            .map_err(|e| format!("the card is not shown: {e}"))?;
+            .map_err(|e| format!("the card is not shown ({}): {e}", card_state(&r, &item)))?;
         assert_eq!(shown["text"], "shown", "{shown}");
         // The keyboard went to the chat page with it.
         focus_owner(&r, after, |o| o == "chat")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A changed file's row clicked while the agent's answer still streams: the card of its last
+/// change is shown and focused, and stays so as the answer goes on (the log drawn again on each
+/// piece does not take it out of sight nor the focus off it).
+#[test]
+fn a_changed_files_row_shows_its_card_while_an_answer_streams() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        send(&r, "run-tools")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ctxp .pane .file", "text": "notes.md",
+                "timeout_ms": 20000}),
+        )?;
+        let sight = "const c = [...document.querySelectorAll('#log > [data-id]')]\
+               .filter((n) => n.textContent.includes('notes.md')).pop(); if (!c) return 'none'; \
+             const l = document.getElementById('log').getBoundingClientRect(), r = c.getBoundingClientRect(); \
+             return r.bottom < l.top || r.top > l.bottom ? 'out' : 'in';";
+        for i in 0..30 {
+            if r.call("island.eval", json!({ "js": sight }))? == "out" {
+                break;
+            }
+            let text = format!("mesaj {i}\n{}", "satır\n".repeat(6));
+            send(&r, &text)?;
+            drawn(&r, &format!("mesaj {i}"))?;
+        }
+        assert_eq!(r.call("island.eval", json!({ "js": sight }))?, "out");
+        // A long answer streams (a line every 50 ms).
+        send(&r, "slow")?;
+        drawn(&r, "slow line 3")?;
+        let after = r.seq()?;
+        let hit = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const f = document.querySelector('#root .ctxp .pane .file'); \
+                f.click(); return 'hit';"}),
+        )?;
+        assert_eq!(hit, "hit");
+        let asked = r.event("chat_reveal", after)?;
+        let item = asked["item"].as_str().unwrap_or_default().to_string();
+        let held = card_state_js(&item);
+        r.call(
+            "island.wait_for",
+            json!({"timeout_ms": 10000,
+                "until": format!("const h = (() => {{ {held} }})(); return h.startsWith('focused, in sight') ? h : null;")}),
+        )
+        .map_err(|e| format!("the card is not shown ({}): {e}", card_state(&r, &item)))?;
+        // The answer goes on, many pieces later.
+        let line = drawn(&r, "slow line 40").map(|_| ()).and_then(|_| {
+            r.call("island.eval", json!({ "js": held }))
+                .map_err(|e| e.to_string())
+        })?;
+        let line = line.as_str().unwrap_or_default();
+        assert!(
+            line.starts_with("focused, in sight"),
+            "while the answer streams: {line}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
