@@ -301,3 +301,42 @@ pub fn pipe_dacl(pipe: &impl std::os::windows::io::AsRawHandle) -> io::Result<St
 pub fn user_sid() -> io::Result<String> {
     imp::sd::user_sid()
 }
+
+/// The full text of a SID as SDDL may write it (`S-1-5-21-…`, or an alias of a well-known
+/// account: `LA` is the built-in administrator, `SY` the system, …), for tests that read
+/// [`pipe_dacl`]: SDDL writes the alias when the SID has one.
+#[cfg(windows)]
+pub fn full_sid(sid: &str) -> io::Result<String> {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSidToSidW,
+    };
+    use windows_sys::Win32::Security::PSID;
+    let wide: Vec<u16> = sid.encode_utf16().chain(Some(0)).collect();
+    let mut bin: PSID = null_mut();
+    // SAFETY: `wide` is NUL-terminated; `bin` receives a LocalAlloc'd SID, freed below.
+    if unsafe { ConvertStringSidToSidW(wide.as_ptr(), &mut bin) } == 0 || bin.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let mut p: *mut u16 = null_mut();
+    // SAFETY: `bin` is the SID made above; `p` is freed with LocalFree below.
+    let ok = unsafe { ConvertSidToStringSidW(bin, &mut p) } != 0 && !p.is_null();
+    let text = if ok {
+        let mut n = 0;
+        // SAFETY: a NUL-terminated wide string from the API.
+        unsafe {
+            while *p.add(n) != 0 {
+                n += 1;
+            }
+            let t = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+            LocalFree(p.cast());
+            Ok(t)
+        }
+    } else {
+        Err(io::Error::last_os_error())
+    };
+    // SAFETY: allocated by ConvertStringSidToSidW.
+    unsafe { LocalFree(bin.cast()) };
+    text
+}
