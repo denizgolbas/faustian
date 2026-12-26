@@ -2630,3 +2630,106 @@ fn the_home_folder_is_not_listed_again_beside_v2s_ev_klasoru() {
     q.on_page_ready();
     assert_eq!(dialog(&mut q), (vec!["/w/app".to_string()], json!(false)));
 }
+
+#[test]
+fn the_chat_headers_team_menu_turns_the_team_off_or_stops_it() {
+    let team_row = |key: &str| {
+        let mut c = summary();
+        c["key"] = json!(key);
+        c["nickname"] = json!(format!("Chat {}", &key[4..]));
+        c["team"] = json!(true);
+        c
+    };
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    p.on_hub(HubIn::List(vec![
+        team_row("hub:3"),
+        team_row("hub:4"),
+        summary_of("hub:5"),
+    ]));
+    let out = p.show("hub:3");
+    let rows = state_of(&out)["chats"].clone();
+    let team = |rows: &Value, key: &str| {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == key)
+            .unwrap()["team"]
+            .clone()
+    };
+    assert_eq!(
+        (team(&rows, "hub:3"), team(&rows, "hub:5")),
+        (json!(true), json!(false))
+    );
+    assert_eq!(
+        ask(&area_msg(json!({"op": "teamOff", "chat": "hub:3"}))),
+        Ask::TeamOff("hub:3".into())
+    );
+    assert_eq!(
+        ask(&area_msg(json!({"op": "teamStop", "chat": "hub:3"}))),
+        Ask::TeamStop("hub:3".into())
+    );
+    assert_eq!(ask(&area_msg(json!({"op": "teamStop"}))), Ask::Nothing);
+
+    // "Ekibi kapat": chat.team off; the row says so, and the page what came of it.
+    let out = p.on_page(&area(json!({"op": "teamOff", "chat": "hub:3"})));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("chat.team", &json!({"chat": "hub:3", "on": false}))
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:3", "team": false})),
+    });
+    assert!(apps(&out).contains(&&done("chat.team", "hub:3")), "{out:?}");
+    let page = posts(&out)
+        .into_iter()
+        .find(|e| e.t == "shell.pageMsg")
+        .and_then(|e| e.b.clone());
+    assert_eq!(page.unwrap()["page"], "team");
+    assert_eq!(
+        page_msg(&out),
+        json!({"op": "off", "team": false, "note": null, "chat": "hub:3"})
+    );
+    assert_eq!(team(&state_of(&out)["chats"], "hub:3"), json!(false));
+
+    // "Ekibi durdur": team.stop; how many chats it stopped, and their team off.
+    let out = p.on_page(&area(json!({"op": "teamStop", "chat": "hub:4"})));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("team.stop", &json!({"chat": "hub:4"}))
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:4", "stopped": ["hub:4", "hub:9", "hub:10"]})),
+    });
+    assert_eq!(
+        page_msg(&out),
+        json!({"op": "stop", "stopped": 3, "chat": "hub:4"})
+    );
+    assert_eq!(team(&state_of(&out)["chats"], "hub:4"), json!(false));
+
+    // Refused: why, beside the chip; the row stays as it was.
+    p.on_hub(HubIn::List(vec![team_row("hub:3")]));
+    let out = p.on_page(&area(json!({"op": "teamStop", "chat": "hub:3"})));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Err("unknown_chat: no such chat".into()),
+    });
+    assert_eq!(
+        page_msg(&out),
+        json!({"op": "stop", "error": "unknown_chat: no such chat", "chat": "hub:3"})
+    );
+    assert!(posts(&out).iter().all(|e| e.t != "shell.state"), "{out:?}");
+}
+
+fn summary_of(key: &str) -> Value {
+    let mut c = summary();
+    c["key"] = json!(key);
+    c["nickname"] = json!(format!("Chat {}", &key[4..]));
+    c
+}

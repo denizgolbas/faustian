@@ -3635,6 +3635,100 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
     r.end(steps, "quit");
 }
 
+/// A team chat's header says its team is on ("Ekip açık"), and its menu turns it off or stops
+/// it. "Ekibi kapat": the chip goes, the header says the team is off, and the agent's team tools
+/// open nothing (the stand-in's `team-call` is refused, `team_off`). "Ekibi durdur" on a chat
+/// whose agent started another: the header says how many chats stopped (both).
+#[test]
+fn a_team_chats_header_turns_its_team_off_or_stops_it() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let in_shell = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("shell {selector} {text:?}: {e}"))
+        };
+        // A team chat started from the dialog with `task`, shown.
+        let start = |task: &str| -> Result<(), String> {
+            let after = r.seq()?;
+            let pressed = shell(
+                "const b = [...document.querySelectorAll('#root button')]\
+                   .find(b => b.textContent.includes('Yeni ajan')); \
+                 if (!b) return 'none'; b.click(); return 'pressed';",
+            )?;
+            assert_eq!(pressed, "pressed");
+            r.event("new_agent_dialog", after)?;
+            in_shell(".na-modal .team [role=switch]", "")?;
+            let js = format!(
+                "document.querySelector('.na-modal .team [role=switch]').click(); \
+                 const ta = document.querySelector('.na-modal textarea.txt'); \
+                 const go = [...document.querySelectorAll('.na-modal .foot button')]\
+                   .find(b => b.textContent.trim().startsWith('Başlat')); \
+                 if (!ta || !go) return 'none'; ta.value = {}; \
+                 ta.dispatchEvent(new Event('input', {{ bubbles: true }})); go.click(); \
+                 return 'started';",
+                json!(task)
+            );
+            assert_eq!(shell(&js)?, "started");
+            r.event("chat_started", after)?;
+            r.event("chat_ready", after)?;
+            Ok(())
+        };
+        let pick = |item: &str| -> Result<(), String> {
+            in_shell("#root .ajan .chead .row.chips .fa-team", "Ekip açık")?;
+            let js = format!(
+                "document.querySelector('#root .ajan .chead .fa-team').click(); \
+                 const b = [...document.querySelectorAll('.fa-team-menu [role=menuitem]')]\
+                   .find(b => b.textContent.startsWith({})); \
+                 if (!b) return 'none'; b.click(); return 'picked';",
+                json!(item)
+            );
+            assert_eq!(shell(&js)?, "picked");
+            Ok(())
+        };
+        let chip_gone = || {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .chead",
+                    "until": "return document.querySelector('#root .ajan .chead .fa-team') ? null : true;",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the chip is still there: {e}"))
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+
+        start("bir")?;
+        drawn(&r, "echo: bir")?;
+        pick("Ekibi kapat")?;
+        in_shell(
+            "#root .ajan .chead .fa-team-note[role=status]",
+            "Ekip kapatıldı.",
+        )?;
+        chip_gone()?;
+        send(&r, "team-call list_chats {}")?;
+        drawn(&r, "[team list_chats refused: team_off")
+            .map_err(|e| format!("the agent's team tools still open: {e}"))?;
+
+        start(r#"team-call start_agent {"prompt": "yardım"}"#)?;
+        drawn(&r, "[team start_agent: ")?;
+        pick("Ekibi durdur")?;
+        in_shell(
+            "#root .ajan .chead .fa-team-note[role=status]",
+            "Ekip durduruldu: 2 sohbet.",
+        )?;
+        chip_gone()?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder; a folder in no
 /// repository has no such choice): the hub makes a new worktree of the folder's repository, with
 /// a branch of its own naming (so v2's field for a branch name is not shown), and the chat works

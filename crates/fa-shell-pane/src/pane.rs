@@ -155,6 +155,10 @@ enum Waiting {
         on: bool,
     },
     Continue(String),
+    /// `chat.team {on: false}` for this chat.
+    TeamOff(String),
+    /// `team.stop` for this chat.
+    TeamStop(String),
     History,
     /// `then`: then hand it to this account (`chat.handover`).
     /// A chat opened again; then handed to this account, in this way (`chat.handover`).
@@ -614,6 +618,25 @@ impl ShellPane {
         })
     }
 
+    /// These chats' rows say their team is `on` (or off) until the hub's next row says it.
+    fn team_set(&mut self, keys: &[&str], on: bool) {
+        for c in self.shell.chats.iter_mut() {
+            if c["key"].as_str().is_some_and(|k| keys.contains(&k)) {
+                c["team"] = json!(on);
+            }
+        }
+    }
+
+    /// What came of the chat header's "Ekibi kapat" or "Ekibi durdur" for `chat`, for the page
+    /// to say there (`shell.pageMsg {page: "team", msg: {chat, op, …}}`, `assets/shell/team.js`):
+    /// `op` "off" with the chat's `team` now and the hub's `note`, or "stop" with how many chats
+    /// `stopped`; `error` when the hub refused.
+    fn team_said(&self, chat: &str, mut msg: Value) -> Option<Out> {
+        msg["chat"] = json!(chat);
+        self.page_ready
+            .then(|| post("shell.pageMsg", json!({ "page": "team", "msg": msg })))
+    }
+
     /// The card of `path`'s last change in the shown `chat` (the right panel's file row): the
     /// item the panel's reading found; nothing for another chat or a file it did not list.
     fn reveal_file(&self, chat: &str, path: &str) -> Option<Out> {
@@ -904,6 +927,16 @@ impl ShellPane {
             Ask::Rename { chat, nickname } => self.rename(&self.key_of(&chat), &nickname),
             Ask::Continue(chat) => self.go_on(&chat),
             Ask::Flag { chat, flag, on } => self.flag(&chat, flag, on),
+            Ask::TeamOff(chat) => vec![self.call(
+                "chat.team",
+                json!({ "chat": chat, "on": false }),
+                Waiting::TeamOff(chat),
+            )],
+            Ask::TeamStop(chat) => vec![self.call(
+                "team.stop",
+                json!({ "chat": chat }),
+                Waiting::TeamStop(chat),
+            )],
             Ask::Route(r) => self.route(r),
             Ask::HistoryPick(chat) => {
                 self.shell.pick = Some(chat);
@@ -1183,6 +1216,46 @@ impl ShellPane {
                     }
                     (Waiting::Resume(chat, _), Err(e)) => {
                         vec![called("chat.resume", &chat, Some(e))]
+                    }
+                    (Waiting::TeamOff(chat), Ok(v)) => {
+                        let key = key_in(&v, &chat);
+                        let on = v["team"] == true;
+                        self.team_set(&[key.as_str()], on);
+                        let mut out = vec![called("chat.team", &key, None)];
+                        out.extend(self.team_said(
+                            &key,
+                            json!({ "op": "off", "team": on, "note": v["note"] }),
+                        ));
+                        out.extend(self.state());
+                        out
+                    }
+                    (Waiting::TeamStop(chat), Ok(v)) => {
+                        let key = key_in(&v, &chat);
+                        let stopped: Vec<&str> = v["stopped"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .collect();
+                        let n = stopped.len();
+                        let stopped: Vec<String> =
+                            stopped.into_iter().map(str::to_string).collect();
+                        let keys: Vec<&str> = stopped.iter().map(String::as_str).collect();
+                        self.team_set(&keys, false);
+                        let mut out = vec![called("team.stop", &key, None)];
+                        out.extend(self.team_said(&key, json!({ "op": "stop", "stopped": n })));
+                        out.extend(self.state());
+                        out
+                    }
+                    (Waiting::TeamOff(chat), Err(e)) => {
+                        let mut out = vec![called("chat.team", &chat, Some(e.clone()))];
+                        out.extend(self.team_said(&chat, json!({ "op": "off", "error": e })));
+                        out
+                    }
+                    (Waiting::TeamStop(chat), Err(e)) => {
+                        let mut out = vec![called("team.stop", &chat, Some(e.clone()))];
+                        out.extend(self.team_said(&chat, json!({ "op": "stop", "error": e })));
+                        out
                     }
                     (Waiting::Flag { chat, .. }, Err(e)) => {
                         vec![called("chat.flag", &chat, Some(e))]
