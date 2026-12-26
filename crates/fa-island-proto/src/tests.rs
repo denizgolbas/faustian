@@ -455,3 +455,43 @@ fn web_url_is_strict_about_the_scheme() {
     assert!(!web_url("https:/\n/a.example"));
     assert!(!web_url("ğhttps://a.example"));
 }
+
+/// chat.draft's `note` (why a message came back) and attach.cancel (an attachment taken off) are
+/// additive: a draft without a note is as before, one with a long note is refused, and
+/// attach.cancel is an event a chat or shell page may send.
+#[test]
+fn a_drafts_note_and_attach_cancel_are_read() {
+    let draft = |b: Value| Envelope::event("chat.draft", Some(b));
+    assert!(check_host(&draft(json!({"text": "hi", "prepend": true}))).is_ok());
+    assert!(
+        check_host(&draft(
+            json!({"text": "hi", "note": "\"a.png\" saklanamadı"})
+        ))
+        .is_ok()
+    );
+    let long = "x".repeat(2001);
+    assert!(!check_host(&draft(json!({"text": "hi", "note": long}))).is_ok());
+    assert!(!check_host(&draft(json!({"text": "hi", "note": 7}))).is_ok());
+    let typed: generated::body::ChatDraft =
+        serde_json::from_value(json!({"text": "hi", "note": "why"})).unwrap();
+    assert_eq!(typed.note.as_deref(), Some("why"));
+
+    let cancel = Envelope::event("attach.cancel", Some(json!({"token": "a1"})));
+    for kind in ["chat", "shell"] {
+        assert!(check_page(kind, false, &cancel).is_ok(), "{kind}");
+    }
+    let asked = Envelope::request("attach.cancel", 1, Some(json!({"token": "a1"})));
+    assert!(
+        !check_page("chat", false, &asked).is_ok(),
+        "an event, not a request"
+    );
+    let none = Envelope::event("attach.cancel", Some(json!({})));
+    assert!(
+        !check_page("chat", false, &none).is_ok(),
+        "the token is needed"
+    );
+    assert!(matches!(
+        PageToHost::decode("attach.cancel", Some(json!({"token": "a1"}))),
+        Some(Ok(PageToHost::AttachCancel(_)))
+    ));
+}
