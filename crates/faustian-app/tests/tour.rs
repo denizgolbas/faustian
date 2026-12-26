@@ -615,9 +615,12 @@ struct Words {
     /// In the notice of an account that is not signed in.
     signed_out: &'static str,
     /// How the notices of what is still to install begin (the `claude` command, Node.js, the
-    /// adapter), and how each ends.
+    /// adapter), and how each ends: send it again when nothing waits; else the message waits
+    /// and goes by itself once the install, or the sign-in, is done.
     setup: [&'static str; 3],
     again: &'static str,
+    waits_install: &'static str,
+    waits_sign_in: &'static str,
     /// How the notice of a chat another agent of the team started begins.
     started: &'static str,
     /// A notice's command's copy button, as a reader hears it, and what it says once it copied.
@@ -665,6 +668,8 @@ const TR: Words = Words {
         "Claude Code'un ACP bağdaştırıcısı kurulu değil.",
     ],
     again: "Sonra mesajını yeniden gönder.",
+    waits_install: "Mesajın sırada; kurulum bitince kendiliğinden gönderilecek.",
+    waits_sign_in: "Mesajın sırada; giriş bitince kendiliğinden gönderilecek.",
     started: "Bu sohbeti Chat 1 başlattı",
     copy_command: "Komutu kopyala",
     copied: "Kopyalandı",
@@ -708,6 +713,8 @@ const EN: Words = Words {
         "Claude Code's ACP adapter is not installed.",
     ],
     again: "Then send your message again.",
+    waits_install: "Your message waits and goes by itself once it is installed.",
+    waits_sign_in: "Your message waits and goes by itself once you are signed in.",
     started: "Chat 1 started this chat",
     copy_command: "Copy the command",
     copied: "Copied",
@@ -1560,11 +1567,10 @@ fn from_a_bare_computer(w: &Words) {
             let chat = d.chat(CHAT_JS)?;
             let why = chat["why"][0].as_str().unwrap_or_default().to_string();
             let line = chat["line"][0].as_str().unwrap_or_default();
-            // (What follows "send your message again" is the hub's to add: where it looked.)
-            assert!(
-                line.starts_with(w.setup[i]) && line.contains(w.again),
-                "{line}"
-            );
+            // Nothing waits at first: send it again; then it waits and goes by itself. (What
+            // follows is the hub's to add: where it looked.)
+            let end = if i == 0 { w.again } else { w.waits_install };
+            assert!(line.starts_with(w.setup[i]) && line.contains(end), "{line}");
             for (j, mark) in marks.iter().enumerate() {
                 assert!(
                     why.contains(mark) == (i == j),
@@ -1660,9 +1666,12 @@ fn from_a_bare_computer(w: &Words) {
                 assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
                 d.there("shell", "body:not(:has(.na-modal:not([hidden])))")?;
             }
-            // Installed; the message is sent (again).
+            // Installed. The message is sent (again) while nothing waits; one that waits goes
+            // by itself, and the next step is said.
             s.install(what, stand_in);
-            send(d)?;
+            if i == 0 {
+                send(d)?;
+            }
         }
 
         // 4. Everything is installed: how to sign in, with the account's command.
@@ -1679,6 +1688,8 @@ fn from_a_bare_computer(w: &Words) {
         );
         assert_eq!(chat["alert"], why, "{chat}");
         assert_eq!(chat["waits"], json!(["merhaba"]), "{chat}");
+        let line = chat["line"][0].as_str().unwrap_or_default();
+        assert!(line.contains(w.waits_sign_in), "{line}");
         assert_eq!(chat["onward"], false, "{chat}");
         text_in(
             d,

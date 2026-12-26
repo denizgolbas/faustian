@@ -3129,7 +3129,11 @@ fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
             said.contains("bağdaştırıcısını aşağıdaki komutla yeniden kur"),
             "{said}"
         );
-        assert!(said.contains("Sonra mesajını yeniden gönder."), "{said}");
+        // (The message waits: it goes once the agent starts.)
+        assert!(
+            said.contains("Mesajın sırada; ajan başlayınca gönderilecek."),
+            "{said}"
+        );
         // The command to reinstall the adapter on its own, not in the line, with "Kopyala"
         // always shown.
         let cmd = r.call(
