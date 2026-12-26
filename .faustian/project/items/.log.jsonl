@@ -18,3 +18,10 @@
 {"at":"2026-12-27T14:00:00Z","item":"srgfc4","event":"pr","pr":503,"note":"chats.search"}
 {"at":"2026-12-27T15:30:00Z","item":"srgfc4","event":"pr","pr":508,"note":"rateLimit past reset; search speed"}
 {"at":"2026-12-27T17:00:00Z","item":"srgfc4","event":"pr","pr":511,"note":"Windows test fixes"}
+{"at":"2026-12-27T18:30:00Z","item":"srgfc4","event":"pr","pr":514,"note":"first message sent again goes once"}
+{"at":"2026-12-27T20:00:00Z","item":"srgfc4","event":"pr","pr":522,"note":"first connection closed before welcome is retried"}
+{"at":"2026-12-27T21:30:00Z","item":"srgfc4","event":"pr","pr":527,"note":"sign-in seen as it happens"}
+{"at":"2026-12-27T22:30:00Z","item":"srgfc4","event":"pr","pr":531,"note":"accounts watch one level deep; unwatched said once"}
+{"at":"2026-12-27T23:30:00Z","item":"srgfc4","event":"pr","pr":536,"note":"start checks claude, node, adapter, then sign-in; agent_did_not_start kind"}
+{"at":"2026-12-28T00:30:00Z","item":"srgfc4","event":"pr","pr":544,"note":"authRequired mid-chat says sign in again"}
+{"at":"2026-12-28T01:30:00Z","item":"srgfc4","event":"pr","pr":555,"note":"stopping hub takes no new connection; app keeps its hub"}
