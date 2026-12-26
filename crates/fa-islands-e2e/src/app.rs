@@ -109,6 +109,23 @@ fn limit_platform() -> LimitPlatform {
     LimitPlatform::current()
 }
 
+/// What the check "no frame over 16 ms from island work" says with its verdict. A frame is
+/// over when it was late, more than 16 ms of it was island work and it would have been on
+/// time without that work (`fa_islands::watchdog`). `late_anyway` are the late frames with
+/// that much island work that the machine had made late already: counted here so that they
+/// are seen, not judged (run 51920105899, x64 Windows: one frame of 89.9 ms with a 16.6 ms
+/// `ipc` in it was the scene's only red check).
+fn over_detail(report: &fa_islands::watchdog::Report) -> Value {
+    json!({
+        "frames_over": report.frames_over,
+        "late_anyway": report.frames_late_anyway,
+        "frames_late": report.frames_late,
+        "worst_frame_island_ms": report.worst_frame_ms,
+        "worst_call": report.worst_call,
+        "over": report.over,
+    })
+}
+
 /// The longest a frame may take while a web view is being made on another thread (Windows).
 ///
 /// Why this is what is judged there, and not "no late frame while a web view is made": the
@@ -624,9 +641,7 @@ impl Driver {
         self.check(
             format!("{prev}: no frame over 16 ms from island work"),
             report.frames_over == 0,
-            json!({ "frames_over": report.frames_over, "frames_late": report.frames_late,
-                    "worst_frame_island_ms": report.worst_frame_ms, "worst_call": report.worst_call,
-                    "over": report.over }),
+            over_detail(&report),
         );
         // Windows, where the host waits for web views that are made on another thread: the
         // longest frame drawn during such a wait.
@@ -1030,6 +1045,35 @@ pub fn run(args: Args) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The 16 ms check's detail says how many late frames the machine had made late
+    /// already, beside the ones that are over: a stall of the runner is seen, not judged.
+    #[test]
+    fn the_frame_checks_detail_counts_the_frames_that_were_late_anyway() {
+        let t0 = Instant::now();
+        let at = |micros: u64| t0 + Duration::from_micros(micros);
+        let mut wd = Watchdog::default();
+        wd.frame_at(t0);
+        wd.begin("ipc", at(60_000));
+        wd.end(at(76_600));
+        wd.frame_at(at(89_900));
+        let stalled = over_detail(&wd.report());
+        assert_eq!(
+            (&stalled["frames_over"], &stalled["late_anyway"]),
+            (&json!(0), &json!(1)),
+            "{stalled}"
+        );
+        wd.begin("post", at(90_000));
+        wd.end(at(120_000));
+        wd.frame_at(at(135_900));
+        let slow = over_detail(&wd.report());
+        assert_eq!(
+            (&slow["frames_over"], &slow["late_anyway"]),
+            (&json!(1), &json!(1)),
+            "{slow}"
+        );
+        assert_eq!(slow["over"][0]["calls"][0][0], "post");
+    }
 
     /// The app gives a host the bridge's start URL and hands the page's messages to S3's
     /// controller. Both must mean the same origin on every OS: on WebView2
