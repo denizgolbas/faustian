@@ -2045,7 +2045,7 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
     assert_eq!(d["plan"], "Claude Max");
     assert_eq!(d["running"], 2);
     // The chip and the card say the current model's name; the level is its value.
-    assert_eq!(d["model"], "Default (recommended)");
+    assert_eq!(d["model"], "Varsayılan model");
     assert_eq!(d["level"], "low");
     assert_eq!(d["models"][1], json!({"value": "opus", "name": "Opus"}));
     // None known yet: no menu, v2's "Varsayılan model".

@@ -4072,7 +4072,7 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
                 "selector": ".na-modal :not(.att) > .menuwrap > button.chip:not(.still)",
                 "timeout_ms": 10000}),
         )?;
-        assert_eq!(chip_now["text"], "Default (recommended)orta▾", "{chip_now}");
+        assert_eq!(chip_now["text"], "Varsayılan modelorta▾", "{chip_now}");
         let pick = |name: &str| -> Result<(), String> {
             let picked = shell(&format!(
                 "const c = {chip}; if (!c) return 'no chip'; c.click(); \
@@ -4095,7 +4095,7 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
         assert_eq!(
             menu,
             json!([
-                "Default (recommended)",
+                "Varsayılan model",
                 "Opus",
                 "Haiku",
                 // The agent's efforts as levels (it says "Low", "Medium", "High").
