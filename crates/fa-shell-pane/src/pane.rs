@@ -638,10 +638,11 @@ impl ShellPane {
     }
 
     fn start_from(&mut self, s: Start, dialog: bool) -> Vec<Out> {
-        self.start_on(s, dialog, None, None, None)
+        self.start_on(s, dialog, None, None, None, false)
     }
 
-    /// [`Self::start_from`] on a model, reasoning level or mode picked in the dialog.
+    /// [`Self::start_from`] on a model, reasoning level or mode picked in the dialog, or in a new
+    /// worktree of the folder's repository.
     fn start_on(
         &mut self,
         s: Start,
@@ -649,6 +650,7 @@ impl ShellPane {
         model: Option<String>,
         level: Option<String>,
         mode: Option<String>,
+        worktree: bool,
     ) -> Vec<Out> {
         if self.starting {
             return match dialog {
@@ -681,6 +683,9 @@ impl ShellPane {
         }
         if let Some(m) = mode {
             args["mode"] = json!(m);
+        }
+        if worktree {
+            args["worktree"] = json!(true);
         }
         vec![self.call("agent.start", args, Waiting::Start { start: s, dialog })]
     }
@@ -753,7 +758,8 @@ impl ShellPane {
                 model,
                 level,
                 mode,
-            } => self.start_on(start, true, model, level, mode),
+                worktree,
+            } => self.start_on(start, true, model, level, mode, worktree),
             Ask::Close { chat, stop } => self.close(&chat, stop),
             Ask::Forget(chat) => self.forget(&self.key_of(&chat)),
             Ask::Rename { chat, nickname } => self.rename(&self.key_of(&chat), &nickname),
@@ -1030,8 +1036,12 @@ impl ShellPane {
                         vec![called("chat.flag", &chat, Some(e))]
                     }
                     (Waiting::Continue(chat), Err(e)) => vec![called("chat.send", &chat, Some(e))],
-                    (Waiting::Start { start, dialog }, result) => {
+                    (Waiting::Start { mut start, dialog }, result) => {
                         self.starting = false;
+                        // In a new worktree the chat works in the hub's folder, not the one picked.
+                        if let Some(f) = result.as_ref().ok().and_then(|v| v["folder"].as_str()) {
+                            start.folder = Some(f.to_string());
+                        }
                         let chat = result.and_then(|v| {
                             ["chat", "key"]
                                 .iter()

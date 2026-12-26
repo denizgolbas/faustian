@@ -98,11 +98,10 @@
   .fa-nochat .ajanlar.ajan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(100vh - 20px); height: auto; }
 }
 
-/* The new agent dialog's "Çalışma yeri" (Ana klasör / Yeni worktree): faustiand's agent.start
-   takes no branch, so a new worktree cannot be asked for; the choice and its label are not
-   shown, in a git folder too, until it can. */
-.ajanlar .na-modal .opts > .wt,
-.ajanlar .na-modal .opts > .k:has(+ .wt) {
+/* The new agent dialog's "Çalışma yeri" (Ana klasör / Yeni worktree, v2 draws it for a git
+   folder): faustiand's agent.start makes the new worktree and names its branch itself
+   (`faustian/<repo>-<n>`, from HEAD), so v2's field for a branch name is not shown. */
+.ajanlar .na-modal .opts > .wt > label.in {
   display: none !important;
 }
 
