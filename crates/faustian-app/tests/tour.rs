@@ -2453,6 +2453,11 @@ fn not_signed_in(w: &Words) {
                 "timeout_ms": WAIT_MS}),
         )
         .map_err(|e| format!("the notice of a seen folder does not say /login: {e}"))?;
+        // The owner comes back from the terminal to the window: the accounts are read again,
+        // and the dialog says what they say now (it shows the last list read).
+        let t = d.last_seq()?;
+        d.call("window.activated", json!({}))?;
+        event(d, "accounts_read", t)?;
         let line = dialog_sign_in(d, w.lang)?;
         assert!(line.contains("/login"), "{line}");
         Ok(())
