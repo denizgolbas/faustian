@@ -2,7 +2,8 @@
 //! English and, beside it, a stable `code` with `args`, its variable parts by name (the codes:
 //! `NoticeItem` in `schema/chat-items.json`). The page gets the line for the code in the
 //! language of [`crate::outcome::language`]; a notice with no code, with one this pane does not
-//! know, or with an arg missing keeps the hub's text. English is the hub's own line.
+//! know, or with an arg missing keeps the hub's text. English is the hub's own line, but for
+//! the account's limit, whose time the pane says as the chat's last line does.
 
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::Value;
@@ -44,6 +45,23 @@ pub fn words_at(
     now: Timestamp,
     tz: &TimeZone,
 ) -> Option<String> {
+    // The account's limit (instead of a failed or refused turn that was one), in both
+    // languages: when it opens, if the agent said so (`resetsAt`, ms; null when not), in the
+    // user's own time.
+    if code == "usage_limit" {
+        let opens = args["resetsAt"]
+            .as_i64()
+            .and_then(|ms| Timestamp::from_millisecond(ms).ok())
+            .map(|at| opens_at(lang, at, now, tz));
+        return Some(match (lang, opens) {
+            (Lang::Tr, Some(at)) => format!("Hesabın kullanım limiti doldu; {at}'de açılır."),
+            (Lang::Tr, None) => "Hesabın kullanım limiti doldu.".to_string(),
+            (Lang::En, Some(at)) => {
+                format!("The account's usage limit is reached; it opens at {at}.")
+            }
+            (Lang::En, None) => "The account's usage limit is reached.".to_string(),
+        });
+    }
     if lang == Lang::En {
         return None;
     }
@@ -160,20 +178,6 @@ pub fn words_at(
             r => format!("Tur bitti: {r}"),
         },
         "turn_failed" => format!("Tur başarısız oldu: {}", s("error")?),
-        // The account's limit (instead of a failed or refused turn that was one): when it
-        // opens, if the agent said so (`resetsAt`, ms; null when not).
-        "usage_limit" => {
-            let opens = args["resetsAt"]
-                .as_i64()
-                .and_then(|ms| Timestamp::from_millisecond(ms).ok());
-            match opens {
-                Some(at) => format!(
-                    "Hesabın kullanım limiti doldu; {}'de açılır.",
-                    opens_at(lang, at, now, tz)
-                ),
-                None => "Hesabın kullanım limiti doldu.".to_string(),
-            }
-        }
         "agent_exited" => {
             let code = match args["code"].as_i64() {
                 Some(c) => format!(" (kod {c})"),
@@ -284,16 +288,14 @@ mod tests {
             say(json!({"resetsAt": null, "error": "x"})).as_deref(),
             Some("Hesabın kullanım limiti doldu.")
         );
+        let en = |args: Value| words_at(Lang::En, "usage_limit", &args, now, &tz);
         assert_eq!(
-            words_at(
-                Lang::En,
-                "usage_limit",
-                &json!({"resetsAt": null}),
-                now,
-                &tz
-            ),
-            None,
-            "English is the hub's own line"
+            en(json!({"resetsAt": at("2026-01-02T07:00:00+03:00")})).as_deref(),
+            Some("The account's usage limit is reached; it opens at tomorrow 07:00.")
+        );
+        assert_eq!(
+            en(json!({"resetsAt": null})).as_deref(),
+            Some("The account's usage limit is reached.")
         );
     }
 

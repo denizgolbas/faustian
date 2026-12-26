@@ -251,9 +251,10 @@ fn the_chat_page_says_what_a_screen_reader_needs() {
 
         // Answered: the agent's answer is said when its turn is over, and is an article.
         d.chat("document.querySelector('button[data-act=\"decide\"][data-option=\"allow\"]').click(); return true;")?;
+        // (A line said just before it may come with it once more.)
         let line = said(d, "chat", "echo: permission please")?;
         assert!(
-            line.starts_with(word("Ajan: ", "Agent: ")),
+            line.contains(word("Ajan: echo: permission", "Agent: echo: permission")),
             "the answer was not said as the agent's: {line:?}"
         );
         d.there("chat", "#go[data-act=\"send\"]")?;
