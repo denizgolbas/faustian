@@ -123,6 +123,9 @@ pub struct Chat {
     pub queued_attachments: Vec<Vec<Value>>,
     /// Which of them `chat.steer` takes into a running turn, by place (the hub's rule).
     pub queued_steerable: Vec<bool>,
+    /// Who sent each of them, by place: `{chat, name}` for another agent's, none for the
+    /// user's (`{}` in the meta; not saved: what waited comes back as the user's).
+    pub queued_from: Vec<Option<Value>>,
     /// How many of `queued`, at its front, are held: they waited when the hub ended or the chat
     /// was closed, and go only when the user says (saved with it, as `queued` is).
     pub held: usize,
@@ -183,6 +186,7 @@ impl Chat {
             queued: Vec::new(),
             queued_attachments: Vec::new(),
             queued_steerable: Vec::new(),
+            queued_from: Vec::new(),
             held: 0,
             usage: None,
             commands: Vec::new(),
@@ -291,6 +295,18 @@ impl Chat {
                 .collect();
             m["queuedSteerable"] = json!(steerable);
         }
+        if self.queued_from.iter().any(Option::is_some) {
+            let from: Vec<Value> = (0..self.queued.len())
+                .map(|i| {
+                    self.queued_from
+                        .get(i)
+                        .cloned()
+                        .flatten()
+                        .unwrap_or_else(|| json!({}))
+                })
+                .collect();
+            m["queuedFrom"] = json!(from);
+        }
         if let Some(u) = &self.usage {
             m["usage"] = u.clone();
         }
@@ -365,24 +381,28 @@ impl Chat {
     }
 
     /// The messages waiting now, how many of them at the front are held, and each one's
-    /// attachments and whether `chat.steer` takes it into a running turn, by place (a delta
-    /// with the meta when they changed; written at once: they are the user's words).
+    /// attachments, whether `chat.steer` takes it into a running turn, and who sent it, by
+    /// place (a delta with the meta when they changed; written at once: they are the user's
+    /// words).
     pub fn set_queued(
         &mut self,
         queued: Vec<String>,
         held: usize,
         attachments: Vec<Vec<Value>>,
         steerable: Vec<bool>,
+        from: Vec<Option<Value>>,
     ) {
         if self.queued != queued
             || self.held != held
             || self.queued_attachments != attachments
             || self.queued_steerable != steerable
+            || self.queued_from != from
         {
             self.queued = queued;
             self.held = held;
             self.queued_attachments = attachments;
             self.queued_steerable = steerable;
+            self.queued_from = from;
             self.meta_changed();
             self.keep();
         }
@@ -1192,7 +1212,9 @@ mod tests {
             0,
             Vec::new(),
             vec![true, true],
+            vec![None, None],
         );
+        assert!(c.meta().get("queuedFrom").is_none(), "none from an agent");
         assert_eq!(
             (c.meta()["queued"].clone(), c.meta()["held"].clone()),
             (json!(["one", "two"]), json!(0))
@@ -1211,6 +1233,12 @@ mod tests {
             0,
             vec![vec![], vec![shot.clone(), shot]],
             vec![true, false],
+            vec![Some(json!({"chat": "hub:2", "name": "Chat 2"})), None],
+        );
+        assert_eq!(
+            c.meta()["queuedFrom"],
+            json!([{"chat": "hub:2", "name": "Chat 2"}, {}]),
+            "who sent each"
         );
         assert_eq!(
             c.meta()["queuedAttachments"],
