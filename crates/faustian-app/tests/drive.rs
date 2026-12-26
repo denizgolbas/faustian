@@ -2765,6 +2765,68 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
     r.end(steps, "quit");
 }
 
+/// The new agent dialog opens on "Ev klasörü" (v2 picks its first card, and none is the home):
+/// the app's folder, now the home, is not listed again as a card of the home's name, nor is the
+/// home the hub knows once a chat worked there. Started as it opens, the chat works in the home.
+#[test]
+fn the_new_agent_dialog_opens_on_ev_klasoru() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let open = || -> Result<Value, String> {
+            let after = r.seq()?;
+            let pressed = shell(
+                "const b = [...document.querySelectorAll('#root button')]\
+                   .find(b => b.textContent.includes('Yeni ajan')); \
+                 if (!b) return 'none'; b.click(); return 'pressed';",
+            )?;
+            assert_eq!(pressed, "pressed");
+            r.event("new_agent_dialog", after)?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "timeout_ms": 20000}),
+            )?;
+            shell(
+                "return JSON.stringify({on: [...document.querySelectorAll('.na-modal .where .proj.on .nm')]\
+                   .map(n => n.textContent), \
+                 cards: [...document.querySelectorAll('.na-modal .where .proj .nm')].map(n => n.textContent)});",
+            )
+            .and_then(|v| serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}")))
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let seen = open()?;
+        assert_eq!(seen["on"], json!(["Ev klasörü"]), "{seen}");
+        assert_eq!(seen["cards"], json!(["Ev klasörü"]), "{seen}");
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'first'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: first")?;
+        assert!(
+            s.user().join("stub.pid").is_file(),
+            "the agent works in the home"
+        );
+        // The hub knows the home as a place now; the next dialog still opens on "Ev klasörü".
+        let seen = open()?;
+        assert_eq!(seen["on"], json!(["Ev klasörü"]), "{seen}");
+        assert_eq!(seen["cards"], json!(["Ev klasörü"]), "{seen}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat with no folder picked works in the home folder, wherever the app was started: the
 /// app here runs in another folder (`s.work()`); the new agent dialog's "Ev klasörü" (no
 /// folder: `cwd` null) and the top bar's account button both start the agent in the home (the test's,

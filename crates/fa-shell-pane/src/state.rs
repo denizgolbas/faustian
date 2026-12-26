@@ -613,7 +613,7 @@ impl Shell {
     /// The new agent dialog's data (`areaMsg {op: "newAgent", data}`): the accounts, and the
     /// folder the app works in as the one place.
     pub fn new_agent(&self, folder: &str) -> Value {
-        self.new_agent_with(folder, &[])
+        self.new_agent_with(folder, &[], None)
     }
 
     /// A chat's row ([`chat_row`]); working in a worktree the hub made, its card's chip names the
@@ -729,15 +729,27 @@ impl Shell {
 
     /// [`Shell::new_agent`] with the folders picked earlier ("Klasör seç…", newest first)
     /// first, then the app's (the one picked when none was), then the hub's in its order
-    /// ([`Shell::places`], the most recently used first); each once.
-    pub fn new_agent_with(&self, folder: &str, picked: &[String]) -> Value {
+    /// ([`Shell::places`], the most recently used first); each once. The `home` folder is v2's
+    /// own last card, "Ev klasörü" (a chat with no folder works there): the app's folder and the
+    /// hub's are not listed again when they are the home, so the dialog opens on "Ev klasörü"
+    /// (v2 picks the first card; none, then "Ev klasörü"). One picked with "Klasör seç…" stays.
+    pub fn new_agent_with(&self, folder: &str, picked: &[String], home: Option<&str>) -> Value {
         let accounts = self.dialog_accounts();
         // Each folder once, as the hub knows it (its branch, its agents) when it does.
         let card = |path: &str| self.place_card(path);
+        let home = home.map(path_key);
+        let not_home = |p: &&str| home.as_deref() != Some(path_key(p).as_str());
         let mut paths: Vec<&str> = Vec::new();
         let hub = self.places.iter().filter_map(|p| p["path"].as_str());
-        let picked = picked.iter().map(String::as_str).filter(|p| *p != folder);
-        for path in picked.chain([folder]).chain(hub) {
+        // The app's folder picked again keeps its own place, after the picked ones (none for
+        // the home: a picked home is listed where it was picked).
+        let listed = not_home(&folder).then_some(folder);
+        let picked = picked
+            .iter()
+            .map(String::as_str)
+            .filter(|p| Some(*p) != listed);
+        let theirs = [folder].into_iter().chain(hub).filter(not_home);
+        for path in picked.chain(theirs) {
             if !path.is_empty() && !paths.contains(&path) {
                 paths.push(path);
             }

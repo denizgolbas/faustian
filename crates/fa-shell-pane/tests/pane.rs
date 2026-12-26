@@ -2576,3 +2576,41 @@ fn the_dialogs_team_switch_on_starts_the_agent_with_its_team() {
     ));
     assert_eq!(calls(&out)[0].args["team"], true);
 }
+
+#[test]
+fn the_home_folder_is_not_listed_again_beside_v2s_ev_klasoru() {
+    // A chat with no folder works in the home (the app's folder now); the hub knows the home
+    // as a place once a chat worked there.
+    let answer = json!({"places": [
+        {"path": "/home/u/", "name": "u", "shown": "~", "agents": 1, "lastUsed": 9},
+        {"path": "/w/web", "name": "web", "shown": "~/w/web", "branch": "main", "agents": 0, "lastUsed": 5},
+    ]});
+    let mut p = ShellPane::new("/home/u", "/v2/tools/").with_home(Some("/home/u".into()));
+    p.start();
+    p.on_page_ready();
+    let out = p.background();
+    let tag = calls(&out)[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(answer),
+    });
+    let paths = |p: &mut ShellPane| -> Vec<String> {
+        let out = p.on_page(&Envelope::event("shell.newChat", None));
+        page_msg(&out)["msg"]["data"]["places"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["path"].as_str().unwrap().to_string())
+            .collect()
+    };
+    // Neither the app's folder nor the hub's home card: the first card is not the home, so v2
+    // does not pick it; with none at all, "Ev klasörü" is the one picked.
+    assert_eq!(paths(&mut p), ["/w/web"]);
+    // The home picked with "Klasör seç…" is the user's own pick: it stays.
+    p.folder_picked(Some("/home/u".into()));
+    assert_eq!(paths(&mut p), ["/home/u", "/w/web"]);
+    // The app started elsewhere (no home known, or another folder): its card is listed.
+    let mut q = ShellPane::new("/w/app", "/v2/tools/").with_home(Some("/home/u".into()));
+    q.on_page_ready();
+    assert_eq!(paths(&mut q), ["/w/app"]);
+}

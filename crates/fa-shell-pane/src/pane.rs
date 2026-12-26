@@ -847,7 +847,9 @@ impl ShellPane {
                 // A dialog opened anew has no files: the last one's images go.
                 self.attachments = Attachments::default();
                 self.dialog_open = true;
-                let data = self.shell.new_agent_with(&self.folder, &self.picked);
+                let data =
+                    self.shell
+                        .new_agent_with(&self.folder, &self.picked, self.home.as_deref());
                 let mut out: Vec<Out> = self
                     .to_page(state::area_msg(json!({ "op": "newAgent", "data": data })))
                     .into_iter()
