@@ -46,13 +46,23 @@ fn say(v: &Value) {
     let _ = out.flush();
 }
 
-/// The stand-in agent: ACP over stdio; a prompt is answered "echo: <text>" in four pieces.
+/// The stand-in agent: ACP over stdio; a prompt is answered "echo: <text>" in four pieces,
+/// but "hold" is answered only once it is cancelled (so messages wait behind it).
 fn agent() {
+    let mut held: Option<Value> = None;
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         let Ok(m) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
+        if m["method"] == "session/cancel" {
+            if let Some(id) = held.take() {
+                say(
+                    &json!({ "jsonrpc": "2.0", "id": id, "result": { "stopReason": "cancelled" } }),
+                );
+            }
+            continue;
+        }
         let (Some(method), Some(id)) = (m["method"].as_str(), m.get("id").cloned()) else {
             continue;
         };
@@ -67,6 +77,10 @@ fn agent() {
                     .flatten()
                     .filter_map(|p| p["text"].as_str())
                     .collect();
+                if text == "hold" {
+                    held = Some(id);
+                    continue;
+                }
                 let answer: Vec<char> = format!("echo: {text}").chars().collect();
                 for piece in answer.chunks(answer.len().div_ceil(4).max(1)) {
                     let s: String = piece.iter().collect();
@@ -211,6 +225,46 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
         let pick = post(&mut post_rx).await.b.unwrap();
         assert_eq!(pick["meta"]["pickAccount"], true, "{pick}");
         assert!(pick["meta"]["accounts"].is_array(), "{pick}");
+
+        // A message waiting behind a running turn, taken back with its ✕: it comes back for
+        // the message box (chat.draft, before what is typed there).
+        let send = |text: &str| {
+            PageIn::App(Envelope::event(
+                "chat.send",
+                Some(json!({ "text": text, "attachments": [], "mode": "queue" })),
+            ))
+        };
+        // One after the other: two sends may reach the hub in either order.
+        page_tx.send(send("hold")).unwrap();
+        loop {
+            let b = post(&mut post_rx).await.b.unwrap();
+            if b["meta"]["state"] == "running" && b["meta"]["queued"] == json!([]) {
+                break;
+            }
+        }
+        page_tx.send(send("geri al")).unwrap();
+        loop {
+            let b = post(&mut post_rx).await.b.unwrap();
+            if b["meta"]["queued"] == json!(["geri al"]) {
+                break;
+            }
+        }
+        page_tx
+            .send(PageIn::App(Envelope::event(
+                "chat.unqueue",
+                Some(json!({ "index": 0 })),
+            )))
+            .unwrap();
+        let draft = loop {
+            let env = post(&mut post_rx).await;
+            if env.t == "chat.draft" {
+                break env.b.unwrap();
+            }
+        };
+        assert_eq!(draft, json!({ "text": "geri al", "prepend": true }));
+        page_tx
+            .send(PageIn::App(Envelope::event("chat.cancel", Some(json!({})))))
+            .unwrap();
 
         drop(page_tx);
         let _ = timeout(Duration::from_secs(10), pane).await;

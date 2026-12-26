@@ -39,6 +39,8 @@ pub enum HubIn {
     Accounts(Value),
     /// `chat.handover`'s reply (`{chat, nickname, state, from}`): the new chat goes on.
     HandedOver(Value),
+    /// `chat.unqueue`'s reply (`{chat, text, queued}`): the message taken back, for the box.
+    Unqueued(Value),
 }
 
 /// A hub call to make. `tag` comes back in [`HubIn::Paged`] / [`HubIn::Failed`].
@@ -746,6 +748,16 @@ impl ChatPane {
                 "chat": done["chat"],
                 "from": self.chat,
             }))],
+            // Back in the message box, before what is typed there (v2's "draft" with prepend).
+            HubIn::Unqueued(done) => match done["text"].as_str() {
+                Some(text) if !text.is_empty() && done["chat"] == json!(self.chat) => {
+                    vec![post(Envelope::event(
+                        "chat.draft",
+                        Some(json!({ "text": text, "prepend": true })),
+                    ))]
+                }
+                _ => vec![],
+            },
             HubIn::Failed { op, msg, .. } if op == "chat.handover" => {
                 vec![handed_over(json!({ "from": self.chat, "error": msg }))]
             }

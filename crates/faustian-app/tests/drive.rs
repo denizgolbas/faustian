@@ -937,7 +937,9 @@ fn a_waiting_message_is_taken_back_with_its_x() {
             )
         };
         assert_eq!(queued(&r)?, json!(["geri al", "kalsın"]));
-        // The first one's ✕.
+        // Something typed meanwhile; then the first one's ✕.
+        let typed = r.call("island.type", json!({"selector": "#input", "text": "yeni"}))?;
+        assert_eq!(typed["value"], "yeni");
         r.call(
             "island.click",
             json!({"selector": "#queue .q button[data-act=\"unqueue\"]"}),
@@ -947,6 +949,28 @@ fn a_waiting_message_is_taken_back_with_its_x() {
             json!({"selector": "#queue .q:only-child", "text": "kalsın", "timeout_ms": 10000}),
         )?;
         assert_eq!(queued(&r)?, json!(["kalsın"]));
+        // It comes back in the message box, before what was typed (as v2), and the chat shows
+        // no message of it (#390).
+        let back = r.call(
+            "island.wait_for",
+            json!({"timeout_ms": 10000, "until": "const v = document.querySelector('#input').value; \
+                     return v.startsWith('geri al') ? v : null;"}),
+        );
+        let value = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelector('#input').value;"}),
+        )?;
+        assert!(back.is_ok(), "the box holds {value}");
+        assert_eq!(value, "geri al\n\nyeni");
+        let mine = r.call(
+            "island.eval",
+            json!({"js": "return [...document.querySelectorAll('#log .user')].map((u) => u.textContent);"}),
+        )?;
+        assert!(
+            !mine.to_string().contains("geri al"),
+            "it is not a message in the chat: {mine}"
+        );
+        r.call("island.type", json!({"selector": "#input", "text": ""}))?;
         // Stopped: the one left goes next; the one taken back never does.
         r.call(
             "island.click",
