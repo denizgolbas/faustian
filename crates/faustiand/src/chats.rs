@@ -346,9 +346,17 @@ impl Chat {
 
     /// The meta changed but nothing happened in the chat: a delta with it, `lastActivity` kept.
     fn meta_changed(&mut self) {
-        let last = self.last_activity;
         self.emit(Vec::new(), true);
-        self.last_activity = last;
+    }
+
+    /// Something happened in the chat, as its user sees it: a message, an answer, a step of the
+    /// agent's (an item other than a hub's notice, added or changed). A state, its settings, a
+    /// name or a notice is no activity, so a hub started again and its chats waking up do not
+    /// all become "now" ([`Chat::emit`] leaves `lastActivity` as it is).
+    fn active(&mut self, n: usize) {
+        if self.items.get(n).is_some_and(|i| i["kind"] != "notice") {
+            self.last_activity = now_ms();
+        }
     }
 
     /// Whether it is a team chat (`chat.team`; a delta with the meta, written at once).
@@ -719,7 +727,6 @@ impl Chat {
     fn emit(&mut self, ops: Vec<Value>, with_meta: bool) -> usize {
         self.seq += 1;
         self.dirty = true;
-        self.last_activity = now_ms();
         let mut d = Map::new();
         d.insert("chat".into(), json!(self.key));
         d.insert("epoch".into(), json!(self.epoch));
@@ -743,6 +750,7 @@ impl Chat {
     /// they are); the new `seq` and how many subscribers got it.
     pub fn test_text(&mut self, text: &str) -> (u64, usize) {
         let add = format!("{text} {}", self.seq + 1);
+        self.last_activity = now_ms();
         let live = self.emit(
             vec![json!({"op": "text", "n": 0, "field": "text", "at": 0, "add": add})],
             false,
@@ -770,6 +778,7 @@ impl Chat {
             item["attachments"] = json!(attachments);
         }
         self.items.push(item.clone());
+        self.active(n);
         self.emit(vec![json!({"op": "upsert", "item": item})], false);
         if kind == "user" {
             self.keep();
@@ -900,6 +909,7 @@ impl Chat {
         }
         let item = Value::Object(item);
         self.items.push(item.clone());
+        self.active(n);
         self.emit(vec![json!({"op": "upsert", "item": item})], false);
         (n, id)
     }
@@ -913,6 +923,7 @@ impl Chat {
         let rev = item.get("rev").and_then(Value::as_u64).unwrap_or(0) + 1;
         item.insert("rev".into(), json!(rev));
         let item = Value::Object(item.clone());
+        self.active(n);
         self.emit(vec![json!({"op": "upsert", "item": item})], false);
     }
 
@@ -928,6 +939,7 @@ impl Chat {
         let at = utf16_len(&old);
         item["text"] = json!(old + add);
         item["rev"] = json!(item["rev"].as_u64().unwrap_or(0) + 1);
+        self.active(n);
         self.emit(
             vec![json!({"op": "text", "n": n, "field": "text", "at": at, "add": add})],
             false,
@@ -970,9 +982,7 @@ impl Chat {
             self.seen_options = options.clone();
         }
         self.options = options;
-        let last = self.last_activity;
         self.emit(Vec::new(), true);
-        self.last_activity = last;
     }
 
     /// Another nickname: a delta with the meta (a name is no activity, so `lastActivity` stays).
@@ -981,9 +991,7 @@ impl Chat {
             return;
         }
         self.nickname = nickname.into();
-        let last = self.last_activity;
         self.emit(Vec::new(), true);
-        self.last_activity = last;
     }
 
     /// Failed while its agent was starting, for the reason `code` (the notice's that says it).
@@ -1031,6 +1039,49 @@ mod tests {
             "/tmp".into(),
             7,
         )
+    }
+
+    /// The chat list's order and "now": a message, an answer, a step or a change of one is
+    /// activity; a state (an agent waking, starting, idle again), settings, a name or a hub's
+    /// notice is not.
+    #[test]
+    fn only_what_happens_in_the_chat_is_activity() {
+        let mut c = chat();
+        let quiet = |c: &mut Chat| c.last_activity = 5;
+        quiet(&mut c);
+        c.set_state("starting");
+        c.set_state("idle");
+        c.set_options(vec![json!({"id": "model"})]);
+        c.rename("Docs");
+        c.set_usage(10, 100);
+        c.notice(&Notice::new("adapter_version", json!({}), "x"));
+        let n = c.items.len() - 1;
+        c.update_item(n, |i| {
+            i.insert("resolved".into(), json!(true));
+        });
+        assert_eq!(c.last_activity, 5, "none of it is activity");
+
+        for act in [
+            (|c: &mut Chat| {
+                c.add("user", "hi");
+            }) as fn(&mut Chat),
+            |c| c.stream("agent", "yes"),
+            |c| c.stream("agent", " and more"),
+            |c| {
+                let n = c
+                    .add_item(
+                        serde_json::from_value(json!({"kind": "tool", "title": "ls"})).unwrap(),
+                    )
+                    .0;
+                c.update_item(n, |i| {
+                    i.insert("status".into(), json!("completed"));
+                });
+            },
+        ] {
+            quiet(&mut c);
+            act(&mut c);
+            assert!(c.last_activity > 5, "activity");
+        }
     }
 
     #[test]
