@@ -222,6 +222,11 @@ pub struct Shell {
     pub pick: Option<String>,
     /// The history's period in days (v2's 1, 7 or 30).
     pub days: u32,
+    /// What the history's search box asks for now (`historySearch`, trimmed; empty: nothing).
+    pub search: String,
+    /// What `chats.search` found for [`Shell::search`] once it answered: the closed chats, each
+    /// `{id, where, snippet}` ([`found_row`]); none before it answers.
+    pub found: Option<Vec<Value>>,
     /// The shown chat's right panel (v2's `areaData.detail`, [`detail`]); null until read.
     pub detail: Value,
     /// `places.list`'s folders as the new agent dialog lists them ([`hub_places`]), as last read.
@@ -255,6 +260,8 @@ impl Default for Shell {
             history: Vec::new(),
             pick: None,
             days: 7,
+            search: String::new(),
+            found: None,
             detail: Value::Null,
             places: Vec::new(),
             git_picked: Vec::new(),
@@ -333,6 +340,21 @@ pub fn history_row(c: &Value) -> Value {
         "ms": 0,
         "open": false,
     })
+}
+
+/// A closed chat `chats.search` found (`{chat, closed, match {where, item?, snippet}}`) as the
+/// history list reads it: `{id, where, snippet}`, where is `name`, `user` or `agent`. An open
+/// one is none: the history lists the closed chats.
+pub fn found_row(r: &Value) -> Option<Value> {
+    if r["closed"] != true {
+        return None;
+    }
+    let id = r["chat"]["key"].as_str().filter(|k| !k.is_empty())?;
+    Some(json!({
+        "id": id,
+        "where": r["match"]["where"].as_str().unwrap_or("name"),
+        "snippet": r["match"]["snippet"].as_str().unwrap_or(""),
+    }))
 }
 
 /// The picked closed chat as v2's history's right column reads it (`history.pick`).
@@ -597,6 +619,12 @@ impl Shell {
             "legend": [],
             "pick": pick,
             "days": self.days,
+            // The hub's search for the box's text: v2 keeps the chats it found (by their name or
+            // a message) and quotes the message.
+            "found": match &self.found {
+                Some(rows) if !self.search.is_empty() => json!({"text": self.search, "rows": rows}),
+                _ => Value::Null,
+            },
             "here": self.here,
             "money": false,
             "total": 0,
@@ -1176,6 +1204,9 @@ pub enum Ask {
     HistoryPick(String),
     /// The history's period.
     HistoryDays(u32),
+    /// What the history's search box holds now (trimmed; empty when it was cleared): the hub
+    /// looks in the closed chats' names and messages (`chats.search`).
+    HistorySearch(String),
     /// Open a closed chat again and show it ("Kaldığı yerden devam et"), or show an open one.
     Resume(String),
     /// Hand this chat to another account: the chat's "Devret", "Başka hesapla" on a row stopped
@@ -1294,6 +1325,15 @@ pub fn ask(m: &Value) -> Ask {
                     Some(d @ (1 | 7 | 30)) => Ask::HistoryDays(d as u32),
                     _ => Ask::Nothing,
                 },
+                Some("historySearch") => Ask::HistorySearch(
+                    a["text"]
+                        .as_str()
+                        .map(str::trim)
+                        .unwrap_or("")
+                        .chars()
+                        .take(200)
+                        .collect(),
+                ),
                 Some("resume") => text(&a["id"]).map_or(Ask::Nothing, Ask::Resume),
                 Some("resumeOther") => text(&a["id"]).map_or(Ask::Nothing, Ask::Handover),
                 Some("openFile") => match (text(&a["chat"]), text(&a["path"])) {

@@ -40,3 +40,13 @@
   font: 11px system-ui, sans-serif;
   cursor: pointer;
 }
+/* The history's search: a closed chat found by a message has its quote under its name
+   (fa-shell-pane's `found`, the hub's chats.search), one line, cut where it does not fit. */
+.ajanlar.hs .hc .fa-found {
+  margin-top: 2px;
+  color: var(--tx2);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
