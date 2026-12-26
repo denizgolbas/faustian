@@ -211,7 +211,7 @@ fn command_words(lang: Lang, code: &str, args: &Value) -> Option<String> {
             if tr {
                 format!("\"{a}\" hesabı Claude Code'a henüz giriş yapmamış. {then}")
             } else {
-                format!("The account \"{a}\" has not signed in to Claude Code yet. {then}")
+                format!("The account \"{a}\" is not signed in to Claude Code yet. {then}")
             }
         }
         // The account's sign-in ended while its chat was at work (it ran out, or the owner
@@ -613,7 +613,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            en.starts_with("The account \"is\" has not signed in"),
+            en.starts_with("The account \"is\" is not signed in"),
             "{en}"
         );
         // No command, nothing to run below: the hub's line stays.
