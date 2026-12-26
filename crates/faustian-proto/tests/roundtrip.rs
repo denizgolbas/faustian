@@ -446,6 +446,14 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
                 "error": "Authentication required"}}))
         .unwrap();
     assert_eq!(again.code.as_deref(), Some("sign_in_again"));
+    // A fresh account folder: nothing to type once Claude Code opens (`then` empty).
+    let fresh: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-6",
+            "text": "The account \"work\" is not signed in to Claude Code yet.",
+            "code": "sign_in_needed", "args": {"account": "work",
+                "command": "CLAUDE_CONFIG_DIR='/r/accounts/work' claude", "then": ""}}))
+        .unwrap();
+    assert_eq!(fresh.args.unwrap()["then"], "");
     assert_eq!(lacks.args.unwrap()["what"], "node");
     let lacking = serde_json::json!({"key": "hub:6", "nickname": "New", "state": "failed",
         "outcome": "not_started", "notStarted": "setup_needed"});

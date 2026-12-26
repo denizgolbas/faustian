@@ -200,7 +200,8 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     );
     let command = rows[0]["signIn"]["command"].as_str().unwrap();
     assert!(command.contains("CLAUDE_CONFIG_DIR"), "{command}");
-    assert_eq!(rows[0]["signIn"]["then"], "/login");
+    // A fresh folder: Claude Code opens on its sign-in by itself, nothing to type in it.
+    assert!(rows[0]["signIn"].get("then").is_none(), "{}", rows[0]);
     assert!(root.path().join("accounts/claude").is_dir());
 
     let chat = start(&c, &dir.path().join("work")).await;
@@ -208,10 +209,14 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     let n = &notices[0];
     assert!(n.contains("is not signed in"), "{n}");
     assert!(
-        n.contains("CLAUDE_CONFIG_DIR") && n.contains("/login"),
+        n.contains("CLAUDE_CONFIG_DIR") && !n.contains("/login"),
         "{n}"
     );
-    assert!(n.contains("send your message again"), "{n}");
+    // The command last but for "Then send…", after spaces: no period is copied with it.
+    assert!(
+        n.ends_with(&format!("{command}   Then send your message again.")),
+        "{n}"
+    );
     // Its code and args, for the window to say it in the user's language.
     let page = c
         .call_raw("chat.page", json!({"chat": chat}))
@@ -226,6 +231,7 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         .unwrap();
     assert_eq!(item["code"], "sign_in_needed");
     assert_eq!(item["args"]["account"], "claude");
+    assert_eq!(item["args"]["then"], "", "{item}");
     // No turn ran, so none was cut short: not started, saying why.
     assert_eq!(
         outcome(&c, &chat).await,
@@ -254,7 +260,28 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         "{command}"
     );
     assert!(n.contains(command), "the notice says the same command: {n}");
-    assert_eq!(sign_in["then"], "/login");
+
+    // Claude Code has been run with the folder (signed out since): `/login` is typed in it.
+    std::fs::write(
+        root.path().join("accounts/claude/.claude.json"),
+        r#"{"hasCompletedOnboarding": true}"#,
+    )
+    .unwrap();
+    let accounts = c.call_raw("accounts.list", json!({})).await.unwrap();
+    assert_eq!(
+        accounts["accounts"][0]["signIn"]["then"], "/login",
+        "{accounts}"
+    );
+    c.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
+        .await
+        .unwrap();
+    let n = &failed_notices(&c, &chat, 2).await[1];
+    assert_eq!(n["args"]["then"], "/login", "{n}");
+    let text = n["text"].as_str().unwrap();
+    assert!(
+        text.contains("then type /login") && text.ends_with("Then send your message again."),
+        "{n}"
+    );
 
     // Signed in (what /login writes, as far as faustiand reads it), the adapter gone meanwhile:
     // accounts.list says so, and the next message tries again; now the adapter is missing, and
@@ -276,8 +303,8 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         .await
         .unwrap();
     assert_eq!(sent["status"], "sent", "a failed chat takes a message");
-    let notices = failed_with(&c, &chat, 2).await;
-    let n = &notices[1];
+    let notices = failed_with(&c, &chat, 3).await;
+    let n = &notices[2];
     assert!(n.contains("adapter is not installed"), "{n}");
     assert!(n.contains("npm install --prefix"), "{n}");
     assert!(n.ends_with("Then send your message again."), "{n}");

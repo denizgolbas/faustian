@@ -60,8 +60,9 @@
 //!   the turn stops or ends are answered "cancelled".
 //! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn, signIn?, plan?, running,
 //!   models, model, levels, level, limit?, resetsAt?}]}` (folders
-//!   under `<root>/accounts`); one not signed in has `signIn: {command, then}`, the command to
-//!   paste in a terminal and what to type in it after (`/login`); one whose last turn stopped
+//!   under `<root>/accounts`); one not signed in has `signIn: {command, then?}`, the command to
+//!   paste in a terminal and what to type in it after (`/login`; none in a fresh folder: Claude
+//!   Code opens on its sign-in by itself); one whose last turn stopped
 //!   at its usage limit has `limit: true` (and `resetsAt`, ms, when the agent said) until then;
 //!   `rateLimit {status, type?, utilization?, resetsAt?, seenAt}`: what its agents last said of
 //!   its rate limit (Claude Code's rate limit events), since the hub started.
@@ -383,10 +384,10 @@ fn sign_in_needed(root: &Path, account: &str) -> Option<Notice> {
     (!agent::signed_in(&dir)).then(|| {
         Notice::new(
             "sign_in_needed",
-            json!({"account": account, "command": agent::sign_in_command(&dir)}),
+            json!({"account": account, "command": agent::sign_in_command(&dir), "then": agent::sign_in_then(&dir).unwrap_or_default()}),
             format!(
-                "The account \"{account}\" is not signed in to Claude Code yet. Sign in once in a terminal: {}. Then send your message again.",
-                agent::sign_in_hint(&dir)
+                "The account \"{account}\" is not signed in to Claude Code yet. Sign in once in a terminal: {}",
+                sign_in_then_again(&dir)
             ),
         )
     })
@@ -988,19 +989,31 @@ fn sign_in_again(root: &Path, account: &str, error: &str) -> Notice {
     let dir = agent::account_dir(root, account);
     Notice::new(
         "sign_in_again",
-        json!({"account": account, "command": agent::sign_in_command(&dir), "error": error}),
+        json!({"account": account, "command": agent::sign_in_command(&dir), "then": agent::sign_in_then(&dir).unwrap_or_default(), "error": error}),
         format!(
-            "The account \"{account}\" is no longer signed in to Claude Code. Sign in again in a terminal: {}. Then send your message again.",
-            agent::sign_in_hint(&dir)
+            "The account \"{account}\" is no longer signed in to Claude Code. Sign in again in a terminal: {}",
+            sign_in_then_again(&dir)
         ),
     )
 }
 
 fn session_hint(root: &Path, account: &str) -> String {
     format!(
-        "If the account's sign-in expired, sign in again in a terminal: {}. Then send your message again.",
-        agent::sign_in_hint(&agent::account_dir(root, account))
+        "If the account's sign-in expired, sign in again in a terminal: {}",
+        sign_in_then_again(&agent::account_dir(root, account))
     )
+}
+
+/// The sign-in's command, what to type in it where it is needed ([`agent::sign_in_then`]), then
+/// "Then send your message again.": after spaces when the command is last, so no period is
+/// copied with it.
+fn sign_in_then_again(dir: &Path) -> String {
+    let hint = agent::sign_in_hint(dir);
+    if agent::sign_in_then(dir).is_some() {
+        then_again(&hint)
+    } else {
+        format!("{hint}{THEN_AGAIN}")
+    }
 }
 
 /// A nickname argument: trimmed, `None` when absent or empty, refused over 200 characters.
@@ -1857,6 +1870,7 @@ impl Hub {
                 json!({
                     "error": e.to_string(),
                     "command": agent::sign_in_command(&agent::account_dir(&self.root, &account)),
+                    "then": agent::sign_in_then(&agent::account_dir(&self.root, &account)).unwrap_or_default(),
                 }),
                 format!(
                     "The agent could not open a session: {e}. {}",
