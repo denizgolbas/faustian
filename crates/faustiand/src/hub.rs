@@ -3032,18 +3032,22 @@ impl Hub {
             .get("limit")
             .and_then(Value::as_u64)
             .map_or(50, |l| l.clamp(1, 200) as usize);
-        let chats = self.chats.lock().unwrap();
-        let mut all: Vec<&Entry> = chats.values().collect();
-        all.sort_by_key(|e| std::cmp::Reverse(e.chat.last_activity));
-        Ok(Value::Array(
+        // All chats are in memory (closed ones too, since the hub started): nothing is read
+        // from disk. Reading them all takes a moment with many (about 50 ms for 1 000 chats of
+        // 100 messages, see search.rs): off the runtime's turn.
+        let rows = tokio::task::block_in_place(|| {
+            let chats = self.chats.lock().unwrap();
+            let mut all: Vec<&Entry> = chats.values().collect();
+            all.sort_by_key(|e| std::cmp::Reverse(e.chat.last_activity));
             all.into_iter()
                 .filter_map(|e| {
                     let m = crate::search::matched(&e.chat, &needle)?;
                     Some(json!({"chat": e.chat.summary(), "closed": e.chat.closed, "match": m}))
                 })
                 .take(limit)
-                .collect(),
-        ))
+                .collect()
+        });
+        Ok(Value::Array(rows))
     }
 
     /// `places.list`: the folders to start an agent in ([`places`]): those chats worked in, the
