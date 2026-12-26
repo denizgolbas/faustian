@@ -49,3 +49,7 @@ again. v2 itself (`main`) is not touched.
   `toggle-thought`, its label `detailLabel`: "Ayrıntı"). #551
 - `chat.js`, a web link's menu: no "Önizlemede aç". The app has no preview beside the chat, so it
   opened the browser as "Tarayıcıda aç" above it does. #556
+- `areas/ajanlar.js`, the new agent dialog's account card: after "Boşta" (or how many agents
+  work), "son okuma HH:MM" when the use its bars show (`usageSeen`, what the account's agents
+  last said of its rate limit) was said more than 10 minutes ago. The bars cannot say how old
+  they are.

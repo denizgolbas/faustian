@@ -85,12 +85,14 @@
   -webkit-user-select: text;
 }
 
-/* The new agent dialog's account cards: no usage limits are read (the 5-hour and weekly bars
-   need the account's token), so the bars, their "çubuklar: 5 saat · hafta" and v2's "kullanımı
-   okunamıyor" in their place are not shown; a signed-out or full account still says so. */
-.ajanlar .na-modal .nacc > .b,
-.ajanlar .na-modal .nsec .hd > .h-label + .faint,
-.ajanlar .na-modal .nacc .m > span:first-child:not(.err) {
+/* The new agent dialog's account cards: no usage is read from the service (that needs the
+   account's token); the bars show only what an account's agents last said of its rate limit
+   (fa-shell-pane's `h5`, `week`). A card without it has no bars and no "kullanımı okunamıyor"
+   in their place, and with no card having any the "çubuklar: 5 saat · hafta" is not shown; a
+   signed-out or full account still says so. */
+.ajanlar .na-modal .nacc > .b:not(:has(.bar:not(.none))),
+.ajanlar .na-modal .nsec:not(:has(.nacc .bar:not(.none))) .hd > .h-label + .faint,
+.ajanlar .na-modal .nacc:not(:has(.bar:not(.none))) .m > span:first-child:not(.err) {
   display: none !important;
 }
 

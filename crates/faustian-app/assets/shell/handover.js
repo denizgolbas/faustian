@@ -2,10 +2,11 @@
 // "Devret", "Başka hesapla" on a row stopped by its limit and the history's "Başka hesapla devam
 // et" send v2's own messages (`act: "handover"`, `resumeOther`). The shell pane (fa-shell-pane)
 // reads the accounts again and answers with `shell.pageMsg {page: "handover", msg: {chat,
-// accounts: [{id, name, color, off, opens}]}}`, passed on by compat.js as a "faustian-page"
-// event. This script draws the menu at the button that was pressed. An account signed out
-// (`off: "signedOut"`) or at its usage limit (`off: "limit"`, `opens`: when it opens) is shown
-// but cannot be picked. Then the menu asks how, as v2's did: "Özetle" (the chat's agent writes a
+// accounts: [{id, name, color, off, opens, h5, week}]}}`, passed on by compat.js as a
+// "faustian-page" event. This script draws the menu at the button that was pressed. An account
+// signed out (`off: "signedOut"`) or at its usage limit (`off: "limit"`, `opens`: when it opens)
+// is shown but cannot be picked; one that can says under its name how much of its 5-hour window
+// and week its agents last said was used (`h5`, `week`: percent, null when not known). Then the menu asks how, as v2's did: "Özetle" (the chat's agent writes a
 // handover note, on the old account's usage; not while the chat is at work, `busy`, which the hub
 // would refuse) or "Dökümle" (the conversation as it is, no usage). The pick goes back as
 // `areaMsg {area: "ajanlar", msg: {op: "handoverTo", chat, account, way: "summary"|"transcript"}}`;
@@ -19,12 +20,14 @@
   const W = tr
     ? {
         title: "Hangi hesaba devredilsin?", signedOut: "Giriş yapılmadı", limit: "Limit doldu", opens: (t) => `Limit doldu · ${t}'da açılır`, none: "Devredilecek başka hesap yok",
+        h5: (p) => `5 saat %${p}`, week: (p) => `hafta %${p}`,
         how: (a) => `Sohbet ${a} hesabına nasıl devredilsin?`,
         summary: "Özetle", summaryHint: (n) => `${n || "Ajan"} yazar; bu hesabın kullanımından düşer`, busy: "Sohbet çalışırken yazılamaz",
         transcript: "Dökümle", transcriptHint: "kullanım harcamaz; bu hesap limitteyken de çalışır",
       }
     : {
         title: "Hand it to which account?", signedOut: "Not signed in", limit: "Usage limit reached", opens: (t) => `Usage limit reached · opens at ${t}`, none: "No other account to hand it to",
+        h5: (p) => `5-hour ${p}%`, week: (p) => `week ${p}%`,
         how: (a) => `How should the chat be handed to ${a}?`,
         summary: "With a summary", summaryHint: (n) => `${n || "The agent"} writes it; uses this account`, busy: "Not while the chat is at work",
         transcript: "With the transcript", transcriptHint: "no usage; works when this account is at its limit",
@@ -77,6 +80,12 @@
     return W.opens(t);
   }
 
+  // How much of its limits an account that can be picked has used, as its agents last said.
+  function used(a) {
+    const n = (v) => typeof v === "number";
+    return [n(a.h5) ? W.h5(a.h5) : "", n(a.week) ? W.week(a.week) : ""].filter(Boolean).join(" · ");
+  }
+
   // One of the menu's rows: a name, a word under it (why it cannot be picked, or a hint).
   function row(name, note, off, run) {
     const o = el("button", "o");
@@ -123,7 +132,7 @@
     menu.append(el("div", "fa-h-title", W.title));
     if (!accounts.length) menu.append(el("div", "fa-h-none", W.none));
     for (const a of accounts) {
-      const o = row(a.name || a.id, why(a), !!why(a), () => ask(menu, msg, a));
+      const o = row(a.name || a.id, why(a) || used(a), !!why(a), () => ask(menu, msg, a));
       o.dataset.account = a.id;
       const dot = el("span", "fa-h-dot", "●");
       if (a.color) dot.style.color = a.color;
