@@ -1291,7 +1291,8 @@ fn nothing_of_the_machine_reaches_the_app_of_a_test() {
 }
 
 /// An image goes with a message. A file that is no image is not taken, and the box says so. An
-/// image pasted into the box is a chip above it, named, with a ✕ that says what it takes off;
+/// image pasted into the box, or dropped on the chat, is a chip above it, named, with a ✕ that
+/// says what it takes off;
 /// a reader is told when it is ready and when one is taken off. Sent, the agent gets the image,
 /// and the message shows it as a list of what went with it, each named with what it is.
 #[test]
@@ -1384,7 +1385,29 @@ fn an_image_with_a_message(w: &Words) {
             json!([1, "input"])
         );
 
-        // Sent: the agent got one image, and the message lists what went with it.
+        // An image dropped on the chat is taken the same way.
+        d.chat(
+            "const dt = new DataTransfer(); \
+             dt.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], \
+               'dropped.png', { type: 'image/png' })); \
+             for (const kind of ['dragenter', 'dragover', 'drop']) \
+               document.getElementById('log').dispatchEvent(new DragEvent(kind, \
+                 { bubbles: true, cancelable: true, dataTransfer: dt })); return true;",
+        )?;
+        d.there(
+            "chat",
+            "#composer .fa-attach .fa-chip.ready ~ .fa-chip.ready",
+        )?;
+        heard(d, &format!("{}: dropped.png", w.attached))?;
+        assert_eq!(
+            tray(d)?[2],
+            json!([
+                ["listitem", "shot.png", "true", off("shot.png")],
+                ["listitem", "dropped.png", "true", off("dropped.png")]
+            ])
+        );
+
+        // Sent: the agent got the two images, and the message lists what went with it.
         say(d, "bak", "[image image/png, 8 bytes]")?;
         let went = d.chat(
             "const u = [...document.querySelectorAll('#log .user')].pop(); \
@@ -1399,7 +1422,10 @@ fn an_image_with_a_message(w: &Words) {
             json!([
                 "list",
                 w.sent,
-                [["listitem", format!("{}: shot.png", w.image)]],
+                [
+                    ["listitem", format!("{}: shot.png", w.image)],
+                    ["listitem", format!("{}: dropped.png", w.image)]
+                ],
                 0
             ])
         );
