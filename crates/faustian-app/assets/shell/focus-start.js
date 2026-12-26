@@ -56,8 +56,13 @@
   const LISTS = "#root .inbox .list, #root .hs-list .items";
   const TABS = "#root .ctxp .aj-tabs > a";
   const MENU = "#root .rowmenu";
+  // The menu of a team chat's "Ekip açık" (the app's team.js puts it on the body, opens it
+  // with focus on its first option and closes it on Escape): Tab stays in it and the arrows
+  // walk it, as in a row's menu.
+  const TEAM_MENU = ".fa-team-menu";
+  const MENUS = `${MENU}, ${TEAM_MENU}`;
   // The layers, the topmost first.
-  const LAYERS = [".st-dialog", ".na-modal", MENU];
+  const LAYERS = [".st-dialog", ".na-modal", MENU, TEAM_MENU];
   const CHOICES = ".na-modal .nacc, .na-modal .proj, .na-modal .seg > a, .na-modal .menu .o, #root .hs .seg > a, #root .hs-list .flt > span";
   const LINKS = "#root .hs .wy > span.ell";
 
@@ -338,7 +343,7 @@
     };
     if (chord === "tab") return go(i + 1);
     if (chord === "shift-tab") return go(i < 0 ? all.length - 1 : i - 1);
-    if (L.matches(MENU)) {
+    if (L.matches(MENUS)) {
       if (chord === "down") return go(i + 1);
       if (chord === "up") return go(i < 0 ? all.length - 1 : i - 1);
       if (chord === "home") return go(0);
