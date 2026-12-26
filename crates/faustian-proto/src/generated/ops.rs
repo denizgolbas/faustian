@@ -277,6 +277,26 @@ pub struct ChatSendArgs {
     /// Wait for the running turn to end instead of joining it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue: Option<bool>,
+    /// What comes with the message (at most 10): a file by its full path {path}, or a pasted image {name?, mimeType: image/png|image/jpeg|image/gif|image/webp, data: its bytes in base64, at most 5 MiB}. The agent gets a file as a link to it and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType}; attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<ChatSendArgsAttachments>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatSendArgsAttachments {
+    /// A file's full path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// A pasted image's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// A pasted image's type.
+    #[serde(rename = "mimeType")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    /// A pasted image's bytes, base64.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
 }
 
 /// `chat.send` data.
@@ -388,6 +408,26 @@ pub struct AgentStartArgs {
     #[serde(rename = "sessionId")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// What comes with the message (at most 10): a file by its full path {path}, or a pasted image {name?, mimeType: image/png|image/jpeg|image/gif|image/webp, data: its bytes in base64, at most 5 MiB}. The agent gets a file as a link to it and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType}; attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<AgentStartArgsAttachments>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentStartArgsAttachments {
+    /// A file's full path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// A pasted image's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// A pasted image's type.
+    #[serde(rename = "mimeType")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    /// A pasted image's bytes, base64.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
 }
 
 /// `places.list` arguments.
@@ -2851,13 +2891,14 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["send"]),
-        description: "Sends a message to a chat. With wait, waits for the reply (at most timeoutSeconds) and returns it; when it is not ready in time the answer is pending with a messageId for wait_reply. An agent inside Faustian that does not wait gets the reply in its own chat as a new message.",
+        description: "Sends a message to a chat. With wait, waits for the reply (at most timeoutSeconds) and returns it; when it is not ready in time the answer is pending with a messageId for wait_reply. An agent inside Faustian that does not wait gets the reply in its own chat as a new message. A message may have attachments (files, pasted images): see attachments; refused with detail {code, args}: attachment_too_many, attachment_missing, attachment_bad_type, attachment_bad_data, attachment_too_large, attachment_save_failed (FAILED). A waiting message with attachments goes as its own turn: chat.steer does not take it into a running one (REFUSED).",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its nickname (or the last word of it) or its key (window:chat)." },
             ArgInfo { name: "text", kind: "string", required: true, cli: false, description: "The message." },
             ArgInfo { name: "wait", kind: "boolean", required: false, cli: false, description: "Wait for the reply (false by default)." },
             ArgInfo { name: "timeoutSeconds", kind: "integer", required: false, cli: false, description: "How long to wait for the reply (45 by default)." },
             ArgInfo { name: "queue", kind: "boolean", required: false, cli: true, description: "Wait for the running turn to end instead of joining it." },
+            ArgInfo { name: "attachments", kind: "array", required: false, cli: false, description: "What comes with the message (at most 10): a file by its full path {path}, or a pasted image {name?, mimeType: image/png|image/jpeg|image/gif|image/webp, data: its bytes in base64, at most 5 MiB}. The agent gets a file as a link to it and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType}; attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED)." },
         ],
         has_data: true,
     },
@@ -2942,7 +2983,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["start"]),
-        description: "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other. model, effort and mode pick the new agent's settings before its first message, so the first turn already runs on them: give a value of that option's choices as list_chats shows them for a chat of the same tool (options[].choices[].value, e.g. opencode/deepseek-v4.1-flash-free); a value the tool does not offer is refused with the valid ones, and the chat is closed. Without model, the account's default model (defaultModel in list_accounts) or the tool's own is used. A mode that lets the agent act without asking is the user's choice only. A folder an agent cannot work in is refused BAD_ARGS before anything is made, its message in English and detail {code, args} for the user's language: folder_none {}; folder_not_full_path {folder}; folder_missing {folder}; folder_unreachable {folder, error}; folder_is_file {folder}; folder_unreadable {folder, error} (error is \"permission denied\" when the system says so). Its other refusals carry detail {code, args} too: account_missing {}; account_invalid {account}; account_folder_failed {account, error} (FAILED); nickname_too_long {max}; nickname_taken {nickname} (CONFLICT); worktree_no_repo {folder}; worktree_failed {folder, error} (FAILED). An account that is not signed in is no refusal: the chat starts and says so (notice sign_in_needed).",
+        description: "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other. model, effort and mode pick the new agent's settings before its first message, so the first turn already runs on them: give a value of that option's choices as list_chats shows them for a chat of the same tool (options[].choices[].value, e.g. opencode/deepseek-v4.1-flash-free); a value the tool does not offer is refused with the valid ones, and the chat is closed. Without model, the account's default model (defaultModel in list_accounts) or the tool's own is used. A mode that lets the agent act without asking is the user's choice only. A folder an agent cannot work in is refused BAD_ARGS before anything is made, its message in English and detail {code, args} for the user's language: folder_none {}; folder_not_full_path {folder}; folder_missing {folder}; folder_unreachable {folder, error}; folder_is_file {folder}; folder_unreadable {folder, error} (error is \"permission denied\" when the system says so). Its other refusals carry detail {code, args} too: account_missing {}; account_invalid {account}; account_folder_failed {account, error} (FAILED); nickname_too_long {max}; nickname_taken {nickname} (CONFLICT); worktree_no_repo {folder}; worktree_failed {folder, error} (FAILED). An account that is not signed in is no refusal: the chat starts and says so (notice sign_in_needed). attachments: the first message's, as chat.send takes them (see there).",
         args: &[
             ArgInfo { name: "account", kind: "string", required: true, cli: false, description: "The account's id or label (from list_accounts)." },
             ArgInfo { name: "folder", kind: "string", required: true, cli: false, description: "The folder the agent works in." },
@@ -2955,6 +2996,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "wait", kind: "boolean", required: false, cli: false, description: "Wait for the reply to the first message (false by default)." },
             ArgInfo { name: "timeoutSeconds", kind: "integer", required: false, cli: false, description: "How long to wait (45 by default)." },
             ArgInfo { name: "sessionId", kind: "string", required: false, cli: true, description: "Continue this earlier chat of the account instead of starting a new one." },
+            ArgInfo { name: "attachments", kind: "array", required: false, cli: false, description: "What comes with the message (at most 10): a file by its full path {path}, or a pasted image {name?, mimeType: image/png|image/jpeg|image/gif|image/webp, data: its bytes in base64, at most 5 MiB}. The agent gets a file as a link to it and an image as an image (a link to the kept file when it takes no images); the user item says each ({kind, name, path, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType}; attachment_bad_data {name}; attachment_too_large {name, size, max}; attachment_save_failed {name, error} (FAILED)." },
         ],
         has_data: false,
     },

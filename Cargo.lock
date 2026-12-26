@@ -2108,6 +2108,7 @@ dependencies = [
 name = "faustiand"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "faustian-agent",
  "faustian-hub-client",
  "faustian-hub-life",

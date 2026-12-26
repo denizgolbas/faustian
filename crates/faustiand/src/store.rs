@@ -3,7 +3,7 @@
 //! a chat's content never goes to the log.
 //!
 //! The file: `{v: 1, key, nickname, account, folder, sessionId?, lastActivity, items, stop?,
-//! resetsAt?, queued?, ...}`; the items are the chat's `ChatPage` items as they are.
+//! resetsAt?, queued?, queuedAttachments?, ...}`; the items are the chat's `ChatPage` items as they are.
 
 use serde_json::{Value, json};
 use std::fs::OpenOptions;
@@ -38,6 +38,9 @@ pub struct Saved {
     pub resets_at: Option<i64>,
     /// The messages that waited (`queued`); they come back held.
     pub queued: Vec<String>,
+    /// Their attachments, by place (`queuedAttachments`, written when one has any; as the user
+    /// item says them, [`crate::attach`]).
+    pub queued_attachments: Vec<Vec<Value>>,
 }
 
 impl Saved {
@@ -80,6 +83,9 @@ impl Saved {
         if !self.queued.is_empty() {
             v["queued"] = json!(self.queued);
         }
+        if self.queued_attachments.iter().any(|a| !a.is_empty()) {
+            v["queuedAttachments"] = json!(self.queued_attachments);
+        }
         v
     }
 
@@ -108,6 +114,14 @@ impl Saved {
                 .map(|q| {
                     q.iter()
                         .filter_map(|t| t.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            queued_attachments: v["queuedAttachments"]
+                .as_array()
+                .map(|q| {
+                    q.iter()
+                        .map(|a| a.as_array().cloned().unwrap_or_default())
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -269,6 +283,13 @@ mod tests {
             resets_at: (n == 10).then_some(1767225600000),
             queued: if n == 10 {
                 vec!["then this".into()]
+            } else {
+                Vec::new()
+            },
+            queued_attachments: if n == 10 {
+                vec![vec![
+                    json!({"kind": "file", "name": "a.txt", "path": "/w/a.txt"}),
+                ]]
             } else {
                 Vec::new()
             },

@@ -7,6 +7,9 @@
 //! with `stopReason` "refusal". `session/new` writes the stub's pid to `stub.pid` in the session's
 //! folder; in a folder whose name contains "no-session" it then fails. `session/load` replays a
 //! line of history and writes the session id to `loaded` in the folder ("no-load": it fails).
+//! What comes beside a prompt's text is said after the echo: " [image <type>, <n> bytes]", " [link
+//! <name> <uri>]"; it takes images (`promptCapabilities.image`) but in a folder whose name
+//! contains "no-images".
 //! It writes those files only in a scratch folder (under the system's temporary folder): in any
 //! other folder it writes nothing and still answers.
 //! Started in a folder whose name contains "exit-at-start", it writes a Node.js-like error to
@@ -135,8 +138,9 @@ fn main() {
         };
         match method {
             "initialize" => {
-                let mut r =
-                    json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true}});
+                let images = !here.to_string_lossy().contains("no-images");
+                let mut r = json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true,
+                    "promptCapabilities": {"image": images}}});
                 if here.to_string_lossy().contains("can-steer") {
                     r["_meta"] = json!({"steering": {"supported": true}});
                 }
@@ -476,7 +480,7 @@ fn main() {
                 let reply = if text.contains("hit-limit") {
                     "You've hit your limit · resets 7pm (Europe/Istanbul)".to_string()
                 } else {
-                    format!("echo: {text}{answer}")
+                    format!("echo: {text}{answer}{}", attached(&m["params"]["prompt"]))
                 };
                 let third = reply.len().div_ceil(3);
                 let chars: Vec<char> = reply.chars().collect();
@@ -504,6 +508,33 @@ fn main() {
 /// Writes `name` in the session's folder `dir` only when that folder is a scratch one, under the
 /// system's temporary folder (where every test makes its folders): a stand-in started in a real
 /// folder (the user's, by mistake) leaves nothing there. It still answers.
+/// What came beside the text: " [image <type>, <n> bytes]" for an image block, " [link <name>
+/// <uri>]" for a resource link.
+fn attached(prompt: &Value) -> String {
+    prompt
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|b| match b["type"].as_str() {
+            Some("image") => {
+                // The bytes base64 holds: 3 for each 4 characters, less its padding.
+                let data = b["data"].as_str().unwrap_or("").trim();
+                let n = data.len() / 4 * 3 - data.bytes().rev().take_while(|&c| c == b'=').count();
+                format!(
+                    " [image {}, {n} bytes]",
+                    b["mimeType"].as_str().unwrap_or("")
+                )
+            }
+            Some("resource_link") => format!(
+                " [link {} {}]",
+                b["name"].as_str().unwrap_or(""),
+                b["uri"].as_str().unwrap_or("")
+            ),
+            _ => String::new(),
+        })
+        .collect()
+}
+
 fn write_in_scratch(dir: &str, name: &str, body: &str) {
     let real = |p: &std::path::Path| std::fs::canonicalize(p).ok();
     let mut scratch = vec![std::env::temp_dir()];

@@ -740,6 +740,12 @@ impl Agent {
         Ok(r["outcome"] == "injected")
     }
 
+    /// Whether the agent takes images in a message (`agentCapabilities.promptCapabilities.image`);
+    /// else an image goes as a link to its file.
+    pub fn takes_images(&self) -> bool {
+        self.init["agentCapabilities"]["promptCapabilities"]["image"] == true
+    }
+
     /// Whether the agent can load a session it had before (`agentCapabilities.loadSession`).
     pub fn can_load_session(&self) -> bool {
         self.init["agentCapabilities"]["loadSession"] == true
@@ -772,11 +778,22 @@ impl Agent {
     /// and the end comes as [`AgentEvent::TurnEnded`] (or `TurnFailed`) after the turn's last
     /// update, before this returns: drive a chat's state from the events.
     pub async fn prompt(&self, session: &SessionId, text: &str) -> Result<StopReason, AgentError> {
+        self.prompt_blocks(session, vec![json!({"type": "text", "text": text})])
+            .await
+    }
+
+    /// [`Agent::prompt`] with the message as ACP content blocks (text, `image`,
+    /// `resource_link`…), as the agent takes them ([`Agent::takes_images`]).
+    pub async fn prompt_blocks(
+        &self,
+        session: &SessionId,
+        blocks: Vec<Value>,
+    ) -> Result<StopReason, AgentError> {
         let r = self
             .shared
             .request(
                 "session/prompt",
-                json!({"sessionId": session.0, "prompt": [{"type": "text", "text": text}]}),
+                json!({"sessionId": session.0, "prompt": blocks}),
                 Some(session.clone()),
             )
             .await?;

@@ -1,0 +1,261 @@
+//! A message's attachments (`agent.start`, `chat.send`): a file by its path and a pasted image
+//! go to the agent beside the text (a link, an image block; a link to the kept image when the
+//! agent takes no images); the user item says each, and is saved; a pasted image's bytes are
+//! kept under the data root. What cannot be taken is refused with a code and args, and nothing
+//! is kept or shown.
+
+use base64::Engine as _;
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fa")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+/// The agent's answer that starts with "echo: <start>", once the chat is idle.
+async fn answer(c: &HubClient, chat: &str, start: &str) -> String {
+    let want = format!("echo: {start}");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+                .await
+                .unwrap();
+            let said = p["items"].as_array().unwrap().iter().find_map(|i| {
+                i["text"]
+                    .as_str()
+                    .filter(|t| i["kind"] == "agent" && t.starts_with(&want))
+                    .map(str::to_string)
+            });
+            if let Some(s) = said.filter(|_| p["meta"]["state"] == "idle") {
+                return s;
+            }
+        }
+    })
+    .await
+    .expect("answered in time")
+}
+
+/// The chat's user item with `text`.
+async fn user_item(c: &HubClient, chat: &str, text: &str) -> Value {
+    let p = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+        .await
+        .unwrap();
+    p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "user" && i["text"] == text)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+fn kept(root: &Root) -> Vec<String> {
+    std::fs::read_dir(root.path().join("attachments"))
+        .map(|d| {
+            d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_takes_files_and_pasted_images_to_the_agent() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("work");
+    let plain = dir.path().join("work-no-images");
+    for d in [&work, &plain] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let notes = work.join("my notes.txt");
+    std::fs::write(&notes, "remember\n").unwrap();
+    let png: &[u8] = b"\x89PNG\r\n\x1a\n";
+    let data = base64::engine::general_purpose::STANDARD.encode(png);
+    let image = json!({"name": "shot.png", "mimeType": "image/png", "data": data});
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+
+    // The first message: a file and an image, each to the agent and in its user item.
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": work.to_string_lossy(), "prompt": "look",
+                "attachments": [{"path": notes.to_string_lossy()}, image]}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    let said = answer(&c, &chat, "look").await;
+    let uri = format!("file://{}", notes.to_string_lossy().replace(' ', "%20"));
+    assert_eq!(
+        said,
+        format!("echo: look [link my notes.txt {uri}] [image image/png, 8 bytes]")
+    );
+    let item = user_item(&c, &chat, "look").await;
+    let atts = item["attachments"].as_array().expect("attachments").clone();
+    assert_eq!(
+        atts[0],
+        json!({"kind": "file", "name": "my notes.txt", "path": notes.to_string_lossy()})
+    );
+    assert_eq!(
+        (
+            &atts[1]["kind"],
+            &atts[1]["name"],
+            &atts[1]["mimeType"],
+            &atts[1]["size"]
+        ),
+        (
+            &json!("image"),
+            &json!("shot.png"),
+            &json!("image/png"),
+            &json!(8)
+        )
+    );
+    let at = Path::new(atts[1]["path"].as_str().unwrap()).to_path_buf();
+    assert!(
+        at.starts_with(root.path().join("attachments")),
+        "{}",
+        at.display()
+    );
+    assert_eq!(std::fs::read(&at).unwrap(), png, "its bytes are kept");
+    serde_json::from_value::<faustian_proto::generated::types::UserItem>(item.clone()).unwrap();
+
+    // To an agent that takes no images: a link to the kept image.
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": plain.to_string_lossy()}),
+        )
+        .await
+        .unwrap();
+    let other = r["chat"].as_str().unwrap().to_string();
+    c.call_raw(
+        "chat.send",
+        json!({"chat": other, "text": "see", "attachments": [image]}),
+    )
+    .await
+    .unwrap();
+    let said = answer(&c, &other, "see").await;
+    assert!(
+        said.starts_with("echo: see [link shot.png file://") && said.ends_with(".png]"),
+        "{said}"
+    );
+
+    // What cannot be taken: refused, saying why; nothing kept, nothing shown.
+    let before = kept(&root).len();
+    let refused = |attachments: Value| {
+        let c = &c;
+        let chat = chat.clone();
+        async move {
+            match c
+                .call_raw(
+                    "chat.send",
+                    json!({"chat": chat, "text": "refused", "attachments": attachments}),
+                )
+                .await
+            {
+                Err(faustian_link::LinkError::Hub {
+                    code: Some(faustian_proto::ErrorCode::BadArgs),
+                    detail,
+                    ..
+                }) => Value::Object(detail.expect("a detail")),
+                other => panic!("refused as BAD_ARGS, not {other:?}"),
+            }
+        }
+    };
+    let gone = work.join("gone.txt");
+    let many: Vec<Value> = (0..11)
+        .map(|_| json!({"path": notes.to_string_lossy()}))
+        .collect();
+    let big = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 5 * 1024 * 1024 + 1]);
+    for (attachments, want) in [
+        (
+            json!(many),
+            json!({"code": "attachment_too_many", "args": {"max": 10}}),
+        ),
+        (
+            json!([image, {"path": gone.to_string_lossy()}]),
+            json!({"code": "attachment_missing", "args": {"path": gone.to_string_lossy()}}),
+        ),
+        (
+            json!([{"path": "notes.txt"}]),
+            json!({"code": "attachment_missing", "args": {"path": "notes.txt"}}),
+        ),
+        (
+            json!([{"name": "a.bmp", "mimeType": "image/bmp", "data": data}]),
+            json!({"code": "attachment_bad_type", "args": {"name": "a.bmp", "mimeType": "image/bmp"}}),
+        ),
+        (
+            json!([{"name": "a.png", "mimeType": "image/png", "data": "not base64!"}]),
+            json!({"code": "attachment_bad_data", "args": {"name": "a.png"}}),
+        ),
+        (
+            json!([{"name": "big.png", "mimeType": "image/png", "data": big}]),
+            json!({"code": "attachment_too_large",
+                "args": {"name": "big.png", "size": 5 * 1024 * 1024 + 1, "max": 5 * 1024 * 1024}}),
+        ),
+    ] {
+        assert_eq!(refused(attachments).await, want);
+    }
+    assert_eq!(
+        kept(&root).len(),
+        before,
+        "nothing kept for a refused message"
+    );
+    assert!(
+        user_item(&c, &chat, "refused").await.is_null(),
+        "nothing shown"
+    );
+
+    // Saved with the chat: a later hub has the attachments.
+    stop(c, &root).await;
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let item = user_item(&c, &chat, "look").await;
+    assert_eq!(
+        item["attachments"].as_array().map(Vec::len),
+        Some(2),
+        "{item}"
+    );
+    stop(c, &root).await;
+}

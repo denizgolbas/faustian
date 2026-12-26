@@ -149,6 +149,8 @@ struct Waiting {
     text: String,
     shown: bool,
     held: bool,
+    /// Its attachments, as its user item says them ([`crate::attach`]).
+    attachments: Vec<Value>,
 }
 
 impl Waiting {
@@ -157,7 +159,13 @@ impl Waiting {
             text: text.into(),
             shown,
             held: false,
+            attachments: Vec::new(),
         }
+    }
+
+    fn with(mut self, attachments: Vec<Value>) -> Self {
+        self.attachments = attachments;
+        self
     }
 }
 
@@ -721,6 +729,13 @@ fn take_waiting(
 fn set_waiting(e: &mut Entry) {
     let waiting = e.session.queue.iter().map(|w| w.text.clone()).collect();
     let held = e.session.queue.iter().take_while(|w| w.held).count();
+    let attachments = e
+        .session
+        .queue
+        .iter()
+        .map(|w| w.attachments.clone())
+        .collect();
+    e.chat.set_queued_attachments(attachments);
     e.chat.set_queued(waiting, held);
 }
 
@@ -729,10 +744,23 @@ fn has_waiting(s: &Session) -> bool {
     s.queue.iter().any(|w| !w.held)
 }
 
+/// `attachments` of a message (`chat.send`, `agent.start`): checked, images kept; refused with
+/// their code and args ([`crate::attach`]).
+fn take_attachments(root: &Path, args: &Map<String, Value>) -> Result<Vec<Value>, HubError> {
+    crate::attach::take(root, args.get("attachments")).map_err(|n| {
+        let code = if crate::attach::failed(n.code) {
+            ErrorCode::Failed
+        } else {
+            ErrorCode::BadArgs
+        };
+        refused(code, n)
+    })
+}
+
 /// A waiting message goes to the agent now: its user item, unless it had one.
 fn show_waiting(e: &mut Entry, w: &Waiting) {
     if !w.shown {
-        e.chat.add("user", &w.text);
+        e.chat.add_with("user", &w.text, &w.attachments);
     }
 }
 
@@ -934,9 +962,10 @@ impl Hub {
         for s in saved {
             top = top.max(crate::store::number_of(&s.key).unwrap_or(0));
             // What waited when the hub ended waits again, held: sent when the user says.
-            let held = s.queued.iter().map(|t| Waiting {
+            let held = s.queued.iter().enumerate().map(|(i, t)| Waiting {
                 held: true,
                 ..Waiting::new(t.clone(), false)
+                    .with(s.queued_attachments.get(i).cloned().unwrap_or_default())
             });
             let mut session = Session::new(held.collect());
             session.saved_session = s.session_id.clone();
@@ -1059,15 +1088,24 @@ impl Hub {
             .filter_map(|k| s(k).filter(|v| !v.is_empty()).map(|v| (k, v.to_string())))
             .collect();
         let worktree = args.get("worktree").and_then(Value::as_bool) == Some(true);
-        let (key, nickname, made) = self.new_chat(
+        let attachments = take_attachments(&self.root, args)?;
+        let started = self.new_chat(
             account,
             folder,
             worktree,
             s("nickname"),
             s("prompt"),
+            attachments.clone(),
             start_with,
             |_| {},
-        )?;
+        );
+        let (key, nickname, made) = match started {
+            Ok(s) => s,
+            Err(e) => {
+                crate::attach::drop_kept(&attachments);
+                return Err(e);
+            }
+        };
         let mut r = json!({"chat": key, "nickname": nickname, "state": "starting"});
         if let Some(m) = made {
             r["folder"] = json!(m.folder.to_string_lossy());
@@ -1088,6 +1126,7 @@ impl Hub {
         worktree: bool,
         nickname: Option<&str>,
         prompt: Option<&str>,
+        attachments: Vec<Value>,
         start_with: Vec<(&'static str, String)>,
         prepare: impl FnOnce(&mut Chat),
     ) -> Result<(String, String, Option<crate::worktree::Made>), HubError> {
@@ -1154,10 +1193,11 @@ impl Hub {
         let mut queue = VecDeque::new();
         // The first message is the chat's first user item (its title), as one sent later is.
         if let Some(p) = prompt.filter(|p| !p.is_empty()) {
-            chat.add("user", p);
-            queue.push_back(Waiting::new(p, true));
+            chat.add_with("user", p, &attachments);
+            queue.push_back(Waiting::new(p, true).with(attachments));
         }
         chat.queued = queue.iter().map(|w| w.text.clone()).collect();
+        chat.queued_attachments = queue.iter().map(|w| w.attachments.clone()).collect();
         self.chats.lock().unwrap().insert(
             key.clone(),
             Entry {
@@ -1262,6 +1302,7 @@ impl Hub {
             false,
             s("nickname"),
             prompt,
+            Vec::new(),
             Vec::new(),
             |c| {
                 c.notice(&Notice::new(
@@ -1951,6 +1992,15 @@ impl Hub {
                 ));
             }
             let (index, waiting) = take_waiting(e, "chat.steer", args)?;
+            if !waiting.attachments.is_empty() {
+                // Steering takes text only: it goes as its own turn.
+                e.session.queue.insert(index, waiting);
+                set_waiting(e);
+                return Err(HubError::new(
+                    ErrorCode::Refused,
+                    "a message with attachments goes as its own turn, not into the running one",
+                ));
+            }
             Ok((e.chat.key.clone(), agent, sid, index, waiting))
         })();
         let (key, agent, sid, index, waiting) = match go {
@@ -2129,18 +2179,20 @@ impl Hub {
             // A new turn: its plan is a new item.
             s.plan = None;
             e.chat.close_open();
-            let go = (s.agent.clone()?, s.session_id.clone()?, next.text.clone());
+            let agent = s.agent.clone()?;
+            let blocks = crate::attach::blocks(&next.text, &next.attachments, agent.takes_images());
+            let go = (agent, s.session_id.clone()?, blocks);
             show_waiting(e, &next);
             e.chat.set_state("running");
             Some(go)
         });
-        let Some(Some((agent, sid, text))) = go else {
+        let Some(Some((agent, sid, blocks))) = go else {
             return;
         };
         // An answer or an error both come as the turn's last event; an agent that exits
         // meanwhile ends with `Exited`.
         tokio::spawn(async move {
-            let _ = agent.prompt(&sid, &text).await;
+            let _ = agent.prompt_blocks(&sid, blocks).await;
         });
     }
 
@@ -2428,6 +2480,19 @@ impl Hub {
             .get("text")
             .and_then(Value::as_str)
             .ok_or_else(|| bad("chat.send needs text"))?;
+        if !self
+            .chats
+            .lock()
+            .unwrap()
+            .values()
+            .any(|e| e.chat.key == name || e.chat.nickname == name)
+        {
+            return Err(HubError::new(
+                ErrorCode::NotFound,
+                format!("no chat {name:?}"),
+            ));
+        }
+        let attachments = take_attachments(&self.root, args)?;
         let key = {
             let mut chats = self.chats.lock().unwrap();
             let e = Self::find(&mut chats, name)
@@ -2436,7 +2501,9 @@ impl Hub {
             self.reopen(e);
             e.chat.close_open();
             // Its user item once it goes ([`Hub::next_turn`]): taken back before, it leaves none.
-            e.session.queue.push_back(Waiting::new(text, false));
+            e.session
+                .queue
+                .push_back(Waiting::new(text, false).with(attachments));
             // A chat loaded from disk, closed or failed has no agent: one starts now, and takes
             // up the saved session when it can (a failed chat tries again so).
             if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {

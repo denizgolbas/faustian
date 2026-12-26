@@ -73,7 +73,7 @@ fn fake_agent() {
                 init = params;
                 send(
                     &mut out,
-                    json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": true}, "agentInfo": {"name": "fake"}, "_meta": {"steering": {"supported": true}}}}),
+                    json!({"jsonrpc": "2.0", "id": id, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": true, "promptCapabilities": {"image": true}}, "agentInfo": {"name": "fake"}, "_meta": {"steering": {"supported": true}}}}),
                 );
             }
             Some("session/new") => {
@@ -153,6 +153,12 @@ fn fake_agent() {
                     std::process::exit(9);
                 };
                 match text.as_str() {
+                    // Says the message's blocks back as it got them.
+                    "blocks" => {
+                        let got = params["prompt"].to_string();
+                        send(&mut out, chunk(&sid, "agent_message_chunk", &got));
+                        done(&mut out, "end_turn");
+                    }
                     "hello" => {
                         send(&mut out, chunk(&sid, "agent_thought_chunk", "hmm"));
                         send(&mut out, chunk(&sid, "agent_message_chunk", "Hel"));
@@ -1063,4 +1069,31 @@ fn the_test_stand_in_replaces_the_command() {
                 .into_owned()
         )]
     );
+}
+
+#[tokio::test]
+async fn a_message_goes_as_the_blocks_given_and_the_agent_says_it_takes_images() {
+    let (agent, mut events, s) = start(PermissionPolicy::Reject).await;
+    assert!(agent.takes_images());
+    let blocks = vec![
+        json!({"type": "text", "text": "blocks"}),
+        json!({"type": "image", "mimeType": "image/png", "data": "iVBORw=="}),
+        json!({"type": "resource_link", "uri": "file:///w/a.txt", "name": "a.txt"}),
+    ];
+    assert_eq!(
+        agent.prompt_blocks(&s, blocks.clone()).await.unwrap(),
+        StopReason::EndTurn
+    );
+    let said: String = drain(&mut events)
+        .into_iter()
+        .filter_map(|e| match e {
+            AgentEvent::Text { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        serde_json::from_str::<Value>(&said).unwrap(),
+        Value::Array(blocks)
+    );
+    agent.shutdown().await;
 }
