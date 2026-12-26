@@ -93,3 +93,30 @@ fn a_file_dropped_on_an_island_reaches_the_window_with_its_path() {
         "{said}"
     );
 }
+
+/// A web view that never asks for its start page: the host loads the page itself after a
+/// while, the page becomes ready as ever, and the island says it was loaded again once.
+#[test]
+fn a_page_that_does_not_start_is_loaded_by_the_host() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_fa-island-host-smoke"))
+        .arg("--late-start")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{said}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        said.contains("ready") && said.contains("loaded again 1"),
+        "{said}"
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("the page did not start; loading it again (1)"),
+        "the host says so on stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

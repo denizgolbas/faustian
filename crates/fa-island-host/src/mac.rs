@@ -14,20 +14,51 @@
 //! `visibilityState: hidden` and gets **no animation frames at all**: a page must not wait
 //! for `requestAnimationFrame` before it says it is ready.
 
-use std::ptr::NonNull;
+use std::{
+    cell::OnceCell,
+    ptr::NonNull,
+    rc::{Rc, Weak},
+    sync::{Arc, Mutex, MutexGuard},
+};
 
 use gpui::{AnyElement, AnyWindowHandle, App, AsyncApp, IntoElement, NativeView, Window};
 use objc2::{msg_send, rc::Retained, runtime::AnyObject};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use s1_bridge::origin::SCHEME;
-use wry::{NewWindowResponse, WebView, WebViewBuilder, WebViewExtMacOS, WryWebView};
+use wry::{
+    NewWindowResponse, WebView, WebViewBuilder, WebViewBuilderExtDarwin, WebViewExtMacOS,
+    WryWebView,
+};
 
-use crate::{FileDrops, Inbox, Spec, dragged, message, navigation, new_window, respond};
+use crate::{
+    FileDrops, Inbox, Spec, StartWatch, dragged, message, navigation, new_window, respond,
+};
+
+#[cfg(feature = "test-hooks")]
+thread_local! {
+    /// TEST ONLY: the next island is made without its start page ([`start_nowhere_for_test`]).
+    static START_NOWHERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// TEST ONLY: the next island made on this thread loads nothing at first, as a web view
+/// that never asks for its start page; the host's watch must then load the page.
+#[cfg(feature = "test-hooks")]
+pub fn start_nowhere_for_test() {
+    START_NOWHERE.with(|s| s.set(true));
+}
+
+/// The island's start watch. wry wants a scheme handler that could be called from any thread,
+/// so the watch is behind a lock; a panic while it was held leaves a watch that is still one.
+fn locked(watch: &Mutex<StartWatch>) -> MutexGuard<'_, StartWatch> {
+    watch.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// One island: its web view and the element that shows it.
 pub struct Island {
     /// Keeps wry's delegates and scheme handler alive.
-    webview: WebView,
+    webview: Rc<WebView>,
+    /// Whether the page started, and how often it was loaded again ([`Island::restarts`]).
+    watch: Arc<Mutex<StartWatch>>,
     _wk: Retained<WryWebView>,
     /// Put this in the window's layout where the island belongs. A view that is not in the
     /// layout is not shown.
@@ -70,13 +101,27 @@ impl Island {
         let drops = spec.drops.clone();
         let (files, rule) = (spec.clone(), spec);
         let (nav, popups, messages) = (inbox.clone(), inbox.clone(), inbox);
+        // The page's start is watched (`StartWatch`): its first request, and its process.
+        let watch = Arc::new(Mutex::new(StartWatch::default()));
+        let (asked, ended) = (watch.clone(), watch.clone());
+        let view: Rc<OnceCell<Weak<WebView>>> = Rc::default();
+        let (ended_view, ended_start) = (view.clone(), start.clone());
         let mut builder = WebViewBuilder::new()
             .with_focused(false)
             .with_visible(true)
             .with_incognito(true)
             .with_devtools(false)
             .with_custom_protocol(SCHEME.into(), move |_id, request| {
+                locked(&asked).asked();
                 respond(&files, &request.uri().to_string())
+            })
+            .with_on_web_content_process_terminate_handler(move || {
+                let again = locked(&ended).ended();
+                let n = locked(&ended).restarts();
+                if again && let Some(webview) = ended_view.get().and_then(Weak::upgrade) {
+                    errln!("fa-island-host: the web content process ended; loading again ({n})");
+                    let _ = webview.load_url(&ended_start);
+                }
             })
             .with_navigation_handler(move |url| navigation(&rule, &nav, url))
             .with_new_window_req_handler(move |url, _| {
@@ -87,14 +132,40 @@ impl Island {
             .with_ipc_handler(move |request| {
                 let from = request.uri().to_string();
                 message(&messages, from, request.into_body());
-            })
-            .with_url(start);
+            });
+        #[cfg(feature = "test-hooks")]
+        let nowhere = START_NOWHERE.with(|s| s.replace(false));
+        #[cfg(not(feature = "test-hooks"))]
+        let nowhere = false;
+        if !nowhere {
+            builder = builder.with_url(start.clone());
+        }
+        let start_again = start;
         // Only an island that asked for file drops gets wry's drag handler: without one a
         // drag is WebKit's alone, as before.
         if let Some(drops) = drops.clone() {
             builder = builder.with_drag_drop_handler(move |event| dragged(&drops, event));
         }
-        let webview = builder.build_as_child(&*window)?;
+        let webview = Rc::new(builder.build_as_child(&*window)?);
+        let _ = view.set(Rc::downgrade(&webview));
+        // A page that has not asked for its first file after a while is loaded again, a few
+        // times; the island going away ends the watch.
+        let (waiting, held, again) = (watch.clone(), Rc::downgrade(&webview), start_again);
+        cx.spawn(async move |cx| {
+            loop {
+                cx.background_executor().timer(StartWatch::WAIT).await;
+                let Some(webview) = held.upgrade() else {
+                    break;
+                };
+                if !locked(&waiting).waited() {
+                    break;
+                }
+                let n = locked(&waiting).restarts();
+                errln!("fa-island-host: the page did not start; loading it again ({n})");
+                let _ = webview.load_url(&again);
+            }
+        })
+        .detach();
         let wk = webview.webview();
         // wry put the view inside GPUI's NSView; NativeView wants it outside any hierarchy.
         wk.removeFromSuperview();
@@ -105,10 +176,18 @@ impl Island {
         let view = unsafe { NativeView::new(ptr, window, cx)? };
         Ok(Self {
             webview,
+            watch,
             _wk: wk,
             view,
             drops,
         })
+    }
+
+    /// How often the host loaded the page again because it had not started in
+    /// [`StartWatch::WAIT`] or its web content process had ended. Each time is also said on
+    /// stderr.
+    pub fn restarts(&self) -> u32 {
+        locked(&self.watch).restarts()
     }
 
     /// TEST ONLY: what the engine's drag handler does when `paths` are dropped at `x`, `y`

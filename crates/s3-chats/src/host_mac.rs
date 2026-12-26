@@ -39,6 +39,8 @@ use wry::{
     WebViewExtMacOS,
 };
 
+use fa_island_host::StartWatch;
+
 use crate::{PhysRect, Serve, app::Bar, control::Controller};
 
 /// One island as the root view paints it.
@@ -132,8 +134,14 @@ impl Hosts {
         // The island's life, for a page that never says hello: what was asked for, the page
         // load, the web content process ending.
         let (asked, loads, ended) = (self.ctl.clone(), self.ctl.clone(), self.ctl.clone());
+        // The island host's rule (`fa_island_host::StartWatch`): a page that has not asked
+        // for a file in time, or whose web content process ended, is loaded again, counted.
+        let watch = Arc::new(Mutex::new(StartWatch::default()));
+        let (watch_asked, watch_ended) = (watch.clone(), watch.clone());
+
         let slot: Slot = Rc::default();
         let ipc_slot = slot.clone();
+        let (ended_slot, ended_url, start) = (slot.clone(), url.clone(), url.clone());
         let made = self
             .window
             .update(
@@ -151,6 +159,7 @@ impl Hosts {
                             let what =
                                 format!("asked {} {}", request.uri().path(), answer.status());
                             asked.lock().unwrap().note(id, what, Instant::now());
+                            watch_asked.lock().unwrap().asked();
                             answer
                         })
                         .with_on_page_load_handler(move |event, url| {
@@ -164,6 +173,14 @@ impl Hosts {
                         .with_on_web_content_process_terminate_handler(move || {
                             let what = "web content process ended";
                             ended.lock().unwrap().note(id, what, Instant::now());
+                            if !watch_ended.lock().unwrap().ended() {
+                                return;
+                            }
+                            if let Some(webview) = ended_slot.get().and_then(Weak::upgrade) {
+                                let why = "its web content process ended";
+                                ended.lock().unwrap().restarted(id, why, Instant::now());
+                                apply(&webview, id, vec![Action::Load(ended_url.clone())]);
+                            }
                         })
                         .with_navigation_handler(move |url| {
                             let mut ctl = nav.lock().unwrap();
@@ -218,6 +235,25 @@ impl Hosts {
             )
             .map_err(|e| e.to_string())??;
         let _ = slot.set(Rc::downgrade(&made));
+        // The watch: a page that has not asked for a file after a while is loaded again, a
+        // few times. The island going away ends it.
+        let (held, ctl) = (Rc::downgrade(&made), self.ctl.clone());
+        self.cx
+            .spawn(async move |cx| {
+                loop {
+                    cx.background_executor().timer(StartWatch::WAIT).await;
+                    let Some(webview) = held.upgrade() else {
+                        break;
+                    };
+                    if !watch.lock().unwrap().waited() {
+                        break;
+                    }
+                    let why = "it asked for no file";
+                    ctl.lock().unwrap().restarted(id, why, Instant::now());
+                    apply(&webview, id, vec![Action::Load(start.clone())]);
+                }
+            })
+            .detach();
         self.views.borrow_mut().insert(id, made);
         self.pump();
         Ok(())
