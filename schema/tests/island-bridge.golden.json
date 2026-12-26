@@ -176,6 +176,21 @@
         "token": "t1"
       }
     },
+    "attach.pick": {
+      "b": {}
+    },
+    "attach.added": {
+      "b": {
+        "files": [
+          {
+            "name": "notes.pdf",
+            "mime": "",
+            "size": 7340032,
+            "token": "a1"
+          }
+        ]
+      }
+    },
     "link.open": {
       "b": {
         "url": "https://example.com/",

@@ -68,6 +68,8 @@
     { "t": "attach.chunk", "dir": "p2h", "req": true, "body": "AttachChunk", "replyBody": "Empty" },
     { "t": "attach.end", "dir": "p2h", "req": true, "body": "AttachToken", "replyBody": "AttachPath" },
     { "t": "attach.cancel", "dir": "p2h", "body": "AttachToken", "description": "An attachment taken off before its message went (begun, half way or whole): the host drops it. Without it the host drops a whole one once a message goes without it." },
+    { "t": "attach.pick", "dir": "p2h", "body": "Empty", "description": "The page's \"+\": the host opens the system's file picker; what is picked comes back as attach.added (nothing, if the picker was closed)." },
+    { "t": "attach.added", "dir": "h2p", "body": "AttachAdded", "description": "Files the host took by their full path (picked after attach.pick): each is ready, its token goes with the next message like a handed-over one's; the hub reads the file then. refused: the code of why one was not taken (attachment_too_many, attachment_folder, attachment_missing, attachment_empty); the page says it in its language. A picker closed with nothing picked sends nothing." },
     { "t": "link.open", "dir": "p2h", "body": "LinkOpen", "description": "http and https only; the host refuses any other scheme (javascript:, file:, mailto:)." },
     { "t": "file.open", "dir": "p2h", "body": "FileOpen", "description": "The host canonicalizes the path: inside the project root or the attachments folder." },
     { "t": "diff.open", "dir": "p2h", "body": "DiffOpen" },
@@ -279,6 +281,14 @@
         "name": { "type": "string", "maxLength": 255 },
         "mime": { "type": "string", "maxLength": 127 },
         "size": { "type": "integer", "minimum": 0, "maximum": 52428800, "description": "At most 50 MB (v2's MAX_DROP; the chat.dropMax limit)." }
+      }
+    },
+    "AttachAdded": {
+      "type": "object",
+      "required": ["files"],
+      "properties": {
+        "files": { "type": "array", "items": { "$ref": "#/$defs/ClipFile" }, "maxItems": 64 },
+        "refused": { "type": "string", "maxLength": 64 }
       }
     },
     "AttachToken": {

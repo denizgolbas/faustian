@@ -472,6 +472,23 @@ mod on {
                     })
                 })
             }
+            // The files the system's picker would give after the chat page's "+" (no panel
+            // opens under the driver): `{paths}`, none for a closed picker.
+            "files.pick" => {
+                let paths = p["paths"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect();
+                let done = this.update(cx, |w, _| w.files_picked(paths));
+                with(|d| {
+                    d.send(match done {
+                        Ok(()) => Response::ok(re, json!({})),
+                        Err(e) => Response::err(re, "gone", e.to_string()),
+                    })
+                })
+            }
             // As if the window became the active one (a hidden window never does).
             "window.activated" => {
                 let done = this.update(cx, |w, _| w.activated());
