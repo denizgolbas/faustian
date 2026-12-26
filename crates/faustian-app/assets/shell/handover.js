@@ -5,8 +5,11 @@
 // accounts: [{id, name, color, off, opens}]}}`, passed on by compat.js as a "faustian-page"
 // event. This script draws the menu at the button that was pressed. An account signed out
 // (`off: "signedOut"`) or at its usage limit (`off: "limit"`, `opens`: when it opens) is shown
-// but cannot be picked. A pick goes back as `areaMsg {area: "ajanlar", msg: {op: "handoverTo",
-// chat, account}}`; nothing is handed over before it.
+// but cannot be picked. Then the menu asks how, as v2's did: "Özetle" (the chat's agent writes a
+// handover note, on the old account's usage; not while the chat is at work, `busy`, which the hub
+// would refuse) or "Dökümle" (the conversation as it is, no usage). The pick goes back as
+// `areaMsg {area: "ajanlar", msg: {op: "handoverTo", chat, account, way: "summary"|"transcript"}}`;
+// nothing is handed over before it.
 // With no other signed-in account there is nowhere to hand a chat to: app.css keeps the three
 // buttons hidden (`fa-one-account`, set by compat.js).
 // Its words are in the page's language (`<html lang>`), as rowmenu.js's are.
@@ -14,8 +17,18 @@
   const F = window.faustianShell;
   const tr = (document.documentElement.lang || "tr").toLowerCase().startsWith("tr");
   const W = tr
-    ? { title: "Hangi hesaba devredilsin?", signedOut: "Giriş yapılmadı", limit: "Limit doldu", opens: (t) => `Limit doldu · ${t}'da açılır`, none: "Devredilecek başka hesap yok" }
-    : { title: "Hand it to which account?", signedOut: "Not signed in", limit: "Usage limit reached", opens: (t) => `Usage limit reached · opens at ${t}`, none: "No other account to hand it to" };
+    ? {
+        title: "Hangi hesaba devredilsin?", signedOut: "Giriş yapılmadı", limit: "Limit doldu", opens: (t) => `Limit doldu · ${t}'da açılır`, none: "Devredilecek başka hesap yok",
+        how: (a) => `Sohbet ${a} hesabına nasıl devredilsin?`,
+        summary: "Özetle", summaryHint: (n) => `${n || "Ajan"} yazar; bu hesabın kullanımından düşer`, busy: "Sohbet çalışırken yazılamaz",
+        transcript: "Dökümle", transcriptHint: "kullanım harcamaz; bu hesap limitteyken de çalışır",
+      }
+    : {
+        title: "Hand it to which account?", signedOut: "Not signed in", limit: "Usage limit reached", opens: (t) => `Usage limit reached · opens at ${t}`, none: "No other account to hand it to",
+        how: (a) => `How should the chat be handed to ${a}?`,
+        summary: "With a summary", summaryHint: (n) => `${n || "The agent"} writes it; uses this account`, busy: "Not while the chat is at work",
+        transcript: "With the transcript", transcriptHint: "no usage; works when this account is at its limit",
+      };
 
   // The button last pressed in the agents area: the menu opens at it.
   let anchor = null;
@@ -64,35 +77,70 @@
     return W.opens(t);
   }
 
-  function show(chat, accounts) {
+  // One of the menu's rows: a name, a word under it (why it cannot be picked, or a hint).
+  function row(name, note, off, run) {
+    const o = el("button", "o");
+    o.type = "button";
+    o.setAttribute("role", "menuitem");
+    o.append(el("span", "fa-h-name", name));
+    if (note) o.append(el("small", "fa-h-why", note));
+    if (off) {
+      o.disabled = true;
+      o.setAttribute("aria-disabled", "true");
+    }
+    o.addEventListener("click", () => {
+      if (!o.disabled) run();
+    });
+    return o;
+  }
+
+  // The second step, in the same menu: how the chat goes to the account picked.
+  function ask(menu, msg, a) {
+    const title = W.how(a.name || a.id);
+    menu.replaceChildren(el("div", "fa-h-title", title));
+    menu.setAttribute("aria-label", title);
+    const go = (way) => {
+      close();
+      if (F) F.post({ type: "areaMsg", area: "ajanlar", msg: { op: "handoverTo", chat: msg.chat, account: a.id, way } });
+    };
+    const summary = row(W.summary, msg.busy ? W.busy : W.summaryHint(msg.name), msg.busy === true, () => go("summary"));
+    const transcript = row(W.transcript, W.transcriptHint, false, () => go("transcript"));
+    summary.dataset.way = "summary";
+    transcript.dataset.way = "transcript";
+    for (const o of [summary, transcript]) o.classList.add("fa-h-way");
+    menu.append(summary, transcript);
+    place(menu);
+    const first = menu.querySelector("button.o:not([disabled])");
+    if (first) first.focus();
+  }
+
+  function show(msg) {
     close();
+    const accounts = Array.isArray(msg.accounts) ? msg.accounts : [];
     const menu = el("div", "rowmenu fa-handover");
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", W.title);
     menu.append(el("div", "fa-h-title", W.title));
     if (!accounts.length) menu.append(el("div", "fa-h-none", W.none));
     for (const a of accounts) {
-      const o = el("button", "o");
-      o.type = "button";
-      o.setAttribute("role", "menuitem");
+      const o = row(a.name || a.id, why(a), !!why(a), () => ask(menu, msg, a));
       o.dataset.account = a.id;
       const dot = el("span", "fa-h-dot", "●");
       if (a.color) dot.style.color = a.color;
-      o.append(dot, el("span", "fa-h-name", a.name || a.id));
-      const note = why(a);
-      if (note) {
-        o.append(el("small", "fa-h-why", note));
-        o.disabled = true;
-        o.setAttribute("aria-disabled", "true");
-      }
-      o.addEventListener("click", () => {
-        if (o.disabled) return;
-        close();
-        if (F) F.post({ type: "areaMsg", area: "ajanlar", msg: { op: "handoverTo", chat, account: a.id } });
-      });
+      o.prepend(dot);
       menu.append(o);
     }
     document.body.append(menu);
+    place(menu);
+    open = menu;
+    document.addEventListener("mousedown", onOutside, true);
+    document.addEventListener("keydown", onKey, true);
+    const first = menu.querySelector("button.o:not([disabled])");
+    if (first) first.focus();
+  }
+
+  // At the button that was pressed, clear of the chat's island.
+  function place(menu) {
     const r = anchor && anchor.isConnected ? anchor.getBoundingClientRect() : { left: 16, bottom: 16, top: 16 };
     const w = menu.offsetWidth;
     const h = menu.offsetHeight;
@@ -109,16 +157,11 @@
     }
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
-    open = menu;
-    document.addEventListener("mousedown", onOutside, true);
-    document.addEventListener("keydown", onKey, true);
-    const first = menu.querySelector("button.o:not([disabled])");
-    if (first) first.focus();
   }
 
   window.addEventListener("faustian-page", (e) => {
     const d = e.detail || {};
     if (d.page !== "handover" || !d.msg || typeof d.msg.chat !== "string") return;
-    show(d.msg.chat, Array.isArray(d.msg.accounts) ? d.msg.accounts : []);
+    show(d.msg);
   });
 })();

@@ -23,7 +23,7 @@
 //! | `chat.resume {chat}` | `resume` (history's "Kaldığı yerden devam et"), [`ShellPane::resume`] | the chat shown, the view back on the chats; an open chat is shown without the call |
 //! | `chats.history` | the new agent dialog's `newEarlier {account, cwd}` ("Şuradan devam") | `newEarlier {account, cwd, list}` to the dialog: that account's closed chats in that folder ([`state::earlier`]) |
 //! | `accounts.list` | `act: "handover"` ("Devret", "Başka hesapla" on a limit), `resumeOther` (history's "Başka hesapla devam et") | `shell.pageMsg {page: "handover"}`: the page's account menu (`assets/shell/handover.js`), every other account, one signed out or at its limit not to be picked |
-//! | `chat.handover {chat, account}` (a closed chat `chat.resume`d first) | `handoverTo {chat, account}` (the account picked in that menu) | [`App::Called`], then the new chat shown |
+//! | `chat.handover {chat, account, way?}` (a closed chat `chat.resume`d first) | `handoverTo {chat, account, way?}` (the account picked in that menu, then "summary" or "transcript") | [`App::Called`], then the new chat shown |
 //! | `chat.resume {chat}`, then `chat.send {chat, text}` | `newStart {resume, task?}` (an earlier chat picked in the dialog) | the dialog closes (`newDone`), the chat shown, its task sent; or the dialog says why |
 //! | `chat.page {chat, limit: 200, before?}`, page by page to the chat's start | [`ShellPane::background`], which the host calls after each step: a chat just shown, and again once its turn is over and it changed | the right panel's changed files (`areaData.detail.changes`, [`state::changes`]) |
 

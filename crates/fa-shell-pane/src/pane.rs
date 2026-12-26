@@ -150,7 +150,8 @@ enum Waiting {
     Continue(String),
     History,
     /// `then`: then hand it to this account (`chat.handover`).
-    Resume(String, Option<String>),
+    /// A chat opened again; then handed to this account, in this way (`chat.handover`).
+    Resume(String, Option<(String, Option<String>)>),
     /// `accounts.list` for the hand-over menu of this chat.
     HandoverMenu(String),
     Handover(String),
@@ -527,13 +528,25 @@ impl ShellPane {
     }
 
     /// The hand-over menu for `chat`, to the app's page script (`handover.js`): the other
-    /// accounts, each saying whether it can be picked.
+    /// accounts, each saying whether it can be picked; the chat's name (its agent writes a
+    /// summary) and whether it is at work (`busy`: a summary is not written then, the hub
+    /// refuses it with `handover_busy`; the transcript still goes).
     fn handover_menu(&self, chat: &str) -> Option<Out> {
         let accounts = self.shell.handover_accounts(&self.account_of(chat));
+        let row = self.shell.chats.iter().find(|c| c["key"] == chat);
+        let name = row.and_then(|c| c["nickname"].as_str()).unwrap_or("");
+        let busy = row.is_some_and(|c| {
+            matches!(
+                c["state"].as_str(),
+                Some("running" | "permission" | "starting")
+            ) || c["queued"].as_u64().is_some_and(|n| n > 0)
+        });
         self.page_ready.then(|| {
             post(
                 "shell.pageMsg",
-                json!({ "page": "handover", "msg": { "chat": chat, "accounts": accounts } }),
+                json!({ "page": "handover", "msg": {
+                    "chat": chat, "accounts": accounts, "name": name, "busy": busy,
+                } }),
             )
         })
     }
@@ -556,8 +569,9 @@ impl ShellPane {
     }
 
     /// The account picked in the hand-over menu: `chat.handover` (a closed chat is opened again
-    /// first); one the menu did not let be picked is not asked for.
-    fn hand_over(&mut self, chat: &str, account: &str) -> Vec<Out> {
+    /// first), with the way picked there (`way`, none: the hub's default); one the menu did not
+    /// let be picked is not asked for.
+    fn hand_over(&mut self, chat: &str, account: &str, way: Option<String>) -> Vec<Out> {
         if !self.shell.can_hand_to(&self.account_of(chat), account) {
             return vec![];
         }
@@ -565,12 +579,12 @@ impl ShellPane {
             return vec![self.call(
                 "chat.resume",
                 json!({ "chat": chat }),
-                Waiting::Resume(chat.into(), Some(account.into())),
+                Waiting::Resume(chat.into(), Some((account.into(), way))),
             )];
         }
         vec![self.call(
             "chat.handover",
-            json!({ "chat": chat, "account": account }),
+            handover_args(chat, account, way.as_deref()),
             Waiting::Handover(chat.into()),
         )]
     }
@@ -792,7 +806,9 @@ impl ShellPane {
                 json!({}),
                 Waiting::HandoverMenu(self.key_of(&chat)),
             )],
-            Ask::HandoverTo { chat, account } => self.hand_over(&self.key_of(&chat), &account),
+            Ask::HandoverTo { chat, account, way } => {
+                self.hand_over(&self.key_of(&chat), &account, way)
+            }
             Ask::OpenFile { chat, path } => self.reveal_file(&chat, &path).into_iter().collect(),
             Ask::Earlier { account, cwd } => {
                 vec![self.call(
@@ -962,7 +978,7 @@ impl ShellPane {
                         out.extend(self.state());
                         out
                     }
-                    (Waiting::Resume(chat, Some(account)), Ok(v)) => {
+                    (Waiting::Resume(chat, Some((account, way))), Ok(v)) => {
                         let key = key_in(&v, &chat);
                         self.shell.history.retain(|c| c["key"] != key.as_str());
                         if self.shell.pick.as_deref() == Some(key.as_str()) {
@@ -971,7 +987,7 @@ impl ShellPane {
                         let mut out = vec![called("chat.resume", &key, None)];
                         out.push(self.call(
                             "chat.handover",
-                            json!({ "chat": key, "account": account }),
+                            handover_args(&key, &account, way.as_deref()),
                             Waiting::Handover(key.clone()),
                         ));
                         out
@@ -1090,4 +1106,14 @@ impl ShellPane {
             }
         }
     }
+}
+
+/// `chat.handover`'s arguments: the way only when one was picked (the hub's default is the
+/// transcript).
+fn handover_args(chat: &str, account: &str, way: Option<&str>) -> Value {
+    let mut args = json!({ "chat": chat, "account": account });
+    if let Some(way) = way {
+        args["way"] = json!(way);
+    }
+    args
 }

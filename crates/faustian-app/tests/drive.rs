@@ -1280,9 +1280,37 @@ fn the_shells_handover_opens_the_chats_account_menu() {
         )?;
         shell("document.querySelector('#root .ajan .list .it .l3 .onward').click(); return true;")?;
         assert_eq!(menu()?, json!(["claude-2||false"]));
-        let after = r.seq()?;
         shell(
             "document.querySelector('.fa-handover button.o[data-account=\"claude-2\"]').click(); \
+             return true;",
+        )?;
+        // Then how (v2's "Özetle" / "Dökümle"), in the same menu; nothing is handed over yet.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".fa-handover .fa-h-title",
+                "text": "claude-2 hesabına nasıl devredilsin", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the menu does not ask how: {e}"))?;
+        let ways = shell(
+            "return [...document.querySelectorAll('.fa-handover button.o')].map((o) => \
+               [o.dataset.way, o.querySelector('.fa-h-name').textContent, \
+                (o.querySelector('.fa-h-why') || {}).textContent || '', o.disabled].join('|'));",
+        )?;
+        let name = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.querySelector('#root .ajan .list .it .nm').textContent;"}),
+        )?;
+        let name = name.as_str().unwrap_or_default().to_string();
+        assert_eq!(
+            ways,
+            json!([
+                format!("summary|Özetle|{name} yazar; bu hesabın kullanımından düşer|false"),
+                "transcript|Dökümle|kullanım harcamaz; bu hesap limitteyken de çalışır|false",
+            ])
+        );
+        let after = r.seq()?;
+        shell(
+            "document.querySelector('.fa-handover button.o[data-way=\"summary\"]').click(); \
              return true;",
         )?;
         let called = r.event("chat_call", after)?;
@@ -1297,6 +1325,17 @@ fn the_shells_handover_opens_the_chats_account_menu() {
             !new.is_empty() && new != old,
             "the new chat is shown: {shown}"
         );
+        // A summary was asked for: the old account is at its limit, so the new chat says it
+        // summarizes the transcript itself (the hub's handover_way, way summary_by_next; its
+        // words are the hub's until the page has its own for it).
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .notice",
+                "until": "return [...document.querySelectorAll('#log > .notice')]\
+                   .map(n => n.textContent).find(t => t.includes('summarizes the transcript itself')) || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the new chat does not say how it was handed over: {e}"))?;
         // The new chat's "Devret": the account at its limit is there but cannot be picked.
         r.call(
             "island.wait_for",
