@@ -1346,7 +1346,8 @@ fn from_a_bare_computer(w: &Words) {
         event(d, "ready", 0)?;
 
         // 1. The first screen: what to install, each thing a step for a reader, with its
-        // command a Tab stop.
+        // command a Tab stop. (Node.js has no command on Linux, only the page that says how:
+        // no command to reach there.)
         text_in(
             d,
             "shell",
@@ -1363,7 +1364,7 @@ fn from_a_bare_computer(w: &Words) {
             json!([
                 ["adapter", "group", true, true],
                 ["claude", "group", true, true],
-                ["node", "group", true, true]
+                ["node", "group", true, !cfg!(target_os = "linux")]
             ])
         );
 
