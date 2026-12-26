@@ -46,6 +46,8 @@ const FOCUS_RING: u32 = 0xffd60a;
 
 /// An island and the bridge session of its page.
 struct Page {
+    /// `shell` or `chat`, as the events name it.
+    kind: &'static str,
     island: Island,
     inbox: Inbox,
     bridge: IslandBridge,
@@ -53,28 +55,74 @@ struct Page {
     /// Files dropped on the island, which the host took (macOS and Linux; on Windows the page
     /// reads a drop itself): the window hands their paths to the island's pane.
     drops: FileDrops,
+    /// How often the host loaded the page again, as last said (`island_restarted`).
+    restarts: u32,
+    /// The host gave the page up and that was said (`island_gave_up`).
+    gave_up: bool,
+}
+
+/// TEST ONLY: `FAUSTIAN_TEST_ISLAND_NEVER=shell|chat` makes the first island of that kind
+/// one whose page never starts (the host loads it again, then gives it up); the next one,
+/// the user's "Yeniden dene", starts as any other. macOS only: the host watches there.
+#[cfg(all(feature = "automation", target_os = "macos"))]
+fn never_start_for_test(kind: &str) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static USED: AtomicBool = AtomicBool::new(false);
+    if std::env::var("FAUSTIAN_TEST_ISLAND_NEVER").is_ok_and(|k| k == kind)
+        && !USED.swap(true, Ordering::Relaxed)
+    {
+        fa_island_host::mac::never_start_for_test();
+    }
 }
 
 impl Page {
     fn open(
-        kind: &str,
+        kind: &'static str,
         spec: Spec,
         window: &mut Window,
         cx: &mut gpui::App,
     ) -> anyhow::Result<Page> {
         let inbox: Inbox = Rc::default();
         let drops = FileDrops::default();
+        #[cfg(all(feature = "automation", target_os = "macos"))]
+        never_start_for_test(kind);
         let island = Island::create(spec.with_file_drops(&drops), inbox.clone(), window, cx)?;
         island.view.set_background(rgb(ISLAND_BG), cx);
         let bridge = IslandBridge::new(kind, Platform::current(), drive::active())
             .ok_or_else(|| anyhow::anyhow!("the schema has no island kind {kind}"))?;
         Ok(Page {
+            kind,
             island,
             inbox,
             bridge,
             ready: false,
             drops,
+            restarts: 0,
+            gave_up: false,
         })
+    }
+
+    /// What the host did with a page that did not start, since the last tick: each load again
+    /// is reported (`island_restarted`); true once, when it gave the page up (`island_gave_up`)
+    /// and the window must say so.
+    fn watch(&mut self, started: Instant) -> bool {
+        let n = self.island.restarts();
+        if n != self.restarts {
+            self.restarts = n;
+            report(
+                "island_restarted",
+                json!({"ms": ms(started), "island": self.kind, "n": n}),
+            );
+        }
+        if self.gave_up || !self.island.gave_up() {
+            return false;
+        }
+        self.gave_up = true;
+        report(
+            "island_gave_up",
+            json!({"ms": ms(started), "island": self.kind, "restarts": n}),
+        );
+        true
     }
 
     /// The paths of the files dropped on the island since the last tick, one drop at a time.
@@ -184,6 +232,9 @@ pub struct AppWindow {
     /// The file picker last opened was for the shell's new agent dialog ("+ Dosya ya da görsel
     /// ekle"), not the chat page's "+": what it gives goes there ([`AppWindow::files_picked`]).
     pick_for_shell: bool,
+    /// The island whose page the host gave up (`shell` or `chat`): the window says so under
+    /// the top bar, with "Yeniden dene" ([`AppWindow::retry_page`]).
+    page_failed: Option<&'static str>,
 }
 
 /// The system's file picker (several files), for [`AppWindow::files_picked`]; none under the
@@ -358,6 +409,7 @@ impl AppWindow {
             from_shell,
             slot: None,
             pick_for_shell: false,
+            page_failed: None,
             focus_state: focus_glue::FocusState::new(cx),
             smoke_shell: args.smoke_shell.clone().map(|task| SmokeShell {
                 task,
@@ -394,6 +446,7 @@ impl AppWindow {
         while let Some(msg) = self.hub.try_recv() {
             self.on_hub(msg, window, cx);
         }
+        self.watch_pages(cx);
         let said = self.shell.as_mut().map(Page::take).unwrap_or_default();
         for inbound in said {
             match inbound {
@@ -1016,6 +1069,63 @@ impl AppWindow {
         true
     }
 
+    /// A page the host loaded again and then gave up (it never asked for its first file): the
+    /// window says so ([`AppWindow::page_failed`]) instead of an empty pane under "yükleniyor".
+    fn watch_pages(&mut self, cx: &mut Context<Self>) {
+        let started = self.started;
+        let shell = self.shell.as_mut().is_some_and(|p| p.watch(started));
+        let chat = self
+            .chat
+            .as_mut()
+            .and_then(|c| c.page.as_mut())
+            .is_some_and(|p| p.watch(started));
+        let failed = if shell {
+            "shell"
+        } else if chat {
+            "chat"
+        } else {
+            return;
+        };
+        // The shell's failure is the bigger one (the whole window is its page): it stays said.
+        if self.page_failed != Some("shell") {
+            self.page_failed = Some(failed);
+        }
+        self.status = lang::say("sayfa açılamadı", "the page did not open").into();
+        cx.notify();
+    }
+
+    /// "Yeniden dene" under a page the host gave up: that island is made again (a new web
+    /// view, the same page; the chat's bound to the same chat). Its pane waits for the new
+    /// page's `sys.ready` as it waited for the old one's.
+    fn retry_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(kind) = self.page_failed.take() else {
+            return;
+        };
+        report(
+            "island_retried",
+            json!({"ms": ms(self.started), "island": kind}),
+        );
+        self.status = lang::say("yükleniyor", "loading").into();
+        if kind == "shell" {
+            self.shell = None;
+            match Page::open(shell::KIND, shell_spec(), window, cx) {
+                Ok(p) => {
+                    focus_glue::reserve(&p.island);
+                    self.shell = Some(p);
+                }
+                Err(e) => {
+                    report("error", json!({"stage": "island", "msg": e.to_string()}));
+                    self.status = lang::say("ada açılamadı", "the page could not be opened").into();
+                }
+            }
+        } else if let Some(c) = self.chat.as_mut() {
+            c.page = None;
+            c.page = Self::chat_page(&c.chat, c.saved.take(), window, cx);
+            self.focus_state.page_changed();
+        }
+        cx.notify();
+    }
+
     /// The window is closing: asks the hub to stop if idle and closes the connection, waiting
     /// a little for it (the process ends right after the window).
     fn closing(&mut self) {
@@ -1230,6 +1340,45 @@ impl Render for AppWindow {
             ),
             _ => None,
         };
+        // A page the host gave up: what happened, and "Yeniden dene", under the top bar.
+        let page_failure = self.page_failed.map(|kind| {
+            let why = if kind == "shell" {
+                lang::say(
+                    "Faustian'ın sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.",
+                    "Faustian's page did not open: it was loaded three more times and did not start.",
+                )
+            } else {
+                lang::say(
+                    "Sohbetin sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.",
+                    "The chat's page did not open: it was loaded three more times and did not start.",
+                )
+            };
+            let again = lang::say("Yeniden dene", "Try again");
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .py_2()
+                .text_xs()
+                .bg(rgb(0x3a1f22))
+                .text_color(rgb(0xf2c4c4))
+                .child(drive::tag(div(), "app.label.page-failure".into(), why).child(why))
+                .child(
+                    drive::tag(div(), "app.button.page-retry".into(), again)
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(0x5a2f33))
+                        .text_color(rgb(0xf2f2f2))
+                        .cursor_pointer()
+                        .child(again)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| this.retry_page(window, cx)),
+                        ),
+                )
+        });
         let shell_view = self.shell.as_ref().map(|p| p.island.view.clone());
         // The chat over the shell's middle column; over the whole area until the shell said
         // where; not shown while the shell has no room for it (the new agent dialog is open).
@@ -1301,6 +1450,7 @@ impl Render for AppWindow {
                     ),
             )
             .children(failure)
+            .children(page_failure)
             .child(
                 div()
                     .flex_1()
