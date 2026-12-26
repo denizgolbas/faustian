@@ -1297,9 +1297,10 @@ fn the_shells_file_row_shows_its_card_on_the_page_once() {
     assert!(said[..said.len() - 1].iter().all(Value::is_null));
 }
 
-/// A chat that never started because its account is not signed in: the page offers only its
-/// notice (the command to sign in, then send again), not "Yarım kaldı · Devam et" or
-/// "Yeniden başlat", which would say some work had begun.
+/// A chat that never started because its account is not signed in, or because the computer
+/// still lacks something it needs (`setup_needed`: the `claude` command, Node.js, the adapter):
+/// the page offers only its notice (the step's command, then send again), not "Yarım kaldı ·
+/// Devam et" or "Yeniden başlat", which would say some work had begun.
 #[test]
 fn a_chat_that_waits_for_a_sign_in_offers_neither_to_go_on_nor_to_start_again() {
     let header = |items: Vec<Value>| -> Value {
@@ -1314,12 +1315,15 @@ fn a_chat_that_waits_for_a_sign_in_offers_neither_to_go_on_nor_to_start_again() 
     let notice = |n: u64, code: &str| {
         let mut i = item(n, "notice", "why");
         i["code"] = json!(code);
-        i["args"] = json!({"account": "claude", "command": "claude", "code": 1, "error": "e"});
+        i["args"] = json!({"account": "claude", "command": "claude", "code": 1, "error": "e",
+            "what": "node", "url": ""});
         i
     };
     for items in [
         vec![notice(0, "sign_in_needed")],
         vec![item(0, "user", "merhaba"), notice(1, "sign_in_needed")],
+        vec![notice(0, "setup_needed")],
+        vec![item(0, "user", "merhaba"), notice(1, "setup_needed")],
     ] {
         let meta = header(items);
         assert!(meta.get("outcome").is_none(), "{meta}");
@@ -1331,6 +1335,11 @@ fn a_chat_that_waits_for_a_sign_in_offers_neither_to_go_on_nor_to_start_again() 
             item(0, "user", "merhaba"),
             item(1, "agent", "yarım"),
             notice(2, "sign_in_needed"),
+        ],
+        vec![
+            item(0, "user", "merhaba"),
+            item(1, "agent", "yarım"),
+            notice(2, "setup_needed"),
         ],
         vec![item(0, "user", "merhaba"), notice(1, "agent_exited")],
     ] {

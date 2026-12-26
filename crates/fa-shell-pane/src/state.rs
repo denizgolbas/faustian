@@ -318,12 +318,14 @@ pub fn outcome_text(
 }
 
 /// The list line of a chat whose agent never started (faustiand's outcome `not_started`, its
-/// `notStarted` the code of the notice that says why): "Başlamadı · giriş gerekli", in the shell
+/// `notStarted` the code of the notice that says why): "Başlamadı · giriş gerekli" (or "kurulum
+/// gerekli" while something is not installed yet), in the shell
 /// page's language; only "Başlamadı" for a code it does not know. The chat page's notice says the
 /// rest (what to run, the agent's own words).
 pub fn not_started_text(code: &str) -> String {
     let why = match code {
         "sign_in_needed" => say("giriş gerekli", "sign-in needed"),
+        "setup_needed" => say("kurulum gerekli", "setup needed"),
         "agent_did_not_start" => say("ajan açılmadı", "the agent did not open"),
         "agent_too_slow" => say("ajan geç kaldı", "the agent was too slow"),
         "start_failed" => say("başlatma hatası", "start error"),
@@ -1577,6 +1579,10 @@ mod tests {
         assert_eq!(
             not_started_text("sign_in_needed"),
             "Not started · sign-in needed"
+        );
+        assert_eq!(
+            not_started_text("setup_needed"),
+            "Not started · setup needed"
         );
         assert_eq!(not_started_text(""), "Not started");
         set_language(Lang::Tr);

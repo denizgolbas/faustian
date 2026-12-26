@@ -2812,6 +2812,87 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
     r.end(steps, "quit");
 }
 
+/// A chat whose agent did not start says why in short on the chat page ("Ajan başlamadı: süreci
+/// 1 koduyla kapandı.", the hub's `kind` and `code`) and what to do; the agent's own words are
+/// under a closed "Ayrıntı", shown when it is opened.
+#[test]
+fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // The stand-in writes a Node.js-like error and exits with 1 in a folder named so.
+    let folder = s.work().join("exit-at-start");
+    std::fs::create_dir_all(&folder).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        let started = rt
+            .block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": folder.display().to_string(),
+                    "prompt": "merhaba"}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))?;
+        rt.block_on(hub.close());
+        let name = started["nickname"].as_str().unwrap_or("").to_string();
+        assert!(!name.is_empty(), "{started}");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l1 .nm", "text": name,
+                "timeout_ms": 20000}),
+        )?;
+        let shown = shell(&format!(
+            "const it = [...document.querySelectorAll('#root .ajan .list .it')]\
+               .find(i => i.querySelector('.l1 .nm').textContent === {}); \
+             if (!it) return 'none'; it.click(); return 'shown';",
+            json!(name)
+        ))?;
+        assert_eq!(shown, "shown");
+        let notice = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#log .notice", "text": "Ajan başlamadı: süreci 1 koduyla kapandı.",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("no short line: {e}"))?;
+        let said = notice["text"].as_str().unwrap_or("");
+        assert!(said.contains("bağdaştırıcısını yeniden kur"), "{said}");
+        assert!(said.contains("Sonra mesajını yeniden gönder."), "{said}");
+        // The agent's words: under "Ayrıntı", closed until it is opened.
+        let words = "Cannot find module";
+        let more = "#log .notice .thought[data-act=\"toggle-thought\"]";
+        let state = r.call(
+            "island.eval",
+            json!({"js": format!("const m = document.querySelector({}); \
+                if (!m) return 'none'; const b = m.querySelector('.body'); \
+                return [m.firstChild.textContent, b.textContent.includes({}), \
+                  getComputedStyle(b).display];", json!(more), json!(words))}),
+        )?;
+        assert_eq!(state, json!(["Ayrıntı", true, "none"]), "closed at first");
+        let line = said.split("Ayrıntı").next().unwrap_or("");
+        assert!(
+            !line.contains(words),
+            "the agent's words are not in the line: {said}"
+        );
+        r.call("island.click", json!({"selector": more}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .notice .thought.open .body", "text": words,
+                "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the words are not shown when opened: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A message another agent of the team sent waits in the chat's queue saying who sent it
 /// ("Sırada · <name>", the hub's `queuedFrom`), with no ↑ (`queuedSteerable` false: it goes in a
 /// turn of its own); the user's beside it keeps its ↑. Once it goes, its line in the chat says who

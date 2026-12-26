@@ -170,6 +170,19 @@
       default:
         node.className = 'notice';
         node.textContent = item.text || '';
+        // The agent's own words under the line, closed ("Ayrıntı", fa-chat-pane's notice.rs).
+        if (item.detail) {
+          const more = document.createElement('div');
+          more.className = `thought${opened.has(item.id) ? ' open' : ''}`;
+          more.dataset.act = 'toggle-thought';
+          more.dataset.key = item.id;
+          more.textContent = item.detailLabel || '';
+          const body = document.createElement('div');
+          body.className = 'body';
+          body.textContent = item.detail;
+          more.append(body);
+          node.append(more);
+        }
         // The chat this one took the work over from (handover.js): it is closed, and opens again from here.
         if (item.handedFrom) {
           const open = document.createElement('button');

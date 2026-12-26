@@ -44,3 +44,6 @@ again. v2 itself (`main`) is not touched.
   klasöründe yardımcı ajan başlatabilir" when helpers may not be started). #516
 - `chat.js`, the queue above the composer: a message another agent of the team sent says who
   sent it after "Sırada" ("Sırada · Chat 2", `meta.queuedFrom[i].name`, in a `b.from`). #549
+- `chat.js`, a notice: when it has a `detail` (an agent that did not start: the agent's own
+  words), that goes under the line, closed, as the MCP line's reasons do (`.thought` with
+  `toggle-thought`, its label `detailLabel`: "Ayrıntı"). #PRNUM
