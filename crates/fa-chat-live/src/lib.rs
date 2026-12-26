@@ -19,7 +19,7 @@
 
 use fa_chat_pane::{Call, ChatPane, HubIn, Out};
 use faustian_hub_client::AppHub;
-use faustian_link::{EventStream, StreamItem, Subscription};
+use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
 use s1_bridge::envelope::Envelope;
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -140,11 +140,26 @@ async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
         (Ok(done), _) if op == "chat.handover" => HubIn::HandedOver(done),
         (Ok(done), _) if op == "chat.unqueue" => HubIn::Unqueued(done),
         (Ok(_), _) => return,
-        (Err(e), tag) => HubIn::Failed {
-            op: op.into(),
-            tag,
-            msg: e.to_string(),
-        },
+        (Err(e), tag) => {
+            let msg = e.to_string();
+            match e {
+                // Why, by name: the pane says it in the page's language.
+                LinkError::Hub {
+                    detail: Some(detail),
+                    ..
+                } if detail.contains_key("code") => HubIn::Refused {
+                    op: op.into(),
+                    tag,
+                    msg,
+                    detail: Value::Object(detail),
+                },
+                _ => HubIn::Failed {
+                    op: op.into(),
+                    tag,
+                    msg,
+                },
+            }
+        }
     };
     let _ = done.send(Done::Hub(back));
 }

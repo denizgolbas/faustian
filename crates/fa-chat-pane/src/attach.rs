@@ -10,8 +10,9 @@
 //! cannot know a dropped file's path, and the hub takes other files only by their path, so they
 //! are not taken.
 //!
-//! The page has no way to say an image was taken off (its ✕): one whole but not named when a
-//! message goes is dropped then ([`Attachments::drop_ended`]).
+//! An image taken off the page (its ✕) is dropped at once when the page says so (`attach.cancel`,
+//! [`Attachments::cancel`]); one whole but not named when a message goes is dropped then
+//! ([`Attachments::drop_ended`]), for a page that does not.
 
 use s1_bridge::envelope::{Envelope, ErrorCode};
 use serde_json::{Value, json};
@@ -207,6 +208,11 @@ impl Attachments {
         self.images
             .retain(|i| !(i.ended && tokens.contains(&i.token.as_str())));
         out
+    }
+
+    /// `attach.cancel`: the image dropped, whole or not (taken off the page).
+    pub fn cancel(&mut self, token: &str) {
+        self.images.retain(|i| i.token != token);
     }
 
     /// The whole ones dropped: once a message went with those it named, the others were taken

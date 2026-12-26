@@ -194,6 +194,8 @@ export interface ChatDraft {
   /** At most chat.draftMax (plan/18). */
   text: string;
   prepend?: boolean;
+  /** Host → page only: why the text came back (the hub refused the message), in the user's language; the page says it beside the message box and to a screen reader. Without it, the text alone comes back. */
+  note?: string;
 }
 export interface ChatSkin {
   lines: unknown;
@@ -312,6 +314,7 @@ export interface PageToHost {
   "attach.begin": AttachBegin;
   "attach.chunk": AttachChunk;
   "attach.end": AttachToken;
+  "attach.cancel": AttachToken;
   "link.open": LinkOpen;
   "file.open": FileOpen;
   "diff.open": DiffOpen;
