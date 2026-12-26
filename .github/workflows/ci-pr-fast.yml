@@ -131,6 +131,31 @@ jobs:
             flake-report/
           if-no-files-found: ignore
 
+  windows-build:
+    # The Windows build, checked from Linux: a pull request runs no Windows job, and twice this week
+    # two pull requests that were each green on Linux left v3 not compiling on Windows (#465, #490).
+    # clippy for x86_64-pc-windows-msvc compiles every crate's Windows code without linking or
+    # running it. gpui's build script needs a resource compiler (llvm-rc, from the runner's LLVM);
+    # its D3D11 shaders get placeholders in a debug build off Windows.
+    name: Windows build, checked on Linux (clippy, x86_64-pc-windows-msvc)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: ${{ inputs.cold && format('ci-fast-win-cold-{0}', github.run_id) || 'ci-fast-win' }}
+      - name: the Windows target and a resource compiler
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          rc=$(command -v llvm-rc || ls /usr/lib/llvm-*/bin/llvm-rc | sort -V | tail -1)
+          test -x "$rc"
+          echo "$(dirname "$rc")" >> "$GITHUB_PATH"
+          "$rc" /? | head -1 || true
+      - name: clippy for Windows
+        run: cargo clippy --locked --workspace --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings
+
   deny:
     name: cargo-deny (licences, bans, sources, advisories)
     runs-on: ubuntu-24.04
