@@ -42,6 +42,13 @@
       "x-event": "chat.gone",
       "properties": { "chat": { "type": "string" } },
       "required": ["chat"]
+    },
+    "AccountsChanged": {
+      "description": "event accounts.changed: an account was signed in or out (Claude Code's /login or /logout with the account's folder, seen by the hub as it happens); accounts is what accounts.list gives now.",
+      "type": "object",
+      "x-event": "accounts.changed",
+      "properties": { "accounts": { "type": "array", "items": { "type": "object" } } },
+      "required": ["accounts"]
     }
   }
 }

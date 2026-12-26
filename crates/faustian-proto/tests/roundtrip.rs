@@ -160,6 +160,11 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "since is a number"
     );
+    // An account signed in or out: its rows as accounts.list gives them.
+    let changed = serde_json::json!({"accounts": [{"id": "claude", "label": "claude",
+        "signedIn": true}]});
+    same::<faustian_proto::generated::types::AccountsChanged>(&changed, "accounts.changed");
+    assert!(sub.description.contains("accounts.changed"));
 
     let rename = op("chat.rename").unwrap();
     assert_eq!(

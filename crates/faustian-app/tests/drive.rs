@@ -4030,7 +4030,7 @@ fn the_dialog_says_why_a_picked_folder_will_not_do() {
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|e| e["seq"].as_u64().unwrap_or(0) > after && e["event"] == "chat_started")
+            .filter(|e| e["seq"].as_u64().unwrap_or(0) > after && e["name"] == "chat_started")
             .count();
         assert_eq!(started, 0, "{events}");
         Ok(())
@@ -4141,7 +4141,7 @@ fn the_dialog_goes_on_with_an_earlier_chat_picked_there() {
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|e| e["seq"].as_u64().unwrap_or(0) > after && e["event"] == "chat_started")
+            .filter(|e| e["seq"].as_u64().unwrap_or(0) > after && e["name"] == "chat_started")
             .count();
         assert_eq!(started_after, 0, "{events}");
         Ok(())

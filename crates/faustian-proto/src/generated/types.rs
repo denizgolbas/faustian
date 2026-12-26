@@ -1220,6 +1220,13 @@ pub struct ChatGone {
     pub chat: String,
 }
 
+/// Event `accounts.changed`.
+/// event accounts.changed: an account was signed in or out (Claude Code's /login or /logout with the account's folder, seen by the hub as it happens); accounts is what accounts.list gives now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountsChanged {
+    pub accounts: Vec<serde_json::Map<String, serde_json::Value>>,
+}
+
 // ---- schema/review-ledger.json
 
 /// One line of a review ledger segment (<review root>/<project key>/ledger/NNNNNN.jsonl): one JSON object, UTF-8, ended by \n. v, seq, t and type are on every record. Only the hub writes; it gives seq.
@@ -2175,5 +2182,6 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("chat.list", "ChatList"),
     ("chat.update", "ChatUpdate"),
     ("chat.gone", "ChatGone"),
+    ("accounts.changed", "AccountsChanged"),
     ("changes.updated", "ChangesUpdated"),
 ];
