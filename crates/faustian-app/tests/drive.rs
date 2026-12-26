@@ -1417,22 +1417,15 @@ fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
         assert!(!item.is_empty(), "{asked}");
         // The card has the focus, in sight in the log, and it is the edit of the file.
         let js = format!(
-            "const a = document.activeElement; if (!a || a.dataset.id !== {item:?}) return 'focus on ' + (a && (a.dataset.id || a.tagName)); \
+            "const a = document.activeElement; if (!a || a.dataset.id !== {item:?}) return null; \
              const l = document.getElementById('log').getBoundingClientRect(), r = a.getBoundingClientRect(); \
-             if (r.bottom < l.top || r.top > l.bottom) return 'out of sight'; \
-             return a.textContent.includes('notes.md') ? 'shown' : 'another card: ' + a.textContent.slice(0, 80);"
+             if (r.bottom < l.top || r.top > l.bottom) return null; \
+             return a.textContent.includes('notes.md') ? 'shown' : 'another card';"
         );
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        loop {
-            let v = r.call("island.eval", json!({ "js": js }))?;
-            if v == "shown" {
-                break;
-            }
-            if std::time::Instant::now() > deadline {
-                return Err(format!("the card is not shown: {v}"));
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        let shown = r
+            .call("island.wait_for", json!({"timeout_ms": 10000, "until": js}))
+            .map_err(|e| format!("the card is not shown: {e}"))?;
+        assert_eq!(shown["text"], "shown", "{shown}");
         Ok(())
     })();
     r.end(steps, "quit");
