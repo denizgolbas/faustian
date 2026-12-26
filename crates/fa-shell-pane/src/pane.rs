@@ -148,6 +148,8 @@ enum Waiting {
         chat: String,
         prompt: Option<String>,
     },
+    /// `places.list`: the new agent dialog's folders, for the next time it opens.
+    Places,
     /// `chat.page`s of the shown chat, newest first, for its changed files: the items with
     /// diffs and the subagents so far, the pages read, and the chat's `[lastActivity, subagents]`
     /// when the reading began.
@@ -183,6 +185,9 @@ pub struct ShellPane {
     /// A changes reading is due ([`ShellPane::background`]): `Some(true)` for a chat just
     /// shown, `Some(false)` to read again if the shown chat changed since.
     changes_due: Option<bool>,
+    /// `places.list` is due ([`ShellPane::background`]): at the start, after each dialog, after
+    /// each agent started and when a new chat is listed.
+    places_due: bool,
 }
 
 fn called(method: &'static str, chat: &str, error: Option<String>) -> Out {
@@ -221,6 +226,7 @@ impl ShellPane {
             picked: Vec::new(),
             changes_read: None,
             changes_due: None,
+            places_due: true,
         }
     }
 
@@ -333,10 +339,14 @@ impl ShellPane {
     /// The calls the pane makes on its own after a step (the live loop asks after each one):
     /// the shown chat's changed files, when due.
     pub fn background(&mut self) -> Vec<Out> {
-        match self.changes_due.take() {
+        let mut out: Vec<Out> = match self.changes_due.take() {
             Some(now) => self.read_changes(now).into_iter().collect(),
             None => vec![],
+        };
+        if std::mem::take(&mut self.places_due) {
+            out.push(self.call("places.list", json!({}), Waiting::Places));
         }
+        out
     }
 
     /// Reads the shown chat's changed files and subagents ([`state::changes`],
@@ -630,6 +640,8 @@ impl ShellPane {
                 out.push(Out::App(App::Dialog));
                 // A sign-in may have changed since the list was read.
                 out.extend(self.read_accounts());
+                // The folders again, for the next dialog (this one may start a chat in one).
+                self.places_due = true;
                 out
             }
             // How to sign in, in the dialog (its foot's line, selectable); the window is told.
@@ -690,6 +702,11 @@ impl ShellPane {
     pub fn on_hub(&mut self, input: HubIn) -> Vec<Out> {
         match input {
             HubIn::List(list) => {
+                // A new chat works in a folder: the dialog's folders are read again.
+                let new_chat = list
+                    .iter()
+                    .any(|c| !self.shell.chats.iter().any(|o| o["key"] == c["key"]));
+                self.places_due |= new_chat;
                 self.shell.chats = list;
                 self.changes_due = Some(self.changes_due == Some(true));
                 self.state().into_iter().collect()
@@ -743,6 +760,12 @@ impl ShellPane {
                     }
                     // Not read: tried again when the chat next changes.
                     (Waiting::Changes { .. }, Err(_)) => vec![],
+                    (Waiting::Places, Ok(v)) => {
+                        self.shell.places = state::hub_places(&v);
+                        vec![]
+                    }
+                    // The app's folder and the picked ones are still offered.
+                    (Waiting::Places, Err(_)) => vec![],
                     (Waiting::Accounts { dialog }, Ok(v)) => {
                         self.shell.accounts = Account::list(&v);
                         let mut out: Vec<Out> = self.state().into_iter().collect();
@@ -894,6 +917,8 @@ impl ShellPane {
                                     chat: chat.clone(),
                                     start,
                                 }));
+                                // Its folder has an agent now.
+                                self.places_due = true;
                                 out.extend(self.show(&chat));
                             }
                             Err(why) => {
