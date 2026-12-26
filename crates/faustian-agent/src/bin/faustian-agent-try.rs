@@ -134,6 +134,7 @@ async fn run(args: Args) -> i32 {
         .version
         .iter()
         .map(|v| v.text())
+        .chain(spec.adapter_fallback.iter().map(|f| f.text()))
         .chain(spec.notes.clone())
     {
         eprintln!("[note] {note}");

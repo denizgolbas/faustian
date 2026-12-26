@@ -1188,14 +1188,20 @@ fn the_adapter_is_looked_for_in_order() {
     let env = env_of(&[(HOME, &home)]);
     let s = claude_spec_in(&opts(&root), &env).unwrap();
     assert_eq!(s.args, [v2.to_string_lossy()]);
-    assert_eq!(s.adapter_fallback, Some(v2.clone()));
+    // Said on its own (a code of its own at the hub: the folder, the command), not as a free
+    // note.
+    let fallback = s.adapter_fallback.expect("v2's install is said");
+    assert_eq!(fallback.entry, v2);
+    assert_eq!(fallback.dir, home.join(".faustian").join("adapters"));
+    assert_eq!(fallback.install, install_hint(&root));
+    let text = fallback.text();
     assert!(
-        s.notes
-            .iter()
-            .any(|n| n.contains("v2's adapter install") && n.contains("read only")),
-        "{:?}",
-        s.notes
+        text.contains("v2's adapter install")
+            && text.contains("read only")
+            && text.ends_with(&fallback.install),
+        "{text}"
     );
+    assert!(s.notes.is_empty(), "{:?}", s.notes);
 
     let own = adapters_in(&root.join("adapters"));
     let s = claude_spec_in(&opts(&root), &env).unwrap();
