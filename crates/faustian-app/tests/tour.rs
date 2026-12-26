@@ -900,6 +900,17 @@ fn what_goes_wrong(w: &Words) {
         // queue still, held: it says that it was not sent, a reader is told, and its ↑ sends it
         // now (✕ would take it back). After that the next message is answered too, and a new
         // agent can be started.
+        // (The stand-in's slow answer lasts 30 s at most; on a slow machine step 5 can take
+        // longer. A message waits only behind a turn that runs: one is started again if it
+        // ended, before the message is written.)
+        if d.chat("return !!document.querySelector('#go[data-act=\"cancel\"]');")? != true {
+            d.call(
+                "island.type",
+                json!({"selector": "#input", "text": "slow please"}),
+            )?;
+            d.call("island.click", json!({"selector": "#go"}))?;
+            d.there("chat", "#go[data-act=\"cancel\"]")?;
+        }
         d.call(
             "island.type",
             json!({"selector": "#input", "text": "bekleyen"}),
@@ -1367,6 +1378,16 @@ fn from_a_bare_computer(w: &Words) {
                 ["node", "group", true, !cfg!(target_os = "linux")]
             ])
         );
+        // Node.js's step says where to read how, on every system: on Linux that is all it
+        // has.
+        let node = d.shell(
+            "return document.querySelector('.none.fa-setup .fa-need[data-what=node]').textContent;",
+        )?;
+        assert!(
+            node.as_str()
+                .is_some_and(|t| t.contains("https://nodejs.org")),
+            "Node.js's step has no page to read: {node}"
+        );
 
         // 2. A chat all the same, from the account's button in the top bar: Tab to it and
         // Enter on macOS, where a key at a stop of the bar can be pressed in a test.
@@ -1401,7 +1422,16 @@ fn from_a_bare_computer(w: &Words) {
         // 3. One thing to install at a time. Each notice has its own command and none of the
         // others', is said to a reader at once, and the row says that the chat did not start
         // and why; nothing offers to go on with a chat that never began.
-        let marks = ["claude.ai/install", "", "npm install --prefix"];
+        // What each notice must have to act on, and the others must not: a command, or for
+        // Node.js on Linux (no command there) the page that says how.
+        let node = if cfg!(target_os = "macos") {
+            "brew install node"
+        } else if cfg!(windows) {
+            "winget install"
+        } else {
+            "https://nodejs.org"
+        };
+        let marks = ["claude.ai/install", node, "npm install --prefix"];
         for (i, what) in ["claude", "node", "adapter"].into_iter().enumerate() {
             // (As a reader is told of it: the notice's line, and the command when it stands
             // in a block of its own under the line; not a button beside it.)
@@ -1416,7 +1446,7 @@ fn from_a_bare_computer(w: &Words) {
             );
             for (j, mark) in marks.iter().enumerate() {
                 assert!(
-                    mark.is_empty() || why.contains(mark) == (i == j),
+                    why.contains(mark) == (i == j),
                     "{what}'s notice and {mark}: {why}"
                 );
             }
