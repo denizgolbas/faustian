@@ -609,9 +609,57 @@ impl Shell {
                     // dialog picks another account first.
                     "full": a.is_some_and(|a| a.limit),
                     "opens": a.and_then(|a| a.resets_at),
+                    // What this computer lacks first for it ([`Shell::setup_step`]): the dialog
+                    // says it instead of "Giriş yap" or "Başlat".
+                    "setup": self.setup_step(signed == Some(true)),
                 })
             })
             .collect()
+    }
+
+    /// What this computer lacks first for an agent of an account (signed in or not) to start,
+    /// in the hub's order: the `claude` command while it is not signed in (signing in runs it;
+    /// signed in, the adapter has its own copy), Node.js, then the adapter. `{what, text}`: the
+    /// step as the dialog says it, its command on a line of its own; none when nothing is
+    /// lacking (or the hub does not say).
+    pub fn setup_step(&self, signed_in: bool) -> Option<Value> {
+        let need = ["claude", "node", "adapter"]
+            .into_iter()
+            .filter(|w| *w != "claude" || !signed_in)
+            .find_map(|w| self.setup.iter().find(|n| n["what"] == w))?;
+        let what = need["what"].as_str().unwrap_or("");
+        let lacks = match what {
+            "claude" => say(
+                "Önce Claude Code kurulmalı: bu bilgisayarda `claude` komutu yok, giriş onunla yapılıyor.",
+                "Claude Code comes first: this computer has no `claude` command, and signing in needs it.",
+            ),
+            "node" => say(
+                "Önce Node.js kurulmalı: bu bilgisayarda `node` yok, Claude Code'un bağdaştırıcısı onunla çalışıyor.",
+                "Node.js comes first: this computer has no `node`, and Claude Code's adapter runs on it.",
+            ),
+            _ => say(
+                "Önce Claude Code'un ACP bağdaştırıcısı kurulmalı: Faustian ajanla onun üzerinden konuşuyor.",
+                "Claude Code's ACP adapter comes first: Faustian talks with the agent through it.",
+            ),
+        };
+        let text = match (need["command"].as_str(), need["url"].as_str()) {
+            (Some(c), _) => format!(
+                "{lacks} {}\n{c}",
+                say(
+                    "Bir terminalde şunu çalıştır, sonra buraya dön:",
+                    "Run this in a terminal, then come back here:",
+                )
+            ),
+            (None, Some(u)) => format!(
+                "{lacks} {}\n{u}",
+                say("Nasıl kurulacağı şurada:", "How to install it:")
+            ),
+            (None, None) => format!(
+                "{lacks} {}",
+                say("Kur, sonra buraya dön.", "Install it, then come back here.")
+            ),
+        };
+        Some(json!({ "what": what, "text": text }))
     }
 
     /// The new agent dialog's data (`areaMsg {op: "newAgent", data}`): the accounts, and the
@@ -1004,6 +1052,9 @@ pub enum Ask {
     /// Sign this account in (the dialog's "Giriş yap" for a signed-out account): the dialog
     /// is told how ([`sign_in_text`]).
     SignIn(String),
+    /// Read what this computer lacks again (the dialog's "Yeniden denetle", while
+    /// [`Shell::setup_step`] says a step): the accounts are read again.
+    SetupCheck,
     /// Pick a folder for the new agent (the dialog's "Klasör seç…", ⌘O): the window's picker.
     Folder,
     /// The new agent dialog's "+ Dosya ya da görsel ekle" (v2's `newAttach`): the window's file
@@ -1106,6 +1157,7 @@ pub fn ask(m: &Value) -> Ask {
                 Some("show") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Show),
                 Some("newAgent") => Ask::NewAgent,
                 Some("newSignIn") => text(&a["account"]).map_or(Ask::Nothing, Ask::SignIn),
+                Some("newSetupCheck") => Ask::SetupCheck,
                 Some("newFolder") => Ask::Folder,
                 Some("newAttach") => Ask::Files,
                 Some("newClosed") => Ask::DialogClosed,

@@ -2384,6 +2384,87 @@ fn the_dialog_says_an_account_at_its_limit_is_full_and_when_it_opens() {
 }
 
 #[test]
+fn the_dialog_says_what_this_computer_lacks_first_in_the_hubs_order() {
+    // The hub's `setup` (in the order to install them: Node.js, the adapter, `claude`); the
+    // dialog says the first step as the hub does: `claude` while the account is not signed in
+    // (signing in runs it), then Node.js, then the adapter.
+    let list = json!({"accounts": [
+        {"id": "out", "signedIn": false},
+        {"id": "in", "signedIn": true},
+    ], "setup": [
+        {"what": "node", "url": "https://nodejs.org"},
+        {"what": "adapter", "command": "npm install x"},
+        {"what": "claude", "command": "curl -fsSL https://claude.ai/install.sh | bash"},
+    ]});
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list.clone()),
+    });
+    let out = p.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let accounts = page_msg(&out)["msg"]["data"]["accounts"].clone();
+    let step = |i: usize| {
+        (
+            accounts[i]["setup"]["what"].clone(),
+            accounts[i]["setup"]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string(),
+        )
+    };
+    let (what, text) = step(0);
+    assert_eq!(what, "claude");
+    assert!(text.starts_with("Önce Claude Code kurulmalı"), "{text}");
+    assert!(
+        text.ends_with("sonra buraya dön:\ncurl -fsSL https://claude.ai/install.sh | bash"),
+        "its command on a line of its own: {text}"
+    );
+    // Signed in: the adapter has its own `claude`; Node.js is first, said by its page here.
+    let (what, text) = step(1);
+    assert_eq!(what, "node");
+    assert!(text.starts_with("Önce Node.js kurulmalı"), "{text}");
+    assert!(text.ends_with("\nhttps://nodejs.org"), "{text}");
+
+    // "Yeniden denetle": the hub is asked again; with Node.js there, the adapter is next.
+    let out = p.on_page(&area(json!({"op": "newSetupCheck"})));
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "accounts.list"), "{out:?}");
+    let mut list = list;
+    list["setup"].as_array_mut().unwrap().remove(0);
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(list.clone()),
+    });
+    let again: Vec<_> = posts(&out)
+        .into_iter()
+        .filter_map(|e| e.b.clone())
+        .filter(|b| b["msg"]["msg"]["op"] == "newAccounts")
+        .collect();
+    assert_eq!(again.len(), 1, "{out:?}");
+    let accounts = &again[0]["msg"]["msg"]["accounts"];
+    assert_eq!(accounts[0]["setup"]["what"], "claude");
+    assert_eq!(accounts[1]["setup"]["what"], "adapter");
+    assert!(
+        accounts[1]["setup"]["text"]
+            .as_str()
+            .unwrap_or("")
+            .ends_with("\nnpm install x"),
+        "{accounts}"
+    );
+
+    // Nothing lacking: no step, the dialog's own "Giriş yap" or "Başlat".
+    list["setup"] = json!([]);
+    let shell = Shell {
+        accounts: Account::list(&list),
+        ..Shell::default()
+    };
+    assert!(shell.dialog_accounts().iter().all(|a| a["setup"].is_null()));
+    assert_eq!(shell.setup_step(false), None);
+}
+
+#[test]
 fn the_dialog_offers_the_hubs_folders_with_their_branches_and_agents() {
     use fa_shell_pane::state::hub_places;
     let answer = json!({"places": [
