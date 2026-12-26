@@ -90,8 +90,18 @@ pub struct Hosts {
     pump: Option<Retained<AnyObject>>,
 }
 
+/// Whether the WKWebView is in a window now. wry builds it inside GPUI's own view; this host
+/// takes it out at once and GPUI puts it back, under its view, when the pane is first drawn.
+fn in_a_window(webview: &WebView) -> bool {
+    let wk = webview.webview();
+    // SAFETY: main thread; a plain getter of the live WKWebView wry holds.
+    let window: *mut AnyObject = unsafe { msg_send![&*wk, window] };
+    !window.is_null()
+}
+
 /// What a WKWebView says of itself, for the life of an island that does not start: whether
-/// it is loading, how far, and its URL.
+/// it is loading, how far, its URL, whether it is in a window, and whether the island's
+/// scheme has a handler in its configuration.
 fn state_of(webview: &WebView) -> String {
     let wk = webview.webview();
     // SAFETY: main thread; `wk` is the live WKWebView wry holds. These are plain getters of
@@ -112,9 +122,29 @@ fn state_of(webview: &WebView) -> String {
                 }
             }
         }
+        let configuration: *mut AnyObject = msg_send![&*wk, configuration];
+        let mut handler = "no configuration";
+        if !configuration.is_null()
+            && let Ok(scheme) = std::ffi::CString::new(SCHEME)
+        {
+            let name: *mut AnyObject =
+                msg_send![objc2::class!(NSString), stringWithUTF8String: scheme.as_ptr()];
+            let registered: *mut AnyObject =
+                msg_send![configuration, urlSchemeHandlerForURLScheme: name];
+            handler = if registered.is_null() {
+                "no scheme handler"
+            } else {
+                "scheme handler registered"
+            };
+        }
         format!(
-            "{}, progress {progress:.2}, at {at}",
-            if loading { "loading" } else { "not loading" }
+            "{}, progress {progress:.2}, at {at}, {}, {handler}",
+            if loading { "loading" } else { "not loading" },
+            if in_a_window(webview) {
+                "in a window"
+            } else {
+                "in no window"
+            }
         )
     }
 }
@@ -175,6 +205,7 @@ impl Hosts {
         let ipc_slot = slot.clone();
         let (ended_slot, ended_url, start) = (slot.clone(), url.clone(), url.clone());
         let again = url.clone();
+        let made_note = self.ctl.clone();
         let made = self
             .window
             .update(
@@ -251,6 +282,10 @@ impl Hosts {
                         .build_as_child(&*window)
                         .map_err(|e| format!("WKWebView island {id} could not be created: {e}"))?;
                     let webview = Rc::new(webview);
+                    // The island's life starts with what the new web view says of itself,
+                    // still inside GPUI's view, where wry built and loaded it.
+                    let built = format!("built ({})", state_of(&webview));
+                    made_note.lock().unwrap().note(id, built, Instant::now());
                     let wk = webview.webview();
                     // wry put the view inside GPUI's own NSView; NativeView wants one outside any
                     // hierarchy, and places it in a container beneath GPUI's view.
@@ -283,8 +318,23 @@ impl Hosts {
                 // Loaded again once. A web view that still asks for nothing is not helped by
                 // loading (run 51910885776: three loads in vain, six islands of six): its
                 // web view is made anew instead (`Hosts::remake_dead`).
+                // When GPUI puts the web view back into the window is noted too: a web view
+                // that never starts may have been loading while it was in none.
+                let mut placed = false;
                 for attempt in 0..2 {
-                    cx.background_executor().timer(StartWatch::WAIT).await;
+                    let until = Instant::now() + StartWatch::WAIT;
+                    while Instant::now() < until {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(50))
+                            .await;
+                        let Some(webview) = held.upgrade() else {
+                            return;
+                        };
+                        if !placed && in_a_window(&webview) {
+                            placed = true;
+                            ctl.lock().unwrap().note(id, "in a window", Instant::now());
+                        }
+                    }
                     let Some(webview) = held.upgrade() else {
                         break;
                     };
