@@ -383,6 +383,9 @@ pub struct Hub {
     wakes: AtomicU64,
     /// The accounts signed in when last looked ([`Hub::accounts_seen`]).
     signed_in: Mutex<std::collections::BTreeSet<String>>,
+    /// The accounts `accounts.changed` last said ([`Hub::accounts_seen`]): the same again is not
+    /// said again.
+    accounts_told: Mutex<Option<Vec<Value>>>,
     /// What each account's agents last said it is signed in as ([`AgentEvent::Auth`]), by
     /// account; locked alone, never with another lock held.
     auth: Mutex<BTreeMap<String, AuthSeen>>,
@@ -1186,6 +1189,7 @@ impl Hub {
             changed: tokio::sync::Notify::new(),
             wakes: AtomicU64::new(0),
             signed_in: Mutex::new(signed_in(root)),
+            accounts_told: Mutex::new(None),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
         })
@@ -3588,8 +3592,16 @@ impl Hub {
             *last = now;
             became
         };
+        // Looked at twice at once (the folder's watch and an agent's word), the same rows go
+        // once.
         let rows = self.accounts();
-        self.events.lock().unwrap().accounts(rows);
+        {
+            let mut told = self.accounts_told.lock().unwrap();
+            if told.as_ref() != Some(&rows) {
+                *told = Some(rows.clone());
+                self.events.lock().unwrap().accounts(rows);
+            }
+        }
         let mut chats = self.chats.lock().unwrap();
         for e in chats.values_mut() {
             if e.chat.not_started == Some("sign_in_needed")
