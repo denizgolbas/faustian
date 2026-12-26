@@ -3,7 +3,8 @@
 //! `NoticeItem` in `schema/chat-items.json`). The page gets the line for the code in the
 //! language of [`crate::outcome::language`]; a notice with no code, with one this pane does not
 //! know, or with an arg missing keeps the hub's text. English is the hub's own line, but for
-//! the account's limit, whose time the pane says as the chat's last line does.
+//! a turn that ran into the account's limit, whose time the pane says as the chat's last line
+//! does.
 
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::Value;
@@ -45,10 +46,10 @@ pub fn words_at(
     now: Timestamp,
     tz: &TimeZone,
 ) -> Option<String> {
-    // The account's limit (instead of a failed or refused turn that was one), in both
-    // languages: when it opens, if the agent said so (`resetsAt`, ms; null when not), in the
-    // user's own time.
-    if code == "usage_limit" {
+    // A turn that ran into the account's limit (the hub marks the failed turn's notice, and
+    // the refused one's, with `limit: true`): said as the limit, in both languages, with when
+    // it opens if the agent said so (`resetsAt`, ms; null when not), in the user's own time.
+    if matches!(code, "turn_failed" | "turn_ended") && args["limit"] == true {
         let opens = args["resetsAt"]
             .as_i64()
             .and_then(|ms| Timestamp::from_millisecond(ms).ok())
@@ -275,7 +276,10 @@ mod tests {
         let tz = TimeZone::get("Europe/Istanbul").unwrap();
         let now: Timestamp = "2026-01-01T09:00:00+03:00".parse().unwrap();
         let at = |when: &str| when.parse::<Timestamp>().unwrap().as_millisecond();
-        let say = |args: Value| words_at(Lang::Tr, "usage_limit", &args, now, &tz);
+        let say = |mut args: Value| {
+            args["limit"] = json!(true);
+            words_at(Lang::Tr, "turn_failed", &args, now, &tz)
+        };
         assert_eq!(
             say(json!({"resetsAt": at("2026-01-01T19:00:00+03:00"), "error": "x"})).as_deref(),
             Some("Hesabın kullanım limiti doldu; 19:00'de açılır.")
@@ -288,7 +292,19 @@ mod tests {
             say(json!({"resetsAt": null, "error": "x"})).as_deref(),
             Some("Hesabın kullanım limiti doldu.")
         );
-        let en = |args: Value| words_at(Lang::En, "usage_limit", &args, now, &tz);
+        // The refused turn that was one, in English.
+        let en = |mut args: Value| {
+            args["limit"] = json!(true);
+            args["reason"] = json!("refusal");
+            words_at(Lang::En, "turn_ended", &args, now, &tz)
+        };
+        // Not marked: the failed turn's own line, and the hub's in English.
+        let plain = json!({"error": "boom", "resetsAt": null});
+        assert_eq!(
+            words_at(Lang::Tr, "turn_failed", &plain, now, &tz).as_deref(),
+            Some("Tur başarısız oldu: boom")
+        );
+        assert_eq!(words_at(Lang::En, "turn_failed", &plain, now, &tz), None);
         assert_eq!(
             en(json!({"resetsAt": at("2026-01-02T07:00:00+03:00")})).as_deref(),
             Some("The account's usage limit is reached; it opens at tomorrow 07:00.")
@@ -322,7 +338,6 @@ mod tests {
             "setting_failed",
             "turn_ended",
             "turn_failed",
-            "usage_limit",
             "agent_exited",
             "handed_from",
             "handed_to",
