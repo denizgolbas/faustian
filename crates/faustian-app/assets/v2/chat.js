@@ -170,6 +170,19 @@
       default:
         node.className = 'notice';
         node.textContent = item.text || '';
+        // The command it asks to run in a terminal, on its own with "Kopyala" (fa-chat-pane's notice.rs).
+        if (item.command) {
+          const pre = document.createElement('pre');
+          pre.className = 'cmd';
+          const code = document.createElement('code');
+          code.textContent = item.command;
+          const copy = document.createElement('button');
+          copy.className = 'copy';
+          copy.dataset.act = 'copyCode';
+          copy.textContent = T('copy');
+          pre.append(code, copy);
+          node.append(pre);
+        }
         // The agent's own words under the line, closed ("Ayrıntı", fa-chat-pane's notice.rs).
         if (item.detail) {
           const more = document.createElement('div');

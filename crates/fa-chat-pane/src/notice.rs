@@ -12,9 +12,20 @@ use crate::outcome::{Lang, language, opens_at};
 
 /// `item` as the page gets it: a notice's `text` in the user's language when its code is known.
 /// An agent that did not start says why in short, and what to do; the agent's own words are its
-/// `detail`, under a closed "Ayrıntı" (`detailLabel`) on the page.
+/// `detail`, under a closed "Ayrıntı" (`detailLabel`) on the page. A notice that asks for a
+/// command in a terminal has it as `command` too, to copy.
 pub fn for_page(item: &Value) -> Value {
     let mut out = item.clone();
+    // The command a notice asks to run in a terminal, on its own under the line with a
+    // "Kopyala" (the page's `copyCode`): to install, to sign in, to reinstall the adapter.
+    let command = match item["code"].as_str() {
+        Some("setup_needed" | "sign_in_needed" | "sign_in_again") => &item["args"]["command"],
+        Some("agent_did_not_start") => &item["args"]["install"],
+        _ => &Value::Null,
+    };
+    if let Some(c) = command.as_str().map(str::trim).filter(|c| !c.is_empty()) {
+        out["command"] = Value::String(c.to_string());
+    }
     if item["code"] == "agent_did_not_start"
         && let Some((text, detail)) = did_not_start(language(), &item["args"])
     {
@@ -776,6 +787,60 @@ mod tests {
             assert!(words_in(Lang::Tr, code, &args).is_some(), "{code}");
         }
         assert_eq!(words_in(Lang::Tr, "agent_note", &args), None);
+    }
+
+    /// A notice that asks for a command in a terminal has it on its own, to copy: the install
+    /// step, the sign-in, the adapter to reinstall; another has none, nor an empty one.
+    #[test]
+    fn a_notice_that_asks_for_a_command_has_it_to_copy() {
+        let item = |code: &str, args: Value| json!({"kind": "notice", "id": "n1", "text": "the hub's line", "code": code, "args": args});
+        let sign_in = json!({"account": "a", "command": " CLAUDE_CONFIG_DIR='/x' claude "});
+        for (it, want) in [
+            (
+                item(
+                    "setup_needed",
+                    json!({"what": "node", "command": "brew install node", "url": ""}),
+                ),
+                json!("brew install node"),
+            ),
+            (
+                item("sign_in_needed", sign_in.clone()),
+                json!("CLAUDE_CONFIG_DIR='/x' claude"),
+            ),
+            (
+                item(
+                    "sign_in_again",
+                    json!({"account": "a", "command": "c", "error": "e"}),
+                ),
+                json!("c"),
+            ),
+            (
+                item(
+                    "agent_did_not_start",
+                    json!({"error": "e", "install": "npm i -g x", "kind": "other"}),
+                ),
+                json!("npm i -g x"),
+            ),
+            // Node.js on Linux: no command, the page that says how is in the line.
+            (
+                item(
+                    "setup_needed",
+                    json!({"what": "node", "command": "", "url": "https://nodejs.org"}),
+                ),
+                Value::Null,
+            ),
+            (
+                item("turn_failed", json!({"command": "c", "error": "e"})),
+                Value::Null,
+            ),
+        ] {
+            let page = for_page(&it);
+            assert_eq!(
+                page.get("command").cloned().unwrap_or(Value::Null),
+                want,
+                "{it}"
+            );
+        }
     }
 
     #[test]

@@ -2970,6 +2970,20 @@ fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
         let said = notice["text"].as_str().unwrap_or("");
         assert!(said.contains("bağdaştırıcısını yeniden kur"), "{said}");
         assert!(said.contains("Sonra mesajını yeniden gönder."), "{said}");
+        // The command to reinstall the adapter on its own, with "Kopyala" always shown.
+        let cmd = r.call(
+            "island.eval",
+            json!({"js": "const p = document.querySelector('#log .notice pre.cmd'); \
+                if (!p) return 'none'; const b = p.querySelector('button.copy'); \
+                return [p.querySelector('code').textContent, b && b.textContent, \
+                  b && getComputedStyle(b).opacity, b && b.dataset.act];"}),
+        )?;
+        let command = cmd[0].as_str().unwrap_or("");
+        assert!(
+            !command.is_empty() && said.contains(command),
+            "{cmd} {said}"
+        );
+        assert_eq!(cmd, json!([command, "Kopyala", "1", "copyCode"]), "{cmd}");
         // The agent's words: under "Ayrıntı", closed until it is opened.
         let words = "Cannot find module";
         let more = "#log .notice .thought[data-act=\"toggle-thought\"]";
