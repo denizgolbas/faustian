@@ -99,18 +99,7 @@ fn row(name: &str) -> String {
 /// Opens the new agent dialog from the list's "+ Yeni ajan" (a click is the browser's Enter on
 /// a focused button).
 fn open_dialog(d: &Driven) -> Result<(), String> {
-    // (The button is there once the page drew its list's column.)
-    until_in(
-        d,
-        "shell",
-        "[...document.querySelectorAll('#root .inbox button')].some((x) => /Yeni ajan|New agent/.test(x.textContent))",
-    )?;
-    let t = d.last_seq()?;
-    d.shell(
-        "const b = [...document.querySelectorAll('#root button')]\
-         .find((x) => /Yeni ajan|New agent/.test(x.textContent)); b.focus(); b.click(); return true;",
-    )?;
-    event(d, "new_agent_dialog", t)?;
+    d.new_agent()?;
     d.there("shell", ".na-modal textarea.txt")?;
     Ok(())
 }
@@ -215,7 +204,13 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         );
 
         // 4. A second agent, on another model: the dialog offers what the first one had.
-        text_in(d, "chat", "#bar [data-act=\"settings\"]", "Medium")?;
+        // (The agent's "Medium" is a level, "orta", in Turkish.)
+        text_in(
+            d,
+            "chat",
+            "#bar [data-act=\"settings\"]",
+            sh(w.lang, "orta"),
+        )?;
         open_dialog(d)?;
         d.there(
             "shell",
@@ -539,6 +534,7 @@ fn sh(lang: &str, tr: &'static str) -> &'static str {
         "Çalışma yeri" => "Workplace",
         "Kopyalandı" => "Copied",
         "Chat 1 başlattı" => "started by Chat 1",
+        "orta" => "Medium",
         "Claude Code kurulmalı" => "Claude Code comes first",
         "klasörü yok" => "does not exist",
         "Başka bir klasör seç" => "Pick another one",
@@ -1213,7 +1209,14 @@ fn in_a_new_worktree(w: &Words) {
         );
         text_in(d, "chat", "#log", "echo: burada")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
-        // Its card names the repository and the worktree's branch.
+        // Its card names the repository and the worktree's branch (once the hub's chat list
+        // has its row: that comes on its own, not with the answer).
+        text_in(
+            d,
+            "shell",
+            "#root section.panel.chat .chead",
+            "faustian/repo-",
+        )?;
         let head = text_of(d, "shell", "#root section.panel.chat .chead")?;
         assert!(
             head.contains("repo") && head.contains("faustian/repo-"),
@@ -1917,7 +1920,7 @@ fn team_tour(w: &Words) {
         no_turkish_left(d, w, "in a chat another agent started")?;
 
         // 6. Back to its starter from the header, then its team stopped with the keyboard:
-        // Enter on "Ekip açık" opens its menu, Down goes to "Ekibi durdur", Enter takes it.
+        // Enter on its team chip opens its menu, Down goes to "Ekibi durdur", Enter takes it.
         let t = d.last_seq()?;
         d.shell(
             "document.querySelector('#root .ajan .chead .fa-started-by').click(); return true;",
@@ -1929,6 +1932,15 @@ fn team_tour(w: &Words) {
             "#root .ajan .chead .row.chips > .chip",
             "Chat 1",
         )?;
+        // With other team chats open, the chip says whom it may write to: "Konuşabilir: N ajan".
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-team",
+                "until": "return /^(Konuşabilir: \\d+ ajan|Talks with: \\d+ agents?)$/\
+                    .test(document.querySelector('#root .ajan .chead .fa-team').textContent) || null;",
+                "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("the team chip says no count: {e}"))?;
         d.shell(
             "const c = document.querySelector('#root .ajan .chead .fa-team'); \
              c.focus(); c.click(); return true;",
@@ -2453,6 +2465,11 @@ fn not_signed_in(w: &Words) {
                 "timeout_ms": WAIT_MS}),
         )
         .map_err(|e| format!("the notice of a seen folder does not say /login: {e}"))?;
+        // The owner comes back from the terminal to the window: the accounts are read again,
+        // and the dialog says what they say now (it shows the last list read).
+        let t = d.last_seq()?;
+        d.call("window.activated", json!({}))?;
+        event(d, "accounts_read", t)?;
         let line = dialog_sign_in(d, w.lang)?;
         assert!(line.contains("/login"), "{line}");
         Ok(())

@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use fa_chat_pane::outcome::Lang;
 use jiff::{Timestamp, tz::TimeZone};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 static ENGLISH: AtomicBool = AtomicBool::new(false);
 
@@ -130,9 +130,27 @@ impl Account {
                 .filter(|p| !p.trim().is_empty())
                 .or_else(|| signed_in_as(&row["auth"])),
             running: row["running"].as_u64().unwrap_or(0),
-            models: choices(&row["models"]),
+            // "Varsayılan model" for the one the agent picks itself ("Default (recommended)").
+            models: choices(&row["models"])
+                .into_iter()
+                .map(|mut c| {
+                    let value = c["value"].as_str().unwrap_or("").to_string();
+                    let name = c["name"].as_str().unwrap_or("").to_string();
+                    c["name"] = json!(fa_chat_pane::notice::model_name(language(), &value, &name));
+                    c
+                })
+                .collect(),
             model: s("model").unwrap_or_default(),
-            levels: choices(&row["levels"]),
+            // The reasoning efforts in the user's language ("yüksek"; the agent says "High").
+            levels: choices(&row["levels"])
+                .into_iter()
+                .map(|mut c| {
+                    let value = c["value"].as_str().unwrap_or("").to_string();
+                    let name = c["name"].as_str().unwrap_or("").to_string();
+                    c["name"] = json!(fa_chat_pane::notice::effort_name(language(), &value, &name));
+                    c
+                })
+                .collect(),
             level: s("level").unwrap_or_default(),
             limit: row["limit"] == true,
             resets_at: row["resetsAt"].as_i64().filter(|_| row["limit"] == true),
@@ -222,6 +240,9 @@ pub struct Shell {
     pub pick: Option<String>,
     /// The history's period in days (v2's 1, 7 or 30).
     pub days: u32,
+    /// `usage.history` for [`Shell::days`] once it answered (what each account spent per day,
+    /// the turns and chats): the history's figures; none before it answers or when it fails.
+    pub usage: Option<Value>,
     /// What the history's search box asks for now (`historySearch`, trimmed; empty: nothing).
     pub search: String,
     /// What `chats.search` found for [`Shell::search`] once it answered: the closed chats, each
@@ -260,6 +281,7 @@ impl Default for Shell {
             history: Vec::new(),
             pick: None,
             days: 7,
+            usage: None,
             search: String::new(),
             found: None,
             detail: Value::Null,
@@ -324,6 +346,87 @@ pub enum Route {
     History,
 }
 
+/// The history's figures from `usage.history`'s answer, as v2's page reads them; none when the
+/// period has no turn logged. Spending is said as its cost when a turn said one (`money`), else
+/// as its tokens. Each account of the period a colour of its own, in the order the hub gives
+/// them; each day a bar (`at`: its local midnight, ms), what each account spent in it.
+pub fn usage_figures(u: &Value) -> Option<Map<String, Value>> {
+    let total = &u["total"];
+    let turns = total["turns"].as_i64().unwrap_or(0);
+    if turns <= 0 {
+        return None;
+    }
+    let cost = total["cost"].as_f64().unwrap_or(0.0);
+    let money = cost > 0.0;
+    let value = |a: &Value| {
+        if money {
+            a["cost"].as_f64().unwrap_or(0.0)
+        } else {
+            a["tokens"].as_f64().unwrap_or(0.0)
+        }
+    };
+    let legend: Vec<Value> = u["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(i, a)| {
+            let id = a["id"].as_str()?;
+            let name = a["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(id);
+            let color = fa_chat_pane::pane::agent_color(&(i + 1).to_string());
+            Some(json!({"id": id, "name": name, "color": color}))
+        })
+        .collect();
+    let tz = jiff::tz::TimeZone::system();
+    let bars: Vec<Value> = u["days"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| {
+            let day: jiff::civil::Date = d["day"].as_str()?.parse().ok()?;
+            let at = day.to_zoned(tz.clone()).ok()?.timestamp().as_millisecond();
+            let mut by = Map::new();
+            for a in d["accounts"].as_array().into_iter().flatten() {
+                if let Some(id) = a["account"].as_str() {
+                    by.insert(id.to_string(), json!(value(a)));
+                }
+            }
+            Some(json!({"at": at, "byAccount": by}))
+        })
+        .collect();
+    let mut out = Map::new();
+    for (k, v) in [
+        ("figures", json!(true)),
+        ("money", json!(money)),
+        (
+            "total",
+            json!(if money {
+                cost
+            } else {
+                total["tokens"].as_f64().unwrap_or(0.0)
+            }),
+        ),
+        ("tokens", json!(total["tokens"].as_i64().unwrap_or(0))),
+        ("turns", json!(turns)),
+        ("chatsInPeriod", json!(total["chats"].as_i64().unwrap_or(0))),
+        ("legend", json!(legend)),
+        ("bars", json!(bars)),
+        ("bucket", json!(86_400_000)),
+        // Not in the log: left out by the page.
+        ("before", Value::Null),
+        ("top", Value::Null),
+        ("ms", Value::Null),
+        ("most", Value::Null),
+        ("accepted", Value::Null),
+        ("reopened", json!(0)),
+        ("projects", Value::Null),
+        ("topChats", Value::Null),
+    ] {
+        out.insert(k.to_string(), v);
+    }
+    Some(out)
+}
+
 /// One closed chat as v2's history list reads it (its `history.chats` entries).
 pub fn history_row(c: &Value) -> Value {
     let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
@@ -335,7 +438,7 @@ pub fn history_row(c: &Value) -> Value {
         "account": s("account"),
         "accountName": s("account"),
         "project": s("project"),
-        "color": CLAUDE_COLOR,
+        "color": fa_chat_pane::pane::agent_color(&s("key")),
         "at": c["lastActivity"].as_u64().unwrap_or(0),
         "ms": 0,
         "open": false,
@@ -428,7 +531,7 @@ pub fn not_started_text(code: &str) -> String {
         "agent_too_slow" => say("ajan geç kaldı", "the agent was too slow"),
         "start_failed" => say("başlatma hatası", "start error"),
         "session_failed" => say("oturum başlatılamadı", "no session opened"),
-        "auto_mode_stuck" => say("otomatik mod açılamadı", "auto mode did not switch"),
+        "auto_mode_stuck" => say("otomatik kipten çıkılamadı", "could not leave auto mode"),
         _ => "",
     };
     let head = say("Başlamadı", "Not started");
@@ -480,7 +583,7 @@ pub fn chat_row(c: &Value) -> Value {
         "toolName": s("toolName"),
         "account": s("account"),
         "accountId": s("account"),
-        "color": CLAUDE_COLOR,
+        "color": fa_chat_pane::pane::agent_color(&s("key")),
         "project": s("project"),
         "since": last,
         "last": last,
@@ -592,9 +695,12 @@ impl Shell {
         })
     }
 
-    /// The history view's data (v2's `areaData.history`): the closed chats and the picked one;
-    /// the hub keeps no spending or turn counts yet, so the period's figures are empty and
-    /// `figures` is false: the page draws none of them, and its period (`days`) filters the list.
+    /// The history view's data (v2's `areaData.history`): the closed chats and the picked one,
+    /// and the period's figures from the hub's token log (`usage.history`, [`Shell::usage`]):
+    /// what was spent (its cost when one was said, else its tokens), the turns, the chats, and
+    /// each day's by account. With no turn logged in the period `figures` is false and the page
+    /// draws none of them. What the log does not keep (the agents' time, the period before,
+    /// the projects, the chats that used most) is null, and the page leaves it out.
     pub fn history_data(&self) -> Value {
         let mut accounts: Vec<(String, u64)> = Vec::new();
         for c in &self.history {
@@ -614,7 +720,7 @@ impl Shell {
             .as_deref()
             .and_then(|k| self.history.iter().find(|c| c["key"] == k))
             .map_or(Value::Null, history_pick);
-        json!({
+        let mut out = json!({
             "chats": self.history.iter().map(history_row).collect::<Vec<_>>(),
             "accounts": accounts,
             "legend": [],
@@ -627,23 +733,16 @@ impl Shell {
                 _ => Value::Null,
             },
             "here": self.here,
-            "money": false,
-            "figures": false,
-            "total": 0,
-            "before": 0,
-            "top": null,
-            "ms": 0,
-            "most": 0,
-            "accepted": null,
-            "reopened": 0,
             "chatsInPeriod": self.history.len(),
-            "turns": 0,
-            "tokens": 0,
-            "bars": [],
-            "bucket": 0,
-            "projects": [],
-            "topChats": [],
-        })
+        });
+        if let Some(fig) = self.usage.as_ref().and_then(usage_figures) {
+            for (k, v) in fig {
+                out[k] = v;
+            }
+        } else {
+            out["figures"] = json!(false);
+        }
+        out
     }
 
     /// The new agent dialog's accounts (its `data.accounts`, `newAccounts`' `accounts`). A
@@ -1545,10 +1644,12 @@ pub fn diff_lines(old_text: &str, new_text: &str) -> (u64, u64) {
 
 /// What a chat's edits changed, file by file (v2's `detail.changes`, the right panel's
 /// "Değişiklikler"): `{path, dir, name, add, del, item}` from the tool items' diffs, the file
-/// changed last first; `dir` is the folder within `cwd` (with its "/", empty at its top) or the
-/// whole one outside it; `item` the id of the item that changed it last (the app's own field:
-/// a click on the row shows that card in the chat).
-pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
+/// changed last first; `dir` is the folder within the chat's (with its "/", empty at its top) or
+/// the whole one outside it; `item` the id of the item that changed it last (the app's own
+/// field: a click on the row shows that card in the chat). `cwds` are the chat's folder as
+/// said, then as its agent may say it (its real path: macOS's `/tmp` is `/private/tmp`); the
+/// first one a path is in is its top.
+pub fn changes(items: &[Value], cwds: &[&str]) -> Vec<Value> {
     // path -> (added, removed, the n of its last change, that item's id)
     let mut files: Vec<(String, u64, u64, u64, Value)> = Vec::new();
     for (i, item) in items.iter().enumerate() {
@@ -1575,14 +1676,15 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
         }
     }
     files.sort_by_key(|f| std::cmp::Reverse(f.3));
-    let top = cwd.trim_end_matches('/');
     files
         .into_iter()
         .map(|(path, add, del, _, item)| {
-            let inside = path
-                .strip_prefix(top)
-                .filter(|r| !top.is_empty() && r.starts_with('/'))
-                .map(|r| &r[1..]);
+            let inside = cwds.iter().find_map(|cwd| {
+                let top = cwd.trim_end_matches('/');
+                path.strip_prefix(top)
+                    .filter(|r| !top.is_empty() && r.starts_with('/'))
+                    .map(|r| &r[1..])
+            });
             let shown = inside.unwrap_or(&path);
             let (dir, name) = match shown.rfind('/') {
                 Some(i) => (&shown[..=i], &shown[i + 1..]),
@@ -1593,9 +1695,11 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
         .collect()
 }
 
-/// A chat's subagents as v2's right panel lists them ("Alt ajanlar"): `{title, steps, state, id}`
-/// from its subagent items, the newest first; `state` is the hub's (running, completed, failed),
-/// `steps` its tool calls and `id` its item's (a click on the row shows its box in the chat).
+/// A chat's subagents as v2's right panel lists them ("Alt ajanlar"): `{title, type, steps,
+/// state, id}` from its subagent items, the newest first; `type` is its agent's ("Explore") when
+/// the title is another, as the chat's box tags it; `state` is the hub's (running, completed,
+/// failed), `steps` its tool calls and `id` its item's (a click on the row shows its box in the
+/// chat).
 pub fn subagents(items: &[Value]) -> Vec<Value> {
     let mut subs: Vec<&Value> = items.iter().filter(|i| i["kind"] == "subagent").collect();
     subs.sort_by_key(|i| std::cmp::Reverse(i["n"].as_u64().unwrap_or(0)));
@@ -1609,8 +1713,13 @@ pub fn subagents(items: &[Value]) -> Vec<Value> {
             let steps = i["toolsTotal"]
                 .as_u64()
                 .unwrap_or_else(|| i["tools"].as_array().map_or(0, |t| t.len() as u64));
+            let kind = i["agentType"]
+                .as_str()
+                .map(str::trim)
+                .filter(|k| !k.is_empty() && *k != title);
             json!({
                 "title": title,
+                "type": kind,
                 "steps": steps,
                 "state": i["state"].as_str().unwrap_or(""),
                 "id": i["id"].clone(),

@@ -14,10 +14,12 @@
 //! - `host_win`: WebView2 through the app's own island host (`fa-island-host`), which makes
 //!   the web views on a thread of its own; the watchdog counts a creation for as long as it
 //!   lasts, and the pages' messages as they are handled on the UI thread.
+//! - `mail`: the pages' messages, answered within each frame's budget.
 //! - `app`: the GPUI window, the scene and the report.
 
 pub mod args;
 pub mod fault;
+pub mod mail;
 pub mod truth;
 
 #[cfg(target_os = "linux")]

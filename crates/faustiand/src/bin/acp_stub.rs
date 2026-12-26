@@ -43,6 +43,9 @@
 //! ("Claude Max"), "auth-api-key" an API key, "auth-none" signed out; the prompt is answered as
 //! ever after.
 //!
+//! What a turn spent: a prompt containing "spend" sends a `usage_update` whose `cost` (the
+//! session's so far, in USD) grows by 0.25, and its answer says `usage` (100 in, 20 out, 120).
+//!
 //! The usage limit: a prompt containing "hit-limit" is answered (as an ordinary end of turn)
 //! "You've hit your limit · resets 7pm (Europe/Istanbul)"; one containing "quota-error" fails its
 //! turn with "Claude AI usage limit reached|1767225600". Claude Code's rate limit events, as
@@ -56,6 +59,9 @@
 //! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
 //! output in a console fence) and an edit (one `tool_call`, completed, with a diff and where).
+//! One containing "edit-here" edits `src/topla.py` in its own folder, said as the real path its
+//! process works in (`/private/var/…` on macOS where the folder was given as `/var/…`), as
+//! Claude's adapter says it.
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens). One containing "commands?" sends an
@@ -153,6 +159,8 @@ fn main() {
     let mut effort = "medium".to_string();
     // The MCP servers its session was given.
     let mut servers: Vec<Value> = Vec::new();
+    // What its session has cost so far ("spend").
+    let mut spent = 0.0f64;
     let stuck = here.to_string_lossy().contains("stuck-mode");
     if here.to_string_lossy().contains("auto-mode") || stuck {
         mode = "bypassPermissions".into();
@@ -191,12 +199,18 @@ fn main() {
                 }
                 match signed_in_as() {
                     Some(("none", label)) => {
-                        send(
-                            &json!({"jsonrpc": "2.0", "method": "_auth/status_update", "params": {"authStatus": {"kind": "none", "label": label}}}),
-                        );
-                        send(
-                            &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication required"}}),
-                        );
+                        let status = json!({"jsonrpc": "2.0", "method": "_auth/status_update", "params": {"authStatus": {"kind": "none", "label": label}}});
+                        let refused = json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication required"}});
+                        // `stub-auth-late` in the account folder: the refusal first, what it is
+                        // signed in as a second later (as a client may see the two in either order).
+                        if auth_late() {
+                            send(&refused);
+                            std::thread::sleep(std::time::Duration::from_secs(1)); // sleep-ok: the late status is the case under test
+                            send(&status);
+                        } else {
+                            send(&status);
+                            send(&refused);
+                        }
                         continue;
                     }
                     Some((kind, label)) => send(
@@ -513,6 +527,16 @@ fn main() {
                         "content": [{"type": "diff", "path": "/work/notes.md", "oldText": "old", "newText": "new"}]}),
                     );
                 }
+                if cue.contains("edit-here") {
+                    let path = here.join("src").join("topla.py").display().to_string();
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_here", "title": "Edit topla.py",
+                        "kind": "edit", "status": "completed",
+                        "rawInput": {"file_path": path, "old_string": "", "new_string": "def topla(a, b):\n    return a + b"},
+                        "locations": [{"path": path, "line": 1}],
+                        "content": [{"type": "diff", "path": path, "oldText": "", "newText": "def topla(a, b):\n    return a + b"}]}),
+                    );
+                }
                 if cue.contains("tool-error") {
                     up(
                         json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_fail", "title": "`cargo build`",
@@ -597,7 +621,18 @@ fn main() {
                 } else {
                     "end_turn"
                 };
-                send(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": stop}}));
+                let mut result = json!({"stopReason": stop});
+                if cue.contains("spend") {
+                    spent += 0.25;
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
+                            "cost": {"amount": spent, "currency": "USD"}}}}),
+                    );
+                    result["usage"] =
+                        json!({"inputTokens": 100, "outputTokens": 20, "totalTokens": 120});
+                }
+                send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
             }
             _ => send(
                 &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "not here"}}),
@@ -673,6 +708,13 @@ fn signed_in_as() -> Option<(&'static str, &'static str)> {
         return Some(("api_key", "Anthropic API key"));
     }
     Some(("none", "Not logged in"))
+}
+
+/// The account folder (`CLAUDE_CONFIG_DIR`) has `stub-auth-late`: [`signed_in_as`]'s "none" comes
+/// after the refusal.
+fn auth_late() -> bool {
+    std::env::var_os("CLAUDE_CONFIG_DIR")
+        .is_some_and(|d| PathBuf::from(d).join("stub-auth-late").exists())
 }
 
 fn write_in_scratch(dir: &str, name: &str, body: &str) {

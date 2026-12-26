@@ -844,6 +844,43 @@ impl Chat {
         }
     }
 
+    /// The chat could not be written to its file (`error`, the system's words: no content): said
+    /// once (`not_saved`), until it is written again ([`Chat::saved_again`]). Meanwhile it is
+    /// kept as it is while the hub runs, and each change tries again.
+    pub fn not_saved(&mut self, error: &str) {
+        if self.open_not_saved().is_some() {
+            return;
+        }
+        self.notice(&Notice::new(
+            "not_saved",
+            json!({"error": error}),
+            format!(
+                "This chat could not be saved ({error}). It is kept while the hub runs and \
+                 saved once its data folder can be written again."
+            ),
+        ));
+    }
+
+    /// Whether the chat is said not to be saved ([`Chat::not_saved`]) and that holds still.
+    pub fn save_failing(&self) -> bool {
+        self.open_not_saved().is_some()
+    }
+
+    /// The chat was written again: its `not_saved` notice gets `resolved: true`.
+    pub fn saved_again(&mut self) {
+        if let Some(n) = self.open_not_saved() {
+            self.update_item(n, |item| {
+                item.insert("resolved".into(), json!(true));
+            });
+        }
+    }
+
+    fn open_not_saved(&self) -> Option<usize> {
+        self.items.iter().rposition(|i| {
+            i["kind"] == "notice" && i["code"] == "not_saved" && i.get("resolved").is_none()
+        })
+    }
+
     /// Adds an item made of `fields` (its `kind` and the rest; `id`, `n`, `rev` and `time` are
     /// set here); its `n` and `id`.
     pub fn add_item(&mut self, fields: Map<String, Value>) -> (usize, String) {

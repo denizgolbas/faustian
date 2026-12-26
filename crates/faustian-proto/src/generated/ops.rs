@@ -395,7 +395,7 @@ pub struct AgentStartArgs {
     /// The first message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
-    /// The chat's name (Chat N by default).
+    /// The chat's name (Chat N by default; Sohbet N in a hub started with FAUSTIAN_LANG=tr).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nickname: Option<String>,
     /// The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value).
@@ -898,7 +898,7 @@ pub struct ChatHandoverArgs {
     pub chat: String,
     /// The account to go on with (accounts.list id), not the chat's own.
     pub account: String,
-    /// The new chat's nickname (Chat N when not given).
+    /// The new chat's nickname (Chat N when not given; Sohbet N in a hub started with FAUSTIAN_LANG=tr).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nickname: Option<String>,
     /// transcript (the default): the new chat starts from the old one's transcript; it uses nothing of the old chat's account. summary: the old chat's agent writes a handover in a turn the old chat shows (a user item labeled Handover asks for it), and the new chat starts from it once that turn ends; when the old chat's account is at its limit or its agent cannot answer, the new chat gets the transcript and summarizes it itself.
@@ -1006,6 +1006,48 @@ pub struct UsageHistoryArgs {
     /// 1, 7 (the default) or 30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub days: Option<u64>,
+}
+
+/// `usage.history` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageHistoryData {
+    /// The days given: 1, 7 or 30 (another days asked for gives 7).
+    pub span: i64,
+    pub days: Vec<UsageHistoryDataDays>,
+    /// The accounts that spent in the span.
+    pub accounts: Vec<UsageHistoryDataAccounts>,
+    pub total: UsageHistoryDataTotal,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageHistoryDataDaysAccounts {
+    pub account: String,
+    pub cost: f64,
+    pub tokens: i64,
+    pub turns: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageHistoryDataDays {
+    /// YYYY-MM-DD
+    pub day: String,
+    pub accounts: Vec<UsageHistoryDataDaysAccounts>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageHistoryDataAccounts {
+    pub id: String,
+    pub name: String,
+    pub tool: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageHistoryDataTotal {
+    pub cost: f64,
+    pub tokens: i64,
+    pub turns: i64,
+    /// How many chats spent in the span.
+    pub chats: i64,
 }
 
 /// `projects.list` arguments.
@@ -3059,7 +3101,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "account", kind: "string", required: true, cli: false, description: "The account's id or label (from list_accounts)." },
             ArgInfo { name: "folder", kind: "string", required: true, cli: false, description: "The folder the agent works in." },
             ArgInfo { name: "prompt", kind: "string", required: false, cli: false, description: "The first message." },
-            ArgInfo { name: "nickname", kind: "string", required: false, cli: false, description: "The chat's name (Chat N by default)." },
+            ArgInfo { name: "nickname", kind: "string", required: false, cli: false, description: "The chat's name (Chat N by default; Sohbet N in a hub started with FAUSTIAN_LANG=tr)." },
             ArgInfo { name: "model", kind: "string", required: false, cli: false, description: "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value)." },
             ArgInfo { name: "effort", kind: "string", required: false, cli: false, description: "The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option." },
             ArgInfo { name: "mode", kind: "string", required: false, cli: false, description: "The mode to start in (such as plan): a choice value of its mode option; not one that acts without asking." },
@@ -3497,7 +3539,7 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "account", kind: "string", required: true, cli: false, description: "The account to go on with (accounts.list id), not the chat's own." },
-            ArgInfo { name: "nickname", kind: "string", required: false, cli: false, description: "The new chat's nickname (Chat N when not given)." },
+            ArgInfo { name: "nickname", kind: "string", required: false, cli: false, description: "The new chat's nickname (Chat N when not given; Sohbet N in a hub started with FAUSTIAN_LANG=tr)." },
             ArgInfo { name: "way", kind: "string", required: false, cli: false, description: "transcript (the default): the new chat starts from the old one's transcript; it uses nothing of the old chat's account. summary: the old chat's agent writes a handover in a turn the old chat shows (a user item labeled Handover asks for it), and the new chat starts from it once that turn ends; when the old chat's account is at its limit or its agent cannot answer, the new chat gets the transcript and summarizes it itself." },
         ],
         has_data: true,
@@ -3604,7 +3646,7 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "days", kind: "integer", required: false, cli: false, description: "1, 7 (the default) or 30." },
         ],
-        has_data: false,
+        has_data: true,
     },
     OpInfo {
         name: "projects.list",

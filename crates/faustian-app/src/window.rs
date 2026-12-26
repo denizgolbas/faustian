@@ -26,8 +26,8 @@ use faustian_app::seen::Seen;
 use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, lang, shell};
 use faustian_hub_client::Account;
 use gpui::{
-    Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Render, Styled, Window,
-    div, px, rgb,
+    Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+    Styled, Window, div, px, rgb,
 };
 use s1_bridge::{envelope::Envelope, origin::Platform, session::Inbound};
 use serde_json::json;
@@ -40,15 +40,44 @@ mod focus_glue;
 pub(crate) mod menus;
 
 const ISLAND_BG: u32 = 0x0e0e11;
+/// Behind the islands and the top bar's line: v2's `--bg0`.
+const WINDOW_BG: u32 = 0x08080a;
+/// The top bar, as v2's title bar: `--top1`, a line under it (`--line` over it), its text
+/// `--tx` and `--tx3`.
+const TOP_BAR_BG: u32 = 0x0c0c0f;
+const TOP_BAR_LINE: u32 = 0x1b1b1e;
+const TOP_BAR_DIM: u32 = 0x6c6c78;
+/// A top bar button, as v2's: `--bg3` with a `--line2` edge.
+const BUTTON_BG: u32 = 0x1b1b21;
+const BUTTON_EDGE: u32 = 0x2a2a30;
+/// On macOS the top bar is the title bar ([`crate::mac`] hides the system's): the window's
+/// buttons sit at its left, in this much room.
+const TRAFFIC_LIGHTS: f32 = 78.0;
 /// The window's tick while it is active, or something is under way ([`AppWindow::ticks_often`]),
 /// or for [`LINGER`] after something came ([`faustian_app::wake`]).
 const TICK: Duration = Duration::from_millis(16);
-/// The tick otherwise (the window in the background or hidden, nothing under way): what comes
-/// for the window wakes it at once, so this only paces what nothing tells it of (the host's
-/// page restarts, a moved window's place).
+/// The tick otherwise on macOS ([`tick_wait`]; the window in the background or hidden, nothing
+/// under way): what comes for the window wakes it at once, so this only paces what nothing
+/// tells it of (the host's page restarts, a moved window's place).
 const IDLE_TICK: Duration = Duration::from_secs(1);
 /// How long the tick stays at [`TICK`] after a wake: an answer is often followed by more.
 const LINGER: Duration = Duration::from_millis(500);
+
+/// Whether what comes wakes the tick ([`faustian_app::wake`]): on macOS only. On Windows and
+/// Linux the tick is a plain [`TICK`], as before wakes came: there the pages were seen not to
+/// keep up with a woken tick (Windows' drive tests timed out on page answers with wakes, and
+/// passed without them).
+const WAKES: bool = cfg!(target_os = "macos");
+
+/// The tick's wait now: [`TICK`] while the window ticks often or for [`LINGER`] after a wake,
+/// else [`IDLE_TICK`], on macOS. On Windows and Linux it stays at [`TICK`] ([`WAKES`]).
+fn tick_wait(often: bool, lingering: bool) -> Duration {
+    if often || lingering || !cfg!(target_os = "macos") {
+        TICK
+    } else {
+        IDLE_TICK
+    }
+}
 /// The colour of the focus ring on a native stop.
 const FOCUS_RING: u32 = 0xffd60a;
 
@@ -464,20 +493,22 @@ impl AppWindow {
         .detach();
         // The pages' messages and drops wake the tick (the hub thread and the panes do it
         // themselves, the driver too).
-        fa_island_host::on_report(faustian_app::wake::wake);
+        if WAKES {
+            fa_island_host::on_report(faustian_app::wake::wake);
+        }
         cx.spawn_in(window, async move |this, cx| {
             // At TICK at first, while the window ticks often, and for LINGER after each wake.
             let (mut often, mut linger) = (true, Instant::now() + LINGER);
             loop {
-                let wait = if often || Instant::now() < linger {
-                    TICK
+                let wait = tick_wait(often, Instant::now() < linger);
+                if WAKES {
+                    tokio::select! {
+                        biased;
+                        _ = faustian_app::wake::woken() => linger = Instant::now() + LINGER,
+                        _ = cx.background_executor().timer(wait) => {}
+                    }
                 } else {
-                    IDLE_TICK
-                };
-                tokio::select! {
-                    biased;
-                    _ = faustian_app::wake::woken() => linger = Instant::now() + LINGER,
-                    _ = cx.background_executor().timer(wait) => {}
+                    cx.background_executor().timer(wait).await;
                 }
                 let Ok(window_often) = this.update_in(cx, |this, window, cx| {
                     this.tick(window, cx);
@@ -560,7 +591,7 @@ impl AppWindow {
     /// Whether the window ticks at [`TICK`] now: it is active (a click or a key may move the
     /// focus, which [`Self::focus_tick`] reads), or something it steps by time is under way (a
     /// page not ready yet, the close question, a freezing chat, a smoke run). Else it waits for
-    /// a wake, or [`IDLE_TICK`].
+    /// a wake, or [`tick_wait`]'s idle tick.
     fn ticks_often(&self, window: &Window) -> bool {
         let chat = self.chat.as_ref();
         window.is_window_active()
@@ -951,6 +982,13 @@ impl AppWindow {
 
     /// A top bar account button: the pane starts an agent in the app's folder.
     fn start_chat(&mut self, account: String, cx: &mut Context<Self>) {
+        self.ask_start_chat(account);
+        cx.notify();
+    }
+
+    /// [`Self::start_chat`] without drawing the window again (a key's action: the next tick
+    /// draws it).
+    pub(crate) fn ask_start_chat(&mut self, account: String) {
         self.status = if lang::turkish() {
             format!("{account} ile sohbet başlıyor")
         } else {
@@ -962,7 +1000,6 @@ impl AppWindow {
             prompt: None,
             nickname: None,
         }));
-        cx.notify();
     }
 
     /// What the shell pane asks of the window.
@@ -1663,6 +1700,10 @@ impl Render for AppWindow {
             })
             .collect();
         let title = self.focus_state.handle(faustian_app::focus::TITLE, cx);
+        // The ring on a stop of the top bar once the keyboard moved focus, not before (the
+        // window starts on the title) and not after a click.
+        let keyed = self.focus_state.keyed;
+        let ring = move |own: u32| if keyed { FOCUS_RING } else { own };
         // Drawn with a chat open too: each starts a new chat with its account, beside the
         // app's name.
         let buttons: Vec<_> = ids
@@ -1674,17 +1715,23 @@ impl Render for AppWindow {
                 drive::tag(div(), test_id, &text)
                     .track_focus(&stop)
                     .px_2()
-                    .py_1()
+                    .py_0p5()
                     .rounded_md()
                     .border_1()
-                    .border_color(rgb(0x3a3d47))
-                    .focus(|style| style.border_color(rgb(FOCUS_RING)))
-                    .bg(rgb(0x3a3d47))
+                    .border_color(rgb(BUTTON_EDGE))
+                    .focus(move |style| style.border_color(rgb(ring(BUTTON_EDGE))))
+                    .bg(rgb(BUTTON_BG))
                     .cursor_pointer()
                     .child(text)
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| this.start_chat(id.clone(), cx)),
+                        cx.listener(move |this, _, _, cx| {
+                            // Not a drag of the window (the top bar's own press); a click,
+                            // so no ring.
+                            cx.stop_propagation();
+                            this.focus_state.keyed = false;
+                            this.start_chat(id.clone(), cx)
+                        }),
                     )
             })
             .collect();
@@ -1727,7 +1774,7 @@ impl Render for AppWindow {
                         .rounded_md()
                         .border_1()
                         .border_color(rgb(0x5a2f33))
-                        .focus(|style| style.border_color(rgb(FOCUS_RING)))
+                        .focus(move |style| style.border_color(rgb(ring(0x5a2f33))))
                         .bg(rgb(0x5a2f33))
                         .text_color(rgb(0xf2f2f2))
                         .cursor_pointer()
@@ -1818,10 +1865,14 @@ impl Render for AppWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0x1e1f24))
-            .text_color(rgb(0xf2f2f2))
+            .bg(rgb(WINDOW_BG))
+            .text_color(rgb(0xededf2))
             .track_focus(&self.focus_state.root)
             .on_key_down(cx.listener(Self::focus_key))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.focus_state.keyed = false),
+            )
             .child(
                 div()
                     .h(px(TOP_BAR_HEIGHT))
@@ -1829,8 +1880,26 @@ impl Render for AppWindow {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .px_3()
-                    .bg(rgb(0x2a2c33))
+                    .pl(px(if cfg!(target_os = "macos") {
+                        TRAFFIC_LIGHTS
+                    } else {
+                        12.0
+                    }))
+                    .pr_3()
+                    .bg(rgb(TOP_BAR_BG))
+                    .border_b_1()
+                    .border_color(rgb(TOP_BAR_LINE))
+                    // macOS: the top bar is the title bar, so it moves the window, and a double
+                    // click does what the system's setting says (zoom or minimize).
+                    .on_mouse_down(MouseButton::Left, |e, window, _| {
+                        if cfg!(target_os = "macos") {
+                            if e.click_count >= 2 {
+                                window.titlebar_double_click();
+                            } else {
+                                window.start_window_move();
+                            }
+                        }
+                    })
                     .child(
                         div()
                             .flex()
@@ -1845,8 +1914,9 @@ impl Render for AppWindow {
                                     .px_1()
                                     .rounded_md()
                                     .border_1()
-                                    .border_color(rgb(0x2a2c33))
-                                    .focus(|style| style.border_color(rgb(FOCUS_RING)))
+                                    .border_color(rgb(TOP_BAR_BG))
+                                    .focus(move |style| style.border_color(rgb(ring(TOP_BAR_BG))))
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .child("Faustian"),
                             )
                             .children(buttons),
@@ -1856,7 +1926,7 @@ impl Render for AppWindow {
                             .flex()
                             .gap_3()
                             .text_xs()
-                            .text_color(rgb(0xa0a4ad))
+                            .text_color(rgb(TOP_BAR_DIM))
                             .child({
                                 let text = hub::status_text(self.hub_state.as_ref());
                                 drive::tag(div(), "app.label.hub".into(), &text).child(text)
@@ -1884,6 +1954,22 @@ mod tests {
     use s1_bridge::origin;
 
     use super::*;
+
+    /// The tick is at TICK while the window ticks often or lingers after a wake; idle, it slows
+    /// to IDLE_TICK on macOS only, and stays at TICK on Windows and Linux, where nothing wakes
+    /// it either.
+    #[test]
+    fn an_idle_tick_slows_on_macos_only() {
+        assert_eq!(WAKES, cfg!(target_os = "macos"));
+        assert_eq!(tick_wait(true, false), TICK);
+        assert_eq!(tick_wait(false, true), TICK);
+        let idle = if cfg!(target_os = "macos") {
+            IDLE_TICK
+        } else {
+            TICK
+        };
+        assert_eq!(tick_wait(false, false), idle);
+    }
 
     /// Both pages as the window hands them to the island host (the same one on every OS):
     /// each serves its own start page and not the other island's, under a CSP that lets

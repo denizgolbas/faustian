@@ -165,6 +165,8 @@ enum Waiting {
     /// `team.stop` for this chat.
     TeamStop(String),
     History,
+    /// `usage.history` for the history's figures, for this period.
+    Usage(u32),
     /// `chats.search` for the history's search box, for this text.
     Search(String),
     /// `then`: then hand it to this account (`chat.handover`).
@@ -736,12 +738,23 @@ impl ShellPane {
         out
     }
 
-    /// Changes the view; the history is fetched again each time it opens.
+    /// The hub's token log for the history's period (`usage.history`), its figures.
+    fn read_usage(&mut self) -> Out {
+        let days = self.shell.days;
+        self.call(
+            "usage.history",
+            json!({ "days": days }),
+            Waiting::Usage(days),
+        )
+    }
+
+    /// Changes the view; the history is fetched again each time it opens, its figures too.
     pub fn route(&mut self, route: Route) -> Vec<Out> {
         self.shell.route = route;
         let mut out: Vec<Out> = self.state().into_iter().collect();
         if route == Route::History {
             out.push(self.call("chats.history", json!({}), Waiting::History));
+            out.push(self.read_usage());
         }
         out
     }
@@ -972,7 +985,11 @@ impl ShellPane {
             }
             Ask::HistoryDays(days) => {
                 self.shell.days = days;
-                self.state().into_iter().collect()
+                // The figures are the period's: those of another are not drawn meanwhile.
+                self.shell.usage = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.read_usage());
+                out
             }
             Ask::HistorySearch(text) => {
                 if text == self.shell.search {
@@ -1095,10 +1112,19 @@ impl ShellPane {
                             };
                             return vec![self.call("chat.page", args, more)];
                         }
-                        let cwd = self.row(&chat)["folder"].as_str().unwrap_or("").to_string();
+                        // A chat with no folder works in the home. Its agent says its paths
+                        // from the real folder it works in, which may be another path for it.
+                        let cwd = match self.row(&chat)["folder"].as_str() {
+                            Some(f) if !f.is_empty() => f.to_string(),
+                            _ => self.home.clone().unwrap_or_default(),
+                        };
+                        let real = std::fs::canonicalize(&cwd)
+                            .ok()
+                            .and_then(|p| p.to_str().map(str::to_string))
+                            .unwrap_or_default();
                         self.shell.detail = state::detail(
                             &chat,
-                            state::changes(&items, &cwd),
+                            state::changes(&items, &[&cwd, &real]),
                             state::subagents(&items),
                         );
                         self.changes_read = Some((chat, at));
@@ -1141,6 +1167,12 @@ impl ShellPane {
                     }
                     // The history stays as it was.
                     (Waiting::History, Err(_)) => vec![],
+                    // Only the figures of the period shown now; without them none are drawn.
+                    (Waiting::Usage(days), Ok(v)) if days == self.shell.days => {
+                        self.shell.usage = Some(v);
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::Usage(_), _) => vec![],
                     // Only the answer for what the box holds now; one for an older text is
                     // dropped. Without an answer the page's own filter stays.
                     (Waiting::Search(text), Ok(v)) if text == self.shell.search => {

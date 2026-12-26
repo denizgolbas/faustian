@@ -467,11 +467,7 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
         )?;
 
         // The second, from the shell's new agent dialog (⌘Enter starts it).
-        let t1 = last_seq()?;
-        shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-             .find((x) => x.textContent.includes('Yeni ajan')); b.click(); return true;",
-        )?;
+        let t1 = Driven { c: &c }.new_agent_clicked()?;
         call(
             "island.wait_for",
             json!({"island": "shell", "selector": "textarea.txt", "timeout_ms": WAIT_MS}),
@@ -611,7 +607,7 @@ const ACTIVE_JS: &str = "const a = document.activeElement; \
        text: a.textContent.trim(), checked: a.getAttribute('aria-checked'), \
        inDialog: !!(m && m.contains(a)), dialog: !!m };";
 
-/// The new agent dialog without a mouse: ⌘J opens it from the chat and it takes the keyboard;
+/// The new agent dialog without a mouse: ⌘N opens it from the chat and it takes the keyboard;
 /// Tab goes round inside it and stops at the choices v2 draws as plain elements (the account,
 /// the folder, the segments); Enter picks one and focus stays on it though the dialog is
 /// drawn again; Escape closes it and the keyboard is back where it was. Opened from its
@@ -623,10 +619,7 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
 
         // From its button in the list's column (a click is the browser's Enter on a focused
         // button): Escape puts focus back on the button.
-        d.shell(
-            "const b = [...document.querySelectorAll('#root .inbox button')]\
-             .find((x) => x.textContent.includes('Yeni ajan')); b.focus(); b.click(); return true;",
-        )?;
+        d.new_agent()?;
         d.there("shell", "textarea.txt")?;
         let a = d.shell(ACTIVE_JS)?;
         assert_eq!(a["tag"], "TEXTAREA", "the dialog did not take focus: {a}");
@@ -641,7 +634,7 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
         let t = d.owner(t, "chat")?;
 
         // ⌘⌥J in the chat (the key the search box names): the keyboard goes to the shell page,
-        // into that box; Escape there is the page's, and ⌘J from the chat goes on below.
+        // into that box; Escape there is the page's, and ⌘N from the chat goes on below.
         assert_eq!(
             d.chat(&press("j", "KeyJ", "metaKey: true, altKey: true,"))?,
             true
@@ -656,9 +649,9 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
         assert_eq!(d.shell(&press("F6", "F6", ""))?, true);
         let t = d.owner(t, "chat")?;
 
-        // ⌘J in the chat (the key the button names; ⌘N does the same): the dialog opens in
-        // the shell page, which gets the keyboard.
-        assert_eq!(d.chat(&press("j", "KeyJ", "metaKey: true,"))?, true);
+        // ⌘N in the chat (the key the button names, as design/KLAVYE.md has it; ⌘J does the
+        // same for now): the dialog opens in the shell page, which gets the keyboard.
+        assert_eq!(d.chat(&press("n", "KeyN", "metaKey: true,"))?, true);
         d.event("new_agent_dialog", t)?;
         d.there("shell", "textarea.txt")?;
         let t = d.owner(t, "shell:inbox")?;
@@ -730,6 +723,35 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
         d.owner(t, "chat")?;
         assert_eq!(d.shell(ACTIVE_JS)?["dialog"], false);
         assert_eq!(d.chat(FOCUSED_JS)?, "input", "the composer is not focused");
+        Ok(())
+    });
+}
+
+/// ⌘J from a chat starts another one with the defaults (design/KLAVYE.md: a new chat, as in
+/// v2), not the new agent dialog (⌘N): the new chat is shown in the list, and its composer has
+/// the keyboard.
+#[test]
+fn cmd_j_starts_a_chat_with_the_defaults() {
+    driven(|d| {
+        let t = d.start_chat()?;
+        assert_eq!(d.chat(&press("j", "KeyJ", "metaKey: true,"))?, true);
+        let started = said(d, "chat_started", t)?;
+        d.event("chat_ready", t)?;
+        // The keyboard goes back to the chat, before or after it is ready.
+        let at = d.event("chat_started", t)?;
+        d.owner(at, "chat")?;
+        let since = d.call("events", json!({"after": t}))?;
+        assert!(
+            !since.to_string().contains("new_agent_dialog"),
+            "⌘J opened the dialog: {started}"
+        );
+        // Both chats are listed; the new one is shown.
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .inbox", "until":
+                "return document.querySelectorAll('#root .inbox .list > .it').length === 2 || null;",
+                "timeout_ms": WAIT_MS}),
+        )?;
         Ok(())
     });
 }
@@ -1024,18 +1046,8 @@ fn a_team_chats_menu_is_walked_with_the_keyboard() {
     driven(|d| {
         d.event("hub_ready", 0)?;
         d.event("ready", 0)?;
-        // A chat with its team on, from the new agent dialog (whose button is there once the
-        // page drew its list's column).
-        d.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": "#root .inbox", "text": "Yeni ajan",
-                "timeout_ms": WAIT_MS}),
-        )?;
-        let t = d.last_seq()?;
-        d.shell(
-            "const b = [...document.querySelectorAll('#root button')]\
-               .find((x) => x.textContent.includes('Yeni ajan')); b.click(); return true;",
-        )?;
+        // A chat with its team on, from the new agent dialog.
+        let t = d.new_agent_clicked()?;
         d.there("shell", ".na-modal .team [role=switch]")?;
         d.shell(
             "document.querySelector('.na-modal .team [role=switch]').click(); \
@@ -1384,6 +1396,41 @@ fn the_chat_pages_menus_are_walked_with_the_keyboard() {
                a.getAttribute('aria-expanded'), getComputedStyle(body).display !== 'none'];",
         )?;
         assert_eq!(sub, json!([true, "button", "true", true]), "{sub}");
+        Ok(())
+    });
+}
+
+/// The ring on a stop of the top bar is drawn once the keyboard moved focus (Tab to the account
+/// button), and not after a click, as a page's `:focus-visible`: the window starts on the
+/// title, and a ring there before any key was pressed was only noise.
+#[test]
+fn the_focus_ring_is_drawn_once_the_keyboard_moves_focus() {
+    /// The ring's yellow (window.rs's `FOCUS_RING`, #ffd60a) in the window's own frame.
+    fn ring_pixels(d: &Driven, name: &str) -> Result<usize, String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let path = dir.path().join(format!("{name}.png"));
+        d.call("window.render", json!({"path": path}))?;
+        let img = image::open(&path).map_err(|e| e.to_string())?.to_rgba8();
+        Ok(img
+            .pixels()
+            .filter(|p| p[0] > 0xf0 && (0xc8..0xe4).contains(&p[1]) && p[2] < 0x30)
+            .count())
+    }
+    driven(|d| {
+        d.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.button.account-claude", "exists": true},
+                "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(ring_pixels(d, "start")?, 0, "a ring before any key");
+        let t = d.last_seq()?;
+        d.key("tab")?;
+        d.owner(t, "account:claude")?;
+        assert!(ring_pixels(d, "tab")? > 0, "no ring after Tab");
+        let t = d.last_seq()?;
+        d.call("click", json!({"test_id": "app.label.title"}))?;
+        d.owner(t, "title")?;
+        assert_eq!(ring_pixels(d, "click")?, 0, "a ring after a click");
         Ok(())
     });
 }

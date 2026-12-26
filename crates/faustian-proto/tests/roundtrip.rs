@@ -117,6 +117,18 @@ fn the_op_table_is_complete() {
     assert_eq!(SCHEMA_HASH.len(), 64);
     // Every op has a cli block (ops_coverage).
     assert!(OPS.iter().all(|o| !matches!(o.cli, Cli::None(""))));
+    // A new chat's default name is in the hub's language (FAUSTIAN_LANG).
+    let nickname = op("agent.start")
+        .unwrap()
+        .args
+        .iter()
+        .find(|a| a.name == "nickname")
+        .unwrap();
+    assert!(
+        nickname.description.contains("Sohbet N"),
+        "{}",
+        nickname.description
+    );
 }
 
 #[test]
@@ -139,6 +151,23 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
         "closed": [{"id": "c2", "role": "cli", "name": "x", "code": "TOO_SLOW", "connectedMs": 31000}]
     });
     same::<HubMetricsData>(&sample, "hub.metrics");
+}
+
+#[test]
+fn usage_history_is_typed_and_checked() {
+    let h = op("usage.history").unwrap();
+    assert!(h.has_data);
+    let sample = serde_json::json!({
+        "span": 1,
+        "days": [{"day": "2026-12-26",
+            "accounts": [{"account": "claude", "cost": 0.5, "tokens": 240, "turns": 3}]}],
+        "accounts": [{"id": "claude", "name": "claude", "tool": "claude"}],
+        "total": {"cost": 0.5, "tokens": 240, "turns": 3, "chats": 1}
+    });
+    same::<faustian_proto::generated::ops::UsageHistoryData>(&sample, "usage.history");
+    assert_eq!(check_data("usage.history", Some(&sample)), "");
+    let no_total = serde_json::json!({"span": 1, "days": [], "accounts": []});
+    assert_ne!(check_data("usage.history", Some(&no_total)), "");
 }
 
 #[test]
@@ -437,6 +466,24 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(version.code.as_deref(), Some("adapter_version"));
     assert!(version.args.unwrap()["found"].is_null());
+    // The adapter is v2's install, read only: its folder and the command for v3's own.
+    let v2: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-5b",
+            "text": "using v2's adapter install at /h/.faustian/adapters (read only); install one for v3 with: npm install x",
+            "code": "adapter_from_v2",
+            "args": {"path": "/h/.faustian/adapters", "command": "npm install x"}}))
+        .unwrap();
+    assert_eq!(v2.code.as_deref(), Some("adapter_from_v2"));
+    assert_eq!(v2.args.unwrap()["command"], "npm install x");
+    // The chat could not be written to its file: said once, resolved once it is written again.
+    let unsaved: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-5c",
+            "text": "This chat could not be saved (Permission denied (os error 13)).",
+            "code": "not_saved", "args": {"error": "Permission denied (os error 13)"},
+            "resolved": true}))
+        .unwrap();
+    assert_eq!(unsaved.code.as_deref(), Some("not_saved"));
+    assert_eq!(unsaved.resolved, Some(true));
     // A turn failed because the account's sign-in ended: how to sign in again.
     let again: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-4",

@@ -14,11 +14,18 @@
 //! - with two signed-in accounts, the work folder a repository on `main`:
 //!   - `1-empty.png`: the shell before any chat;
 //!   - `2-chat.png`: a chat opened from the top bar and answered, in the shell's middle column;
+//!   - `2-changes.png`: the chat's edit of a file in its folder, in the right panel's
+//!     "Değişiklikler" by its path within that folder;
+//!   - `2-subagent.png`: a subagent the chat ran, in the right panel's "Alt ajanlar" and in the
+//!     chat;
 //!   - `3-new-agent.png`: the new agent dialog, with the hub's card of the folder the chat works
 //!     in;
 //!   - `4-handover.png`: the chat header's "Devret": the shell's account menu (handover.js),
 //!     the other account to pick;
-//!   - `5-limit.png`: the chat at its usage limit ("Limit doldu", "Başka hesapla").
+//!   - `5-limit.png`: the chat at its usage limit ("Limit doldu", "Başka hesapla");
+//!   - `6-limit-handover.png`: the list's "Başka hesapla": the account menu by that button;
+//!   - `7-team.png`: a team chat whose agent started a helper, its header's "Konuşabilir: 1 ajan";
+//!   - `8-history.png`: the history after a turn that spent: the period's figures by account.
 //!
 //! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them); only then is each
 //! look put together, which is most of a run's time in a debug build (PNGs read, laid over each
@@ -531,9 +538,78 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         // The shell's list has the chat's turn over too (its row says so).
         l.in_shell("#root .list", "Bitti")?;
         l.look("2-chat.png")?;
+        // Each agent its own colour: the list's two avatars differ, and the chat's mark on its
+        // page is drawn in its row's.
+        let colours = l.shell(
+            "return [...document.querySelectorAll('#root .list .it .av')]\
+               .map(a => a.style.getPropertyValue('--c'));",
+        )?;
+        let colours: Vec<&str> = colours
+            .as_array()
+            .map(|c| c.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        assert!(
+            colours.len() == 2 && colours[0] != colours[1],
+            "the list's avatars: {colours:?}"
+        );
+        let mark = l.call(
+            "island.eval",
+            json!({"js": "const v = getComputedStyle(document.documentElement).getPropertyValue('--agent-av'); \
+                const m = v.match(/base64,([^\"')]+)/); return m ? atob(m[1]) : v;"}),
+        )?;
+        assert!(
+            mark.as_str().is_some_and(|m| m.contains(colours[0])),
+            "the chat's mark is not in {}: {mark}",
+            colours[0]
+        );
+
+        // The chat edits a file in its folder, which its agent says by the real path it works
+        // in: the right panel says it within the chat's folder ("src/"), not that whole path.
+        l.call(
+            "island.type",
+            json!({"selector": "#input", "text": "edit-here"}),
+        )?;
+        l.call("island.click", json!({"selector": "#go"}))?;
+        l.in_shell("#root .ctxp .file", "topla.py")?;
+        l.look("2-changes.png")?;
+        let dir = l.shell("return document.querySelector('#root .ctxp .file .p').textContent;")?;
+        assert_eq!(
+            dir, "src/",
+            "the file's folder is not said within the chat's"
+        );
+
+        // The chat runs a subagent: the right panel's "Alt ajanlar" names it as the chat's box
+        // does, its tool calls counted in the same word.
+        l.call(
+            "island.type",
+            json!({"selector": "#input", "text": "run-subagent"}),
+        )?;
+        l.call("island.click", json!({"selector": "#go"}))?;
+        l.call(
+            "island.wait_for",
+            json!({"selector": "#log .sub-head", "text": "Find the start", "timeout_ms": 20000}),
+        )?;
+        let tab = l.shell(
+            "const a = [...document.querySelectorAll('#root .ctxp .aj-tabs a')]\
+               .find(a => a.textContent.startsWith('Alt ajanlar')); \
+             if (a) a.click(); return !!a;",
+        )?;
+        assert_eq!(tab, true, "no \"Alt ajanlar\" tab");
+        l.in_shell("#root .ctxp .fa-sub", "Find the start")?;
+        l.look("2-subagent.png")?;
+        // The chat's box: "A", "Explore", "1 araç"; the panel's row says the same.
+        l.in_shell("#root .ctxp .fa-sub", "Find the startExplore1 araç")?;
 
         // 3. The new agent dialog: it opens on "Ev klasörü", where the chat works; the chat in
         // the repository gives that folder a card, its branch and agents.
+        // (Its button is waited for: the list's column draws it in its own time.)
+        l.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root",
+                "until": "return [...document.querySelectorAll('#root button')]\
+                    .some(b => b.textContent.includes('Yeni ajan')) || null;",
+                "timeout_ms": 20000}),
+        )?;
         let after = l.seq()?;
         let pressed = l.shell(
             "const b = [...document.querySelectorAll('#root button')]\
@@ -578,7 +654,93 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
             json!({"selector": "#log > .tail.outcome.limit", "text": "Limit doldu", "timeout_ms": 20000}),
         )?;
         l.in_shell("#root .ajan .list .it .onward", "Başka hesapla")?;
-        l.look("5-limit.png")
+        // The list's line says when it opens, whole: "Başka hesapla" goes under it if need be.
+        let line = l.shell(
+            "const t = document.querySelector('#root .ajan .list .it .l3 .txt'); \
+             return { text: t.textContent, cut: t.scrollWidth > t.clientWidth };",
+        )?;
+        assert_eq!(line["cut"], false, "the limit's line is cut: {line}");
+        assert!(
+            line["text"].as_str().is_some_and(|t| t.contains("açılır")),
+            "{line}"
+        );
+        l.look("5-limit.png")?;
+
+        // 6. The list's "Başka hesapla": the account menu by that button, in the list's column
+        // (the chat's island covers the middle one), not over across the chat.
+        let clicked = l.shell(
+            "const b = document.querySelector('#root .ajan .list .it .onward'); \
+             if (b) b.click(); return !!b;",
+        )?;
+        assert_eq!(clicked, true, "no \"Başka hesapla\" in the list");
+        l.in_shell(".fa-handover button.o", "claude-2")?;
+        let place = l.shell(
+            "const m = document.querySelector('.fa-handover').getBoundingClientRect(); \
+             const s = document.querySelector('#root .ajan .slot').getBoundingClientRect(); \
+             return { right: m.right, slot: s.left };",
+        )?;
+        assert!(
+            place["right"].as_f64() <= place["slot"].as_f64(),
+            "the menu lies over the chat, away from its button: {place}"
+        );
+        l.look("6-limit-handover.png")?;
+
+        // 7. A team chat from the dialog (on the other account: the first is at its limit) whose
+        // agent starts a helper: its header's team chip says whom it may write to.
+        l.shell(
+            "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); \
+             return 'ok';",
+        )?;
+        let after = l.seq()?;
+        let pressed = l.shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        l.event("new_agent_dialog", after)?;
+        l.in_shell(".na-modal .team [role=switch]", "")?;
+        let started = l.shell(
+            "const acc = [...document.querySelectorAll('.na-modal .nacc')]\
+               .find(a => a.textContent.includes('claude-2')); \
+             if (!acc) return 'no account'; acc.click(); \
+             document.querySelector('.na-modal .team [role=switch]').click(); \
+             const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; \
+             ta.value = 'team-call start_agent {\"prompt\": \"yardım\"}'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        l.event("chat_ready", after)?;
+        l.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "[team start_agent: ", "timeout_ms": 20000}),
+        )?;
+        l.in_shell("#root .ajan .chead .fa-team", "Konuşabilir: 1 ajan")?;
+        l.look("7-team.png")?;
+
+        // 8. A turn that spent (the stand-in's "spend": its tokens and cost), then the history:
+        // the period's figures from the hub's token log, tiles and a chart by account.
+        l.call(
+            "island.type",
+            json!({"selector": "#input", "text": "spend"}),
+        )?;
+        l.call("island.click", json!({"selector": "#go"}))?;
+        l.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "echo: spend", "timeout_ms": 20000}),
+        )?;
+        let opened = l.shell(
+            "const b = document.querySelector('#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]'); \
+             if (!b) return 'none'; b.click(); return 'opened';",
+        )?;
+        assert_eq!(opened, "opened", "no history button");
+        l.in_shell("#root .hs-cen .tiles", "harcama")?;
+        l.in_shell("#root .hs-cen .chart .bc", "")?;
+        l.in_shell("#root .hs-cen .row .chip", "Bu bilgisayar")?;
+        l.look("8-history.png")
     })();
     l.end(steps);
 }

@@ -10,7 +10,8 @@
 //!   island work on the UI thread; the frames drawn meanwhile are reported apart, and the
 //!   scene judges the longest of them (`app.rs`, `CREATION_FRAME_MS`);
 //! - `ipc`: a page's message, taken from the island's inbox once a frame and handled here,
-//!   which is island work on the UI thread like every host call.
+//!   which is island work on the UI thread like every host call. As many as fit the frame's
+//!   budget are handled in it, the rest in the next frames, in order (`sched::Spread`).
 //!
 //! The islands' web views follow elements laid out in the scene's root view
 //! ([`Hosts::frame_hook`]), as in the app's window.
@@ -25,7 +26,7 @@ use std::{
 };
 
 use fa_island_host::{Incoming, Reports, Spec, win::Web};
-use fa_islands::watchdog::Watchdog;
+use fa_islands::{sched::Spread, watchdog::Watchdog};
 use gpui::AnyElement;
 use s1_bridge::{
     assets::Asset,
@@ -87,6 +88,8 @@ struct Inner {
     ctl: Arc<Mutex<Controller>>,
     wd: Rc<RefCell<Watchdog>>,
     views: RefCell<HashMap<usize, Held>>,
+    /// What the pages said that waits for a frame with room ([`Spread`]).
+    mail: RefCell<Spread<(usize, Incoming)>>,
     errors: RefCell<Vec<String>>,
 }
 
@@ -115,31 +118,32 @@ impl Inner {
                     .push(format!("WebView2 island {id} could not be created: {e}"));
             }
         }
-        let mail: Vec<(usize, Vec<Incoming>)> = self
+        let mail: Vec<(usize, Incoming)> = self
             .views
             .borrow()
             .iter()
-            .map(|(id, held)| (*id, held.inbox.take()))
-            .filter(|(_, incoming)| !incoming.is_empty())
+            .flat_map(|(id, held)| held.inbox.take().into_iter().map(move |one| (*id, one)))
             .collect();
-        for (id, incoming) in mail {
-            for one in incoming {
-                match one {
-                    Incoming::Message { at, from, raw } => {
-                        // Not held across the work, as for every host call.
-                        self.wd.borrow_mut().begin("ipc", Instant::now());
-                        let actions = self.ctl.lock().unwrap().on_message(id, &from, &raw, at);
-                        if let Some(held) = self.views.borrow().get(&id) {
-                            apply(&held.web, actions);
-                        }
-                        self.wd.borrow_mut().end(Instant::now());
+        let mut waiting = self.mail.borrow_mut();
+        waiting.push(mail);
+        // As the scheduler does with the manager's commands: what does not fit in this frame's
+        // budget waits for the next one, in the order it came.
+        crate::mail::frame(&mut waiting, |(id, one)| {
+            match one {
+                Incoming::Message { at, from, raw } => {
+                    // Not held across the work, as for every host call.
+                    self.wd.borrow_mut().begin("ipc", Instant::now());
+                    let actions = self.ctl.lock().unwrap().on_message(id, &from, &raw, at);
+                    if let Some(held) = self.views.borrow().get(&id) {
+                        apply(&held.web, actions);
                     }
-                    Incoming::NavigationDenied(url) | Incoming::NewWindowDenied(url) => {
-                        self.ctl.lock().unwrap().navigation_denied(id, url);
-                    }
+                    self.wd.borrow_mut().end(Instant::now());
+                }
+                Incoming::NavigationDenied(url) | Incoming::NewWindowDenied(url) => {
+                    self.ctl.lock().unwrap().navigation_denied(id, url);
                 }
             }
-        }
+        });
     }
 
     /// Where each island's element goes in the root view.
@@ -188,6 +192,7 @@ impl Hosts {
                 ctl,
                 wd,
                 views: RefCell::default(),
+                mail: RefCell::default(),
                 errors: RefCell::default(),
             }),
         })

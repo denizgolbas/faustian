@@ -59,6 +59,8 @@
 .ajanlar.ajan .it.kid { margin-left: 30px; padding-top: 6px; padding-bottom: 6px; }
 .ajanlar.ajan .it .l3 .onward { margin-left: auto; flex: none; border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); border-radius: 6px; font: inherit; font-size: 11px; padding: 1px 7px; cursor: pointer; }
 .ajanlar.ajan .it .l3 .onward:hover { background: var(--bg4); }
+.ajanlar.ajan .it .l3.wrap { flex-wrap: wrap; row-gap: 4px; }
+.ajanlar.ajan .it .l3.wrap .txt { flex: 0 1 auto; max-width: calc(100% - 14px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ajanlar.ajan .it .l4 { font-size: 11px; color: var(--tx3); margin-top: 2px; }
 .ajanlar.ajan .inbox .foot { margin-top: auto; padding: 12px; border-top: 1px solid var(--line); flex: none; }
 .ajanlar.ajan .inbox .foot .btn { width: 100%; justify-content: center; height: 34px; }
@@ -304,6 +306,10 @@
 
 .ajanlar.hs .hs-rp { display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; }
 .ajanlar.hs .hs-rp > .empty { margin: 14px 16px; }
+/* An empty part of the history, as design/'s empty states: a title and what comes there. */
+.ajanlar.hs .fa-hs-empty { margin: 48px auto 0; max-width: 420px; padding: 0 20px; text-align: center; }
+.ajanlar.hs .fa-hs-empty h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--tx); }
+.ajanlar.hs .fa-hs-empty p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--tx3); }
 .ajanlar.hs .aj-blk { padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .ajanlar.hs .aj-blk.end { border-bottom: 0; }
 .ajanlar.hs .aj-blk h3 { font-size: 12.5px; font-weight: 600; margin-bottom: 10px; }

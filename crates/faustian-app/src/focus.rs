@@ -116,6 +116,9 @@ pub enum AppAction {
     GotoChat(u64),
     /// Open the shell's new agent dialog.
     NewAgent,
+    /// Start a chat with the defaults, as the top bar's account button does (v2's ⌘J; the
+    /// dialog when there is no account to start it on).
+    NewChat,
     /// Put focus in the shell's search box (the list's, or the history's while it is open).
     Search,
 }
@@ -128,14 +131,15 @@ pub enum AppAction {
 /// composer instead), `plan03` binds it to ⌘J.
 ///
 /// With one window and one pane, closing the pane and quitting are both "close the window".
-/// And the one way to start a chat from the shell is v2's new agent dialog, whose button is
-/// labelled ⌘J: a new agent and a new chat both open it.
+/// A new agent opens the new agent dialog (its button names ⌘N); a new chat starts one with
+/// the defaults, as design/KLAVYE.md and v2 have it.
 pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
     match id {
         "agent.stop" => Some(AppAction::StopTurn),
         "pane.close" | "app.quit" => Some(AppAction::CloseWindow),
         "chat.focusComposer" => Some(AppAction::FocusComposer),
-        "agent.new" | "chat.new" => Some(AppAction::NewAgent),
+        "agent.new" => Some(AppAction::NewAgent),
+        "chat.new" => Some(AppAction::NewChat),
         "chat.search" => Some(AppAction::Search),
         "agent.goto" => args
             .and_then(|a| a["index"].as_u64())
@@ -713,7 +717,7 @@ mod tests {
         );
         // ⌘N and ⌘J: the new agent dialog.
         assert_eq!(action(&key(&mut f, "cmd-n")), Some(AppAction::NewAgent));
-        assert_eq!(action(&key(&mut f, "cmd-j")), Some(AppAction::NewAgent));
+        assert_eq!(action(&key(&mut f, "cmd-j")), Some(AppAction::NewChat));
         // ⌘⌥J: the search box of the shell page.
         assert_eq!(action(&key(&mut f, "alt-cmd-j")), Some(AppAction::Search));
         assert_eq!(
@@ -758,7 +762,7 @@ mod tests {
         assert_eq!(new_chat.len(), 1);
         // (In the table's one spelling: ctrl, alt, shift, cmd, then the key.)
         assert_eq!(new_chat[0].chords, ["cmd-j", "shift-cmd-j"]);
-        assert!(new_chat[0].reserved && new_chat[0].app == Some(AppAction::NewAgent));
+        assert!(new_chat[0].reserved && new_chat[0].app == Some(AppAction::NewChat));
         assert_eq!(of("app.quit")[0].chords, ["cmd-q"]);
         // One entry per set of arguments.
         let goto = of("agent.goto");

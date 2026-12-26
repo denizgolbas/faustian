@@ -133,6 +133,26 @@ pub fn page_accounts(rows: &[Value], own: &str) -> Value {
 
 /// Claude's colour (v2's `TOOL_COLORS.claude`).
 pub const CLAUDE_COLOR: &str = "#d97757";
+
+/// The agents' colours, design/tokens.css's `--a1`…`--a8` (its dark theme's).
+const AGENT_COLORS: [&str; 8] = [
+    "#a993ff", "#36cfb8", "#72adff", "#f27bba", "#a6da52", "#e5c266", "#9299ff", "#5fd1e7",
+];
+
+/// A chat's agent's own colour (its avatar in the list and on its page), from its key, which a
+/// rename keeps: the hub numbers its chats ("hub:3"), so the ones after each other differ; a key
+/// of another shape is hashed.
+pub fn agent_color(chat: &str) -> &'static str {
+    let digits = chat.trim_end_matches(|c: char| !c.is_ascii_digit());
+    let digits = &digits[digits.trim_end_matches(|c: char| c.is_ascii_digit()).len()..];
+    let n = match digits.parse::<u64>() {
+        Ok(n) if !digits.is_empty() => n.wrapping_sub(1),
+        _ => chat.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+        }),
+    };
+    AGENT_COLORS[(n % AGENT_COLORS.len() as u64) as usize]
+}
 /// Claude's logo (`assets/tools/claude.svg`, as v2's `media/tools/claude.svg`).
 pub const CLAUDE_SVG: &str = include_str!("../assets/tools/claude.svg");
 
@@ -173,6 +193,7 @@ pub fn page_meta(meta: &Value) -> Value {
     if let Some(Value::Array(rows)) = out.get_mut("options") {
         for row in rows.iter_mut() {
             hold_back_automatic(row);
+            option_words(row);
         }
     }
     // faustiand's `outcome` (with `resetsAt` on a limit): v2's page draws an interrupted or
@@ -222,6 +243,31 @@ pub fn page_meta(meta: &Value) -> Value {
         out.insert("steerable".into(), json!(ups));
     }
     Value::Object(out)
+}
+
+/// The reasoning effort's row (`category` "thought_level") with its levels in the user's
+/// language, and the model's ("model") with its default so named: the agent names them in
+/// English ("High", "Default (recommended)"); the chip and the menu draw the names, the values
+/// stay what the agent is set with.
+fn option_words(row: &mut Value) {
+    let name_of: fn(outcome::Lang, &str, &str) -> String = match row["category"].as_str() {
+        Some("thought_level") => crate::notice::effort_name,
+        Some("model") => crate::notice::model_name,
+        _ => return,
+    };
+    let lang = outcome::language();
+    let say = |value: &Value, name: &Value| {
+        let value = value.as_str().unwrap_or("");
+        json!(name_of(lang, value, name.as_str().unwrap_or(value)))
+    };
+    let current = say(&row["current"], &row["currentName"]);
+    row["currentName"] = current;
+    if let Some(Value::Array(choices)) = row.get_mut("choices") {
+        for c in choices.iter_mut() {
+            let name = say(&c["value"], &c["name"]);
+            c["name"] = name;
+        }
+    }
 }
 
 /// The page's menu offers only the choices that ask: one faustiand marks `automatic` (it lets
@@ -525,6 +571,8 @@ impl ChatPane {
     /// kaldı · Devam et", no "Yeniden başlat".
     fn meta_for_page(&self, meta: &Value) -> Value {
         let mut out = page_meta(meta);
+        // The agent's own colour, as the shell's list draws its avatar.
+        out["agentColor"] = json!(agent_color(&self.chat));
         let own = meta["account"].as_str().unwrap_or("");
         out["accounts"] = page_accounts(&self.accounts, own);
         if let (Some(m), Some(o)) = (&self.model, out.as_object_mut())

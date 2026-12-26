@@ -26,7 +26,23 @@ pub struct Driven<'a> {
 
 impl Driven<'_> {
     pub fn call(&self, m: &str, p: Value) -> Result<Value, String> {
-        self.c.call(m, p, CALL).map_err(|f| format!("{m}: {f:?}"))
+        let island = p["island"].clone();
+        self.c.call(m, p, CALL).map_err(|f| {
+            // A click or typing that waited for its element to come into view and timed out:
+            // where the element was, and the page's size, when it was last seen out of view.
+            let unseen = if matches!(m, "island.click" | "island.type") {
+                self.c
+                    .call(
+                        "island.eval",
+                        json!({"island": island, "js": "return window.__faUnseen || null;"}),
+                        CALL,
+                    )
+                    .map_or_else(|_| String::new(), |v| format!(" (last out of view: {v})"))
+            } else {
+                String::new()
+            };
+            format!("{m}: {f:?}{unseen}")
+        })
     }
 
     pub fn last_seq(&self) -> Result<u64, String> {
@@ -119,6 +135,43 @@ impl Driven<'_> {
 }
 
 impl Driven<'_> {
+    /// Presses the list's "+ Yeni ajan" ("New agent") once the page has drawn it, as a user
+    /// does with the keyboard (focused, then Enter: a click), and waits for its dialog; the
+    /// events' count before the press. The list's column draws the button a moment after the
+    /// window is ready, later on a loaded machine.
+    pub fn new_agent(&self) -> Result<u64, String> {
+        self.press_new_agent("b.focus(); ")
+    }
+
+    /// [`Self::new_agent`] with the mouse: the button is clicked and does not take focus (as
+    /// WebKit does with a pressed button).
+    pub fn new_agent_clicked(&self) -> Result<u64, String> {
+        self.press_new_agent("")
+    }
+
+    fn press_new_agent(&self, before: &str) -> Result<u64, String> {
+        const FIND: &str = "[...document.querySelectorAll('#root .inbox button')]\
+                            .find((x) => /Yeni ajan|New agent/.test(x.textContent))";
+        self.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root",
+                "until": format!("return {FIND} ? true : null;"), "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("no \"Yeni ajan\" drawn: {e}"))?;
+        let t = self.last_seq()?;
+        let js = format!(
+            "const b = {FIND}; if (!b) return 'none'; {before}b.click(); return 'pressed';"
+        );
+        let pressed = self.shell(&js)?;
+        if pressed != "pressed" {
+            return Err(format!(
+                "\"Yeni ajan\" went before it was pressed: {pressed}"
+            ));
+        }
+        self.event("new_agent_dialog", t)?;
+        Ok(t)
+    }
+
     /// A chat that said something and was closed, then the history view opened from the
     /// list's clock button (a click is the browser's Enter on a focused button): the view
     /// shows that chat's card.

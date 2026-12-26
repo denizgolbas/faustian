@@ -291,7 +291,13 @@ fn fake_agent() {
                     }
                     other => {
                         send(&mut out, chunk(&sid, "agent_message_chunk", other));
-                        done(&mut out, "max_tokens");
+                        // What the turn spent comes with its answer.
+                        send(
+                            &mut out,
+                            json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "max_tokens",
+                                "usage": {"inputTokens": 3, "outputTokens": 1, "totalTokens": 4},
+                                "_meta": {"quota": {}}}}),
+                        );
                     }
                 }
             }
@@ -483,11 +489,12 @@ async fn a_message_streams_its_answer_then_the_end_of_the_turn() {
             // The end of the turn, in the same stream, after its updates.
             AgentEvent::TurnEnded {
                 session: s1.clone(),
-                stop: StopReason::EndTurn
+                stop: StopReason::EndTurn,
+                usage: Value::Null
             },
         ]
     );
-    // Another turn on the same session, with another stop reason.
+    // Another turn on the same session, with another stop reason, and what it spent.
     assert_eq!(
         agent.prompt(&s, "abc").await.unwrap(),
         StopReason::MaxTokens
@@ -498,7 +505,9 @@ async fn a_message_streams_its_answer_then_the_end_of_the_turn() {
         ev.last(),
         Some(&AgentEvent::TurnEnded {
             session: s1,
-            stop: StopReason::MaxTokens
+            stop: StopReason::MaxTokens,
+            usage: json!({"usage": {"inputTokens": 3, "outputTokens": 1, "totalTokens": 4},
+                "meta": {"quota": {}}})
         })
     );
     let exit = agent.shutdown().await;
@@ -1179,14 +1188,20 @@ fn the_adapter_is_looked_for_in_order() {
     let env = env_of(&[(HOME, &home)]);
     let s = claude_spec_in(&opts(&root), &env).unwrap();
     assert_eq!(s.args, [v2.to_string_lossy()]);
-    assert_eq!(s.adapter_fallback, Some(v2.clone()));
+    // Said on its own (a code of its own at the hub: the folder, the command), not as a free
+    // note.
+    let fallback = s.adapter_fallback.expect("v2's install is said");
+    assert_eq!(fallback.entry, v2);
+    assert_eq!(fallback.dir, home.join(".faustian").join("adapters"));
+    assert_eq!(fallback.install, install_hint(&root));
+    let text = fallback.text();
     assert!(
-        s.notes
-            .iter()
-            .any(|n| n.contains("v2's adapter install") && n.contains("read only")),
-        "{:?}",
-        s.notes
+        text.contains("v2's adapter install")
+            && text.contains("read only")
+            && text.ends_with(&fallback.install),
+        "{text}"
     );
+    assert!(s.notes.is_empty(), "{:?}", s.notes);
 
     let own = adapters_in(&root.join("adapters"));
     let s = claude_spec_in(&opts(&root), &env).unwrap();

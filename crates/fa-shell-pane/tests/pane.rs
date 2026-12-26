@@ -181,7 +181,7 @@ fn a_chat_whose_agent_never_started_is_listed_as_not_started_and_why() {
         ("agent_too_slow", "ajan geç kaldı"),
         ("start_failed", "başlatma hatası"),
         ("session_failed", "oturum başlatılamadı"),
-        ("auto_mode_stuck", "otomatik mod açılamadı"),
+        ("auto_mode_stuck", "otomatik kipten çıkılamadı"),
     ] {
         c["notStarted"] = json!(code);
         assert_eq!(chat_row(&c)["outcomeText"], format!("Başlamadı · {why}"));
@@ -808,12 +808,18 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
     assert_eq!(s["areaData"]["history"]["chats"], json!([]));
     let c = calls(&out);
     assert_eq!((c[0].op, &c[0].args), ("chats.history", &json!({})));
+    // Its figures from the hub's token log, for its period.
+    assert_eq!(
+        (c[1].op, &c[1].args),
+        ("usage.history", &json!({"days": 7}))
+    );
+    let usage_tag = c[1].tag.unwrap();
     let out = p.on_hub(HubIn::Reply {
         tag: c[0].tag.unwrap(),
         result: Ok(json!([closed()])),
     });
     let h = state_of(&out)["areaData"]["history"].clone();
-    // Every key v2's history page reads is there, so it draws.
+    // Every key v2's history page reads before its figures is there, so it draws.
     for k in [
         "chats",
         "accounts",
@@ -821,20 +827,7 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
         "pick",
         "days",
         "here",
-        "money",
-        "total",
-        "before",
-        "top",
-        "ms",
-        "most",
-        "accepted",
         "chatsInPeriod",
-        "turns",
-        "tokens",
-        "bars",
-        "bucket",
-        "projects",
-        "topChats",
     ] {
         assert!(h.get(k).is_some(), "{k} missing: {h}");
     }
@@ -845,8 +838,70 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
     );
     assert!(h["pick"].is_null());
     assert_eq!(h["days"], 7);
-    // The hub keeps no spending or turn counts: the page is told so, and draws no zeros.
+    // No figures yet (the log has not answered): the page is told so, and draws no zeros.
     assert_eq!(h["figures"], false);
+    // A period with no turn logged: still none.
+    let none = json!({"span": 7, "days": [], "accounts": [],
+        "total": {"cost": 0.0, "tokens": 0, "turns": 0, "chats": 0}});
+    let out = p.on_hub(HubIn::Reply {
+        tag: usage_tag,
+        result: Ok(none),
+    });
+    assert_eq!(state_of(&out)["areaData"]["history"]["figures"], false);
+    // Turns logged with no cost: their tokens, by day and account; what the log does not keep
+    // is null (the page leaves it out).
+    let out = p.on_page(&area(json!({"op": "historyDays", "days": 30})));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("usage.history", &json!({"days": 30}))
+    );
+    let logged = json!({"span": 30,
+        "days": [{"day": "2026-12-25", "accounts": [{"account": "work", "cost": 0.0, "tokens": 1200, "turns": 2}]},
+                 {"day": "2026-12-26", "accounts": [{"account": "work", "cost": 0.0, "tokens": 300, "turns": 1},
+                                                    {"account": "home", "cost": 0.0, "tokens": 500, "turns": 1}]}],
+        "accounts": [{"id": "work", "name": "Work", "tool": "claude"}, {"id": "home", "name": "", "tool": "claude"}],
+        "total": {"cost": 0.0, "tokens": 2000, "turns": 4, "chats": 2}});
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(logged),
+    });
+    let f = state_of(&out)["areaData"]["history"].clone();
+    assert_eq!(
+        (&f["figures"], &f["money"], &f["total"]),
+        (&json!(true), &json!(false), &json!(2000.0))
+    );
+    assert_eq!(
+        (&f["turns"], &f["chatsInPeriod"], &f["days"]),
+        (&json!(4), &json!(2), &json!(30))
+    );
+    assert_eq!(f["legend"][0]["name"], "Work");
+    assert_eq!(f["legend"][1]["name"], "home");
+    assert_ne!(f["legend"][0]["color"], f["legend"][1]["color"]);
+    assert_eq!(
+        f["bars"][1]["byAccount"],
+        json!({"work": 300.0, "home": 500.0})
+    );
+    assert!(f["bars"][0]["at"].as_i64() < f["bars"][1]["at"].as_i64());
+    for k in ["ms", "before", "projects", "topChats", "accepted"] {
+        assert!(f[k].is_null(), "{k}: {f}");
+    }
+    // Another period: the figures go at once, and a late answer for the one before is dropped.
+    let out = p.on_page(&area(json!({"op": "historyDays", "days": 7})));
+    assert_eq!(state_of(&out)["areaData"]["history"]["figures"], false);
+    let week = calls(&out)[0].tag.unwrap();
+    p.on_page(&area(json!({"op": "historyDays", "days": 30})));
+    p.on_page(&area(json!({"op": "historyDays", "days": 7})));
+    let late = json!({"span": 30, "days": [], "accounts": [],
+        "total": {"cost": 0.0, "tokens": 9, "turns": 1, "chats": 1}});
+    assert!(
+        p.on_hub(HubIn::Reply {
+            tag: week + 1,
+            result: Ok(late)
+        })
+        .is_empty(),
+        "the 30 days' answer drawn for the week"
+    );
 
     let h = state_of(&p.on_page(&area(json!({"op": "historyPick", "id": "hub:3"}))))["areaData"]["history"].clone();
     assert_eq!(h["pick"]["id"], "hub:3");
@@ -1210,7 +1265,7 @@ fn resuming_an_open_chat_shows_it_without_the_hub() {
 fn a_deleted_chat_leaves_the_history_and_its_island() {
     let mut p = showing();
     p.route(Route::History);
-    let tag = 3; // accounts.list is 1, chats.history 2.
+    let tag = 4; // accounts.list is 1, chats.history 2, usage.history 3.
     p.on_hub(HubIn::Reply {
         tag: 2,
         result: Ok(json!([closed()])),
@@ -2032,9 +2087,10 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
         (a.running, a.model.as_str(), a.level.as_str()),
         (2, "default", "low")
     );
-    // A choice without a string value is left out; one without a name is named by its value.
+    // A choice without a string value is left out; one without a name is named by its value,
+    // a level in the user's language (Turkish in the tests).
     assert_eq!(a.models.len(), 2);
-    assert_eq!(a.levels[1], json!({"value": "high", "name": "high"}));
+    assert_eq!(a.levels[1], json!({"value": "high", "name": "yüksek"}));
 
     let shell = Shell {
         accounts: Account::list(&list),
@@ -2044,7 +2100,7 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
     assert_eq!(d["plan"], "Claude Max");
     assert_eq!(d["running"], 2);
     // The chip and the card say the current model's name; the level is its value.
-    assert_eq!(d["model"], "Default (recommended)");
+    assert_eq!(d["model"], "Varsayılan model");
     assert_eq!(d["level"], "low");
     assert_eq!(d["models"][1], json!({"value": "opus", "name": "Opus"}));
     // None known yet: no menu, v2's "Varsayılan model".
@@ -2318,13 +2374,22 @@ fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn(
                 edit(7, "/w/src/a.rs", "", "q"),
                 edit(9, "/etc/c", "1", "2"),
             ],
-            "/w/"
+            &["/w/"]
         )),
         json!([
             {"path": "/etc/c", "dir": "/etc/", "name": "c", "add": 1, "del": 1, "item": "i9"},
             {"path": "/w/src/a.rs", "dir": "src/", "name": "a.rs", "add": 3, "del": 1, "item": "i7"},
             {"path": "/w/b.md", "dir": "", "name": "b.md", "add": 1, "del": 0, "item": "i4"},
         ])
+    );
+    // A folder given as `/tmp/w` that its agent says by its real path, `/private/tmp/w`: still
+    // within it.
+    assert_eq!(
+        json!(changes(
+            &[edit(2, "/private/tmp/w/src/topla.py", "", "x")],
+            &["/tmp/w", "/private/tmp/w"]
+        ))[0]["dir"],
+        "src/"
     );
 
     // Shown: the chat's pages are read in the background, newest first, to its start.
@@ -2394,7 +2459,8 @@ fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends()
         json!({"kind": "subagent", "n": n, "id": format!("s{n}"), "title": title, "agentType": "Explore",
             "state": state, "tools": vec![json!({}); tools]})
     };
-    // The newest first, with its tool calls as steps (all of them when the item is light).
+    // The newest first, with its tool calls as steps (all of them when the item is light); its
+    // agent's type when the title is another.
     let mut light = sub(9, "", "running", 3);
     light["toolsTotal"] = json!(12);
     assert_eq!(
@@ -2405,9 +2471,9 @@ fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends()
             sub(5, "Fix it", "failed", 0),
         ])),
         json!([
-            {"title": "Explore", "steps": 12, "state": "running", "id": "s9"},
-            {"title": "Fix it", "steps": 0, "state": "failed", "id": "s5"},
-            {"title": "Find the start", "steps": 1, "state": "completed", "id": "s2"},
+            {"title": "Explore", "type": null, "steps": 12, "state": "running", "id": "s9"},
+            {"title": "Fix it", "type": "Explore", "steps": 0, "state": "failed", "id": "s5"},
+            {"title": "Find the start", "type": "Explore", "steps": 1, "state": "completed", "id": "s2"},
         ])
     );
 
@@ -2419,7 +2485,7 @@ fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends()
     });
     assert_eq!(
         state_of(&out)["areaData"]["detail"]["subagents"],
-        json!([{"title": "Look around", "steps": 1, "state": "running", "id": "s4"}])
+        json!([{"title": "Look around", "type": "Explore", "steps": 1, "state": "running", "id": "s4"}])
     );
     // Its row clicked (`openSub`): the chat shows its box; one not listed, or of another chat, not.
     let open = |chat: &str, item: &str| area(json!({"op": "openSub", "chat": chat, "item": item}));

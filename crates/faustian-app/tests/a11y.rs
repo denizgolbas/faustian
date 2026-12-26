@@ -332,7 +332,7 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
             "the group has no name: {group}"
         );
         // Named by what it searches, not by its key hint ("⌘⌥J").
-        let search = node(&tree, "textbox", "Ajanlarda ve sohbetlerde ara");
+        let search = node(&tree, "textbox", "Sohbetlerde ara");
         assert_eq!(search["st"]["keyshortcuts"], "Meta+Alt+J", "{search}");
         // A row: the chat's name first, not its avatar's letters; it is the shown one.
         let row = node(&tree, "option", "Chat 1, ");
@@ -343,7 +343,7 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
             .into_iter()
             .find(|n| n["name"] == "+ Yeni ajan")
             .unwrap_or_else(|| panic!("{:?}", names(&tree, "button")));
-        assert_eq!(new["st"]["keyshortcuts"], "Meta+J", "{new}");
+        assert_eq!(new["st"]["keyshortcuts"], "Meta+N", "{new}");
 
         // A row's menu.
         d.shell("document.querySelector('#root .inbox .list > .it').focus(); return true;")?;
@@ -355,10 +355,7 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         d.shell(&press("Escape", "Escape", ""))?;
 
         // The new agent dialog.
-        d.shell(
-            "const b = [...document.querySelectorAll('#root .inbox button')]\
-             .find((x) => x.textContent.includes('Yeni ajan')); b.focus(); b.click(); return true;",
-        )?;
+        d.new_agent()?;
         d.there("shell", "textarea.txt")?;
         let tree = d.shell(AX_JS)?;
         sound(&tree, "the new agent dialog");
@@ -808,10 +805,7 @@ fn every_stop_shows_focus_and_motion_can_be_reduced() {
         assert_eq!(d.shell(&press("F10", "F10", "shiftKey: true,"))?, true);
         assert_eq!(unseen(d, "shell")?, Vec::<String>::new(), "shell stops");
         d.shell(&press("Escape", "Escape", ""))?;
-        d.shell(
-            "const b = [...document.querySelectorAll('#root .inbox button')]\
-             .find((x) => x.textContent.includes('Yeni ajan')); b.focus(); b.click(); return true;",
-        )?;
+        d.new_agent()?;
         d.there("shell", "textarea.txt")?;
         assert_eq!(unseen(d, "shell")?, Vec::<String>::new(), "dialog stops");
         d.shell(&press("Escape", "Escape", ""))?;
@@ -910,10 +904,7 @@ fn the_pages_fit_a_narrow_window() {
                 "the chat at {width}"
             );
         }
-        d.shell(
-            "const b = [...document.querySelectorAll('#root .inbox button')]\
-             .find((x) => x.textContent.includes('Yeni ajan')); b.focus(); b.click(); return true;",
-        )?;
+        d.new_agent()?;
         d.there("shell", "textarea.txt")?;
         assert_eq!(
             misfits(d, "shell")?,
@@ -1171,10 +1162,7 @@ fn an_account_cards_bars_are_said_with_what_they_are_of() {
             "island.wait_for",
             json!({"selector": "#log", "text": "echo: rate-warning", "timeout_ms": WAIT_MS}),
         )?;
-        d.shell(
-            "const b = [...document.querySelectorAll('#root .inbox button')]\
-               .find((x) => x.textContent.includes('Yeni ajan')); b.focus(); b.click(); return true;",
-        )?;
+        d.new_agent()?;
         d.call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".na-modal .nacc .b", "text": "%80",

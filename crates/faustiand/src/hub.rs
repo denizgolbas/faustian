@@ -6,7 +6,8 @@
 //!   agent is at work; else `{stopping: false, clients, working}` and the idle rule ends it later
 //! - `agent.start {account, folder, prompt?, nickname?, model?, effort?, mode?, worktree?,
 //!   team?}` → `{chat, nickname, state, folder?, branch?}`: a new chat
-//!   (named `Chat N` when no nickname is given; one another chat has is refused), in a new git
+//!   (named `Chat N` when no nickname is given, `Sohbet N` in a hub started with
+//!   `FAUSTIAN_LANG=tr`; one another chat has is refused), in a new git
 //!   worktree of the folder's repository with `worktree: true` ([`crate::worktree`]; its folder
 //!   and branch are in the answer); with `team: true` its agent gets the team tools (saved
 //!   with the chat; [`crate::team`]); the agent starts in the background (ACP
@@ -86,6 +87,7 @@
 //! - `test.emit {chat, n?, text?}` → `{seq, live}`: `n` deltas, each a text op on item 0 adding
 //!   `"<text> <seq>"`; `live` = deltas handed to subscribers
 //! - `test.drop {client}` → `{dropped}`: ends that connection (`welcome.client`) with no `bye`
+//! - `test.wakes` → `{wakes}`: how many times the daemon's loop woke (an idle hub sleeps)
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
 use crate::chats::{Chat, Notice, Sub, TAIL, delta};
@@ -157,6 +159,11 @@ struct Session {
     team_sent: VecDeque<Instant>,
     /// The turn's answer to a team message, to go back once the turn is over.
     reply_out: Option<(u64, String)>,
+    /// What the agent's session has cost so far, as it says it (`usage_update`'s `cost`), and
+    /// what it had when the running turn began: the turn's cost is the difference
+    /// ([`crate::usage`]).
+    cost: Option<(f64, String)>,
+    cost_before: Option<f64>,
 }
 
 /// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
@@ -327,6 +334,8 @@ impl Session {
             turn_msg: None,
             team_sent: VecDeque::new(),
             reply_out: None,
+            cost: None,
+            cost_before: None,
         }
     }
 }
@@ -339,6 +348,8 @@ struct Entry {
 pub struct Hub {
     root: PathBuf,
     epoch: u64,
+    /// A new chat's name without a nickname, before its number ([`chat_word`]).
+    chat_word: &'static str,
     chats: Mutex<BTreeMap<String, Entry>>,
     next_chat: AtomicU64,
     next_sub: AtomicU64,
@@ -365,6 +376,11 @@ pub struct Hub {
     saving: Mutex<()>,
     /// Told by a chat that wants writing at once ([`Chat::keep`]); the daemon then saves.
     save_wanted: Arc<tokio::sync::Notify>,
+    /// Told when something may have changed (a call, a connection that ended, a chat's change):
+    /// the daemon then publishes the list and saves, and is otherwise quiet ([`Hub::poke`]).
+    changed: tokio::sync::Notify,
+    /// How many times the daemon woke ([`Hub::woke`]; `hub.status` says it with `test_ops`).
+    wakes: AtomicU64,
     /// The accounts signed in when last looked ([`Hub::accounts_seen`]).
     signed_in: Mutex<std::collections::BTreeSet<String>>,
     /// What each account's agents last said it is signed in as ([`AgentEvent::Auth`]), by
@@ -505,6 +521,20 @@ fn setup_needed(root: &Path, signed_in: bool) -> Option<Notice> {
 /// A test with the stand-in agent sets this to "1" to have the sign-in looked at all the same
 /// ([`sign_in_needed`]).
 pub const TEST_SIGN_IN_ENV: &str = "FAUSTIAN_TEST_SIGN_IN";
+
+/// The user's language, as the app that starts the hub gives it (`tr`, `en`): a new chat is named
+/// in it, once, as it is kept (a chat named before keeps its name).
+pub const LANG_ENV: &str = "FAUSTIAN_LANG";
+
+/// A new chat's name before its number in `lang` ([`LANG_ENV`]): `Sohbet` in Turkish, else
+/// `Chat`.
+fn chat_word(lang: Option<&str>) -> &'static str {
+    if lang.is_some_and(|l| l.trim().to_ascii_lowercase().starts_with("tr")) {
+        "Sohbet"
+    } else {
+        "Chat"
+    }
+}
 
 /// The accounts signed in now, by their ids.
 fn signed_in(root: &Path) -> std::collections::BTreeSet<String> {
@@ -1137,6 +1167,7 @@ impl Hub {
         Arc::new_cyclic(|me| Hub {
             root: root.to_path_buf(),
             epoch,
+            chat_word: chat_word(std::env::var(LANG_ENV).ok().as_deref()),
             chats: Mutex::new(BTreeMap::new()),
             next_chat: AtomicU64::new(0),
             next_sub: AtomicU64::new(0),
@@ -1152,6 +1183,8 @@ impl Hub {
             events: Mutex::new(crate::events::Events::new(epoch)),
             saving: Mutex::new(()),
             save_wanted: Arc::new(tokio::sync::Notify::new()),
+            changed: tokio::sync::Notify::new(),
+            wakes: AtomicU64::new(0),
             signed_in: Mutex::new(signed_in(root)),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
@@ -1262,10 +1295,11 @@ impl Hub {
         self.save_wanted.notified().await;
     }
 
-    /// Writes the chats that changed since they were last saved.
+    /// Writes the chats that changed since they were last saved. One that cannot be written is
+    /// said so in it (`not_saved`) until it is written again.
     pub fn save_dirty(&self) {
         let _saving = self.saving.lock().unwrap();
-        let todo: Vec<crate::store::Saved> = self
+        let todo: Vec<(crate::store::Saved, bool)> = self
             .chats
             .lock()
             .unwrap()
@@ -1279,17 +1313,27 @@ impl Hub {
                     .as_ref()
                     .map(|s| s.0.clone())
                     .or_else(|| e.session.saved_session.clone());
-                e.chat.to_saved(sid)
+                (e.chat.to_saved(sid), e.chat.save_failing())
             })
             .collect();
-        for s in todo {
-            if let Err(e) = self.store.save(&s) {
-                // Tried again with the next change. The error names no content.
-                (self.say)(
-                    "chats.save_failed",
-                    json!({"chat": s.key, "error": e.to_string()}),
-                );
-                self.with_chat(&s.key, |e| e.chat.dirty = true);
+        for (s, failing) in todo {
+            match self.store.save(&s) {
+                Err(e) => {
+                    // Tried again with the next change. The error names no content.
+                    (self.say)(
+                        "chats.save_failed",
+                        json!({"chat": s.key, "error": e.to_string()}),
+                    );
+                    self.with_chat(&s.key, |c| {
+                        c.chat.not_saved(&e.to_string());
+                        c.chat.dirty = true;
+                    });
+                }
+                // Its notice is done with; that change is the next save's.
+                Ok(()) if failing => {
+                    self.with_chat(&s.key, |c| c.chat.saved_again());
+                }
+                Ok(()) => {}
             }
         }
     }
@@ -1349,7 +1393,48 @@ impl Hub {
     }
 
     fn with_chat<T>(&self, key: &str, f: impl FnOnce(&mut Entry) -> T) -> Option<T> {
-        self.chats.lock().unwrap().get_mut(key).map(f)
+        let r = self.chats.lock().unwrap().get_mut(key).map(f);
+        self.poke();
+        r
+    }
+
+    /// Something may have changed: the daemon publishes the chat list and saves soon after
+    /// ([`crate::daemon`]). Each call to the hub, each connection that ends and each change of a
+    /// chat by its agent or a task of the hub's says so; with none, the daemon sleeps.
+    pub fn poke(&self) {
+        self.changed.notify_one();
+    }
+
+    /// Until something may have changed ([`Hub::poke`]).
+    pub async fn changed(&self) {
+        self.changed.notified().await;
+    }
+
+    /// The daemon woke (counted, for a test that an idle hub sleeps).
+    pub fn woke(&self) {
+        self.wakes.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Whether the chat list may change with no call or change saying so: an agent at work (its
+    /// turn goes on), or a chat handed over (it closes some time after its new one starts).
+    pub fn busy(&self) -> bool {
+        self.working_count() > 0
+            || self
+                .chats
+                .lock()
+                .unwrap()
+                .values()
+                .any(|e| e.session.handover.is_some())
+    }
+
+    /// Whether a chat waits for a set-up step to be done ([`Hub::setup_seen`] looks at it).
+    pub fn any_setup_waiting(&self) -> bool {
+        self.chats.lock().unwrap().values().any(|e| {
+            e.chat.not_started == Some("setup_needed")
+                && !e.chat.closed
+                && e.session.agent.is_none()
+                && !e.session.queue.is_empty()
+        })
     }
 
     fn agent_start(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
@@ -1459,7 +1544,7 @@ impl Hub {
             .as_ref()
             .map_or_else(|| folder.to_string(), |m| m.folder.to_string_lossy().into());
         let key = format!("hub:{n}");
-        let nickname = nickname.map_or_else(|| format!("Chat {n}"), str::to_string);
+        let nickname = nickname.map_or_else(|| format!("{} {n}", self.chat_word), str::to_string);
         let mut chat = Chat::new(
             key.clone(),
             nickname.clone(),
@@ -1788,10 +1873,10 @@ impl Hub {
                 );
             }
         };
-        if let Some(p) = &spec.adapter_fallback {
+        if let Some(f) = &spec.adapter_fallback {
             (self.say)(
                 "adapter.fallback",
-                json!({"chat": key, "entry": p.display().to_string()}),
+                json!({"chat": key, "entry": f.entry.display().to_string()}),
             );
         }
         self.with_chat(&key, |e| {
@@ -1808,6 +1893,13 @@ impl Hub {
                         v.text(),
                         agent::install_hint(&self.root)
                     ),
+                ));
+            }
+            if let Some(f) = &spec.adapter_fallback {
+                e.chat.notice(&Notice::new(
+                    "adapter_from_v2",
+                    json!({"path": f.dir.display().to_string(), "command": f.install}),
+                    f.text(),
                 ));
             }
             for n in &spec.notes {
@@ -1861,6 +1953,8 @@ impl Hub {
             let open = Some(e.session.closes) == closes;
             if open {
                 e.session.agent = Some(agent.clone());
+                // A new process: its sessions' costs start again.
+                e.session.cost = None;
             }
             open
         });
@@ -1947,6 +2041,10 @@ impl Hub {
             // Tried as the folder could not say (`may_start_as`): the adapter says the account
             // is not signed in.
             Ok(Err(e)) if e.is_auth_required() => {
+                // Its "not signed in" is kept now: the adapter's `_auth/status_update` that said
+                // it too comes on the events, maybe after the next message, whose start it must
+                // hold back.
+                self.auth_refused(&account);
                 Err(sign_in_refused(&self.root, &account, &e.to_string()))
             }
             Ok(Err(e)) => Err(Notice::new(
@@ -2524,6 +2622,7 @@ impl Hub {
             set_waiting(e);
             let s = &mut e.session;
             s.busy = true;
+            s.cost_before = s.cost.as_ref().map(|c| c.0);
             // A new turn: its plan is a new item.
             s.plan = None;
             e.chat.close_open();
@@ -2551,6 +2650,8 @@ impl Hub {
         if let AgentEvent::Auth { kind, label } = ev {
             return self.auth_seen(key, kind, label);
         }
+        // A finished turn, to write in the token log once the chat is let go.
+        let mut spent: Option<crate::usage::Turn> = None;
         let turn_over = self
             .with_chat(key, |e| {
                 // The agent also sends its subagents' own sessions' updates: their tool calls go in
@@ -2678,9 +2779,21 @@ impl Hub {
                         e.chat.set_state("permission");
                         false
                     }
-                    AgentEvent::TurnEnded { stop, .. } => {
+                    AgentEvent::TurnEnded { stop, usage, .. } => {
                         cancel_perms(e);
                         e.chat.close_open();
+                        let s = &mut e.session;
+                        let cost = s.cost.as_ref().and_then(|(now, currency)| {
+                            let before = s.cost_before.take().unwrap_or(0.0);
+                            (*now > before).then(|| (now - before, currency.clone()))
+                        });
+                        spent = Some(crate::usage::Turn {
+                            account: e.chat.account.clone(),
+                            chat: key.to_string(),
+                            stop: stop.as_str().to_string(),
+                            tokens: crate::usage::tokens(&usage),
+                            cost,
+                        });
                         // Claude says the usage limit as an ordinary answer.
                         match stop {
                             StopReason::EndTurn | StopReason::Refusal => {
@@ -2783,6 +2896,12 @@ impl Hub {
                         {
                             e.chat.set_usage(used, size);
                         }
+                        if let Some(amount) =
+                            update["cost"]["amount"].as_f64().filter(|a| a.is_finite())
+                        {
+                            let currency = update["cost"]["currency"].as_str().unwrap_or("USD");
+                            e.session.cost = Some((amount, currency.to_string()));
+                        }
                         // What Claude Code says of the account's rate limit rides along.
                         if let Some(rl) = limit::rate_limit(
                             &update["_meta"]["_claude/rateLimit"],
@@ -2848,6 +2967,12 @@ impl Hub {
                 }
             })
             .unwrap_or(false);
+        if let Some(turn) = spent
+            && let Err(e) = crate::usage::record(&self.root, &turn, &jiff::Zoned::now())
+        {
+            // The chat goes on; the error names no content.
+            (self.say)("usage.record_failed", json!({"error": e.to_string()}));
+        }
         // The turn's answer to a team message goes back.
         if let Some(Some(out)) = self.with_chat(key, |e| e.session.reply_out.take()) {
             self.team_answer(key, out);
@@ -3073,8 +3198,18 @@ impl Hub {
     }
 }
 
+/// Pokes the hub when dropped: at the end of a call, whichever way it ends ([`Hub::poke`]).
+struct PokeAfter<'a>(&'a Hub);
+
+impl Drop for PokeAfter<'_> {
+    fn drop(&mut self) {
+        self.0.poke();
+    }
+}
+
 impl Handler for Hub {
     fn call(&self, conn: &Conn, call: Call) {
+        let _poke = PokeAfter(self);
         // `self` is behind the server's Arc; the session tasks need an Arc of their own.
         let me = self.arc();
         let args = call.args.unwrap_or_default();
@@ -3140,6 +3275,13 @@ impl Handler for Hub {
             "chat.team" => self.set_team(&args),
             "team.stop" => self.team_stop(&args),
             "permission.answer" => self.answer_permission(&args),
+            "usage.history" => Ok(tokio::task::block_in_place(|| {
+                crate::usage::history(
+                    &self.root,
+                    args.get("days").and_then(Value::as_i64),
+                    &jiff::Zoned::now(),
+                )
+            })),
             "accounts.list" => {
                 // Asked again ("check again", say): a chat waiting for what is installed now
                 // starts at once, not at the daemon's next look.
@@ -3151,6 +3293,9 @@ impl Handler for Hub {
                 }))
             }
             "test.emit" if self.test_ops => self.test_emit(&args),
+            "test.wakes" if self.test_ops => {
+                Ok(json!({"wakes": self.wakes.load(Ordering::Relaxed)}))
+            }
             "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
             "events.subscribe" => return self.subscribe_events(conn, call.id, &args),
@@ -3164,6 +3309,7 @@ impl Handler for Hub {
     }
 
     fn closed(&self, conn: &Conn) {
+        let _poke = PokeAfter(self);
         if self.test_ops {
             self.conns.lock().unwrap().remove(&conn.label());
         }
@@ -3490,6 +3636,21 @@ impl Hub {
         let Some(account) = self.with_chat(key, |e| e.chat.account.clone()) else {
             return;
         };
+        self.auth_said_now(account, kind, label);
+    }
+
+    /// `account`'s adapter refused a session as not signed in (ACP `authRequired`): kept as its
+    /// agents' word ([`Hub::auth_seen`]) at once, with the words they said for it before, if any.
+    fn auth_refused(self: &Arc<Self>, account: &str) {
+        let label = self
+            .auth_said(account)
+            .filter(|a| !a.signed_in())
+            .map(|a| a.label)
+            .unwrap_or_default();
+        self.auth_said_now(account.to_string(), "none".into(), label);
+    }
+
+    fn auth_said_now(self: &Arc<Self>, account: String, kind: String, label: String) {
         let seen = AuthSeen {
             kind,
             label,
@@ -3704,6 +3865,22 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `FAUSTIAN_LANG` as the app gives it (`tr`), or as a locale names it: Turkish names a new
+    /// chat `Sohbet`, anything else or nothing `Chat`.
+    #[test]
+    fn a_new_chat_is_named_in_the_hubs_language() {
+        for (lang, word) in [
+            (Some("tr"), "Sohbet"),
+            (Some("tr_TR.UTF-8"), "Sohbet"),
+            (Some(" TR "), "Sohbet"),
+            (Some("en"), "Chat"),
+            (Some(""), "Chat"),
+            (None, "Chat"),
+        ] {
+            assert_eq!(chat_word(lang), word, "{lang:?}");
+        }
+    }
 
     /// An agent that did not start: what kind of failure, beside its raw error.
     #[test]

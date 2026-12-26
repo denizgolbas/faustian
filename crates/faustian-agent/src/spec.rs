@@ -65,15 +65,36 @@ pub struct AgentSpec {
     /// Set on top.
     pub env: Vec<(String, String)>,
     pub cwd: PathBuf,
-    /// Things worth showing once (the adapter comes from v2's install, `claude` was not
-    /// found); the agent runs anyway.
+    /// Things worth showing once (`claude` was not found); the agent runs anyway.
     pub notes: Vec<String>,
     /// The installed adapter is not the version this crate is tried with ([`version_note`]);
     /// shown once with its own code, the agent runs anyway.
     pub version: Option<VersionNote>,
-    /// The adapter's entry point when it was taken from v2's install (`~/.faustian/adapters`,
-    /// read only), for a log line; `None` otherwise. The note says it in words too.
-    pub adapter_fallback: Option<PathBuf>,
+    /// The adapter was taken from v2's install (`~/.faustian/adapters`, read only): shown once
+    /// with its own code, the agent runs anyway; `None` otherwise.
+    pub adapter_fallback: Option<AdapterFallback>,
+}
+
+/// The adapter taken from v2's install, read only ([`AgentSpec::adapter_fallback`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdapterFallback {
+    /// v2's adapters folder.
+    pub dir: PathBuf,
+    /// The adapter's entry point in it (for a log line).
+    pub entry: PathBuf,
+    /// The command that installs one for v3 ([`install_hint`]).
+    pub install: String,
+}
+
+impl AdapterFallback {
+    /// In words, as a line of the agent's start.
+    pub fn text(&self) -> String {
+        format!(
+            "using v2's adapter install at {} (read only); install one for v3 with: {}",
+            self.dir.display(),
+            self.install
+        )
+    }
 }
 
 impl AgentSpec {
@@ -347,12 +368,11 @@ pub fn claude_spec_in(
     spec.args.push(entry.to_string_lossy().into_owned());
     spec.version = version_note(adapter_version(&entry).as_deref());
     if Some(&dir) == v2_adapters.as_ref() {
-        spec.adapter_fallback = Some(entry.clone());
-        spec.notes.push(format!(
-            "using v2's adapter install at {} (read only); install one for v3 with: {}",
-            dir.display(),
-            install_hint(&o.data_root)
-        ));
+        spec.adapter_fallback = Some(AdapterFallback {
+            dir: dir.clone(),
+            entry: entry.clone(),
+            install: install_hint(&o.data_root),
+        });
     }
     // PATH: the folders of node and claude first (an app started from the desktop has a short
     // PATH), then the search path.

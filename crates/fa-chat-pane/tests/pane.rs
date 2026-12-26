@@ -740,6 +740,22 @@ fn only_web_links_are_handed_to_the_browser() {
 }
 
 #[test]
+fn each_chat_has_its_own_colour_from_its_key() {
+    use fa_chat_pane::pane::agent_color;
+    // The hub's chats after each other differ, eight of them; then the first comes again.
+    let first: Vec<&str> = (1..=8).map(|n| agent_color(&format!("hub:{n}"))).collect();
+    let mut seen = first.clone();
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), 8, "{first:?}");
+    assert_eq!(agent_color("hub:1"), "#a993ff");
+    assert_eq!(agent_color("hub:9"), agent_color("hub:1"));
+    // Any other key has one too, always the same.
+    assert_eq!(agent_color("v2-chat"), agent_color("v2-chat"));
+    assert!(agent_color("").starts_with('#'));
+}
+
+#[test]
 fn faustiands_header_is_filled_in_to_what_v2s_page_reads() {
     use fa_chat_pane::pane::page_meta;
     let hub = json!({ "nickname": "Chat 1", "state": "idle", "cwd": "/w", "account": "claude-2" });

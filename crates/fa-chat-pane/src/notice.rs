@@ -12,7 +12,8 @@ use crate::outcome::{Lang, language, opens_at};
 
 /// `item` as the page gets it: a notice's `text` in the user's language when its code is known.
 /// An agent that did not start says why in short, and what to do; the agent's own words are its
-/// `detail`, under a closed "Ayrıntı" (`detailLabel`) on the page. A notice that asks for a
+/// `detail`, under a closed "Ayrıntı" (`detailLabel`) on the page. So are the agent's words of a
+/// sign-in it refused (`sign_in_needed`, `sign_in_again`: `error`). A notice that asks for a
 /// command in a terminal has it as `command` too, to copy.
 pub fn for_page(item: &Value) -> Value {
     let mut out = item.clone();
@@ -30,12 +31,10 @@ pub fn for_page(item: &Value) -> Value {
     if let Some(c) = command.as_str().map(str::trim).filter(|c| !c.is_empty()) {
         out["command"] = Value::String(c.to_string());
     }
-    if item["code"] == "agent_did_not_start"
-        && let Some((text, detail)) = did_not_start(language(), &item["args"])
-    {
-        out["text"] = Value::String(text);
-        if !detail.is_empty() {
-            out["detail"] = Value::String(detail);
+    let detail = |out: &mut Value, words: &str| {
+        let words = words.trim();
+        if !words.is_empty() {
+            out["detail"] = Value::String(words.to_string());
             out["detailLabel"] = Value::String(
                 if language() == Lang::Tr {
                     "Ayrıntı"
@@ -45,6 +44,12 @@ pub fn for_page(item: &Value) -> Value {
                 .into(),
             );
         }
+    };
+    if item["code"] == "agent_did_not_start"
+        && let Some((text, words)) = did_not_start(language(), &item["args"])
+    {
+        out["text"] = Value::String(text);
+        detail(&mut out, &words);
         return out;
     }
     let said = item["code"]
@@ -52,6 +57,14 @@ pub fn for_page(item: &Value) -> Value {
         .and_then(|code| words_in(language(), code, &item["args"]));
     if let Some(text) = said {
         out["text"] = Value::String(text);
+        // The pane's line leaves the agent's words of a refused sign-in out: they are its detail.
+        if matches!(
+            item["code"].as_str(),
+            Some("sign_in_needed" | "sign_in_again")
+        ) && let Some(words) = item["args"]["error"].as_str()
+        {
+            detail(&mut out, words);
+        }
     }
     out
 }
@@ -241,13 +254,26 @@ fn command_words(lang: Lang, code: &str, args: &Value) -> Option<String> {
         }
     };
     Some(match code {
+        // Not signed in, as the account's folder says; or, when it could not say, as the agent
+        // said when asked (`error`: its words, the page's detail).
         "sign_in_needed" => {
             let a = s("account")?;
             let then = login("To sign in", "Giriş için")?;
-            if tr {
-                format!("\"{a}\" hesabı Claude Code'a henüz giriş yapmamış. {then}")
-            } else {
-                format!("The account \"{a}\" is not signed in to Claude Code yet. {then}")
+            let asked = s("error").is_some_and(|e| !e.trim().is_empty());
+            match (tr, asked) {
+                (true, false) => {
+                    format!("\"{a}\" hesabı Claude Code'a henüz giriş yapmamış. {then}")
+                }
+                (true, true) => format!(
+                    "\"{a}\" hesabı Claude Code'a giriş yapmamış: ajan girişi kabul etmedi. {then}"
+                ),
+                (false, false) => {
+                    format!("The account \"{a}\" is not signed in to Claude Code yet. {then}")
+                }
+                (false, true) => format!(
+                    "The account \"{a}\" is not signed in to Claude Code: the agent did not take \
+                     its sign-in. {then}"
+                ),
             }
         }
         // The account's sign-in ended while its chat was at work (it ran out, or the owner
@@ -380,6 +406,73 @@ fn command_words(lang: Lang, code: &str, args: &Value) -> Option<String> {
 const AGAIN: &str = "Sonra mesajını yeniden gönder.";
 const ANEW: &str = "Yeniden başlatmak için mesajını yeniden gönder.";
 
+/// An agent's own name of a work mode ("Manual", "Auto", "default", "plan"…) as the new agent
+/// dialog and the chat's mode chip name it, in `lang`; a name it does not know stays as it is.
+/// The chip's Turkish names are chat-skin.js's `MODE_NAMES`, its English ones chat/a11y.js's
+/// `MODE_EN`: the three say one name for one mode.
+pub fn mode_name(lang: Lang, agent: &str) -> String {
+    let t = agent.trim();
+    let l = t.to_lowercase();
+    let squeezed: String = l.chars().filter(|c| c.is_alphanumeric()).collect();
+    let (tr, en) = match squeezed.as_str() {
+        "default" | "ask" | "alwaysask" | "manual" => ("Her şeyi sor", "Ask every time"),
+        "acceptedits" | "autoedit" => ("Düzenlemeleri onayla", "Approve edits"),
+        "plan" | "planmode" => ("Önce plan", "Plan first"),
+        "readonly" => ("Salt okuma", "Reading only"),
+        "auto" => ("Otomatik", "Automatic"),
+        s if ["bypass", "yolo", "fullaccess", "dontask"]
+            .iter()
+            .any(|w| s.contains(w)) =>
+        {
+            ("Sormadan", "Without asking")
+        }
+        _ => return t.to_string(),
+    };
+    match lang {
+        Lang::Tr => tr,
+        Lang::En => en,
+    }
+    .to_string()
+}
+
+/// An agent's reasoning effort ("low", "High", "xhigh", "max"…, its value or its name) as the
+/// user reads it in `lang`: Turkish says the level ("yüksek", as design/ shows it after
+/// "efor"); English and a level it does not know keep `name`, the agent's own.
+pub fn effort_name(lang: Lang, value: &str, name: &str) -> String {
+    if lang == Lang::En {
+        return name.to_string();
+    }
+    let squeezed = |s: &str| -> String {
+        s.to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect()
+    };
+    let level = |s: &str| match squeezed(s).as_str() {
+        "low" | "minimal" => Some("düşük"),
+        "medium" | "mid" => Some("orta"),
+        "high" => Some("yüksek"),
+        "xhigh" | "extrahigh" | "veryhigh" => Some("çok yüksek"),
+        "max" | "maximum" => Some("en yüksek"),
+        _ => None,
+    };
+    level(value)
+        .or_else(|| level(name))
+        .map_or_else(|| name.to_string(), str::to_string)
+}
+
+/// An agent's model (its value and name) as the user reads it in `lang`: the one it picks itself
+/// (value "default", Claude's "Default (recommended)") is "Varsayılan model" in Turkish, as
+/// design/ and the app's own words say it; English and the models it names keep `name`.
+pub fn model_name(lang: Lang, value: &str, name: &str) -> String {
+    let default = value.eq_ignore_ascii_case("default")
+        || (value.is_empty() && name.to_lowercase().starts_with("default"));
+    match (lang, default) {
+        (Lang::Tr, true) => "Varsayılan model".to_string(),
+        _ => name.to_string(),
+    }
+}
+
 /// The line for `code` with `args` in `lang`, if this pane has one of its own.
 pub fn words_in(lang: Lang, code: &str, args: &Value) -> Option<String> {
     words_at(lang, code, args, Timestamp::now(), &TimeZone::system())
@@ -423,10 +516,41 @@ pub fn words_at(
     ) {
         return command_words(lang, code, args);
     }
-    if lang == Lang::En {
-        return None;
-    }
     let s = |key: &str| args[key].as_str();
+    // A mode the agent named, as the dialog and the chip name it.
+    let mode = |key: &str| s(key).map(|m| mode_name(lang, m));
+    if lang == Lang::En {
+        // The hub's English line says the agent's own mode names ("Auto", "Manual"); the chip
+        // says the dialog's.
+        return Some(match code {
+            "auto_mode_stuck" => {
+                let why = match s("error")? {
+                    "" => String::new(),
+                    e => format!(" ({e})"),
+                };
+                format!(
+                    "The agent started in \"{}\", which acts without asking, and could not be \
+                     set to \"{}\"{why}; it was stopped. Send your message again to start it \
+                     anew.",
+                    mode("from")?,
+                    mode("to")?
+                )
+            }
+            "auto_mode_set_back" => format!(
+                "The agent started in \"{}\", which acts without asking; the chat is set to \
+                 \"{}\". Choose another mode in the chat's settings.",
+                mode("from")?,
+                mode("to")?
+            ),
+            "setting_auto_mode" => format!(
+                "The mode \"{}\" acts without asking, so the chat starts in \"{}\"; choose it \
+                 in the chat's settings.",
+                mode("value")?,
+                mode("current")?
+            ),
+            _ => return None,
+        });
+    }
     // A sentence's end after words that are not ours (an error's text may have its own stop).
     let stop = |text: &str| {
         let t = text.trim_end();
@@ -458,34 +582,41 @@ pub fn words_at(
                 e => format!(" ({e})"),
             };
             format!(
-                "Ajan sormadan iş yapan {} kipinde başladı ve {} kipine alınamadı{why}; \
-                 durduruldu. {ANEW}",
-                s("from")?,
-                s("to")?
+                "Ajan sormadan iş yapan \"{}\" kipinde başladı ve \"{}\" kipine \
+                 alınamadı{why}; durduruldu. {ANEW}",
+                mode("from")?,
+                mode("to")?
             )
         }
         "auto_mode_set_back" => format!(
-            "Ajan sormadan iş yapan {} kipinde başladı; sohbet {} kipine alındı. Başka bir kipi \
-             sohbetin ayarlarından seçebilirsin.",
-            s("from")?,
-            s("to")?
+            "Ajan sormadan iş yapan \"{}\" kipinde başladı; sohbet \"{}\" kipine alındı. Başka \
+             bir kipi sohbetin ayarlarından seçebilirsin.",
+            mode("from")?,
+            mode("to")?
         ),
         "setting_missing" => format!(
             "Ajanın {} ayarı yok; \"{}\" ayarlanmadı.",
             kind(s("kind")?)?.0,
             s("value")?
         ),
-        "setting_not_offered" => format!(
-            "\"{}\" ajanın sunduğu bir {} değil; sohbet {} ile başlıyor.",
-            s("value")?,
-            kind(s("kind")?)?.0,
-            s("current")?
-        ),
+        "setting_not_offered" => {
+            let k = s("kind")?;
+            let current = match k {
+                "mode" => format!("\"{}\"", mode("current")?),
+                "model" => model_name(Lang::Tr, "", s("current")?),
+                _ => s("current")?.to_string(),
+            };
+            format!(
+                "\"{}\" ajanın sunduğu bir {} değil; sohbet {current} ile başlıyor.",
+                s("value")?,
+                kind(k)?.0,
+            )
+        }
         "setting_auto_mode" => format!(
-            "\"{}\" kipi sormadan iş yapar; sohbet {} kipinde başlıyor. İstersen sohbetin \
+            "\"{}\" kipi sormadan iş yapar; sohbet \"{}\" kipinde başlıyor. İstersen sohbetin \
              ayarlarından seç.",
-            s("value")?,
-            s("current")?
+            mode("value")?,
+            mode("current")?
         ),
         "setting_failed" => {
             let why = match s("error")? {
@@ -1006,8 +1137,175 @@ mod tests {
         assert_eq!(words_in(Lang::Tr, "agent_note", &args), None);
     }
 
-    /// A notice that asks for a command in a terminal has it on its own, to copy: the install
-    /// step, the sign-in, the adapter to reinstall; another has none, nor an empty one.
+    /// The agent's reasoning efforts ("High") are said in Turkish as levels, by their value
+    /// or their name; English and an effort not known keep the agent's name.
+    #[test]
+    fn an_effort_is_said_as_a_level() {
+        for (value, name, tr) in [
+            ("low", "Low", "düşük"),
+            ("medium", "Medium", "orta"),
+            ("high", "High", "yüksek"),
+            ("xhigh", "Extra high", "çok yüksek"),
+            ("max", "Max", "en yüksek"),
+            ("e2", "High", "yüksek"),
+            ("full", "Full", "Full"),
+        ] {
+            assert_eq!(effort_name(Lang::Tr, value, name), tr, "{value}");
+            assert_eq!(effort_name(Lang::En, value, name), name, "{value}");
+        }
+        // A page row's levels: the names change, the values stay.
+        let meta = crate::pane::page_meta(&json!({"options": [{"id": "effort",
+            "category": "thought_level", "current": "high", "currentName": "High",
+            "choices": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]},
+            {"id": "model", "category": "model", "current": "opus", "currentName": "High",
+            "choices": [{"value": "opus", "name": "High"}]}]}));
+        let effort = &meta["options"][0];
+        assert_eq!(
+            (&effort["currentName"], &effort["current"]),
+            (&json!("yüksek"), &json!("high"))
+        );
+        assert_eq!(
+            effort["choices"][0],
+            json!({"value": "low", "name": "düşük"})
+        );
+        // Not the model's row.
+        assert_eq!(meta["options"][1]["currentName"], "High");
+    }
+
+    /// The agent's own mode names ("Auto", "Manual") are said as the new agent dialog and the
+    /// chat's chip say them, in both languages; a name not known stays.
+    #[test]
+    fn a_mode_is_named_as_the_dialog_names_it() {
+        let set_back = json!({"from": "Auto", "to": "Manual"});
+        assert_eq!(
+            words_in(Lang::Tr, "auto_mode_set_back", &set_back).unwrap(),
+            "Ajan sormadan iş yapan \"Otomatik\" kipinde başladı; sohbet \"Her şeyi sor\" kipine \
+             alındı. Başka bir kipi sohbetin ayarlarından seçebilirsin."
+        );
+        let en = words_in(Lang::En, "auto_mode_set_back", &set_back).unwrap();
+        assert!(
+            en.starts_with("The agent started in \"Automatic\"")
+                && en.contains("set to \"Ask every time\"."),
+            "{en}"
+        );
+        let stuck = json!({"from": "bypassPermissions", "to": "default", "error": ""});
+        let tr = words_in(Lang::Tr, "auto_mode_stuck", &stuck).unwrap();
+        assert!(
+            tr.contains("\"Sormadan\" kipinde")
+                && tr.contains("\"Her şeyi sor\" kipine alınamadı;"),
+            "{tr}"
+        );
+        let asked = json!({"value": "bypassPermissions", "current": "Manual"});
+        let tr = words_in(Lang::Tr, "setting_auto_mode", &asked).unwrap();
+        assert!(
+            tr.starts_with("\"Sormadan\" kipi") && tr.contains("\"Her şeyi sor\" kipinde"),
+            "{tr}"
+        );
+        let not = json!({"kind": "mode", "value": "turbo", "current": "plan"});
+        let tr = words_in(Lang::Tr, "setting_not_offered", &not).unwrap();
+        assert_eq!(
+            tr,
+            "\"turbo\" ajanın sunduğu bir kip değil; sohbet \"Önce plan\" ile başlıyor."
+        );
+        let model = json!({"kind": "model", "value": "x", "current": "Opus 5.5"});
+        let tr = words_in(Lang::Tr, "setting_not_offered", &model).unwrap();
+        assert!(tr.ends_with("sohbet Opus 5.5 ile başlıyor."), "{tr}");
+        let model = json!({"kind": "model", "value": "x", "current": "Default (recommended)"});
+        let tr = words_in(Lang::Tr, "setting_not_offered", &model).unwrap();
+        assert!(
+            tr.ends_with("sohbet Varsayılan model ile başlıyor."),
+            "{tr}"
+        );
+        for (value, name, tr, en) in [
+            (
+                "default",
+                "Default (recommended)",
+                "Varsayılan model",
+                "Default (recommended)",
+            ),
+            ("", "Default", "Varsayılan model", "Default"),
+            ("opus", "Opus", "Opus", "Opus"),
+        ] {
+            assert_eq!(
+                (
+                    model_name(Lang::Tr, value, name),
+                    model_name(Lang::En, value, name)
+                ),
+                (tr.into(), en.into())
+            );
+        }
+        for (agent, tr, en) in [
+            ("acceptEdits", "Düzenlemeleri onayla", "Approve edits"),
+            ("read-only", "Salt okuma", "Reading only"),
+            (" auto ", "Otomatik", "Automatic"),
+            ("Turbo", "Turbo", "Turbo"),
+        ] {
+            assert_eq!(
+                (mode_name(Lang::Tr, agent), mode_name(Lang::En, agent)),
+                (tr.into(), en.into())
+            );
+        }
+        // An English line it has none of stays the hub's.
+        assert_eq!(
+            words_in(
+                Lang::En,
+                "setting_missing",
+                &json!({"kind": "mode", "value": "v"})
+            ),
+            None
+        );
+    }
+
+    /// A sign-in the agent refused (not one the folder told) says so; the agent's words stay
+    /// apart, under "Ayrıntı".
+    #[test]
+    fn a_sign_in_the_agent_refused_says_so_and_keeps_its_words_apart() {
+        let args = |error: Value| json!({"account": "a", "command": "c", "then": "/login", "error": error});
+        let tr = words_in(
+            Lang::Tr,
+            "sign_in_needed",
+            &args(json!("Authentication required")),
+        )
+        .unwrap();
+        assert!(
+            tr.starts_with("\"a\" hesabı Claude Code'a giriş yapmamış: ajan girişi kabul etmedi.")
+                && !tr.contains("Authentication required"),
+            "{tr}"
+        );
+        let en = words_in(
+            Lang::En,
+            "sign_in_needed",
+            &args(json!("Authentication required")),
+        )
+        .unwrap();
+        assert!(
+            en.contains("the agent did not take its sign-in.") && !en.contains("Authentication"),
+            "{en}"
+        );
+        // Known from the folder: as before.
+        for none in [Value::Null, json!(""), json!("  ")] {
+            let line = words_in(Lang::Tr, "sign_in_needed", &args(none)).unwrap();
+            assert!(line.contains("henüz giriş yapmamış."), "{line}");
+        }
+        // The page: the agent's words under "Ayrıntı" (the language of the tests: Turkish).
+        let page = for_page(&json!({"kind": "notice", "code": "sign_in_needed",
+            "text": "x", "args": args(json!(" Authentication required "))}));
+        assert_eq!(
+            (&page["detail"], &page["detailLabel"]),
+            (&json!("Authentication required"), &json!("Ayrıntı"))
+        );
+        let again = for_page(
+            &json!({"kind": "notice", "code": "sign_in_again", "text": "x",
+            "args": {"account": "a", "command": "c", "error": "token expired"}}),
+        );
+        assert_eq!(again["detail"], "token expired");
+        let none = for_page(
+            &json!({"kind": "notice", "code": "sign_in_needed", "text": "x",
+            "args": {"account": "a", "command": "c"}}),
+        );
+        assert!(none.get("detail").is_none(), "{none}");
+    }
+
     #[test]
     fn a_message_that_waits_is_said_to_go_by_itself_or_once_the_agent_starts() {
         let with = |queued: Value| {
@@ -1145,6 +1443,8 @@ mod tests {
         }
     }
 
+    /// A notice that asks for a command in a terminal has it on its own, to copy: the install
+    /// step, the sign-in, the adapter to reinstall; another has none, nor an empty one.
     #[test]
     fn a_notice_that_asks_for_a_command_has_it_to_copy() {
         let item = |code: &str, args: Value| json!({"kind": "notice", "id": "n1", "text": "the hub's line", "code": code, "args": args});

@@ -199,7 +199,15 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         placed(&narrow);
         call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
 
-        // Chat 2 from the shell's dialog; it is shown when it starts.
+        // Chat 2 from the shell's dialog; it is shown when it starts. (Its button is waited for:
+        // the list's column draws it in its own time.)
+        call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root",
+                "until": "return [...document.querySelectorAll('#root button')]\
+                    .some(b => b.textContent.includes('Yeni ajan')) || null;",
+                "timeout_ms": 20000}),
+        )?;
         let before = last_seq()?;
         let pressed = in_shell(
             "const b = [...document.querySelectorAll('#root button')]\
@@ -485,6 +493,25 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
     let lines = lines.join().unwrap();
     result.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
     assert!(status.success(), "exit {status:?}; app said {lines:#?}");
+}
+
+/// On macOS the top bar is the window's title bar: the app's name comes after the room the
+/// window's buttons take at its left. Elsewhere the system's title bar stays, and the name is
+/// at the bar's left edge.
+#[test]
+fn the_top_bar_leaves_the_window_buttons_room_on_macos() {
+    driven::driven(|d| {
+        let title = d.call("query", json!({"test_id": "app.label.title"}))?;
+        let x = title[0]["bounds"][0]
+            .as_f64()
+            .ok_or(format!("no title: {title}"))?;
+        if cfg!(target_os = "macos") {
+            assert!(x >= 78.0, "the name at {x}, under the window's buttons");
+        } else {
+            assert!(x < 30.0, "the name at {x}");
+        }
+        Ok(())
+    });
 }
 
 /// With a chat open, the top bar's account button starts another chat, which is shown.

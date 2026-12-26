@@ -89,6 +89,10 @@ pub(super) struct FocusState {
     /// A stop of the top bar took the keyboard before: the next one is said (`say_stop`).
     entered: bool,
     reported: Option<Owner>,
+    /// The keyboard moved focus since the last click: only then is the focus ring drawn on a
+    /// stop of the top bar (as a page's `:focus-visible`). The window starts on the title, and
+    /// a ring there before any key was pressed is only noise.
+    pub(super) keyed: bool,
 }
 
 impl FocusState {
@@ -115,6 +119,7 @@ impl FocusState {
             started: false,
             entered: false,
             reported,
+            keyed: false,
         }
     }
 
@@ -132,6 +137,8 @@ impl FocusState {
         if !(env.t.starts_with("focus.") || env.t.starts_with("key.")) {
             return false;
         }
+        // A key in the page moved the keyboard (Tab or F6 out of it).
+        self.keyed |= env.t.starts_with("key.");
         let effects = self.focus.page(island, env);
         self.pending.extend(effects);
         true
@@ -403,12 +410,14 @@ impl AppWindow {
             }
             // As the shell page's "+ Yeni ajan" does; the dialog opens in that page, so the
             // keyboard goes there (carried out with the next tick, after the dialog's data).
-            Some(AppAction::NewAgent) => {
-                let ask = Envelope::event("shell.newChat", Some(json!({})));
-                let _ = self.to_shell.send(fa_shell_live::ShellIn::App(ask));
-                let effects = self.focus_state.focus.focus_shell();
-                self.focus_state.pending.extend(effects);
-            }
+            Some(AppAction::NewAgent) => self.focus_new_agent(),
+            // As the top bar's first account button does: the chat starts with the defaults
+            // and its composer gets the keyboard once its page is ready. With no account yet,
+            // the dialog, which says what is missing.
+            Some(AppAction::NewChat) => match self.accounts.first().map(|a| a.id.clone()) {
+                Some(account) => self.ask_start_chat(account),
+                None => self.focus_new_agent(),
+            },
             // The list's order is the page's: it picks the row, and asks for the chat as a
             // click on it would.
             Some(AppAction::GotoChat(n)) => {
@@ -427,6 +436,15 @@ impl AppWindow {
             }
             None => {}
         }
+    }
+
+    /// The shell's new agent dialog, as its "+ Yeni ajan" opens it; the dialog opens in that
+    /// page, so the keyboard goes there (carried out with the next tick, after its data).
+    fn focus_new_agent(&mut self) {
+        let ask = Envelope::event("shell.newChat", Some(json!({})));
+        let _ = self.to_shell.send(fa_shell_live::ShellIn::App(ask));
+        let effects = self.focus_state.focus.focus_shell();
+        self.focus_state.pending.extend(effects);
     }
 
     /// Stops the open chat's turn if one is running (as v2's Escape in the composer does:
@@ -458,6 +476,7 @@ impl AppWindow {
         let Some(chord) = chord_of(&event.keystroke) else {
             return;
         };
+        self.focus_state.keyed = true;
         if let Owner::Native(stop) = self.focus_state.focus.owner()
             && matches!(chord.to_string().as_str(), "enter" | "space")
             && let Some(account) = focus::stop_account(stop)

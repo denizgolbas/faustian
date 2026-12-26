@@ -222,7 +222,9 @@ impl Store {
     }
 
     /// Every saved chat, by number; a file that cannot be read is left out (and named in
-    /// `skipped`, without its content).
+    /// `skipped`, without its content). A temporary file a hub left behind when it was killed
+    /// before its rename (`<name>.<pid>.tmp`, [`Store::write`]) is removed: this is the hub's
+    /// start, before it writes anything, and no other hub writes in its root.
     pub fn load_all(&self) -> (Vec<Saved>, Vec<PathBuf>) {
         let (mut chats, mut skipped) = (Vec::new(), Vec::new());
         let Ok(rd) = std::fs::read_dir(&self.dir) else {
@@ -231,6 +233,14 @@ impl Store {
         for e in rd.flatten() {
             let p = e.path();
             let name = e.file_name().to_string_lossy().into_owned();
+            let left_behind = name
+                .strip_suffix(".tmp")
+                .and_then(|s| s.rsplit_once('.'))
+                .is_some_and(|(_, pid)| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()));
+            if left_behind {
+                let _ = std::fs::remove_file(&p);
+                continue;
+            }
             let Some(n) = name
                 .strip_suffix(".json")
                 .and_then(|s| s.parse::<u64>().ok())
@@ -337,6 +347,9 @@ mod tests {
             .unwrap();
         std::fs::write(dir.path().join("chats/7.json"), "{not json").unwrap();
         std::fs::write(dir.path().join("chats/notes.txt"), "x").unwrap();
+        // A hub killed before its rename left its temporary file: removed, not read.
+        let left = dir.path().join("chats/2.json.99999.tmp");
+        std::fs::write(&left, "{half").unwrap();
 
         let (chats, skipped) = store.load_all();
         assert_eq!(
@@ -345,6 +358,11 @@ mod tests {
             "by number; the last save wins"
         );
         assert_eq!(skipped, vec![dir.path().join("chats/7.json")]);
+        assert!(!left.exists(), "the left temporary file is removed");
+        assert!(
+            dir.path().join("chats/notes.txt").exists(),
+            "nothing else is"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
