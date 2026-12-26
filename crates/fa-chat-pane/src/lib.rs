@@ -26,11 +26,14 @@
 //! island's `Inbound::Ready` and [`ChatPane::on_page`] its `Inbound::App` envelopes; post
 //! every [`Out::Page`] envelope to the island.
 //!
+//! - [`attach`]: images the page hands over (`attach.begin`/`chunk`/`end`) for the next
+//!   `chat.send`.
 //! - [`model`]: the items the pane holds, kept in step by `chat.delta`.
 //! - [`pane`]: the pane's state machine.
 //! - [`page`]: the shim that lets v2's `chat.js` (written for a VS Code web view) talk bridge
 //!   v1, and the page skeleton.
 
+pub mod attach;
 pub mod model;
 pub mod notice;
 pub mod outcome;

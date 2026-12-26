@@ -12,6 +12,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use s1_bridge::envelope::{Envelope, ErrorCode};
 use serde_json::{Map, Value, json};
 
+use crate::attach::Attachments;
 use crate::model::{Applied, ChatModel};
 use crate::outcome;
 
@@ -88,6 +89,11 @@ pub struct ChatPane {
     /// The item the shell asked to show ([`ChatPane::reveal`]): the next update says so once
     /// (`meta.revealItem`).
     reveal: Option<String>,
+    /// Images the page handed over for the next message ([`crate::attach`]).
+    attachments: Attachments,
+    /// Messages with images out to the hub, by tag: a refused one's text goes back in the
+    /// message box (its images are gone; the page says to add them again).
+    sending: Vec<(u32, String)>,
 }
 
 /// The page's envelope (never posted to it; the window takes it) saying the chat was handed
@@ -458,6 +464,8 @@ impl ChatPane {
             accounts_read: false,
             pick: false,
             reveal: None,
+            attachments: Attachments::default(),
+            sending: Vec::new(),
         }
     }
 
@@ -640,16 +648,71 @@ impl ChatPane {
                 if text.trim().is_empty() {
                     return vec![];
                 }
+                let tokens: Vec<&str> = b["attachments"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect();
+                let images = self.attachments.take(&tokens);
+                let mut args = json!({
+                    "chat": self.chat,
+                    "text": text,
+                    // queue: wait for the running turn; steer: v2 sends it at once.
+                    "queue": b["mode"] != "steer",
+                });
+                // With images, a refusal (a type or a size the hub will not take) brings the
+                // text back to the message box.
+                let tag = (!images.is_empty()).then(|| {
+                    args["attachments"] = Value::Array(images);
+                    let tag = self.next_tag;
+                    self.next_tag += 1;
+                    self.sending.push((tag, text.to_string()));
+                    if self.sending.len() > 16 {
+                        self.sending.remove(0);
+                    }
+                    tag
+                });
                 vec![Out::Hub(Call {
                     op: "chat.send",
-                    args: json!({
-                        "chat": self.chat,
-                        "text": text,
-                        // queue: wait for the running turn; steer: v2 sends it at once.
-                        "queue": b["mode"] != "steer",
-                    }),
-                    tag: None,
+                    args,
+                    tag,
                 })]
+            }
+            "attach.begin" if env.is_request() => {
+                let got = self.attachments.begin(
+                    b["name"].as_str().unwrap_or(""),
+                    b["mime"].as_str().unwrap_or(""),
+                    b["size"].as_u64().unwrap_or(0),
+                );
+                vec![post(match got {
+                    Ok(token) => {
+                        Envelope::reply_ok(env, "attach.begin", Some(json!({ "token": token })))
+                    }
+                    Err(why) => Envelope::reply_err(env, ErrorCode::Denied, Some(why.code())),
+                })]
+            }
+            "attach.chunk" if env.is_request() => {
+                let got = self.attachments.chunk(
+                    b["token"].as_str().unwrap_or(""),
+                    b["seq"].as_u64().unwrap_or(u64::MAX),
+                    b["data"].as_str().unwrap_or(""),
+                );
+                vec![post(match got {
+                    Ok(()) => Envelope::reply_ok(env, "attach.chunk", Some(json!({}))),
+                    Err(why) => Envelope::reply_err(env, ErrorCode::BadBody, Some(why.code())),
+                })]
+            }
+            // Whole: the hub keeps it once the message goes, so there is no path yet.
+            "attach.end" if env.is_request() => {
+                vec![post(
+                    match self.attachments.end(b["token"].as_str().unwrap_or("")) {
+                        Ok(()) => {
+                            Envelope::reply_ok(env, "attach.end", Some(json!({ "path": "" })))
+                        }
+                        Err(why) => Envelope::reply_err(env, ErrorCode::BadBody, Some(why.code())),
+                    },
+                )]
             }
             "chat.cancel" => vec![Out::Hub(Call {
                 op: "chat.stop",
@@ -811,6 +874,20 @@ impl ChatPane {
             },
             HubIn::Failed { op, msg, .. } if op == "chat.handover" => {
                 vec![handed_over(json!({ "from": self.chat, "error": msg }))]
+            }
+            HubIn::Failed {
+                op, tag: Some(tag), ..
+            } if op == "chat.send" && self.sending.iter().any(|(t, _)| *t == tag) => {
+                let at = self
+                    .sending
+                    .iter()
+                    .position(|(t, _)| *t == tag)
+                    .unwrap_or(0);
+                let (_, text) = self.sending.remove(at);
+                vec![post(Envelope::event(
+                    "chat.draft",
+                    Some(json!({ "text": text, "prepend": true })),
+                ))]
             }
             HubIn::Failed { tag, msg, .. } => match tag.and_then(|t| self.take_paging(t)) {
                 Some(Paging::Earlier(req)) => vec![post(Envelope::reply_err(

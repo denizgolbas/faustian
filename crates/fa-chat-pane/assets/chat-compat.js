@@ -31,27 +31,179 @@
 //
 // Messages posted before sys.init arrived wait and go out in order.
 //
-// Files: v2's page takes a file dropped on it or pasted into the message box (its "dropping"
-// look, then {type: "dropFile"}), but nothing carries it to the agent yet, so it would be lost
-// without a word. The page takes no file: a drag of files shows that it cannot be dropped, and a
-// paste of files alone does nothing (a paste that also has text pastes the text).
+// Images: one dropped on the page or pasted into the message box (PNG, JPEG, GIF, WebP, at most
+// 5 MB, at most 10) is handed to the host (attach.begin, attach.chunk in order, attach.end: a
+// token) and shown as a chip above the box, with ✕ to take it off; the next message carries the
+// ready ones' tokens (chat.send {attachments}), which the pane sends the hub as images. v2's own
+// "dropFile" (a file read whole, posted for an extension to keep) is not reached. Another file
+// is not taken (a web page cannot know its path, and the hub takes other files by their path
+// only): its drag shows it cannot be dropped, and the box says only images can be attached.
+// A paste that also has text pastes the text. A sent message's images are chips under it.
 //
 // Style attributes: the island CSP has no 'unsafe-inline', so the `style="…"` v2's markup
 // strings carry (the account dot's colour, a menu mark's) would not apply. Each one is set
 // again through the CSSOM (`el.style.cssText`), which the CSP does not govern; the page's
 // stylesheets and scripts stay 'self' only.
 (() => {
+  const B = window.faustianBridge;
+  // What the hub takes as an image (faustiand, #449): its types, its most bytes, its most for one
+  // message. A chunk is a whole number of 3-byte groups, so the base64 pieces join into one.
+  const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+  const MAX = 5 * 1024 * 1024;
+  const MOST = 10;
+  const CHUNK = 3 * 174762;
+  const en = () => !!window.STR && window.STR.lang === "en";
+  const W = () =>
+    en()
+      ? {
+          tray: "Attached images", remove: "Remove", pasted: "pasted image", loading: "adding…", failed: "could not be added",
+          only: "Only images (PNG, JPEG, GIF, WebP) can be attached for now.",
+          large: (n) => `${n} is larger than 5 MB.`, many: "At most 10 images in one message.",
+        }
+      : {
+          tray: "Eklenen resimler", remove: "Kaldır", pasted: "yapıştırılan resim", loading: "ekleniyor…", failed: "eklenemedi",
+          only: "Şimdilik yalnız resim (PNG, JPEG, GIF, WebP) eklenebilir.",
+          large: (n) => `${n} 5 MB'tan büyük.`, many: "Bir iletide en çok 10 resim olur.",
+        };
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
   const hasFiles = (dt) => !!dt && Array.prototype.some.call(dt.items || [], (i) => i.kind === "file");
-  // Before v2's own handlers (window, capture), which are then not reached.
-  const refuse = (e) => {
+  const hasImages = (dt) => !!dt && Array.prototype.some.call(dt.items || [], (i) => i.kind === "file" && TYPES.includes(i.type));
+
+  // The images for the next message: {token, name, state: loading | ready | failed, gone}.
+  const kept = [];
+  let said = "";
+  let tray = null;
+  const draw = () => {
+    const composer = document.getElementById("composer");
+    const input = document.getElementById("input");
+    if (!composer || !input) return;
+    if (!tray || !tray.isConnected) {
+      tray = el("div", "fa-attach");
+      tray.setAttribute("role", "list");
+      composer.insertBefore(tray, input);
+    }
+    tray.setAttribute("aria-label", W().tray);
+    tray.replaceChildren();
+    for (const k of kept) {
+      const chip = el("span", `fa-chip ${k.state}`);
+      chip.setAttribute("role", "listitem");
+      chip.append(el("span", "fa-chip-ic", "▣"), el("span", "fa-chip-nm", k.name));
+      if (k.state !== "ready") chip.append(el("span", "fa-chip-st", k.state === "loading" ? W().loading : W().failed));
+      const x = el("button", "fa-chip-x", "✕");
+      x.type = "button";
+      x.setAttribute("aria-label", `${W().remove}: ${k.name}`);
+      x.addEventListener("click", () => {
+        k.gone = true;
+        kept.splice(kept.indexOf(k), 1);
+        said = "";
+        draw();
+        input.focus();
+      });
+      chip.append(x);
+      tray.append(chip);
+    }
+    if (said) {
+      const line = el("span", "fa-attach-note", said);
+      line.setAttribute("role", "status");
+      tray.append(line);
+    }
+    tray.hidden = !kept.length && !said;
+  };
+  const say = (text) => {
+    said = text;
+    draw();
+  };
+
+  const bytesOf = async (f) => new Uint8Array(await f.arrayBuffer());
+  const base64 = (part) => {
+    let bin = "";
+    for (let j = 0; j < part.length; j += 0x8000) bin += String.fromCharCode.apply(null, part.subarray(j, j + 0x8000));
+    return btoa(bin);
+  };
+  const ok = (r) => !!r && r.ok === true;
+  async function add(f) {
+    const name = f.name || W().pasted;
+    if (!TYPES.includes(f.type)) return say(W().only);
+    if (f.size > MAX) return say(W().large(name));
+    if (kept.length >= MOST) return say(W().many);
+    const k = { token: null, name, state: "loading", gone: false };
+    kept.push(k);
+    said = "";
+    draw();
+    try {
+      const begun = await B.request("attach.begin", { name, mime: f.type, size: f.size }, 10000);
+      if (!ok(begun)) throw new Error("begin");
+      k.token = begun.b.token;
+      const bytes = await bytesOf(f);
+      for (let i = 0, seq = 0; i < bytes.length; i += CHUNK, seq++) {
+        if (k.gone) return;
+        const sent = await B.request("attach.chunk", { token: k.token, seq, data: base64(bytes.subarray(i, i + CHUNK)) }, 30000);
+        if (!ok(sent)) throw new Error("chunk");
+      }
+      if (!ok(await B.request("attach.end", { token: k.token }, 10000))) throw new Error("end");
+      k.state = "ready";
+    } catch (_) {
+      k.state = "failed";
+    }
+    if (!k.gone) draw();
+  }
+  const take = (list) => {
+    let other = false;
+    for (const f of list) {
+      if (TYPES.includes(f.type)) add(f);
+      else other = true;
+    }
+    if (other) say(W().only);
+  };
+
+  // For the message going out (compat's "send"): the images ready, taken from the box.
+  Object.defineProperty(window, "faustianAttach", {
+    value: Object.freeze({
+      take() {
+        const ready = kept.filter((k) => k.state === "ready");
+        for (const k of ready) kept.splice(kept.indexOf(k), 1);
+        said = "";
+        if (ready.length || tray) draw();
+        return ready.map((k) => k.token);
+      },
+    }),
+  });
+
+  // Before v2's own handlers (window, capture), which are then not reached: v2 would read a
+  // dropped file whole and post it as {type: "dropFile"}, which nothing carries.
+  let depth = 0;
+  const done = () => {
+    depth = 0;
+    document.body.classList.remove("dropping");
+  };
+  const onDrag = (e) => {
     if (!hasFiles(e.dataTransfer)) return;
     e.stopImmediatePropagation();
     e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+    const images = hasImages(e.dataTransfer);
+    if (e.dataTransfer) e.dataTransfer.dropEffect = images ? "copy" : "none";
+    if (e.type === "dragenter") {
+      depth++;
+      document.body.classList.toggle("dropping", images);
+    } else if (e.type === "dragleave" && --depth <= 0) done();
   };
-  for (const kind of ["dragenter", "dragover", "dragleave", "drop"]) {
-    window.addEventListener(kind, refuse, true);
-  }
+  for (const kind of ["dragenter", "dragover", "dragleave"]) window.addEventListener(kind, onDrag, true);
+  window.addEventListener(
+    "drop",
+    (e) => {
+      if (!hasFiles(e.dataTransfer)) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      done();
+      take(Array.from(e.dataTransfer.files || []));
+    },
+    true,
+  );
   window.addEventListener(
     "paste",
     (e) => {
@@ -59,9 +211,42 @@
       if (!dt || !dt.files || !dt.files.length) return;
       e.stopImmediatePropagation();
       if (!dt.getData("text/plain")) e.preventDefault();
+      take(Array.from(dt.files));
     },
     true,
   );
+
+  // A sent message's images (its user item's `attachments`, the hub's): a chip each under its
+  // text, put again whenever v2 paints the item anew.
+  const sent = new Map();
+  window.addEventListener("message", (e) => {
+    const d = e.data;
+    if (!d || (d.type !== "update" && d.type !== "earlier") || !Array.isArray(d.items)) return;
+    for (const it of d.items) {
+      if (it && it.kind === "user" && Array.isArray(it.attachments) && it.attachments.length) sent.set(it.id, it.attachments);
+    }
+  });
+  const mark = () => {
+    for (const node of document.querySelectorAll("#log .user")) {
+      const key = node.querySelector("button.copy[data-key]");
+      const list = key ? sent.get(key.dataset.key) : null;
+      if (!list || node.querySelector(":scope > .fa-sent")) continue;
+      const row = el("div", "fa-sent");
+      for (const a of list) {
+        const chip = el("span", `fa-chip ${a.kind === "image" ? "image" : "file"}`);
+        chip.title = typeof a.path === "string" ? a.path : "";
+        chip.append(el("span", "fa-chip-ic", a.kind === "image" ? "▣" : "▤"), el("span", "fa-chip-nm", a.name || ""));
+        row.append(chip);
+      }
+      node.append(row);
+    }
+  };
+  const watch = () => {
+    const log = document.getElementById("log");
+    if (log) new MutationObserver(mark).observe(log, { childList: true, subtree: true });
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch, { once: true });
+  else watch();
 })();
 (() => {
   const restyled = new WeakMap();
@@ -143,9 +328,12 @@
         if (m.how === "copy") toClipboard(m.url);
         else B.send("link.open", { url: String(m.url || ""), where: "browser" });
         return;
-      case "send":
-        B.send("chat.send", { text: String(m.text || ""), attachments: [], mode: "queue" });
+      case "send": {
+        // With the images added to the message box (above), ready by now.
+        const A = window.faustianAttach;
+        B.send("chat.send", { text: String(m.text || ""), attachments: A ? A.take() : [], mode: "queue" });
         return;
+      }
       case "cancel":
         B.send("chat.cancel", {});
         return;
