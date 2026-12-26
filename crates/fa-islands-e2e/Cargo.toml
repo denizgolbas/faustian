@@ -33,5 +33,6 @@ raw-window-handle = "0.6"
 wry = { version = "=0.58.2", default-features = false, features = ["os-webview", "x11"] }
 gtk = "0.19"
 
+# The app's island host: on Windows the scene's islands are its islands (`host_win.rs`).
 [target.'cfg(windows)'.dependencies]
-wry = { version = "=0.58.2", default-features = false }
+fa-island-host = { path = "../fa-island-host" }
