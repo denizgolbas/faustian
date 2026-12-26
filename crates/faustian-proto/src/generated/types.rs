@@ -985,6 +985,10 @@ pub struct ChatMeta {
     /// How many of queued, at its front, are held: they waited when the hub ended or the chat was closed, and are sent only when the user says (chat.steer) or taken back (chat.unqueue); 0 when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<u64>,
+    /// How many attachments each of queued has, by place (as long as queued); absent when none has any. A waiting message with attachments goes as its own turn: chat.steer does not take it into a running one.
+    #[serde(rename = "queuedAttachments")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_attachments: Option<Vec<u64>>,
     /// The agent's slash commands (ACP available_commands_update), as it last said, without login and logout; empty while no agent runs or before it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<Vec<ChatMetaCommands>>,

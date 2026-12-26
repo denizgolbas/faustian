@@ -77,6 +77,14 @@ async fn answer(c: &HubClient, chat: &str, start: &str) -> String {
     .expect("answered in time")
 }
 
+/// The chat's meta now.
+async fn meta(c: &HubClient, chat: &str) -> Value {
+    c.call_raw("chat.page", json!({"chat": chat, "tail": 1}))
+        .await
+        .unwrap()["meta"]
+        .clone()
+}
+
 /// The chat's user item with `text`.
 async fn user_item(c: &HubClient, chat: &str, text: &str) -> Value {
     let p = c
@@ -183,6 +191,56 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         "{said}"
     );
 
+    // Waiting behind a running turn: the meta says how many attachments each waiting message
+    // has, and one with them is not taken into the turn; it goes as its own.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "slow"}))
+        .await
+        .unwrap();
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while meta(&c, &chat).await["state"] != "running" {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the slow turn runs");
+    for (text, attachments) in [("plain", json!([])), ("with", json!([image, image]))] {
+        c.call_raw(
+            "chat.send",
+            json!({"chat": chat, "text": text, "queue": true, "attachments": attachments}),
+        )
+        .await
+        .unwrap();
+    }
+    let m = meta(&c, &chat).await;
+    assert_eq!(
+        (&m["queued"], &m["queuedAttachments"]),
+        (&json!(["plain", "with"]), &json!([0, 2])),
+        "{m}"
+    );
+    serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(m).unwrap();
+    match c
+        .call_raw(
+            "chat.steer",
+            json!({"chat": chat, "index": 1, "text": "with"}),
+        )
+        .await
+    {
+        Err(faustian_link::LinkError::Hub {
+            code: Some(faustian_proto::ErrorCode::Refused),
+            ..
+        }) => {}
+        other => panic!("refused, not {other:?}"),
+    }
+    c.call_raw("chat.stop", json!({"chat": chat}))
+        .await
+        .unwrap();
+    answer(&c, &chat, "with").await;
+    assert!(
+        meta(&c, &chat).await.get("queuedAttachments").is_none(),
+        "none waits"
+    );
+
     // Pasted bytes of another type (a page knows no path): kept as a file, a link with its type.
     let pdf = base64::engine::general_purpose::STANDARD.encode(b"%PDF-1.7\n");
     c.call_raw(
@@ -212,6 +270,12 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         let at = Path::new(a["path"].as_str().unwrap()).to_path_buf();
         assert!(at.starts_with(root.path().join("attachments")));
         assert_eq!(at.extension().unwrap(), ext);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&at).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "private, never executable: {mode:o}");
+        }
         let uri = faustiand::attach::file_uri(&at);
         want.push_str(&format!(" [link {name} {uri} {mime}]"));
     }
@@ -260,8 +324,7 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         .map(|_| json!({"path": notes.to_string_lossy()}))
         .collect();
     let big = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 5 * 1024 * 1024 + 1]);
-    let big_file =
-        base64::engine::general_purpose::STANDARD.encode(vec![0u8; 10 * 1024 * 1024 + 1]);
+    let big_file = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 5 * 1024 * 1024 + 1]);
     for (attachments, want) in [
         (
             json!(many),
@@ -282,7 +345,7 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         (
             json!([{"name": "big.zip", "mimeType": "application/zip", "data": big_file}]),
             json!({"code": "attachment_too_large",
-                "args": {"name": "big.zip", "size": 10 * 1024 * 1024 + 1, "max": 10 * 1024 * 1024}}),
+                "args": {"name": "big.zip", "size": 5 * 1024 * 1024 + 1, "max": 5 * 1024 * 1024}}),
         ),
         (
             json!([{"name": "a.png", "mimeType": "image/png", "data": "not base64!"}]),

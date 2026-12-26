@@ -261,6 +261,12 @@ impl Chat {
             "canSteer": self.can_steer,
             "outcome": self.outcome(),
         });
+        if self.queued_attachments.iter().any(|a| !a.is_empty()) {
+            let counts: Vec<usize> = (0..self.queued.len())
+                .map(|i| self.queued_attachments.get(i).map_or(0, Vec::len))
+                .collect();
+            m["queuedAttachments"] = json!(counts);
+        }
         if let Some(u) = &self.usage {
             m["usage"] = u.clone();
         }
@@ -304,20 +310,14 @@ impl Chat {
         self.meta_changed();
     }
 
-    /// The messages waiting now, and how many of them at the front are held (a delta with the
-    /// meta when they changed; written at once: they are the user's words).
-    /// The attachments of the waiting messages, by place (written when they change).
-    pub fn set_queued_attachments(&mut self, attachments: Vec<Vec<Value>>) {
-        if self.queued_attachments != attachments {
-            self.queued_attachments = attachments;
-            self.keep();
-        }
-    }
-
-    pub fn set_queued(&mut self, queued: Vec<String>, held: usize) {
-        if self.queued != queued || self.held != held {
+    /// The messages waiting now, how many of them at the front are held, and each one's
+    /// attachments, by place (a delta with the meta when they changed; written at once: they
+    /// are the user's words).
+    pub fn set_queued(&mut self, queued: Vec<String>, held: usize, attachments: Vec<Vec<Value>>) {
+        if self.queued != queued || self.held != held || self.queued_attachments != attachments {
             self.queued = queued;
             self.held = held;
+            self.queued_attachments = attachments;
             self.meta_changed();
             self.keep();
         }
@@ -1119,16 +1119,36 @@ mod tests {
     #[test]
     fn what_waited_is_saved_and_comes_back_held() {
         let mut c = chat();
-        c.set_queued(vec!["one".into(), "two".into()], 0);
+        c.set_queued(vec!["one".into(), "two".into()], 0, Vec::new());
         assert_eq!(
             (c.meta()["queued"].clone(), c.meta()["held"].clone()),
             (json!(["one", "two"]), json!(0))
+        );
+        assert!(
+            c.meta().get("queuedAttachments").is_none(),
+            "none with none"
+        );
+        let shot = json!({"kind": "image", "name": "a.png", "path": "/h/attachments/a.png"});
+        c.set_queued(
+            vec!["one".into(), "two".into()],
+            0,
+            vec![vec![], vec![shot.clone(), shot]],
+        );
+        assert_eq!(
+            c.meta()["queuedAttachments"],
+            json!([0, 2]),
+            "how many each has"
         );
         let back = Chat::from_saved(c.to_saved(None), 8);
         assert_eq!(
             (back.meta()["queued"].clone(), back.meta()["held"].clone()),
             (json!(["one", "two"]), json!(2)),
             "all of it held"
+        );
+        assert_eq!(
+            back.meta()["queuedAttachments"],
+            json!([0, 2]),
+            "and its attachments"
         );
         serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(back.meta()).unwrap();
     }

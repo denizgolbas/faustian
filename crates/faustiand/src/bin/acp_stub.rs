@@ -3,7 +3,9 @@
 //! `session/prompt` with "echo: <text>" sent in three `agent_message_chunk` updates. A prompt
 //! containing "permission" first asks for a permission (options `allow` = allow once, `reject` =
 //! reject once), waits for the answer and adds it to the echo ("(allowed)", "(rejected)",
-//! "(cancelled)"); one containing "exit" ends the process; one containing "refuse" ends its turn
+//! "(cancelled)"); one containing "exit" ends the process (of the first message of a handover
+//! its old chat could not write, only the first paragraph is read for these cues, not the old
+//! chat's words after it); one containing "refuse" ends its turn
 //! with `stopReason` "refusal". `session/new` writes the stub's pid to `stub.pid` in the session's
 //! folder; in a folder whose name contains "no-session" it then fails. `session/load` replays a
 //! line of history and writes the session id to `loaded` in the folder ("no-load": it fails).
@@ -245,13 +247,14 @@ fn main() {
                     .flatten()
                     .filter_map(|p| p["text"].as_str())
                     .collect();
-                if text.contains("quota-error") {
+                let cue = cue(&text);
+                if cue.contains("quota-error") {
                     send(
                         &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Claude AI usage limit reached|1767225600"}}),
                     );
                     continue;
                 }
-                if text.contains("exit") {
+                if cue.contains("exit") {
                     std::process::exit(3);
                 }
                 let mut answer = String::new();
@@ -260,14 +263,14 @@ fn main() {
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}}),
                     )
                 };
-                if text.contains("think") {
+                if cue.contains("think") {
                     for t in ["Let me look", " at the code."] {
                         up(
                             json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": t}}),
                         );
                     }
                 }
-                if text.contains("compact-now") {
+                if cue.contains("compact-now") {
                     up(
                         json!({"sessionUpdate": "compaction_update", "compactionId": "cmp-1", "status": "in_progress"}),
                     );
@@ -277,7 +280,7 @@ fn main() {
                             {"type": "text", "text": "Two steps are done."}]}),
                     );
                 }
-                if text.contains("compact-fail") {
+                if cue.contains("compact-fail") {
                     up(
                         json!({"sessionUpdate": "compaction_update", "compactionId": "cmp-2", "status": "in_progress"}),
                     );
@@ -286,11 +289,11 @@ fn main() {
                         "error": "The context could not be summarized"}),
                     );
                 }
-                if text.contains("fail-midway") || text.contains("die-midway") {
+                if cue.contains("fail-midway") || cue.contains("die-midway") {
                     up(
                         json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Working on it"}}),
                     );
-                    let tool = if text.contains("die-midway") {
+                    let tool = if cue.contains("die-midway") {
                         "toolu_die"
                     } else {
                         "toolu_mid"
@@ -300,7 +303,7 @@ fn main() {
                         "kind": "execute", "status": "in_progress", "rawInput": {"command": "cargo test"},
                         "_meta": {"claudeCode": {"toolName": "Bash"}}}),
                     );
-                    if text.contains("die-midway") {
+                    if cue.contains("die-midway") {
                         std::process::exit(3);
                     }
                     send(
@@ -308,7 +311,7 @@ fn main() {
                     );
                     continue;
                 }
-                if text.contains("switch") {
+                if cue.contains("switch") {
                     mode = "plan".into();
                     send(
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
@@ -321,13 +324,13 @@ fn main() {
                             "_meta": {"claudeCode": {"parentToolUseId": "toolu_1"}}}}}),
                     );
                 }
-                if text.contains("usage?") {
+                if cue.contains("usage?") {
                     send(
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
                         "update": {"sessionUpdate": "usage_update", "used": 52000, "size": 200000}}}),
                     );
                 }
-                if text.contains("commands?") {
+                if cue.contains("commands?") {
                     send(
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
                         "update": {"sessionUpdate": "available_commands_update", "availableCommands": [
@@ -337,8 +340,8 @@ fn main() {
                             {"name": "Logout", "description": "Sign out"}]}}}),
                     );
                 }
-                if text.contains("run-subagent") {
-                    let leave = text.contains("leave-running");
+                if cue.contains("run-subagent") {
+                    let leave = cue.contains("leave-running");
                     let child = if leave { "sub-2" } else { "sub-1" };
                     let up = |from: &str, u: Value| {
                         send(
@@ -402,7 +405,7 @@ fn main() {
                         );
                     }
                 }
-                if text.contains("make-plan") {
+                if cue.contains("make-plan") {
                     let plan = |first: &str| {
                         json!({"sessionUpdate": "plan", "entries": [
                             {"content": "Read the code", "priority": "high", "status": first},
@@ -415,7 +418,7 @@ fn main() {
                         );
                     }
                 }
-                if text.contains("run-tools") {
+                if cue.contains("run-tools") {
                     up(
                         json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_ls", "title": "`ls -la`",
                         "kind": "execute", "status": "pending",
@@ -437,7 +440,7 @@ fn main() {
                         "content": [{"type": "diff", "path": "/work/notes.md", "oldText": "old", "newText": "new"}]}),
                     );
                 }
-                if text.contains("tool-error") {
+                if cue.contains("tool-error") {
                     up(
                         json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_fail", "title": "`cargo build`",
                         "kind": "execute", "status": "pending", "rawInput": {"command": "cargo build"},
@@ -452,7 +455,7 @@ fn main() {
                             "text": "```console\nerror[E0425]: cannot find value `x` in this scope\n```"}}]}),
                     );
                 }
-                if text.contains("long-output") {
+                if cue.contains("long-output") {
                     let long = "0123456789".repeat(2500);
                     up(
                         json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_long", "title": "`cat big.log`",
@@ -460,19 +463,19 @@ fn main() {
                         "content": [{"type": "content", "content": {"type": "text", "text": format!("```console\n{long}\n```")}}]}),
                     );
                 }
-                if let Some(at) = text.find("team-call ") {
-                    let line = text[at + "team-call ".len()..].lines().next().unwrap_or("");
+                if let Some(at) = cue.find("team-call ") {
+                    let line = cue[at + "team-call ".len()..].lines().next().unwrap_or("");
                     let (tool, args) = line.split_once(' ').unwrap_or((line, "{}"));
                     let args = serde_json::from_str(args.trim()).unwrap_or(json!({}));
                     answer.push_str(&team_call(&servers, "tools/call", tool, args));
                 }
-                if text.contains("team-tools") {
+                if cue.contains("team-tools") {
                     answer.push_str(&team_call(&servers, "tools/list", "", json!({})));
                 }
-                if text.contains("options?") {
+                if cue.contains("options?") {
                     answer = format!(" [mode={mode} model={model}]");
                 }
-                if text.contains("permission") {
+                if cue.contains("permission") {
                     next += 1;
                     send(
                         &json!({"jsonrpc": "2.0", "id": next, "method": "session/request_permission",
@@ -497,12 +500,12 @@ fn main() {
                         }
                     }
                 }
-                if text.contains("slow") {
+                if cue.contains("slow") {
                     let stop = slow(&sid, &lines, &mut held);
                     send(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": stop}}));
                     continue;
                 }
-                let reply = if text.contains("hit-limit") {
+                let reply = if cue.contains("hit-limit") {
                     "You've hit your limit · resets 7pm (Europe/Istanbul)".to_string()
                 } else {
                     format!("echo: {text}{answer}{}", attached(&m["params"]["prompt"]))
@@ -516,7 +519,7 @@ fn main() {
                         "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": s}}}}),
                     );
                 }
-                let stop = if text.contains("refuse") {
+                let stop = if cue.contains("refuse") {
                     "refusal"
                 } else {
                     "end_turn"
@@ -527,6 +530,20 @@ fn main() {
                 &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "not here"}}),
             ),
         }
+    }
+}
+
+/// The part of a prompt that cues the stand-in: all of it, but of a handover's first message
+/// whose old chat could not write one (its agent at its limit or gone) only its first
+/// paragraph: the old chat's words after it are what ended it ("exit", "hit-limit"), no cue
+/// for the new chat's agent. A handover by transcript or summary is read whole.
+fn cue(text: &str) -> &str {
+    if text.starts_with("You are taking over work from another agent")
+        && text.contains("which could not write a handover")
+    {
+        text.split("\n\n").next().unwrap_or("")
+    } else {
+        text
     }
 }
 

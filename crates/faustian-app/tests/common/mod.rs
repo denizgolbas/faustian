@@ -101,6 +101,19 @@ impl Scratch {
         ]
     }
 
+    /// Whether `folder` (a chat's, as the hub says it) is a worktree the hub made of the
+    /// repository named `repo`: a folder `<repo>-…` under this root's `worktrees`. Compared as
+    /// paths the system resolves, not as text: a path's separators and a home's short name
+    /// differ from one system to another.
+    pub fn is_worktree_of(&self, folder: &str, repo: &str) -> bool {
+        let real = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or(p.to_path_buf());
+        let folder = std::path::Path::new(folder);
+        let named = folder
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with(&format!("{repo}-")));
+        named && real(folder).parent() == Some(real(&self.home().join("worktrees")).as_path())
+    }
+
     /// Ends the process `pid` at once, as a crash would (the hub of a test that looks at what
     /// the window does then). True if the system took the order.
     pub fn kill(pid: u32) -> bool {
