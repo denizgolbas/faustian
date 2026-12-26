@@ -33,7 +33,7 @@ use std::{
     path::PathBuf,
     rc::Rc,
     sync::{
-        Mutex, OnceLock,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicUsize, Ordering},
         mpsc,
     },
@@ -254,10 +254,26 @@ fn build(id: usize, spec: Spec, inbox: Reports, parent: NonZeroIsize) -> Result<
     Ok(())
 }
 
+/// Whether an island's web view was made yet: written once by the island thread, read by
+/// whoever holds the island.
+#[derive(Debug, Clone, Default)]
+struct Made(Arc<Mutex<Option<Result<(), String>>>>);
+
+impl Made {
+    fn set(&self, result: Result<(), String>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+    }
+
+    fn get(&self) -> Option<Result<(), String>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
 /// One island: its web view lives on the island thread, this is its handle.
 pub struct Web {
     id: usize,
     slot: Rc<Slot>,
+    made: Made,
 }
 
 impl Web {
@@ -281,10 +297,14 @@ impl Web {
             anyhow::bail!("the island thread did not start");
         }
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let made = Made::default();
+        let done = made.clone();
         queue(move || {
-            if let Err(e) = build(id, spec, inbox, parent) {
+            let result = build(id, spec, inbox, parent);
+            if let Err(e) = &result {
                 errln!("fa-island-host: the island could not be created: {e}");
             }
+            done.set(result);
         });
         let slot = Slot::new(move |change| {
             on_view(id, move |view| {
@@ -297,7 +317,13 @@ impl Web {
                 }
             });
         });
-        Ok(Self { id, slot })
+        Ok(Self { id, slot, made })
+    }
+
+    /// Whether the web view was made: None while the island thread is still at it, then
+    /// `Ok`, or why it could not be made. Nothing waits here.
+    pub fn made(&self) -> Option<Result<(), String>> {
+        self.made.get()
     }
 
     /// The island as an element: the child window follows where this is laid out, and is
@@ -484,6 +510,24 @@ impl Drop for Web {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the island thread writes when a web view is made is what its holder reads, and
+    /// until then there is nothing to read.
+    #[test]
+    fn whether_a_web_view_was_made_is_read_from_the_other_thread() {
+        let made = Made::default();
+        assert_eq!(made.get(), None);
+        let theirs = made.clone();
+        let (said, heard) = mpsc::channel();
+        queue(move || {
+            theirs.set(Err("web view: no runtime".into()));
+            let _ = said.send(());
+        });
+        heard.recv_timeout(START).expect("the job ran");
+        assert_eq!(made.get(), Some(Err("web view: no runtime".to_string())));
+        made.set(Ok(()));
+        assert_eq!(made.get(), Some(Ok(())));
+    }
 
     /// Jobs queued from another thread run on the island thread, one after the other in the
     /// order they were queued; a job queued by a running job runs after it, not inside it.

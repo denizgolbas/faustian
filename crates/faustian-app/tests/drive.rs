@@ -4756,6 +4756,113 @@ fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
     r.end(steps, "quit");
 }
 
+/// The names of the app's events after seq `after`, in order.
+#[cfg(target_os = "macos")]
+fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
+    Ok(r.call("events", json!({}))?
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["seq"].as_u64().unwrap_or(0) > after)
+        .filter_map(|e| e["name"].as_str().map(str::to_string))
+        .collect())
+}
+
+/// The shell's page never asks for its first file (a web view that loads nothing, seen on
+/// macOS): the host loads it again three times, each said (`island_restarted`), then gives it
+/// up. The window does not keep saying "yükleniyor" over an empty pane: it says the page did
+/// not open, under the top bar, and its "Yeniden dene" makes the island again, which starts.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_shell_page_that_never_starts_is_said_and_tried_again() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "shell")]);
+    let steps = (|| {
+        let gave_up = r.event("island_gave_up", 0)?;
+        assert_eq!(gave_up["island"], "shell", "{gave_up}");
+        assert_eq!(gave_up["restarts"], 3, "{gave_up}");
+        let said: Vec<String> = event_names(&r, 0)?;
+        let restarted = said.iter().filter(|e| *e == "island_restarted").count();
+        assert_eq!(restarted, 3, "each load again is said: {said:?}");
+        assert!(!said.iter().any(|e| e == "ready"), "{said:?}");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.page-failure", "text": "Faustian'ın sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı."}, "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the window does not say the page did not open: {e}"))?;
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.button.page-retry", "text": "Yeniden dene"}, "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        r.call("click", json!({"test_id": "app.button.page-retry"}))?;
+        assert_eq!(r.event("island_retried", after)?["island"], "shell");
+        r.event("ready", after)
+            .map_err(|e| format!("the page made again did not start: {e}"))?;
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.page-failure", "exists": false}, "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the failure is still said after the page started: {e}"))?;
+        // The shell works as any other: its agents area is there.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root", "text": "Yeni ajan", "timeout_ms": 20000}),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The same for a chat's page: the chat opens, its page never starts, the window says so;
+/// "Yeniden dene" makes the chat's island again, bound to the same chat, and it is ready.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_chat_page_that_never_starts_is_said_and_tried_again() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ISLAND_NEVER", "chat")]);
+    let steps = (|| {
+        let ready = r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let account = ready["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let button = format!("app.button.account-{account}");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        r.call("click", json!({"test_id": button}))?;
+        let chat = r.event("chat_started", after)?["chat"].clone();
+        let gave_up = r.event("island_gave_up", after)?;
+        assert_eq!(gave_up["island"], "chat", "{gave_up}");
+        assert!(
+            !event_names(&r, after)?.iter().any(|e| e == "chat_ready"),
+            "the page never started"
+        );
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.page-failure", "text": "Sohbetin sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı."}, "timeout_ms": 10000}),
+        )?;
+        let again = r.seq()?;
+        r.call("click", json!({"test_id": "app.button.page-retry"}))?;
+        assert_eq!(r.event("island_retried", again)?["island"], "chat");
+        let ready = r.event("chat_ready", again)?;
+        assert_eq!(ready["chat"], chat, "{ready}");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.page-failure", "exists": false}, "timeout_ms": 10000}),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// Whether file `path` holds `text` within `limit`.
 fn holds_within(path: &std::path::Path, text: &str, limit: Duration) -> bool {
     let rt = tokio::runtime::Builder::new_current_thread()
