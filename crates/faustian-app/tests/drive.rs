@@ -5591,6 +5591,53 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
     r.end(steps, "quit");
 }
 
+/// A chat page loaded again in the same web view, as one is when its web content process
+/// ended (fa-island-host loads its start page again), has the half-written message back: the
+/// page saves it as it changes, not only when it freezes. A message sent is not put back.
+#[test]
+fn a_chat_page_loaded_again_has_its_draft_back_and_not_a_message_sent() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    // Loads the page again and waits until the new one said ready and has drawn the chat; its
+    // box's text. (A request to the old page while it goes gets no answer.)
+    let again = |seen: &str| -> Result<String, String> {
+        let after = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"js": "window.faOld = true; setTimeout(() => location.reload(), 0); return true;"}),
+        )?;
+        r.event("chat_ready", after)?;
+        let until = format!(
+            "return !window.faOld && document.getElementById('log') \
+             && document.getElementById('log').textContent.includes({seen:?}) || null;"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"until": until, "timeout_ms": 20000}),
+        )?;
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        Ok(input[0]["value"].as_str().unwrap_or("").to_string())
+    };
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        let draft = "yarım kalan mesaj ğüşiöç";
+        let typed = r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        assert_eq!(typed["value"], draft);
+        assert_eq!(again("echo: merhaba")?, draft, "the draft is back");
+        // Sent from the page loaded again: the box is empty after another load.
+        r.call("island.click", json!({"selector": "#go"}))?;
+        drawn(&r, &format!("echo: {draft}"))?;
+        assert_eq!(
+            again(&format!("echo: {draft}"))?,
+            "",
+            "a message sent is not a draft"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent is at work: a slow answer (the stand-in streams it for 30 s) under way.
 fn a_working_chat(r: &Run) -> Result<String, String> {
     let key = open_chat(r)?;
