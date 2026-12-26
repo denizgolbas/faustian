@@ -4,7 +4,8 @@
 //! - `hub.stop {ifIdle?}` → `{stopping}`: stops the hub (its agents are shut down). With
 //!   `ifIdle: true` (the app's window closing) only when no other client is connected and no
 //!   agent is at work; else `{stopping: false, clients, working}` and the idle rule ends it later
-//! - `agent.start {account, folder, prompt?, nickname?}` → `{chat, nickname, state}`: a new chat
+//! - `agent.start {account, folder, prompt?, nickname?, model?, effort?, mode?}` →
+//!   `{chat, nickname, state}`: a new chat
 //!   (named `Chat N` when no nickname is given; one another chat has is refused); the agent starts in the background (ACP
 //!   `initialize`, `session/new`), then the prompt is sent
 //! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
@@ -124,6 +125,9 @@ struct Session {
     nested: HashMap<String, String>,
     /// The agent's compactions: their `compactionId` → the compaction item's `n`.
     compactions: HashMap<String, usize>,
+    /// The settings `agent.start` asked for (`model`, `effort`, `mode`: kind and value), set
+    /// once its session is open, before its first message goes.
+    start_with: Vec<(&'static str, String)>,
 }
 
 impl Session {
@@ -142,6 +146,7 @@ impl Session {
             task_ids: HashMap::new(),
             nested: HashMap::new(),
             compactions: HashMap::new(),
+            start_with: Vec::new(),
         }
     }
 }
@@ -391,6 +396,51 @@ pub fn check_folder(folder: &Path) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// A setting `agent.start` asked for (`kind`: model, effort or mode), as the agent offers its
+/// settings (`rows`): the option id and value to set, none when it is already so, or what the
+/// chat is told instead (not offered, or a mode that acts without asking).
+fn start_setting(
+    rows: &[Value],
+    kind: &str,
+    value: &str,
+) -> Result<Option<(String, String)>, String> {
+    let row = rows.iter().find(|o| match kind {
+        "model" => is_model_option(o),
+        "effort" => !is_model_option(o) && is_level_option(o),
+        _ => options::is_mode(o),
+    });
+    let Some(row) = row else {
+        return Err(format!(
+            "The agent has no {kind} setting, so {value:?} was not set."
+        ));
+    };
+    let current = row["currentName"]
+        .as_str()
+        .or(row["current"].as_str())
+        .unwrap_or("");
+    let offered = row["choices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|c| c["value"] == value);
+    if !offered {
+        return Err(format!(
+            "{value:?} is not a {kind} the agent offers; the chat starts on {current}."
+        ));
+    }
+    if kind == "mode" && options::is_automatic(row, value) {
+        return Err(format!(
+            "The mode {value:?} acts without asking, so the chat starts in {current}; choose it \
+             in the chat's settings."
+        ));
+    }
+    if row["current"] == value {
+        return Ok(None);
+    }
+    let id = row["id"].as_str().unwrap_or("").to_string();
+    Ok(Some((id, value.to_string())))
 }
 
 /// A model setting (v2's rule): category "model", or no category and "model" in its id.
@@ -719,18 +769,31 @@ impl Hub {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
         let account = s("account").ok_or_else(|| bad("agent.start needs account"))?;
         let folder = s("folder").unwrap_or("");
-        let (key, nickname) = self.new_chat(account, folder, s("nickname"), s("prompt"), |_| {})?;
+        let start_with = ["model", "effort", "mode"]
+            .into_iter()
+            .filter_map(|k| s(k).filter(|v| !v.is_empty()).map(|v| (k, v.to_string())))
+            .collect();
+        let (key, nickname) = self.new_chat(
+            account,
+            folder,
+            s("nickname"),
+            s("prompt"),
+            start_with,
+            |_| {},
+        )?;
         Ok(json!({"chat": key, "nickname": nickname, "state": "starting"}))
     }
 
     /// A new chat with its agent starting in the background (ACP `initialize`, `session/new`),
-    /// then `prompt` sent: its key and nickname. `prepare` sees the chat before anyone else.
+    /// then `prompt` sent: its key and nickname. `start_with`: settings set before the prompt
+    /// goes. `prepare` sees the chat before anyone else.
     fn new_chat(
         self: &Arc<Self>,
         account: &str,
         folder: &str,
         nickname: Option<&str>,
         prompt: Option<&str>,
+        start_with: Vec<(&'static str, String)>,
         prepare: impl FnOnce(&mut Chat),
     ) -> Result<(String, String), HubError> {
         agent::check_account(account).map_err(bad)?;
@@ -776,7 +839,10 @@ impl Hub {
             key.clone(),
             Entry {
                 chat,
-                session: Session::new(queue),
+                session: Session {
+                    start_with,
+                    ..Session::new(queue)
+                },
             },
         );
         let me = self.clone();
@@ -830,11 +896,17 @@ impl Hub {
                 .filter(|t| !t.is_empty())
                 .unwrap_or("—"),
         );
-        let (key, nickname) =
-            self.new_chat(account, &folder, s("nickname"), Some(&prompt), |c| {
+        let (key, nickname) = self.new_chat(
+            account,
+            &folder,
+            s("nickname"),
+            Some(&prompt),
+            Vec::new(),
+            |c| {
                 c.handed_from = Some(from);
                 c.add("notice", &notice);
-            })?;
+            },
+        )?;
         self.with_chat(&old_key, |e| {
             e.chat.close_open();
             e.chat
@@ -1080,9 +1152,38 @@ impl Hub {
                  {to}. Choose another mode in the chat's settings."
             ));
         }
+        // The settings agent.start asked for; one the agent does not offer is said, not set.
+        let mut notes: Vec<String> = notice.into_iter().collect();
+        let picks = self
+            .with_chat(key, |e| std::mem::take(&mut e.session.start_with))
+            .unwrap_or_default();
+        for (kind, value) in picks {
+            let rows = options::parse(&agent.config_options(&sid));
+            let (id, value) = match start_setting(&rows, kind, &value) {
+                Ok(Some(set)) => set,
+                Ok(None) => continue,
+                Err(why) => {
+                    notes.push(why);
+                    continue;
+                }
+            };
+            let set =
+                tokio::time::timeout(start_limit(), agent.set_config_option(&sid, &id, &value))
+                    .await;
+            if !self.is_current(key, agent) {
+                return;
+            }
+            match set {
+                Ok(Ok(_)) => {}
+                Ok(Err(e)) => notes.push(format!("The {kind} could not be set to {value:?}: {e}.")),
+                Err(_) => notes.push(format!(
+                    "The {kind} could not be set to {value:?}: the agent did not answer in time."
+                )),
+            }
+        }
         let rows = options::parse(&agent.config_options(&sid));
         self.with_chat(key, |e| {
-            if let Some(n) = &notice {
+            for n in &notes {
                 e.chat.add("notice", n);
             }
             e.chat.set_options(rows);
