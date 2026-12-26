@@ -9,7 +9,7 @@ use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 fn scratch() -> tempfile::TempDir {
@@ -136,6 +136,17 @@ fn started(said: &str) -> String {
     rest[key..].split('"').next().unwrap().to_string()
 }
 
+/// The folder a chat's meta gives (`cwd`) as a real path, however it is written (on Windows
+/// `canonicalize` puts `\\?\` before a drive's path; the hub gives folders without it).
+fn folder(m: &Value) -> PathBuf {
+    let cwd = m["cwd"].as_str().unwrap_or_else(|| panic!("no cwd: {m}"));
+    assert!(
+        !cwd.starts_with(r"\\?\"),
+        "a folder as it is written: {cwd}"
+    );
+    std::fs::canonicalize(cwd).unwrap_or_else(|e| panic!("{cwd}: {e}"))
+}
+
 fn refused(said: &str, code: &str) -> bool {
     said.contains(&format!("[team start_agent refused: {code}"))
 }
@@ -163,15 +174,15 @@ async fn a_team_agent_starts_agents_in_its_folder_and_no_further() {
     let child = started(&r);
     let m = meta(&c, &child).await;
     assert_eq!(
-        (&m["startedBy"], &m["team"], &m["account"], &m["cwd"]),
+        (&m["startedBy"], &m["team"], &m["account"]),
         (
             &json!({"chat": a, "name": "Chat 1"}),
             &json!(true),
-            &json!("claude"),
-            &json!(real.to_string_lossy())
+            &json!("claude")
         ),
         "{m}"
     );
+    assert_eq!(folder(&m), real, "the starter's folder: {m}");
     serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(m).unwrap();
     let p = page_until(&c, &child, |p| {
         items(p).iter().any(|i| {
@@ -213,10 +224,7 @@ async fn a_team_agent_starts_agents_in_its_folder_and_no_further() {
     )
     .await;
     let sub = started(&r);
-    assert_eq!(
-        meta(&c, &sub).await["cwd"],
-        json!(real.join("sub").to_string_lossy())
-    );
+    assert_eq!(folder(&meta(&c, &sub).await), real.join("sub"));
     #[cfg(unix)]
     std::os::unix::fs::symlink(&elsewhere, work.join("out")).unwrap();
     let mut outside = vec![
