@@ -72,3 +72,24 @@ fn a_hidden_islands_picture_is_a_png_of_its_slot() {
         .unwrap_or(0);
     assert!(width >= 480, "{said}");
 }
+
+/// A file dropped on an island that takes file drops, without a mouse: the host takes the
+/// drop and queues it with its path and place; a drop without files is left to the page.
+#[test]
+fn a_file_dropped_on_an_island_reaches_the_window_with_its_path() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_fa-island-host-smoke"))
+        .arg("--drop")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{said}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        said.contains("dropped 1 file at 12,34; a drop without files is the page's"),
+        "{said}"
+    );
+}

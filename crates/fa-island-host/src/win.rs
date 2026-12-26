@@ -7,6 +7,10 @@
 //! The start URL is the bridge's (`faustian-island://<kind>.localhost/…`), so wry's
 //! workaround serves the island at `https://faustian-island.<kind>.localhost/`.
 //!
+//! File drops (`Spec::with_file_drops`) are not bound here: with a drag handler wry turns
+//! WebView2's own drag and drop off for the whole page, so a page could no longer take a
+//! drop of text either. A dropped file goes on reaching the page as before, as data.
+//!
 //! All islands of the process share one user-data folder under the temp directory and the
 //! first island's `CoreWebView2Environment` (one browser process); each still gets its own
 //! renderer process. The profile is InPrivate: nothing an island stores outlives it.
