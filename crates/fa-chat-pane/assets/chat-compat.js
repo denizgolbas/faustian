@@ -156,6 +156,35 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch, { once: true });
   else watch();
 })();
+// The log follows its end while the user is at it. v2 keeps the log at its end only as it draws
+// (when it was within 80 px of it); what is drawn after that (a line written into the log by
+// another script, a turn's last line that grew) or a log made shorter (the message box below it,
+// #dock, grown) left its last lines, a stopped turn's "Devam et", below its bottom, out of
+// reach. Here the log goes to its end again on any such change while it was at it (within 80 px,
+// as v2 says): measured with the log's height before the change and where it is scrolled now, so
+// a scroll away from the end (the user's, or the page's to show a card) is not undone.
+(() => {
+  const keep = () => {
+    const log = document.getElementById("log");
+    if (!log) return;
+    let high = log.scrollHeight;
+    let seen = log.clientHeight;
+    const note = () => {
+      high = log.scrollHeight;
+      seen = log.clientHeight;
+    };
+    log.addEventListener("scroll", note, { passive: true });
+    const follow = () => {
+      const was = high - log.scrollTop - seen;
+      if (was < 80 && log.scrollHeight - log.scrollTop - log.clientHeight > 0) log.scrollTop = log.scrollHeight;
+      note();
+    };
+    new MutationObserver(follow).observe(log, { childList: true, subtree: true, characterData: true });
+    if (typeof ResizeObserver === "function") new ResizeObserver(follow).observe(log);
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", keep, { once: true });
+  else keep();
+})();
 (() => {
   const restyled = new WeakMap();
   const restyle = (el) => {
