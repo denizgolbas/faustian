@@ -64,7 +64,7 @@
         "notStarted": {
           "type": "string",
           "maxLength": 100,
-          "description": "With outcome not_started: the code of the notice that says why its agent did not start (sign_in_needed, agent_did_not_start, agent_too_slow, start_failed, session_failed, auto_mode_stuck…); the window says it in the user's language."
+          "description": "With outcome not_started: the code of the notice that says why its agent did not start (setup_needed, sign_in_needed, agent_did_not_start, agent_too_slow, start_failed, session_failed, auto_mode_stuck…); the window says it in the user's language."
         },
         "subagents": {
           "type": "integer",

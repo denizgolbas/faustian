@@ -305,13 +305,21 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
 /// command to sign in, then send again) the page offers nothing else, neither "Yarım kaldı ·
 /// Devam et" nor "Yeniden başlat" (no work had begun), and its row in the list says "Başlamadı ·
 /// giriş gerekli" (the hub's outcome not_started). With no stand-in agent: the hub checks
-/// the sign-in only for the real one, and never gets as far as starting it.
+/// the sign-in only for the real one, and never gets as far as starting it. What the agent
+/// runs on is installed ([`Scratch::tools`]): the sign-in is the step missing.
 #[test]
 fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
     let s = Scratch::new();
     std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ACP", "")]);
+    let tools: Vec<(&str, String)> = s
+        .tools()
+        .into_iter()
+        .map(|(k, v)| (k, v.to_string_lossy().into_owned()))
+        .collect();
+    let mut env = vec![("FAUSTIAN_TEST_ACP", "")];
+    env.extend(tools.iter().map(|(k, v)| (*k, v.as_str())));
+    let r = Run::start_with(&s, &drv, &env);
     let steps = (|| {
         open_chat(&r)?;
         r.call(
