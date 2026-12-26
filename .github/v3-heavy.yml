@@ -21,6 +21,7 @@ fa-islands:
 - rust-toolchain.toml
 - crates/fa-islands/**
 - crates/fa-islands-e2e/**
+- crates/fa-island-host/**
 - crates/fa-island-proto/**
 - crates/s1-bridge/**
 - crates/s3-chats/**
