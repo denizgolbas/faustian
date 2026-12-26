@@ -422,6 +422,15 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             "args": {"what": "node", "command": "", "url": "https://nodejs.org"}}))
         .unwrap();
     assert_eq!(lacks.code.as_deref(), Some("setup_needed"));
+    // A turn failed because the account's sign-in ended: how to sign in again.
+    let again: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-4",
+            "text": "The account \"claude\" is no longer signed in to Claude Code.",
+            "code": "sign_in_again", "args": {"account": "claude",
+                "command": "CLAUDE_CONFIG_DIR='/r/accounts/claude' claude",
+                "error": "Authentication required"}}))
+        .unwrap();
+    assert_eq!(again.code.as_deref(), Some("sign_in_again"));
     assert_eq!(lacks.args.unwrap()["what"], "node");
     let lacking = serde_json::json!({"key": "hub:6", "nickname": "New", "state": "failed",
         "outcome": "not_started", "notStarted": "setup_needed"});

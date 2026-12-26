@@ -115,11 +115,14 @@ pub enum AgentEvent {
         stop: StopReason,
     },
     /// A turn failed: the agent answered `session/prompt` with an error; `data`, the error's
-    /// own (null when none: Claude's adapter says `{errorKind, rateLimit?}`).
+    /// own (null when none: Claude's adapter says `{errorKind, rateLimit?}`); `sign_in`, that
+    /// the error is ACP's `authRequired` ([`AgentError::is_auth_required`]: the account must
+    /// sign in again).
     TurnFailed {
         session: SessionId,
         error: String,
         data: Value,
+        sign_in: bool,
     },
     /// The process ended. The last event: the receiver ends after it.
     Exited {
@@ -236,6 +239,20 @@ impl fmt::Display for AgentError {
 }
 
 impl std::error::Error for AgentError {}
+
+/// The JSON-RPC code ACP gives `authRequired` (also other errors': Claude's adapter says its
+/// usage limit with it).
+pub const AUTH_REQUIRED_CODE: i64 = -32000;
+
+impl AgentError {
+    /// Whether this is ACP's `authRequired`: its code and its words, "Authentication required"
+    /// (with more after a colon at times; Claude's adapter fails a turn with it when the
+    /// account's sign-in has ended).
+    pub fn is_auth_required(&self) -> bool {
+        matches!(self, Self::Rpc { code, message }
+            if *code == AUTH_REQUIRED_CODE && message.starts_with("Authentication required"))
+    }
+}
 
 type Reply = Result<Value, AgentError>;
 
@@ -368,6 +385,7 @@ impl Shared {
                             session,
                             error: e.to_string(),
                             data,
+                            sign_in: e.is_auth_required(),
                         },
                     });
                 }
@@ -928,6 +946,20 @@ fn kill_tree(pid: Option<u32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ACP's `authRequired` by its code and its words, not any error with its code.
+    #[test]
+    fn only_acps_auth_required_asks_for_a_sign_in() {
+        let rpc = |code, message: &str| AgentError::Rpc {
+            code,
+            message: message.into(),
+        };
+        assert!(rpc(-32000, "Authentication required").is_auth_required());
+        assert!(rpc(-32000, "Authentication required: run /login").is_auth_required());
+        assert!(!rpc(-32000, "Claude AI usage limit reached|1767225600").is_auth_required());
+        assert!(!rpc(-32603, "Authentication required").is_auth_required());
+        assert!(!AgentError::Protocol("Authentication required".into()).is_auth_required());
+    }
 
     #[test]
     fn an_agent_can_be_shared_between_tasks() {
