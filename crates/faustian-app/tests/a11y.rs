@@ -361,9 +361,16 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         let dialog = node(&tree, "dialog", "Yeni ajan");
         assert_eq!(dialog["st"]["modal"], "true", "{dialog}");
         node(&tree, "textbox", "Yeni ajan · ne yapılsın?");
-        for group in ["Hangi hesapla", "Nerede", "Çalışma yeri", "Çalışma şekli"] {
+        for group in ["Hangi hesapla", "Nerede", "Çalışma şekli"] {
             node(&tree, "radiogroup", group);
         }
+        // No new worktree can be asked for (agent.start takes no branch): its choice is not
+        // drawn, so a screen reader does not offer it either.
+        assert!(
+            !names(&tree, "radiogroup").contains(&"Çalışma yeri".to_string()),
+            "{:?}",
+            names(&tree, "radiogroup")
+        );
         assert!(
             with_role(&tree, "radio").len() >= 6,
             "{:?}",

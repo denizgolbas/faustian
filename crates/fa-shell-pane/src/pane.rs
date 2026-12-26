@@ -73,6 +73,10 @@ pub enum App {
     /// "Klasör seç…" was pressed in the new agent dialog: the window opens its folder picker
     /// and sends what was picked back ([`ShellPane::folder_picked`], `ShellIn::Folder`).
     PickFolder,
+    /// The user asked to hand this chat to another account ([`state::Ask::Handover`]); it
+    /// was shown just before ([`App::Show`]). The window asks the chat's pane to open its
+    /// account menu (`fa_chat_live::PageIn::PickAccount`).
+    PickAccount(String),
     /// `agent.start` made this chat (it is shown too: an [`App::Show`] follows).
     Started { chat: String, start: Start },
     /// `agent.start` failed.
@@ -137,7 +141,8 @@ enum Waiting {
     },
     Continue(String),
     History,
-    Resume(String),
+    /// `pick`: then the account menu ([`App::PickAccount`]).
+    Resume(String, bool),
     /// `chats.history` for the dialog's "Şuradan devam" menu.
     Earlier {
         account: String,
@@ -148,6 +153,8 @@ enum Waiting {
         chat: String,
         prompt: Option<String>,
     },
+    /// `places.list`: the new agent dialog's folders, for the next time it opens.
+    Places,
     /// `chat.page`s of the shown chat, newest first, for its changed files: the items with
     /// diffs and the subagents so far, the pages read, and the chat's `[lastActivity, subagents]`
     /// when the reading began.
@@ -183,6 +190,9 @@ pub struct ShellPane {
     /// A changes reading is due ([`ShellPane::background`]): `Some(true)` for a chat just
     /// shown, `Some(false)` to read again if the shown chat changed since.
     changes_due: Option<bool>,
+    /// `places.list` is due ([`ShellPane::background`]): at the start, after each dialog, after
+    /// each agent started and when a new chat is listed.
+    places_due: bool,
 }
 
 fn called(method: &'static str, chat: &str, error: Option<String>) -> Out {
@@ -221,6 +231,7 @@ impl ShellPane {
             picked: Vec::new(),
             changes_read: None,
             changes_due: None,
+            places_due: true,
         }
     }
 
@@ -240,7 +251,7 @@ impl ShellPane {
             .collect()
     }
 
-    /// This computer's host name: the page says "Bu <name>" ([`state::machine_name`]).
+    /// This computer's host name: the page says "Bu `<name>`" ([`state::machine_name`]).
     pub fn with_host(mut self, host: &str) -> Self {
         self.shell.here = state::machine_name(host);
         self
@@ -333,10 +344,14 @@ impl ShellPane {
     /// The calls the pane makes on its own after a step (the live loop asks after each one):
     /// the shown chat's changed files, when due.
     pub fn background(&mut self) -> Vec<Out> {
-        match self.changes_due.take() {
+        let mut out: Vec<Out> = match self.changes_due.take() {
             Some(now) => self.read_changes(now).into_iter().collect(),
             None => vec![],
+        };
+        if std::mem::take(&mut self.places_due) {
+            out.push(self.call("places.list", json!({}), Waiting::Places));
         }
+        out
     }
 
     /// Reads the shown chat's changed files and subagents ([`state::changes`],
@@ -466,14 +481,24 @@ impl ShellPane {
 
     /// Opens `chat` again and shows it: an open one at once, a closed one after `chat.resume`.
     pub fn resume(&mut self, chat: &str) -> Vec<Out> {
+        self.resume_then(chat, false)
+    }
+
+    /// [`Self::resume`]; `pick`: then the chat's account menu, to hand it over
+    /// ([`App::PickAccount`]).
+    fn resume_then(&mut self, chat: &str, pick: bool) -> Vec<Out> {
         if self.shell.chats.iter().any(|c| c["key"] == chat) {
             self.shell.route = Route::Chat;
-            return self.show(chat);
+            let mut out = self.show(chat);
+            if pick {
+                out.push(Out::App(App::PickAccount(chat.into())));
+            }
+            return out;
         }
         vec![self.call(
             "chat.resume",
             json!({ "chat": chat }),
-            Waiting::Resume(chat.into()),
+            Waiting::Resume(chat.into(), pick),
         )]
     }
 
@@ -630,6 +655,8 @@ impl ShellPane {
                 out.push(Out::App(App::Dialog));
                 // A sign-in may have changed since the list was read.
                 out.extend(self.read_accounts());
+                // The folders again, for the next dialog (this one may start a chat in one).
+                self.places_due = true;
                 out
             }
             // How to sign in, in the dialog (its foot's line, selectable); the window is told.
@@ -675,6 +702,7 @@ impl ShellPane {
                 self.state().into_iter().collect()
             }
             Ask::Resume(chat) => self.resume(&chat),
+            Ask::Handover(chat) => self.resume_then(&self.key_of(&chat), true),
             Ask::Earlier { account, cwd } => {
                 vec![self.call(
                     "chats.history",
@@ -690,6 +718,11 @@ impl ShellPane {
     pub fn on_hub(&mut self, input: HubIn) -> Vec<Out> {
         match input {
             HubIn::List(list) => {
+                // A new chat works in a folder: the dialog's folders are read again.
+                let new_chat = list
+                    .iter()
+                    .any(|c| !self.shell.chats.iter().any(|o| o["key"] == c["key"]));
+                self.places_due |= new_chat;
                 self.shell.chats = list;
                 self.changes_due = Some(self.changes_due == Some(true));
                 self.state().into_iter().collect()
@@ -743,6 +776,12 @@ impl ShellPane {
                     }
                     // Not read: tried again when the chat next changes.
                     (Waiting::Changes { .. }, Err(_)) => vec![],
+                    (Waiting::Places, Ok(v)) => {
+                        self.shell.places = state::hub_places(&v);
+                        vec![]
+                    }
+                    // The app's folder and the picked ones are still offered.
+                    (Waiting::Places, Err(_)) => vec![],
                     (Waiting::Accounts { dialog }, Ok(v)) => {
                         self.shell.accounts = Account::list(&v);
                         let mut out: Vec<Out> = self.state().into_iter().collect();
@@ -821,7 +860,7 @@ impl ShellPane {
                         out.extend(self.state());
                         out
                     }
-                    (Waiting::Resume(chat), Ok(v)) => {
+                    (Waiting::Resume(chat, pick), Ok(v)) => {
                         let key = key_in(&v, &chat);
                         self.shell.history.retain(|c| c["key"] != key.as_str());
                         if self.shell.pick.as_deref() == Some(key.as_str()) {
@@ -830,6 +869,9 @@ impl ShellPane {
                         self.shell.route = Route::Chat;
                         let mut out = vec![called("chat.resume", &key, None)];
                         out.extend(self.show(&key));
+                        if pick {
+                            out.push(Out::App(App::PickAccount(key)));
+                        }
                         out
                     }
                     (Waiting::Earlier { account, cwd }, result) => {
@@ -871,7 +913,9 @@ impl ShellPane {
                     (Waiting::Rename { chat, .. }, Err(e)) => {
                         vec![called("chat.rename", &chat, Some(e))]
                     }
-                    (Waiting::Resume(chat), Err(e)) => vec![called("chat.resume", &chat, Some(e))],
+                    (Waiting::Resume(chat, _), Err(e)) => {
+                        vec![called("chat.resume", &chat, Some(e))]
+                    }
                     (Waiting::Flag { chat, .. }, Err(e)) => {
                         vec![called("chat.flag", &chat, Some(e))]
                     }
@@ -894,6 +938,8 @@ impl ShellPane {
                                     chat: chat.clone(),
                                     start,
                                 }));
+                                // Its folder has an agent now.
+                                self.places_due = true;
                                 out.extend(self.show(&chat));
                             }
                             Err(why) => {

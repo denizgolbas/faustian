@@ -6,25 +6,7 @@ name: fa-islands
 # Windows (WebView2). Every check has a self-test that plants a fault and must see it go red.
 # No macOS job: there is no macOS host for the scene, and macOS never runs on pull requests.
 on:
-  push:
-    branches: [v3]
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "crates/fa-islands/**"
-      - "crates/fa-islands-e2e/**"
-      - "crates/fa-island-proto/**"
-      - "crates/s1-bridge/**"
-      - "crates/s3-chats/**"
-      - "crates/faustian-proto/src/validate.rs"
-      - "xtask/**"
-      - "schema/island-bridge.json"
-      - "schema/tests/island-bridge.golden.json"
-      - "schema/tools/island-bridge.test.mjs"
-      - "schema/gen/island-bridge.md"
-      - "islands/shared/**"
-      - ".github/workflows/fa-islands.yml"
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).

@@ -13,7 +13,7 @@ name: workflow-rules
 on:
   push:
     branches: [v3]
-    paths: [".github/workflows/**", ".github/scripts/workflow_rules.rb"]
+    paths: [".github/workflows/**", ".github/scripts/workflow_rules.rb", ".github/scripts/v3_heavy.rb", ".github/v3-heavy.yml"]
   pull_request:
   workflow_dispatch:
 
@@ -40,3 +40,5 @@ jobs:
         run: ruby .github/scripts/workflow_rules.rb --self-test
       - name: every workflow file, and the coverage of every tracked file
         run: ruby .github/scripts/workflow_rules.rb .github/workflows
+      - name: the workflows v3-heavy starts on v3 (none of the rest has macOS or Windows on push)
+        run: ruby .github/scripts/v3_heavy.rb --check

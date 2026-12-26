@@ -8,9 +8,7 @@ name: s2-a11y
 # time. macOS runners are scarce in this repo's queue, so the macOS job runs on push to v3 and
 # on manual runs only, not on pull requests.
 on:
-  push:
-    branches: [v3]
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s2-a11y/**", ".github/workflows/s2-a11y.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).

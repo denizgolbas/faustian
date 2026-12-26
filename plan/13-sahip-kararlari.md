@@ -500,3 +500,12 @@ Anthropic'in kendi lisansıyladır ve izin listesinde değildir.
 - Karar: kullanılabilir, şu şartla: depoya, ikiliye ya da kurulum paketine girmez; kullanıcı kendi makinesine npm ile kurar
   (v2'deki durumla aynı). Kurulu değilse `faustiand` kurma komutunu söyleyen bir hata verir.
 - Bu paketi kurulum paketine koymak (dağıtmak) ayrı bir karardır ve sahibindir; o karar verilene kadar yapılmaz.
+
+### Yerel deneme paketi (koordinatör kararı, 26 Aralık)
+
+Sahibin çift tıklayıp deneyebileceği, imzasız bir `.app` yerelde üretilir. Bu bir sürüm değildir.
+
+- Adı "Faustian Preview", kimliği `dev.faustian.preview`: v2'nin kurulu uygulamasıyla (`dev.faustian.editor`) karışmaz.
+- Veri kökü `~/.faustian-preview` olarak kalır.
+- Yalnızca `target/` altına yazılır; `/Applications`'a kopyalanmaz, yüklenmez, etiketlenmez.
+- Sahibe kalan kararlar: gerçek sürümün kimliği ve veri kökü, Developer ID imzası, notarization, sürüm numarası, dağıtım.

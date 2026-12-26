@@ -8,9 +8,8 @@ name: oracle
 # binary it is skipped, visibly. v2 is checked out at the commit testing/oracle/manifest.json pins;
 # `oracle run` first checks those files are unchanged (any edit or quarantine is red).
 on:
-  push:
-    branches: [v3]
-    paths: ["testing/oracle/**", "crates/**", "Cargo.lock", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
+  workflow_dispatch:
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock change or a change to another crate does not start it; the push to v3 does (list

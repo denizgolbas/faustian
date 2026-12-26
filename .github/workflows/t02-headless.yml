@@ -3,9 +3,7 @@ name: t02-headless
 # T-0.2: do GPUI view tests (layers 1-2) and render-to-image (layer 3) run on
 # GitHub-hosted runners of all three OSes, with no window, no display server and no GPU?
 on:
-  push:
-    branches: [v3]
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).

@@ -14,27 +14,7 @@ name: faustian-app
 # island host alone, then the app: window, shell island ready, hub connected, and a chat with
 # the stand-in agent drawn on the chat page; one run with a 1 ms timer must fail.
 on:
-  push:
-    branches: [v3]
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "schema/**"
-      - "crates/faustian-app/**"
-      - "crates/fa-chat-pane/**"
-      - "crates/fa-island-proto/**"
-      - "crates/faustian-agent/**"
-      - "crates/faustian-hub-client/**"
-      - "crates/faustian-hub-life/**"
-      - "crates/faustian-hub-wire/**"
-      - "crates/faustian-link/**"
-      - "crates/faustian-proto/**"
-      - "crates/faustiand/**"
-      - "crates/s1-bridge/**"
-      - "crates/t01-driver/**"
-      - "crates/fa-island-host/**"
-      - ".github/workflows/faustian-app.yml"
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # No Cargo.lock, root Cargo.toml or toolchain file here: a pull request starts only the
     # workflows of the parts it touches (the push to v3 above sees them).

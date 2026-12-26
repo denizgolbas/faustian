@@ -17,7 +17,14 @@ runtime-shaders = ["gpui_platform/runtime_shaders"]
 test-acp-stub = []
 # TEST ONLY: the test driver (`t01-driver`'s socket, `--automation`; `src/drive.rs`). A
 # shipped build leaves it off; `--automation` is then refused.
-automation = ["dep:t01-driver", "t01-driver/automation"]
+# It also turns on GPUI's `test-support` for the driver's `window.render` (the window's frame
+# drawn offscreen, `Window::render_to_image`), as `s1-hello`'s `screenshot` feature does.
+automation = [
+    "dep:t01-driver",
+    "t01-driver/automation",
+    "gpui/test-support",
+    "gpui_platform/test-support",
+]
 
 [[bin]]
 name = "faustian-app"

@@ -9,9 +9,7 @@ name: s3-chats
 # The macOS job (WKWebView) never runs on a pull request: only on a push to v3 and by hand
 # (workflow_dispatch; by default a hand-started run is the macOS job alone).
 on:
-  push:
-    branches: [v3]
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s3-chats/**", "crates/s1-bridge/**", ".github/workflows/s3-chats.yml"]
+  # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
     # Only this workflow's own sources (plan/13, hızlandırma kuralları, 3): on a pull request a
     # Cargo.lock or toolchain change alone does not start it; the push to v3 does (list above).

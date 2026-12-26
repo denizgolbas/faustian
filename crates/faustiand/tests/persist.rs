@@ -313,6 +313,58 @@ async fn what_must_be_kept_is_written_at_once_and_outlives_a_killed_hub() {
     kill_hub(&root).await;
 }
 
+/// A hub that dies during a turn: the next hub brings the chat back with that turn cut short
+/// ("interrupted"), so the page can say it was left half done.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_the_hub_died_in_comes_back_cut_short() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let opts = |root: &Root| {
+        let mut o = opts(root);
+        o.starter.program = o
+            .starter
+            .program
+            .take()
+            .map(|p| p.env("FAUSTIAN_SAVE_TICK_MS", "600000"));
+        o
+    };
+    let a = HubClient::connect(opts(&root)).await.unwrap();
+    let chat = a
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "slow"}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    file_until(&root, 1, |v| v["stop"] == "interrupted").await;
+    a.close().await;
+    drop(a);
+    kill_hub(&root).await;
+
+    let b = HubClient::connect(opts(&root)).await.unwrap();
+    let list = b.call_raw("chats.list", json!({})).await.unwrap();
+    let row = &list.as_array().unwrap()[0];
+    assert_eq!(
+        (
+            row["key"].as_str(),
+            row["state"].as_str(),
+            row["outcome"].as_str()
+        ),
+        (Some(chat.as_str()), Some("idle"), Some("interrupted"))
+    );
+    let page = b
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(page["meta"]["outcome"], "interrupted");
+    stop(b, &root).await;
+}
+
 /// The agent cannot take up the saved session: a new one, and a notice that says so.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_session_that_cannot_be_taken_up_gives_way_to_a_new_one() {
