@@ -41,6 +41,16 @@ use tokio::time::{Instant, timeout};
 
 const STUB: &str = env!("CARGO_BIN_EXE_faustian-hubd-stub");
 
+/// Runs the stand-in once (it refuses an unknown flag and exits at once), so a test that times
+/// the start does not also time the system's check of a newly built binary's first run (more
+/// than a second on macOS).
+fn warm_stub() {
+    static WARM: std::sync::Once = std::sync::Once::new();
+    WARM.call_once(|| {
+        let _ = std::process::Command::new(STUB).arg("--warm").output();
+    });
+}
+
 /// A scratch data root with a short path (a Unix socket path must stay under ~100 bytes). On
 /// drop, the hub it ran (if still alive) is killed.
 struct Scratch {
@@ -383,12 +393,32 @@ async fn starters_at_once_reach_one_hub() {
     // dials three more times (back-off rounds) and finds nothing, and nothing is spawned.
     let spawned = scratch.starter.spawned().len();
     let before: Vec<u64> = clients.iter().map(HubClient::dials).collect();
-    wait_until(
-        "three reconnect rounds of every client",
-        Duration::from_secs(10),
-        || clients.iter().zip(&before).all(|(c, b)| c.dials() >= b + 3),
-    )
-    .await;
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut check = tokio::time::interval(Duration::from_millis(20));
+    while !clients.iter().zip(&before).all(|(c, b)| c.dials() >= b + 3) {
+        if Instant::now() >= end {
+            let mut said = Vec::new();
+            for (i, (c, b)) in clients.iter().zip(&before).enumerate() {
+                let call = timeout(
+                    Duration::from_millis(200),
+                    c.call_raw("hub.status", json!({})),
+                )
+                .await
+                .map_or_else(|_| "call pending".to_string(), |r| format!("{r:?}"));
+                said.push(format!(
+                    "client {i}: dials {b} -> {}, connections {}, no_hub {:?}, call {call}",
+                    c.dials(),
+                    c.link().stats().connections,
+                    c.no_hub(),
+                ));
+            }
+            panic!(
+                "timed out waiting: three reconnect rounds of every client\n{}",
+                said.join("\n")
+            );
+        }
+        check.tick().await;
+    }
     assert_eq!(
         scratch.starter.spawned().len(),
         spawned,
@@ -522,6 +552,7 @@ async fn a_missing_program_is_a_spawn_error() {
 #[tokio::test]
 async fn a_hub_that_is_never_ready_times_out() {
     let scratch = Scratch::new();
+    warm_stub();
     let mut o = scratch.opts_with(
         true,
         HubProgram::new(STUB)
@@ -535,13 +566,57 @@ async fn a_hub_that_is_never_ready_times_out() {
         ConnectError::Start(StartError::Timeout { waited, log_tail }) => {
             assert!(*waited >= Duration::from_millis(1500));
             assert!(
-                log_tail.contains("ready"),
+                log_tail.contains("start"),
                 "the hub's log is quoted: {log_tail}"
             );
         }
         other => panic!("expected a start timeout, got {other:?}"),
     }
     assert_eq!(scratch.hub_state(), Some(HubState::Starting));
+}
+
+/// A hub that is slow to come up (the system checks a new binary before its first start) has
+/// written nothing when the start times out: the starter reads its log once more, a moment later,
+/// and the error quotes that, not nothing. It does not wait for readiness any longer.
+#[tokio::test]
+async fn a_start_that_times_out_before_the_hub_wrote_anything_quotes_its_first_line() {
+    let scratch = Scratch::new();
+    warm_stub();
+    let mut o = scratch.opts_with(
+        true,
+        HubProgram::new(STUB)
+            .arg("--slow-ms")
+            .arg("500")
+            .arg("--never-ready")
+            .arg("--idle-ms")
+            .arg("3000"),
+    );
+    o.starter.timeout = Duration::from_millis(200);
+    let err = fails(ensure_running(&o).await);
+    match &err {
+        ConnectError::Start(StartError::Timeout { waited, log_tail }) => {
+            assert!(*waited < Duration::from_millis(500), "{waited:?}");
+            assert!(
+                log_tail.contains("start"),
+                "the first line is quoted: {log_tail:?}"
+            );
+        }
+        other => panic!("expected a start timeout, got {other:?}"),
+    }
+    assert!(err.to_string().contains("last log lines"), "{err}");
+}
+
+/// A start error with nothing in the logs says so, instead of ending as if there were no log.
+#[test]
+fn a_start_error_with_empty_logs_says_the_hub_wrote_nothing() {
+    let e = StartError::Timeout {
+        waited: Duration::from_millis(1500),
+        log_tail: String::new(),
+    };
+    assert_eq!(
+        e.to_string(),
+        "Faustian's service was not ready after 1500 ms; it wrote nothing to its log"
+    );
 }
 
 // ---------------------------------------------------------------- what else answers there

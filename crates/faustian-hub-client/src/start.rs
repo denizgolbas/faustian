@@ -142,7 +142,7 @@ impl fmt::Display for StartError {
 
 fn tail(f: &mut fmt::Formatter<'_>, log_tail: &str) -> fmt::Result {
     if log_tail.trim().is_empty() {
-        Ok(())
+        write!(f, "; it wrote nothing to its log")
     } else {
         write!(f, "; last log lines:\n{}", log_tail.trim_end())
     }
@@ -253,9 +253,10 @@ impl Starter {
                 }
             }
             if Instant::now() >= deadline {
+                let waited = begun.elapsed();
                 return Err(StartError::Timeout {
-                    waited: begun.elapsed(),
-                    log_tail: log_tail(&self.root),
+                    waited,
+                    log_tail: last_words(&self.root, child.as_ref()).await,
                 });
             }
             tokio::time::sleep(POLL).await;
@@ -677,6 +678,26 @@ fn open_private_truncated(path: &Path) -> io::Result<std::fs::File> {
         o.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     o.open(path)
+}
+
+/// How long a timed-out start waits for the first log line of the hub it spawned, while that
+/// process still runs and has written nothing: one slow to come up (the first start of a newly
+/// installed binary is checked by the system first) says what it is doing a moment later, and
+/// the error quotes that instead of nothing. Readiness is not waited for any longer.
+const LOG_GRACE: Duration = Duration::from_secs(1);
+
+/// [`log_tail`] at the end of a timed-out start: read once more, and while the logs are empty
+/// and our process still runs, again until it writes or [`LOG_GRACE`] has passed.
+async fn last_words(root: &Root, child: Option<&Spawned>) -> String {
+    let until = Instant::now() + LOG_GRACE;
+    loop {
+        let tail = log_tail(root);
+        let running = child.is_some_and(|c| c.exited().is_none());
+        if !tail.is_empty() || !running || Instant::now() >= until {
+            return tail;
+        }
+        tokio::time::sleep(POLL).await;
+    }
 }
 
 /// The last lines of `remote/hub.log` and of `run/start.err`, for an error message.
