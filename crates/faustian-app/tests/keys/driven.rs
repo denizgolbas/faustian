@@ -135,6 +135,43 @@ impl Driven<'_> {
 }
 
 impl Driven<'_> {
+    /// Presses the list's "+ Yeni ajan" ("New agent") once the page has drawn it, as a user
+    /// does with the keyboard (focused, then Enter: a click), and waits for its dialog; the
+    /// events' count before the press. The list's column draws the button a moment after the
+    /// window is ready, later on a loaded machine.
+    pub fn new_agent(&self) -> Result<u64, String> {
+        self.press_new_agent("b.focus(); ")
+    }
+
+    /// [`Self::new_agent`] with the mouse: the button is clicked and does not take focus (as
+    /// WebKit does with a pressed button).
+    pub fn new_agent_clicked(&self) -> Result<u64, String> {
+        self.press_new_agent("")
+    }
+
+    fn press_new_agent(&self, before: &str) -> Result<u64, String> {
+        const FIND: &str = "[...document.querySelectorAll('#root .inbox button')]\
+                            .find((x) => /Yeni ajan|New agent/.test(x.textContent))";
+        self.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root",
+                "until": format!("return {FIND} ? true : null;"), "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("no \"Yeni ajan\" drawn: {e}"))?;
+        let t = self.last_seq()?;
+        let js = format!(
+            "const b = {FIND}; if (!b) return 'none'; {before}b.click(); return 'pressed';"
+        );
+        let pressed = self.shell(&js)?;
+        if pressed != "pressed" {
+            return Err(format!(
+                "\"Yeni ajan\" went before it was pressed: {pressed}"
+            ));
+        }
+        self.event("new_agent_dialog", t)?;
+        Ok(t)
+    }
+
     /// A chat that said something and was closed, then the history view opened from the
     /// list's clock button (a click is the browser's Enter on a focused button): the view
     /// shows that chat's card.
