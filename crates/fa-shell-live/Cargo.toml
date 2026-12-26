@@ -10,6 +10,7 @@ description = "g3y7t7: fa-shell-pane against a live hub (AppHub): the chat list 
 fa-shell-pane = { path = "../fa-shell-pane" }
 faustian-hub-client = { path = "../faustian-hub-client" }
 faustian-link = { path = "../faustian-link" }
+gethostname = "1"
 s1-bridge = { path = "../s1-bridge" }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "sync", "macros"] }
