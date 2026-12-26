@@ -138,6 +138,7 @@ jobs:
 
   windows:
     name: ${{ matrix.target }}
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:

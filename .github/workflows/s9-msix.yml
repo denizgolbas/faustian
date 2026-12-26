@@ -22,6 +22,7 @@ concurrency:
 jobs:
   breakaway:
     name: breakaway ${{ matrix.arch }}
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:

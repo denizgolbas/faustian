@@ -74,7 +74,7 @@ jobs:
       matrix:
         # No macOS job on pull requests (the free macOS queue takes hours). On push to v3 Linux
         # only; all three when started by hand, as v3-heavy does at most hourly.
-        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-24.04"]' || github.event_name == 'pull_request' && '["ubuntu-24.04", "windows-2025"]' || '["ubuntu-24.04", "windows-2025", "macos-15"]') }}
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-24.04"]' || github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "windows-2025", "macos-15"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup

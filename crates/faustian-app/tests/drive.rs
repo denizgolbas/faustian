@@ -263,6 +263,45 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
     r.end(steps, "quit");
 }
 
+/// A chat on an account that is not signed in never starts: under the hub's notice (the
+/// command to sign in, then send again) the page offers nothing else, neither "Yarım kaldı ·
+/// Devam et" nor "Yeniden başlat" (no work had begun). With no stand-in agent: the hub checks
+/// the sign-in only for the real one, and never gets as far as starting it.
+#[test]
+fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ACP", "")]);
+    let steps = (|| {
+        open_chat(&r)?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .notice.fa-failed", "text": "giriş yapmamış",
+                "timeout_ms": 20000}),
+        )?;
+        let offered = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify({ \
+                tail: (document.querySelector('#log .tail') || {}).className || '', \
+                goOn: !!document.querySelector('[data-act=\"continueTurn\"]'), \
+                restart: !!document.querySelector('[data-act=\"restart\"]'), \
+                words: document.body.innerText.includes('Yarım kaldı') });"}),
+        )?;
+        let offered: Value = serde_json::from_str(offered.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {offered}"))?;
+        assert_eq!(offered["goOn"], false, "{offered}");
+        assert_eq!(offered["restart"], false, "{offered}");
+        assert_eq!(offered["words"], false, "{offered}");
+        assert!(
+            !offered["tail"].as_str().unwrap_or("").contains("outcome"),
+            "{offered}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent cannot start ends failed with the hub's reason and what to do in its last
 /// notice; the page draws that one as an error (not v2's small faint notice), selectable.
 #[test]
