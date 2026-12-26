@@ -90,6 +90,8 @@ pub async fn run(
     let mut events: Option<EventStream> = None;
     let mut outs = pane.start();
     loop {
+        // What the pane reads on its own after the step (the shown chat's changed files).
+        outs.extend(pane.background());
         for o in outs.drain(..) {
             let to = match o {
                 Out::Page(env) => ToWindow::Post(env),
