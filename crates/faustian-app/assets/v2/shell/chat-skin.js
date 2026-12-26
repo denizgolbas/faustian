@@ -50,7 +50,7 @@ ${logo ? `<rect x="15.5" y="15.5" width="15" height="15" rx="5" fill="${under}"/
   // ---------------------------------------------------------------- the work mode in Turkish
   /** The agents' own mode names, as the new agent dialog names the ways of working. */
   const MODE_NAMES = [
-    [/^(default|ask|always ask)$/i, 'Her şeyi sor'],
+    [/^(default|ask|always ask|manual)$/i, 'Her şeyi sor'],
     [/^(accept ?edits|auto ?edit)$/i, 'Düzenlemeleri onayla'],
     [/^(plan|plan mode)$/i, 'Önce plan'],
     [/bypass|yolo|full.?access|don'?t.?ask/i, 'Sormadan'],
