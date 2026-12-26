@@ -4,9 +4,11 @@
 //! - `hub.stop {ifIdle?}` → `{stopping}`: stops the hub (its agents are shut down). With
 //!   `ifIdle: true` (the app's window closing) only when no other client is connected and no
 //!   agent is at work; else `{stopping: false, clients, working}` and the idle rule ends it later
-//! - `agent.start {account, folder, prompt?, nickname?, model?, effort?, mode?}` →
-//!   `{chat, nickname, state}`: a new chat
-//!   (named `Chat N` when no nickname is given; one another chat has is refused); the agent starts in the background (ACP
+//! - `agent.start {account, folder, prompt?, nickname?, model?, effort?, mode?, worktree?}` →
+//!   `{chat, nickname, state, folder?, branch?}`: a new chat
+//!   (named `Chat N` when no nickname is given; one another chat has is refused), in a new git
+//!   worktree of the folder's repository with `worktree: true` ([`crate::worktree`]; its folder
+//!   and branch are in the answer); the agent starts in the background (ACP
 //!   `initialize`, `session/new`), then the prompt is sent
 //! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
 //!   message sent while the agent is starting or busy waits its turn (in the meta's `queued`),
@@ -138,10 +140,23 @@ struct Session {
 }
 
 /// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
-/// unless it was one from the start (`agent.start`'s prompt, the chat's title).
+/// unless it was one from the start (`agent.start`'s prompt, the chat's title). A held one (it
+/// waited when the hub ended or the chat was closed) is not sent by itself: the user sends it
+/// (`chat.steer`) or takes it back (`chat.unqueue`). Held ones come first.
 struct Waiting {
     text: String,
     shown: bool,
+    held: bool,
+}
+
+impl Waiting {
+    fn new(text: impl Into<String>, shown: bool) -> Self {
+        Waiting {
+            text: text.into(),
+            shown,
+            held: false,
+        }
+    }
 }
 
 /// A chat handed over and waiting to close.
@@ -614,10 +629,16 @@ fn take_waiting(
     Ok((index, taken))
 }
 
-/// The meta's `queued`: the messages waiting now.
+/// The meta's `queued`: the messages waiting now, and how many of them at the front are held.
 fn set_waiting(e: &mut Entry) {
     let waiting = e.session.queue.iter().map(|w| w.text.clone()).collect();
-    e.chat.set_queued(waiting);
+    let held = e.session.queue.iter().take_while(|w| w.held).count();
+    e.chat.set_queued(waiting, held);
+}
+
+/// Whether a message waits that goes by itself (not a held one).
+fn has_waiting(s: &Session) -> bool {
+    s.queue.iter().any(|w| !w.held)
 }
 
 /// A waiting message goes to the agent now: its user item, unless it had one.
@@ -686,13 +707,40 @@ fn session_hint(root: &Path, account: &str) -> String {
 fn nickname_arg(v: Option<&str>) -> Result<Option<&str>, HubError> {
     let n = v.map(str::trim).filter(|n| !n.is_empty());
     if n.is_some_and(|n| n.chars().count() > 200) {
-        return Err(bad("nickname is longer than 200 characters"));
+        return Err(refused(
+            ErrorCode::BadArgs,
+            Notice::new(
+                "nickname_too_long",
+                json!({"max": 200}),
+                "nickname is longer than 200 characters",
+            ),
+        ));
     }
     Ok(n)
 }
 
 fn bad(msg: impl Into<String>) -> HubError {
     HubError::new(ErrorCode::BadArgs, msg)
+}
+
+/// A refusal the window can say in the user's language: `n`'s English text as the message, and
+/// its code and args as the error's `detail` (`{code, args}`, as a notice has them).
+fn refused(code: ErrorCode, n: Notice) -> HubError {
+    let mut e = HubError::new(code, n.text);
+    e.detail = json!({"code": n.code, "args": n.args}).as_object().cloned();
+    e
+}
+
+/// Another chat already has `nickname`.
+fn nickname_taken(nickname: &str) -> HubError {
+    refused(
+        ErrorCode::Conflict,
+        Notice::new(
+            "nickname_taken",
+            json!({"nickname": nickname}),
+            format!("another chat is named {nickname:?}"),
+        ),
+    )
 }
 
 impl Hub {
@@ -797,7 +845,12 @@ impl Hub {
             .unwrap_or(0);
         for s in saved {
             top = top.max(crate::store::number_of(&s.key).unwrap_or(0));
-            let mut session = Session::new(VecDeque::new());
+            // What waited when the hub ended waits again, held: sent when the user says.
+            let held = s.queued.iter().map(|t| Waiting {
+                held: true,
+                ..Waiting::new(t.clone(), false)
+            });
+            let mut session = Session::new(held.collect());
             session.saved_session = s.session_id.clone();
             let mut chat = Chat::from_saved(s, self.epoch);
             chat.saver = Some(self.save_wanted.clone());
@@ -871,8 +924,7 @@ impl Hub {
             .values()
             .filter(|e| {
                 let s = &e.session;
-                e.chat.state != "failed"
-                    && (s.busy || e.chat.state == "starting" || !s.queue.is_empty())
+                e.chat.state != "failed" && (s.busy || e.chat.state == "starting" || has_waiting(s))
             })
             .count()
     }
@@ -907,69 +959,106 @@ impl Hub {
 
     fn agent_start(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
         let s = |k: &str| args.get(k).and_then(Value::as_str);
-        let account = s("account").ok_or_else(|| bad("agent.start needs account"))?;
+        let account = s("account").ok_or_else(|| {
+            refused(
+                ErrorCode::BadArgs,
+                Notice::new("account_missing", json!({}), "agent.start needs account"),
+            )
+        })?;
         let folder = s("folder").unwrap_or("");
         let start_with = ["model", "effort", "mode"]
             .into_iter()
             .filter_map(|k| s(k).filter(|v| !v.is_empty()).map(|v| (k, v.to_string())))
             .collect();
-        let (key, nickname) = self.new_chat(
+        let worktree = args.get("worktree").and_then(Value::as_bool) == Some(true);
+        let (key, nickname, made) = self.new_chat(
             account,
             folder,
+            worktree,
             s("nickname"),
             s("prompt"),
             start_with,
             |_| {},
         )?;
-        Ok(json!({"chat": key, "nickname": nickname, "state": "starting"}))
+        let mut r = json!({"chat": key, "nickname": nickname, "state": "starting"});
+        if let Some(m) = made {
+            r["folder"] = json!(m.folder.to_string_lossy());
+            r["branch"] = json!(m.branch);
+        }
+        Ok(r)
     }
 
     /// A new chat with its agent starting in the background (ACP `initialize`, `session/new`),
-    /// then `prompt` sent: its key and nickname. `start_with`: settings set before the prompt
-    /// goes. `prepare` sees the chat before anyone else.
+    /// then `prompt` sent: its key and nickname, and the worktree made for it when `worktree`
+    /// asks for one ([`crate::worktree`]; the agent works there). `start_with`: settings set
+    /// before the prompt goes. `prepare` sees the chat before anyone else.
+    #[allow(clippy::too_many_arguments)]
     fn new_chat(
         self: &Arc<Self>,
         account: &str,
         folder: &str,
+        worktree: bool,
         nickname: Option<&str>,
         prompt: Option<&str>,
         start_with: Vec<(&'static str, String)>,
         prepare: impl FnOnce(&mut Chat),
-    ) -> Result<(String, String), HubError> {
-        agent::check_account(account).map_err(bad)?;
-        // Before anything is made: a folder picked wrong leaves nothing behind.
-        check_folder(Path::new(folder)).map_err(|n| {
-            // The words, and for the user's language their code and args.
-            let mut e = bad(n.text);
-            e.detail = json!({"code": n.code, "args": n.args}).as_object().cloned();
-            e
+    ) -> Result<(String, String, Option<crate::worktree::Made>), HubError> {
+        agent::check_account(account).map_err(|why| {
+            refused(
+                ErrorCode::BadArgs,
+                Notice::new("account_invalid", json!({"account": account}), why),
+            )
         })?;
+        // Before anything is made: a folder picked wrong leaves nothing behind.
+        check_folder(Path::new(folder)).map_err(|n| refused(ErrorCode::BadArgs, n))?;
         // Made before the answer, so an accounts.list right after it lists the account
         // (claude_command makes it too, for a session opened later).
         let dir = agent::account_dir(&self.root, account);
         faustian_hub_life::paths::ensure_private_dir(&dir).map_err(|e| {
-            HubError::new(
+            refused(
                 ErrorCode::Failed,
-                format!("account folder {}: {e}", dir.display()),
+                Notice::new(
+                    "account_folder_failed",
+                    json!({"account": account, "error": e.to_string()}),
+                    format!("account folder {}: {e}", dir.display()),
+                ),
             )
         })?;
         let nickname = nickname_arg(nickname)?;
         if let Some(n) = nickname
             && Self::name_taken(&self.chats.lock().unwrap(), n, None)
         {
-            return Err(HubError::new(
-                ErrorCode::Conflict,
-                format!("another chat is named {n:?}"),
-            ));
+            return Err(nickname_taken(n));
         }
         let n = self.next_chat.fetch_add(1, Ordering::Relaxed) + 1;
+        // Last of the checks, as it is the one that makes something: git's work can take a
+        // while, so off the runtime's turn.
+        let made = if worktree {
+            let m = tokio::task::block_in_place(|| {
+                crate::worktree::make(Path::new(folder), &self.root, n)
+            })
+            .map_err(|n| {
+                let code = if n.code == "worktree_no_repo" {
+                    ErrorCode::BadArgs
+                } else {
+                    ErrorCode::Failed
+                };
+                refused(code, n)
+            })?;
+            Some(m)
+        } else {
+            None
+        };
+        let folder = made
+            .as_ref()
+            .map_or_else(|| folder.to_string(), |m| m.folder.to_string_lossy().into());
         let key = format!("hub:{n}");
         let nickname = nickname.map_or_else(|| format!("Chat {n}"), str::to_string);
         let mut chat = Chat::new(
             key.clone(),
             nickname.clone(),
             account.into(),
-            folder.into(),
+            folder.clone(),
             self.epoch,
         );
         chat.saver = Some(self.save_wanted.clone());
@@ -978,10 +1067,7 @@ impl Hub {
         // The first message is the chat's first user item (its title), as one sent later is.
         if let Some(p) = prompt.filter(|p| !p.is_empty()) {
             chat.add("user", p);
-            queue.push_back(Waiting {
-                text: p.to_string(),
-                shown: true,
-            });
+            queue.push_back(Waiting::new(p, true));
         }
         chat.queued = queue.iter().map(|w| w.text.clone()).collect();
         self.chats.lock().unwrap().insert(
@@ -997,9 +1083,9 @@ impl Hub {
         // On disk at once (once it is in the list): a hub that dies right after keeps it.
         self.save_wanted.notify_one();
         let me = self.clone();
-        let (account, folder, k) = (account.to_string(), folder.to_string(), key.clone());
+        let (account, k) = (account.to_string(), key.clone());
         tokio::spawn(async move { me.open_session(k, account, folder).await });
-        Ok((key, nickname))
+        Ok((key, nickname, made))
     }
 
     /// `chat.handover`: the chat's work goes on with another account (v2's handover "with the
@@ -1047,9 +1133,10 @@ impl Hub {
                 .filter(|t| !t.is_empty())
                 .unwrap_or("—"),
         );
-        let (key, nickname) = self.new_chat(
+        let (key, nickname, _) = self.new_chat(
             account,
             &folder,
+            false,
             s("nickname"),
             Some(&prompt),
             Vec::new(),
@@ -1136,7 +1223,7 @@ impl Hub {
                 }
                 e.chat.close_open();
                 e.chat.notice(&why);
-                e.chat.set_state("failed");
+                e.chat.fail_start(why.code);
             });
         };
         if let Some(why) = sign_in_needed(&self.root, &account) {
@@ -1349,7 +1436,7 @@ impl Hub {
                              start it anew."
                         ),
                     ));
-                    e.chat.set_state("failed");
+                    e.chat.fail_start("auto_mode_stuck");
                 });
                 agent.shutdown_with(Duration::from_secs(1)).await;
                 return;
@@ -1585,6 +1672,56 @@ impl Hub {
     /// once the agent took it. When the agent does not take it in (the turn ended meanwhile), it
     /// waits again in its place: `outcome` says which.
     fn steer_queued(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        // A held message (it waited when the hub ended or the chat was closed): the user sends
+        // it now. With no turn running it goes at once (its agent starts if it is asleep); with
+        // one running that the agent cannot take it into, it goes after that turn.
+        let held = (|| -> Option<Result<(String, &'static str), HubError>> {
+            let mut chats = self.chats.lock().unwrap();
+            let e = match Self::find_named(&mut chats, "chat.steer", args) {
+                Ok(e) => e,
+                Err(err) => return Some(Err(err)),
+            };
+            let index = args.get("index").and_then(Value::as_u64)? as usize;
+            if !e.session.queue.get(index)?.held {
+                return None;
+            }
+            let running =
+                e.session.busy && matches!(e.chat.state.as_str(), "running" | "permission");
+            let can = e.session.agent.as_ref().is_some_and(|a| a.can_steer());
+            if running && can {
+                return None;
+            }
+            let (_, mut w) = match take_waiting(e, "chat.steer", args) {
+                Ok(t) => t,
+                Err(err) => return Some(Err(err)),
+            };
+            w.held = false;
+            let at = e.session.queue.iter().take_while(|w| w.held).count();
+            e.session.queue.insert(at, w);
+            set_waiting(e);
+            self.reopen(e);
+            if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {
+                self.start_again(e);
+            }
+            Some(Ok((
+                e.chat.key.clone(),
+                if running { "queued" } else { "sent" },
+            )))
+        })();
+        match held {
+            Some(Err(e)) => return conn.reply(id, Err(e)),
+            Some(Ok((key, outcome))) => {
+                self.next_turn(&key);
+                let queued = self
+                    .with_chat(&key, |e| e.chat.queued.clone())
+                    .unwrap_or_default();
+                return conn.reply(
+                    id,
+                    Ok(json!({"chat": key, "outcome": outcome, "queued": queued})),
+                );
+            }
+            None => {}
+        }
         let go = (|| {
             let mut chats = self.chats.lock().unwrap();
             let e = Self::find_named(&mut chats, "chat.steer", args)?;
@@ -1688,10 +1825,7 @@ impl Hub {
             .map(|e| e.chat.key.clone())
             .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
         if Self::name_taken(&chats, nickname, Some(&key)) {
-            return Err(HubError::new(
-                ErrorCode::Conflict,
-                format!("another chat is named {nickname:?}"),
-            ));
+            return Err(nickname_taken(nickname));
         }
         let e = chats.get_mut(&key).expect("found above");
         e.chat.rename(nickname);
@@ -1724,7 +1858,7 @@ impl Hub {
         }
         let s = &e.session;
         let at_work = s.busy
-            || !s.queue.is_empty()
+            || has_waiting(s)
             || matches!(e.chat.state.as_str(), "starting" | "running" | "permission");
         if at_work && !stop {
             return Err(HubError::new(
@@ -1737,8 +1871,11 @@ impl Hub {
         let s = &mut e.session;
         s.closes += 1;
         s.busy = false;
-        s.queue.clear();
-        e.chat.queued.clear();
+        // What still waits is kept, held: it was the user's, and goes when they say.
+        for w in s.queue.iter_mut() {
+            w.held = true;
+        }
+        set_waiting(e);
         let s = &mut e.session;
         if let Some(sid) = s.session_id.take() {
             s.saved_session = Some(sid.0);
@@ -1774,7 +1911,8 @@ impl Hub {
             if s.busy || s.session_id.is_none() || s.agent.is_none() {
                 return None;
             }
-            let next = s.queue.pop_front()?;
+            let at = s.queue.iter().position(|w| !w.held)?;
+            let next = s.queue.remove(at)?;
             set_waiting(e);
             let s = &mut e.session;
             s.busy = true;
@@ -2088,10 +2226,7 @@ impl Hub {
             self.reopen(e);
             e.chat.close_open();
             // Its user item once it goes ([`Hub::next_turn`]): taken back before, it leaves none.
-            e.session.queue.push_back(Waiting {
-                text: text.to_string(),
-                shown: false,
-            });
+            e.session.queue.push_back(Waiting::new(text, false));
             // A chat loaded from disk, closed or failed has no agent: one starts now, and takes
             // up the saved session when it can (a failed chat tries again so).
             if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {

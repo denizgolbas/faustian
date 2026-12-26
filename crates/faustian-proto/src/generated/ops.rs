@@ -374,6 +374,9 @@ pub struct AgentStartArgs {
     /// The mode to start in (such as plan): a choice value of its mode option; not one that acts without asking.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// Work in a new git worktree of the folder's repository instead of the folder itself (false by default). The hub picks its place (under its data root) and its branch (faustian/<repo>-<n>, from HEAD); the answer has the worktree's folder and branch. Refused BAD_ARGS worktree_no_repo {folder} when the folder is in no repository, FAILED worktree_failed {folder, error} when git cannot make it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<bool>,
     /// Wait for the reply to the first message (false by default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait: Option<bool>,
@@ -766,7 +769,7 @@ pub struct ChatSteerArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatSteerData {
     pub chat: String,
-    /// injected: the agent took it into the turn; queued: it waits again.
+    /// injected: the agent took it into the turn; queued: it waits again (a held one: it goes after the running turn); sent: a held one went at once, no turn was running.
     pub outcome: ChatSteerDataOutcome,
     /// The messages waiting now.
     pub queued: Vec<String>,
@@ -778,6 +781,8 @@ pub enum ChatSteerDataOutcome {
     Injected,
     #[serde(rename = "queued")]
     Queued,
+    #[serde(rename = "sent")]
+    Sent,
     /// A value this build does not know (a newer peer's). Writing it is an error, so it is
     /// never sent on as the word `Unknown`.
     #[serde(other, skip_serializing)]
@@ -790,6 +795,7 @@ impl ChatSteerDataOutcome {
         match self {
             ChatSteerDataOutcome::Injected => "injected",
             ChatSteerDataOutcome::Queued => "queued",
+            ChatSteerDataOutcome::Sent => "sent",
             ChatSteerDataOutcome::Unknown => "",
         }
     }
@@ -2891,7 +2897,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["start"]),
-        description: "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other. model, effort and mode pick the new agent's settings before its first message, so the first turn already runs on them: give a value of that option's choices as list_chats shows them for a chat of the same tool (options[].choices[].value, e.g. opencode/deepseek-v4.1-flash-free); a value the tool does not offer is refused with the valid ones, and the chat is closed. Without model, the account's default model (defaultModel in list_accounts) or the tool's own is used. A mode that lets the agent act without asking is the user's choice only. A folder an agent cannot work in is refused BAD_ARGS before anything is made, its message in English and detail {code, args} for the user's language: folder_none {}; folder_not_full_path {folder}; folder_missing {folder}; folder_unreachable {folder, error}; folder_is_file {folder}; folder_unreadable {folder, error} (error is \"permission denied\" when the system says so).",
+        description: "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other. model, effort and mode pick the new agent's settings before its first message, so the first turn already runs on them: give a value of that option's choices as list_chats shows them for a chat of the same tool (options[].choices[].value, e.g. opencode/deepseek-v4.1-flash-free); a value the tool does not offer is refused with the valid ones, and the chat is closed. Without model, the account's default model (defaultModel in list_accounts) or the tool's own is used. A mode that lets the agent act without asking is the user's choice only. A folder an agent cannot work in is refused BAD_ARGS before anything is made, its message in English and detail {code, args} for the user's language: folder_none {}; folder_not_full_path {folder}; folder_missing {folder}; folder_unreachable {folder, error}; folder_is_file {folder}; folder_unreadable {folder, error} (error is \"permission denied\" when the system says so). Its other refusals carry detail {code, args} too: account_missing {}; account_invalid {account}; account_folder_failed {account, error} (FAILED); nickname_too_long {max}; nickname_taken {nickname} (CONFLICT); worktree_no_repo {folder}; worktree_failed {folder, error} (FAILED). An account that is not signed in is no refusal: the chat starts and says so (notice sign_in_needed).",
         args: &[
             ArgInfo { name: "account", kind: "string", required: true, cli: false, description: "The account's id or label (from list_accounts)." },
             ArgInfo { name: "folder", kind: "string", required: true, cli: false, description: "The folder the agent works in." },
@@ -2900,6 +2906,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "model", kind: "string", required: false, cli: false, description: "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value)." },
             ArgInfo { name: "effort", kind: "string", required: false, cli: false, description: "The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option." },
             ArgInfo { name: "mode", kind: "string", required: false, cli: false, description: "The mode to start in (such as plan): a choice value of its mode option; not one that acts without asking." },
+            ArgInfo { name: "worktree", kind: "boolean", required: false, cli: false, description: "Work in a new git worktree of the folder's repository instead of the folder itself (false by default). The hub picks its place (under its data root) and its branch (faustian/<repo>-<n>, from HEAD); the answer has the worktree's folder and branch. Refused BAD_ARGS worktree_no_repo {folder} when the folder is in no repository, FAILED worktree_failed {folder, error} when git cannot make it." },
             ArgInfo { name: "wait", kind: "boolean", required: false, cli: false, description: "Wait for the reply to the first message (false by default)." },
             ArgInfo { name: "timeoutSeconds", kind: "integer", required: false, cli: false, description: "How long to wait (45 by default)." },
             ArgInfo { name: "sessionId", kind: "string", required: false, cli: true, description: "Continue this earlier chat of the account instead of starting a new one." },
@@ -3215,7 +3222,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::Path(&["rename"]),
-        description: "Gives a chat another nickname (it is how the chat is named in lists and may be used for it). A nickname another chat has is refused (CONFLICT).",
+        description: "Gives a chat another nickname (it is how the chat is named in lists and may be used for it). A nickname another chat has is refused (CONFLICT). A refusal carries detail {code, args}: nickname_too_long {max}; nickname_taken {nickname} (CONFLICT).",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "nickname", kind: "string", required: true, cli: false, description: "The new nickname (trimmed; not empty)." },
@@ -3260,7 +3267,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's queue box only"),
-        description: "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent, and the chat keeps no item of it (a waiting message is a user item only once it goes). With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND.",
+        description: "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent, and the chat keeps no item of it (a waiting message is a user item only once it goes). With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND. A held message is taken back the same way.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },
@@ -3283,7 +3290,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's queue box only"),
-        description: "Sends a message waiting for the running turn (its place in the chat's meta queued, oldest first 0) into that turn now, when the chat's agent can take one in (ACP _session/steering); its user item comes once the agent took it. outcome injected: the agent took it; queued: it did not (the turn ended meanwhile), and the message waits again in its place. With text, only if that message is still the one there; else NOT_FOUND. No turn running: BAD_ARGS; an agent that cannot: REFUSED.",
+        description: "Sends a message waiting for the running turn (its place in the chat's meta queued, oldest first 0) into that turn now, when the chat's agent can take one in (ACP _session/steering); its user item comes once the agent took it. outcome injected: the agent took it; queued: it did not (the turn ended meanwhile), and the message waits again in its place. With text, only if that message is still the one there; else NOT_FOUND. No turn running: BAD_ARGS; an agent that cannot: REFUSED. A held message (meta held: it waited when the hub ended or the chat was closed) is sent by this too: at once when no turn runs (its agent starts if it is asleep; outcome sent), or after the running turn when the agent cannot take it in (outcome queued).",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },

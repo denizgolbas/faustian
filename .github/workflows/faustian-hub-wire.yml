@@ -47,8 +47,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS only on pushes to v3 (its free queue is slow): not on PRs or runs by hand.
-        os: ${{ github.event_name != 'push' && fromJSON('["ubuntu-24.04", "windows-2025"]') || fromJSON('["ubuntu-24.04", "windows-2025", "macos-15"]') }}
+        # Linux only on pull requests; all three when v3-heavy (or someone) starts it by hand.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "windows-2025", "macos-15"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

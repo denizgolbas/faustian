@@ -47,8 +47,8 @@
   // The page's language, for a reader's voice: v2's page does not say it.
   if (!document.documentElement.lang) document.documentElement.lang = tr ? "tr" : "en";
   const W = tr
-    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı" }
-    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue" };
+    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı", back: "Metni yazı kutusunda", held: "Gönderilmedi", sendNow: "Şimdi gönder" }
+    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue", back: "Its text is in the message box", held: "Not sent", sendNow: "Send now" };
   const TOGGLE = '.io[data-act="toggle"] > .row:first-child > .lab';
   const SUB = '#log > .step > .sub-head[data-act="show-sub"]';
   // The buttons of the composer's bar that open the menu.
@@ -153,7 +153,22 @@
     if (queue && queue.children.length) {
       set(queue, "role", "list");
       set(queue, "aria-label", W.queue);
-      for (const q of queue.querySelectorAll(":scope > .q")) set(q, "role", "listitem");
+      const waits = Array.from(queue.querySelectorAll(":scope > .q"));
+      waits.forEach((q, i) => {
+        set(q, "role", "listitem");
+        // A held message (it waited when the hub ended, and goes only when the owner says):
+        // v2 draws it as any waiting one. Its word says that it was not sent, and its ↑ sends
+        // it now (v2's name for ↑ speaks of a running turn).
+        if (i >= held) return;
+        set(q, "data-fa-held", "");
+        const word = Array.from(q.childNodes).find((n) => n.nodeType === 3);
+        if (word && word.nodeValue !== W.held) word.nodeValue = W.held;
+        const up = q.querySelector('button[data-act="steerQueued"]');
+        if (up) {
+          set(up, "aria-label", W.sendNow);
+          set(up, "title", W.sendNow);
+        }
+      });
     }
     for (const el of document.querySelectorAll('button[data-act="settings"]')) set(el, "aria-label", `${W.settings}: ${clean(el.textContent)}`);
     for (const el of document.querySelectorAll(OPENERS)) {
@@ -295,6 +310,15 @@
   let ending = ""; // the outcome line that is shown
   let waiting = 0; // how many messages wait in the queue
   let tookBack = false; // the owner pressed a queued message's ✕
+  let held = 0; // how many of the queued messages, at the front, are held (the chat's `held`)
+  let heldSaid = 0; // how many of them a reader was told of
+  // The chat's header as the page gets it (v2 listens to the same message).
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (m && m.type === "update" && m.meta) held = Number(m.meta.held) || 0;
+  });
+  let waitingTexts = []; // the queued messages' texts
+  let takenBack = null; // the text of one taken back, until it is in the message box again
   document.addEventListener(
     "click",
     (e) => {
@@ -348,10 +372,26 @@
     // that only passes through the queue on its way to an agent that was not at work.)
     const queue = document.getElementById("queue");
     const count = queue ? queue.querySelectorAll(":scope > .q").length : 0;
+    const texts = queue ? Array.from(queue.querySelectorAll(":scope > .q > span"), (el) => el.textContent) : [];
     if (count > waiting && was) {
       const text = queue.querySelector(":scope > .q:last-child > span");
       said.push(`${W.queued}: ${clean(text ? text.textContent : "")}`);
-    } else if (count < waiting && tookBack) said.push(W.unqueued);
+    } else if (count < waiting && tookBack) {
+      said.push(W.unqueued);
+      // Its text comes back to the message box a moment later: said when it is there.
+      takenBack = waitingTexts.find((t) => !texts.includes(t)) || null;
+    }
+    waitingTexts = texts;
+    // Held messages that are there now (the hub is back): a reader is told that they were not
+    // sent.
+    const kept = Math.min(held, count);
+    if (kept > heldSaid) said.push(`${W.held}: ${texts.slice(heldSaid, kept).map(clean).join(", ")}`);
+    heldSaid = kept;
+    const box = document.getElementById("input");
+    if (takenBack && box && box.value.includes(takenBack)) {
+      said.push(W.back);
+      takenBack = null;
+    }
     if (count !== waiting) tookBack = false;
     waiting = count;
     // v2 writes "Kopyalandı" on the button for a moment; focus is on it, so a reader says nothing.
@@ -446,5 +486,8 @@
     e.target.click();
   });
   new MutationObserver(changed).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "title", "hidden"] });
+  // A text put back into the message box changes no element; v2 fits the box's height to it.
+  const box = document.getElementById("input");
+  if (box) new MutationObserver(changed).observe(box, { attributes: true, attributeFilter: ["style"] });
   dress();
 })();

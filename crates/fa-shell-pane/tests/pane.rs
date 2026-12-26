@@ -424,6 +424,26 @@ fn the_new_agent_dialog_starts_an_agent_and_shows_its_chat() {
         apps(&out),
         vec![&App::StartFailed("no such account".into())]
     );
+    // A start the hub refused by name (a folder that is gone): the dialog says it in the
+    // page's language; a name the pane does not know keeps the hub's words.
+    let out = pane.on_page(&start);
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = pane.on_hub(HubIn::Refused {
+        tag,
+        text: "bad arguments: The folder \"/w/gone\" does not exist.".into(),
+        detail: json!({"code": "folder_missing", "args": {"folder": "/w/gone"}}),
+    });
+    let why = "\"/w/gone\" klasörü yok. Başka bir klasör seç ya da önce onu oluştur.";
+    assert_eq!(page_msg(&out)["msg"]["error"], why);
+    assert_eq!(apps(&out), vec![&App::StartFailed(why.into())]);
+    let out = pane.on_page(&start);
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = pane.on_hub(HubIn::Refused {
+        tag,
+        text: "the hub's words".into(),
+        detail: json!({"code": "a_new_code", "args": {}}),
+    });
+    assert_eq!(page_msg(&out)["msg"]["error"], "the hub's words");
     // An answer for no call is dropped.
     assert!(
         pane.on_hub(HubIn::Reply {
@@ -799,55 +819,168 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
 
 #[test]
 fn handing_a_chat_over_shows_it_and_asks_for_its_account_menu() {
-    // An open one ("Devret", "Başka hesapla" on its row): shown, then its account menu; the
-    // hub is asked nothing (the user picks the account on the chat's page).
+    let answer = json!({"accounts": [
+        {"id": "work", "signedIn": true},
+        {"id": "home", "label": "Ev", "signedIn": true},
+        {"id": "full", "signedIn": true, "limit": true, "resetsAt": 1_767_225_600_000i64},
+        {"id": "out", "signedIn": false},
+    ]});
+    // "Devret" (or "Başka hesapla" on its row): the accounts are read again, then the page's
+    // menu offers every account but the chat's own; one signed out or at its limit says why
+    // and cannot be picked. The hub is asked for nothing else yet.
     let mut p = showing();
-    p.route(Route::History);
     let out = p.on_page(&area(
         json!({"op": "act", "act": "handover", "chat": "hub:3"}),
     ));
-    assert!(calls(&out).is_empty(), "{out:?}");
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "accounts.list"), "{out:?}");
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(answer.clone()),
+    });
+    assert!(calls(&out).is_empty() && apps(&out).is_empty(), "{out:?}");
+    let menus: Vec<_> = posts(&out)
+        .into_iter()
+        .filter(|e| e.t == "shell.pageMsg")
+        .collect();
+    assert_eq!(menus.len(), 1, "{out:?}");
+    let b = menus[0].b.clone().unwrap();
+    assert_eq!(b["page"], "handover");
+    assert_eq!(b["msg"]["chat"], "hub:3");
+    let offered: Vec<(&str, &str, &Value, &Value)> = b["msg"]["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            (
+                a["id"].as_str().unwrap(),
+                a["name"].as_str().unwrap(),
+                &a["off"],
+                &a["opens"],
+            )
+        })
+        .collect();
     assert_eq!(
-        apps(&out),
+        offered,
         vec![
-            &App::Show("hub:3".into()),
-            &App::PickAccount("hub:3".into())
+            ("home", "Ev", &Value::Null, &Value::Null),
+            (
+                "full",
+                "full",
+                &json!("limit"),
+                &json!(1_767_225_600_000i64)
+            ),
+            ("out", "out", &json!("signedOut"), &Value::Null),
         ]
     );
-    assert_eq!(state_of(&out)["areaData"]["route"], "chat");
 
-    // A closed one (the history's "Başka hesapla devam et"): opened again first.
+    // Only an account the menu lets be picked is handed the chat.
+    for not in ["work", "full", "out", "nobody"] {
+        let out = p.on_page(&area(
+            json!({"op": "handoverTo", "chat": "hub:3", "account": not}),
+        ));
+        assert!(out.is_empty(), "{not}: {out:?}");
+    }
+    let out = p.on_page(&area(
+        json!({"op": "handoverTo", "chat": "hub:3", "account": "home"}),
+    ));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "chat.handover",
+            &json!({"chat": "hub:3", "account": "home"})
+        )
+    );
+    // Handed over: the new chat is shown.
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(
+            json!({"chat": "hub:4", "nickname": "Chat 4", "state": "starting", "from": "hub:3"}),
+        ),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&done("chat.handover", "hub:3"), &App::Show("hub:4".into())]
+    );
+    assert_eq!(state_of(&out)["areaData"]["route"], "chat");
+    // A refusal is said; nothing else is shown.
+    let out = p.on_page(&area(
+        json!({"op": "handoverTo", "chat": "hub:3", "account": "home"}),
+    ));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Err("BAD_ARGS".into()),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&App::Called {
+            method: "chat.handover",
+            chat: "hub:3".into(),
+            error: Some("BAD_ARGS".into())
+        }]
+    );
+
+    // A closed one (the history's "Başka hesapla devam et"): its own account is left out too,
+    // and it is opened again before it is handed over.
+    p.on_hub(HubIn::List(vec![]));
+    let mut old = closed();
+    old["key"] = json!("hub:9");
+    old["account"] = json!("home");
+    let tag = p
+        .on_page(&area(json!({"op": "route", "route": "history"})))
+        .iter()
+        .find_map(|o| match o {
+            Out::Hub(c) if c.op == "chats.history" => c.tag,
+            _ => None,
+        })
+        .unwrap();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!([old])),
+    });
     let out = p.on_page(&area(json!({"op": "resumeOther", "id": "hub:9"})));
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(answer),
+    });
+    let menu = page_msg(&out);
+    let ids: Vec<&str> = menu["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["work", "full", "out"]);
+    let out = p.on_page(&area(
+        json!({"op": "handoverTo", "chat": "hub:9", "account": "work"}),
+    ));
     let c = calls(&out);
     assert_eq!(
         (c[0].op, &c[0].args),
         ("chat.resume", &json!({"chat": "hub:9"}))
     );
-    assert!(apps(&out).is_empty(), "{out:?}");
     let out = p.on_hub(HubIn::Reply {
         tag: c[0].tag.unwrap(),
         result: Ok(json!({"chat": "hub:9", "state": "idle"})),
     });
+    assert_eq!(apps(&out), vec![&done("chat.resume", "hub:9")]);
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "chat.handover",
+            &json!({"chat": "hub:9", "account": "work"})
+        )
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:10", "from": "hub:9"})),
+    });
     assert_eq!(
         apps(&out),
-        vec![
-            &done("chat.resume", "hub:9"),
-            &App::Show("hub:9".into()),
-            &App::PickAccount("hub:9".into())
-        ]
-    );
-    // Not opened again: no menu for it.
-    let out = p.on_page(&area(json!({"op": "resumeOther", "id": "hub:8"})));
-    let tag = calls(&out)[0].tag.unwrap();
-    let out = p.on_hub(HubIn::Reply {
-        tag,
-        result: Err("NOT_FOUND".into()),
-    });
-    assert!(
-        !apps(&out)
-            .iter()
-            .any(|a| matches!(a, App::PickAccount(_) | App::Show(_))),
-        "{out:?}"
+        vec![&done("chat.handover", "hub:9"), &App::Show("hub:10".into())]
     );
 }
 
@@ -988,6 +1121,17 @@ fn the_host_row_menus_names_and_a_rows_continue_are_carried_out() {
         Ask::Handover("hub:3".into())
     );
     assert_eq!(a(json!({"op": "act", "act": "handover"})), Ask::Nothing);
+    assert_eq!(
+        a(json!({"op": "handoverTo", "chat": "hub:3", "account": "home"})),
+        Ask::HandoverTo {
+            chat: "hub:3".into(),
+            account: "home".into()
+        }
+    );
+    assert_eq!(
+        a(json!({"op": "handoverTo", "chat": "hub:3"})),
+        Ask::Nothing
+    );
 
     // A name is sent as its key; one not known as it is (the hub takes nicknames too).
     let mut p = showing();
@@ -1539,7 +1683,8 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
                 nickname: None
             },
             model: Some("opus".into()),
-            level: Some("high".into())
+            level: Some("high".into()),
+            mode: None
         }
     );
     assert!(matches!(
@@ -1558,6 +1703,37 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
     );
 }
 
+/// The dialog's work mode ("Çalışma şekli") goes to `agent.start`'s `mode`, as Claude Code
+/// names it, so the first turn already runs in it; "Her şeyi sor" is the default and sends
+/// none. "Otomatik" asks for the mode that acts without asking: the hub starts in the default
+/// and says why in the chat.
+#[test]
+fn the_dialogs_work_mode_goes_to_agent_start() {
+    use fa_shell_pane::state::start_mode;
+    assert_eq!(start_mode("ask"), None);
+    assert_eq!(start_mode("edits"), Some("acceptEdits"));
+    assert_eq!(start_mode("plan"), Some("plan"));
+    assert_eq!(start_mode("auto"), Some("bypassPermissions"));
+    assert_eq!(start_mode("other"), None);
+    let started = |mode: Value| {
+        let mut p = ShellPane::new("/w", "/v2/tools/");
+        p.on_page_ready();
+        let out = p.on_page(&area(
+            json!({"op": "newStart", "account": "work", "task": "go", "mode": mode}),
+        ));
+        calls(&out)[0].args.clone()
+    };
+    assert_eq!(
+        started(json!("plan")),
+        json!({"account": "work", "folder": "/w", "prompt": "go", "mode": "plan"})
+    );
+    assert_eq!(started(json!("edits"))["mode"], "acceptEdits");
+    assert_eq!(started(json!("auto"))["mode"], "bypassPermissions");
+    for none in [json!("ask"), Value::Null] {
+        assert!(started(none.clone()).get("mode").is_none(), "{none}");
+    }
+}
+
 #[test]
 fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn() {
     use fa_shell_pane::state::{changes, diff_lines};
@@ -1566,8 +1742,9 @@ fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn(
     assert_eq!(diff_lines("", "a\nb"), (2, 0));
     assert_eq!(diff_lines("a\nb\nc\nd", "a\nB\nx\nd"), (2, 2));
     assert_eq!(diff_lines("a\nb", "a\nb\nc"), (1, 0));
-    let edit = |n: u64, path: &str, old: &str, new: &str| json!({"kind": "tool", "n": n, "diffs": [{"path": path, "oldText": old, "newText": new}]});
-    // File by file, the one changed last first; its folder within the chat's.
+    let edit = |n: u64, path: &str, old: &str, new: &str| json!({"kind": "tool", "n": n, "id": format!("i{n}"), "diffs": [{"path": path, "oldText": old, "newText": new}]});
+    // File by file, the one changed last first; its folder within the chat's; the item that
+    // changed it last.
     assert_eq!(
         json!(changes(
             &[
@@ -1579,9 +1756,9 @@ fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn(
             "/w/"
         )),
         json!([
-            {"path": "/etc/c", "dir": "/etc/", "name": "c", "add": 1, "del": 1},
-            {"path": "/w/src/a.rs", "dir": "src/", "name": "a.rs", "add": 3, "del": 1},
-            {"path": "/w/b.md", "dir": "", "name": "b.md", "add": 1, "del": 0},
+            {"path": "/etc/c", "dir": "/etc/", "name": "c", "add": 1, "del": 1, "item": "i9"},
+            {"path": "/w/src/a.rs", "dir": "src/", "name": "a.rs", "add": 3, "del": 1, "item": "i7"},
+            {"path": "/w/b.md", "dir": "", "name": "b.md", "add": 1, "del": 0, "item": "i4"},
         ])
     );
 
@@ -1801,4 +1978,52 @@ fn the_dialog_offers_the_hubs_folders_with_their_branches_and_agents() {
     // Read again for the next dialog.
     let out = p.background();
     assert_eq!(calls(&out)[0].op, "places.list");
+}
+
+#[test]
+fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
+    let edit = |n: u64, path: &str| json!({"kind": "tool", "n": n, "id": format!("i{n}"), "diffs": [{"path": path, "oldText": "a", "newText": "b"}]});
+    let open = |chat: &str, path: &str| area(json!({"op": "openFile", "chat": chat, "path": path}));
+    assert_eq!(
+        ask(&area_msg(
+            json!({"op": "openFile", "chat": "hub:3", "path": "/w/a"})
+        )),
+        Ask::OpenFile {
+            chat: "hub:3".into(),
+            path: "/w/a".into()
+        }
+    );
+    assert_eq!(
+        ask(&area_msg(json!({"op": "openFile", "chat": "hub:3"}))),
+        Ask::Nothing
+    );
+    let mut p = showing();
+    // Not read yet: nothing to show.
+    assert!(p.on_page(&open("hub:3", "/w/a.rs")).is_empty());
+    let tag = calls(&p.background())[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"items": [edit(2, "/w/a.rs"), edit(5, "/w/b.md"), edit(8, "/w/a.rs")]})),
+    });
+    // The item that changed it last; the hub is asked nothing.
+    let out = p.on_page(&open("hub:3", "/w/a.rs"));
+    assert!(calls(&out).is_empty());
+    assert_eq!(
+        apps(&out),
+        vec![&App::Reveal {
+            chat: "hub:3".into(),
+            item: "i8".into()
+        }]
+    );
+    let out = p.on_page(&open("hub:3", "/w/b.md"));
+    assert_eq!(
+        apps(&out),
+        vec![&App::Reveal {
+            chat: "hub:3".into(),
+            item: "i5".into()
+        }]
+    );
+    // A file the panel does not list, or another chat than the one shown: nothing.
+    assert!(p.on_page(&open("hub:3", "/w/none")).is_empty());
+    assert!(p.on_page(&open("hub:4", "/w/a.rs")).is_empty());
 }

@@ -219,6 +219,15 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
             ".na-modal :not(.att) > .menuwrap > button.chip",
             "Opus",
         )?;
+        // And another way of working ("Çalışma şekli"): plan first.
+        let picked = d.shell(
+            "const a = [...document.querySelectorAll('.na-modal .seg a')]\
+               .find((x) => x.textContent.trim() === 'Önce plan'); \
+             if (!a) return 'no Önce plan'; a.focus(); a.click(); \
+             return [...document.querySelectorAll('.na-modal .seg a.on')]\
+               .some((x) => x.textContent.trim() === 'Önce plan') ? 'picked' : 'not on';",
+        )?;
+        assert_eq!(picked, "picked");
         let chat = start(d, "ikinci")?;
         *second.borrow_mut() = chat["chat"].as_str().unwrap_or_default().to_string();
         assert_ne!(
@@ -228,6 +237,9 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         );
         text_in(d, "chat", "#log", "echo: ikinci")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
+        // It runs on the model picked in the dialog, in the way of working picked there.
+        text_in(d, "chat", "#bar [data-act=\"settings\"]", "Opus")?;
+        text_in(d, "chat", "#bar button.mode", w.plan_mode)?;
         let (names, shown) = rows(d)?;
         assert_eq!(names.len(), 2, "{names:?}");
         assert_eq!(shown.as_deref(), Some("Chat 2"));
@@ -447,13 +459,20 @@ struct Words {
     /// The work mode the stand-in agent starts in, and its button's name for a reader.
     mode: &'static str,
     mode_name: &'static str,
+    /// The work mode "Önce plan" of the dialog, on the chat page.
+    plan_mode: &'static str,
     /// In the limit's line.
     limit: [&'static str; 2],
-    /// In the notice of a turn the agent refused at the account's limit: a failed turn's, or
-    /// the limit's own (the hub is moving from the first to the second).
+    /// The notice of a turn the agent refused at the account's limit: how it begins, and how
+    /// it ends after the time the limit opens.
     refused: [&'static str; 2],
     queued: &'static str,
     unqueued: &'static str,
+    /// Said when a message taken back is in the message box again.
+    back: &'static str,
+    /// A message that waited when the hub ended: its word, and its ↑'s name.
+    held: &'static str,
+    send_now: &'static str,
     /// The top bar while the hub is gone, and how it begins when it is back.
     lost: &'static str,
     ready: &'static str,
@@ -469,10 +488,14 @@ const TR: Words = Words {
     restart: "Yeniden başlat",
     mode: "Her şeyi sor",
     mode_name: "Çalışma şekli: Her şeyi sor",
+    plan_mode: "Önce plan",
     limit: ["Limit doldu", "açılır"],
-    refused: ["Tur başarısız oldu", "Hesabın kullanım limiti doldu"],
+    refused: ["Hesabın kullanım limiti doldu; ", "'de açılır."],
     queued: "Sıraya eklendi",
     unqueued: "Sıradan çıkarıldı",
+    back: "Metni yazı kutusunda",
+    held: "Gönderilmedi",
+    send_now: "Şimdi gönder",
     lost: "hub: bağlantı koptu, yeniden bağlanıyor…",
     ready: "hub: hazır",
     signed_out: "henüz giriş yapmamış",
@@ -486,14 +509,47 @@ const EN: Words = Words {
     restart: "Start again",
     mode: "Ask every time",
     mode_name: "Work mode: Ask every time",
+    plan_mode: "Plan first",
     limit: ["Limit reached", "opens"],
-    refused: ["the turn failed", "The account's usage limit is reached"],
+    refused: ["The account's usage limit is reached; it opens at ", "."],
     queued: "Queued",
     unqueued: "Taken out of the queue",
+    back: "Its text is in the message box",
+    held: "Not sent",
+    send_now: "Send now",
     lost: "hub: the connection dropped, connecting again…",
     ready: "hub: ready",
     signed_out: "is not signed in",
 };
+
+/// On an English chat page nothing the user sees or a reader is told is left in Turkish: no
+/// shown text, name, title or placeholder has a Turkish letter (what the user and the agent
+/// wrote is theirs, and is not looked at).
+fn no_turkish_left(d: &Driven, w: &Words, at: &str) -> Result<(), String> {
+    if w.lang != "en" {
+        return Ok(());
+    }
+    let left = d.chat(
+        "const tr = /[çğıöşüÇĞİÖŞÜ]/; const seen = new Set(); \
+         const take = (t) => { t = String(t || '').replace(/\\s+/g, ' ').trim(); \
+           if (t && tr.test(t)) seen.add(t.slice(0, 120)); }; \
+         const theirs = '#said, script, style, #log > .user, #log > .step > .md, #queue .q > span'; \
+         const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; \
+         while ((n = walk.nextNode())) { const p = n.parentElement; \
+           if (p && !p.closest(theirs) && p.getClientRects().length) take(n.nodeValue); } \
+         for (const el of document.querySelectorAll('[aria-label], [title], [placeholder]')) { \
+           if (!el.getClientRects().length) continue; take(el.getAttribute('aria-label')); \
+           take(el.title); take(el.getAttribute('placeholder')); } \
+         for (const id of ['fa-live', 'fa-alert']) take(document.getElementById(id).textContent); \
+         return [...seen];",
+    )?;
+    assert_eq!(
+        left,
+        json!([]),
+        "Turkish left on the English chat page {at}"
+    );
+    Ok(())
+}
 
 /// Keeps every line the chat page's polite region says, from now on, in a hidden element of
 /// the page: a line can be replaced by the next one before the test looks.
@@ -576,7 +632,7 @@ fn what_goes_wrong(w: &Words) {
         let why = event(d, "chat_start_failed", t)?;
         let err = text_in(d, "shell", ".na-modal .foot .err", "gitti")?;
         assert!(
-            err.contains("does not exist") && err.contains("Pick another one"),
+            err.contains("klasörü yok") && err.contains("Başka bir klasör seç"),
             "the dialog says what to do: {err}; {why}"
         );
         assert_eq!(rows(d)?.0.len(), 0, "no chat was started");
@@ -585,8 +641,9 @@ fn what_goes_wrong(w: &Words) {
             err,
             "a reader is told why"
         );
-        // (Another folder is picked; the line about the old one stays until "Başlat".)
+        // Another folder is picked: the line about the old one goes.
         pick(d, &stays, "burada")?;
+        d.there("shell", ".na-modal .foot .err[style*=\"display: none\"]")?;
         start(d, "merhaba")?;
         hear(d)?;
         assert_eq!(
@@ -634,6 +691,7 @@ fn what_goes_wrong(w: &Words) {
             modes.contains(title) && modes.contains(w.mode),
             "the work mode's menu: {modes}"
         );
+        no_turkish_left(d, w, "with the work mode's menu open")?;
         d.chat(&press("Escape", "Escape", ""))?;
         d.there("chat", "#menu[hidden]")?;
 
@@ -650,8 +708,9 @@ fn what_goes_wrong(w: &Words) {
         heard(d, w.limit[0])?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
-        // 4. A turn the agent refuses with an error: the log says it (the agent's error as it
-        // came, after the window's own words), and a reader is told.
+        // 4. A turn the agent refuses at the account's limit: the log says the limit and when
+        // it opens (the hub's `usage_limit` notice, in the user's language), and a reader is
+        // told.
         d.call(
             "island.type",
             json!({"selector": "#input", "text": "quota-error"}),
@@ -660,11 +719,14 @@ fn what_goes_wrong(w: &Words) {
         d.there("chat", "#log > .notice ~ .notice")?;
         let refused = text_of(d, "chat", "#log > .notice ~ .notice")?;
         assert!(
-            w.refused.iter().any(|line| refused.contains(line)),
+            refused.starts_with(w.refused[0]) && refused.ends_with(w.refused[1]),
             "the notice of the refused turn: {refused}"
         );
+        // (Not the agent's raw words, which end in the time as a number.)
+        assert!(!refused.contains('|'), "{refused}");
         heard(d, &refused)?;
         d.there("chat", "#go[data-act=\"send\"]")?;
+        no_turkish_left(d, w, "at the limit")?;
 
         // 5. A message written while the agent works waits in the queue; ✕ takes it back,
         // and the keyboard is in the composer again.
@@ -688,11 +750,31 @@ fn what_goes_wrong(w: &Words) {
         )?;
         d.there("chat", "#queue:not(:has(.q))")?;
         heard(d, w.unqueued)?;
+        // Its text is in the message box again, and a reader is told.
+        heard(d, w.back)?;
+        assert_eq!(
+            d.chat("return document.getElementById('input').value;")?,
+            "sirada bekle"
+        );
+        d.chat(
+            "const i = document.getElementById('input'); i.value = ''; \
+             i.dispatchEvent(new Event('input', { bubbles: true })); return true;",
+        )?;
+        no_turkish_left(d, w, "while a turn runs")?;
 
-        // 6. The hub dies under the open window, in the middle of that turn: the top bar says
-        // that the connection dropped and is being made again, then that it is ready; the
-        // window stays, the next message is answered by the hub started anew, and a new agent
-        // can be started. (The turn that was cut ends where it was; the chat does not say why.)
+        // 6. The hub dies under the open window, in the middle of that turn and with a message
+        // waiting behind it: the top bar says that the connection dropped and is being made
+        // again, then that it is ready. The window stays; the message that waited is in the
+        // queue still, held: it says that it was not sent, a reader is told, and its ↑ sends it
+        // now (✕ would take it back). After that the next message is answered too, and a new
+        // agent can be started.
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "bekleyen"}),
+        )?;
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        d.chat(&press("Enter", "Enter", ""))?;
+        text_in(d, "chat", "#queue .q", "bekleyen")?;
         text_in(d, "chat", "#log", "slow line 2")?;
         let hub = s.hub_pid().ok_or("no hub runs")?;
         let t = d.last_seq()?;
@@ -711,6 +793,25 @@ fn what_goes_wrong(w: &Words) {
             "{back}"
         );
         d.there("chat", "#go[data-act=\"send\"]")?;
+        // The turn the hub died in says that it was cut short.
+        text_in(d, "chat", "#log > .tail.outcome.interrupted", w.interrupted)?;
+        let kept = text_in(d, "chat", "#queue .q[data-fa-held]", "bekleyen")?;
+        assert!(kept.contains(w.held), "the held message says so: {kept}");
+        heard(d, &format!("{}: bekleyen", w.held))?;
+        let buttons = d.chat(
+            "return [...document.querySelectorAll('#queue .q[data-fa-held] button')]\
+             .map((b) => [b.dataset.act, b.getAttribute('aria-label')]);",
+        )?;
+        assert_eq!(buttons[0], json!(["steerQueued", w.send_now]), "{buttons}");
+        assert_eq!(buttons[1][0], "unqueue", "{buttons}");
+        no_turkish_left(d, w, "with a held message")?;
+        d.chat(
+            "const b = document.querySelector('#queue .q button[data-act=\"steerQueued\"]'); \
+             b.focus(); b.click(); return true;",
+        )?;
+        d.there("chat", "#queue:not(:has(.q))")?;
+        text_in(d, "chat", "#log", "echo: bekleyen")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
         say(d, "hub yokken", "echo: hub yokken")?;
         assert!(
             s.hub_pid().is_some_and(|now| now != hub),
@@ -721,6 +822,93 @@ fn what_goes_wrong(w: &Words) {
         start(d, "ikinci")?;
         text_in(d, "chat", "#log", "echo: ikinci")?;
         assert_eq!(rows(d)?.0.len(), 2, "both chats are in the list");
+        Ok(())
+    });
+}
+
+/// Two messages wait when the hub dies. Back, both are held in the order they were written,
+/// each with its ↑ and its ✕. ↑ sends only the one it is on (here the second, though the first
+/// waits before it), and ✕ takes the other back into the message box: it is never sent.
+#[test]
+fn held_messages_go_or_come_back_one_by_one() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    // What waits, as the page draws it: each message's text, whether it is marked held, and its
+    // buttons.
+    let waiting = |d: &Driven| {
+        d.chat(
+            "return [...document.querySelectorAll('#queue .q')].map((q) => \
+             [q.querySelector('span').textContent, q.hasAttribute('data-fa-held'), \
+              [...q.querySelectorAll('button')].map((b) => b.dataset.act)]);",
+        )
+    };
+    let queue = |d: &Driven, text: &str| -> Result<(), String> {
+        d.call("island.type", json!({"selector": "#input", "text": text}))?;
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        d.chat(&press("Enter", "Enter", ""))?;
+        text_in(d, "chat", "#queue .q:last-child", text)?;
+        Ok(())
+    };
+    driven_on(&s, &drv, Some(TR.locale), "quit", |d| {
+        event(d, "hub_ready", 0)?;
+        event(d, "ready", 0)?;
+        d.start_chat()?;
+        hear(d)?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "slow please"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        text_in(d, "chat", "#log", "slow line 1")?;
+        queue(d, "bir")?;
+        queue(d, "iki")?;
+
+        let hub = s.hub_pid().ok_or("no hub runs")?;
+        let t = d.last_seq()?;
+        let killed = std::process::Command::new("kill")
+            .args(["-9", &hub.to_string()])
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(killed, "kill -9 {hub}");
+        event(d, "hub_lost", t)?;
+        event(d, "hub_back", t)?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+
+        // Both are there, held, in their order, and a reader is told of both.
+        d.there("chat", "#queue .q[data-fa-held] ~ .q[data-fa-held]")?;
+        let both = ["steerQueued", "unqueue"];
+        assert_eq!(
+            waiting(d)?,
+            json!([["bir", true, both], ["iki", true, both]])
+        );
+        heard(d, "Gönderilmedi: bir, iki")?;
+
+        // ↑ on the second: it alone goes, and is answered; the first still waits, held.
+        d.chat(
+            "const b = document.querySelectorAll('#queue .q button[data-act=\"steerQueued\"]')[1]; \
+             b.focus(); b.click(); return true;",
+        )?;
+        text_in(d, "chat", "#log", "echo: iki")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        assert_eq!(waiting(d)?, json!([["bir", true, both]]));
+
+        // ✕ on the first: back in the message box, the queue is empty, and it was not sent.
+        d.chat(
+            "const b = document.querySelector('#queue .q button[data-act=\"unqueue\"]'); \
+             b.focus(); b.click(); return true;",
+        )?;
+        d.there("chat", "#queue:not(:has(.q))")?;
+        heard(d, "Metni yazı kutusunda")?;
+        assert_eq!(
+            d.chat("return document.getElementById('input').value;")?,
+            "bir"
+        );
+        let sent = d.chat(
+            "return [...document.querySelectorAll('#log > .user')]\
+             .map((u) => u.textContent).filter((t) => t.includes('bir')).length;",
+        )?;
+        assert_eq!(sent, 0, "the message taken back is not in the chat");
         Ok(())
     });
 }
@@ -764,6 +952,16 @@ fn not_signed_in(w: &Words) {
         assert_eq!(
             text_of(d, "chat", "#fa-alert")?,
             why.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
+        // A chat that never began offers nothing to go on with or to start again: only the
+        // notice, and the message box.
+        assert_eq!(
+            d.chat(
+                "return [!!document.querySelector('#log > .tail.outcome'), \
+                 !!document.querySelector('#bar .pill.restart'), \
+                 !!document.getElementById('input')];"
+            )?,
+            json!([false, false, true])
         );
         Ok(())
     });

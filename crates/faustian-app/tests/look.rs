@@ -16,8 +16,8 @@
 //!   - `2-chat.png`: a chat opened from the top bar and answered, in the shell's middle column;
 //!   - `3-new-agent.png`: the new agent dialog, with the hub's card of the folder the chat works
 //!     in;
-//!   - `4-handover.png`: the chat header's "Devret": the chat's account menu, the other account
-//!     to pick;
+//!   - `4-handover.png`: the chat header's "Devret": the shell's account menu (handover.js),
+//!     the other account to pick;
 //!   - `5-limit.png`: the chat at its usage limit ("Limit doldu", "Başka hesapla").
 //!
 //! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them), else to the
@@ -497,7 +497,7 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         )?;
         let before = l.seq()?;
         l.call("click", json!({"test_id": button}))?;
-        let chat = l.event("chat_ready", before)?["chat"].clone();
+        l.event("chat_ready", before)?;
         l.call(
             "island.type",
             json!({"selector": "#input", "text": "merhaba"}),
@@ -532,23 +532,16 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
             json!({"island": "shell", "selector": "#root .ajan .chead", "timeout_ms": 10000}),
         )?;
 
-        // 4. "Devret": the chat's account menu, the other account to pick.
-        let after = l.seq()?;
+        // 4. "Devret": the shell's account menu, the other account to pick.
         let clicked = l.shell(
             "const b = [...document.querySelectorAll('#root .ajan .chead button')]\
                .find((b) => b.textContent.trim() === 'Devret'); if (b) b.click(); return !!b;",
         )?;
         assert_eq!(clicked, true, "no \"Devret\" in the chat header");
-        let asked = l.event("chat_pick_account", after)?;
-        assert_eq!(asked["chat"], chat, "{asked}");
-        l.call(
-            "island.wait_for",
-            json!({"selector": "#menu:not([hidden]) [data-pick]", "timeout_ms": 20000}),
-        )?;
+        l.in_shell(".fa-handover button.o", "")?;
         l.look("4-handover.png")?;
-        l.call(
-            "island.eval",
-            json!({"js": "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'ok';"}),
+        l.shell(
+            "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'ok';",
         )?;
 
         // 5. The usage limit.

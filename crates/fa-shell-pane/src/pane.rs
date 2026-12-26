@@ -73,10 +73,9 @@ pub enum App {
     /// "Klasör seç…" was pressed in the new agent dialog: the window opens its folder picker
     /// and sends what was picked back ([`ShellPane::folder_picked`], `ShellIn::Folder`).
     PickFolder,
-    /// The user asked to hand this chat to another account ([`state::Ask::Handover`]); it
-    /// was shown just before ([`App::Show`]). The window asks the chat's pane to open its
-    /// account menu (`fa_chat_live::PageIn::PickAccount`).
-    PickAccount(String),
+    /// Show this item of the shown chat (a file row of the right panel clicked: the card of its
+    /// last change). The window asks the chat's pane (`fa_chat_live::PageIn::Reveal`).
+    Reveal { chat: String, item: String },
     /// `agent.start` made this chat (it is shown too: an [`App::Show`] follows).
     Started { chat: String, start: Start },
     /// `agent.start` failed.
@@ -85,7 +84,8 @@ pub enum App {
     /// is shown over the slot). With another open, that one is shown instead ([`App::Show`]).
     Hide(String),
     /// A call on a chat was answered (`method`: `chat.close`, `chat.forget`, `chat.rename`,
-    /// `chat.flag`, `chat.resume`, `chat.send` for "Devam et"): `error` as the hub said, none
+    /// `chat.flag`, `chat.resume`, `chat.send` for "Devam et", `chat.handover` with the chat
+    /// handed over; the new one is shown, an [`App::Show`] follows): `error` as the hub said, none
     /// when it was done (`NEEDS_CONFIRM` for a chat at work closed without `stop`). The window
     /// reports it (`chat_call`) and shows an error in its status.
     Called {
@@ -115,6 +115,14 @@ pub enum HubIn {
         tag: u32,
         result: Result<Value, String>,
     },
+    /// A tagged call the hub refused with a code and args beside its message (`text`): its
+    /// error's `detail {code, args}`. As a failed [`HubIn::Reply`], said in the page's language
+    /// when the pane knows the code ([`state::refusal`]).
+    Refused {
+        tag: u32,
+        text: String,
+        detail: Value,
+    },
 }
 
 /// A tagged call waiting for its answer.
@@ -141,8 +149,11 @@ enum Waiting {
     },
     Continue(String),
     History,
-    /// `pick`: then the account menu ([`App::PickAccount`]).
-    Resume(String, bool),
+    /// `then`: then hand it to this account (`chat.handover`).
+    Resume(String, Option<String>),
+    /// `accounts.list` for the hand-over menu of this chat.
+    HandoverMenu(String),
+    Handover(String),
     /// `chats.history` for the dialog's "Şuradan devam" menu.
     Earlier {
         account: String,
@@ -481,24 +492,75 @@ impl ShellPane {
 
     /// Opens `chat` again and shows it: an open one at once, a closed one after `chat.resume`.
     pub fn resume(&mut self, chat: &str) -> Vec<Out> {
-        self.resume_then(chat, false)
-    }
-
-    /// [`Self::resume`]; `pick`: then the chat's account menu, to hand it over
-    /// ([`App::PickAccount`]).
-    fn resume_then(&mut self, chat: &str, pick: bool) -> Vec<Out> {
         if self.shell.chats.iter().any(|c| c["key"] == chat) {
             self.shell.route = Route::Chat;
-            let mut out = self.show(chat);
-            if pick {
-                out.push(Out::App(App::PickAccount(chat.into())));
-            }
-            return out;
+            return self.show(chat);
         }
         vec![self.call(
             "chat.resume",
             json!({ "chat": chat }),
-            Waiting::Resume(chat.into(), pick),
+            Waiting::Resume(chat.into(), None),
+        )]
+    }
+
+    /// The account `chat` works on (its row in the list or the history; "" when unknown).
+    fn account_of(&self, chat: &str) -> String {
+        self.shell
+            .chats
+            .iter()
+            .chain(self.shell.history.iter())
+            .find(|c| c["key"] == chat)
+            .and_then(|c| c["account"].as_str())
+            .unwrap_or("")
+            .to_string()
+    }
+
+    /// The hand-over menu for `chat`, to the app's page script (`handover.js`): the other
+    /// accounts, each saying whether it can be picked.
+    fn handover_menu(&self, chat: &str) -> Option<Out> {
+        let accounts = self.shell.handover_accounts(&self.account_of(chat));
+        self.page_ready.then(|| {
+            post(
+                "shell.pageMsg",
+                json!({ "page": "handover", "msg": { "chat": chat, "accounts": accounts } }),
+            )
+        })
+    }
+
+    /// The card of `path`'s last change in the shown `chat` (the right panel's file row): the
+    /// item the panel's reading found; nothing for another chat or a file it did not list.
+    fn reveal_file(&self, chat: &str, path: &str) -> Option<Out> {
+        if self.shell.shown.as_deref() != Some(chat) || self.shell.detail["id"] != chat {
+            return None;
+        }
+        let item = self.shell.detail["changes"]
+            .as_array()?
+            .iter()
+            .find(|c| c["path"] == path)?["item"]
+            .as_str()?;
+        Some(Out::App(App::Reveal {
+            chat: chat.into(),
+            item: item.into(),
+        }))
+    }
+
+    /// The account picked in the hand-over menu: `chat.handover` (a closed chat is opened again
+    /// first); one the menu did not let be picked is not asked for.
+    fn hand_over(&mut self, chat: &str, account: &str) -> Vec<Out> {
+        if !self.shell.can_hand_to(&self.account_of(chat), account) {
+            return vec![];
+        }
+        if !self.shell.chats.iter().any(|c| c["key"] == chat) {
+            return vec![self.call(
+                "chat.resume",
+                json!({ "chat": chat }),
+                Waiting::Resume(chat.into(), Some(account.into())),
+            )];
+        }
+        vec![self.call(
+            "chat.handover",
+            json!({ "chat": chat, "account": account }),
+            Waiting::Handover(chat.into()),
         )]
     }
 
@@ -576,16 +638,17 @@ impl ShellPane {
     }
 
     fn start_from(&mut self, s: Start, dialog: bool) -> Vec<Out> {
-        self.start_on(s, dialog, None, None)
+        self.start_on(s, dialog, None, None, None)
     }
 
-    /// [`Self::start_from`] on a model or reasoning level picked in the dialog.
+    /// [`Self::start_from`] on a model, reasoning level or mode picked in the dialog.
     fn start_on(
         &mut self,
         s: Start,
         dialog: bool,
         model: Option<String>,
         level: Option<String>,
+        mode: Option<String>,
     ) -> Vec<Out> {
         if self.starting {
             return match dialog {
@@ -615,6 +678,9 @@ impl ShellPane {
         }
         if let Some(l) = level {
             args["effort"] = json!(l);
+        }
+        if let Some(m) = mode {
+            args["mode"] = json!(m);
         }
         vec![self.call("agent.start", args, Waiting::Start { start: s, dialog })]
     }
@@ -686,7 +752,8 @@ impl ShellPane {
                 start,
                 model,
                 level,
-            } => self.start_on(start, true, model, level),
+                mode,
+            } => self.start_on(start, true, model, level, mode),
             Ask::Close { chat, stop } => self.close(&chat, stop),
             Ask::Forget(chat) => self.forget(&self.key_of(&chat)),
             Ask::Rename { chat, nickname } => self.rename(&self.key_of(&chat), &nickname),
@@ -702,7 +769,14 @@ impl ShellPane {
                 self.state().into_iter().collect()
             }
             Ask::Resume(chat) => self.resume(&chat),
-            Ask::Handover(chat) => self.resume_then(&self.key_of(&chat), true),
+            // The accounts are read again for it: a limit may have come or gone.
+            Ask::Handover(chat) => vec![self.call(
+                "accounts.list",
+                json!({}),
+                Waiting::HandoverMenu(self.key_of(&chat)),
+            )],
+            Ask::HandoverTo { chat, account } => self.hand_over(&self.key_of(&chat), &account),
+            Ask::OpenFile { chat, path } => self.reveal_file(&chat, &path).into_iter().collect(),
             Ask::Earlier { account, cwd } => {
                 vec![self.call(
                     "chats.history",
@@ -728,6 +802,13 @@ impl ShellPane {
                 self.state().into_iter().collect()
             }
             HubIn::Gone(chat) => self.hide(&chat),
+            HubIn::Refused { tag, text, detail } => {
+                let why = state::refusal(&detail).unwrap_or(text);
+                self.on_hub(HubIn::Reply {
+                    tag,
+                    result: Err(why),
+                })
+            }
             HubIn::Reply { tag, result } => {
                 let Some(at) = self.waiting.iter().position(|(t, _)| *t == tag) else {
                     return vec![];
@@ -861,7 +942,21 @@ impl ShellPane {
                         out.extend(self.state());
                         out
                     }
-                    (Waiting::Resume(chat, pick), Ok(v)) => {
+                    (Waiting::Resume(chat, Some(account)), Ok(v)) => {
+                        let key = key_in(&v, &chat);
+                        self.shell.history.retain(|c| c["key"] != key.as_str());
+                        if self.shell.pick.as_deref() == Some(key.as_str()) {
+                            self.shell.pick = None;
+                        }
+                        let mut out = vec![called("chat.resume", &key, None)];
+                        out.push(self.call(
+                            "chat.handover",
+                            json!({ "chat": key, "account": account }),
+                            Waiting::Handover(key.clone()),
+                        ));
+                        out
+                    }
+                    (Waiting::Resume(chat, None), Ok(v)) => {
                         let key = key_in(&v, &chat);
                         self.shell.history.retain(|c| c["key"] != key.as_str());
                         if self.shell.pick.as_deref() == Some(key.as_str()) {
@@ -870,10 +965,25 @@ impl ShellPane {
                         self.shell.route = Route::Chat;
                         let mut out = vec![called("chat.resume", &key, None)];
                         out.extend(self.show(&key));
-                        if pick {
-                            out.push(Out::App(App::PickAccount(key)));
+                        out
+                    }
+                    (Waiting::HandoverMenu(chat), result) => {
+                        // Not read: the menu says what was known.
+                        if let Ok(v) = result {
+                            self.shell.accounts = Account::list(&v);
+                        }
+                        self.handover_menu(&chat).into_iter().collect()
+                    }
+                    (Waiting::Handover(chat), Ok(v)) => {
+                        let mut out = vec![called("chat.handover", &chat, None)];
+                        if let Some(new) = v["chat"].as_str().filter(|c| !c.is_empty()) {
+                            self.shell.route = Route::Chat;
+                            out.extend(self.show(new));
                         }
                         out
+                    }
+                    (Waiting::Handover(chat), Err(e)) => {
+                        vec![called("chat.handover", &chat, Some(e))]
                     }
                     (Waiting::Earlier { account, cwd }, result) => {
                         // As the history view reads it (a bare list, or under `list`/`chats`).

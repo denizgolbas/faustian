@@ -31,10 +31,38 @@
 //
 // Messages posted before sys.init arrived wait and go out in order.
 //
+// Files: v2's page takes a file dropped on it or pasted into the message box (its "dropping"
+// look, then {type: "dropFile"}), but nothing carries it to the agent yet, so it would be lost
+// without a word. The page takes no file: a drag of files shows that it cannot be dropped, and a
+// paste of files alone does nothing (a paste that also has text pastes the text).
+//
 // Style attributes: the island CSP has no 'unsafe-inline', so the `style="…"` v2's markup
 // strings carry (the account dot's colour, a menu mark's) would not apply. Each one is set
 // again through the CSSOM (`el.style.cssText`), which the CSP does not govern; the page's
 // stylesheets and scripts stay 'self' only.
+(() => {
+  const hasFiles = (dt) => !!dt && Array.prototype.some.call(dt.items || [], (i) => i.kind === "file");
+  // Before v2's own handlers (window, capture), which are then not reached.
+  const refuse = (e) => {
+    if (!hasFiles(e.dataTransfer)) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+  };
+  for (const kind of ["dragenter", "dragover", "dragleave", "drop"]) {
+    window.addEventListener(kind, refuse, true);
+  }
+  window.addEventListener(
+    "paste",
+    (e) => {
+      const dt = e.clipboardData;
+      if (!dt || !dt.files || !dt.files.length) return;
+      e.stopImmediatePropagation();
+      if (!dt.getData("text/plain")) e.preventDefault();
+    },
+    true,
+  );
+})();
 (() => {
   const restyled = new WeakMap();
   const restyle = (el) => {
@@ -292,7 +320,33 @@
       const pill = document.querySelector('[data-act="account"]');
       if (pill && !pill.disabled) pill.click();
     }
+    if (env.b && env.b.meta && typeof env.b.meta.revealItem === "string") reveal(env.b.meta.revealItem);
   });
+  // A file row of the shell's right panel: the card of the file's last change, scrolled to the
+  // middle and focused. One above those drawn comes as v2 draws earlier items on a scroll up
+  // (its "earlier" row, fetched from the computer when needed); tried for a few seconds.
+  let revealing = 0;
+  function reveal(id) {
+    const turn = ++revealing;
+    let tries = 0;
+    const step = () => {
+      if (turn !== revealing) return;
+      const card = [...document.querySelectorAll("#log > [data-id]")].find((n) => n.dataset.id === id);
+      if (card) {
+        card.scrollIntoView({ block: "center" });
+        if (!card.hasAttribute("tabindex")) card.tabIndex = -1;
+        card.focus({ preventScroll: true });
+        card.classList.add("fa-revealed");
+        setTimeout(() => card.classList.remove("fa-revealed"), 1600);
+        return;
+      }
+      const more = document.querySelector("#log > .more");
+      if (!more || ++tries > 40) return;
+      if (!more.classList.contains("loading")) more.click();
+      setTimeout(step, 100);
+    };
+    step();
+  }
   B.on("chat.insert", (env) => deliver({ type: "insert", ...env.b }));
   B.on("chat.draft", (env) => deliver({ type: "draft", ...env.b }));
   // At most 64 KB as JSON: 15 000 characters stay under it whatever they are.

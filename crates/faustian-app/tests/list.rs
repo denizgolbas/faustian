@@ -6,7 +6,9 @@
 //! - a click on the first one's row shows it again (its island opens anew);
 //! - the row's X closes it (`chat.close`): it leaves the list, and Chat 2, still open, is shown
 //!   in its place (as v2 does);
-//! - the row menu's "Yeniden adlandır" (the app's, `assets/shell/rowmenu.js`) renames Chat 2;
+//! - the row menu's "Yeniden adlandır" (the app's, `assets/shell/rowmenu.js`) renames Chat 2:
+//!   first to Chat 1's name, which the hub refuses (the box stays open and says why, as an
+//!   alert), then to a free one, and the box closes;
 //! - the history (the clock) has the closed chat, and a double click opens it again
 //!   (`chat.resume`);
 //! - the row menu's "Sil", after v2's question, deletes both (`chat.forget`): the list is empty.
@@ -312,19 +314,48 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             Ok(())
         };
 
-        // Rename Chat 2.
+        // Rename Chat 2: Chat 1's name is refused, said in the box; a free one is taken.
         menu("Chat 2")?;
         choose("Yeniden adlandır")?;
         look("3-rename.png")?;
-        let saved = in_shell(
-            "const i = document.querySelector('.fa-rename input'); \
-             const go = [...document.querySelectorAll('.fa-rename button')]\
-               .find(b => b.textContent === 'Kaydet'); \
-             if (!i || !go) return 'none'; i.value = 'ikinci iş'; go.click(); return 'saved';"
+        let save = |name: &str| -> Result<(), String> {
+            let saved = in_shell(format!(
+                "const i = document.querySelector('.fa-rename input'); \
+                 const go = [...document.querySelectorAll('.fa-rename button')]\
+                   .find(b => b.textContent === 'Kaydet'); \
+                 if (!i || !go) return 'none'; i.value = {}; go.click(); return 'saved';",
+                json!(name)
+            ))?;
+            assert_eq!(saved, "saved");
+            Ok(())
+        };
+        save("Chat 1")?;
+        call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".fa-rename .fa-why[role=alert]",
+                "text": "Chat 1", "timeout_ms": 10000}),
+        )?;
+        let why = in_shell(
+            "return JSON.stringify({ why: document.querySelector('.fa-rename .fa-why').textContent, \
+               input: document.activeElement && document.activeElement.value, \
+               save: [...document.querySelectorAll('.fa-rename button')].find(b => b.textContent === 'Kaydet').disabled });"
                 .into(),
         )?;
-        assert_eq!(saved, "saved");
+        let why: Value =
+            serde_json::from_str(why.as_str().unwrap_or("{}")).map_err(|e| e.to_string())?;
+        assert!(
+            !why["why"].as_str().unwrap_or("").starts_with("chat.rename"),
+            "the hub's words, not the op's name: {why}"
+        );
+        assert_eq!(why["input"], "Chat 1", "the name is there to change: {why}");
+        assert_eq!(why["save"], false, "it can be saved again: {why}");
+        look("3-rename-refused.png")?;
+        save("ikinci iş")?;
         listed("ikinci iş")?;
+        call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body:not(:has(.fa-rename))", "timeout_ms": 10000}),
+        )?;
 
         // The history has the closed Chat 1; a double click opens it again.
         let opened = in_shell(

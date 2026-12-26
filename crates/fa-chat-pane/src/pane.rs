@@ -39,6 +39,8 @@ pub enum HubIn {
     Accounts(Value),
     /// `chat.handover`'s reply (`{chat, nickname, state, from}`): the new chat goes on.
     HandedOver(Value),
+    /// `chat.unqueue`'s reply (`{chat, text, queued}`): the message taken back, for the box.
+    Unqueued(Value),
 }
 
 /// A hub call to make. `tag` comes back in [`HubIn::Paged`] / [`HubIn::Failed`].
@@ -83,6 +85,9 @@ pub struct ChatPane {
     /// The shell asked for the account menu ([`ChatPane::pick_account`]): the next update
     /// drawn with the accounts says so once (`meta.pickAccount`).
     pick: bool,
+    /// The item the shell asked to show ([`ChatPane::reveal`]): the next update says so once
+    /// (`meta.revealItem`).
+    reveal: Option<String>,
 }
 
 /// The page's envelope (never posted to it; the window takes it) saying the chat was handed
@@ -179,6 +184,8 @@ pub fn page_meta(meta: &Value) -> Value {
     }
     // A waiting message's ↑ (faustiand's `chat.steer`): v2's page draws it where `steerable`
     // says so, which is while a turn runs on an agent that takes messages into it (`canSteer`).
+    // A held one (the first `held` of them: they waited when the hub ended, and go only when
+    // the user says) has it always: with no turn running the hub sends it at once.
     if !out.contains_key("steerable") {
         let busy = matches!(
             out.get("state").and_then(Value::as_str),
@@ -186,7 +193,9 @@ pub fn page_meta(meta: &Value) -> Value {
         );
         let can = busy && out.get("canSteer").and_then(Value::as_bool) == Some(true);
         let n = out["queued"].as_array().map_or(0, Vec::len);
-        out.insert("steerable".into(), json!(vec![can; n]));
+        let held = out.get("held").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let ups: Vec<bool> = (0..n).map(|i| can || i < held).collect();
+        out.insert("steerable".into(), json!(ups));
     }
     Value::Object(out)
 }
@@ -387,6 +396,19 @@ pub fn page_item(item: &Value) -> Value {
     Value::Object(out)
 }
 
+/// Whether the chat failed before its agent ever started, for an account that is not signed
+/// in: its last item is the hub's `sign_in_needed` notice and nothing but the user's messages
+/// and notices came before it.
+fn waits_for_sign_in(m: &ChatModel) -> bool {
+    m.meta["state"] == "failed"
+        && m.above() == 0
+        && m.items()
+            .last()
+            .is_some_and(|i| i["code"] == "sign_in_needed")
+        && m.items()
+            .all(|i| matches!(i["kind"].as_str(), Some("user" | "notice")))
+}
+
 /// [`HANDED_OVER`] for the window (not the page's, so not checked against its rows).
 fn handed_over(b: Value) -> Out {
     Out::Page(Envelope::event(HANDED_OVER, Some(b)))
@@ -434,6 +456,7 @@ impl ChatPane {
             accounts: Vec::new(),
             accounts_read: false,
             pick: false,
+            reveal: None,
         }
     }
 
@@ -469,10 +492,19 @@ impl ChatPane {
     }
 
     /// The chat's header for the page: [`page_meta`], with the accounts it can be handed to.
+    /// A chat that never started because its account is not signed in offers nothing but its
+    /// notice (the command to sign in, then send again): no "Yarım kaldı · Devam et", no
+    /// "Yeniden başlat".
     fn meta_for_page(&self, meta: &Value) -> Value {
         let mut out = page_meta(meta);
         let own = meta["account"].as_str().unwrap_or("");
         out["accounts"] = page_accounts(&self.accounts, own);
+        if let (Some(m), Some(o)) = (&self.model, out.as_object_mut())
+            && waits_for_sign_in(m)
+        {
+            o.remove("outcome");
+            o.insert("restartable".into(), json!(false));
+        }
         out
     }
 
@@ -485,11 +517,29 @@ impl ChatPane {
         self.partial(&[]).into_iter().collect()
     }
 
-    /// Whether this update says `pickAccount` (and the ask is used up).
-    fn take_pick(&mut self) -> bool {
-        let take = self.pick && self.accounts_read && self.page_ready && self.model.is_some();
-        self.pick &= !take;
-        take
+    /// A file row of the shell's right panel was clicked: the page shows the card of item `id`
+    /// (the file's last change), scrolled to and focused, once (drawing earlier items when it
+    /// is above those drawn).
+    pub fn reveal(&mut self, id: &str) -> Vec<Out> {
+        self.reveal = Some(id.to_string());
+        self.partial(&[]).into_iter().collect()
+    }
+
+    /// What this update asks of the page once (`pickAccount`, `revealItem`), and the asks used
+    /// up.
+    fn take_once(&mut self) -> Vec<(&'static str, Value)> {
+        let mut out = Vec::new();
+        if !self.page_ready || self.model.is_none() {
+            return out;
+        }
+        if self.pick && self.accounts_read {
+            self.pick = false;
+            out.push(("pickAccount", json!(true)));
+        }
+        if let Some(id) = self.reveal.take() {
+            out.push(("revealItem", json!(id)));
+        }
+        out
     }
 
     fn subscribe(&self) -> Out {
@@ -526,7 +576,7 @@ impl ChatPane {
         if self.model.is_none() {
             return vec![];
         }
-        let pick = self.take_pick();
+        let once = self.take_once();
         let Some(m) = &self.model else {
             return vec![];
         };
@@ -545,8 +595,10 @@ impl ChatPane {
             .map(|(i, chunk)| {
                 // The page draws on the full update, so it comes last, with every item held.
                 let mut meta = self.meta_for_page(&m.meta);
-                if pick && i == last {
-                    meta["pickAccount"] = json!(true);
+                if i == last {
+                    for (k, v) in &once {
+                        meta[*k] = v.clone();
+                    }
                 }
                 post(Envelope::event(
                     "chat.update",
@@ -563,7 +615,7 @@ impl ChatPane {
         if !self.page_ready {
             return None;
         }
-        let pick = self.take_pick();
+        let once = self.take_once();
         let m = self.model.as_ref()?;
         let items: Vec<Value> = ids
             .iter()
@@ -571,8 +623,8 @@ impl ChatPane {
             .map(page_item)
             .collect();
         let mut meta = self.meta_for_page(&m.meta);
-        if pick {
-            meta["pickAccount"] = json!(true);
+        for (k, v) in once {
+            meta[k] = v;
         }
         let b = json!({ "meta": meta, "order": m.order(), "items": items, "full": false });
         Some(post(Envelope::event("chat.update", Some(b))))
@@ -746,6 +798,16 @@ impl ChatPane {
                 "chat": done["chat"],
                 "from": self.chat,
             }))],
+            // Back in the message box, before what is typed there (v2's "draft" with prepend).
+            HubIn::Unqueued(done) => match done["text"].as_str() {
+                Some(text) if !text.is_empty() && done["chat"] == json!(self.chat) => {
+                    vec![post(Envelope::event(
+                        "chat.draft",
+                        Some(json!({ "text": text, "prepend": true })),
+                    ))]
+                }
+                _ => vec![],
+            },
             HubIn::Failed { op, msg, .. } if op == "chat.handover" => {
                 vec![handed_over(json!({ "from": self.chat, "error": msg }))]
             }

@@ -263,6 +263,101 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
     r.end(steps, "quit");
 }
 
+/// A chat on an account that is not signed in never starts: under the hub's notice (the
+/// command to sign in, then send again) the page offers nothing else, neither "Yarım kaldı ·
+/// Devam et" nor "Yeniden başlat" (no work had begun). With no stand-in agent: the hub checks
+/// the sign-in only for the real one, and never gets as far as starting it.
+#[test]
+fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ACP", "")]);
+    let steps = (|| {
+        open_chat(&r)?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .notice.fa-failed", "text": "giriş yapmamış",
+                "timeout_ms": 20000}),
+        )?;
+        let offered = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify({ \
+                tail: (document.querySelector('#log .tail') || {}).className || '', \
+                goOn: !!document.querySelector('[data-act=\"continueTurn\"]'), \
+                restart: !!document.querySelector('[data-act=\"restart\"]'), \
+                words: document.body.innerText.includes('Yarım kaldı') });"}),
+        )?;
+        let offered: Value = serde_json::from_str(offered.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {offered}"))?;
+        assert_eq!(offered["goOn"], false, "{offered}");
+        assert_eq!(offered["restart"], false, "{offered}");
+        assert_eq!(offered["words"], false, "{offered}");
+        assert!(
+            !offered["tail"].as_str().unwrap_or("").contains("outcome"),
+            "{offered}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A file dropped on the chat or pasted into its message box is not taken: nothing carries it to
+/// the agent yet, so the page does not look as if it took it (v2's "dropping") nor reads it to
+/// send it on, where it would be lost without a word. A paste of text still pastes.
+#[test]
+fn the_chat_page_takes_no_dropped_or_pasted_file() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "window.__read = 0; \
+                class Watched extends File { arrayBuffer() { window.__read++; return super.arrayBuffer(); } } \
+                const dt = new DataTransfer(); dt.items.add(new Watched(['x'], 'a.txt', {type: 'text/plain'})); \
+                const fire = (kind) => { const e = new DragEvent(kind, {bubbles: true, cancelable: true, dataTransfer: dt}); \
+                  document.getElementById('log').dispatchEvent(e); return e; }; \
+                fire('dragenter'); const over = fire('dragover'); \
+                const dropping = document.body.classList.contains('dropping'); \
+                fire('drop'); \
+                const input = document.getElementById('input'); \
+                const paste = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: dt}); \
+                input.dispatchEvent(paste); \
+                const both = new DataTransfer(); both.setData('text/plain', 'metin'); \
+                both.items.add(new Watched(['y'], 'b.png', {type: 'image/png'})); \
+                const withText = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: both}); \
+                input.dispatchEvent(withText); \
+                return JSON.stringify({ files: dt.files.length, dropping, effect: over.dataTransfer.dropEffect, \
+                  pasteFiles: paste.clipboardData ? paste.clipboardData.files.length : -1, \
+                  pastePrevented: paste.defaultPrevented, textPrevented: withText.defaultPrevented, \
+                  textFiles: withText.clipboardData ? withText.clipboardData.files.length : -1, \
+                  read: window.__read });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(seen["files"], 1, "the test's drag has its file: {seen}");
+        assert_eq!(seen["dropping"], false, "{seen}");
+        assert_eq!(seen["effect"], "none", "{seen}");
+        // A paste of files alone does nothing; one with text pastes the text.
+        assert_eq!(
+            (&seen["pasteFiles"], &seen["textFiles"]),
+            (&json!(1), &json!(1)),
+            "the test's pastes have their files: {seen}"
+        );
+        assert_eq!(seen["pastePrevented"], true, "{seen}");
+        assert_eq!(seen["textPrevented"], false, "{seen}");
+        // v2 starts reading a file it takes at once, in the same event (to send it on).
+        assert_eq!(
+            seen["read"], 0,
+            "the page read the file to send it on: {seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent cannot start ends failed with the hub's reason and what to do in its last
 /// notice; the page draws that one as an error (not v2's small faint notice), selectable.
 #[test]
@@ -937,7 +1032,9 @@ fn a_waiting_message_is_taken_back_with_its_x() {
             )
         };
         assert_eq!(queued(&r)?, json!(["geri al", "kalsın"]));
-        // The first one's ✕.
+        // Something typed meanwhile; then the first one's ✕.
+        let typed = r.call("island.type", json!({"selector": "#input", "text": "yeni"}))?;
+        assert_eq!(typed["value"], "yeni");
         r.call(
             "island.click",
             json!({"selector": "#queue .q button[data-act=\"unqueue\"]"}),
@@ -947,6 +1044,28 @@ fn a_waiting_message_is_taken_back_with_its_x() {
             json!({"selector": "#queue .q:only-child", "text": "kalsın", "timeout_ms": 10000}),
         )?;
         assert_eq!(queued(&r)?, json!(["kalsın"]));
+        // It comes back in the message box, before what was typed (as v2), and the chat shows
+        // no message of it (#390).
+        let back = r.call(
+            "island.wait_for",
+            json!({"timeout_ms": 10000, "until": "const v = document.querySelector('#input').value; \
+                     return v.startsWith('geri al') ? v : null;"}),
+        );
+        let value = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelector('#input').value;"}),
+        )?;
+        assert!(back.is_ok(), "the box holds {value}");
+        assert_eq!(value, "geri al\n\nyeni");
+        let mine = r.call(
+            "island.eval",
+            json!({"js": "return [...document.querySelectorAll('#log .user')].map((u) => u.textContent);"}),
+        )?;
+        assert!(
+            !mine.to_string().contains("geri al"),
+            "it is not a message in the chat: {mine}"
+        );
+        r.call("island.type", json!({"selector": "#input", "text": ""}))?;
         // Stopped: the one left goes next; the one taken back never does.
         r.call(
             "island.click",
@@ -1107,35 +1226,86 @@ fn the_shells_handover_opens_the_chats_account_menu() {
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        // The menu's rows as "name|why|disabled"; the menu is not where the chat's island lies
+        // over the shell (it would be covered).
+        let menu = || -> Result<Value, String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".fa-handover button.o", "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("no hand-over menu: {e}"))?;
+            let clear = shell(
+                "const m = document.querySelector('.fa-handover').getBoundingClientRect(); \
+                 const slot = document.querySelector('#root .ajan .slot'); \
+                 const s = slot ? slot.getBoundingClientRect() : null; \
+                 if (!s || s.width < 1) return 'no chat place'; \
+                 return m.left < s.right && m.right > s.left && m.top < s.bottom && m.bottom > s.top \
+                   ? 'under the chat' : 'clear';",
+            )?;
+            assert_eq!(clear, "clear");
+            shell(
+                "return [...document.querySelectorAll('.fa-handover button.o')].map((o) => \
+                   [o.querySelector('.fa-h-name').textContent, \
+                    (o.querySelector('.fa-h-why') || {}).textContent || '', o.disabled].join('|'));",
+            )
+        };
         let old = chat(&r, "merhaba")?;
-        let after = r.seq()?;
-        // The chat header's "Devret" (clicked as the page would: the app's stylesheet may still
-        // hide it).
-        let clicked = r.call(
-            "island.eval",
-            json!({"island": "shell", "js": "const b = [...document.querySelectorAll('#root .ajan .chead button')] \
-                .find((b) => b.textContent.trim() === 'Devret'); if (b) b.click(); return !!b;"}),
-        )?;
-        assert_eq!(clicked, true, "no \"Devret\" in the chat header");
-        let asked = r.event("chat_pick_account", after)?;
-        assert_eq!(asked["chat"], json!(old), "{asked}");
-        // The chat's own menu, to pick from: nothing is handed over before a pick.
+        send(&r, "hit-limit")?;
+        // "Başka hesapla" on the row stopped by its limit: the other account, to pick.
         r.call(
             "island.wait_for",
-            json!({"selector": "#menu:not([hidden]) [data-pick]", "timeout_ms": 20000}),
-        )
-        .map_err(|e| format!("no account menu on the chat: {e}"))?;
-        let offered = r.call(
-            "island.eval",
-            json!({"js": "return [...document.querySelectorAll('#menu [data-pick]')].map(i => i.textContent);"}),
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l3 .onward",
+                "text": "Başka hesapla", "timeout_ms": 20000}),
         )?;
-        assert_eq!(offered, json!(["●claude-2"]));
+        shell("document.querySelector('#root .ajan .list .it .l3 .onward').click(); return true;")?;
+        assert_eq!(menu()?, json!(["claude-2||false"]));
+        let after = r.seq()?;
+        shell(
+            "document.querySelector('.fa-handover button.o[data-account=\"claude-2\"]').click(); \
+             return true;",
+        )?;
+        let called = r.event("chat_call", after)?;
+        assert_eq!(
+            (&called["method"], &called["chat"], &called["error"]),
+            (&json!("chat.handover"), &json!(old), &Value::Null),
+            "{called}"
+        );
+        let shown = r.event("chat_ready", after)?;
+        let new = shown["chat"].as_str().unwrap_or_default().to_string();
+        assert!(
+            !new.is_empty() && new != old,
+            "the new chat is shown: {shown}"
+        );
+        // The new chat's "Devret": the account at its limit is there but cannot be picked.
         r.call(
-            "island.click",
-            json!({"selector": "#menu [data-pick=\"0\"]"}),
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .row button.sm.ghost",
+                "text": "Devret", "timeout_ms": 20000}),
         )?;
-        let handed = r.event("chat_handed_over", after)?;
-        assert_eq!(handed["from"], json!(old), "{handed}");
+        shell(
+            "document.querySelector('#root .ajan .chead .row button.sm.ghost').click(); return true;",
+        )?;
+        let rows = menu()?;
+        let row = rows[0].as_str().unwrap_or_default();
+        assert!(
+            row.starts_with("claude|Limit doldu") && row.ends_with("|true"),
+            "{rows}"
+        );
+        // Escape shuts it; nothing was handed over.
+        let after = r.seq()?;
+        shell(
+            "document.querySelector('.fa-handover button.o').dispatchEvent(\
+               new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); \
+             return !!document.querySelector('.fa-handover');",
+        )
+        .and_then(|v| {
+            (v == json!(false))
+                .then_some(())
+                .ok_or(format!("still open: {v}"))
+        })?;
+        let since = r.call("events", json!({ "after": after }))?;
+        assert!(!since.to_string().contains("chat_call"), "{since}");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -1210,6 +1380,23 @@ fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat(
         Ok(())
     })();
     r.end(steps, "quit");
+}
+
+/// Waits for a `focus` event after seq `after` whose owner `want` takes; that owner.
+fn focus_owner(r: &Run, mut after: u64, want: impl Fn(&str) -> bool) -> Result<String, String> {
+    loop {
+        let e = r.call(
+            "wait_for",
+            json!({"cond": {"event": "focus", "after": after}, "timeout_ms": 20000}),
+        )?;
+        after = e["event"]["seq"]
+            .as_u64()
+            .ok_or("a focus event with no seq")?;
+        let owner = e["event"]["data"]["owner"].as_str().unwrap_or_default();
+        if want(owner) {
+            return Ok(owner.to_string());
+        }
+    }
 }
 
 /// The shell list's rows as (name, shown), in their order.
@@ -1380,6 +1567,13 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         chat(&r, "merhaba")?;
+        // A single account: nowhere to hand the chat to, no "Devret" (handover.js, app.css).
+        let devret = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const b = [...document.querySelectorAll('#root .ajan .chead button')] \
+                .find((b) => b.textContent.trim() === 'Devret'); return b ? getComputedStyle(b).display : 'not drawn';"}),
+        )?;
+        assert_eq!(devret, "none");
         // The panel opens on "Değişiklikler" (the app's `compat.js`; v2's "Önizleme" has
         // nothing behind it and is hidden).
         let none = r.call(
@@ -1416,6 +1610,76 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
 
 /// The shell's right panel lists the shown chat's subagents ("Alt ajanlar"), each with its title,
 /// steps and state, the tab counting them.
+#[test]
+fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        send(&r, "run-tools")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ctxp .pane .file", "text": "notes.md",
+                "timeout_ms": 20000}),
+        )?;
+        // Later messages push the card up, out of sight.
+        let sight = "const c = [...document.querySelectorAll('#log > [data-id]')]\
+               .filter((n) => n.textContent.includes('notes.md')).pop(); if (!c) return 'none'; \
+             const l = document.getElementById('log').getBoundingClientRect(), r = c.getBoundingClientRect(); \
+             return r.bottom < l.top || r.top > l.bottom ? 'out' : 'in';";
+        for i in 0..30 {
+            if r.call("island.eval", json!({ "js": sight }))? == "out" {
+                break;
+            }
+            let text = format!("mesaj {i}\n{}", "satır\n".repeat(6));
+            send(&r, &text)?;
+            drawn(&r, &format!("mesaj {i}"))?;
+        }
+        assert_eq!(r.call("island.eval", json!({ "js": sight }))?, "out");
+        // The keyboard on the shell, as after a click there (F6 from the chat page).
+        let t = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"js": "(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', \
+                { key: 'F6', code: 'F6', bubbles: true, cancelable: true })); return true;"}),
+        )?;
+        focus_owner(&r, t, |o| {
+            o.starts_with("shell") || o == "title" || o.starts_with("account:")
+        })?;
+        let after = r.seq()?;
+        // Clicked where a person would: the row is what a click on its middle hits (the driver's
+        // click is the page's own, which no stylesheet stops).
+        let hit = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const f = document.querySelector('#root .ctxp .pane .file'); \
+                const b = f.getBoundingClientRect(); \
+                const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); \
+                if (getComputedStyle(f).pointerEvents === 'none' || !at || !f.contains(at)) return 'not hit'; \
+                f.click(); return 'hit';"}),
+        )?;
+        assert_eq!(hit, "hit", "the row takes no click");
+        let asked = r.event("chat_reveal", after)?;
+        let item = asked["item"].as_str().unwrap_or_default().to_string();
+        assert!(!item.is_empty(), "{asked}");
+        // The card has the focus, in sight in the log, and it is the edit of the file.
+        let js = format!(
+            "const a = document.activeElement; if (!a || a.dataset.id !== {item:?}) return null; \
+             const l = document.getElementById('log').getBoundingClientRect(), r = a.getBoundingClientRect(); \
+             if (r.bottom < l.top || r.top > l.bottom) return null; \
+             return a.textContent.includes('notes.md') ? 'shown' : 'another card';"
+        );
+        let shown = r
+            .call("island.wait_for", json!({"timeout_ms": 10000, "until": js}))
+            .map_err(|e| format!("the card is not shown: {e}"))?;
+        assert_eq!(shown["text"], "shown", "{shown}");
+        // The keyboard went to the chat page with it.
+        focus_owner(&r, after, |o| o == "chat")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 #[test]
 fn the_right_panel_lists_the_chats_subagents() {
     let s = Scratch::new();
@@ -2266,6 +2530,69 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
     r.end(steps, "quit");
 }
 
+/// The new agent dialog's work mode ("Çalışma şekli") is the one the new chat starts in: "Önce
+/// plan" starts in Claude Code's plan mode (the hub sets it before the first message, so the
+/// first turn already runs in it); "Otomatik" acts without asking, so the hub starts in the
+/// default and the chat says why.
+#[test]
+fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let start_in = |mode: &str, task: &str| -> Result<(), String> {
+            let after = r.seq()?;
+            let pressed = shell(
+                "const b = [...document.querySelectorAll('#root button')]\
+                   .find(b => b.textContent.includes('Yeni ajan')); \
+                 if (!b) return 'none'; b.click(); return 'pressed';",
+            )?;
+            assert_eq!(pressed, "pressed");
+            r.event("new_agent_dialog", after)?;
+            let picked = shell(&format!(
+                "const a = [...document.querySelectorAll('.na-modal .seg a')]\
+                   .find(a => a.textContent.trim() === {}); \
+                 if (!a) return 'none'; a.click(); \
+                 const on = [...document.querySelectorAll('.na-modal .seg a.on')]\
+                   .map(a => a.textContent.trim()); return on.includes({0}) ? 'picked' : on.join(', ');",
+                json!(mode)
+            ))?;
+            assert_eq!(picked, "picked", "{mode}");
+            let started = shell(&format!(
+                "const ta = document.querySelector('.na-modal textarea.txt'); \
+                 const go = [...document.querySelectorAll('.na-modal .foot button')]\
+                   .find(b => b.textContent.trim().startsWith('Başlat')); \
+                 if (!ta || !go) return 'none'; ta.value = {}; \
+                 ta.dispatchEvent(new Event('input', {{ bubbles: true }})); go.click(); \
+                 return 'started';",
+                json!(task)
+            ))?;
+            assert_eq!(started, "started");
+            r.event("chat_started", after)?;
+            r.event("chat_ready", after)?;
+            Ok(())
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        // The stand-in says the mode its turn ran in ("options?").
+        start_in("Önce plan", "options? planla")?;
+        // (Streamed: what is drawn may stop in the middle of the word, so the whole one.)
+        drawn(&r, "[mode=plan ")
+            .map_err(|e| format!("the first turn does not run in plan mode: {e}"))?;
+        start_in("Otomatik", "options? hemen")?;
+        drawn(&r, "[mode=default ")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "sormadan iş yapar", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the chat does not say why it is not automatic: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's account cards show no usage bars: the 5-hour and weekly limits are
 /// not read, so v2's empty bars ("—"), their header note and "kullanımı okunamıyor" are not
 /// shown; the account's name and the model it starts on are.
@@ -2375,10 +2702,10 @@ fn the_dialog_says_why_a_picked_folder_will_not_do() {
         )?;
         assert_eq!(started, "started");
         let failed = r.event("chat_start_failed", after)?;
-        assert!(failed.to_string().contains("does not exist"), "{failed}");
+        assert!(failed.to_string().contains("klasörü yok"), "{failed}");
         let foot = r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .foot .err", "text": "does not exist",
+            json!({"island": "shell", "selector": ".na-modal .foot .err", "text": "klasörü yok",
                 "timeout_ms": 10000}),
         )?;
         assert!(
@@ -3147,6 +3474,59 @@ fn holds_within(path: &std::path::Path, text: &str, limit: Duration) -> bool {
     })
 }
 
+/// The hub dies in the middle of a turn: once it is back, the chat says that turn was cut short
+/// ("Yarım kaldı" with "Devam et" on its last line, the hub's #383) instead of leaving the
+/// half answer as if it were whole; so does its row in the list.
+#[test]
+fn a_turn_the_hub_died_in_says_it_was_cut_short() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 2")?;
+        // The hub writes a turn that starts (#383): one it dies in reads back cut short.
+        assert!(
+            holds_within(
+                &s.home().join("chats").join("1.json"),
+                "\"interrupted\"",
+                Duration::from_secs(10)
+            ),
+            "the hub wrote the running turn"
+        );
+        let old = s.hub_pid().ok_or("no hub runs")?;
+        let after = r.seq()?;
+        let killed = Command::new("kill")
+            .args(["-KILL", &old.to_string()])
+            .status()
+            .map_err(|e| e.to_string())?;
+        assert!(killed.success(), "kill -KILL {old}");
+        r.event("hub_back", after)?;
+        let tail = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#log .tail.outcome.interrupted", "text": "Yarım kaldı",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the cut turn's last line: {e}"))?;
+        assert!(
+            tail["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("Devam et")),
+            "{tail}"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it", "text": "Yarım kaldı",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the list's row: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The hub dies under the open app (killed outright, as a crash would): the top bar says the
 /// connection dropped and that it is connecting again; the link starts a new hub on its own,
 /// the top bar is ready again, the list still has the chat, and the chat, read back from the
@@ -3215,6 +3595,101 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
         drawn(&r, "echo: önce")?;
         send(&r, "sonra")?;
         drawn(&r, "echo: sonra")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The new agent dialog's error for a start that failed (a folder gone by "Başlat") goes once
+/// another folder is picked: it was about the other try (the app's `dialog.js`; v2 kept it
+/// until "Başlat"). Picking the failed folder again shows it again; the next start goes on.
+#[test]
+fn the_dialogs_error_goes_once_another_folder_is_picked() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let gone = s.work().join("gitti");
+    let stays = s.work().join("burada");
+    std::fs::create_dir_all(&gone).unwrap();
+    std::fs::create_dir_all(&stays).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let pick = |folder: &std::path::Path, name: &str| -> Result<(), String> {
+            let after = r.seq()?;
+            shell(
+                "[...document.querySelectorAll('.na-modal button')]\
+                   .find((b) => b.textContent.includes('Klasör seç')).click(); return true;",
+            )?;
+            r.event("pick_folder", after)?;
+            r.call("folder.pick", json!({"path": folder.display().to_string()}))?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "text": name,
+                    "timeout_ms": 10000}),
+            )?;
+            Ok(())
+        };
+        // The error lines a person sees.
+        let seen = || -> Result<Value, String> {
+            shell(
+                "return [...document.querySelectorAll('.na-modal .foot .err')]\
+                   .filter((e) => e.offsetParent !== null).map((e) => e.textContent);",
+            )
+        };
+        let start = || -> Result<u64, String> {
+            let after = r.seq()?;
+            shell(
+                "const ta = document.querySelector('.na-modal textarea.txt'); ta.value = 'merhaba'; \
+                 ta.dispatchEvent(new Event('input', { bubbles: true })); \
+                 [...document.querySelectorAll('.na-modal .foot button')]\
+                   .find((b) => b.textContent.trim().startsWith('Başlat')).click(); return true;",
+            )?;
+            Ok(after)
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        shell(
+            "[...document.querySelectorAll('#root button')]\
+               .find((b) => b.textContent.includes('Yeni ajan')).click(); return true;",
+        )?;
+        r.event("new_agent_dialog", after)?;
+        pick(&gone, "gitti")?;
+        std::fs::remove_dir(&gone).unwrap();
+        let after = start()?;
+        r.event("chat_start_failed", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .err", "text": "gitti",
+                "timeout_ms": 10000}),
+        )?;
+        assert_eq!(seen()?.as_array().map(Vec::len), Some(1));
+        // Another folder: the line about the gone one goes.
+        pick(&stays, "burada")?;
+        assert_eq!(seen()?, json!([]), "the old folder's error is still shown");
+        // The gone one picked again (its card): the line is back.
+        shell(
+            "[...document.querySelectorAll('.na-modal .where .proj')]\
+               .find((c) => c.querySelector('.nm').textContent === 'gitti').click(); return true;",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "text": "gitti",
+                "timeout_ms": 10000}),
+        )?;
+        let back = seen()?;
+        assert!(
+            back[0].as_str().is_some_and(|t| t.contains("gitti")),
+            "{back}"
+        );
+        // The folder that is there: the chat starts.
+        shell(
+            "[...document.querySelectorAll('.na-modal .where .proj')]\
+               .find((c) => c.querySelector('.nm').textContent === 'burada').click(); return true;",
+        )?;
+        let after = start()?;
+        r.event("chat_started", after)?;
         Ok(())
     })();
     r.end(steps, "quit");

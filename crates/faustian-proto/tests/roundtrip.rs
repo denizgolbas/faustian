@@ -206,6 +206,13 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "outcome": "limit", "resetsAt": 1767225600000u64, "subagents": 2,
         "first": "Plan the move:\nthen ship it"});
     same::<ChatSummary>(&row, "a limit row");
+    // A chat whose agent did not start says why, not that a turn was cut short.
+    let never = serde_json::json!({"key": "hub:3", "nickname": "New", "state": "failed",
+        "outcome": "not_started", "notStarted": "sign_in_needed"});
+    same::<ChatSummary>(&never, "a row that did not start");
+    let meta = serde_json::json!({"nickname": "New", "state": "failed",
+        "outcome": "not_started", "notStarted": "sign_in_needed"});
+    same::<ChatMeta>(&meta, "a meta that did not start");
     // A chat waiting on a permission question says which.
     let asking = serde_json::json!({"key": "hub:2", "nickname": "Docs", "state": "permission",
         "waitingPermission": true, "permission": {"title": "Run ls", "item": "i-7"}});
@@ -341,6 +348,10 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let steered = serde_json::json!({"chat": "hub:1", "outcome": "injected", "queued": []});
     same::<faustian_proto::generated::ops::ChatSteerData>(&steered, "chat.steer");
     assert_eq!(check_data("chat.steer", Some(&steered)), "");
+    // A held message sent at once, no turn running.
+    let sent = serde_json::json!({"chat": "hub:1", "outcome": "sent", "queued": []});
+    same::<faustian_proto::generated::ops::ChatSteerData>(&sent, "chat.steer sent");
+    assert_eq!(check_data("chat.steer", Some(&sent)), "");
     assert_ne!(
         check_data(
             "chat.steer",
@@ -364,12 +375,24 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "agent.start takes a nickname"
     );
+    let in_worktree = serde_json::json!({"account": "claude", "folder": "/w", "worktree": true});
+    same::<AgentStartArgs>(&in_worktree, "agent.start in a new worktree");
+    assert_eq!(check_args("agent.start", Some(&in_worktree)), "");
+    assert_ne!(
+        check_args(
+            "agent.start",
+            Some(&serde_json::json!({"account": "claude", "folder": "/w", "worktree": "yes"}))
+        ),
+        "",
+        "worktree is true or false"
+    );
 
     // A chat's meta: what waits, and how full the agent's context is.
     let meta = serde_json::json!({"nickname": "Notes", "state": "running",
         "queued": ["second", "third"], "usage": {"used": 52000, "size": 200000},
         "outcome": "limit", "resetsAt": 1767225600000u64,
-        "commands": [{"name": "review", "description": "Review the changes"}], "canSteer": true});
+        "commands": [{"name": "review", "description": "Review the changes"}], "canSteer": true,
+        "held": 1});
     same::<ChatMeta>(&meta, "a chat's meta");
     let page = serde_json::json!({"chat": "hub:1", "epoch": 1, "seq": 2, "total": 0, "first": 0,
         "items": [], "meta": meta});
@@ -389,6 +412,13 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "a command has a description"
     );
     let mut bad = page.clone();
+    bad["meta"]["held"] = serde_json::json!(-1);
+    assert_ne!(
+        check_data("chat.page", Some(&bad)),
+        "",
+        "held is not below 0"
+    );
+    let mut bad = page.clone();
     bad["meta"]["canSteer"] = serde_json::json!("yes");
     assert_ne!(
         check_data("chat.page", Some(&bad)),
@@ -405,9 +435,22 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "folder_unreachable",
         "folder_is_file",
         "folder_unreadable",
+        "account_missing",
+        "account_invalid",
+        "account_folder_failed",
+        "nickname_too_long",
+        "nickname_taken",
+        "worktree_no_repo",
+        "worktree_failed",
     ] {
         assert!(start.description.contains(code), "{code}");
     }
+    assert!(
+        op("chat.rename")
+            .unwrap()
+            .description
+            .contains("nickname_taken")
+    );
 
     // A chat's settings: set one, and the settings as they are now.
     let option = op("chat.option").unwrap();

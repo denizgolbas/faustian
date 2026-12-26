@@ -131,6 +131,14 @@ impl FocusState {
         reserved
     }
 
+    /// The keyboard to the chat page, where it was last (`Focus::focus_chat`): for a card the
+    /// page then focuses itself (a file row of the shell's right panel). Carried out with this
+    /// tick, before the page hears of the card.
+    pub(super) fn focus_chat(&mut self) {
+        let effects = self.focus.focus_chat();
+        self.pending.extend(effects);
+    }
+
     /// The chat island shows another page now.
     pub(super) fn page_changed(&mut self) {
         let effects = self.focus.page_changed(focus::CHAT);
@@ -305,6 +313,15 @@ impl AppWindow {
             Some(AppAction::GotoChat(n)) => {
                 if let Some(shell) = self.shell.as_ref().filter(|p| p.ready) {
                     shell.island.post(&focus::goto_msg(n).to_page_script());
+                }
+            }
+            // The box is in the shell page's list column: the page puts focus in it, and the
+            // keyboard goes to that column, where focus was last (the box, by then).
+            Some(AppAction::Search) => {
+                if let Some(shell) = self.shell.as_ref().filter(|p| p.ready) {
+                    shell.island.post(&focus::search_msg().to_page_script());
+                    let effects = self.focus_state.focus.focus_list();
+                    self.focus_state.pending.extend(effects);
                 }
             }
             None => {}

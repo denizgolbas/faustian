@@ -717,6 +717,11 @@
           },
           "description": "The user's messages waiting for the running turn to end, oldest first (empty when none); each is a user item only once it goes."
         },
+        "held": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many of queued, at its front, are held: they waited when the hub ended or the chat was closed, and are sent only when the user says (chat.steer) or taken back (chat.unqueue); 0 when none."
+        },
         "commands": {
           "type": "array",
           "description": "The agent's slash commands (ACP available_commands_update), as it last said, without login and logout; empty while no agent runs or before it says.",
@@ -766,12 +771,17 @@
         },
         "outcome": {
           "type": "string",
-          "description": "Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, limit or ready."
+          "description": "Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, limit, not_started (its agent failed to start, so no turn ran; notStarted says why) or ready."
         },
         "resetsAt": {
           "type": "integer",
           "minimum": 0,
           "description": "With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say."
+        },
+        "notStarted": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "With outcome not_started: the code of the notice that says why its agent did not start (sign_in_needed, agent_did_not_start, agent_too_slow, start_failed, session_failed, auto_mode_stuck…); the window says it in the user's language."
         },
         "handedFrom": {
           "type": "object",

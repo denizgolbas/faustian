@@ -506,6 +506,39 @@ impl Shell {
     /// offered last (the hub's): the dialog's model chip is a menu of them, and what is picked
     /// goes to `agent.start` ([`Ask::StartWith`]). `model` is the current one's name, as v2's
     /// chip and card say it.
+    /// The accounts the hand-over menu offers a chat of account `own`: every other one, as
+    /// `{id, name, color, off, opens}`. `off` says why one cannot be picked: `"signedOut"`, or
+    /// `"limit"` at its usage limit (`opens`: when it opens, if the hub knows); null when it can.
+    pub fn handover_accounts(&self, own: &str) -> Vec<Value> {
+        self.accounts
+            .iter()
+            .filter(|a| a.id != own)
+            .map(|a| {
+                let off = if a.signed_in == Some(false) {
+                    json!("signedOut")
+                } else if a.limit {
+                    json!("limit")
+                } else {
+                    Value::Null
+                };
+                json!({
+                    "id": a.id,
+                    "name": a.label.clone().unwrap_or_else(|| a.id.clone()),
+                    "color": CLAUDE_COLOR,
+                    "off": off,
+                    "opens": a.resets_at,
+                })
+            })
+            .collect()
+    }
+
+    /// Whether the hand-over menu lets `account` be picked for a chat of account `own`.
+    pub fn can_hand_to(&self, own: &str, account: &str) -> bool {
+        self.handover_accounts(own)
+            .iter()
+            .any(|a| a["id"] == account && a["off"].is_null())
+    }
+
     pub fn dialog_accounts(&self) -> Vec<Value> {
         accounts_or_claude(&self.accounts)
             .into_iter()
@@ -729,12 +762,14 @@ pub enum Ask {
     NewAgent,
     /// Start an agent.
     Start(Start),
-    /// Start an agent on the model or reasoning level picked in the dialog's model menu (v2's
-    /// `newStart {model, level}`; `agent.start {model, effort}`).
+    /// Start an agent on the model or reasoning level picked in the dialog's model menu, or in
+    /// the work mode picked there (v2's `newStart {model, level, mode}`; `agent.start {model,
+    /// effort, mode}`, the mode as [`start_mode`] names it).
     StartWith {
         start: Start,
         model: Option<String>,
         level: Option<String>,
+        mode: Option<String>,
     },
     /// Sign this account in (the dialog's "Giriş yap" for a signed-out account): the dialog
     /// is told how ([`sign_in_text`]).
@@ -762,9 +797,14 @@ pub enum Ask {
     Resume(String),
     /// Hand this chat to another account: the chat's "Devret", "Başka hesapla" on a row stopped
     /// by its limit (`act: "handover"`), the history's "Başka hesapla devam et"
-    /// (`resumeOther`). The chat is shown (opened again when closed) and its page offers the
-    /// accounts to pick from; nothing is handed over until the user picks one.
+    /// (`resumeOther`). The page's account menu opens (`assets/shell/handover.js`); nothing is
+    /// handed over until the user picks one there.
     Handover(String),
+    /// The account picked in that menu (`handoverTo {chat, account}`, the app's own message).
+    HandoverTo { chat: String, account: String },
+    /// A file row of the right panel's "Değişiklikler" clicked (v2's `openFile {chat, path}`;
+    /// no editor in the app): the chat shows the card of its last change.
+    OpenFile { chat: String, path: String },
     /// The new agent dialog's "Şuradan devam" menu: this account's earlier chats in this folder
     /// (v2's `newEarlier`; `cwd` empty for the dialog's default folder).
     Earlier { account: String, cwd: String },
@@ -837,6 +877,14 @@ pub fn ask(m: &Value) -> Ask {
                 },
                 Some("resume") => text(&a["id"]).map_or(Ask::Nothing, Ask::Resume),
                 Some("resumeOther") => text(&a["id"]).map_or(Ask::Nothing, Ask::Handover),
+                Some("openFile") => match (text(&a["chat"]), text(&a["path"])) {
+                    (Some(chat), Some(path)) => Ask::OpenFile { chat, path },
+                    _ => Ask::Nothing,
+                },
+                Some("handoverTo") => match (text(&a["chat"]), text(&a["account"])) {
+                    (Some(chat), Some(account)) => Ask::HandoverTo { chat, account },
+                    _ => Ask::Nothing,
+                },
                 Some("newEarlier") => match text(&a["account"]) {
                     Some(account) => Ask::Earlier {
                         account,
@@ -856,12 +904,14 @@ pub fn ask(m: &Value) -> Ask {
                             prompt: text(&a["task"]),
                             nickname: text(&a["nickname"]),
                         };
-                        match (text(&a["model"]), text(&a["level"])) {
-                            (None, None) => Ask::Start(start),
-                            (model, level) => Ask::StartWith {
+                        let mode = a["mode"].as_str().and_then(start_mode).map(str::to_string);
+                        match (text(&a["model"]), text(&a["level"]), mode) {
+                            (None, None, None) => Ask::Start(start),
+                            (model, level, mode) => Ask::StartWith {
                                 start,
                                 model,
                                 level,
+                                mode,
                             },
                         }
                     }
@@ -871,6 +921,21 @@ pub fn ask(m: &Value) -> Ask {
             }
         }
         _ => Ask::Nothing,
+    }
+}
+
+/// The agent's mode for the work mode picked in the new agent dialog (v2's `mode`: "Her şeyi
+/// sor", "Düzenlemeleri onayla", "Önce plan", "Otomatik"), as Claude Code names its modes; the
+/// hub sets it before the first message. "Her şeyi sor" is the default, so none. "Otomatik"
+/// asks for the mode that acts without asking: the hub never starts in it and says so in the
+/// chat (notice `setting_auto_mode`); an agent with no such mode says that it has none
+/// (`setting_not_offered`).
+pub fn start_mode(v2: &str) -> Option<&'static str> {
+    match v2 {
+        "edits" => Some("acceptEdits"),
+        "plan" => Some("plan"),
+        "auto" => Some("bypassPermissions"),
+        _ => None,
     }
 }
 
@@ -891,6 +956,86 @@ pub fn earlier(history: &[Value], account: &str, cwd: &str, folder: &str) -> Val
         })
         .collect();
     area_msg(json!({ "op": "newEarlier", "account": account, "cwd": cwd, "list": list }))
+}
+
+/// Why the hub refused to start an agent, in the page's language, from the code and args it
+/// gives beside its English message (`agent.start`'s error `detail {code, args}`: a folder,
+/// a worktree, an account or a name that will not do). `None` for a code this pane does not know, an arg that is missing, and
+/// an English page: the hub's message is the English line.
+pub fn refusal(detail: &Value) -> Option<String> {
+    refusal_in(language(), detail)
+}
+
+/// [`refusal`] in `lang`.
+pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    let args = &detail["args"];
+    let folder = || args["folder"].as_str();
+    // The system's own words stay; "permission denied" is the hub's, for no access.
+    let why = || {
+        args["error"].as_str().map(|e| match e {
+            "permission denied" => "izin yok",
+            e => e,
+        })
+    };
+    let allow = "Başka bir klasör seç ya da ona erişim izni ver.";
+    Some(match detail["code"].as_str()? {
+        "folder_none" => "Ajanın çalışacağı klasör verilmedi. Bir klasör seç.".to_string(),
+        "folder_not_full_path" => format!(
+            "\"{}\" klasörü tam yol değil. Klasörü yeniden seç.",
+            folder()?
+        ),
+        "folder_missing" => format!(
+            "\"{}\" klasörü yok. Başka bir klasör seç ya da önce onu oluştur.",
+            folder()?
+        ),
+        "folder_unreachable" => match why()? {
+            "izin yok" => format!(
+                "\"{}\" klasörüne ulaşılamıyor: izin yok. {allow}",
+                folder()?
+            ),
+            e => format!("\"{}\" klasörüne ulaşılamıyor: {e}.", folder()?),
+        },
+        "folder_is_file" => format!(
+            "\"{}\" bir dosya, klasör değil. İçinde olduğu klasörü seç.",
+            folder()?
+        ),
+        "folder_unreadable" => format!("\"{}\" klasörü okunamıyor: {}. {allow}", folder()?, why()?),
+        // "Yeni worktree" (the dialog's "Çalışma yeri"): the folder is in no repository, or git
+        // could not make one (its own words stay).
+        "worktree_no_repo" => format!(
+            "\"{}\" bir git deposunda değil; ondan worktree açılamaz. \"Ana klasör\"ü seç ya \
+             da bir depodaki klasörü seç.",
+            folder()?
+        ),
+        "worktree_failed" => format!(
+            "\"{}\" için yeni worktree açılamadı: {}",
+            folder()?,
+            args["error"].as_str()?
+        ),
+        // The account and the name.
+        "account_missing" => "Hangi hesapla çalışacağı verilmedi. Bir hesap seç.".to_string(),
+        "account_invalid" => format!(
+            "\"{}\" bir hesap adı olamaz: yalnız harf, rakam, nokta, alt çizgi ve tire.",
+            args["account"].as_str()?
+        ),
+        "account_folder_failed" => format!(
+            "\"{}\" hesabının klasörü açılamadı: {}.",
+            args["account"].as_str()?,
+            why()?
+        ),
+        "nickname_too_long" => format!(
+            "Ad çok uzun: en çok {} karakter olabilir.",
+            args["max"].as_u64()?
+        ),
+        "nickname_taken" => format!(
+            "\"{}\" başka bir sohbetin adı. Başka bir ad seç.",
+            args["nickname"].as_str()?
+        ),
+        _ => return None,
+    })
 }
 
 /// The new agent dialog's answer: started, or why not (`areaMsg {op: "newDone"}`).
@@ -920,12 +1065,13 @@ pub fn diff_lines(old_text: &str, new_text: &str) -> (u64, u64) {
 }
 
 /// What a chat's edits changed, file by file (v2's `detail.changes`, the right panel's
-/// "Değişiklikler"): `{path, dir, name, add, del}` from the tool items' diffs, the file changed
-/// last first; `dir` is the folder within `cwd` (with its "/", empty at its top) or the whole
-/// one outside it.
+/// "Değişiklikler"): `{path, dir, name, add, del, item}` from the tool items' diffs, the file
+/// changed last first; `dir` is the folder within `cwd` (with its "/", empty at its top) or the
+/// whole one outside it; `item` the id of the item that changed it last (the app's own field:
+/// a click on the row shows that card in the chat).
 pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
-    // path -> (added, removed, the n of its last change)
-    let mut files: Vec<(String, u64, u64, u64)> = Vec::new();
+    // path -> (added, removed, the n of its last change, that item's id)
+    let mut files: Vec<(String, u64, u64, u64, Value)> = Vec::new();
     for (i, item) in items.iter().enumerate() {
         let at = item["n"].as_u64().unwrap_or(i as u64);
         for d in item["diffs"].as_array().into_iter().flatten() {
@@ -940,9 +1086,12 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
                 Some(f) => {
                     f.1 += add;
                     f.2 += del;
-                    f.3 = f.3.max(at);
+                    if at >= f.3 {
+                        f.3 = at;
+                        f.4 = item["id"].clone();
+                    }
                 }
-                None => files.push((path.to_string(), add, del, at)),
+                None => files.push((path.to_string(), add, del, at, item["id"].clone())),
             }
         }
     }
@@ -950,7 +1099,7 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
     let top = cwd.trim_end_matches('/');
     files
         .into_iter()
-        .map(|(path, add, del, _)| {
+        .map(|(path, add, del, _, item)| {
             let inside = path
                 .strip_prefix(top)
                 .filter(|r| !top.is_empty() && r.starts_with('/'))
@@ -960,7 +1109,7 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
                 Some(i) => (&shown[..=i], &shown[i + 1..]),
                 None => ("", shown),
             };
-            json!({ "path": path, "dir": dir, "name": name, "add": add, "del": del })
+            json!({ "path": path, "dir": dir, "name": name, "add": add, "del": del, "item": item })
         })
         .collect()
 }
@@ -1029,6 +1178,81 @@ mod tests {
         };
         assert_eq!(shell.state()["setup"][1]["what"], "adapter");
         assert_eq!(Shell::default().state()["setup"], json!([]));
+    }
+
+    #[test]
+    fn a_refused_folder_is_said_in_turkish_by_its_code() {
+        use serde_json::json;
+        let say = |code: &str, args: Value| {
+            super::refusal_in(super::Lang::Tr, &json!({"code": code, "args": args}))
+        };
+        assert_eq!(
+            say("folder_missing", json!({"folder": "/w/gone"})).as_deref(),
+            Some("\"/w/gone\" klasörü yok. Başka bir klasör seç ya da önce onu oluştur.")
+        );
+        assert_eq!(
+            say(
+                "folder_unreachable",
+                json!({"folder": "/w/x", "error": "permission denied"})
+            )
+            .as_deref(),
+            Some(
+                "\"/w/x\" klasörüne ulaşılamıyor: izin yok. Başka bir klasör seç ya da ona \
+                 erişim izni ver."
+            )
+        );
+        assert_eq!(
+            say(
+                "folder_unreadable",
+                json!({"folder": "/w/x", "error": "Input/output error"})
+            )
+            .as_deref(),
+            Some(
+                "\"/w/x\" klasörü okunamıyor: Input/output error. Başka bir klasör seç ya da \
+                 ona erişim izni ver."
+            )
+        );
+        for code in ["folder_none", "folder_not_full_path", "folder_is_file"] {
+            assert!(say(code, json!({"folder": "/w/x"})).is_some(), "{code}");
+        }
+        assert_eq!(
+            say("nickname_taken", json!({"nickname": "Ada"})).as_deref(),
+            Some("\"Ada\" başka bir sohbetin adı. Başka bir ad seç.")
+        );
+        assert_eq!(
+            say("nickname_too_long", json!({"max": 200})).as_deref(),
+            Some("Ad çok uzun: en çok 200 karakter olabilir.")
+        );
+        assert_eq!(
+            say("worktree_no_repo", json!({"folder": "/w/x"})).as_deref(),
+            Some(
+                "\"/w/x\" bir git deposunda değil; ondan worktree açılamaz. \"Ana klasör\"ü \
+                 seç ya da bir depodaki klasörü seç."
+            )
+        );
+        assert_eq!(
+            say(
+                "worktree_failed",
+                json!({"folder": "/w/x", "error": "fatal: a branch named 'f/1' already exists"})
+            )
+            .as_deref(),
+            Some(
+                "\"/w/x\" için yeni worktree açılamadı: fatal: a branch named 'f/1' already exists"
+            )
+        );
+        let account = json!({"account": "a b", "error": "permission denied"});
+        for code in [
+            "account_missing",
+            "account_invalid",
+            "account_folder_failed",
+        ] {
+            assert!(say(code, account.clone()).is_some(), "{code}");
+        }
+        // An arg that is missing, a code that is not known, an English page: the hub's words.
+        assert_eq!(say("folder_missing", json!({})), None);
+        assert_eq!(say("a_new_code", json!({"folder": "/w/x"})), None);
+        let known = json!({"code": "folder_none", "args": {}});
+        assert_eq!(super::refusal_in(super::Lang::En, &known), None);
     }
 
     use super::*;

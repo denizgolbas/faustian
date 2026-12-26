@@ -37,6 +37,9 @@ pub enum PageIn {
     /// The shell asked for the chat's account menu (`ChatPane::pick_account`): the user picks
     /// the account to hand the chat to there.
     PickAccount,
+    /// A file row of the shell's right panel was clicked: the page shows this item, the card
+    /// of the file's last change (`ChatPane::reveal`).
+    Reveal(String),
 }
 
 /// What a hub call came back with.
@@ -79,6 +82,7 @@ pub async fn run(
                 Some(PageIn::App(env)) => outs = pane.on_page(&env),
                 Some(PageIn::Gone) => pane.on_page_gone(),
                 Some(PageIn::PickAccount) => outs = pane.pick_account(),
+                Some(PageIn::Reveal(id)) => outs = pane.reveal(&id),
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {
@@ -134,6 +138,7 @@ async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
         (Ok(page), Some(tag)) if op == "chat.page" => HubIn::Paged { tag, page },
         (Ok(list), _) if op == "accounts.list" => HubIn::Accounts(list),
         (Ok(done), _) if op == "chat.handover" => HubIn::HandedOver(done),
+        (Ok(done), _) if op == "chat.unqueue" => HubIn::Unqueued(done),
         (Ok(_), _) => return,
         (Err(e), tag) => HubIn::Failed {
             op: op.into(),

@@ -109,9 +109,17 @@ pub struct Chat {
     /// came back from disk); with "limit", when the limit opens again (ms), if the agent said.
     pub stop: Option<&'static str>,
     pub resets_at: Option<i64>,
+    /// Failed while its agent was starting, so no turn ran (not cut short): the code of the
+    /// notice that says why (`sign_in_needed`, `agent_did_not_start`…). Gone once the chat is
+    /// anything but failed; not saved (a chat back from disk is idle, its next message starts
+    /// it).
+    pub not_started: Option<&'static str>,
     /// The user's messages waiting for the running turn to end (the hub's queue, as the meta
     /// says it).
     pub queued: Vec<String>,
+    /// How many of `queued`, at its front, are held: they waited when the hub ended or the chat
+    /// was closed, and go only when the user says (saved with it, as `queued` is).
+    pub held: usize,
     /// How much of the agent's context the session uses (`{used, size}`), once it said.
     pub usage: Option<Value>,
     /// The agent's slash commands (`{name, description}`), as it last said; none while no agent
@@ -159,7 +167,9 @@ impl Chat {
             options: Vec::new(),
             stop: None,
             resets_at: None,
+            not_started: None,
             queued: Vec::new(),
+            held: 0,
             usage: None,
             commands: Vec::new(),
             can_steer: false,
@@ -185,6 +195,8 @@ impl Chat {
         c.important = s.important;
         c.handed_from = s.handed_from;
         c.handed_to = s.handed_to;
+        c.held = s.queued.len();
+        c.queued = s.queued;
         c.stop = match s.stop.as_deref() {
             Some("done") => Some("done"),
             Some("interrupted") => Some("interrupted"),
@@ -210,6 +222,7 @@ impl Chat {
             important: self.important,
             handed_from: self.handed_from.clone(),
             handed_to: self.handed_to.clone(),
+            queued: self.queued.clone(),
             // A turn at work when the chat is written is cut short if the hub ends now.
             stop: if self.at_work() {
                 Some("interrupted".into())
@@ -233,6 +246,7 @@ impl Chat {
             "account": self.account,
             "options": self.options,
             "queued": self.queued,
+            "held": self.held,
             "commands": self.commands,
             "canSteer": self.can_steer,
             "outcome": self.outcome(),
@@ -242,6 +256,9 @@ impl Chat {
         }
         if let Some(at) = self.resets_at.filter(|_| self.outcome() == "limit") {
             m["resetsAt"] = json!(at);
+        }
+        if let Some(code) = self.not_started.filter(|_| self.outcome() == "not_started") {
+            m["notStarted"] = json!(code);
         }
         if let Some(from) = &self.handed_from {
             m["handedFrom"] = from.clone();
@@ -274,11 +291,14 @@ impl Chat {
         self.meta_changed();
     }
 
-    /// The messages waiting now (a delta with the meta when they changed).
-    pub fn set_queued(&mut self, queued: Vec<String>) {
-        if self.queued != queued {
+    /// The messages waiting now, and how many of them at the front are held (a delta with the
+    /// meta when they changed; written at once: they are the user's words).
+    pub fn set_queued(&mut self, queued: Vec<String>, held: usize) {
+        if self.queued != queued || self.held != held {
             self.queued = queued;
+            self.held = held;
             self.meta_changed();
+            self.keep();
         }
     }
 
@@ -330,6 +350,9 @@ impl Chat {
         });
         if let Some(at) = self.resets_at.filter(|_| self.outcome() == "limit") {
             row["resetsAt"] = json!(at);
+        }
+        if let Some(code) = self.not_started.filter(|_| self.outcome() == "not_started") {
+            row["notStarted"] = json!(code);
         }
         if let Some(t) = self.title() {
             row["title"] = json!(t);
@@ -438,12 +461,13 @@ impl Chat {
     }
 
     /// Where its work stands, in v2's words: working and waiting while a turn runs (waiting: for
-    /// a permission answer), interrupted when the chat failed, done after an answer, ready before
-    /// one.
+    /// a permission answer), not_started when its agent failed to start, interrupted when the
+    /// chat failed otherwise, done after an answer, ready before one.
     pub fn outcome(&self) -> &'static str {
         match (self.state.as_str(), self.stop) {
             ("running" | "starting", _) => "working",
             ("permission", _) => "waiting",
+            ("failed", _) if self.not_started.is_some() => "not_started",
             (_, Some("limit")) => "limit",
             ("failed", _) => "interrupted",
             (_, Some(stop)) => stop,
@@ -720,7 +744,16 @@ impl Chat {
         self.last_activity = last;
     }
 
+    /// Failed while its agent was starting, for the reason `code` (the notice's that says it).
+    pub fn fail_start(&mut self, code: &'static str) {
+        self.not_started = Some(code);
+        self.set_state("failed");
+    }
+
     pub fn set_state(&mut self, state: &str) {
+        if state != "failed" {
+            self.not_started = None;
+        }
         if self.state != state {
             let was_at_work = self.at_work();
             self.state = state.into();
@@ -938,6 +971,28 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_whose_agent_did_not_start_says_why_until_it_is_anything_else() {
+        let mut c = chat();
+        c.fail_start("sign_in_needed");
+        assert_eq!(
+            (&c.summary()["outcome"], &c.summary()["notStarted"]),
+            (&json!("not_started"), &json!("sign_in_needed"))
+        );
+        assert_eq!(c.meta()["notStarted"], "sign_in_needed");
+        c.set_state("starting");
+        assert_eq!(c.summary()["outcome"], "working");
+        assert!(c.summary().get("notStarted").is_none());
+        // Failing otherwise (the agent exited): cut short.
+        c.set_state("failed");
+        assert_eq!(c.summary()["outcome"], "interrupted");
+        assert!(c.meta().get("notStarted").is_none());
+        // Not saved: back from disk it is idle, as any.
+        c.fail_start("agent_too_slow");
+        let back = Chat::from_saved(c.to_saved(None), 2);
+        assert_eq!(back.summary()["outcome"], "ready");
+    }
+
+    #[test]
     fn a_chat_saved_during_a_turn_comes_back_with_the_turn_cut_short() {
         let mut c = chat();
         c.add("user", "hello");
@@ -960,6 +1015,23 @@ mod tests {
             Chat::from_saved(c.to_saved(None), 8).summary()["outcome"],
             "done"
         );
+    }
+
+    #[test]
+    fn what_waited_is_saved_and_comes_back_held() {
+        let mut c = chat();
+        c.set_queued(vec!["one".into(), "two".into()], 0);
+        assert_eq!(
+            (c.meta()["queued"].clone(), c.meta()["held"].clone()),
+            (json!(["one", "two"]), json!(0))
+        );
+        let back = Chat::from_saved(c.to_saved(None), 8);
+        assert_eq!(
+            (back.meta()["queued"].clone(), back.meta()["held"].clone()),
+            (json!(["one", "two"]), json!(2)),
+            "all of it held"
+        );
+        serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(back.meta()).unwrap();
     }
 
     #[test]

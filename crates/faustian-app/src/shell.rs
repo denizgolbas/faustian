@@ -5,6 +5,7 @@
 
 use s1_bridge::{
     assets::{self, Asset},
+    envelope::Envelope,
     origin::{self, Platform},
 };
 
@@ -70,6 +71,11 @@ pub fn asset(path: &str) -> Option<Asset> {
         ),
         "/shell/compat.js" => (JS, include_bytes!("../assets/shell/compat.js")),
         "/shell/rowmenu.js" => (JS, include_bytes!("../assets/shell/rowmenu.js")),
+        // The hand-over menu: "Devret" and the like offer the other accounts.
+        "/shell/handover.js" => (JS, include_bytes!("../assets/shell/handover.js")),
+        "/shell/handover.css" => (CSS, include_bytes!("../assets/shell/handover.css")),
+        // The new agent dialog's error line goes once another folder is picked.
+        "/shell/dialog.js" => (JS, include_bytes!("../assets/shell/dialog.js")),
         // The first screen while no account is signed in: how to sign in, not "+ Yeni ajan".
         "/shell/firstrun.js" => (JS, include_bytes!("../assets/shell/firstrun.js")),
         // The app's rules over v2's (what is hidden until the app can do it).
@@ -123,6 +129,17 @@ pub fn serve(url: &str, platform: Platform) -> Option<Asset> {
 /// The shell may navigate only within its own origin.
 pub fn allow(url: &str, platform: Platform) -> bool {
     origin::navigation_allowed(url, KIND, platform)
+}
+
+/// The hub's answer to a rename asked from the shell page's row menu (`assets/shell/rowmenu.js`):
+/// `shell.pageMsg {page: "rename", msg: {chat, error}}`, `error` null when it was renamed. The
+/// page keeps its rename box open until then and says a refusal in it (the name another chat's,
+/// say), where it was typed.
+pub fn rename_answer(chat: &str, error: Option<&str>) -> Envelope {
+    Envelope::event(
+        "shell.pageMsg",
+        Some(serde_json::json!({"page": "rename", "msg": {"chat": chat, "error": error}})),
+    )
 }
 
 #[cfg(test)]

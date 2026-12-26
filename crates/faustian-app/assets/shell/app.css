@@ -8,8 +8,9 @@
      zamanla…" (`saveJob`);
    - a chat's "Hepsini incele" (`act: reviewAll`): no review yet.
    The hand-over buttons ("Devret", "Başka hesapla" on a row stopped by its limit, the history's
-   "Başka hesapla devam et" and its note; #386) are hidden only while no other signed-in account
-   could take the chat (`fa-one-account`, compat.js), as the chat page does. */
+   "Başka hesapla devam et" and its note), which open the app's account menu (handover.js), are
+   hidden only while no other signed-in account could take the chat (`fa-one-account`,
+   compat.js), as the chat page does. */
 #root .ajan .chead > .row:first-child > button.sm:not(.ghost),
 #root .hs .acts > button.ghost,
 .fa-one-account #root .ajan .chead > .row:first-child > button.sm.ghost,
@@ -40,6 +41,8 @@
   outline: none;
 }
 .fa-rename input:focus { border-color: var(--ember); }
+/* The hub's refusal of the name (rowmenu.js), under the box it was typed in. */
+.fa-rename .fa-why:not(:empty) { margin-top: 8px; font-size: 12px; color: var(--err); }
 
 /* The first screen while no account is signed in (firstrun.js): the sign-in command, to copy.
    Before it, while something an agent runs on is missing (`fa-setup`): each with its command. */
@@ -81,13 +84,12 @@
    shell pane (`areaData.detail`): "Değişiklikler", the shown chat's changed files, and "Alt
    ajanlar", its subagents. "Önizleme" (an editor preview, `.pvslot`) and "Terminal" have
    nothing yet, so they are hidden, and the panel opens on "Değişiklikler" (`compat.js`). A file
-   row opens the file in an editor (`openFile`), which the app does not have, so it takes no
-   click. With no chat shown (`compat.js` sets `fa-nochat`), the panel has nothing, so it is
+   row (`openFile`; the app has no editor) shows the card of the file's last change in the chat
+   (fa-shell-pane, chat-compat.js). With no chat shown (`compat.js` sets `fa-nochat`), the panel has nothing, so it is
    hidden and the middle column takes its room, at each of v2's widths. */
 .ajanlar.ajan .ctxp > .aj-tabs > a:nth-child(1),
 .ajanlar.ajan .ctxp > .aj-tabs > a:nth-child(4),
 .ajanlar.ajan .ctxp > .pvslot { display: none !important; }
-.ajanlar.ajan .ctxp .file { pointer-events: none; cursor: default; }
 .fa-nochat .ajanlar.ajan .ctxp { display: none !important; }
 .fa-nochat .ajanlar.ajan { grid-template-columns: 296px minmax(0, 1fr); }
 @media (max-width: 1360px) {
