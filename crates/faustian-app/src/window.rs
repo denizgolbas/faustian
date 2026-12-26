@@ -43,12 +43,28 @@ const ISLAND_BG: u32 = 0x0e0e11;
 /// The window's tick while it is active, or something is under way ([`AppWindow::ticks_often`]),
 /// or for [`LINGER`] after something came ([`faustian_app::wake`]).
 const TICK: Duration = Duration::from_millis(16);
-/// The tick otherwise (the window in the background or hidden, nothing under way): what comes
-/// for the window wakes it at once, so this only paces what nothing tells it of (the host's
-/// page restarts, a moved window's place).
+/// The tick otherwise on macOS ([`tick_wait`]; the window in the background or hidden, nothing
+/// under way): what comes for the window wakes it at once, so this only paces what nothing
+/// tells it of (the host's page restarts, a moved window's place).
 const IDLE_TICK: Duration = Duration::from_secs(1);
 /// How long the tick stays at [`TICK`] after a wake: an answer is often followed by more.
 const LINGER: Duration = Duration::from_millis(500);
+
+/// Whether what comes wakes the tick ([`faustian_app::wake`]): on macOS only. On Windows and
+/// Linux the tick is a plain [`TICK`], as before wakes came: there the pages were seen not to
+/// keep up with a woken tick (Windows' drive tests timed out on page answers with wakes, and
+/// passed without them).
+const WAKES: bool = cfg!(target_os = "macos");
+
+/// The tick's wait now: [`TICK`] while the window ticks often or for [`LINGER`] after a wake,
+/// else [`IDLE_TICK`], on macOS. On Windows and Linux it stays at [`TICK`] ([`WAKES`]).
+fn tick_wait(often: bool, lingering: bool) -> Duration {
+    if often || lingering || !cfg!(target_os = "macos") {
+        TICK
+    } else {
+        IDLE_TICK
+    }
+}
 /// The colour of the focus ring on a native stop.
 const FOCUS_RING: u32 = 0xffd60a;
 
@@ -464,20 +480,22 @@ impl AppWindow {
         .detach();
         // The pages' messages and drops wake the tick (the hub thread and the panes do it
         // themselves, the driver too).
-        fa_island_host::on_report(faustian_app::wake::wake);
+        if WAKES {
+            fa_island_host::on_report(faustian_app::wake::wake);
+        }
         cx.spawn_in(window, async move |this, cx| {
             // At TICK at first, while the window ticks often, and for LINGER after each wake.
             let (mut often, mut linger) = (true, Instant::now() + LINGER);
             loop {
-                let wait = if often || Instant::now() < linger {
-                    TICK
+                let wait = tick_wait(often, Instant::now() < linger);
+                if WAKES {
+                    tokio::select! {
+                        biased;
+                        _ = faustian_app::wake::woken() => linger = Instant::now() + LINGER,
+                        _ = cx.background_executor().timer(wait) => {}
+                    }
                 } else {
-                    IDLE_TICK
-                };
-                tokio::select! {
-                    biased;
-                    _ = faustian_app::wake::woken() => linger = Instant::now() + LINGER,
-                    _ = cx.background_executor().timer(wait) => {}
+                    cx.background_executor().timer(wait).await;
                 }
                 let Ok(window_often) = this.update_in(cx, |this, window, cx| {
                     this.tick(window, cx);
@@ -560,7 +578,7 @@ impl AppWindow {
     /// Whether the window ticks at [`TICK`] now: it is active (a click or a key may move the
     /// focus, which [`Self::focus_tick`] reads), or something it steps by time is under way (a
     /// page not ready yet, the close question, a freezing chat, a smoke run). Else it waits for
-    /// a wake, or [`IDLE_TICK`].
+    /// a wake, or [`tick_wait`]'s idle tick.
     fn ticks_often(&self, window: &Window) -> bool {
         let chat = self.chat.as_ref();
         window.is_window_active()
@@ -1890,6 +1908,22 @@ mod tests {
     use s1_bridge::origin;
 
     use super::*;
+
+    /// The tick is at TICK while the window ticks often or lingers after a wake; idle, it slows
+    /// to IDLE_TICK on macOS only, and stays at TICK on Windows and Linux, where nothing wakes
+    /// it either.
+    #[test]
+    fn an_idle_tick_slows_on_macos_only() {
+        assert_eq!(WAKES, cfg!(target_os = "macos"));
+        assert_eq!(tick_wait(true, false), TICK);
+        assert_eq!(tick_wait(false, true), TICK);
+        let idle = if cfg!(target_os = "macos") {
+            IDLE_TICK
+        } else {
+            TICK
+        };
+        assert_eq!(tick_wait(false, false), idle);
+    }
 
     /// Both pages as the window hands them to the island host (the same one on every OS):
     /// each serves its own start page and not the other island's, under a CSP that lets
