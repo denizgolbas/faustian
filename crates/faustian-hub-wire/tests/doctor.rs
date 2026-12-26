@@ -99,6 +99,17 @@ async fn a_killed_hub_leaves_a_stale_lock_the_doctor_finds() {
         };
         drop(std::os::unix::net::UnixListener::bind(&p).unwrap());
         assert!(p.exists());
+        // Dead once a connect is refused: a process another test spawns at that moment holds a
+        // copy of the listener until its exec (Linux's posix_spawn), and a dial meanwhile is
+        // queued on it, as if a hub answered. Once refused, no copy is left to answer.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while std::os::unix::net::UnixStream::connect(&p).is_ok() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the socket still answers"
+            );
+            std::thread::sleep(Duration::from_millis(20)); // sleep-ok: another process's exec closes its copy; no event says so
+        }
     }
 
     let r = run(&opts(&root, dir.path(), sc.clone())).await;
@@ -107,7 +118,7 @@ async fn a_killed_hub_leaves_a_stale_lock_the_doctor_finds() {
     assert!(!r.ok);
     #[cfg(unix)]
     {
-        assert_eq!(status(&r, "socket"), Status::Warn);
+        assert_eq!(status(&r, "socket"), Status::Warn, "{}", r.text());
         assert!(text(&r, "socket").contains("stale socket"), "{}", r.text());
     }
     assert!(root.lock_file().exists(), "the doctor removed nothing");
