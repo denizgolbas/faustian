@@ -13,6 +13,8 @@
 #               island takes its place, the first comes back, gets a frame and is as wide as
 #               before; the engine's picture of it is a PNG of the island's size
 #   host-quit   the app quits with a live island: exit 0
+#   host-drop   a file dropped on an island that takes file drops (no mouse): on Linux the
+#               host takes it and queues its path; on Windows nothing is taken
 #   shell       faustian-app --smoke: window, shell island ready over the bridge, hub connected
 #   not-ready   a fault on purpose: the same with a 1 ms exit timer must exit 1, or the step
 #               above could not fail
@@ -73,6 +75,12 @@ step() {
 
 step host-swap 0 120 "picture " "$host" --swap --picture
 step host-quit 0 120 "done in" "$host" --quit
+# Linux takes the drop; on Windows file drops are not bound, and the try says so.
+case "$(uname -s)" in
+  Linux) drop_says="dropped 1 file at 12,34" ;;
+  *) drop_says="file drops are not bound on this system" ;;
+esac
+step host-drop 0 120 "$drop_says" "$host" --drop
 step shell 0 150 '"event":"ready"' "$app" --smoke --exit-after-ms 90000
 step not-ready 1 60 "" "$app" --smoke --exit-after-ms 1
 step chat 0 180 '"event":"chat_drawn"' "$app" --smoke-chat merhaba --exit-after-ms 120000

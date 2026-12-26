@@ -14,12 +14,17 @@
 //! `--quit` ends by quitting the GPUI app while the island still exists, as an app does:
 //! the window goes first and the web view with it, and the exit code must still be 0.
 //!
+//! `--drop` makes the island one that takes file drops (`Spec::with_file_drops`) and drops a
+//! file on it without a mouse (`Island::drop_for_test`): on macOS and Linux the drop must be
+//! taken and queued with its path and place, and a drop without files must be left to the
+//! page; on Windows, where file drops are not bound, nothing may be taken.
+//!
 //! `--picture` takes the engine's picture of the island that is laid out
 //! (`Island::snapshot`): it must be a PNG at least as wide as the island's 480 px slot.
 
 use std::time::{Duration, Instant};
 
-use fa_island_host::{Inbox, Incoming, Island, Spec};
+use fa_island_host::{FileDrop, FileDrops, Inbox, Incoming, Island, Spec};
 use gpui::{
     App, AppContext as _, Bounds, Context, IntoElement, ParentElement, Render, Styled, Window,
     WindowBounds, WindowOptions, div, px, size,
@@ -195,8 +200,14 @@ fn main() {
             println!("pump: {}", pump.is_some());
             let swap = std::env::args().any(|a| a == "--swap");
             let rounds = if swap { 2 } else { 1 };
+            // The first island takes file drops when asked to (`--drop`).
+            let drops = FileDrops::default();
+            let dropping = std::env::args().any(|a| a == "--drop");
             for (round, kind) in KINDS.into_iter().enumerate().take(rounds) {
-                let spec = spec(round);
+                let spec = match round {
+                    0 if dropping => spec(round).with_file_drops(&drops),
+                    _ => spec(round),
+                };
                 let inbox = Inbox::default();
                 // Inside a window update, as a window creates its islands. On Windows and
                 // Linux the web view itself comes a moment later.
@@ -370,6 +381,41 @@ fn main() {
                         }
                     }
                     println!("a frame after idling, {} ms", since.elapsed().as_millis());
+                }
+            }
+            if dropping {
+                let file = std::env::temp_dir().join("fa island drop ç.txt");
+                let took = window.update(cx, |smoke, _, _| {
+                    let island = &smoke.pages[0].island;
+                    (
+                        island.drop_for_test(vec![], 5, 6),
+                        island.drop_for_test(vec![file.clone()], 12, 34),
+                    )
+                });
+                let Ok((no_files, files)) = took else {
+                    fail("the window is gone");
+                };
+                let queued = drops.take();
+                if no_files {
+                    fail("a drop without files was taken from the page");
+                }
+                if cfg!(windows) {
+                    if files || !queued.is_empty() {
+                        fail(format!("file drops are bound on Windows: {queued:?}"));
+                    }
+                    println!("file drops are not bound on this system");
+                } else {
+                    let wanted = FileDrop {
+                        paths: vec![file],
+                        x: 12,
+                        y: 34,
+                    };
+                    if !files || queued != [wanted] {
+                        fail(format!(
+                            "the file drop was not queued as dropped: {queued:?}"
+                        ));
+                    }
+                    println!("dropped 1 file at 12,34; a drop without files is the page's");
                 }
             }
             if std::env::args().any(|a| a == "--picture") {
