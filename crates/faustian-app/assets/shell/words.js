@@ -136,6 +136,7 @@
     [/^(\d+) sa$/, (m) => `${m[1]} h`],
     [/^(\d+) (dk|sa) önce$/, (m) => `${m[1]} ${m[2] === "dk" ? "min" : "h"} ago`],
     [/^(\d+) alt ajan$/, (m) => `${m[1]} subagent${m[1] === "1" ? "" : "s"}`],
+    [/^(\d+) araç$/, (m) => `${m[1]} tool${m[1] === "1" ? "" : "s"}`],
     [/^(\d+) çalışıyor$/, (m) => `${m[1]} working`],
     [/^(\d+) seni bekliyor$/, (m) => `${m[1]} waiting for you`],
     [/^(\d+) ajan çalışıyor$/, (m) => `${m[1]} agent${m[1] === "1" ? "" : "s"} working`],

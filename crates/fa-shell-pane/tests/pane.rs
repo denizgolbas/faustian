@@ -2404,7 +2404,8 @@ fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends()
         json!({"kind": "subagent", "n": n, "id": format!("s{n}"), "title": title, "agentType": "Explore",
             "state": state, "tools": vec![json!({}); tools]})
     };
-    // The newest first, with its tool calls as steps (all of them when the item is light).
+    // The newest first, with its tool calls as steps (all of them when the item is light); its
+    // agent's type when the title is another.
     let mut light = sub(9, "", "running", 3);
     light["toolsTotal"] = json!(12);
     assert_eq!(
@@ -2415,9 +2416,9 @@ fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends()
             sub(5, "Fix it", "failed", 0),
         ])),
         json!([
-            {"title": "Explore", "steps": 12, "state": "running", "id": "s9"},
-            {"title": "Fix it", "steps": 0, "state": "failed", "id": "s5"},
-            {"title": "Find the start", "steps": 1, "state": "completed", "id": "s2"},
+            {"title": "Explore", "type": null, "steps": 12, "state": "running", "id": "s9"},
+            {"title": "Fix it", "type": "Explore", "steps": 0, "state": "failed", "id": "s5"},
+            {"title": "Find the start", "type": "Explore", "steps": 1, "state": "completed", "id": "s2"},
         ])
     );
 
@@ -2429,7 +2430,7 @@ fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends()
     });
     assert_eq!(
         state_of(&out)["areaData"]["detail"]["subagents"],
-        json!([{"title": "Look around", "steps": 1, "state": "running", "id": "s4"}])
+        json!([{"title": "Look around", "type": "Explore", "steps": 1, "state": "running", "id": "s4"}])
     );
     // Its row clicked (`openSub`): the chat shows its box; one not listed, or of another chat, not.
     let open = |chat: &str, item: &str| area(json!({"op": "openSub", "chat": chat, "item": item}));
