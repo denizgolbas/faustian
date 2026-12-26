@@ -993,6 +993,10 @@ pub struct ChatMeta {
     #[serde(rename = "queuedSteerable")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued_steerable: Option<Vec<bool>>,
+    /// Who sent each of queued, by place (as long as queued): {chat, name} for another team chat's agent (a message or an answer; it goes as a user item with from and label), {} for the user's; absent when none is another agent's. Not saved: what waited comes back as the user's.
+    #[serde(rename = "queuedFrom")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_from: Option<Vec<ChatMetaQueuedFrom>>,
     /// The agent's slash commands (ACP available_commands_update), as it last said, without login and logout; empty while no agent runs or before it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<Vec<ChatMetaCommands>>,
@@ -1034,6 +1038,14 @@ pub struct ChatMeta {
     #[serde(rename = "handedTo")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handed_to: Option<ChatMetaHandedTo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMetaQueuedFrom {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

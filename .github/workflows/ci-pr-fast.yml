@@ -131,6 +131,29 @@ jobs:
             flake-report/
           if-no-files-found: ignore
 
+  windows-build:
+    # The Windows build, checked from Linux: a pull request runs no Windows job, and twice this week
+    # two pull requests that were each green on Linux left v3 not compiling on Windows (#465, #490).
+    # clippy for x86_64-pc-windows-gnu compiles every crate's Windows code (`cfg(windows)`) without
+    # linking or running it. The GNU target, not MSVC: Ubuntu's MinGW cross compiler gives the C of
+    # ring and the like its headers, and windres gpui's resources; the MSVC headers are not on a
+    # Linux runner. gpui's D3D11 shaders get placeholders in a debug build off Windows.
+    name: Windows build, checked on Linux (clippy, x86_64-pc-windows-gnu)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: ${{ inputs.cold && format('ci-fast-win-cold-{0}', github.run_id) || 'ci-fast-win' }}
+      - name: the Windows target and the MinGW cross compiler
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          sudo apt-get install -yq --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+      - name: clippy for Windows
+        run: cargo clippy --locked --workspace --all-targets --all-features --target x86_64-pc-windows-gnu -- -D warnings
+
   deny:
     name: cargo-deny (licences, bans, sources, advisories)
     runs-on: ubuntu-24.04
