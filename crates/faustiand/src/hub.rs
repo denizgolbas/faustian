@@ -2850,6 +2850,7 @@ impl Handler for Hub {
             "chat.close" => self.close_chat(&args),
             "chat.resume" => self.resume_chat(&args),
             "chats.history" => Ok(self.history(&args)),
+            "chats.search" => self.search(&args),
             "places.list" => Ok(self.places(&args)),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
@@ -3009,6 +3010,39 @@ impl Hub {
                 })
                 .collect(),
         )
+    }
+
+    /// `chats.search` ([`crate::search`]): the chats, open and closed, whose name or messages
+    /// hold a text, the most recently active first, each with where it matched.
+    fn search(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let text = args
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if text.is_empty() || text.chars().count() > crate::search::TEXT_MAX {
+            return Err(bad(format!(
+                "text: 1 to {} characters to look for",
+                crate::search::TEXT_MAX
+            )));
+        }
+        let needle = crate::search::folded(text);
+        let limit = args
+            .get("limit")
+            .and_then(Value::as_u64)
+            .map_or(50, |l| l.clamp(1, 200) as usize);
+        let chats = self.chats.lock().unwrap();
+        let mut all: Vec<&Entry> = chats.values().collect();
+        all.sort_by_key(|e| std::cmp::Reverse(e.chat.last_activity));
+        Ok(Value::Array(
+            all.into_iter()
+                .filter_map(|e| {
+                    let m = crate::search::matched(&e.chat, &needle)?;
+                    Some(json!({"chat": e.chat.summary(), "closed": e.chat.closed, "match": m}))
+                })
+                .take(limit)
+                .collect(),
+        ))
     }
 
     /// `places.list`: the folders to start an agent in ([`places`]): those chats worked in, the

@@ -605,6 +605,43 @@
     },
     {
       "area": "chats",
+      "name": "chats.search",
+      "grant": "read",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the history view's search box"
+      },
+      "description": "The chats, open and closed, whose name (nickname or title) or messages hold a text, letters' case aside (Turkish i, dotted or not, as i); the most recently active first (by lastActivity), one row a chat. A chat matches by its name first, else by its newest user or agent message holding the text. Each row says where, with a short quote around the match (at most 40 characters before it and 80 after, on one line, … where cut).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "What to look for: 1 to 200 characters, spaces around it ignored (none left: bad_args).",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "description": "At most this many rows (50 by default).",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "array",
+        "items": {
+          "$ref": "hub/ops/chats.json#/$defs/SearchRow"
+        }
+      }
+    },
+    {
+      "area": "chats",
       "name": "chat.read",
       "grant": "read",
       "tool": "read_chat",

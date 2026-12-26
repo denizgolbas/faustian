@@ -27,6 +27,7 @@ pub mod limit;
 pub mod mcp;
 pub mod options;
 pub mod places;
+pub mod search;
 pub mod store;
 pub mod subagents;
 pub mod team;

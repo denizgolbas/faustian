@@ -254,6 +254,38 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         ),
         ""
     );
+    // chats.search: the chats whose name or messages hold a text, with a quote of where.
+    let found = serde_json::json!([
+        {"chat": {"key": "hub:3", "nickname": "Login", "state": "idle"}, "closed": false,
+            "match": {"where": "name", "snippet": "Fix the login page"}},
+        {"chat": {"key": "hub:1", "nickname": "Chat 1", "state": "idle"}, "closed": true,
+            "match": {"where": "agent", "item": "i-4", "snippet": "…so the login page now"}}
+    ]);
+    same::<Vec<SearchRow>>(&found, "chats.search");
+    assert_eq!(check_data("chats.search", Some(&found)), "");
+    assert_eq!(
+        check_args(
+            "chats.search",
+            Some(&serde_json::json!({"text": "login", "limit": 5}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args("chats.search", Some(&serde_json::json!({}))),
+        "",
+        "text is needed"
+    );
+    assert_ne!(
+        check_data(
+            "chats.search",
+            Some(
+                &serde_json::json!([{"chat": {"key": "hub:1"}, "closed": false,
+                "match": {"where": "tool", "snippet": "x"}}])
+            )
+        ),
+        "",
+        "only a name or a user's or agent's message"
+    );
     // Its waiting messages say how many attachments each has.
     same::<ChatMeta>(
         &serde_json::json!({"nickname": "Helper", "state": "running",
