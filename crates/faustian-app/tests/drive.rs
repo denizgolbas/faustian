@@ -4672,8 +4672,9 @@ fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
 /// A computer without what an agent runs on (its programs folder, the whole search for `node`
 /// and `claude`, and its adapters folder both empty; no stand-in agent), the account not signed
 /// in: the new agent dialog says what to install first in the hub's order, `claude` (the
-/// sign-in command runs it), with its command, and "Yeniden denetle" in place of "Giriş yap".
-/// With `claude` there, looking again says Node.js is next.
+/// sign-in command runs it), with its command and its "Kopyala", and "Yeniden denetle" in place
+/// of "Giriş yap"; the account's card says what is lacking, not that it is signed out. With
+/// `claude` there, looking again says Node.js is next.
 #[cfg(unix)]
 #[test]
 fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
@@ -4731,6 +4732,41 @@ fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
         );
         assert!(f["buttons"].to_string().contains("Yeniden denetle"), "{f}");
         assert!(!f["buttons"].to_string().contains("Giriş yap"), "{f}");
+        let card = shell("return document.querySelector('.na-modal .nacc .m').textContent;")?;
+        let card = card.as_str().unwrap_or("");
+        assert!(
+            card.contains("Kurulum gerekli · Claude Code") && !card.contains("Oturum kapalı"),
+            "{card}"
+        );
+        // Its "Kopyala" copies the command as it is, and says so to a reader.
+        let copy = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .fa-setup-step .fa-cmd-box > button.copy",
+                "timeout_ms": 10000}),
+        )?;
+        assert_eq!(copy["text"], "Kopyala", "{copy}");
+        shell(
+            "window.faCopied = []; document.execCommand = (c) => { \
+               if (c === 'copy') { const e = document.activeElement; \
+                 window.faCopied.push(e && 'value' in e ? e.value.slice(e.selectionStart, e.selectionEnd) : String(getSelection())); } \
+               return true; }; return true;",
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": ".na-modal .fa-setup-step .fa-cmd-box > button.copy"}),
+        )?;
+        let said = shell(
+            "const b = document.querySelector('.na-modal .fa-setup-step .fa-cmd-box > button.copy'); \
+             return JSON.stringify({ copied: window.faCopied, button: b.textContent, \
+               name: b.getAttribute('aria-label'), live: document.getElementById('fa-live').textContent });",
+        )?;
+        let said: Value =
+            serde_json::from_str(said.as_str().unwrap_or("{}")).map_err(|e| e.to_string())?;
+        assert_eq!(
+            said,
+            json!({"copied": ["curl -fsSL https://claude.ai/install.sh | bash"], "button": "Kopyalandı",
+                "name": "Komutu kopyala", "live": "Kopyalandı"}),
+        );
 
         // `claude` installed (a file the search takes for it; never run here), then looked at
         // again: Node.js is next.

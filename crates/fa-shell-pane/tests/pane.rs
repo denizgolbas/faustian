@@ -1706,7 +1706,10 @@ fn the_sign_in_text_has_the_hubs_command_on_its_own_and_makes_none_up() {
         t.ends_with("\nCLAUDE_CONFIG_DIR='/r/a' claude") && !t.contains("/login"),
         "{t}"
     );
-    assert!(t.contains("Claude giriş ekranını açar"), "{t}");
+    assert!(
+        t.contains("Claude giriş ekranını açar. Girişi tamamlayınca kutuyu yeniden aç:"),
+        "{t}"
+    );
     for none in [None, Some(json!({})), Some(json!({"command": " "}))] {
         let t = sign_in_text(none.as_ref());
         assert!(
