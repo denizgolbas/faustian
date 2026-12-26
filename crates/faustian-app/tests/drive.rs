@@ -2080,6 +2080,92 @@ fn focus_trace(r: &Run) -> String {
     }
 }
 
+/// Keeps the chats of the shell page's last few states as v2 got them (`[id, state, under,
+/// kids]`), for [`fold_note`] when a fold is not drawn.
+fn keep_states(r: &Run) -> Result<(), String> {
+    r.call(
+        "island.eval",
+        json!({"island": "shell", "js": "window.__faStates = []; \
+            window.addEventListener('message', (e) => { const d = e.data; \
+              if (!d || d.type !== 'state') return; \
+              window.__faStates.push(JSON.stringify([Math.round(performance.now()), \
+                (d.chats || []).map((c) => [c.id, c.state, c.under, c.kids])])); \
+              if (window.__faStates.length > 6) window.__faStates.shift(); }); \
+            return true;"}),
+    )
+    .map(drop)
+}
+
+/// What a fold that was not drawn had to go on, for the failure's message: the page's last
+/// states ([`keep_states`]), the hub's own rows (`startedBy` each), and whether the app that ran
+/// is older than the shell pane's sources (a stale build of it) or not (a race).
+fn fold_note(r: &Run, s: &Scratch) -> String {
+    let states = r
+        .call(
+            "island.eval",
+            json!({"island": "shell", "js": "return (window.__faStates || ['none kept']).join(' ; ');"}),
+        )
+        .map_or_else(|e| format!("not read: {e}"), |v| v.as_str().unwrap_or("").to_string());
+    let rows = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())
+        .and_then(|rt| {
+            let hub = s.client(&rt);
+            let listed = rt.block_on(hub.call_raw("chats.list", json!({})));
+            rt.block_on(hub.close());
+            listed.map_err(|e| e.to_string())
+        })
+        .map_or_else(
+            |e| format!("not read: {e}"),
+            |v| {
+                let rows = v.get("chats").or_else(|| v.get("list")).unwrap_or(&v);
+                rows.as_array()
+                    .map(|a| {
+                        a.iter()
+                            .map(|c| format!("{} startedBy {}", c["key"], c["startedBy"]))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default()
+            },
+        );
+    format!("page states: {states}; hub rows: {rows}; {}", build_note())
+}
+
+/// Whether the app binary that ran is as new as the shell pane's sources: older means a stale
+/// build of it ran (its path and times said), not the code under test.
+fn build_note() -> String {
+    let at = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let app = std::path::Path::new(env!("CARGO_BIN_EXE_faustian-app"));
+    let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fa-shell-pane/src");
+    let newest = std::fs::read_dir(&sources)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Some((at(&e.path())?, e.path())))
+        .max();
+    let secs = |t: std::time::SystemTime| {
+        t.duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    };
+    match (at(app), newest) {
+        (Some(built), Some((changed, file))) => format!(
+            "app {} built at {}, {} changed at {}: {}",
+            app.display(),
+            secs(built),
+            file.display(),
+            secs(changed),
+            if built < changed {
+                "the app is older than its sources (a stale build ran)"
+            } else {
+                "the app is as new as its sources (not a stale build)"
+            }
+        ),
+        _ => format!("app {}: its time or its sources' not read", app.display()),
+    }
+}
+
 /// The shell's right panel lists the shown chat's subagents ("Alt ajanlar"), each with its title,
 /// steps and state, the tab counting them.
 #[test]
@@ -4058,6 +4144,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         let after = r.seq()?;
         click("#root button", "Yeni ajan")?;
         r.event("new_agent_dialog", after)?;
+        keep_states(&r)?;
         in_shell(".na-modal .team [role=switch]", "")?;
         let js = format!(
             "document.querySelector('.na-modal .team [role=switch]').click(); \
@@ -4078,7 +4165,8 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         assert!(!starter.is_empty());
 
         // Folded under its starter; unfolded and shown, its header says who started it.
-        in_shell("#root .ajan .list .fold", "1 alt ajan")?;
+        in_shell("#root .ajan .list .fold", "1 alt ajan")
+            .map_err(|e| format!("{e}; {}", fold_note(&r, &s)))?;
         click("#root .ajan .list .fold", "1 alt ajan")?;
         in_shell("#root .ajan .list .it.kid", "")?;
         click("#root .ajan .list .it.kid", "")?;
