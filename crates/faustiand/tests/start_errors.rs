@@ -318,6 +318,12 @@ async fn a_bare_computer_hears_of_claude_then_node_then_the_adapter_then_the_sig
             assert_eq!(text.contains(other), other == mine, "{other}: {n}");
         }
         assert!(text.ends_with("Then send your message again."), "{n}");
+        // A command to copy is followed by spaces, not by a period that would be copied too.
+        let command = n["args"]["command"].as_str().unwrap();
+        if !command.is_empty() {
+            assert!(text.contains(&format!("{command}   ")), "{n}");
+            assert!(!text.contains(&format!("{command}.")), "{n}");
+        }
     };
 
     let chat = start(&c, &dir.path().join("work")).await;
@@ -443,6 +449,15 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
     assert_eq!(
         outcome(&c, &chat).await,
         (json!("not_started"), json!("agent_did_not_start"))
+    );
+    // The reinstall command is followed by spaces, not by a period copied with it.
+    let install = failed_notices(&c, &chat, 1).await[0]["args"]["install"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        n.ends_with(&format!("{install}   Then send your message again.")),
+        "{n}"
     );
     // What kind of failure, for a short sentence, beside the raw error.
     let n = &failed_notices(&c, &chat, 1).await[0];
