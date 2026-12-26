@@ -142,6 +142,18 @@ impl Controller {
         );
     }
 
+    /// The islands of `ids` whose chat page has not drawn its chat, or that are not there.
+    pub fn not_drawn(&self, ids: &[usize]) -> Vec<usize> {
+        ids.iter()
+            .copied()
+            .filter(|id| {
+                self.islands
+                    .get(id)
+                    .is_none_or(|island| island.times.rendered.is_none())
+            })
+            .collect()
+    }
+
     /// The host loaded island `id`'s page again, for `why`: counted, and noted in its life.
     pub fn restarted(&mut self, id: usize, why: &str, now: Instant) {
         let Some(island) = self.islands.get_mut(&id) else {
@@ -342,6 +354,21 @@ mod tests {
         assert_eq!(island.life.len(), LIFE_KEPT);
         assert_eq!(island.life[1].1, "load started");
         assert_eq!(island.life_dropped, 7);
+    }
+
+    /// Which chats did not draw: the ones whose page never said so, and the ones that are
+    /// not there at all.
+    #[test]
+    fn the_chats_that_did_not_draw_are_named() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(Platform::Mac);
+        for id in 0..3 {
+            c.add(id, Kind::Chat, None, vec![], t0);
+        }
+        c.islands.get_mut(&1).unwrap().times.rendered =
+            Some((Duration::from_millis(900), json!({})));
+        assert_eq!(c.not_drawn(&[0, 1, 2, 7]), [0, 2, 7]);
+        assert!(c.not_drawn(&[1]).is_empty());
     }
 
     /// A page the host loaded again is counted, and its life says when and why.

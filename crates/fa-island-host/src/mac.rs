@@ -34,18 +34,43 @@ use crate::{
     FileDrops, Inbox, Spec, StartWatch, dragged, message, navigation, new_window, respond,
 };
 
+/// TEST ONLY: how the next island's page starts.
+#[cfg(feature = "test-hooks")]
+#[derive(Clone, Copy, PartialEq)]
+enum Start {
+    /// As ever.
+    Usual,
+    /// Not at first ([`start_nowhere_for_test`]).
+    Late,
+    /// Never ([`never_start_for_test`]).
+    Never,
+}
+
 #[cfg(feature = "test-hooks")]
 thread_local! {
-    /// TEST ONLY: the next island is made without its start page ([`start_nowhere_for_test`]).
-    static START_NOWHERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// TEST ONLY: how the next island made on this thread starts.
+    static START: std::cell::Cell<Start> = const { std::cell::Cell::new(Start::Usual) };
 }
 
 /// TEST ONLY: the next island made on this thread loads nothing at first, as a web view
 /// that never asks for its start page; the host's watch must then load the page.
 #[cfg(feature = "test-hooks")]
 pub fn start_nowhere_for_test() {
-    START_NOWHERE.with(|s| s.set(true));
+    START.with(|s| s.set(Start::Late));
 }
+
+/// TEST ONLY: the next island made on this thread never loads its start page, not at first
+/// and not when the host's watch would load it again: the watch counts its tries as ever and
+/// gives the page up ([`Island::gave_up`]). So that a test need not wait sixteen seconds,
+/// this island's watch waits [`NEVER_WAIT`] between its tries instead of `StartWatch::WAIT`.
+#[cfg(feature = "test-hooks")]
+pub fn never_start_for_test() {
+    START.with(|s| s.set(Start::Never));
+}
+
+/// TEST ONLY: the wait between the tries of an island made after [`never_start_for_test`].
+#[cfg(feature = "test-hooks")]
+pub const NEVER_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// The island's start watch. wry wants a scheme handler that could be called from any thread,
 /// so the watch is behind a lock; a panic while it was held leaves a watch that is still one.
@@ -133,13 +158,22 @@ impl Island {
                 let from = request.uri().to_string();
                 message(&messages, from, request.into_body());
             });
+        // (TEST ONLY: an island may be made without its start page, or never get it.)
         #[cfg(feature = "test-hooks")]
-        let nowhere = START_NOWHERE.with(|s| s.replace(false));
+        let (nowhere, never) = match START.with(|s| s.replace(Start::Usual)) {
+            Start::Usual => (false, false),
+            Start::Late => (true, false),
+            Start::Never => (true, true),
+        };
         #[cfg(not(feature = "test-hooks"))]
-        let nowhere = false;
+        let (nowhere, never) = (false, false);
         if !nowhere {
             builder = builder.with_url(start.clone());
         }
+        #[cfg(feature = "test-hooks")]
+        let wait = if never { NEVER_WAIT } else { StartWatch::WAIT };
+        #[cfg(not(feature = "test-hooks"))]
+        let wait = StartWatch::WAIT;
         let start_again = start;
         // Only an island that asked for file drops gets wry's drag handler: without one a
         // drag is WebKit's alone, as before.
@@ -153,7 +187,7 @@ impl Island {
         let (waiting, held, again) = (watch.clone(), Rc::downgrade(&webview), start_again);
         cx.spawn(async move |cx| {
             loop {
-                cx.background_executor().timer(StartWatch::WAIT).await;
+                cx.background_executor().timer(wait).await;
                 let Some(webview) = held.upgrade() else {
                     break;
                 };
@@ -165,7 +199,9 @@ impl Island {
                 }
                 let n = locked(&waiting).restarts();
                 errln!("fa-island-host: the page did not start; loading it again ({n})");
-                let _ = webview.load_url(&again);
+                if !never {
+                    let _ = webview.load_url(&again);
+                }
             }
         })
         .detach();

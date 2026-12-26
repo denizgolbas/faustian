@@ -11,8 +11,9 @@
 //!
 //! - `host_linux`: WebKitGTK on its own GTK thread; creating a web view does not wait for it
 //!   (S3's host waited on the UI thread until the view existed).
-//! - `host_win`: WebView2, as S3's host, with the IPC handler's work counted by the watchdog
-//!   (WebView2 calls it on the UI thread).
+//! - `host_win`: WebView2 through the app's own island host (`fa-island-host`), which makes
+//!   the web views on a thread of its own; the watchdog counts a creation for as long as it
+//!   lasts, and the pages' messages as they are handled on the UI thread.
 //! - `app`: the GPUI window, the scene and the report.
 
 pub mod args;

@@ -42,7 +42,7 @@ use fa_islands::{
     watchdog::Watchdog,
 };
 use gpui::{
-    App, AppContext as _, AsyncApp, BackgroundExecutor, Bounds, Context, IntoElement,
+    AnyElement, App, AppContext as _, AsyncApp, BackgroundExecutor, Bounds, Context, IntoElement,
     ParentElement as _, Render, Styled as _, TitlebarOptions, Window, WindowBounds, WindowOptions,
     div, px, rgb, size,
 };
@@ -111,6 +111,11 @@ fn limit_platform() -> LimitPlatform {
 
 type Snaps = Rc<RefCell<BTreeMap<usize, (PhysRect, bool)>>>;
 
+/// What a host wants done at every frame of the window, and the elements it wants laid out
+/// with their rectangles. Windows: the islands of `fa-island-host` follow elements in the
+/// root view, and their inboxes are emptied once a frame. Linux has none.
+type FrameHook = Rc<RefCell<Option<Box<dyn Fn() -> Vec<(PhysRect, AnyElement)>>>>>;
+
 /// The root view: the top bar and the snapshots of frozen shown panes. Its render marks the
 /// frame for the watchdog and asks for the next one.
 struct Scene {
@@ -120,6 +125,7 @@ struct Scene {
     missed: Rc<Cell<u64>>,
     snaps: Snaps,
     scale: Rc<Cell<f32>>,
+    hook: FrameHook,
 }
 
 impl Render for Scene {
@@ -130,6 +136,8 @@ impl Render for Scene {
         }
         self.frames.set(self.frames.get() + 1);
         window.request_animation_frame();
+        // After the frame's mark: what the host does here belongs to the next interval.
+        let islands = self.hook.borrow().as_ref().map(|each| each());
         let scale = self.scale.get().max(0.1);
         let lp = move |v: i32| px(v as f32 / scale);
         let snaps: Vec<(usize, PhysRect, bool)> = self
@@ -170,6 +178,20 @@ impl Render for Scene {
                         format!("sohbet {id}: anlık görüntü")
                     })
             }))
+            .children(
+                islands
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(move |(r, island)| {
+                        div()
+                            .absolute()
+                            .left(lp(r.x))
+                            .top(lp(r.y))
+                            .w(lp(r.w))
+                            .h(lp(r.h))
+                            .child(island)
+                    }),
+            )
     }
 }
 
@@ -740,7 +762,9 @@ fn hosts(
     window: &Window,
     ctl: Arc<Mutex<Controller>>,
     serve: Serve,
+    _pages: Arc<Pages>,
     _wd: Rc<RefCell<Watchdog>>,
+    _hook: &FrameHook,
 ) -> Result<Hosts, String> {
     match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
         Ok(RawWindowHandle::Xcb(h)) => Hosts::new(h.window.get(), ctl, serve),
@@ -752,11 +776,17 @@ fn hosts(
 fn hosts(
     window: &Window,
     ctl: Arc<Mutex<Controller>>,
-    serve: Serve,
+    _serve: Serve,
+    pages: Arc<Pages>,
     wd: Rc<RefCell<Watchdog>>,
+    hook: &FrameHook,
 ) -> Result<Hosts, String> {
     match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
-        Ok(RawWindowHandle::Win32(h)) => Hosts::new(h.hwnd, ctl, serve, wd),
+        Ok(RawWindowHandle::Win32(h)) => {
+            let hosts = Hosts::new(h.hwnd, ctl, pages, wd)?;
+            *hook.borrow_mut() = Some(hosts.frame_hook());
+            Ok(hosts)
+        }
         other => Err(format!("not a Win32 window: {other:?}")),
     }
 }
@@ -800,6 +830,7 @@ pub fn run(args: Args) -> i32 {
         let missed = Rc::new(Cell::new(0));
         let snaps: Snaps = Rc::default();
         let scale = Rc::new(Cell::new(1.0));
+        let hook: FrameHook = Rc::default();
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
@@ -816,12 +847,13 @@ pub fn run(args: Args) -> i32 {
             ..Default::default()
         };
         let scene = {
-            let (wd, frames, missed, snaps, scale) = (
+            let (wd, frames, missed, snaps, scale, hook) = (
                 wd.clone(),
                 frames.clone(),
                 missed.clone(),
                 snaps.clone(),
                 scale.clone(),
+                hook.clone(),
             );
             move |_window: &mut Window, cx: &mut App| {
                 cx.new(|_| Scene {
@@ -830,6 +862,7 @@ pub fn run(args: Args) -> i32 {
                     missed,
                     snaps,
                     scale,
+                    hook,
                 })
             }
         };
@@ -854,7 +887,15 @@ pub fn run(args: Args) -> i32 {
                             height: viewport.height.into(),
                             scale: window.scale_factor(),
                         };
-                        hosts(window, ctl.clone(), serve.clone(), wd.clone()).map(|h| (h, layout))
+                        hosts(
+                            window,
+                            ctl.clone(),
+                            serve.clone(),
+                            pages.clone(),
+                            wd.clone(),
+                            &hook,
+                        )
+                        .map(|h| (h, layout))
                     })
                     .map_err(|e| e.to_string())
                     .and_then(|r| r),
