@@ -910,6 +910,74 @@ pub fn earlier(history: &[Value], account: &str, cwd: &str, folder: &str) -> Val
     area_msg(json!({ "op": "newEarlier", "account": account, "cwd": cwd, "list": list }))
 }
 
+/// Why the hub refused to start an agent, in the page's language, from the code and args it
+/// gives beside its English message (`agent.start`'s error `detail {code, args}`: a folder,
+/// an account or a name that will not do). `None` for a code this pane does not know, an arg that is missing, and
+/// an English page: the hub's message is the English line.
+pub fn refusal(detail: &Value) -> Option<String> {
+    refusal_in(language(), detail)
+}
+
+/// [`refusal`] in `lang`.
+pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    let args = &detail["args"];
+    let folder = || args["folder"].as_str();
+    // The system's own words stay; "permission denied" is the hub's, for no access.
+    let why = || {
+        args["error"].as_str().map(|e| match e {
+            "permission denied" => "izin yok",
+            e => e,
+        })
+    };
+    let allow = "Başka bir klasör seç ya da ona erişim izni ver.";
+    Some(match detail["code"].as_str()? {
+        "folder_none" => "Ajanın çalışacağı klasör verilmedi. Bir klasör seç.".to_string(),
+        "folder_not_full_path" => format!(
+            "\"{}\" klasörü tam yol değil. Klasörü yeniden seç.",
+            folder()?
+        ),
+        "folder_missing" => format!(
+            "\"{}\" klasörü yok. Başka bir klasör seç ya da önce onu oluştur.",
+            folder()?
+        ),
+        "folder_unreachable" => match why()? {
+            "izin yok" => format!(
+                "\"{}\" klasörüne ulaşılamıyor: izin yok. {allow}",
+                folder()?
+            ),
+            e => format!("\"{}\" klasörüne ulaşılamıyor: {e}.", folder()?),
+        },
+        "folder_is_file" => format!(
+            "\"{}\" bir dosya, klasör değil. İçinde olduğu klasörü seç.",
+            folder()?
+        ),
+        "folder_unreadable" => format!("\"{}\" klasörü okunamıyor: {}. {allow}", folder()?, why()?),
+        // The account and the name (the hub is about to name these too).
+        "account_missing" => "Hangi hesapla çalışacağı verilmedi. Bir hesap seç.".to_string(),
+        "account_invalid" => format!(
+            "\"{}\" bir hesap adı olamaz: yalnız harf, rakam, nokta, alt çizgi ve tire.",
+            args["account"].as_str()?
+        ),
+        "account_folder_failed" => format!(
+            "\"{}\" hesabının klasörü açılamadı: {}.",
+            args["account"].as_str()?,
+            why()?
+        ),
+        "nickname_too_long" => format!(
+            "Ad çok uzun: en çok {} karakter olabilir.",
+            args["max"].as_u64()?
+        ),
+        "nickname_taken" => format!(
+            "\"{}\" başka bir sohbetin adı. Başka bir ad seç.",
+            args["nickname"].as_str()?
+        ),
+        _ => return None,
+    })
+}
+
 /// The new agent dialog's answer: started, or why not (`areaMsg {op: "newDone"}`).
 pub fn new_done(error: Option<&str>) -> Value {
     match error {
@@ -1022,6 +1090,64 @@ pub fn detail(chat: &str, changes: Vec<Value>, subagents: Vec<Value>) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_refused_folder_is_said_in_turkish_by_its_code() {
+        use serde_json::json;
+        let say = |code: &str, args: Value| {
+            super::refusal_in(super::Lang::Tr, &json!({"code": code, "args": args}))
+        };
+        assert_eq!(
+            say("folder_missing", json!({"folder": "/w/gone"})).as_deref(),
+            Some("\"/w/gone\" klasörü yok. Başka bir klasör seç ya da önce onu oluştur.")
+        );
+        assert_eq!(
+            say(
+                "folder_unreachable",
+                json!({"folder": "/w/x", "error": "permission denied"})
+            )
+            .as_deref(),
+            Some(
+                "\"/w/x\" klasörüne ulaşılamıyor: izin yok. Başka bir klasör seç ya da ona \
+                 erişim izni ver."
+            )
+        );
+        assert_eq!(
+            say(
+                "folder_unreadable",
+                json!({"folder": "/w/x", "error": "Input/output error"})
+            )
+            .as_deref(),
+            Some(
+                "\"/w/x\" klasörü okunamıyor: Input/output error. Başka bir klasör seç ya da \
+                 ona erişim izni ver."
+            )
+        );
+        for code in ["folder_none", "folder_not_full_path", "folder_is_file"] {
+            assert!(say(code, json!({"folder": "/w/x"})).is_some(), "{code}");
+        }
+        assert_eq!(
+            say("nickname_taken", json!({"nickname": "Ada"})).as_deref(),
+            Some("\"Ada\" başka bir sohbetin adı. Başka bir ad seç.")
+        );
+        assert_eq!(
+            say("nickname_too_long", json!({"max": 200})).as_deref(),
+            Some("Ad çok uzun: en çok 200 karakter olabilir.")
+        );
+        let account = json!({"account": "a b", "error": "permission denied"});
+        for code in [
+            "account_missing",
+            "account_invalid",
+            "account_folder_failed",
+        ] {
+            assert!(say(code, account.clone()).is_some(), "{code}");
+        }
+        // An arg that is missing, a code that is not known, an English page: the hub's words.
+        assert_eq!(say("folder_missing", json!({})), None);
+        assert_eq!(say("a_new_code", json!({"folder": "/w/x"})), None);
+        let known = json!({"code": "folder_none", "args": {}});
+        assert_eq!(super::refusal_in(super::Lang::En, &known), None);
+    }
+
     use super::*;
 
     /// The pane's own words in both languages. (This binary's only test: the language is one

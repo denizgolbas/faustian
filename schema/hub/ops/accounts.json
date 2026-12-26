@@ -2,6 +2,33 @@
   "$schema": "../../meta/ops.schema.json",
   "area": "accounts",
   "x-source": "v2 extension/link/ops.js @ 824d0c7 (schema/tools/export-v2-ops.js)",
+  "$defs": {
+    "SetupNeed": {
+      "description": "Something an agent needs that is not installed on this computer, with how to install it.",
+      "type": "object",
+      "properties": {
+        "what": {
+          "type": "string",
+          "enum": [
+            "node",
+            "adapter",
+            "claude"
+          ]
+        },
+        "command": {
+          "type": "string",
+          "description": "To paste as it is in a terminal (PowerShell on Windows)."
+        },
+        "url": {
+          "type": "string",
+          "description": "The page that says how, where there is no one command."
+        }
+      },
+      "required": [
+        "what"
+      ]
+    }
+  },
   "ops": [
     {
       "name": "accounts.list",
@@ -15,12 +42,33 @@
           "accounts"
         ]
       },
-      "description": "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models.",
+      "description": "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models. `setup` lists what this computer still lacks to run an agent (Node.js, Claude Code's ACP adapter, the claude command), in the order to install it, each with the command to paste in a terminal or the page that says how; empty when nothing is missing.",
       "args": {
         "type": "object",
         "properties": {},
         "required": [],
         "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "setup": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SetupNeed"
+            },
+            "maxItems": 3
+          }
+        },
+        "required": [
+          "accounts"
+        ]
       }
     },
     {

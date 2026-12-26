@@ -424,6 +424,26 @@ fn the_new_agent_dialog_starts_an_agent_and_shows_its_chat() {
         apps(&out),
         vec![&App::StartFailed("no such account".into())]
     );
+    // A start the hub refused by name (a folder that is gone): the dialog says it in the
+    // page's language; a name the pane does not know keeps the hub's words.
+    let out = pane.on_page(&start);
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = pane.on_hub(HubIn::Refused {
+        tag,
+        text: "bad arguments: The folder \"/w/gone\" does not exist.".into(),
+        detail: json!({"code": "folder_missing", "args": {"folder": "/w/gone"}}),
+    });
+    let why = "\"/w/gone\" klasörü yok. Başka bir klasör seç ya da önce onu oluştur.";
+    assert_eq!(page_msg(&out)["msg"]["error"], why);
+    assert_eq!(apps(&out), vec![&App::StartFailed(why.into())]);
+    let out = pane.on_page(&start);
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = pane.on_hub(HubIn::Refused {
+        tag,
+        text: "the hub's words".into(),
+        detail: json!({"code": "a_new_code", "args": {}}),
+    });
+    assert_eq!(page_msg(&out)["msg"]["error"], "the hub's words");
     // An answer for no call is dropped.
     assert!(
         pane.on_hub(HubIn::Reply {

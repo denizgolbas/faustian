@@ -302,6 +302,15 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     .unwrap();
     assert_eq!(notice.code.as_deref(), Some("turn_failed"));
     assert_eq!(notice.args.unwrap()["error"], "boom");
+    // A turn stopped at the usage limit: its own code, its time as a number beside the agent's
+    // words.
+    let limit: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-2",
+            "text": "The account's usage limit is reached.", "code": "usage_limit",
+            "args": {"error": "rate limit", "resetsAt": null}}))
+        .unwrap();
+    assert_eq!(limit.code.as_deref(), Some("usage_limit"));
+    assert!(limit.args.unwrap()["resetsAt"].is_null());
     // A chat handed over to another account, and the two links in the chats' metas.
     let handed = serde_json::json!({"chat": "hub:2", "nickname": "Chat 2", "state": "starting",
         "from": "hub:1"});
@@ -332,6 +341,10 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let steered = serde_json::json!({"chat": "hub:1", "outcome": "injected", "queued": []});
     same::<faustian_proto::generated::ops::ChatSteerData>(&steered, "chat.steer");
     assert_eq!(check_data("chat.steer", Some(&steered)), "");
+    // A held message sent at once, no turn running.
+    let sent = serde_json::json!({"chat": "hub:1", "outcome": "sent", "queued": []});
+    same::<faustian_proto::generated::ops::ChatSteerData>(&sent, "chat.steer sent");
+    assert_eq!(check_data("chat.steer", Some(&sent)), "");
     assert_ne!(
         check_data(
             "chat.steer",
@@ -360,7 +373,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let meta = serde_json::json!({"nickname": "Notes", "state": "running",
         "queued": ["second", "third"], "usage": {"used": 52000, "size": 200000},
         "outcome": "limit", "resetsAt": 1767225600000u64,
-        "commands": [{"name": "review", "description": "Review the changes"}], "canSteer": true});
+        "commands": [{"name": "review", "description": "Review the changes"}], "canSteer": true,
+        "held": 1});
     same::<ChatMeta>(&meta, "a chat's meta");
     let page = serde_json::json!({"chat": "hub:1", "epoch": 1, "seq": 2, "total": 0, "first": 0,
         "items": [], "meta": meta});
@@ -380,6 +394,13 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "a command has a description"
     );
     let mut bad = page.clone();
+    bad["meta"]["held"] = serde_json::json!(-1);
+    assert_ne!(
+        check_data("chat.page", Some(&bad)),
+        "",
+        "held is not below 0"
+    );
+    let mut bad = page.clone();
     bad["meta"]["canSteer"] = serde_json::json!("yes");
     assert_ne!(
         check_data("chat.page", Some(&bad)),
@@ -396,9 +417,20 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "folder_unreachable",
         "folder_is_file",
         "folder_unreadable",
+        "account_missing",
+        "account_invalid",
+        "account_folder_failed",
+        "nickname_too_long",
+        "nickname_taken",
     ] {
         assert!(start.description.contains(code), "{code}");
     }
+    assert!(
+        op("chat.rename")
+            .unwrap()
+            .description
+            .contains("nickname_taken")
+    );
 
     // A chat's settings: set one, and the settings as they are now.
     let option = op("chat.option").unwrap();
@@ -415,5 +447,38 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         check_data("chat.option", Some(&serde_json::json!({"chat": "hub:1"}))),
         "",
         "the options are in the answer"
+    );
+}
+
+/// `accounts.list` says what this computer still lacks to run an agent (`setup`), each with how
+/// to install it; a hub before it says nothing of it.
+#[test]
+fn accounts_list_says_what_is_missing_to_run_an_agent() {
+    let list = op("accounts.list").unwrap();
+    assert!(list.has_data);
+    let answer = serde_json::json!({
+        "accounts": [{"id": "claude", "label": "claude", "signedIn": false}],
+        "setup": [
+            {"what": "node", "command": "brew install node", "url": "https://nodejs.org"},
+            {"what": "adapter", "command": "npm install --prefix '/r/adapters' x@1"},
+            {"what": "claude", "command": "curl -fsSL https://claude.ai/install.sh | bash"}
+        ]
+    });
+    same::<AccountsListData>(&answer, "accounts.list");
+    assert_eq!(check_data("accounts.list", Some(&answer)), "");
+    let older = serde_json::json!({"accounts": []});
+    same::<AccountsListData>(&older, "accounts.list without setup");
+    assert_eq!(check_data("accounts.list", Some(&older)), "");
+    let odd = serde_json::json!({"accounts": [], "setup": [{"what": "python"}]});
+    assert_ne!(
+        check_data("accounts.list", Some(&odd)),
+        "",
+        "only what the hub knows"
+    );
+    let bare = serde_json::json!({"accounts": [], "setup": [{"command": "x"}]});
+    assert_ne!(
+        check_data("accounts.list", Some(&bare)),
+        "",
+        "a need says what"
     );
 }

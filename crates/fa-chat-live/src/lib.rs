@@ -138,6 +138,7 @@ async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
         (Ok(page), Some(tag)) if op == "chat.page" => HubIn::Paged { tag, page },
         (Ok(list), _) if op == "accounts.list" => HubIn::Accounts(list),
         (Ok(done), _) if op == "chat.handover" => HubIn::HandedOver(done),
+        (Ok(done), _) if op == "chat.unqueue" => HubIn::Unqueued(done),
         (Ok(_), _) => return,
         (Err(e), tag) => HubIn::Failed {
             op: op.into(),

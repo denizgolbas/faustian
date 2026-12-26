@@ -352,3 +352,87 @@ async fn a_folder_the_agent_cannot_work_in_is_refused_saying_why() {
     assert!(!root.path().join("accounts").join("claude").exists());
     stop(c, &root).await;
 }
+
+/// Every refusal of `agent.start` (and of a nickname in `chat.rename`) says, beside its English
+/// message, a code and args in its detail, so the window can say it in the user's language.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_start_says_a_code_for_the_users_language() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"));
+    let c = HubClient::connect(opts(&root, program)).await.unwrap();
+    let f = folder.to_string_lossy().into_owned();
+    let refusal = |op: &'static str, args: Value| {
+        let c = &c;
+        async move {
+            match c.call_raw(op, args).await {
+                Err(faustian_link::LinkError::Hub {
+                    code: Some(code),
+                    detail,
+                    ..
+                }) => (code, Value::Object(detail.expect("a detail"))),
+                other => panic!("refused, not {other:?}"),
+            }
+        }
+    };
+    use faustian_proto::ErrorCode::{BadArgs, Conflict};
+    assert_eq!(
+        refusal("agent.start", json!({"folder": f})).await,
+        (BadArgs, json!({"code": "account_missing", "args": {}}))
+    );
+    assert_eq!(
+        refusal("agent.start", json!({"account": "no way!", "folder": f})).await,
+        (
+            BadArgs,
+            json!({"code": "account_invalid", "args": {"account": "no way!"}})
+        )
+    );
+    let long = "n".repeat(201);
+    assert_eq!(
+        refusal(
+            "agent.start",
+            json!({"account": "claude", "folder": f, "nickname": long})
+        )
+        .await,
+        (
+            BadArgs,
+            json!({"code": "nickname_too_long", "args": {"max": 200}})
+        )
+    );
+    let first = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": f, "nickname": "Docs"}),
+        )
+        .await
+        .unwrap();
+    let taken = (
+        Conflict,
+        json!({"code": "nickname_taken", "args": {"nickname": "Docs"}}),
+    );
+    assert_eq!(
+        refusal(
+            "agent.start",
+            json!({"account": "claude", "folder": f, "nickname": "Docs"})
+        )
+        .await,
+        taken
+    );
+    let second = c
+        .call_raw("agent.start", json!({"account": "claude", "folder": f}))
+        .await
+        .unwrap();
+    assert_ne!(first["chat"], second["chat"]);
+    assert_eq!(
+        refusal(
+            "chat.rename",
+            json!({"chat": second["chat"], "nickname": "Docs"})
+        )
+        .await,
+        taken
+    );
+    stop(c, &root).await;
+}

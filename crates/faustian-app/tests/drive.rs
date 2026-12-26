@@ -263,6 +263,45 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
     r.end(steps, "quit");
 }
 
+/// A chat on an account that is not signed in never starts: under the hub's notice (the
+/// command to sign in, then send again) the page offers nothing else, neither "Yarım kaldı ·
+/// Devam et" nor "Yeniden başlat" (no work had begun). With no stand-in agent: the hub checks
+/// the sign-in only for the real one, and never gets as far as starting it.
+#[test]
+fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_ACP", "")]);
+    let steps = (|| {
+        open_chat(&r)?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .notice.fa-failed", "text": "giriş yapmamış",
+                "timeout_ms": 20000}),
+        )?;
+        let offered = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify({ \
+                tail: (document.querySelector('#log .tail') || {}).className || '', \
+                goOn: !!document.querySelector('[data-act=\"continueTurn\"]'), \
+                restart: !!document.querySelector('[data-act=\"restart\"]'), \
+                words: document.body.innerText.includes('Yarım kaldı') });"}),
+        )?;
+        let offered: Value = serde_json::from_str(offered.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {offered}"))?;
+        assert_eq!(offered["goOn"], false, "{offered}");
+        assert_eq!(offered["restart"], false, "{offered}");
+        assert_eq!(offered["words"], false, "{offered}");
+        assert!(
+            !offered["tail"].as_str().unwrap_or("").contains("outcome"),
+            "{offered}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent cannot start ends failed with the hub's reason and what to do in its last
 /// notice; the page draws that one as an error (not v2's small faint notice), selectable.
 #[test]
@@ -937,7 +976,9 @@ fn a_waiting_message_is_taken_back_with_its_x() {
             )
         };
         assert_eq!(queued(&r)?, json!(["geri al", "kalsın"]));
-        // The first one's ✕.
+        // Something typed meanwhile; then the first one's ✕.
+        let typed = r.call("island.type", json!({"selector": "#input", "text": "yeni"}))?;
+        assert_eq!(typed["value"], "yeni");
         r.call(
             "island.click",
             json!({"selector": "#queue .q button[data-act=\"unqueue\"]"}),
@@ -947,6 +988,28 @@ fn a_waiting_message_is_taken_back_with_its_x() {
             json!({"selector": "#queue .q:only-child", "text": "kalsın", "timeout_ms": 10000}),
         )?;
         assert_eq!(queued(&r)?, json!(["kalsın"]));
+        // It comes back in the message box, before what was typed (as v2), and the chat shows
+        // no message of it (#390).
+        let back = r.call(
+            "island.wait_for",
+            json!({"timeout_ms": 10000, "until": "const v = document.querySelector('#input').value; \
+                     return v.startsWith('geri al') ? v : null;"}),
+        );
+        let value = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelector('#input').value;"}),
+        )?;
+        assert!(back.is_ok(), "the box holds {value}");
+        assert_eq!(value, "geri al\n\nyeni");
+        let mine = r.call(
+            "island.eval",
+            json!({"js": "return [...document.querySelectorAll('#log .user')].map((u) => u.textContent);"}),
+        )?;
+        assert!(
+            !mine.to_string().contains("geri al"),
+            "it is not a message in the chat: {mine}"
+        );
+        r.call("island.type", json!({"selector": "#input", "text": ""}))?;
         // Stopped: the one left goes next; the one taken back never does.
         r.call(
             "island.click",
@@ -2520,10 +2583,10 @@ fn the_dialog_says_why_a_picked_folder_will_not_do() {
         )?;
         assert_eq!(started, "started");
         let failed = r.event("chat_start_failed", after)?;
-        assert!(failed.to_string().contains("does not exist"), "{failed}");
+        assert!(failed.to_string().contains("klasörü yok"), "{failed}");
         let foot = r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal .foot .err", "text": "does not exist",
+            json!({"island": "shell", "selector": ".na-modal .foot .err", "text": "klasörü yok",
                 "timeout_ms": 10000}),
         )?;
         assert!(
@@ -3292,6 +3355,59 @@ fn holds_within(path: &std::path::Path, text: &str, limit: Duration) -> bool {
     })
 }
 
+/// The hub dies in the middle of a turn: once it is back, the chat says that turn was cut short
+/// ("Yarım kaldı" with "Devam et" on its last line, the hub's #383) instead of leaving the
+/// half answer as if it were whole; so does its row in the list.
+#[test]
+fn a_turn_the_hub_died_in_says_it_was_cut_short() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 2")?;
+        // The hub writes a turn that starts (#383): one it dies in reads back cut short.
+        assert!(
+            holds_within(
+                &s.home().join("chats").join("1.json"),
+                "\"interrupted\"",
+                Duration::from_secs(10)
+            ),
+            "the hub wrote the running turn"
+        );
+        let old = s.hub_pid().ok_or("no hub runs")?;
+        let after = r.seq()?;
+        let killed = Command::new("kill")
+            .args(["-KILL", &old.to_string()])
+            .status()
+            .map_err(|e| e.to_string())?;
+        assert!(killed.success(), "kill -KILL {old}");
+        r.event("hub_back", after)?;
+        let tail = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#log .tail.outcome.interrupted", "text": "Yarım kaldı",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the cut turn's last line: {e}"))?;
+        assert!(
+            tail["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("Devam et")),
+            "{tail}"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it", "text": "Yarım kaldı",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the list's row: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The hub dies under the open app (killed outright, as a crash would): the top bar says the
 /// connection dropped and that it is connecting again; the link starts a new hub on its own,
 /// the top bar is ready again, the list still has the chat, and the chat, read back from the
@@ -3360,6 +3476,101 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
         drawn(&r, "echo: önce")?;
         send(&r, "sonra")?;
         drawn(&r, "echo: sonra")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The new agent dialog's error for a start that failed (a folder gone by "Başlat") goes once
+/// another folder is picked: it was about the other try (the app's `dialog.js`; v2 kept it
+/// until "Başlat"). Picking the failed folder again shows it again; the next start goes on.
+#[test]
+fn the_dialogs_error_goes_once_another_folder_is_picked() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let gone = s.work().join("gitti");
+    let stays = s.work().join("burada");
+    std::fs::create_dir_all(&gone).unwrap();
+    std::fs::create_dir_all(&stays).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let pick = |folder: &std::path::Path, name: &str| -> Result<(), String> {
+            let after = r.seq()?;
+            shell(
+                "[...document.querySelectorAll('.na-modal button')]\
+                   .find((b) => b.textContent.includes('Klasör seç')).click(); return true;",
+            )?;
+            r.event("pick_folder", after)?;
+            r.call("folder.pick", json!({"path": folder.display().to_string()}))?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "text": name,
+                    "timeout_ms": 10000}),
+            )?;
+            Ok(())
+        };
+        // The error lines a person sees.
+        let seen = || -> Result<Value, String> {
+            shell(
+                "return [...document.querySelectorAll('.na-modal .foot .err')]\
+                   .filter((e) => e.offsetParent !== null).map((e) => e.textContent);",
+            )
+        };
+        let start = || -> Result<u64, String> {
+            let after = r.seq()?;
+            shell(
+                "const ta = document.querySelector('.na-modal textarea.txt'); ta.value = 'merhaba'; \
+                 ta.dispatchEvent(new Event('input', { bubbles: true })); \
+                 [...document.querySelectorAll('.na-modal .foot button')]\
+                   .find((b) => b.textContent.trim().startsWith('Başlat')).click(); return true;",
+            )?;
+            Ok(after)
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        shell(
+            "[...document.querySelectorAll('#root button')]\
+               .find((b) => b.textContent.includes('Yeni ajan')).click(); return true;",
+        )?;
+        r.event("new_agent_dialog", after)?;
+        pick(&gone, "gitti")?;
+        std::fs::remove_dir(&gone).unwrap();
+        let after = start()?;
+        r.event("chat_start_failed", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .err", "text": "gitti",
+                "timeout_ms": 10000}),
+        )?;
+        assert_eq!(seen()?.as_array().map(Vec::len), Some(1));
+        // Another folder: the line about the gone one goes.
+        pick(&stays, "burada")?;
+        assert_eq!(seen()?, json!([]), "the old folder's error is still shown");
+        // The gone one picked again (its card): the line is back.
+        shell(
+            "[...document.querySelectorAll('.na-modal .where .proj')]\
+               .find((c) => c.querySelector('.nm').textContent === 'gitti').click(); return true;",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "text": "gitti",
+                "timeout_ms": 10000}),
+        )?;
+        let back = seen()?;
+        assert!(
+            back[0].as_str().is_some_and(|t| t.contains("gitti")),
+            "{back}"
+        );
+        // The folder that is there: the chat starts.
+        shell(
+            "[...document.querySelectorAll('.na-modal .where .proj')]\
+               .find((c) => c.querySelector('.nm').textContent === 'burada').click(); return true;",
+        )?;
+        let after = start()?;
+        r.event("chat_started", after)?;
         Ok(())
     })();
     r.end(steps, "quit");

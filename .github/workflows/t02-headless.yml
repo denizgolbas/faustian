@@ -38,8 +38,8 @@ jobs:
         # the first one left out for pull_request.
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
-          github.event_name != 'pull_request' && '{"os":"macos","runner":"macos-15"},' || '',
-          '{"os":"windows","runner":"windows-2025"},{"os":"linux","runner":"ubuntu-24.04"}')) }}
+          github.event_name != 'pull_request' && '{"os":"macos","runner":"macos-15"},{"os":"windows","runner":"windows-2025"},' || '',
+          '{"os":"linux","runner":"ubuntu-24.04"}')) }}
     defaults:
       run:
         shell: bash

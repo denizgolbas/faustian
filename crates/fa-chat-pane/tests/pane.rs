@@ -985,6 +985,34 @@ fn a_waiting_messages_x_takes_it_back_with_its_text() {
     );
 }
 
+/// The hub's answer to ✕ (#390: `{chat, text, queued}`) puts the message back in the box,
+/// before what is typed there, as v2 does.
+#[test]
+fn a_message_taken_back_goes_back_in_the_message_box() {
+    let mut pane = ChatPane::new(CHAT);
+    let out = pane.on_hub(HubIn::Unqueued(
+        json!({"chat": CHAT, "text": "geri al", "queued": ["kalsın"]}),
+    ));
+    match &out[..] {
+        [Out::Page(env)] => {
+            assert_eq!(env.t, "chat.draft");
+            assert_eq!(env.b, Some(json!({"text": "geri al", "prepend": true})));
+        }
+        _ => panic!("{out:?}"),
+    }
+    // Another chat's answer, or one with no text: nothing for this page.
+    for done in [
+        json!({"chat": "other", "text": "geri al", "queued": []}),
+        json!({"chat": CHAT, "text": "", "queued": []}),
+        json!({"chat": CHAT, "queued": []}),
+    ] {
+        assert!(
+            pane.on_hub(HubIn::Unqueued(done.clone())).is_empty(),
+            "{done}"
+        );
+    }
+}
+
 #[test]
 fn a_failed_chat_offers_to_start_its_agent_again() {
     use fa_chat_pane::pane::page_meta;
@@ -1220,4 +1248,47 @@ fn the_shells_file_row_shows_its_card_on_the_page_once() {
     let said = reveal(&out);
     assert_eq!(said.last(), Some(&json!("id-0")), "{out:?}");
     assert!(said[..said.len() - 1].iter().all(Value::is_null));
+}
+
+/// A chat that never started because its account is not signed in: the page offers only its
+/// notice (the command to sign in, then send again), not "Yarım kaldı · Devam et" or
+/// "Yeniden başlat", which would say some work had begun.
+#[test]
+fn a_chat_that_waits_for_a_sign_in_offers_neither_to_go_on_nor_to_start_again() {
+    let header = |items: Vec<Value>| -> Value {
+        let mut pane = ChatPane::new(CHAT);
+        pane.on_page_ready();
+        let n = items.len() as u64;
+        let mut page = page_of(n, items, None);
+        page["meta"] = json!({"state": "failed", "outcome": "interrupted"});
+        let out = pane.on_hub(HubIn::Page(page));
+        posts(&out).last().unwrap().b.as_ref().unwrap()["meta"].clone()
+    };
+    let notice = |n: u64, code: &str| {
+        let mut i = item(n, "notice", "why");
+        i["code"] = json!(code);
+        i["args"] = json!({"account": "claude", "command": "claude", "code": 1, "error": "e"});
+        i
+    };
+    for items in [
+        vec![notice(0, "sign_in_needed")],
+        vec![item(0, "user", "merhaba"), notice(1, "sign_in_needed")],
+    ] {
+        let meta = header(items);
+        assert!(meta.get("outcome").is_none(), "{meta}");
+        assert_eq!(meta["restartable"], false, "{meta}");
+    }
+    // Work that had begun, or another reason: both stay.
+    for items in [
+        vec![
+            item(0, "user", "merhaba"),
+            item(1, "agent", "yarım"),
+            notice(2, "sign_in_needed"),
+        ],
+        vec![item(0, "user", "merhaba"), notice(1, "agent_exited")],
+    ] {
+        let meta = header(items);
+        assert_eq!(meta["outcome"]["key"], "interrupted", "{meta}");
+        assert_eq!(meta["restartable"], true, "{meta}");
+    }
 }
