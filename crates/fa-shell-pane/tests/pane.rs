@@ -2319,13 +2319,22 @@ fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn(
                 edit(7, "/w/src/a.rs", "", "q"),
                 edit(9, "/etc/c", "1", "2"),
             ],
-            "/w/"
+            &["/w/"]
         )),
         json!([
             {"path": "/etc/c", "dir": "/etc/", "name": "c", "add": 1, "del": 1, "item": "i9"},
             {"path": "/w/src/a.rs", "dir": "src/", "name": "a.rs", "add": 3, "del": 1, "item": "i7"},
             {"path": "/w/b.md", "dir": "", "name": "b.md", "add": 1, "del": 0, "item": "i4"},
         ])
+    );
+    // A folder given as `/tmp/w` that its agent says by its real path, `/private/tmp/w`: still
+    // within it.
+    assert_eq!(
+        json!(changes(
+            &[edit(2, "/private/tmp/w/src/topla.py", "", "x")],
+            &["/tmp/w", "/private/tmp/w"]
+        ))[0]["dir"],
+        "src/"
     );
 
     // Shown: the chat's pages are read in the background, newest first, to its start.

@@ -1095,10 +1095,19 @@ impl ShellPane {
                             };
                             return vec![self.call("chat.page", args, more)];
                         }
-                        let cwd = self.row(&chat)["folder"].as_str().unwrap_or("").to_string();
+                        // A chat with no folder works in the home. Its agent says its paths
+                        // from the real folder it works in, which may be another path for it.
+                        let cwd = match self.row(&chat)["folder"].as_str() {
+                            Some(f) if !f.is_empty() => f.to_string(),
+                            _ => self.home.clone().unwrap_or_default(),
+                        };
+                        let real = std::fs::canonicalize(&cwd)
+                            .ok()
+                            .and_then(|p| p.to_str().map(str::to_string))
+                            .unwrap_or_default();
                         self.shell.detail = state::detail(
                             &chat,
-                            state::changes(&items, &cwd),
+                            state::changes(&items, &[&cwd, &real]),
                             state::subagents(&items),
                         );
                         self.changes_read = Some((chat, at));

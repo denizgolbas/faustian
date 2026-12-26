@@ -495,6 +495,25 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
     assert!(status.success(), "exit {status:?}; app said {lines:#?}");
 }
 
+/// On macOS the top bar is the window's title bar: the app's name comes after the room the
+/// window's buttons take at its left. Elsewhere the system's title bar stays, and the name is
+/// at the bar's left edge.
+#[test]
+fn the_top_bar_leaves_the_window_buttons_room_on_macos() {
+    driven::driven(|d| {
+        let title = d.call("query", json!({"test_id": "app.label.title"}))?;
+        let x = title[0]["bounds"][0]
+            .as_f64()
+            .ok_or(format!("no title: {title}"))?;
+        if cfg!(target_os = "macos") {
+            assert!(x >= 78.0, "the name at {x}, under the window's buttons");
+        } else {
+            assert!(x < 30.0, "the name at {x}");
+        }
+        Ok(())
+    });
+}
+
 /// With a chat open, the top bar's account button starts another chat, which is shown.
 #[test]
 fn the_top_bar_starts_a_chat_while_one_is_open() {

@@ -14,6 +14,8 @@
 //! - with two signed-in accounts, the work folder a repository on `main`:
 //!   - `1-empty.png`: the shell before any chat;
 //!   - `2-chat.png`: a chat opened from the top bar and answered, in the shell's middle column;
+//!   - `2-changes.png`: the chat's edit of a file in its folder, in the right panel's
+//!     "Değişiklikler" by its path within that folder;
 //!   - `3-new-agent.png`: the new agent dialog, with the hub's card of the folder the chat works
 //!     in;
 //!   - `4-handover.png`: the chat header's "Devret": the shell's account menu (handover.js),
@@ -532,6 +534,21 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         // The shell's list has the chat's turn over too (its row says so).
         l.in_shell("#root .list", "Bitti")?;
         l.look("2-chat.png")?;
+
+        // The chat edits a file in its folder, which its agent says by the real path it works
+        // in: the right panel says it within the chat's folder ("src/"), not that whole path.
+        l.call(
+            "island.type",
+            json!({"selector": "#input", "text": "edit-here"}),
+        )?;
+        l.call("island.click", json!({"selector": "#go"}))?;
+        l.in_shell("#root .ctxp .file", "topla.py")?;
+        l.look("2-changes.png")?;
+        let dir = l.shell("return document.querySelector('#root .ctxp .file .p').textContent;")?;
+        assert_eq!(
+            dir, "src/",
+            "the file's folder is not said within the chat's"
+        );
 
         // 3. The new agent dialog: it opens on "Ev klasörü", where the chat works; the chat in
         // the repository gives that folder a card, its branch and agents.
