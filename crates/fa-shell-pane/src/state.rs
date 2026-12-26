@@ -1015,10 +1015,10 @@ pub fn sign_in_text(sign_in: Option<&Value>) -> String {
                 "This account is signed out. Run this in a terminal, type {then} when Claude opens, then open the dialog again:\n{command}"
             ),
             (None, true) => format!(
-                "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır; Claude giriş ekranını açar. Sonra kutuyu yeniden aç:\n{command}"
+                "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır; Claude giriş ekranını açar. Girişi tamamlayınca kutuyu yeniden aç:\n{command}"
             ),
             (None, false) => format!(
-                "This account is signed out. Run this in a terminal; Claude opens on its sign-in. Then open the dialog again:\n{command}"
+                "This account is signed out. Run this in a terminal; Claude opens on its sign-in. Once signed in, open the dialog again:\n{command}"
             ),
         },
         None => say(

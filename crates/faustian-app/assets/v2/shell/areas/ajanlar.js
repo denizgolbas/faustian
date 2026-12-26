@@ -1293,6 +1293,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       const opens = a.opens ? `${SHORT_DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}` : '';
       const left = LIMIT_FULL(a) ? el('span', 'err', 'Limit doldu')
         : a.read === false ? el('span', null, 'Okunuyor…')
+          // What this computer lacks first (`setup`): the sign-in is for after it.
+          : nw.where === 'here' && a.setup ? el('span', 'err', `Kurulum gerekli · ${({ claude: 'Claude Code', node: 'Node.js', adapter: 'bağdaştırıcı' })[a.setup.what] || a.setup.what}`)
           : !a.signedIn ? el('span', 'err', a.expired ? 'Oturum kapalı · süresi doldu' : 'Oturum kapalı')
             // A zero balance is said as it is, with what still works; the card stays usable.
             : a.noCredit ? el('span', null, a.balance || 'Bakiye 0 · ücretsiz modeller kullanılabilir')
@@ -1400,7 +1402,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if (!out && !need) { go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘⏎' : 'Ctrl+⏎')])); }
     go.disabled = nw.busy || !nw.account;
     foot.append(job, el('span', 'grow'));
-    if (nw.error) { foot.append(el('span', 'err', nw.error)); } else if (need) { const st = el('div', 'err fa-setup-step', need.text); if (need.command) { st.append(el('pre', 'fa-cmd', need.command)); } foot.append(st); } else if (out) { foot.append(el('span', 'err', 'Bu hesabın oturumu kapalı.')); }
+    if (nw.error) { foot.append(el('span', 'err', nw.error)); } else if (need) { const st = el('div', 'err fa-setup-step', need.text); if (need.command) { const box = el('div', 'fa-cmd-box'); const cp = el('button', 'copy', 'Kopyala'); cp.type = 'button'; cp.setAttribute('aria-label', 'Komutu kopyala'); box.append(el('pre', 'fa-cmd', need.command), cp); st.append(box); } foot.append(st); } else if (out) { foot.append(el('span', 'err', 'Bu hesabın oturumu kapalı.')); }
     foot.append(name, btn('Vazgeç', '', closeNew), go);
     modal.append(foot);
     const keep = document.activeElement && scrim.contains(document.activeElement) ? document.activeElement.className : '';

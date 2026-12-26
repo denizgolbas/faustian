@@ -57,7 +57,9 @@ again. v2 itself (`main`) is not touched.
   computer lacks first (the shell pane's, in the hub's order: `claude` while signed out,
   Node.js, the adapter) gets that step on the foot (`.fa-setup-step`, its command on its own,
   `.fa-cmd`) and "Yeniden denetle" (`newSetupCheck`) in place of "Giriş yap" or "Başlat"; ⌘⏎
-  starts nothing then. v2's dialog only knew a signed-out account.
+  starts nothing then. v2's dialog only knew a signed-out account. The command has a
+  "Kopyala" beside it (`.fa-cmd-box > button.copy`, "Komutu kopyala" to a reader; shell/dialog.js
+  copies), and the account's card says "Kurulum gerekli · <the step>" in place of "Oturum kapalı".
 - `areas/ajanlar.js`, the new agent dialog's account card: after "Boşta" (or how many agents
   work), "son okuma HH:MM" when the use its bars show (`usageSeen`, what the account's agents
   last said of its rate limit) was said more than 10 minutes ago. The bars cannot say how old

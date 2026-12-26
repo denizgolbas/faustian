@@ -54,3 +54,44 @@
     if ((m.op === "newAgent" && m.data && m.data.home === true) || (m.op === "newPlace" && m.home === true)) pickHome();
   });
 })();
+
+// The new agent dialog's command to install what is lacking (v2's ajanlar.js draws it with a
+// "Kopyala", as a chat's notice has): copied as it is, the web view's own copy (a hidden text box
+// selected, "copy" run within the click) with the async clipboard as the fallback, as the chat
+// page's (chat-compat.js). The button says "Kopyalandı" for a moment, and a reader is told so
+// (`#fa-live`, shell/a11y.js): focus is on the button, whose name stays "Komutu kopyala".
+(() => {
+  // (The box is put in the dialog, which keeps the focus in itself.)
+  const copy = (text, at) => {
+    const back = document.activeElement;
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.setAttribute("readonly", "");
+    Object.assign(box.style, { position: "fixed", opacity: "0", pointerEvents: "none" });
+    at.append(box);
+    box.focus();
+    box.select();
+    let done = false;
+    try {
+      done = document.execCommand("copy");
+    } catch (_) {
+      done = false;
+    }
+    box.remove();
+    if (back && typeof back.focus === "function") back.focus();
+    if (!done && navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+  };
+  document.addEventListener("click", (e) => {
+    const b = e.target instanceof Element && e.target.closest(".na-modal .fa-setup-step .fa-cmd-box > button.copy");
+    if (!b) return;
+    const pre = b.parentElement.querySelector(".fa-cmd");
+    if (!pre || !pre.textContent) return;
+    copy(pre.textContent, b.closest(".na-modal") || document.body);
+    b.textContent = "Kopyalandı";
+    const live = document.getElementById("fa-live");
+    if (live) live.textContent = "Kopyalandı";
+    setTimeout(() => {
+      if (b.isConnected) b.textContent = "Kopyala";
+    }, 1500);
+  });
+})();
