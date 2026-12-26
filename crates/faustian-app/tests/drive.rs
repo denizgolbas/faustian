@@ -3795,9 +3795,10 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
 
 /// The new agent dialog's work mode ("Çalışma şekli") is the one the new chat starts in: "Önce
 /// plan" starts in Claude Code's plan mode (the hub sets it before the first message, so the
-/// first turn already runs in it), "Her şeyi sor" in its default one. The dialog does not
-/// show "Otomatik" (app.css: the hub would not start in it), for Claude nor for another tool;
-/// what the hub does with a chat asked for in it is faustiand's to test.
+/// first turn already runs in it), "Her şeyi sor" in its default one: each mode it shows. The
+/// dialog does not show "Otomatik" nor "Düzenlemeleri onayla" (app.css: they act without asking,
+/// so the hub would not start in them), for Claude nor for another tool; what the hub does with
+/// a chat asked for in one is faustiand's to test.
 #[test]
 fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
     let s = Scratch::new();
@@ -3815,8 +3816,9 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
             )?;
             assert_eq!(pressed, "pressed");
             r.event("new_agent_dialog", after)?;
-            // The modes shown: no "Otomatik", for Claude (four in v2's markup) and for another
-            // tool (two: v2 draws "Her şeyi sor" and "Otomatik" only; a copy of its markup).
+            // The modes shown: no "Otomatik" nor "Düzenlemeleri onayla", for Claude (four in v2's
+            // markup) and for another tool (two: v2 draws "Her şeyi sor" and "Otomatik" only; a
+            // copy of its markup).
             let shown = shell(
                 "const shown = (sg) => [...sg.querySelectorAll(':scope > a')]\
                    .filter(a => getComputedStyle(a).display !== 'none')\
@@ -3833,10 +3835,7 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
             )?;
             assert_eq!(
                 shown,
-                json!([
-                    ["Her şeyi sor", "Düzenlemeleri onayla", "Önce plan"],
-                    ["Her şeyi sor"]
-                ]),
+                json!([["Her şeyi sor", "Önce plan"], ["Her şeyi sor"]]),
                 "the dialog shows a mode the hub does not start in"
             );
             let picked = shell(&format!(
@@ -3869,8 +3868,6 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
         // (Streamed: what is drawn may stop in the middle of the word, so the whole one.)
         drawn(&r, "[mode=plan ")
             .map_err(|e| format!("the first turn does not run in plan mode: {e}"))?;
-        // (Not "Düzenlemeleri onayla": the hub does not start in it for now, as it does not in
-        // "Otomatik"; asked of the coordinator.)
         start_in("Her şeyi sor", "options? sor")?;
         drawn(&r, "[mode=default ")
             .map_err(|e| format!("the first turn does not run in the default mode: {e}"))?;
