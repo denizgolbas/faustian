@@ -44,8 +44,13 @@
 /* The hub's refusal of the name (rowmenu.js), under the box it was typed in. */
 .fa-rename .fa-why:not(:empty) { margin-top: 8px; font-size: 12px; color: var(--err); }
 
-/* The first screen while no account is signed in (firstrun.js): the sign-in command, to copy. */
+/* The first screen while no account is signed in (firstrun.js): the sign-in command, to copy.
+   Before it, while something an agent runs on is missing (`fa-setup`): each with its command. */
 #root .none.fa-signin { max-width: 560px; }
+#root .none.fa-setup .fa-need { margin-top: 12px; text-align: left; }
+#root .none.fa-setup .fa-more,
+#root .none.fa-setup .fa-then { margin-top: 4px; font-size: 12px; color: var(--tx3); user-select: text; -webkit-user-select: text; }
+#root .none.fa-setup .fa-then { margin-top: 14px; }
 #root .none.fa-signin .fa-cmd {
   margin: 4px 0 0;
   padding: 8px 12px;
