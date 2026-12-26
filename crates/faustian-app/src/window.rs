@@ -744,8 +744,9 @@ impl AppWindow {
                     report("chat_hidden", json!({"ms": ms(self.started), "chat": chat}));
                 }
             }
-            // A call on a chat was answered; an error shows in the status line, but a rename's
-            // answer goes to the shell page, whose rename box says a refusal where it was typed.
+            // A call on a chat was answered. The shell page says a refusal, read out: a rename's
+            // in its rename box (which waits for the answer either way), any other in an alert
+            // line. Neither goes to the top bar's status line, nor shows the op's name.
             PaneApp::Called {
                 method,
                 chat,
@@ -755,13 +756,15 @@ impl AppWindow {
                     "chat_call",
                     json!({"method": method, "chat": chat, "error": error}),
                 );
-                if method == "chat.rename" {
-                    if let Some(shell) = &self.shell {
-                        let answer = shell::rename_answer(&chat, error.as_deref());
-                        shell.island.post(&answer.to_page_script());
-                    }
-                } else if let Some(why) = error {
-                    self.status = format!("{method}: {why}");
+                let answer = if method == "chat.rename" {
+                    Some(shell::rename_answer(&chat, error.as_deref()))
+                } else {
+                    error
+                        .as_deref()
+                        .map(|why| shell::call_refused(method, &chat, why))
+                };
+                if let (Some(answer), Some(shell)) = (answer, &self.shell) {
+                    shell.island.post(&answer.to_page_script());
                 }
             }
             // "Giriş yap": the pane shows the hub's sign-in command in the dialog, on a line to
