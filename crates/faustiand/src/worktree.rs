@@ -120,6 +120,91 @@ pub fn make(folder: &Path, root: &Path, n: u64) -> Result<Made, Notice> {
     })
 }
 
+/// A worktree the hub made, as `places.list` says it (only read; nothing is removed).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Kept {
+    pub folder: PathBuf,
+    /// Its branch; empty when its HEAD is detached.
+    pub branch: String,
+    /// The repository it is a worktree of (its main folder).
+    pub repo: PathBuf,
+    /// Changes not committed (untracked files too).
+    pub uncommitted: bool,
+    /// Commits on its HEAD no other branch (or remote branch) has: work only it keeps.
+    pub unmerged: u64,
+}
+
+/// The worktrees under `root` the hub made ([`make`]), by name: each folder there that git
+/// takes for a worktree (a folder that is no longer one is left out). Read with git, nothing
+/// written.
+pub fn list(root: &Path) -> Vec<Kept> {
+    let Ok(dir) = std::fs::read_dir(root.join("worktrees")) else {
+        return Vec::new();
+    };
+    let mut folders: Vec<PathBuf> = dir
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    folders.sort();
+    folders.into_iter().filter_map(|f| kept(&f)).collect()
+}
+
+fn kept(folder: &Path) -> Option<Kept> {
+    let run = |args: &[&str]| -> Option<String> {
+        let out = git().arg("-C").arg(folder).args(args).output().ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    // Its own top, so a folder inside another repository is not taken for one.
+    let top = run(&["rev-parse", "--show-toplevel"])?;
+    let same = |a: &Path, b: &Path| {
+        std::fs::canonicalize(a)
+            .ok()
+            .is_some_and(|a| Some(a) == std::fs::canonicalize(b).ok())
+    };
+    if !same(Path::new(top.trim()), folder) {
+        return None;
+    }
+    let status = run(&["status", "--porcelain=v2", "--branch"])?;
+    let branch = status
+        .lines()
+        .find_map(|l| l.strip_prefix("# branch.head "))
+        .filter(|b| *b != "(detached)")
+        .unwrap_or_default()
+        .to_string();
+    let uncommitted = status.lines().any(|l| !l.starts_with('#'));
+    let mut others = vec![
+        "rev-list".to_string(),
+        "--count".into(),
+        "HEAD".into(),
+        "--not".into(),
+    ];
+    if !branch.is_empty() {
+        // With --branches, a name without refs/heads/.
+        others.push(format!("--exclude={branch}"));
+    }
+    others.extend(["--branches".into(), "--remotes".into()]);
+    let others: Vec<&str> = others.iter().map(String::as_str).collect();
+    let unmerged = run(&others)
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or(0);
+    let common = run(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let common = PathBuf::from(common.trim());
+    let repo = match common.file_name() {
+        Some(n) if n == ".git" => common.parent().map(Path::to_path_buf).unwrap_or(common),
+        _ => common,
+    };
+    Some(Kept {
+        folder: folder.to_path_buf(),
+        branch,
+        repo,
+        uncommitted,
+        unmerged,
+    })
+}
+
 fn branch_exists(top: &Path, branch: &str) -> bool {
     git()
         .arg("-C")

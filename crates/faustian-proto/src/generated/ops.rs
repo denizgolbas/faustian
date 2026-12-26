@@ -402,6 +402,9 @@ pub struct PlacesListArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlacesListData {
     pub places: Vec<PlacesListDataPlaces>,
+    /// The worktrees the hub made (under its data root), by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktrees: Option<Vec<PlacesListDataWorktrees>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -420,6 +423,22 @@ pub struct PlacesListDataPlaces {
     /// When a chat last worked in it (ms since the epoch); 0 for a found repository.
     #[serde(rename = "lastUsed")]
     pub last_used: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacesListDataWorktrees {
+    /// The worktree's folder, a full path.
+    pub folder: String,
+    /// Its branch; empty when its HEAD is detached.
+    pub branch: String,
+    /// The repository it is a worktree of (its main folder).
+    pub repo: String,
+    /// Open chats working in it.
+    pub chats: u64,
+    /// It has changes not committed (untracked files too).
+    pub uncommitted: bool,
+    /// Commits on its HEAD that no other branch or remote branch has.
+    pub unmerged: u64,
 }
 
 /// `chat.setOption` arguments.
@@ -2928,7 +2947,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the new agent dialog's folder list only"),
-        description: "The folders to start an agent in, as the new agent dialog offers them: those the hub's chats worked in (open or closed, still there), the most recently used first, then git repositories found one or two levels under the home's code folders (Projects, Code, src, dev, Developer, workspace, repos…; worktrees and hidden folders left out). Each says its branch and how many open chats work in it.",
+        description: "The folders to start an agent in, as the new agent dialog offers them: those the hub's chats worked in (open or closed, still there), the most recently used first, then git repositories found one or two levels under the home's code folders (Projects, Code, src, dev, Developer, workspace, repos…; worktrees and hidden folders left out). Each says its branch and how many open chats work in it. worktrees: the git worktrees the hub made for chats (agent.start worktree: true), whether or not a chat still works in them; only said, never removed: each with its branch, repository, open chats, and whether it keeps work no other place has (uncommitted changes, commits only its branch has).",
         args: &[
             ArgInfo { name: "limit", kind: "integer", required: false, cli: false, description: "At most this many (6 by default)." },
         ],

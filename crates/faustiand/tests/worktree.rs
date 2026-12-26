@@ -2,6 +2,7 @@
 //! repository, whose place and branch the hub picks (under its data root; `faustian/<repo>-<n>`
 //! from HEAD). The repository itself is left as it was: its working tree, its branch, and its
 //! hooks (they do not run). A folder in no repository is refused, and nothing is made.
+//! `places.list` says the worktrees the hub made, chat or none, and whether they keep work.
 //!
 //! Everything is in a scratch folder: the repository is made here, HOME is an empty folder,
 //! and git reads no user or system configuration.
@@ -88,6 +89,8 @@ async fn a_new_chat_can_work_in_a_new_worktree_the_hub_picks() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(repo.join("app")).unwrap();
     std::fs::write(repo.join("app/main.txt"), "hello\n").unwrap();
+    // What the stand-in agent may write where it works is not the user's work.
+    std::fs::write(repo.join(".gitignore"), "stub.pid\nloaded\n").unwrap();
     git(&home, &repo, &["init", "-q"]);
     git(&home, &repo, &["add", "."]);
     git(&home, &repo, &["commit", "-q", "-m", "first"]);
@@ -158,12 +161,60 @@ async fn a_new_chat_can_work_in_a_new_worktree_the_hub_picks() {
         root.path().join("worktrees").join("my-repo-2")
     );
 
+    let second = r["chat"].as_str().unwrap().to_string();
+
     // Without it: the folder itself, and no worktree in the answer.
     let r = start(&repo, false).await.unwrap();
     assert!(
         r.get("folder").is_none() && r.get("branch").is_none(),
         "{r}"
     );
+
+    // places.list says the worktrees the hub made, and whether they keep work; it removes none.
+    let kept = || {
+        let c = &c;
+        async move {
+            let p = c.call_raw("places.list", json!({})).await.unwrap();
+            p["worktrees"].as_array().expect("worktrees").clone()
+        }
+    };
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap();
+    let w = kept().await;
+    assert_eq!(w.len(), 2, "{w:?}");
+    for (row, n) in w.iter().zip([1, 2]) {
+        let folder = root.path().join("worktrees").join(format!("my-repo-{n}"));
+        assert_eq!(row["folder"], json!(folder.to_string_lossy()), "{row}");
+        assert_eq!(row["branch"], format!("faustian/my-repo-{n}"), "{row}");
+        assert_eq!(real(Path::new(row["repo"].as_str().unwrap())), real(&repo));
+        assert_eq!(
+            (&row["chats"], &row["uncommitted"], &row["unmerged"]),
+            (&json!(1), &json!(false), &json!(0)),
+            "{row}"
+        );
+    }
+    let one = root.path().join("worktrees/my-repo-1");
+    let two = root.path().join("worktrees/my-repo-2");
+    std::fs::write(one.join("app/new.txt"), "draft\n").unwrap();
+    std::fs::write(two.join("done.txt"), "done\n").unwrap();
+    git(&home, &two, &["add", "done.txt"]);
+    git(&home, &two, &["commit", "-q", "-m", "work"]);
+    c.call_raw("chat.forget", json!({"chat": second}))
+        .await
+        .unwrap();
+    let w = kept().await;
+    assert_eq!(
+        (&w[0]["uncommitted"], &w[0]["unmerged"]),
+        (&json!(true), &json!(0)),
+        "a file not committed: {}",
+        w[0]
+    );
+    assert_eq!(
+        (&w[1]["chats"], &w[1]["uncommitted"], &w[1]["unmerged"]),
+        (&json!(0), &json!(false), &json!(1)),
+        "its chat forgotten, a commit only its branch has: {}",
+        w[1]
+    );
+    assert!(two.join("done.txt").is_file(), "nothing is removed");
 
     // In no repository: refused with a code, and no chat and no worktree made.
     let before = c.call_raw("chats.list", json!({})).await.unwrap();
