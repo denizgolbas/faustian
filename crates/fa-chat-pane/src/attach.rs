@@ -239,4 +239,43 @@ mod tests {
         assert_eq!(decoded_len("AA*A"), None);
         assert_eq!(decoded_len(""), None);
     }
+
+    /// An image is read without being taken (for a call that may fail), taken once, and named
+    /// once however often its token comes; only the page's requests are answered.
+    #[test]
+    fn an_image_is_read_kept_and_taken_once() {
+        let mut a = Attachments::default();
+        let ask = |t: &str, b: Value| Envelope::request(t, 1, Some(b));
+        let begun = a
+            .answer(&ask(
+                "attach.begin",
+                json!({"name": "a.png", "mime": "image/png", "size": 1}),
+            ))
+            .unwrap();
+        let token = begun.b.unwrap()["token"].as_str().unwrap().to_string();
+        assert_eq!(a.name(&token), Some("a.png"));
+        let chunk = json!({"token": token, "seq": 0, "data": "AQ=="});
+        assert_eq!(
+            a.answer(&ask("attach.chunk", chunk)).unwrap().ok,
+            Some(true)
+        );
+        // An event, or another request, is not this one's to answer.
+        let event = Envelope::event("attach.end", Some(json!({"token": token})));
+        assert!(a.answer(&event).is_none());
+        assert!(a.answer(&ask("chat.send", json!({}))).is_none());
+        assert_eq!(a.get(&[&token]), Vec::<Value>::new(), "not whole yet");
+        let end = a
+            .answer(&ask("attach.end", json!({"token": token})))
+            .unwrap();
+        assert_eq!(end.ok, Some(true));
+        let image = json!({"name": "a.png", "mimeType": "image/png", "data": "AQ=="});
+        assert_eq!(a.get(&[&token, &token]), vec![image.clone()]);
+        assert_eq!(a.len(), 1, "read, still kept");
+        assert_eq!(a.take(&[&token, "nope"]), vec![image]);
+        assert!(a.is_empty() && a.take(&[&token]).is_empty());
+        let late = a
+            .answer(&ask("attach.end", json!({"token": token})))
+            .unwrap();
+        assert_eq!(late.ok, Some(false));
+    }
 }
