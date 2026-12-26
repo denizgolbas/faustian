@@ -1545,6 +1545,16 @@ fn from_a_bare_computer(w: &Words) {
                     "{step}"
                 );
                 text_in(d, "shell", "#fa-alert", "Claude Code kurulmalı")?;
+                // Its "Kopyala", named by what it copies, takes Enter (a focused button's
+                // click), and a reader is told it copied.
+                assert_eq!(
+                    d.shell(
+                        "const b = document.querySelector('.na-modal .fa-setup-step button.copy'); \
+                         if (!b) return null; b.focus(); b.click(); return b.getAttribute('aria-label');"
+                    )?,
+                    "Komutu kopyala"
+                );
+                text_in(d, "shell", "#fa-live", "Kopyalandı")?;
                 assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
                 d.there("shell", "body:not(:has(.na-modal:not([hidden])))")?;
             }

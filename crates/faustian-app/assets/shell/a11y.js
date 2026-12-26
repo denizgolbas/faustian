@@ -221,6 +221,17 @@
         set(el, "aria-label", clean((hint || {}).textContent));
       }
     }
+    // An account's card is one choice (a radio, whose parts a reader does not go into): its
+    // name says what the card shows, its bars with what they are of ("5 saat %80", "hafta
+    // %40", v2's header says "çubuklar: 5 saat · hafta" only once), not two bare numbers.
+    for (const card of modal.querySelectorAll(".nacc")) {
+      const bars = Array.from(card.querySelectorAll(":scope > .b > .bw")).map((w, i) => {
+        const pc = w.querySelector(".pc");
+        return pc && !pc.classList.contains("none") && w.getClientRects().length ? `${i === 0 ? "5 saat" : "hafta"} ${clean(pc.textContent)}` : "";
+      });
+      const name = [textOf(card, ".t .ell"), textOf(card, ".t .pl"), ...bars, textOf(card, ".m"), card.querySelector(".best") ? "en boş" : ""];
+      set(card, "aria-label", name.filter(Boolean).join(", "));
+    }
     for (const el of modal.querySelectorAll(".accs, .where")) {
       const section = el.closest(".nsec");
       set(el, "role", "radiogroup");
