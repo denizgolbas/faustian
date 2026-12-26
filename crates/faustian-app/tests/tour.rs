@@ -396,18 +396,20 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         assert_eq!(rows(d)?.1.as_deref(), Some("Chat 2"));
         text_in(d, "chat", "#log", "echo: ikinci")?;
 
-        // 11. The window is made smaller, then closed with its close button.
-        d.call("window.resize", json!({"w": 1000.0, "h": 700.0}))?;
+        // 11. The window is made smaller, then closed with its close button. (900 × 600 fits
+        // the smallest screen a test runs on, CI's 1024 × 681 under the menu bar, with the
+        // title bar: a window that does not fit its screen is opened smaller the next time.)
+        d.call("window.resize", json!({"w": 900.0, "h": 600.0}))?;
         let mut at = Value::Null;
         for _ in 0..500 {
             at = d.call("window.place", json!({}))?;
-            if at["w"].as_f64() == Some(1000.0) {
+            if at["w"].as_f64() == Some(900.0) {
                 break;
             }
         }
         assert_eq!(
             (at["w"].as_f64(), at["h"].as_f64()),
-            (Some(1000.0), Some(700.0)),
+            (Some(900.0), Some(600.0)),
             "{at}"
         );
         Ok(())
@@ -427,7 +429,7 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         let at = d.call("window.place", json!({}))?;
         assert_eq!(
             (at["w"].as_f64(), at["h"].as_f64()),
-            (Some(1000.0), Some(700.0)),
+            (Some(900.0), Some(600.0)),
             "{at}"
         );
         d.there("shell", "#root .inbox .list > .it.on")?;
@@ -1242,6 +1244,17 @@ fn handed_over_with_a_summary(w: &Words) {
             said.contains(&format!("Chat 2{}", w.no_summary)),
             "the new chat says who summarizes: {said:?}"
         );
+        // Its first message, the old chat's words, is answered, and its agent lives on: what
+        // ended the old chat's agent ("exit") ends nothing here.
+        d.there("chat", "#log > .step > .md")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        assert_eq!(
+            d.chat("return document.querySelectorAll('#log > .notice.fa-failed').length;")?,
+            0,
+            "the chat that took over failed"
+        );
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 3")?;
+        d.there("shell", "#root .inbox .list > .it.on .l3:not(:has(.dot))")?;
         no_turkish_left(d, w, "in a chat that took another over")?;
         Ok(())
     });
