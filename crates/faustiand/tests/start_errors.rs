@@ -357,6 +357,19 @@ async fn a_bare_computer_hears_of_claude_then_node_then_the_adapter_then_the_sig
     };
     assert!(n["text"].as_str().unwrap().contains(node), "{n}");
     only(n, node);
+    // Not found: it says where it was looked for, the version managers' folders too.
+    let looked = n["args"]["looked"].as_str().unwrap();
+    assert!(
+        looked.starts_with("PATH, ") && looked.contains("nvm"),
+        "{n}"
+    );
+    assert!(
+        n["text"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("Looked in: {looked}.")),
+        "{n}"
+    );
 
     program(&bin, "node");
     c.call_raw("chat.send", json!({"chat": chat, "text": "two"}))
@@ -372,6 +385,7 @@ async fn a_bare_computer_hears_of_claude_then_node_then_the_adapter_then_the_sig
         n["args"]["command"].as_str().unwrap().starts_with(npm),
         "{n}"
     );
+    assert_eq!(n["args"]["looked"], "", "not a program on PATH: {n}");
     only(n, npm);
 
     adapter(&adapters);

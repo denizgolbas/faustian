@@ -435,14 +435,19 @@ fn setup_needed(root: &Path, account: &str) -> Option<Notice> {
         "node" => "Node.js (`node`) was not found; Claude Code's adapter runs on it.",
         _ => "Claude Code's ACP adapter is not installed.",
     };
+    let looked = need
+        .looked
+        .map(|l| format!(" Looked in: {l}."))
+        .unwrap_or_default();
     Some(Notice::new(
         "setup_needed",
         json!({
             "what": need.what,
             "command": need.command.clone().unwrap_or_default(),
             "url": need.url.unwrap_or_default(),
+            "looked": need.looked.unwrap_or_default(),
         }),
-        then_again(&format!("{what} {how}")),
+        then_again(&format!("{what} {how}.{looked}")),
     ))
 }
 
