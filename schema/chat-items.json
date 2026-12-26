@@ -778,6 +778,13 @@
           },
           "description": "How many attachments each of queued has, by place (as long as queued); absent when none has any. A waiting message with attachments goes as its own turn: chat.steer does not take it into a running one."
         },
+        "queuedSteerable": {
+          "type": "array",
+          "items": {
+            "type": "boolean"
+          },
+          "description": "Whether chat.steer takes each of queued into a running turn, by place (as long as queued); absent when it takes each. One with attachments, or another agent's message (a user item with from), goes as its own turn: steering it is REFUSED."
+        },
         "commands": {
           "type": "array",
           "description": "The agent's slash commands (ACP available_commands_update), as it last said, without login and logout; empty while no agent runs or before it says.",

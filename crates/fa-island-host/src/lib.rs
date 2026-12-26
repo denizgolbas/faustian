@@ -43,9 +43,27 @@
 //! other. `island.set_visible(false)` hides one that is still in the layout.
 //!
 //! Dropping an [`Island`] destroys its web view.
+//!
+//! # Files dropped on an island
+//!
+//! A page only learns the name and the bytes of a file dropped on it, never where the file
+//! is. An island made from a [`Spec`] with [`Spec::with_file_drops`] gets the paths instead:
+//! when files are dropped on it, the drop is taken (the page gets no `drop` event) and a
+//! [`FileDrop`] with the paths and the place is queued for the window, which takes it like
+//! the inbox (`drops.take()`) and tells the page. Everything else stays the page's: a drag
+//! of text or of an image from a web page is not touched, and while files are dragged over
+//! the island the page still sees the drag come in and move. It sees neither the drop nor
+//! the drag leave, so a page that marks where the file will land must take the mark off
+//! when the window tells it about the drop.
+//!
+//! macOS and Linux only. On Windows wry's drag handler turns the page's own HTML drag and
+//! drop off altogether (text included), so the host does not bind it there: a `Spec` with
+//! file drops behaves like one without, the page gets the drop as before and the file
+//! goes on as data. A `Spec` without file drops behaves as before on every OS.
 
 use std::{
     borrow::Cow,
+    path::PathBuf,
     rc::Rc,
     sync::{Arc, Mutex, MutexGuard},
     time::Instant,
@@ -112,6 +130,53 @@ impl Reports {
 /// What a window holds: `Rc::default()` makes one, a clone is the same inbox.
 pub type Inbox = Rc<Reports>;
 
+/// Files dropped on an island from outside the app: where they are, and where on the page
+/// they were dropped (CSS pixels from the page's top left corner).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileDrop {
+    pub paths: Vec<PathBuf>,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// The file drops of one island, oldest first. Like [`Reports`], the engine may add to it
+/// from its own thread, and a clone is the same list: the window keeps one and gives the
+/// island's [`Spec`] the other ([`Spec::with_file_drops`]).
+#[derive(Debug, Clone, Default)]
+pub struct FileDrops(Arc<Mutex<Vec<FileDrop>>>);
+
+impl FileDrops {
+    /// Everything dropped since the last call, oldest first.
+    pub fn take(&self) -> Vec<FileDrop> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    // (Windows binds no drag handler: nothing adds to the list there.)
+    #[cfg_attr(windows, allow(dead_code))]
+    fn push(&self, drop: FileDrop) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).push(drop);
+    }
+}
+
+/// What the host does with a drag over an island that takes file drops (wry's drag handler:
+/// true takes the event from the page). Only a drop that carries files is taken, and queued;
+/// the drag coming in, moving and leaving, and a drop of anything else (text, an image of a
+/// web page: wry lists no path for them) are the page's.
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn dragged(drops: &FileDrops, event: wry::DragDropEvent) -> bool {
+    match event {
+        wry::DragDropEvent::Drop { paths, position } if !paths.is_empty() => {
+            drops.push(FileDrop {
+                paths,
+                x: position.0,
+                y: position.1,
+            });
+            true
+        }
+        _ => false,
+    }
+}
+
 /// The page an island shows: its start URL, its files, its navigation rule, its CSP.
 ///
 /// `start` comes from `s1_bridge::origin::start_url` (it is spelled per OS); `serve` gets
@@ -125,6 +190,9 @@ pub struct Spec {
     /// page's own variant of it (v2's pages set `style="…"` attributes). Whatever it is, it
     /// must keep `default-src 'none'` and `connect-src 'none'` ([`csp_of`]).
     pub csp: &'static str,
+    /// Where the files dropped on this island go, if the window wants their paths
+    /// ([`Spec::with_file_drops`]; macOS and Linux). None: a drop is the page's, as ever.
+    pub drops: Option<FileDrops>,
 }
 
 impl Spec {
@@ -135,7 +203,15 @@ impl Spec {
             serve,
             allow,
             csp: origin::CSP,
+            drops: None,
         }
+    }
+
+    /// The same page, with files dropped on it taken by the host and queued in `drops` with
+    /// their paths (see the crate's "Files dropped on an island"; not on Windows).
+    pub fn with_file_drops(mut self, drops: &FileDrops) -> Self {
+        self.drops = Some(drops.clone());
+        self
     }
 }
 
@@ -339,6 +415,82 @@ style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'none'";
             let hit = respond(&spec, &spec.start);
             assert_eq!(hit.headers()[header::CONTENT_SECURITY_POLICY], origin::CSP);
         }
+    }
+
+    /// Files dropped on an island that takes them: the drop is the host's and is queued with
+    /// its paths and its place; the queue is shared with the window's clone and is emptied
+    /// by taking.
+    #[test]
+    fn a_drop_of_files_is_taken_and_queued_with_its_paths_and_place() {
+        use wry::DragDropEvent as Drag;
+        let window = FileDrops::default();
+        let spec = spec().with_file_drops(&window);
+        let drops = spec.drops.as_ref().expect("the spec takes file drops");
+        let files = vec![PathBuf::from("/tmp/a b.txt"), PathBuf::from("/tmp/ç.png")];
+        assert!(dragged(
+            drops,
+            Drag::Drop {
+                paths: files.clone(),
+                position: (40, 300)
+            }
+        ));
+        assert!(dragged(
+            drops,
+            Drag::Drop {
+                paths: vec![PathBuf::from("/tmp/c")],
+                position: (1, 2)
+            }
+        ));
+        assert_eq!(
+            window.take(),
+            [
+                FileDrop {
+                    paths: files,
+                    x: 40,
+                    y: 300
+                },
+                FileDrop {
+                    paths: vec![PathBuf::from("/tmp/c")],
+                    x: 1,
+                    y: 2
+                }
+            ]
+        );
+        assert!(window.take().is_empty());
+    }
+
+    /// What is not a drop of files stays the page's: the drag coming in (files or not),
+    /// moving and leaving, and a drop that carries no file (text, an image of a web page).
+    #[test]
+    fn everything_but_a_drop_of_files_is_left_to_the_page() {
+        use wry::DragDropEvent as Drag;
+        let drops = FileDrops::default();
+        let file = vec![PathBuf::from("/tmp/a.txt")];
+        for event in [
+            Drag::Enter {
+                paths: file,
+                position: (5, 5),
+            },
+            Drag::Enter {
+                paths: vec![],
+                position: (5, 5),
+            },
+            Drag::Over { position: (6, 7) },
+            Drag::Leave,
+            Drag::Drop {
+                paths: vec![],
+                position: (6, 7),
+            },
+        ] {
+            assert!(!dragged(&drops, event.clone()), "{event:?}");
+        }
+        assert!(drops.take().is_empty());
+    }
+
+    /// A page that did not ask for file drops has no queue: the host binds no drag handler.
+    #[test]
+    fn a_spec_takes_no_file_drops_unless_asked() {
+        assert!(spec().drops.is_none());
     }
 
     #[test]

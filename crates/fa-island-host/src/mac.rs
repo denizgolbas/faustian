@@ -22,7 +22,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use s1_bridge::origin::SCHEME;
 use wry::{NewWindowResponse, WebView, WebViewBuilder, WebViewExtMacOS, WryWebView};
 
-use crate::{Inbox, Spec, message, navigation, new_window, respond};
+use crate::{FileDrops, Inbox, Spec, dragged, message, navigation, new_window, respond};
 
 /// One island: its web view and the element that shows it.
 pub struct Island {
@@ -32,6 +32,9 @@ pub struct Island {
     /// Put this in the window's layout where the island belongs. A view that is not in the
     /// layout is not shown.
     pub view: NativeView,
+    /// Where files dropped on this island go, if it takes them (`Spec::with_file_drops`).
+    #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
+    drops: Option<FileDrops>,
 }
 
 impl Island {
@@ -64,9 +67,10 @@ impl Island {
         cx: &mut App,
     ) -> anyhow::Result<Self> {
         let start = spec.start.clone();
+        let drops = spec.drops.clone();
         let (files, rule) = (spec.clone(), spec);
         let (nav, popups, messages) = (inbox.clone(), inbox.clone(), inbox);
-        let webview = WebViewBuilder::new()
+        let mut builder = WebViewBuilder::new()
             .with_focused(false)
             .with_visible(true)
             .with_incognito(true)
@@ -84,8 +88,13 @@ impl Island {
                 let from = request.uri().to_string();
                 message(&messages, from, request.into_body());
             })
-            .with_url(start)
-            .build_as_child(&*window)?;
+            .with_url(start);
+        // Only an island that asked for file drops gets wry's drag handler: without one a
+        // drag is WebKit's alone, as before.
+        if let Some(drops) = drops.clone() {
+            builder = builder.with_drag_drop_handler(move |event| dragged(&drops, event));
+        }
+        let webview = builder.build_as_child(&*window)?;
         let wk = webview.webview();
         // wry put the view inside GPUI's NSView; NativeView wants it outside any hierarchy.
         wk.removeFromSuperview();
@@ -98,7 +107,20 @@ impl Island {
             webview,
             _wk: wk,
             view,
+            drops,
         })
+    }
+
+    /// TEST ONLY: what the engine's drag handler does when `paths` are dropped at `x`, `y`
+    /// of the page, without a mouse. True when the island took the drop (it takes file drops
+    /// and `paths` is not empty); the engine's own delivery of a real drag is not part of it.
+    #[cfg(feature = "test-hooks")]
+    pub fn drop_for_test(&self, paths: Vec<std::path::PathBuf>, x: i32, y: i32) -> bool {
+        let drop = wry::DragDropEvent::Drop {
+            paths,
+            position: (x, y),
+        };
+        self.drops.as_ref().is_some_and(|d| dragged(d, drop))
     }
 
     /// Hands the page one script (a bridge envelope's `to_page_script`). False when the

@@ -21,7 +21,7 @@ use gpui::{
 use crate::linux::Web;
 #[cfg(windows)]
 use crate::win::Web;
-use crate::{Inbox, PhysRect, Spec};
+use crate::{FileDrops, Inbox, PhysRect, Spec};
 
 type Done = Box<dyn Fn(String) + Send + 'static>;
 
@@ -46,6 +46,16 @@ impl Waiting {
         for call in self.calls {
             each(call);
         }
+    }
+}
+
+/// The file drops an island of this OS really takes: the spec's on Linux, none on Windows,
+/// where the drag handler is not bound (see `win`).
+fn bound_drops(spec: &Spec) -> Option<FileDrops> {
+    if cfg!(windows) {
+        None
+    } else {
+        spec.drops.clone()
     }
 }
 
@@ -81,6 +91,10 @@ impl IntoElement for View {
 /// One island on Windows or Linux: a web view that is a child window of the GPUI window.
 pub struct Island {
     state: Rc<RefCell<State>>,
+    /// Where files dropped on this island go, if it takes them (`Spec::with_file_drops`;
+    /// Linux only, see `win`).
+    #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
+    drops: Option<FileDrops>,
     /// Put this in the window's layout where the island belongs. The child window follows
     /// it, and is hidden after a draw that leaves it out.
     pub view: View,
@@ -100,6 +114,7 @@ impl Island {
         cx: &mut App,
     ) -> anyhow::Result<Self> {
         let state = Rc::new(RefCell::new(State::Starting(Waiting::default())));
+        let drops = bound_drops(&spec);
         let handle = window.window_handle();
         let weak = Rc::downgrade(&state);
         // The engine reports straight into the window's inbox, from whatever thread it has.
@@ -140,6 +155,7 @@ impl Island {
         Ok(Self {
             view: View(state.clone()),
             state,
+            drops,
         })
     }
 
@@ -151,12 +167,27 @@ impl Island {
         window: AnyWindowHandle,
         cx: &mut AsyncApp,
     ) -> anyhow::Result<Self> {
+        let drops = bound_drops(&spec);
         let web = Web::open(spec, (*inbox).clone(), window, cx)?;
         let state = Rc::new(RefCell::new(State::Live(web)));
         Ok(Self {
             view: View(state.clone()),
             state,
+            drops,
         })
+    }
+
+    /// TEST ONLY: what the engine's drag handler does when `paths` are dropped at `x`, `y`
+    /// of the page, without a mouse. True when the island took the drop (it takes file drops
+    /// and `paths` is not empty; never on Windows); the engine's own delivery of a real drag
+    /// is not part of it.
+    #[cfg(feature = "test-hooks")]
+    pub fn drop_for_test(&self, paths: Vec<std::path::PathBuf>, x: i32, y: i32) -> bool {
+        let drop = wry::DragDropEvent::Drop {
+            paths,
+            position: (x, y),
+        };
+        self.drops.as_ref().is_some_and(|d| crate::dragged(d, drop))
     }
 
     /// The island as an element ([`Island::view`], cloned).

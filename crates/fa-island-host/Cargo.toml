@@ -9,7 +9,10 @@ description = "The web island host shared by the app and the test scenes: one we
 # `smoke`: a try of the host with a real web view (`fa-island-host-smoke`, tests/smoke.rs). It
 # pulls in the GPUI application, so it is off in a normal build of the library.
 [features]
-smoke = ["dep:gpui_platform"]
+smoke = ["dep:gpui_platform", "test-hooks"]
+# TEST ONLY: `Island::drop_for_test`, a file drop without a mouse (the smoke try, a test
+# driver). A shipped build leaves it off.
+test-hooks = []
 
 [[bin]]
 name = "fa-island-host-smoke"

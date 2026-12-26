@@ -214,8 +214,12 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
     }
     let m = meta(&c, &chat).await;
     assert_eq!(
-        (&m["queued"], &m["queuedAttachments"]),
-        (&json!(["plain", "with"]), &json!([0, 2])),
+        (&m["queued"], &m["queuedAttachments"], &m["queuedSteerable"]),
+        (
+            &json!(["plain", "with"]),
+            &json!([0, 2]),
+            &json!([true, false])
+        ),
         "{m}"
     );
     serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(m).unwrap();
