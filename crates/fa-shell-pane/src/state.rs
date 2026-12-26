@@ -1201,7 +1201,8 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
         "handover_busy" => "Sohbet iş başında: turu bitince özetle devret, ya da şimdi dökümüyle \
                             devret."
             .to_string(),
-        _ => return None,
+        // A message's attachments: the chat pane's lines (a chat's page will say them too).
+        _ => return fa_chat_pane::notice::refused_in(lang, detail),
     })
 }
 
@@ -1406,6 +1407,11 @@ mod tests {
             Some(
                 "\"/w/x\" için yeni worktree açılamadı: fatal: a branch named 'f/1' already exists"
             )
+        );
+        // An attachment the hub refuses: the chat pane's line.
+        assert_eq!(
+            say("attachment_too_many", json!({"max": 10})).as_deref(),
+            Some("Bir mesajda en çok 10 ek olabilir.")
         );
         assert_eq!(
             say("handover_busy", json!({})).as_deref(),

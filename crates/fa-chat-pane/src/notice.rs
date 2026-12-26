@@ -22,6 +22,49 @@ pub fn for_page(item: &Value) -> Value {
     out
 }
 
+/// Why the hub refused a message's attachments (`chat.send`'s and `agent.start`'s error
+/// `detail {code, args}`), in `lang`: too many, a file that is gone, an image of a type the
+/// agents do not take, one that came broken, one too large, one that could not be kept. `None`
+/// for another code, an arg that is missing, and English: the hub's message stays.
+pub fn refused_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    let args = &detail["args"];
+    let s = |key: &str| args[key].as_str();
+    let mb = |key: &str| args[key].as_f64().map(|bytes| bytes / 1_048_576.0);
+    Some(match detail["code"].as_str()? {
+        "attachment_too_many" => {
+            format!("Bir mesajda en çok {} ek olabilir.", args["max"].as_u64()?)
+        }
+        "attachment_missing" => format!(
+            "\"{}\" dosyası yerinde yok (ya da tam yol değil); yeniden ekle.",
+            s("path")?
+        ),
+        "attachment_bad_type" => format!(
+            "\"{}\" türü {}; görsel PNG, JPEG, GIF ya da WebP olabilir. Onu dosya olarak ekle.",
+            s("name")?,
+            match s("mimeType")? {
+                "" => "belli değil",
+                t => t,
+            }
+        ),
+        "attachment_bad_data" => {
+            format!("\"{}\" görseli bozuk geldi; yeniden yapıştır.", s("name")?)
+        }
+        "attachment_too_large" => format!(
+            "\"{}\" görseli {:.1} MB; bir görsel en çok {:.0} MB olabilir.",
+            s("name")?,
+            mb("size")?,
+            mb("max")?
+        ),
+        "attachment_save_failed" => {
+            format!("\"{}\" görseli saklanamadı: {}", s("name")?, s("error")?)
+        }
+        _ => return None,
+    })
+}
+
 /// A message of the hub's own among the user's (its `label` says whose: "Handover", the request
 /// for a summary the old chat's agent gets), with that label in the user's language. The
 /// message itself is what the agent was told, as it was told.
@@ -326,6 +369,56 @@ mod tests {
             en(json!({"resetsAt": null})).as_deref(),
             Some("The account's usage limit is reached.")
         );
+    }
+
+    #[test]
+    fn a_refused_attachment_is_said_in_turkish_by_its_code() {
+        let say =
+            |code: &str, args: Value| refused_in(Lang::Tr, &json!({"code": code, "args": args}));
+        assert_eq!(
+            say("attachment_too_many", json!({"max": 10})).as_deref(),
+            Some("Bir mesajda en çok 10 ek olabilir.")
+        );
+        assert_eq!(
+            say("attachment_missing", json!({"path": "/w/a.txt"})).as_deref(),
+            Some("\"/w/a.txt\" dosyası yerinde yok (ya da tam yol değil); yeniden ekle.")
+        );
+        assert_eq!(
+            say(
+                "attachment_bad_type",
+                json!({"name": "a.bmp", "mimeType": "image/bmp"})
+            )
+            .as_deref(),
+            Some(
+                "\"a.bmp\" türü image/bmp; görsel PNG, JPEG, GIF ya da WebP olabilir. Onu dosya \
+                 olarak ekle."
+            )
+        );
+        assert_eq!(
+            say("attachment_bad_data", json!({"name": "a.png"})).as_deref(),
+            Some("\"a.png\" görseli bozuk geldi; yeniden yapıştır.")
+        );
+        assert_eq!(
+            say(
+                "attachment_too_large",
+                json!({"name": "a.png", "size": 6_815_744, "max": 5_242_880})
+            )
+            .as_deref(),
+            Some("\"a.png\" görseli 6.5 MB; bir görsel en çok 5 MB olabilir.")
+        );
+        assert_eq!(
+            say(
+                "attachment_save_failed",
+                json!({"name": "a.png", "error": "disk full"})
+            )
+            .as_deref(),
+            Some("\"a.png\" görseli saklanamadı: disk full")
+        );
+        // Another code, an arg that is missing, English: the hub's message.
+        assert_eq!(say("a_new_code", json!({})), None);
+        assert_eq!(say("attachment_too_large", json!({"name": "a.png"})), None);
+        let known = json!({"code": "attachment_too_many", "args": {"max": 10}});
+        assert_eq!(refused_in(Lang::En, &known), None);
     }
 
     #[test]

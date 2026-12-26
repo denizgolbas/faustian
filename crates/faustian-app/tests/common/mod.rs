@@ -37,29 +37,45 @@ impl Scratch {
         user
     }
 
-    /// The environment of every process a test starts: [`Scratch::user`] as its home (`HOME`,
-    /// `USERPROFILE`), and git kept off the user's and the system's settings. Nothing of who
-    /// runs the test is looked at (the adapter v2 installed in `~/.faustian`, `~/.gitconfig`,
-    /// the folders under the home). The app's hub, and the hub's git, inherit it.
+    /// The environment of every process a test starts, so that nothing of the machine it runs
+    /// on decides how it ends:
+    /// - the language: Turkish (`LC_ALL`, `LC_MESSAGES`, `LANG`), whatever the machine speaks;
+    ///   a test for another language gives its own after this;
+    /// - the home: [`Scratch::user`] (`HOME`, `USERPROFILE`), and git kept off the user's and
+    ///   the system's settings: nothing of who runs the test is looked at (the adapter v2
+    ///   installed in `~/.faustian`, `~/.gitconfig`, the folders under the home);
+    /// - the programs: nothing an agent runs on is installed (an empty program search and an
+    ///   empty adapters folder), whatever the machine has; a test that needs them gives
+    ///   [`Scratch::tools`] after this. The stand-in agent needs none.
+    ///
+    /// The app's hub, and the hub's git, inherit it.
     pub fn own_env(&self) -> Vec<(&'static str, std::ffi::OsString)> {
         let user = self.user();
         let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        let none = self.dir.path().join("none");
+        for dir in ["bin", "adapters"] {
+            std::fs::create_dir_all(none.join(dir)).unwrap();
+        }
         vec![
+            ("LC_ALL", "tr_TR.UTF-8".into()),
+            ("LC_MESSAGES", "tr_TR.UTF-8".into()),
+            ("LANG", "tr_TR.UTF-8".into()),
             ("HOME", user.clone().into()),
             ("USERPROFILE", user.clone().into()),
             ("XDG_CONFIG_HOME", user.join(".config").into()),
             ("GIT_CONFIG_GLOBAL", null.into()),
             ("GIT_CONFIG_NOSYSTEM", "1".into()),
+            ("FAUSTIAN_TEST_PROGRAM_DIRS", none.join("bin").into()),
+            ("FAUSTIAN_ACP_ADAPTERS", none.join("adapters").into()),
         ]
     }
 
     /// What an agent runs on, as installed for this test, and the environment that makes the
     /// hub find it there and nowhere else: files the program search takes for `node` and
-    /// `claude` (never run) and the adapter's entry point, as npm puts it. For a test on the
-    /// real agent's path (no stand-in) that is not about what is missing.
-    #[cfg(unix)]
+    /// `claude` (never run; `.exe` on Windows, where the search asks for that) and the
+    /// adapter's entry point, as npm puts it. For a test on the real agent's path (no stand-in)
+    /// that is not about what is missing.
     pub fn tools(&self) -> Vec<(&'static str, std::ffi::OsString)> {
-        use std::os::unix::fs::PermissionsExt;
         let bin = self.dir.path().join("bin");
         let adapters = self.dir.path().join("adapters");
         let dist = adapters.join("node_modules/@agentclientprotocol/claude-agent-acp/dist");
@@ -67,9 +83,17 @@ impl Scratch {
         std::fs::create_dir_all(&dist).unwrap();
         std::fs::write(dist.join("index.js"), "").unwrap();
         for name in ["node", "claude"] {
-            let p = bin.join(name);
+            let p = bin.join(if cfg!(windows) {
+                format!("{name}.exe")
+            } else {
+                name.to_string()
+            });
             std::fs::write(&p, "#!/bin/sh\n").unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
         }
         vec![
             ("FAUSTIAN_TEST_PROGRAM_DIRS", bin.into()),
@@ -77,10 +101,24 @@ impl Scratch {
         ]
     }
 
+    /// Ends the process `pid` at once, as a crash would (the hub of a test that looks at what
+    /// the window does then). True if the system took the order.
+    pub fn kill(pid: u32) -> bool {
+        let pid = pid.to_string();
+        let order = if cfg!(windows) {
+            Command::new("taskkill").args(["/F", "/PID", &pid]).output()
+        } else {
+            Command::new("kill").args(["-9", &pid]).output()
+        };
+        order.is_ok_and(|done| done.status.success())
+    }
+
     /// Runs git in `dir` with [`Scratch::own_env`] (and a name to commit with); its output.
     pub fn git(&self, dir: &std::path::Path, args: &[&str]) -> String {
         let done = Command::new("git")
             .envs(self.own_env())
+            // (Git's own words as it writes them everywhere.)
+            .env("LC_ALL", "C")
             .arg("-C")
             .arg(dir)
             .args([
