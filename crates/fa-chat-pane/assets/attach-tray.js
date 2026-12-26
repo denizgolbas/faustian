@@ -1,13 +1,13 @@
 "use strict";
-// Images added to a message, shared by the chat page (its message box) and the shell page (the
-// new agent dialog's first message). Each image is handed to the host over bridge v1
-// (attach.begin {name, mime, size} → a token, attach.chunk {token, seq, data} in order,
-// attach.end) by `upload(file)`. What the hub takes as an image (faustiand, #449): PNG, JPEG, GIF
-// or WebP, at most 5 MB, at most 10 and 11 MB in all for one message (one hub call is one frame,
-// the host says so: `refusal(code)`); another file is not taken (a web page cannot
-// know a dropped file's path, and the hub takes other files by their path only), which
-// `check(file)` says in the page's language.
-// `window.faustianAttachTray({ place, focus })` makes the chat page's tray: a chip per image,
+// Files added to a message, shared by the chat page (its message box) and the shell page (the
+// new agent dialog's first message): pasted or dropped, so their path is not known and their
+// bytes go. Each is handed to the host over bridge v1 (attach.begin {name, mime, size} → a
+// token, attach.chunk {token, seq, data} in order, attach.end) by `upload(file)`. Any type: the
+// hub takes PNG, JPEG, GIF and WebP as images and the others as files, each up to its own most,
+// which it says when it refuses one (the message comes back with why). Here: at most 10 for one
+// message and 11 MB in all (one hub call is one frame), which `check(file)` and the host's
+// refusal (`refusal(code)`) say in the page's language.
+// `window.faustianAttachTray({ place, focus })` makes the chat page's tray: a chip per file,
 // with ✕ to take it off (the host is told, attach.cancel); `note(text)` says why a message came
 // back; `take()` gives the ready ones' tokens for the message going out and
 // clears them. `place()` gives where the tray goes, `{parent, before}`, or null while there is
@@ -16,7 +16,8 @@
 // A chunk is a whole number of 3-byte groups, so its base64 pieces join into one.
 (() => {
   const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-  const MAX = 5 * 1024 * 1024;
+  // What one hub call carries, all a message's files together.
+  const MAX = 11 * 1024 * 1024;
   const MOST = 10;
   const CHUNK = 3 * 174762;
   const en = () =>
@@ -24,16 +25,16 @@
   const W = () =>
     en()
       ? {
-          tray: "Attached images", remove: "Remove", pasted: "pasted image", loading: "adding…", failed: "could not be added",
-          only: "Only images (PNG, JPEG, GIF, WebP) can be attached for now.",
-          large: (n) => `${n} is larger than 5 MB.`, many: "At most 10 images in one message.",
-          total: "At most 11 MB of images in one message.",
+          tray: "Attached files", remove: "Remove", pasted: "pasted image", loading: "adding…", failed: "could not be added",
+          large: (n) => `${n} is larger than 11 MB, more than one message can carry.`,
+          many: "At most 10 files in one message.",
+          total: "At most 11 MB of files in one message.",
         }
       : {
-          tray: "Eklenen resimler", remove: "Kaldır", pasted: "yapıştırılan resim", loading: "ekleniyor…", failed: "eklenemedi",
-          only: "Şimdilik yalnız resim (PNG, JPEG, GIF, WebP) eklenebilir.",
-          large: (n) => `${n} 5 MB'tan büyük.`, many: "Bir iletide en çok 10 resim olur.",
-          total: "Bir iletideki resimlerin toplamı en çok 11 MB olur.",
+          tray: "Eklenen dosyalar", remove: "Kaldır", pasted: "yapıştırılan resim", loading: "ekleniyor…", failed: "eklenemedi",
+          large: (n) => `${n} 11 MB'tan büyük; bir ileti bu kadarını taşıyamaz.`,
+          many: "Bir iletide en çok 10 dosya olur.",
+          total: "Bir iletideki dosyaların toplamı en çok 11 MB olur.",
         };
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -43,7 +44,6 @@
   };
   const isImage = (f) => TYPES.includes(f.type);
   const hasFiles = (dt) => !!dt && Array.prototype.some.call(dt.items || [], (i) => i.kind === "file");
-  const hasImages = (dt) => !!dt && Array.prototype.some.call(dt.items || [], (i) => i.kind === "file" && TYPES.includes(i.type));
   const base64 = (part) => {
     let bin = "";
     for (let j = 0; j < part.length; j += 0x8000) bin += String.fromCharCode.apply(null, part.subarray(j, j + 0x8000));
@@ -57,7 +57,6 @@
     code === "attachment_too_many" ? W().many : code === "attachment_total_too_large" ? W().total : null;
   // Why `f` is not taken, in the page's language; null when it is.
   const check = (f) => {
-    if (!isImage(f)) return W().only;
     if (f.size > MAX) return W().large(f.name || W().pasted);
     return null;
   };
@@ -101,7 +100,7 @@
       for (const k of kept) {
         const chip = el("span", `fa-chip ${k.state}`);
         chip.setAttribute("role", "listitem");
-        chip.append(el("span", "fa-chip-ic", "▣"), el("span", "fa-chip-nm", k.name));
+        chip.append(el("span", "fa-chip-ic", k.image ? "▣" : "▤"), el("span", "fa-chip-nm", k.name));
         if (k.state !== "ready") chip.append(el("span", "fa-chip-st", k.state === "loading" ? W().loading : W().failed));
         const x = el("button", "fa-chip-x", "✕");
         x.type = "button";
@@ -134,7 +133,7 @@
       const name = f.name || W().pasted;
       const no = check(f) || (kept.length >= MOST ? W().many : null);
       if (no) return say(no);
-      const k = { token: null, name, state: "loading", gone: false };
+      const k = { token: null, name, image: isImage(f), state: "loading", gone: false };
       kept.push(k);
       said = "";
       draw();
@@ -159,14 +158,9 @@
       if (!k.gone) draw();
     }
     return Object.freeze({
-      // Files dropped or pasted: the images are added, another file is said not to be taken.
+      // Files dropped or pasted.
       takeFiles(list) {
-        let other = false;
-        for (const f of list) {
-          if (isImage(f)) add(f);
-          else other = true;
-        }
-        if (other) say(W().only);
+        for (const f of list) add(f);
       },
       // Why a message came back (the host's chat.draft {note}), beside the box.
       note: say,
@@ -184,6 +178,6 @@
   }
 
   Object.defineProperty(window, "faustianAttachTray", {
-    value: Object.freeze(Object.assign(tray, { hasFiles, hasImages, isImage, check, refusal, upload, cancel, words: W })),
+    value: Object.freeze(Object.assign(tray, { hasFiles, check, refusal, upload, cancel, words: W })),
   });
 })();

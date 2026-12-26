@@ -753,7 +753,7 @@ impl ShellPane {
 
     /// A page → host envelope the island bridge let through (`Inbound::App`).
     pub fn on_page(&mut self, env: &Envelope) -> Vec<Out> {
-        // An image pasted or dropped in the new agent dialog, handed over: once whole, v2 is
+        // A file pasted or dropped in the new agent dialog, handed over: once whole, v2 is
         // given it as one of the dialog's files (its path the token), which v2 draws as a chip.
         if env.t == "attach.cancel" {
             let token = env.b.as_ref().and_then(|b| b["token"].as_str());
