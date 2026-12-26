@@ -183,8 +183,8 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         )?;
         assert_eq!(pressed, "pressed");
         event("new_agent_dialog", before)?;
-        // The dialog shows only what the app can do: the folder picker and earlier chats, no
-        // attachments or saved jobs yet.
+        // The dialog shows only what the app can do: the folder picker, adding files (the
+        // window's file picker) and earlier chats, no saved jobs yet.
         call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".na-modal .foot", "text": "Başlat",
@@ -196,13 +196,15 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
                 .into(),
         )?;
         let shown: Vec<String> = serde_json::from_value(shown).map_err(|e| e.to_string())?;
-        for dead in ["Dosya ya da görsel ekle", "İş olarak kaydet"] {
-            assert!(
-                !shown.iter().any(|b| b.contains(dead)),
-                "{dead} is shown: {shown:?}"
-            );
-        }
+        assert!(
+            !shown.iter().any(|b| b.contains("İş olarak kaydet")),
+            "İş olarak kaydet is shown: {shown:?}"
+        );
         assert!(shown.iter().any(|b| b.contains("Klasör seç")), "{shown:?}");
+        assert!(
+            shown.iter().any(|b| b.contains("Dosya ya da görsel ekle")),
+            "{shown:?}"
+        );
         // Nor the "Ekip" switch, which nothing takes yet, nor an empty "Ajanın adı:".
         let unwired = in_shell(
             "return [...document.querySelectorAll('.na-modal .opts > .k, .na-modal .opts > .team, \

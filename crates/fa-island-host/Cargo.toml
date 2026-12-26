@@ -49,9 +49,12 @@ gpui_platform = { workspace = true, optional = true }
 wry = { version = "=0.58.2", default-features = false }
 # `Island::snapshot`: WebView2's `CapturePreview` into a PNG stream.
 webview2-com = "0.39"
+# The island thread's message loop (`win.rs`) too.
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 gpui_platform = { workspace = true, optional = true }

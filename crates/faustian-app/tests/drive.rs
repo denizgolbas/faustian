@@ -3132,6 +3132,78 @@ fn an_image_pasted_in_the_new_agent_dialog_goes_with_its_first_message() {
     r.end(steps, "quit");
 }
 
+/// The new agent dialog's "+ Dosya ya da görsel ekle" (shown) opens the system's file picker
+/// (reported as `pick_files` for the shell); under the driver `files.pick` gives the paths. A
+/// file picked is one of the dialog's files (v2's chip) and goes with the first message by its
+/// path (the agent gets a link to it); a folder picked is not taken, and the dialog says why.
+#[test]
+fn files_picked_in_the_new_agent_dialog_go_with_its_first_message() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    std::fs::create_dir_all(s.work()).unwrap();
+    let big = s.work().join("big.pdf");
+    std::fs::write(&big, vec![0u8; 20 * 1024 * 1024]).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('.na-modal .att > button.chip')]\
+               .find(b => b.textContent.includes('Dosya ya da görsel ekle')); \
+             if (!b) return 'none'; if (b.offsetParent === null) return 'hidden'; \
+             b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        let asked = r.event("pick_files", after)?;
+        assert_eq!(asked["for"], "shell", "{asked}");
+        r.call(
+            "files.pick",
+            json!({"paths": [big.display().to_string(), s.work().display().to_string()]}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .att",
+                "until": "return [...document.querySelectorAll('.na-modal .att > .chip')]\
+                  .some(c => c.textContent.includes('big.pdf')) || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the dialog has no chip for the picked file: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .att > .fa-attach-note",
+                "text": "Klasör eklenemez", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the dialog does not say a folder is not taken: {e}"))?;
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'bak'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "[link big.pdf file://")
+            .map_err(|e| format!("the first message went without its file: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder; a folder in no
 /// repository has no such choice): the hub makes a new worktree of the folder's repository, with
 /// a branch of its own naming (so v2's field for a branch name is not shown), and the chat works

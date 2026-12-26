@@ -74,6 +74,10 @@ pub enum App {
     /// "Klasör seç…" was pressed in the new agent dialog: the window opens its folder picker
     /// and sends what was picked back ([`ShellPane::folder_picked`], `ShellIn::Folder`).
     PickFolder,
+    /// "+ Dosya ya da görsel ekle" was pressed in the new agent dialog: the window opens its
+    /// file picker and sends what was picked back ([`ShellPane::files_picked`],
+    /// `ShellIn::Files`).
+    PickFiles,
     /// Show this item of the shown chat (a file row of the right panel clicked: the card of its
     /// last change). The window asks the chat's pane (`fa_chat_live::PageIn::Reveal`).
     Reveal { chat: String, item: String },
@@ -253,6 +257,29 @@ impl ShellPane {
             attachments: Attachments::default(),
             places_due: true,
         }
+    }
+
+    /// The paths the window's file picker gave ("+ Dosya ya da görsel ekle"), each with what is
+    /// there ([`fa_chat_pane::attach::found`]): the files are kept by their path for the
+    /// dialog's first message, and v2 is given them as its files (`newFiles`, each path the
+    /// file's token), which it draws as chips; the shell page hears why one was not taken
+    /// (`attach.added`'s `refused`, said under the dialog's files). Nothing picked, nothing said.
+    pub fn files_picked(&mut self, files: &[(String, fa_chat_pane::attach::Found)]) -> Vec<Out> {
+        let Some(added) = self.attachments.add_paths(files) else {
+            return vec![];
+        };
+        let b = added.b.clone().unwrap_or(Value::Null);
+        let chips: Vec<Value> = b["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|f| json!({ "name": f["name"], "path": f["token"] }))
+            .collect();
+        let mut out = vec![Out::Page(added)];
+        if !chips.is_empty() {
+            out.extend(self.to_page(state::area_msg(json!({ "op": "newFiles", "files": chips }))));
+        }
+        out
     }
 
     /// The folder the window's picker gave ("Klasör seç…"; none when the user gave up): the
@@ -839,6 +866,7 @@ impl ShellPane {
                 out
             }
             Ask::Folder => vec![Out::App(App::PickFolder)],
+            Ask::Files => vec![Out::App(App::PickFiles)],
             Ask::Start(s) => self.start_from(s, true, images),
             Ask::StartWith {
                 start,

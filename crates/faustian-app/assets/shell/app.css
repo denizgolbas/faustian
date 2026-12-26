@@ -4,8 +4,7 @@
    - the chat header's "Kodda aç" (the plain `button.sm`; "Devret" is the ghost one): no
      editor yet;
    - the history's "İş olarak kaydet" (`saveJob`, the ghost button);
-   - in the new agent dialog: "+ Dosya ya da görsel ekle" (`newAttach`) and "İş olarak kaydet,
-     zamanla…" (`saveJob`);
+   - in the new agent dialog: "İş olarak kaydet, zamanla…" (`saveJob`);
    - a chat's "Hepsini incele" (`act: reviewAll`): no review yet.
    The hand-over buttons ("Devret", "Başka hesapla" on a row stopped by its limit, the history's
    "Başka hesapla devam et" and its note), which open the app's account menu (handover.js), are
@@ -17,7 +16,6 @@
 .fa-one-account #root .ajan .it .dot.err ~ .onward,
 .fa-one-account #root .hs .acts > button:not(.primary),
 .fa-one-account #root .hs .end > .aj-note,
-.ajanlar .na-modal .att > button.chip,
 .ajanlar .na-modal .foot > button.btn.ghost,
 #root .ajan .files .hd > button.sm,
 #root .ajan .pane > .row > button.sm {

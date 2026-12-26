@@ -167,6 +167,32 @@ pub struct AppWindow {
     /// said: `None` before it said anything (the chat then takes the whole island area),
     /// `Some(None)` when no chat goes there now.
     slot: Option<Option<Slot>>,
+    /// The file picker last opened was for the shell's new agent dialog ("+ Dosya ya da görsel
+    /// ekle"), not the chat page's "+": what it gives goes there ([`AppWindow::files_picked`]).
+    pick_for_shell: bool,
+}
+
+/// The system's file picker (several files), for [`AppWindow::files_picked`]; none under the
+/// test driver, whose `files.pick` gives the paths instead.
+fn open_file_picker(cx: &mut Context<AppWindow>) {
+    if drive::active() {
+        return;
+    }
+    let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: Some(lang::say("Ekle", "Attach").into()),
+    });
+    cx.spawn(async move |this, cx| {
+        let paths = match paths.await {
+            Ok(Ok(Some(paths))) => paths,
+            _ => Vec::new(),
+        };
+        let paths = paths.iter().map(|p| p.display().to_string()).collect();
+        let _ = this.update(cx, |w, _| w.files_picked(paths));
+    })
+    .detach();
 }
 
 struct SmokeChat {
@@ -317,6 +343,7 @@ impl AppWindow {
             to_shell,
             from_shell,
             slot: None,
+            pick_for_shell: false,
             focus_state: focus_glue::FocusState::new(cx),
             smoke_shell: args.smoke_shell.clone().map(|task| SmokeShell {
                 task,
@@ -428,24 +455,9 @@ impl AppWindow {
                     // goes to the pane by path ([`Self::files_picked`]). Under the test driver
                     // no panel opens: the driver's `files.pick` gives the paths instead.
                     Inbound::App(env) if env.t == "attach.pick" => {
-                        report("pick_files", json!({"ms": ms(self.started)}));
-                        if !drive::active() {
-                            let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
-                                files: true,
-                                directories: false,
-                                multiple: true,
-                                prompt: Some(lang::say("Ekle", "Attach").into()),
-                            });
-                            cx.spawn(async move |this, cx| {
-                                let paths = match paths.await {
-                                    Ok(Ok(Some(paths))) => paths,
-                                    _ => Vec::new(),
-                                };
-                                let paths = paths.iter().map(|p| p.display().to_string()).collect();
-                                let _ = this.update(cx, |w, _| w.files_picked(paths));
-                            })
-                            .detach();
-                        }
+                        report("pick_files", json!({"ms": ms(self.started), "for": "chat"}));
+                        self.pick_for_shell = false;
+                        open_file_picker(cx);
                     }
                     // `focus.*` and `key.*` are the window's, not the pane's.
                     Inbound::App(env)
@@ -801,6 +813,16 @@ impl AppWindow {
             // "Klasör seç…" (or ⌘O in the dialog): the system's folder picker; what it gives goes
             // to the pane ([`Self::folder_picked`]). Under the test driver no panel opens: the
             // driver's `folder.pick` gives the folder instead.
+            // The new agent dialog's "+ Dosya ya da görsel ekle": the system's file picker, as
+            // for the chat page's "+"; what it gives goes to the shell pane.
+            PaneApp::PickFiles => {
+                report(
+                    "pick_files",
+                    json!({"ms": ms(self.started), "for": "shell"}),
+                );
+                self.pick_for_shell = true;
+                open_file_picker(cx);
+            }
             PaneApp::PickFolder => {
                 report("pick_folder", json!({"ms": ms(self.started)}));
                 if !drive::active() {
@@ -841,9 +863,10 @@ impl AppWindow {
         let _ = self.to_shell.send(ShellIn::Folder(path));
     }
 
-    /// The paths picked with the chat page's "+" (none when the picker was closed: the page is
-    /// told nothing): the chat's pane keeps each file there by its path for the next message
-    /// and tells the page; a folder, or a path with nothing there, is refused.
+    /// The paths picked with the chat page's "+", or the new agent dialog's (none when the
+    /// picker was closed: the page is told nothing): that pane keeps each file there by its path
+    /// for the next message (the dialog's: its first) and tells the page; a folder, or a path
+    /// with nothing there, is refused.
     pub(crate) fn files_picked(&mut self, paths: Vec<String>) {
         let files: Vec<(String, fa_chat_pane::attach::Found)> = paths
             .into_iter()
@@ -853,9 +876,12 @@ impl AppWindow {
             })
             .collect();
         report("files_picked", json!({"count": files.len()}));
-        if let Some(c) = &self.chat
-            && !files.is_empty()
-        {
+        if files.is_empty() {
+            return;
+        }
+        if self.pick_for_shell {
+            let _ = self.to_shell.send(ShellIn::Files(files));
+        } else if let Some(c) = &self.chat {
             let _ = c.to_pane.send(PageIn::Picked(files));
         }
     }
