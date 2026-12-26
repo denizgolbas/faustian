@@ -126,6 +126,27 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         "{n}"
     );
     assert!(n.contains("send your message again"), "{n}");
+    // Its code and args, for the window to say it in the user's language.
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let item = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "notice")
+        .cloned()
+        .unwrap();
+    assert_eq!(item["code"], "sign_in_needed");
+    assert_eq!(item["args"]["account"], "claude");
+    assert!(
+        item["args"]["command"]
+            .as_str()
+            .unwrap()
+            .contains("CLAUDE_CONFIG_DIR"),
+        "{item}"
+    );
     let accounts = c.call_raw("accounts.list", json!({})).await.unwrap();
     assert_eq!(
         (

@@ -4,7 +4,8 @@
 //! from the shell's "+ Yeni ajan" dialog, then
 //! - the buttons the app has nothing behind yet are there but not shown;
 //! - a click on the first one's row shows it again (its island opens anew);
-//! - the row's X closes it (`chat.close`): its island goes, it leaves the list;
+//! - the row's X closes it (`chat.close`): it leaves the list, and Chat 2, still open, is shown
+//!   in its place (as v2 does);
 //! - the row menu's "Yeniden adlandır" (the app's, `assets/shell/rowmenu.js`) renames Chat 2;
 //! - the history (the clock) has the closed chat, and a double click opens it again
 //!   (`chat.resume`);
@@ -142,18 +143,31 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             assert_eq!(found.as_array().map(Vec::len), Some(1), "{id}: {found}");
         }
 
-        // The right panel, whose tabs have nothing behind them yet, is not shown: the chat's
-        // column runs to the page's right edge (v2's padding aside).
+        // The right panel, with a chat shown: only the tabs with something behind them
+        // ("Değişiklikler", "Alt ajanlar"), opened on the first, no editor preview, and file
+        // rows that take no click (no editor to open them in).
         let side = in_shell(
             "const p = document.querySelector('#root .ajan .ctxp'); \
+             const shown = (e) => !!e && getComputedStyle(e).display !== 'none'; \
+             const tabs = [...p.querySelectorAll('.aj-tabs > a')].filter(shown) \
+               .map(a => [a.childNodes[0].textContent, a.classList.contains('on')]); \
              const c = document.querySelector('#root .ajan .panel.chat').getBoundingClientRect(); \
-             return [p ? getComputedStyle(p).display : null, Math.round(innerWidth - c.right)];"
+             return [getComputedStyle(p).display, tabs, shown(p.querySelector('.pvslot')), \
+               p.querySelector('.pane .empty')?.textContent ?? null, \
+               Math.round(p.getBoundingClientRect().left - c.right)];"
                 .into(),
         )?;
-        assert_eq!(side[0], "none", "the right panel: {side}");
+        assert_ne!(side[0], "none", "the right panel: {side}");
+        assert_eq!(
+            side[1],
+            json!([["Değişiklikler", true], ["Alt ajanlar", false]]),
+            "{side}"
+        );
+        assert_eq!(side[2], false, "the editor preview's slot: {side}");
+        assert_eq!(side[3], "Bu sohbette değişen dosya yok.", "{side}");
         assert!(
-            side[1].as_i64().is_some_and(|gap| gap <= 12),
-            "the chat's column: {side}"
+            side[4].as_i64().is_some_and(|gap| gap >= 0),
+            "the panel is beside the chat: {side}"
         );
 
         // Chat 2 from the shell's dialog; it is shown when it starts.
@@ -222,8 +236,9 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         let shown = event("chat_ready", before)?;
         assert_eq!(shown["event"]["data"]["chat"], first.as_str(), "{shown}");
 
-        // Its X closes it: the hub took `chat.close`, the island went, the row sleeps. Once its
-        // agent is up: X on one still starting asks "Durdur ve kapat" first (v2's `atWork`).
+        // Its X closes it: the hub took `chat.close`, and Chat 2, the open one left, is shown in
+        // its place (v2's shell shows the newest one left). Once its agent is up: X on one still
+        // starting asks "Durdur ve kapat" first (v2's `atWork`).
         call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan .list .it.on:not(:has(.l3 .dot.run)) .nm",
@@ -236,10 +251,18 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             row("Chat 1")
         ))?;
         assert_eq!(closed, "closed");
-        let hidden = hidden_after(before)?;
-        assert_eq!(hidden["event"]["data"]["chat"], first.as_str(), "{hidden}");
-        let gone = call("island.eval", json!({"island": "chat", "js": "return 1;"}));
-        assert!(gone.is_err(), "the closed chat's island is still there");
+        let next = event("chat_ready", before)?;
+        assert_eq!(next["event"]["data"]["chat"], second.as_str(), "{next}");
+        call(
+            "island.wait_for",
+            json!({"island": "chat", "selector": "#log", "text": "echo: ikinci",
+                "timeout_ms": 20000}),
+        )?;
+        call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm",
+                "text": "Chat 2", "timeout_ms": 10000}),
+        )?;
 
         // The row menu, opened as a right click would; the app's options are in it.
         let menu = |name: &str| -> Result<(), String> {

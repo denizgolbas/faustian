@@ -144,6 +144,9 @@ pub struct Shell {
     pub detail: Value,
     /// `places.list`'s folders as the new agent dialog lists them ([`hub_places`]), as last read.
     pub places: Vec<Value>,
+    /// This computer's name ([`machine_name`]): v2's `machines.here`, "Bu <name>" in the new
+    /// agent dialog; empty when not known ("Bu bilgisayar").
+    pub here: String,
 }
 
 impl Default for Shell {
@@ -159,6 +162,7 @@ impl Default for Shell {
             days: 7,
             detail: Value::Null,
             places: Vec::new(),
+            here: String::new(),
         }
     }
 }
@@ -404,7 +408,7 @@ impl Shell {
             "questions": [],
             "badges": {},
             "stats": {"turns": 0, "tokens": 0, "hours": [0, 0, 0, 0, 0, 0, 0, 0]},
-            "machines": {"here": "", "others": []},
+            "machines": {"here": self.here, "others": []},
             "later": [],
             "phones": false,
             "memory": {"total": 1, "free": 1, "parts": {}},
@@ -439,7 +443,7 @@ impl Shell {
             "legend": [],
             "pick": pick,
             "days": self.days,
-            "here": "",
+            "here": self.here,
             "money": false,
             "total": 0,
             "before": 0,
@@ -529,7 +533,7 @@ impl Shell {
             "places": places,
             "nickname": "",
             "machines": [],
-            "here": "",
+            "here": self.here,
             "team": {"agents": true, "mayStart": true},
         })
     }
@@ -555,6 +559,14 @@ pub fn hub_places(v: &Value) -> Vec<Value> {
             Some(card)
         })
         .collect()
+}
+
+/// The computer's name as v2 says it (`machines.here`): its host name without ".local", at
+/// most 40 characters.
+pub fn machine_name(host: &str) -> String {
+    let host = host.trim();
+    let host = host.strip_suffix(".local").unwrap_or(host);
+    host.chars().take(40).collect()
 }
 
 /// A folder as the new agent dialog lists it (v2's `places` entry; `newPlace {place}`): its path,
@@ -905,14 +917,35 @@ pub fn changes(items: &[Value], cwd: &str) -> Vec<Value> {
         .collect()
 }
 
-/// The shown chat's right panel as v2 reads it (`areaData.detail`): its changed files; the
-/// previews, subagents and terminal are not filled.
-pub fn detail(chat: &str, changes: Vec<Value>) -> Value {
+/// A chat's subagents as v2's right panel lists them ("Alt ajanlar"): `{title, steps, state}`
+/// from its subagent items, the newest first; `state` is the hub's (running, completed, failed)
+/// and `steps` its tool calls.
+pub fn subagents(items: &[Value]) -> Vec<Value> {
+    let mut subs: Vec<&Value> = items.iter().filter(|i| i["kind"] == "subagent").collect();
+    subs.sort_by_key(|i| std::cmp::Reverse(i["n"].as_u64().unwrap_or(0)));
+    subs.into_iter()
+        .map(|i| {
+            let title = [&i["title"], &i["agentType"]]
+                .into_iter()
+                .filter_map(Value::as_str)
+                .find(|t| !t.trim().is_empty())
+                .unwrap_or("");
+            let steps = i["toolsTotal"]
+                .as_u64()
+                .unwrap_or_else(|| i["tools"].as_array().map_or(0, |t| t.len() as u64));
+            json!({ "title": title, "steps": steps, "state": i["state"].as_str().unwrap_or("") })
+        })
+        .collect()
+}
+
+/// The shown chat's right panel as v2 reads it (`areaData.detail`): its changed files and its
+/// subagents; the previews and terminal are not filled.
+pub fn detail(chat: &str, changes: Vec<Value>, subagents: Vec<Value>) -> Value {
     json!({
         "id": chat,
         "files": [],
         "changes": changes,
-        "subagents": [],
+        "subagents": subagents,
         "terminal": [],
         "select": null,
     })

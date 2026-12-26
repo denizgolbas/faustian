@@ -6,8 +6,10 @@ use faustian_hub_wire::{Conn, Lane};
 use faustian_proto::{Event, Msg};
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::sync::Notify;
 
 /// Deltas kept per chat for `chat.subscribe {since}`.
 pub const RING: usize = 2000;
@@ -57,6 +59,25 @@ pub const HANDOVER_MAX: usize = 14000;
 /// The longest first message a history row carries (characters, "…" included when cut).
 pub const FIRST_MAX: usize = 2000;
 
+/// A notice the hub writes in a chat: its `text` in English, a stable `code` the window can say
+/// in the user's language, and `args`, the variable parts by name (the codes and their args:
+/// `ChatItems` `NoticeItem` in the schema).
+pub struct Notice {
+    pub code: &'static str,
+    pub args: Value,
+    pub text: String,
+}
+
+impl Notice {
+    pub fn new(code: &'static str, args: Value, text: impl Into<String>) -> Self {
+        Notice {
+            code,
+            args,
+            text: text.into(),
+        }
+    }
+}
+
 pub struct Chat {
     pub key: String,
     pub nickname: String,
@@ -96,6 +117,9 @@ pub struct Chat {
     /// The agent's slash commands (`{name, description}`), as it last said; none while no agent
     /// runs.
     pub commands: Vec<Value>,
+    /// Whether its agent takes a message into the running turn (`chat.steer`); false while no
+    /// agent runs.
+    pub can_steer: bool,
     /// How many of its subagents run now (the hub counts them).
     pub subagents: usize,
     /// The settings its agent offered last (kept when the agent ends): the new agent dialog
@@ -106,6 +130,9 @@ pub struct Chat {
     pub handed_from: Option<Value>,
     /// The chat it was handed over to: `{chat, name, account}`; saved with it.
     pub handed_to: Option<Value>,
+    /// Told when the chat changed in a way worth writing at once ([`Chat::keep`]): the hub saves
+    /// then instead of at its next tick, so a hub that dies does not take it along.
+    pub saver: Option<Arc<Notify>>,
 }
 
 impl Chat {
@@ -135,10 +162,12 @@ impl Chat {
             queued: Vec::new(),
             usage: None,
             commands: Vec::new(),
+            can_steer: false,
             subagents: 0,
             seen_options: Vec::new(),
             handed_from: None,
             handed_to: None,
+            saver: None,
         }
     }
 
@@ -186,6 +215,7 @@ impl Chat {
             "options": self.options,
             "queued": self.queued,
             "commands": self.commands,
+            "canSteer": self.can_steer,
             "outcome": self.outcome(),
         });
         if let Some(u) = &self.usage {
@@ -201,6 +231,15 @@ impl Chat {
             m["handedTo"] = to.clone();
         }
         m
+    }
+
+    /// Asks the hub to write the chat now: it was opened, the user wrote, a turn ended, or it
+    /// was closed.
+    pub fn keep(&mut self) {
+        self.dirty = true;
+        if let Some(saver) = &self.saver {
+            saver.notify_one();
+        }
     }
 
     /// The meta changed but nothing happened in the chat: a delta with it, `lastActivity` kept.
@@ -237,6 +276,15 @@ impl Chat {
     pub fn set_commands(&mut self, commands: Vec<Value>) {
         if self.commands != commands {
             self.commands = commands;
+            self.meta_changed();
+        }
+    }
+
+    /// Whether its agent takes a message into the running turn now (a delta with the meta when
+    /// it changed).
+    pub fn set_can_steer(&mut self, can: bool) {
+        if self.can_steer != can {
+            self.can_steer = can;
             self.meta_changed();
         }
     }
@@ -532,7 +580,20 @@ impl Chat {
         });
         self.items.push(item.clone());
         self.emit(vec![json!({"op": "upsert", "item": item})], false);
+        if kind == "user" {
+            self.keep();
+        }
         n
+    }
+
+    /// Adds a notice of the hub's ([`Notice`]): `kind` notice, its text, code and args.
+    pub fn notice(&mut self, n: &Notice) -> usize {
+        let mut f = Map::new();
+        f.insert("kind".into(), json!("notice"));
+        f.insert("text".into(), json!(n.text));
+        f.insert("code".into(), json!(n.code));
+        f.insert("args".into(), n.args.clone());
+        self.add_item(f).0
     }
 
     /// Adds an item made of `fields` (its `kind` and the rest; `id`, `n`, `rev` and `time` are
@@ -642,9 +703,13 @@ impl Chat {
 
     pub fn set_state(&mut self, state: &str) {
         if self.state != state {
+            let was_at_work = matches!(self.state.as_str(), "running" | "permission");
             self.state = state.into();
             self.asleep = false;
             self.emit(Vec::new(), true);
+            if was_at_work && matches!(state, "idle" | "failed") {
+                self.keep();
+            }
         }
     }
 }
@@ -773,6 +838,63 @@ mod tests {
         assert!(t.contains("\n\n[…]\n\n"));
         assert!(t.contains("USER: 19x"), "the latest part");
         assert!(!t.contains(&"x".repeat(2001)), "each message cut");
+    }
+
+    #[test]
+    fn a_notice_of_the_hubs_carries_its_code_and_args_beside_its_text() {
+        let mut c = chat();
+        let n = c.notice(&Notice::new(
+            "turn_failed",
+            json!({"error": "boom"}),
+            "the turn failed: boom",
+        ));
+        let item = &c.items[n];
+        assert_eq!(
+            (&item["kind"], &item["text"], &item["code"], &item["args"]),
+            (
+                &json!("notice"),
+                &json!("the turn failed: boom"),
+                &json!("turn_failed"),
+                &json!({"error": "boom"})
+            )
+        );
+        serde_json::from_value::<faustian_proto::generated::types::Item>(item.clone()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_chat_asks_to_be_written_at_once_when_the_user_writes_and_when_a_turn_ends() {
+        let saver = Arc::new(Notify::new());
+        let mut c = chat();
+        c.saver = Some(saver.clone());
+        let asked = || async {
+            tokio::time::timeout(std::time::Duration::from_millis(100), saver.notified())
+                .await
+                .is_ok()
+        };
+        c.add("agent", "streamed text waits for the tick");
+        assert!(!asked().await, "not for what the agent streams");
+        c.add("user", "hello");
+        assert!(asked().await, "the user's message");
+        c.set_state("running");
+        assert!(!asked().await, "not when a turn starts");
+        c.set_state("idle");
+        assert!(asked().await, "the turn's end");
+        c.set_state("running");
+        c.set_state("failed");
+        assert!(asked().await, "a turn that failed");
+    }
+
+    #[test]
+    fn the_meta_says_whether_the_agent_takes_a_message_into_its_turn() {
+        let mut c = chat();
+        assert_eq!(c.meta()["canSteer"], false, "no agent yet");
+        let seq = c.seq;
+        c.set_can_steer(true);
+        assert_eq!(c.seq, seq + 1, "a delta");
+        assert_eq!(c.ring.back().unwrap().1["meta"]["canSteer"], true);
+        c.set_can_steer(true);
+        assert_eq!(c.seq, seq + 1, "no delta when it stays the same");
+        serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(c.meta()).unwrap();
     }
 
     #[test]

@@ -76,7 +76,7 @@
 //! - `test.drop {client}` → `{dropped}`: ends that connection (`welcome.client`) with no `bye`
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
-use crate::chats::{Chat, Sub, TAIL, delta};
+use crate::chats::{Chat, Notice, Sub, TAIL, delta};
 use crate::compaction;
 use crate::handover;
 use crate::limit;
@@ -195,19 +195,25 @@ pub struct Hub {
     /// Held while chats are written or deleted (before `chats`), so a save does not bring back
     /// the file of a chat deleted meanwhile.
     saving: Mutex<()>,
+    /// Told by a chat that wants writing at once ([`Chat::keep`]); the daemon then saves.
+    save_wanted: Arc<tokio::sync::Notify>,
 }
 
 /// Why a chat with `account` cannot start: Claude Code was never signed in with its folder (the
 /// agent would fail later with a less clear error). The stand-in agent (tests) needs no sign-in.
-fn sign_in_needed(root: &Path, account: &str) -> Option<String> {
+fn sign_in_needed(root: &Path, account: &str) -> Option<Notice> {
     if std::env::var_os(agent::TEST_ACP_ENV).is_some_and(|v| !v.is_empty()) {
         return None;
     }
     let dir = agent::account_dir(root, account);
     (!agent::signed_in(&dir)).then(|| {
-        format!(
-            "The account \"{account}\" is not signed in to Claude Code yet. Sign in once in a terminal: {}. Then send your message again.",
-            agent::sign_in_hint(&dir)
+        Notice::new(
+            "sign_in_needed",
+            json!({"account": account, "command": agent::sign_in_command(&dir)}),
+            format!(
+                "The account \"{account}\" is not signed in to Claude Code yet. Sign in once in a terminal: {}. Then send your message again.",
+                agent::sign_in_hint(&dir)
+            ),
         )
     })
 }
@@ -421,15 +427,17 @@ fn start_setting(
     rows: &[Value],
     kind: &str,
     value: &str,
-) -> Result<Option<(String, String)>, String> {
+) -> Result<Option<(String, String)>, Notice> {
     let row = rows.iter().find(|o| match kind {
         "model" => is_model_option(o),
         "effort" => !is_model_option(o) && is_level_option(o),
         _ => options::is_mode(o),
     });
     let Some(row) = row else {
-        return Err(format!(
-            "The agent has no {kind} setting, so {value:?} was not set."
+        return Err(Notice::new(
+            "setting_missing",
+            json!({"kind": kind, "value": value}),
+            format!("The agent has no {kind} setting, so {value:?} was not set."),
         ));
     };
     let current = row["currentName"]
@@ -442,14 +450,20 @@ fn start_setting(
         .flatten()
         .any(|c| c["value"] == value);
     if !offered {
-        return Err(format!(
-            "{value:?} is not a {kind} the agent offers; the chat starts on {current}."
+        return Err(Notice::new(
+            "setting_not_offered",
+            json!({"kind": kind, "value": value, "current": current}),
+            format!("{value:?} is not a {kind} the agent offers; the chat starts on {current}."),
         ));
     }
     if kind == "mode" && options::is_automatic(row, value) {
-        return Err(format!(
-            "The mode {value:?} acts without asking, so the chat starts in {current}; choose it \
-             in the chat's settings."
+        return Err(Notice::new(
+            "setting_auto_mode",
+            json!({"value": value, "current": current}),
+            format!(
+                "The mode {value:?} acts without asking, so the chat starts in {current}; choose \
+                 it in the chat's settings."
+            ),
         ));
     }
     if row["current"] == value {
@@ -601,6 +615,7 @@ impl Hub {
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
             saving: Mutex::new(()),
+            save_wanted: Arc::new(tokio::sync::Notify::new()),
         })
     }
 
@@ -681,13 +696,19 @@ impl Hub {
             top = top.max(crate::store::number_of(&s.key).unwrap_or(0));
             let mut session = Session::new(VecDeque::new());
             session.saved_session = s.session_id.clone();
-            let chat = Chat::from_saved(s, self.epoch);
+            let mut chat = Chat::from_saved(s, self.epoch);
+            chat.saver = Some(self.save_wanted.clone());
             chats.insert(chat.key.clone(), Entry { chat, session });
         }
         // A deleted chat's number is not given again either.
         self.next_chat
             .fetch_max(top.max(self.store.last()), Ordering::Relaxed);
         chats.len()
+    }
+
+    /// Until a chat wants writing at once (then [`Hub::save_dirty`]).
+    pub async fn save_wanted(&self) {
+        self.save_wanted.notified().await;
     }
 
     /// Writes the chats that changed since they were last saved.
@@ -843,6 +864,7 @@ impl Hub {
             folder.into(),
             self.epoch,
         );
+        chat.saver = Some(self.save_wanted.clone());
         prepare(&mut chat);
         let mut queue = VecDeque::new();
         // The first message is the chat's first user item (its title), as one sent later is.
@@ -861,6 +883,8 @@ impl Hub {
                 },
             },
         );
+        // On disk at once (once it is in the list): a hub that dies right after keeps it.
+        self.save_wanted.notify_one();
         let me = self.clone();
         let (account, folder, k) = (account.to_string(), folder.to_string(), key.clone());
         tokio::spawn(async move { me.open_session(k, account, folder).await });
@@ -919,19 +943,24 @@ impl Hub {
             Some(&prompt),
             Vec::new(),
             |c| {
+                c.notice(&Notice::new(
+                    "handed_from",
+                    json!({"name": from["name"], "account": old_account, "title": from["title"]}),
+                    notice,
+                ));
                 c.handed_from = Some(from);
-                c.add("notice", &notice);
             },
         )?;
         self.with_chat(&old_key, |e| {
             e.chat.close_open();
-            e.chat.add(
-                "notice",
-                &format!(
+            e.chat.notice(&Notice::new(
+                "handed_to",
+                json!({"account": account, "name": nickname}),
+                format!(
                     "Handed over to {account} ({nickname}). This chat closes once {nickname} is \
                      at work; it stays in the history."
                 ),
-            );
+            ));
             e.session.handover = Some(Handover {
                 next: key.clone(),
                 seen: e.chat.items.len(),
@@ -989,13 +1018,13 @@ impl Hub {
     async fn open_session(self: Arc<Self>, key: String, account: String, folder: String) {
         // A chat.close meanwhile ends this start (and nothing of it reaches the chat).
         let closes = self.with_chat(&key, |e| e.session.closes);
-        let fail = |me: &Arc<Self>, why: String| {
+        let fail = |me: &Arc<Self>, why: Notice| {
             me.with_chat(&key, |e| {
                 if Some(e.session.closes) != closes {
                     return;
                 }
                 e.chat.close_open();
-                e.chat.add("notice", &why);
+                e.chat.notice(&why);
                 e.chat.set_state("failed");
             });
         };
@@ -1010,7 +1039,14 @@ impl Hub {
         };
         let spec = match agent::claude_spec(&opts) {
             Ok(spec) => spec,
-            Err(e) => return fail(&self, then_again(&e.to_string())),
+            Err(e) => {
+                let error = e.to_string();
+                let text = then_again(&error);
+                return fail(
+                    &self,
+                    Notice::new("start_failed", json!({"error": error}), text),
+                );
+            }
         };
         if let Some(p) = &spec.adapter_fallback {
             (self.say)(
@@ -1020,33 +1056,47 @@ impl Hub {
         }
         self.with_chat(&key, |e| {
             for n in &spec.notes {
-                e.chat.add("notice", n);
+                e.chat
+                    .notice(&Notice::new("agent_note", json!({"note": n}), n.clone()));
             }
         });
         let limit = start_limit();
-        let too_slow = |what: &str| {
-            format!(
-                "The agent did not answer within {} s while {what}. {}",
-                limit.as_secs_f64().ceil(),
-                reinstall_hint(&self.root)
+        // `during`: starting, loading (its earlier session) or opening (a session).
+        let too_slow = |during: &str, what: &str| {
+            let seconds = limit.as_secs_f64().ceil();
+            Notice::new(
+                "agent_too_slow",
+                json!({"seconds": seconds, "during": during, "install": agent::install_hint(&self.root)}),
+                format!(
+                    "The agent did not answer within {seconds} s while {what}. {}",
+                    reinstall_hint(&self.root)
+                ),
             )
         };
         // Every permission question waits for `permission.answer`. A start that takes too long
         // is dropped, and its process with it.
-        let (agent, mut events) =
-            match tokio::time::timeout(limit, Agent::start(spec, PermissionPolicy::Ask)).await {
-                Ok(Ok(started)) => started,
-                Ok(Err(e)) => {
-                    return fail(
-                        &self,
+        let (agent, mut events) = match tokio::time::timeout(
+            limit,
+            Agent::start(spec, PermissionPolicy::Ask),
+        )
+        .await
+        {
+            Ok(Ok(started)) => started,
+            Ok(Err(e)) => {
+                return fail(
+                    &self,
+                    Notice::new(
+                        "agent_did_not_start",
+                        json!({"error": e.to_string(), "install": agent::install_hint(&self.root)}),
                         format!(
                             "The agent did not start: {e}. {}",
                             reinstall_hint(&self.root)
                         ),
-                    );
-                }
-                Err(_) => return fail(&self, too_slow("starting")),
-            };
+                    ),
+                );
+            }
+            Err(_) => return fail(&self, too_slow("starting", "starting")),
+        };
         let agent = Arc::new(agent);
         let kept = self.with_chat(&key, |e| {
             let open = Some(e.session.closes) == closes;
@@ -1088,22 +1138,30 @@ impl Hub {
                 }
                 let Ok(loaded) = loaded else {
                     self.with_chat(&key, |e| e.session.agent = None);
-                    fail(&self, too_slow("taking up its session"));
+                    fail(&self, too_slow("loading", "taking up its session"));
                     agent.shutdown_with(Duration::from_secs(1)).await;
                     return;
                 };
                 match loaded {
                     Ok(()) => return self.session_opened(&key, &agent, old).await,
-                    Err(e) => format!("the agent could not take up its earlier session ({e})"),
+                    Err(e) => (
+                        e.to_string(),
+                        format!("the agent could not take up its earlier session ({e})"),
+                    ),
                 }
             } else {
-                "this agent cannot take up its earlier session".to_string()
+                (
+                    String::new(),
+                    "this agent cannot take up its earlier session".to_string(),
+                )
             };
+            let (error, why) = why;
             self.with_chat(&key, |e| {
-                e.chat.add(
-                    "notice",
-                    &format!("{why}; it starts a new one, without the conversation above."),
-                );
+                e.chat.notice(&Notice::new(
+                    "session_not_resumed",
+                    json!({"error": error}),
+                    format!("{why}; it starts a new one, without the conversation above."),
+                ));
             });
         }
         let opened = tokio::time::timeout(
@@ -1116,11 +1174,18 @@ impl Hub {
         }
         let why = match opened {
             Ok(Ok(sid)) => Ok(sid),
-            Ok(Err(e)) => Err(format!(
-                "The agent could not open a session: {e}. {}",
-                session_hint(&self.root, &account)
+            Ok(Err(e)) => Err(Notice::new(
+                "session_failed",
+                json!({
+                    "error": e.to_string(),
+                    "command": agent::sign_in_command(&agent::account_dir(&self.root, &account)),
+                }),
+                format!(
+                    "The agent could not open a session: {e}. {}",
+                    session_hint(&self.root, &account)
+                ),
             )),
-            Err(_) => Err(too_slow("opening a session")),
+            Err(_) => Err(too_slow("opening", "opening a session")),
         };
         let sid = match why {
             Ok(sid) => sid,
@@ -1158,28 +1223,37 @@ impl Hub {
                     _ => String::new(),
                 };
                 self.with_chat(key, |e| e.session.agent = None);
+                let error = why
+                    .trim_start_matches(" (")
+                    .trim_end_matches(')')
+                    .to_string();
                 self.with_chat(key, |e| {
                     e.chat.close_open();
-                    e.chat.add(
-                        "notice",
-                        &format!(
+                    e.chat.notice(&Notice::new(
+                        "auto_mode_stuck",
+                        json!({"from": from, "to": to, "error": error}),
+                        format!(
                             "The agent started in {from}, which acts without asking, and could \
                              not be set to {to}{why}; it was stopped. Send your message again to \
                              start it anew."
                         ),
-                    );
+                    ));
                     e.chat.set_state("failed");
                 });
                 agent.shutdown_with(Duration::from_secs(1)).await;
                 return;
             }
-            notice = Some(format!(
-                "The agent started in {from}, which acts without asking; the chat is set to \
-                 {to}. Choose another mode in the chat's settings."
+            notice = Some(Notice::new(
+                "auto_mode_set_back",
+                json!({"from": from, "to": to}),
+                format!(
+                    "The agent started in {from}, which acts without asking; the chat is set to \
+                     {to}. Choose another mode in the chat's settings."
+                ),
             ));
         }
         // The settings agent.start asked for; one the agent does not offer is said, not set.
-        let mut notes: Vec<String> = notice.into_iter().collect();
+        let mut notes: Vec<Notice> = notice.into_iter().collect();
         let picks = self
             .with_chat(key, |e| std::mem::take(&mut e.session.start_with))
             .unwrap_or_default();
@@ -1201,18 +1275,27 @@ impl Hub {
             }
             match set {
                 Ok(Ok(_)) => {}
-                Ok(Err(e)) => notes.push(format!("The {kind} could not be set to {value:?}: {e}.")),
-                Err(_) => notes.push(format!(
-                    "The {kind} could not be set to {value:?}: the agent did not answer in time."
+                Ok(Err(e)) => notes.push(Notice::new(
+                    "setting_failed",
+                    json!({"kind": kind, "value": value, "error": e.to_string()}),
+                    format!("The {kind} could not be set to {value:?}: {e}."),
+                )),
+                Err(_) => notes.push(Notice::new(
+                    "setting_failed",
+                    json!({"kind": kind, "value": value, "error": ""}),
+                    format!(
+                        "The {kind} could not be set to {value:?}: the agent did not answer in time."
+                    ),
                 )),
             }
         }
         let rows = options::parse(&agent.config_options(&sid));
         self.with_chat(key, |e| {
             for n in &notes {
-                e.chat.add("notice", n);
+                e.chat.notice(n);
             }
             e.chat.set_options(rows);
+            e.chat.set_can_steer(agent.can_steer());
             e.session.session_id = Some(sid);
             e.session.saved_session = None;
             e.chat.set_state("idle");
@@ -1547,10 +1630,11 @@ impl Hub {
         end_subagents(e);
         e.chat.options.clear();
         e.chat.commands.clear();
+        e.chat.can_steer = false;
         e.chat.set_state("idle");
         e.chat.asleep = true;
         e.chat.closed = true;
-        e.chat.dirty = true;
+        e.chat.keep();
         let key = e.chat.key.clone();
         {
             let mut events = self.events.lock().unwrap();
@@ -1740,11 +1824,16 @@ impl Hub {
                             _ => e.chat.set_stop("interrupted", None),
                         }
                         if !matches!(stop, StopReason::EndTurn | StopReason::Cancelled) {
-                            let why = match stop.as_str() {
+                            let reason = stop.as_str().to_string();
+                            let why = match reason.as_str() {
                                 "" => "the turn ended with no reason given".to_string(),
                                 r => format!("the turn ended: {r}"),
                             };
-                            e.chat.add("notice", &why);
+                            e.chat.notice(&Notice::new(
+                                "turn_ended",
+                                json!({"reason": reason}),
+                                why,
+                            ));
                         }
                         end_turn(e)
                     }
@@ -1753,7 +1842,11 @@ impl Hub {
                         e.chat.close_open();
                         stopped_by(e, &error);
                         end_tools(e);
-                        e.chat.add("notice", &format!("the turn failed: {error}"));
+                        e.chat.notice(&Notice::new(
+                            "turn_failed",
+                            json!({"error": error}),
+                            format!("the turn failed: {error}"),
+                        ));
                         end_turn(e)
                     }
                     // Ended by the hub (it is stopping, or the session never opened): nothing to say.
@@ -1778,9 +1871,14 @@ impl Hub {
                         } else {
                             format!("{why}: {tail}. Send your message again to start it anew.")
                         };
-                        e.chat.add("notice", &text);
+                        e.chat.notice(&Notice::new(
+                            "agent_exited",
+                            json!({"code": code, "error": tail}),
+                            text,
+                        ));
                         e.chat.set_options(Vec::new());
                         e.chat.set_commands(Vec::new());
+                        e.chat.set_can_steer(false);
                         e.chat.set_state("failed");
                         false
                     }
@@ -2346,10 +2444,11 @@ impl Hub {
                             .unwrap_or("The new chat")
                             .to_string();
                         e.chat.close_open();
-                        e.chat.add(
-                            "notice",
-                            &format!("{name} did not get going, so this chat stays open."),
-                        );
+                        e.chat.notice(&Notice::new(
+                            "handover_failed",
+                            json!({"name": name}),
+                            format!("{name} did not get going, so this chat stays open."),
+                        ));
                     }
                     handover::Step::Kept => e.session.handover = None,
                 }

@@ -610,6 +610,76 @@ fn a_shown_chat_gone_elsewhere_is_hidden_and_another_ones_is_not() {
     assert_eq!(p.shell().shown, None);
 }
 
+/// Three open chats, `hub:3` shown: `hub:4` did something last, `hub:5` before it.
+fn showing_of_three() -> ShellPane {
+    let row = |key: &str, last: u64| {
+        let mut c = summary();
+        c["key"] = json!(key);
+        c["nickname"] = json!(format!("Chat {}", &key[4..]));
+        c["lastActivity"] = json!(last);
+        c
+    };
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    p.on_hub(HubIn::List(vec![
+        summary(),
+        row("hub:4", 1_700_000_000_500),
+        row("hub:5", 1_700_000_000_100),
+    ]));
+    p.show("hub:3");
+    p
+}
+
+/// As v2's shell: when the shown chat closes, is deleted or leaves elsewhere, the open chat
+/// that did something last (the list's first) is shown, not an empty middle column; with none
+/// left, nothing is (`App::Hide`, as above).
+#[test]
+fn the_open_chat_that_did_something_last_takes_the_place_of_one_that_left() {
+    // Closed with its row's button.
+    let mut p = showing_of_three();
+    let tag = calls(&p.close("hub:3", true))[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"chat": "hub:3", "closed": true})),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&done("chat.close", "hub:3"), &App::Show("hub:4".into())]
+    );
+    assert_eq!(state_of(&out)["areaData"]["chat"], "hub:4");
+    assert_eq!(p.shell().shown.as_deref(), Some("hub:4"));
+    // Its chat.gone after the answer: nothing more.
+    assert!(p.on_hub(HubIn::Gone("hub:3".into())).is_empty());
+
+    // Deleted.
+    let mut p = showing_of_three();
+    let tag = calls(&p.forget("hub:3"))[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"chat": "hub:3"})),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&done("chat.forget", "hub:3"), &App::Show("hub:4".into())]
+    );
+
+    // Gone elsewhere (another client closed it), after the new list came.
+    let mut p = showing_of_three();
+    let rest: Vec<Value> = p.shell().chats[1..].to_vec();
+    p.on_hub(HubIn::List(rest));
+    let out = p.on_hub(HubIn::Gone("hub:3".into()));
+    assert_eq!(apps(&out), vec![&App::Show("hub:4".into())]);
+
+    // The last one left goes too: nothing is shown.
+    let out = p.on_hub(HubIn::Gone("hub:4".into()));
+    assert_eq!(apps(&out), vec![&App::Show("hub:5".into())]);
+    p.on_hub(HubIn::List(vec![]));
+    let out = p.on_hub(HubIn::Gone("hub:5".into()));
+    assert_eq!(apps(&out), vec![&App::Hide("hub:5".into())]);
+    assert_eq!(p.shell().shown, None);
+}
+
 #[test]
 fn a_new_nickname_is_drawn_from_the_hubs_answer() {
     let mut p = showing();
@@ -1514,6 +1584,85 @@ fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn(
     p.on_hub(HubIn::List(vec![summary(), other]));
     let out = p.show("hub:4");
     assert_eq!(state_of(&out)["areaData"]["detail"], Value::Null);
+}
+
+#[test]
+fn the_shown_chats_subagents_are_listed_and_read_again_when_one_starts_or_ends() {
+    use fa_shell_pane::state::subagents;
+    let sub = |n: u64, title: &str, state: &str, tools: usize| {
+        json!({"kind": "subagent", "n": n, "title": title, "agentType": "Explore", "state": state,
+            "tools": vec![json!({}); tools]})
+    };
+    // The newest first, with its tool calls as steps (all of them when the item is light).
+    let mut light = sub(9, "", "running", 3);
+    light["toolsTotal"] = json!(12);
+    assert_eq!(
+        json!(subagents(&[
+            sub(2, "Find the start", "completed", 1),
+            json!({"kind": "agent", "n": 3}),
+            light,
+            sub(5, "Fix it", "failed", 0),
+        ])),
+        json!([
+            {"title": "Explore", "steps": 12, "state": "running"},
+            {"title": "Fix it", "steps": 0, "state": "failed"},
+            {"title": "Find the start", "steps": 1, "state": "completed"},
+        ])
+    );
+
+    let mut p = showing();
+    let out = p.background();
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"items": [sub(4, "Look around", "running", 1)]})),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["detail"]["subagents"],
+        json!([{"title": "Look around", "steps": 1, "state": "running"}])
+    );
+    // While the chat works, a subagent ending (the row's running count) has it read again.
+    let mut row = summary();
+    row["subagents"] = json!(1);
+    p.on_hub(HubIn::List(vec![row.clone()]));
+    let out = p.background();
+    let tag = calls(&out)[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"items": [sub(4, "Look around", "running", 1)]})),
+    });
+    p.on_hub(HubIn::List(vec![row.clone()]));
+    assert!(p.background().is_empty(), "the same count");
+    row["subagents"] = json!(0);
+    p.on_hub(HubIn::List(vec![row]));
+    let out = p.background();
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"items": [sub(4, "Look around", "completed", 2)]})),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["detail"]["subagents"][0]["state"],
+        "completed"
+    );
+}
+
+#[test]
+fn the_page_says_this_computers_name() {
+    use fa_shell_pane::state::machine_name;
+    assert_eq!(machine_name("studio.local"), "studio");
+    assert_eq!(machine_name(" box \n"), "box");
+    assert_eq!(machine_name(&"x".repeat(60)).chars().count(), 40);
+    assert_eq!(machine_name(""), "");
+    let mut p = ShellPane::new("/w/app", "/v2/tools/").with_host("studio.local");
+    p.start();
+    let out = p.on_page_ready();
+    assert_eq!(state_of(&out)["machines"]["here"], "studio");
+    // The new agent dialog's "Bilgisayar": "Bu studio".
+    let out = p.on_page(&Envelope::event("shell.newChat", None));
+    assert_eq!(page_msg(&out)["msg"]["data"]["here"], "studio");
+    // Unknown: v2's "Bu bilgisayar".
+    let mut p = ShellPane::new("/w/app", "/v2/tools/");
+    p.start();
+    assert_eq!(state_of(&p.on_page_ready())["machines"]["here"], "");
 }
 
 #[test]

@@ -68,35 +68,28 @@
    together. */
 .ajanlar.hs .first { white-space: pre-wrap; overflow: auto; }
 
-/* The agents area's right panel (Önizleme, Değişiklikler, Alt ajanlar, Terminal): all four tabs
-   are drawn from v2's `areaData.detail`, which the shell pane does not fill yet, so the panel
-   only ever showed empty tabs. It is hidden and the middle column (the chat) takes its room, at
-   each of v2's widths; it comes back when the pane fills `detail`. */
-.ajanlar.ajan .ctxp { display: none !important; }
-.ajanlar.ajan { grid-template-columns: 296px minmax(0, 1fr); }
+/* The agents area's right panel. Two of its four tabs have something behind them, filled by the
+   shell pane (`areaData.detail`): "Değişiklikler", the shown chat's changed files, and "Alt
+   ajanlar", its subagents. "Önizleme" (an editor preview, `.pvslot`) and "Terminal" have
+   nothing yet, so they are hidden, and the panel opens on "Değişiklikler" (`compat.js`). A file
+   row opens the file in an editor (`openFile`), which the app does not have, so it takes no
+   click. With no chat shown (`compat.js` sets `fa-nochat`), the panel has nothing, so it is
+   hidden and the middle column takes its room, at each of v2's widths. */
+.ajanlar.ajan .ctxp > .aj-tabs > a:nth-child(1),
+.ajanlar.ajan .ctxp > .aj-tabs > a:nth-child(4),
+.ajanlar.ajan .ctxp > .pvslot { display: none !important; }
+.ajanlar.ajan .ctxp .file { pointer-events: none; cursor: default; }
+.fa-nochat .ajanlar.ajan .ctxp { display: none !important; }
+.fa-nochat .ajanlar.ajan { grid-template-columns: 296px minmax(0, 1fr); }
 @media (max-width: 1360px) {
-  .ajanlar.ajan { grid-template-columns: 260px minmax(0, 1fr); }
+  .fa-nochat .ajanlar.ajan { grid-template-columns: 260px minmax(0, 1fr); }
 }
 @media (max-width: 1120px) {
   /* v2 put the panel in a row of its own here. */
-  .ajanlar.ajan { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
+  .fa-nochat .ajanlar.ajan { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
 }
 @media (max-width: 900px) {
-  .ajanlar.ajan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(100vh - 20px); height: auto; }
-}
-
-/* The new agent dialog's model menu: faustiand's agent.start takes the picked model and level
-   but does not apply them yet, so the menu says so under its choices. Goes once it does. */
-.ajanlar .na-modal :not(.att) > .menuwrap > .menu::after {
-  content: "Seçim henüz uygulanmıyor: ajan varsayılan model ve düzeyle başlar.";
-  display: block;
-  padding: 6px 10px 4px;
-  font-size: 11px;
-  opacity: 0.7;
-  white-space: normal;
-}
-:root:not(:lang(tr)) .ajanlar .na-modal :not(.att) > .menuwrap > .menu::after {
-  content: "Not applied yet: the agent starts on its default model and level.";
+  .fa-nochat .ajanlar.ajan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(100vh - 20px); height: auto; }
 }
 
 /* The new agent dialog's "Çalışma yeri" (Ana klasör / Yeni worktree): faustiand's agent.start

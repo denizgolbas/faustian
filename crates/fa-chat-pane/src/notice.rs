@@ -1,0 +1,301 @@
+//! A notice of the hub's in the user's language (h5mf9j). faustiand writes a notice's `text` in
+//! English and, beside it, a stable `code` with `args`, its variable parts by name (the codes:
+//! `NoticeItem` in `schema/chat-items.json`). The page gets the line for the code in the
+//! language of [`crate::outcome::language`]; a notice with no code, with one this pane does not
+//! know, or with an arg missing keeps the hub's text. English is the hub's own line.
+
+use serde_json::Value;
+
+use crate::outcome::{Lang, language};
+
+/// `item` as the page gets it: a notice's `text` in the user's language when its code is known.
+pub fn for_page(item: &Value) -> Value {
+    let said = item["code"]
+        .as_str()
+        .and_then(|code| words_in(language(), code, &item["args"]));
+    let mut out = item.clone();
+    if let Some(text) = said {
+        out["text"] = Value::String(text);
+    }
+    out
+}
+
+/// What comes after a command to sign in with.
+const THEN_LOGIN: &str = if cfg!(windows) {
+    "   (PowerShell) Claude açılınca /login yaz"
+} else {
+    "   Claude açılınca /login yaz"
+};
+const AGAIN: &str = "Sonra mesajını yeniden gönder.";
+const ANEW: &str = "Yeniden başlatmak için mesajını yeniden gönder.";
+
+/// The line for `code` with `args` in `lang`, if this pane has one of its own.
+pub fn words_in(lang: Lang, code: &str, args: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    let s = |key: &str| args[key].as_str();
+    // A sentence's end after words that are not ours (an error's text may have its own stop).
+    let stop = |text: &str| {
+        let t = text.trim_end();
+        if t.ends_with(['.', '!', '?']) {
+            t.to_string()
+        } else {
+            format!("{t}.")
+        }
+    };
+    let reinstall = |install: &str| {
+        format!("Sürerse Claude Code bağdaştırıcısını yeniden kur: {install}. {AGAIN}")
+    };
+    // (name, Name) of a setting's kind.
+    let kind = |k: &str| match k {
+        "model" => Some(("model", "Model")),
+        "effort" => Some(("düşünme düzeyi", "Düşünme düzeyi")),
+        "mode" => Some(("kip", "Kip")),
+        _ => None,
+    };
+    Some(match code {
+        "sign_in_needed" => format!(
+            "\"{}\" hesabı Claude Code'a henüz giriş yapmamış. Bir terminalde şunu çalıştır: \
+             {}{THEN_LOGIN}. {AGAIN}",
+            s("account")?,
+            s("command")?
+        ),
+        "start_failed" => format!("Ajan başlatılamadı: {} {AGAIN}", stop(s("error")?)),
+        "agent_did_not_start" => format!(
+            "Ajan başlamadı: {} {}",
+            stop(s("error")?),
+            reinstall(s("install")?)
+        ),
+        "agent_too_slow" => {
+            let during = match s("during")? {
+                "starting" => "başlarken",
+                "loading" => "önceki oturumunu alırken",
+                "opening" => "oturum açarken",
+                _ => return None,
+            };
+            format!(
+                "Ajan {during} {} saniye içinde cevap vermedi. {}",
+                args["seconds"].as_f64()?,
+                reinstall(s("install")?)
+            )
+        }
+        "session_not_resumed" => {
+            let then = "yukarıdaki konuşma olmadan yeni bir oturum başlatıyor.";
+            match s("error")? {
+                "" => format!("Bu ajan önceki oturumunu sürdüremiyor; {then}"),
+                e => format!("Ajan önceki oturumunu sürdüremedi ({e}); {then}"),
+            }
+        }
+        "session_failed" => format!(
+            "Ajan oturum açamadı: {} Hesabın girişinin süresi dolduysa bir terminalde yeniden \
+             giriş yap: {}{THEN_LOGIN}. {AGAIN}",
+            stop(s("error")?),
+            s("command")?
+        ),
+        "auto_mode_stuck" => {
+            let why = match s("error")? {
+                "" => String::new(),
+                e => format!(" ({e})"),
+            };
+            format!(
+                "Ajan sormadan iş yapan {} kipinde başladı ve {} kipine alınamadı{why}; \
+                 durduruldu. {ANEW}",
+                s("from")?,
+                s("to")?
+            )
+        }
+        "auto_mode_set_back" => format!(
+            "Ajan sormadan iş yapan {} kipinde başladı; sohbet {} kipine alındı. Başka bir kipi \
+             sohbetin ayarlarından seçebilirsin.",
+            s("from")?,
+            s("to")?
+        ),
+        "setting_missing" => format!(
+            "Ajanın {} ayarı yok; \"{}\" ayarlanmadı.",
+            kind(s("kind")?)?.0,
+            s("value")?
+        ),
+        "setting_not_offered" => format!(
+            "\"{}\" ajanın sunduğu bir {} değil; sohbet {} ile başlıyor.",
+            s("value")?,
+            kind(s("kind")?)?.0,
+            s("current")?
+        ),
+        "setting_auto_mode" => format!(
+            "\"{}\" kipi sormadan iş yapar; sohbet {} kipinde başlıyor. İstersen sohbetin \
+             ayarlarından seç.",
+            s("value")?,
+            s("current")?
+        ),
+        "setting_failed" => {
+            let why = match s("error")? {
+                "" => "ajan zamanında cevap vermedi.".to_string(),
+                e => stop(e),
+            };
+            format!(
+                "{} \"{}\" olarak ayarlanamadı: {why}",
+                kind(s("kind")?)?.1,
+                s("value")?
+            )
+        }
+        "turn_ended" => match s("reason")? {
+            "" => "Tur neden belirtilmeden bitti.".to_string(),
+            "max_tokens" => "Tur bitti: belirteç sınırına ulaşıldı.".to_string(),
+            "max_turn_requests" => "Tur bitti: bir turdaki istek sınırına ulaşıldı.".to_string(),
+            "refusal" => "Tur bitti: ajan devam etmeyi reddetti.".to_string(),
+            r => format!("Tur bitti: {r}"),
+        },
+        "turn_failed" => format!("Tur başarısız oldu: {}", s("error")?),
+        "agent_exited" => {
+            let code = match args["code"].as_i64() {
+                Some(c) => format!(" (kod {c})"),
+                None => String::new(),
+            };
+            match s("error")? {
+                "" => format!("Ajan süreci kapandı{code}. {ANEW}"),
+                e => format!("Ajan süreci kapandı{code}: {} {ANEW}", stop(e)),
+            }
+        }
+        "handed_from" => format!(
+            "{} ({}) sohbetinden devralındı: {}",
+            s("name")?,
+            s("account")?,
+            s("title").filter(|t| !t.is_empty()).unwrap_or("—")
+        ),
+        "handed_to" => {
+            let name = s("name")?;
+            format!(
+                "{} hesabına devredildi ({name}). {name} işe koyulunca bu sohbet kapanır; \
+                 geçmişte kalır.",
+                s("account")?
+            )
+        }
+        "handover_failed" => format!("{} işe koyulamadı; bu sohbet açık kalıyor.", s("name")?),
+        // `agent_note` is the adapter's own line; a code that came after this table.
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_notice_with_a_known_code_is_said_in_turkish_and_keeps_its_parts() {
+        let tr = |code: &str, args: Value| words_in(Lang::Tr, code, &args);
+        assert_eq!(
+            tr("agent_exited", json!({"code": 3, "error": ""})).as_deref(),
+            Some("Ajan süreci kapandı (kod 3). Yeniden başlatmak için mesajını yeniden gönder.")
+        );
+        assert_eq!(
+            tr("agent_exited", json!({"code": null, "error": "boom"})).as_deref(),
+            Some("Ajan süreci kapandı: boom. Yeniden başlatmak için mesajını yeniden gönder.")
+        );
+        let sign_in = tr(
+            "sign_in_needed",
+            json!({"account": "is", "command": "CLAUDE_CONFIG_DIR='/x' claude"}),
+        )
+        .unwrap();
+        assert!(
+            sign_in.starts_with("\"is\" hesabı Claude Code'a henüz giriş yapmamış.")
+                && sign_in.contains("CLAUDE_CONFIG_DIR='/x' claude   ")
+                && sign_in.contains("/login")
+                && sign_in.ends_with("Sonra mesajını yeniden gönder."),
+            "{sign_in}"
+        );
+        assert_eq!(
+            tr("turn_failed", json!({"error": "boom"})).as_deref(),
+            Some("Tur başarısız oldu: boom")
+        );
+        assert_eq!(
+            tr(
+                "agent_too_slow",
+                json!({"seconds": 30.0, "during": "opening", "install": "npm i x"})
+            )
+            .as_deref(),
+            Some(
+                "Ajan oturum açarken 30 saniye içinde cevap vermedi. Sürerse Claude Code \
+                 bağdaştırıcısını yeniden kur: npm i x. Sonra mesajını yeniden gönder."
+            )
+        );
+        assert_eq!(
+            tr(
+                "setting_failed",
+                json!({"kind": "effort", "value": "high", "error": ""})
+            )
+            .as_deref(),
+            Some("Düşünme düzeyi \"high\" olarak ayarlanamadı: ajan zamanında cevap vermedi.")
+        );
+        assert_eq!(
+            tr(
+                "handed_from",
+                json!({"name": "Chat 1", "account": "is", "title": ""})
+            )
+            .as_deref(),
+            Some("Chat 1 (is) sohbetinden devralındı: —")
+        );
+    }
+
+    /// Every code of the schema's list has a line (but the adapter's own note).
+    #[test]
+    fn every_code_the_hub_writes_has_a_line() {
+        let args = json!({
+            "account": "a", "command": "c", "error": "e", "install": "i", "seconds": 5.0,
+            "during": "starting", "from": "f", "to": "t", "kind": "mode", "value": "v",
+            "current": "cur", "reason": "r", "code": 1, "name": "n", "title": "ti", "note": "no",
+        });
+        for code in [
+            "sign_in_needed",
+            "start_failed",
+            "agent_did_not_start",
+            "agent_too_slow",
+            "session_not_resumed",
+            "session_failed",
+            "auto_mode_stuck",
+            "auto_mode_set_back",
+            "setting_missing",
+            "setting_not_offered",
+            "setting_auto_mode",
+            "setting_failed",
+            "turn_ended",
+            "turn_failed",
+            "agent_exited",
+            "handed_from",
+            "handed_to",
+            "handover_failed",
+        ] {
+            assert!(words_in(Lang::Tr, code, &args).is_some(), "{code}");
+        }
+        assert_eq!(words_in(Lang::Tr, "agent_note", &args), None);
+    }
+
+    #[test]
+    fn the_hubs_text_stays_when_there_is_no_line_for_it() {
+        let item = |code: Value, args: Value| json!({"kind": "notice", "id": "n1", "text": "the hub's line", "code": code, "args": args});
+        // No code, a code that is not known, an arg that is missing, and English.
+        for it in [
+            json!({"kind": "notice", "id": "n1", "text": "the hub's line"}),
+            item(json!("a_new_code"), json!({})),
+            item(json!("turn_failed"), json!({})),
+            item(
+                json!("agent_too_slow"),
+                json!({"seconds": 5, "during": "napping", "install": "i"}),
+            ),
+        ] {
+            assert_eq!(for_page(&it)["text"], "the hub's line", "{it}");
+        }
+        assert_eq!(
+            words_in(Lang::En, "turn_failed", &json!({"error": "boom"})),
+            None
+        );
+        let known = for_page(&item(json!("turn_failed"), json!({"error": "boom"})));
+        assert_eq!(known["text"], "Tur başarısız oldu: boom");
+        assert_eq!(
+            (&known["id"], &known["code"]),
+            (&json!("n1"), &json!("turn_failed"))
+        );
+    }
+}

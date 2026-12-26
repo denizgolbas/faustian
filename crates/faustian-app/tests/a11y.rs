@@ -289,8 +289,9 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         if panel {
             node(&tree, "complementary", "Bağlam");
             node(&tree, "tablist", "Bağlam sekmeleri");
+            // The two with something behind them; the app hides the others (app.css).
             let tabs = with_role(&tree, "tab");
-            assert_eq!(tabs.len(), 4, "{:?}", names(&tree, "tab"));
+            assert_eq!(tabs.len(), 2, "{:?}", names(&tree, "tab"));
             assert_eq!(
                 tabs.iter()
                     .filter(|t| t["st"]["selected"] == "true" && t["focusable"] == true)

@@ -97,10 +97,19 @@
   window.addEventListener("resize", tell);
   new MutationObserver(tell).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 
+  // The right panel's first tab, "Önizleme", has nothing behind it in the app (app.css hides
+  // it): the panel opens on "Değişiklikler", as v2's host could ask, once the page has a state.
+  let tabbed = false;
   B.on("shell.state", (env) => {
     if (!env.b || env.b.page !== "v2" || !env.b.data) return;
     drawn = env.b.data;
+    // No chat shown: the right panel has nothing (app.css).
+    document.documentElement.classList.toggle("fa-nochat", !(drawn.areaData && drawn.areaData.chat));
     deliver({ ...env.b.data, type: "state" });
+    if (!tabbed) {
+      tabbed = true;
+      deliver({ type: "areaMsg", area: "ajanlar", msg: { op: "rightTab", tab: "changes" } });
+    }
     tell();
     // For the app's own page scripts: v2 does not draw again what a state left unchanged.
     window.dispatchEvent(new CustomEvent("faustian-state"));

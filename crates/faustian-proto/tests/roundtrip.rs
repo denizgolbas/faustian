@@ -286,6 +286,14 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "at least one"
     );
+    // A notice of the hub's: a code and its args beside the English text.
+    let notice: faustian_proto::generated::types::NoticeItem = serde_json::from_value(
+        serde_json::json!({"kind": "notice", "id": "i-1", "text": "the turn failed: boom",
+            "code": "turn_failed", "args": {"error": "boom"}}),
+    )
+    .unwrap();
+    assert_eq!(notice.code.as_deref(), Some("turn_failed"));
+    assert_eq!(notice.args.unwrap()["error"], "boom");
     // A chat handed over to another account, and the two links in the chats' metas.
     let handed = serde_json::json!({"chat": "hub:2", "nickname": "Chat 2", "state": "starting",
         "from": "hub:1"});
@@ -344,7 +352,7 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let meta = serde_json::json!({"nickname": "Notes", "state": "running",
         "queued": ["second", "third"], "usage": {"used": 52000, "size": 200000},
         "outcome": "limit", "resetsAt": 1767225600000u64,
-        "commands": [{"name": "review", "description": "Review the changes"}]});
+        "commands": [{"name": "review", "description": "Review the changes"}], "canSteer": true});
     same::<ChatMeta>(&meta, "a chat's meta");
     let page = serde_json::json!({"chat": "hub:1", "epoch": 1, "seq": 2, "total": 0, "first": 0,
         "items": [], "meta": meta});
@@ -362,6 +370,13 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         check_data("chat.page", Some(&bad)),
         "",
         "a command has a description"
+    );
+    let mut bad = page.clone();
+    bad["meta"]["canSteer"] = serde_json::json!("yes");
+    assert_ne!(
+        check_data("chat.page", Some(&bad)),
+        "",
+        "canSteer is true or false"
     );
 
     // A chat's settings: set one, and the settings as they are now.

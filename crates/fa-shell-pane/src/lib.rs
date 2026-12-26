@@ -11,11 +11,11 @@
 //!
 //! | hub op | when | comes back as |
 //! |---|---|---|
-//! | `events.subscribe {kinds: ["chat.list", "chat.gone"]}` | [`ShellPane::start`] | [`HubIn::List`] each time the list changes (its answer's list first; a reset's list); [`HubIn::Gone`]: a shown chat that left gets [`App::Hide`] |
+//! | `events.subscribe {kinds: ["chat.list", "chat.gone"]}` | [`ShellPane::start`] | [`HubIn::List`] each time the list changes (its answer's list first; a reset's list); [`HubIn::Gone`]: a shown chat that left gives way to the open chat that did something last ([`App::Show`]), or [`App::Hide`] when none is left |
 //! | `accounts.list` | [`ShellPane::start`] | [`HubIn::Reply`] |
 //! | `agent.start {account, folder, prompt?, nickname?}` | the new agent dialog, [`ShellPane::start_agent`] | [`HubIn::Reply`]: [`App::Started`] and the chat shown |
-//! | `chat.close {chat, stop?}` | a row's `close`, [`ShellPane::close`] | [`App::Hide`] when it was shown; [`App::Called`] with its error (`NEEDS_CONFIRM` for one at work without `stop`) |
-//! | `chat.forget {chat}` | `forget`, [`ShellPane::forget`] | it leaves the history; [`App::Hide`] when it was shown |
+//! | `chat.close {chat, stop?}` | a row's `close`, [`ShellPane::close`] | when it was shown, the open chat that did something last is shown ([`App::Show`]), or [`App::Hide`] when none is left; [`App::Called`] with its error (`NEEDS_CONFIRM` for one at work without `stop`) |
+//! | `chat.forget {chat}` | `forget`, [`ShellPane::forget`] | it leaves the history; when it was shown, as for `chat.close` |
 //! | `chat.rename {chat, nickname}` | `rename`, [`ShellPane::rename`] | its rows redrawn with the nickname (the hub sends no list for it) |
 //! | `chat.flag {chat, flag, on}` | a row's star or menu (`flag`), [`ShellPane::flag`] | the row redrawn with the mark |
 //! | `chat.send {chat, text: "Devam et"}` | a row's `act: "continue"`, [`ShellPane::go_on`] | [`App::Called`] |

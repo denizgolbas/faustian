@@ -202,6 +202,117 @@ async fn a_chat_comes_back_when_the_hub_starts_again() {
     assert!(Path::new(&root.path().join("chats").join("2.json")).is_file());
 }
 
+/// Kills the hub `hub.json` names at once (no saving on the way out); its agent ends with it
+/// (its stdin closes).
+async fn kill_hub(root: &Root) {
+    let j = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json");
+    #[cfg(unix)]
+    let _ = std::process::Command::new("kill")
+        .args(["-9", &j.pid.to_string()])
+        .status();
+    #[cfg(windows)]
+    let _ = std::process::Command::new("taskkill")
+        .args(["/F", "/PID", &j.pid.to_string()])
+        .status();
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(j.pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+/// Waits (at most 10 s) until chat `n`'s file says what `want` wants; its JSON.
+async fn file_until(root: &Root, n: u64, want: impl Fn(&Value) -> bool) -> Value {
+    let file = root.path().join("chats").join(format!("{n}.json"));
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            check.tick().await;
+            if let Some(v) = std::fs::read(&file)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .filter(|v| want(v))
+            {
+                return v;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{} as wanted within 10 s", file.display()))
+}
+
+/// What must not be lost is written at once, not at the hub's next save tick (made 10 minutes
+/// here): a new chat, the user's message, the end of a turn, a close. A hub killed right after
+/// loses none of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_must_be_kept_is_written_at_once_and_outlives_a_killed_hub() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let opts = |root: &Root| {
+        let mut o = opts(root);
+        o.starter.program = o
+            .starter
+            .program
+            .take()
+            .map(|p| p.env("FAUSTIAN_SAVE_TICK_MS", "600000"));
+        o
+    };
+    let a = HubClient::connect(opts(&root)).await.unwrap();
+    let chat = a
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy()}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    file_until(&root, 1, |v| v["key"] == chat.as_str()).await;
+    let (_, mut events) = a.subscribe_chat(&chat).await.unwrap();
+    a.call_raw("chat.send", json!({"chat": chat, "text": "hello"}))
+        .await
+        .unwrap();
+    assert_eq!(turn(&mut events).await, "echo: hello");
+    let saved = file_until(&root, 1, |v| {
+        v["items"].as_array().is_some_and(|i| i.len() == 2)
+    })
+    .await;
+    assert_eq!(saved["items"][1]["text"], "echo: hello", "the turn's end");
+    drop(events);
+    a.close().await;
+    drop(a);
+    kill_hub(&root).await;
+
+    // A new hub has it all.
+    let b = HubClient::connect(opts(&root)).await.unwrap();
+    let page = b
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(
+        texts(&page),
+        vec![
+            ("user".into(), "hello".into()),
+            ("agent".into(), "echo: hello".into())
+        ]
+    );
+    b.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    file_until(&root, 1, |v| v["closed"] == true).await;
+    b.close().await;
+    drop(b);
+    kill_hub(&root).await;
+}
+
 /// The agent cannot take up the saved session: a new one, and a notice that says so.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_session_that_cannot_be_taken_up_gives_way_to_a_new_one() {

@@ -12,7 +12,8 @@
 //! the window ([`App::Called`]); `route: "history"` fetches
 //! `chats.history` and draws it, `historyPick` / `historyDays` redraw it, `resume` opens a
 //! closed chat again (`chat.resume`) and shows it. Hub side: the chat list and the accounts
-//! redraw the page; `chat.gone` takes a shown chat that closed away ([`App::Hide`]).
+//! redraw the page; `chat.gone` takes a shown chat that closed away (the open chat that did
+//! something last is shown instead, [`App::Show`]; [`App::Hide`] when none is left).
 
 use crate::state::{self, Account, Ask, Flag, Route, Shell, Start};
 use s1_bridge::envelope::Envelope;
@@ -76,7 +77,8 @@ pub enum App {
     Started { chat: String, start: Start },
     /// `agent.start` failed.
     StartFailed(String),
-    /// The shown chat closed or was deleted: its island goes (nothing is shown over the slot).
+    /// The shown chat closed or was deleted and no other chat is open: its island goes (nothing
+    /// is shown over the slot). With another open, that one is shown instead ([`App::Show`]).
     Hide(String),
     /// A call on a chat was answered (`method`: `chat.close`, `chat.forget`, `chat.rename`,
     /// `chat.flag`, `chat.resume`, `chat.send` for "Devam et"): `error` as the hub said, none
@@ -149,7 +151,8 @@ enum Waiting {
     /// `places.list`: the new agent dialog's folders, for the next time it opens.
     Places,
     /// `chat.page`s of the shown chat, newest first, for its changed files: the items with
-    /// diffs so far, the pages read, and the chat's `lastActivity` when the reading began.
+    /// diffs and the subagents so far, the pages read, and the chat's `[lastActivity, subagents]`
+    /// when the reading began.
     Changes {
         chat: String,
         items: Vec<Value>,
@@ -177,7 +180,7 @@ pub struct ShellPane {
     home: Option<String>,
     /// Folders picked for a new agent ("Klasör seç…"), newest first: the dialog lists them.
     picked: Vec<String>,
-    /// The chat whose changed files were read last, with its `lastActivity` then.
+    /// The chat whose changed files were read last, with its `[lastActivity, subagents]` then.
     changes_read: Option<(String, Value)>,
     /// A changes reading is due ([`ShellPane::background`]): `Some(true)` for a chat just
     /// shown, `Some(false)` to read again if the shown chat changed since.
@@ -241,6 +244,12 @@ impl ShellPane {
         self.to_page(state::area_msg(json!({ "op": "newPlace", "place": place })))
             .into_iter()
             .collect()
+    }
+
+    /// This computer's host name: the page says "Bu <name>" ([`state::machine_name`]).
+    pub fn with_host(mut self, host: &str) -> Self {
+        self.shell.here = state::machine_name(host);
+        self
     }
 
     /// The user's home folder, so the sign-in command on screen says `$HOME` for it.
@@ -340,8 +349,10 @@ impl ShellPane {
         out
     }
 
-    /// Reads the shown chat's changed files ([`state::changes`]): when it is shown (`now`), and
-    /// again once a turn of it is over and it changed since; not while a reading is out.
+    /// Reads the shown chat's changed files and subagents ([`state::changes`],
+    /// [`state::subagents`]): when it is shown (`now`), again once a turn of it is over and it
+    /// changed since, and while it works when a subagent of it started or ended; not while a
+    /// reading is out.
     fn read_changes(&mut self, now: bool) -> Option<Out> {
         let chat = self.shell.shown.clone()?;
         if self
@@ -352,17 +363,17 @@ impl ShellPane {
             return None;
         }
         let row = self.row(&chat);
-        let at = row["lastActivity"].clone();
+        // Its last activity, and how many of its subagents run (they start and end mid-turn).
+        let at = json!([row["lastActivity"], row["subagents"]]);
         if !now {
             let busy = matches!(
                 row["state"].as_str(),
                 Some("starting" | "running" | "permission")
             );
-            let same = self
-                .changes_read
-                .as_ref()
-                .is_some_and(|(c, a)| *c == chat && *a == at);
-            if row.is_null() || busy || same {
+            let read = self.changes_read.as_ref().filter(|(c, _)| *c == chat);
+            let same = read.is_some_and(|(_, a)| *a == at);
+            let subs_same = read.is_some_and(|(_, a)| a[1] == at[1]);
+            if row.is_null() || same || (busy && subs_same) {
                 return None;
             }
         }
@@ -518,10 +529,24 @@ impl ShellPane {
         out
     }
 
-    /// The shown chat is no more: its island goes. Nothing when another one is shown.
+    /// The shown chat is no more: the open chat that did something last takes its place (as
+    /// v2's shell shows the newest one left, and the one its list puts first), else its island
+    /// goes and nothing is shown. Nothing when another one is shown.
     fn hide(&mut self, chat: &str) -> Vec<Out> {
         if self.shell.shown.as_deref() != Some(chat) {
             return vec![];
+        }
+        // The list may still have the chat that left (its new list comes after the answer).
+        let next = self
+            .shell
+            .chats
+            .iter()
+            .filter(|c| c["key"].as_str().is_some_and(|k| k != chat))
+            .max_by_key(|c| c["lastActivity"].as_u64().unwrap_or(0))
+            .and_then(|c| c["key"].as_str())
+            .map(str::to_string);
+        if let Some(next) = next {
+            return self.show(&next);
         }
         self.shell.shown = None;
         self.shell.detail = Value::Null;
@@ -706,8 +731,11 @@ impl ShellPane {
                         }
                         let got = page["items"].as_array().into_iter().flatten();
                         items.extend(
-                            got.filter(|i| i["diffs"].as_array().is_some_and(|d| !d.is_empty()))
-                                .cloned(),
+                            got.filter(|i| {
+                                i["kind"] == "subagent"
+                                    || i["diffs"].as_array().is_some_and(|d| !d.is_empty())
+                            })
+                            .cloned(),
                         );
                         if let Some(before) = page["nextBefore"].as_u64()
                             && pages < CHANGES_PAGES_MAX
@@ -722,7 +750,11 @@ impl ShellPane {
                             return vec![self.call("chat.page", args, more)];
                         }
                         let cwd = self.row(&chat)["folder"].as_str().unwrap_or("").to_string();
-                        self.shell.detail = state::detail(&chat, state::changes(&items, &cwd));
+                        self.shell.detail = state::detail(
+                            &chat,
+                            state::changes(&items, &cwd),
+                            state::subagents(&items),
+                        );
                         self.changes_read = Some((chat, at));
                         self.state().into_iter().collect()
                     }
