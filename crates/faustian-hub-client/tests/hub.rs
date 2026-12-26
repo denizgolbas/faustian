@@ -1104,6 +1104,14 @@ async fn after_a_crash_failing_restarts_are_bounded_and_clients_come_back() {
     assert_eq!(scratch.starter.spawned().len(), spawned, "no more starts");
     let why = fails_at_once(&clients[1]).await;
     assert!(why.contains("starts no more"), "{why}");
+    // It says how long it tried and why the last start failed.
+    assert!(
+        why.contains(&format!("{MAX_RESTARTS} starts failed in "))
+            && why.contains(" s (the last: "),
+        "{why}"
+    );
+    let last = why.split(" s (the last: ").nth(1).unwrap_or("");
+    assert!(!last.starts_with(')'), "a reason: {why}");
 
     std::fs::remove_file(&fail).unwrap();
     let fresh = HubClient::connect(scratch.opts_with(true, program()))
