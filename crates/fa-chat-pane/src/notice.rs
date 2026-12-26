@@ -12,7 +12,8 @@ use crate::outcome::{Lang, language, opens_at};
 
 /// `item` as the page gets it: a notice's `text` in the user's language when its code is known.
 /// An agent that did not start says why in short, and what to do; the agent's own words are its
-/// `detail`, under a closed "Ayrıntı" (`detailLabel`) on the page. A notice that asks for a
+/// `detail`, under a closed "Ayrıntı" (`detailLabel`) on the page. So are the agent's words of a
+/// sign-in it refused (`sign_in_needed`, `sign_in_again`: `error`). A notice that asks for a
 /// command in a terminal has it as `command` too, to copy.
 pub fn for_page(item: &Value) -> Value {
     let mut out = item.clone();
@@ -30,12 +31,10 @@ pub fn for_page(item: &Value) -> Value {
     if let Some(c) = command.as_str().map(str::trim).filter(|c| !c.is_empty()) {
         out["command"] = Value::String(c.to_string());
     }
-    if item["code"] == "agent_did_not_start"
-        && let Some((text, detail)) = did_not_start(language(), &item["args"])
-    {
-        out["text"] = Value::String(text);
-        if !detail.is_empty() {
-            out["detail"] = Value::String(detail);
+    let detail = |out: &mut Value, words: &str| {
+        let words = words.trim();
+        if !words.is_empty() {
+            out["detail"] = Value::String(words.to_string());
             out["detailLabel"] = Value::String(
                 if language() == Lang::Tr {
                     "Ayrıntı"
@@ -45,6 +44,12 @@ pub fn for_page(item: &Value) -> Value {
                 .into(),
             );
         }
+    };
+    if item["code"] == "agent_did_not_start"
+        && let Some((text, words)) = did_not_start(language(), &item["args"])
+    {
+        out["text"] = Value::String(text);
+        detail(&mut out, &words);
         return out;
     }
     let said = item["code"]
@@ -52,6 +57,14 @@ pub fn for_page(item: &Value) -> Value {
         .and_then(|code| words_in(language(), code, &item["args"]));
     if let Some(text) = said {
         out["text"] = Value::String(text);
+        // The pane's line leaves the agent's words of a refused sign-in out: they are its detail.
+        if matches!(
+            item["code"].as_str(),
+            Some("sign_in_needed" | "sign_in_again")
+        ) && let Some(words) = item["args"]["error"].as_str()
+        {
+            detail(&mut out, words);
+        }
     }
     out
 }
@@ -241,13 +254,26 @@ fn command_words(lang: Lang, code: &str, args: &Value) -> Option<String> {
         }
     };
     Some(match code {
+        // Not signed in, as the account's folder says; or, when it could not say, as the agent
+        // said when asked (`error`: its words, the page's detail).
         "sign_in_needed" => {
             let a = s("account")?;
             let then = login("To sign in", "Giriş için")?;
-            if tr {
-                format!("\"{a}\" hesabı Claude Code'a henüz giriş yapmamış. {then}")
-            } else {
-                format!("The account \"{a}\" is not signed in to Claude Code yet. {then}")
+            let asked = s("error").is_some_and(|e| !e.trim().is_empty());
+            match (tr, asked) {
+                (true, false) => {
+                    format!("\"{a}\" hesabı Claude Code'a henüz giriş yapmamış. {then}")
+                }
+                (true, true) => format!(
+                    "\"{a}\" hesabı Claude Code'a giriş yapmamış: ajan girişi kabul etmedi. {then}"
+                ),
+                (false, false) => {
+                    format!("The account \"{a}\" is not signed in to Claude Code yet. {then}")
+                }
+                (false, true) => format!(
+                    "The account \"{a}\" is not signed in to Claude Code: the agent did not take \
+                     its sign-in. {then}"
+                ),
             }
         }
         // The account's sign-in ended while its chat was at work (it ran out, or the owner
@@ -1008,6 +1034,54 @@ mod tests {
 
     /// A notice that asks for a command in a terminal has it on its own, to copy: the install
     /// step, the sign-in, the adapter to reinstall; another has none, nor an empty one.
+    #[test]
+    fn a_sign_in_the_agent_refused_says_so_and_keeps_its_words_apart() {
+        let args = |error: Value| json!({"account": "a", "command": "c", "then": "/login", "error": error});
+        let tr = words_in(
+            Lang::Tr,
+            "sign_in_needed",
+            &args(json!("Authentication required")),
+        )
+        .unwrap();
+        assert!(
+            tr.starts_with("\"a\" hesabı Claude Code'a giriş yapmamış: ajan girişi kabul etmedi.")
+                && !tr.contains("Authentication required"),
+            "{tr}"
+        );
+        let en = words_in(
+            Lang::En,
+            "sign_in_needed",
+            &args(json!("Authentication required")),
+        )
+        .unwrap();
+        assert!(
+            en.contains("the agent did not take its sign-in.") && !en.contains("Authentication"),
+            "{en}"
+        );
+        // Known from the folder: as before.
+        for none in [Value::Null, json!(""), json!("  ")] {
+            let line = words_in(Lang::Tr, "sign_in_needed", &args(none)).unwrap();
+            assert!(line.contains("henüz giriş yapmamış."), "{line}");
+        }
+        // The page: the agent's words under "Ayrıntı" (the language of the tests: Turkish).
+        let page = for_page(&json!({"kind": "notice", "code": "sign_in_needed",
+            "text": "x", "args": args(json!(" Authentication required "))}));
+        assert_eq!(
+            (&page["detail"], &page["detailLabel"]),
+            (&json!("Authentication required"), &json!("Ayrıntı"))
+        );
+        let again = for_page(
+            &json!({"kind": "notice", "code": "sign_in_again", "text": "x",
+            "args": {"account": "a", "command": "c", "error": "token expired"}}),
+        );
+        assert_eq!(again["detail"], "token expired");
+        let none = for_page(
+            &json!({"kind": "notice", "code": "sign_in_needed", "text": "x",
+            "args": {"account": "a", "command": "c"}}),
+        );
+        assert!(none.get("detail").is_none(), "{none}");
+    }
+
     #[test]
     fn a_message_that_waits_is_said_to_go_by_itself_or_once_the_agent_starts() {
         let with = |queued: Value| {
