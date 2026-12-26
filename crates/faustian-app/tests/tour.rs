@@ -1166,6 +1166,34 @@ fn handed_over_with_a_summary(w: &Words) {
         // The summary is its first message, and it is answered.
         d.there("chat", "#log > .step > .md")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
+        // In the old chat the request for the summary stands among the user's messages with
+        // whose it is: the hub's, not the user's ("Devir" / "Handover", not "Sen" / "You").
+        let t = d.last_seq()?;
+        d.shell(&format!(
+            "{} row.focus(); row.click(); return true;",
+            row("Chat 1")
+        ))?;
+        event(d, "chat_ready", t)?;
+        d.there("chat", "#log > .user ~ .user")?;
+        let asked = d.chat(
+            "return [...document.querySelectorAll('#log > .user')].map((u) => \
+               [u.getAttribute('aria-label'), (u.querySelector('time > b') || {}).textContent || '']);",
+        )?;
+        let label = if w.lang == "tr" { "Devir" } else { "Handover" };
+        assert!(
+            asked[1][1] == label
+                && asked[1][0].as_str().is_some_and(|n| n.starts_with(label))
+                && asked[0][1] == ""
+                && asked[0][0].as_str().is_some_and(|n| !n.starts_with(label)),
+            "the old chat's messages, as a reader names them: {asked}"
+        );
+        let t = d.last_seq()?;
+        d.shell(&format!(
+            "{} row.focus(); row.click(); return true;",
+            row("Chat 2")
+        ))?;
+        event(d, "chat_ready", t)?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
 
         // 2. While the chat's turn runs it cannot write a summary: the menu says so on
         // "Özetle", which cannot be pressed; "Dökümle" still can. Escape leaves the menu, and

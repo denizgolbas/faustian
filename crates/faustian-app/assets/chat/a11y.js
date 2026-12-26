@@ -117,7 +117,10 @@
     for (const el of log.querySelectorAll(":scope > .user")) {
       const time = el.querySelector(":scope > time");
       set(el, "role", "article");
-      set(el, "aria-label", [W.you, time ? clean(time.textContent) : ""].filter(Boolean).join(", "));
+      // A message that is not the owner's own carries whose it is before its time (another
+      // agent's name, "Devir" for the hub's request): that is its name then, not "Sen".
+      const whose = time && time.querySelector(":scope > b");
+      set(el, "aria-label", whose ? clean(time.textContent) : [W.you, time ? clean(time.textContent) : ""].filter(Boolean).join(", "));
     }
     for (const el of log.querySelectorAll(":scope > .step")) {
       if (!el.querySelector(":scope > .md")) continue;
