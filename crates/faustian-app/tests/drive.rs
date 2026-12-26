@@ -3219,3 +3219,98 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
     })();
     r.end(steps, "quit");
 }
+
+/// The new agent dialog's error for a start that failed (a folder gone by "Başlat") goes once
+/// another folder is picked: it was about the other try (the app's `dialog.js`; v2 kept it
+/// until "Başlat"). Picking the failed folder again shows it again; the next start goes on.
+#[test]
+fn the_dialogs_error_goes_once_another_folder_is_picked() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let gone = s.work().join("gitti");
+    let stays = s.work().join("burada");
+    std::fs::create_dir_all(&gone).unwrap();
+    std::fs::create_dir_all(&stays).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let pick = |folder: &std::path::Path, name: &str| -> Result<(), String> {
+            let after = r.seq()?;
+            shell(
+                "[...document.querySelectorAll('.na-modal button')]\
+                   .find((b) => b.textContent.includes('Klasör seç')).click(); return true;",
+            )?;
+            r.event("pick_folder", after)?;
+            r.call("folder.pick", json!({"path": folder.display().to_string()}))?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "text": name,
+                    "timeout_ms": 10000}),
+            )?;
+            Ok(())
+        };
+        // The error lines a person sees.
+        let seen = || -> Result<Value, String> {
+            shell(
+                "return [...document.querySelectorAll('.na-modal .foot .err')]\
+                   .filter((e) => e.offsetParent !== null).map((e) => e.textContent);",
+            )
+        };
+        let start = || -> Result<u64, String> {
+            let after = r.seq()?;
+            shell(
+                "const ta = document.querySelector('.na-modal textarea.txt'); ta.value = 'merhaba'; \
+                 ta.dispatchEvent(new Event('input', { bubbles: true })); \
+                 [...document.querySelectorAll('.na-modal .foot button')]\
+                   .find((b) => b.textContent.trim().startsWith('Başlat')).click(); return true;",
+            )?;
+            Ok(after)
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        shell(
+            "[...document.querySelectorAll('#root button')]\
+               .find((b) => b.textContent.includes('Yeni ajan')).click(); return true;",
+        )?;
+        r.event("new_agent_dialog", after)?;
+        pick(&gone, "gitti")?;
+        std::fs::remove_dir(&gone).unwrap();
+        let after = start()?;
+        r.event("chat_start_failed", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .err", "text": "gitti",
+                "timeout_ms": 10000}),
+        )?;
+        assert_eq!(seen()?.as_array().map(Vec::len), Some(1));
+        // Another folder: the line about the gone one goes.
+        pick(&stays, "burada")?;
+        assert_eq!(seen()?, json!([]), "the old folder's error is still shown");
+        // The gone one picked again (its card): the line is back.
+        shell(
+            "[...document.querySelectorAll('.na-modal .where .proj')]\
+               .find((c) => c.querySelector('.nm').textContent === 'gitti').click(); return true;",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm", "text": "gitti",
+                "timeout_ms": 10000}),
+        )?;
+        let back = seen()?;
+        assert!(
+            back[0].as_str().is_some_and(|t| t.contains("gitti")),
+            "{back}"
+        );
+        // The folder that is there: the chat starts.
+        shell(
+            "[...document.querySelectorAll('.na-modal .where .proj')]\
+               .find((c) => c.querySelector('.nm').textContent === 'burada').click(); return true;",
+        )?;
+        let after = start()?;
+        r.event("chat_started", after)?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
