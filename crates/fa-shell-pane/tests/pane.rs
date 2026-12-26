@@ -2594,23 +2594,39 @@ fn the_home_folder_is_not_listed_again_beside_v2s_ev_klasoru() {
         tag,
         result: Ok(answer),
     });
-    let paths = |p: &mut ShellPane| -> Vec<String> {
+    // The cards' folders, and whether the dialog opens on "Ev klasörü".
+    let dialog = |p: &mut ShellPane| -> (Vec<String>, Value) {
         let out = p.on_page(&Envelope::event("shell.newChat", None));
-        page_msg(&out)["msg"]["data"]["places"]
+        let data = &page_msg(&out)["msg"]["data"];
+        let paths = data["places"]
             .as_array()
             .unwrap()
             .iter()
             .map(|c| c["path"].as_str().unwrap().to_string())
-            .collect()
+            .collect();
+        (paths, data["home"].clone())
     };
-    // Neither the app's folder nor the hub's home card: the first card is not the home, so v2
-    // does not pick it; with none at all, "Ev klasörü" is the one picked.
-    assert_eq!(paths(&mut p), ["/w/web"]);
-    // The home picked with "Klasör seç…" is the user's own pick: it stays.
-    p.folder_picked(Some("/home/u".into()));
-    assert_eq!(paths(&mut p), ["/home/u", "/w/web"]);
-    // The app started elsewhere (no home known, or another folder): its card is listed.
+    // Neither the app's folder nor the hub's home card; the home comes first.
+    assert_eq!(dialog(&mut p), (vec!["/w/web".to_string()], json!(true)));
+    // Another folder picked comes first, and is the one the dialog opens on.
+    let out = p.folder_picked(Some("/w/x".into()));
+    assert_eq!(page_msg(&out)["msg"]["place"]["path"], "/w/x");
+    assert_eq!(
+        dialog(&mut p),
+        (vec!["/w/x".to_string(), "/w/web".to_string()], json!(false))
+    );
+    // The home picked with "Klasör seç…" is "Ev klasörü" picked: no card of its own.
+    let out = p.folder_picked(Some("/home/u/".into()));
+    assert_eq!(
+        page_msg(&out)["msg"],
+        json!({"op": "newPlace", "home": true})
+    );
+    assert_eq!(
+        dialog(&mut p),
+        (vec!["/w/x".to_string(), "/w/web".to_string()], json!(true))
+    );
+    // The app started elsewhere: its card is listed, and the dialog opens on it.
     let mut q = ShellPane::new("/w/app", "/v2/tools/").with_home(Some("/home/u".into()));
     q.on_page_ready();
-    assert_eq!(paths(&mut q), ["/w/app"]);
+    assert_eq!(dialog(&mut q), (vec!["/w/app".to_string()], json!(false)));
 }
