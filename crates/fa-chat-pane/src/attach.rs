@@ -8,6 +8,7 @@
 //! most [`MAX_KEPT`] at a time (the hub's own most for one message). A web page cannot know a
 //! dropped file's path, and the hub takes other files only by their path, so they are not taken.
 
+use s1_bridge::envelope::{Envelope, ErrorCode};
 use serde_json::{Value, json};
 
 /// The image types faustiand takes (`attachment_bad_type` for the others).
@@ -130,16 +131,66 @@ impl Attachments {
         Ok(())
     }
 
-    /// The ended images `tokens` name, as faustiand's `attachments` (`{name, mimeType, data}`),
-    /// taken out; a token not known or not ended is left out.
-    pub fn take(&mut self, tokens: &[&str]) -> Vec<Value> {
-        let mut out = Vec::new();
-        for t in tokens {
-            if let Some(at) = self.images.iter().position(|i| i.token == *t && i.ended) {
-                let img = self.images.remove(at);
-                out.push(json!({ "name": img.name, "mimeType": img.mime, "data": img.data }));
-            }
+    /// The page's `attach.begin`, `attach.chunk` or `attach.end` request answered (an image
+    /// refused says why by its code, in the error's message); `None` for another envelope.
+    /// `attach.end` answers no path: the hub keeps the image once its message goes.
+    pub fn answer(&mut self, env: &Envelope) -> Option<Envelope> {
+        if !env.is_request() {
+            return None;
         }
+        let b = env.b.as_ref().unwrap_or(&Value::Null);
+        let token = b["token"].as_str().unwrap_or("");
+        Some(match env.t.as_str() {
+            "attach.begin" => match self.begin(
+                b["name"].as_str().unwrap_or(""),
+                b["mime"].as_str().unwrap_or(""),
+                b["size"].as_u64().unwrap_or(0),
+            ) {
+                Ok(token) => Envelope::reply_ok(env, &env.t, Some(json!({ "token": token }))),
+                Err(why) => Envelope::reply_err(env, ErrorCode::Denied, Some(why.code())),
+            },
+            "attach.chunk" => match self.chunk(
+                token,
+                b["seq"].as_u64().unwrap_or(u64::MAX),
+                b["data"].as_str().unwrap_or(""),
+            ) {
+                Ok(()) => Envelope::reply_ok(env, &env.t, Some(json!({}))),
+                Err(why) => Envelope::reply_err(env, ErrorCode::BadBody, Some(why.code())),
+            },
+            "attach.end" => match self.end(token) {
+                Ok(()) => Envelope::reply_ok(env, &env.t, Some(json!({ "path": "" }))),
+                Err(why) => Envelope::reply_err(env, ErrorCode::BadBody, Some(why.code())),
+            },
+            _ => return None,
+        })
+    }
+
+    /// The name an image was handed over with, while it is kept.
+    pub fn name(&self, token: &str) -> Option<&str> {
+        self.images
+            .iter()
+            .find(|i| i.token == token)
+            .map(|i| i.name.as_str())
+    }
+
+    /// The ended images `tokens` name, as faustiand's `attachments` (`{name, mimeType, data}`),
+    /// still kept (for a call that may fail and be asked again); a token not known or not ended
+    /// is left out.
+    pub fn get(&self, tokens: &[&str]) -> Vec<Value> {
+        tokens
+            .iter()
+            .enumerate()
+            .filter(|(n, t)| !tokens[..*n].contains(t))
+            .filter_map(|(_, t)| self.images.iter().find(|i| i.token == *t && i.ended))
+            .map(|img| json!({ "name": img.name, "mimeType": img.mime, "data": img.data }))
+            .collect()
+    }
+
+    /// [`Self::get`], the images taken out.
+    pub fn take(&mut self, tokens: &[&str]) -> Vec<Value> {
+        let out = self.get(tokens);
+        self.images
+            .retain(|i| !(i.ended && tokens.contains(&i.token.as_str())));
         out
     }
 

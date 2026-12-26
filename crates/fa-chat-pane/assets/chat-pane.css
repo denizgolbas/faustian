@@ -75,13 +75,4 @@
    under its text. */
 #composer > .fa-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px 0; }
 #composer > .fa-attach[hidden] { display: none; }
-.fa-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 3px 6px 3px 8px; border: 1px solid var(--line2); border-radius: 8px; background: var(--vscode-editor-background); font-size: 12px; }
-.fa-chip-ic { color: var(--faint); flex: none; }
-.fa-chip-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fa-chip-st { color: var(--faint); flex: none; }
-.fa-chip.failed { border-color: color-mix(in srgb, var(--bad) 55%, var(--line2)); }
-.fa-chip.failed .fa-chip-st { color: var(--bad); }
-.fa-chip-x { all: unset; flex: none; cursor: pointer; color: var(--faint); padding: 0 3px; border-radius: 4px; }
-.fa-chip-x:hover, .fa-chip-x:focus-visible { color: inherit; background: var(--line2); }
-.fa-attach-note { font-size: 12px; color: var(--faint); }
 .user > .fa-sent { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; }
