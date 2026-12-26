@@ -148,30 +148,56 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
 
         // The right panel, with a chat shown: only the tabs with something behind them
         // ("Değişiklikler", "Alt ajanlar"), opened on the first, no editor preview, and file
-        // rows that take no click (no editor to open them in).
-        let side = in_shell(
-            "const p = document.querySelector('#root .ajan .ctxp'); \
-             const shown = (e) => !!e && getComputedStyle(e).display !== 'none'; \
-             const tabs = [...p.querySelectorAll('.aj-tabs > a')].filter(shown) \
-               .map(a => [a.childNodes[0].textContent, a.classList.contains('on')]); \
-             const c = document.querySelector('#root .ajan .panel.chat').getBoundingClientRect(); \
-             return [getComputedStyle(p).display, tabs, shown(p.querySelector('.pvslot')), \
-               p.querySelector('.pane .empty')?.textContent ?? null, \
-               Math.round(p.getBoundingClientRect().left - c.right)];"
-                .into(),
-        )?;
-        assert_ne!(side[0], "none", "the right panel: {side}");
-        assert_eq!(
-            side[1],
-            json!([["Değişiklikler", true], ["Alt ajanlar", false]]),
-            "{side}"
-        );
-        assert_eq!(side[2], false, "the editor preview's slot: {side}");
-        assert_eq!(side[3], "Bu sohbette değişen dosya yok.", "{side}");
-        assert!(
-            side[4].as_i64().is_some_and(|gap| gap >= 0),
-            "the panel is beside the chat: {side}"
-        );
+        // rows that take no click (no editor to open them in). Where it is goes by the width,
+        // as v2 drew it: beside the chat from 1120 px, a row of its own under the chat below
+        // that. The window opens 1280 wide where the screen has room (a runner's 1024 × 768
+        // has not), so both are seen: as it opened, then 1000 × 640, which any screen holds.
+        let side = || {
+            in_shell(
+                "const p = document.querySelector('#root .ajan .ctxp'); \
+                 const shown = (e) => !!e && getComputedStyle(e).display !== 'none'; \
+                 const tabs = [...p.querySelectorAll('.aj-tabs > a')].filter(shown) \
+                   .map(a => [a.childNodes[0].textContent, a.classList.contains('on')]); \
+                 const c = document.querySelector('#root .ajan .panel.chat').getBoundingClientRect(); \
+                 const b = p.getBoundingClientRect(); \
+                 return [getComputedStyle(p).display, tabs, shown(p.querySelector('.pvslot')), \
+                   p.querySelector('.pane .empty')?.textContent ?? null, \
+                   Math.round(b.left - c.right), Math.round(b.top - c.bottom), innerWidth];"
+                    .into(),
+            )
+        };
+        let placed = |side: &Value| {
+            assert_ne!(side[0], "none", "the right panel: {side}");
+            assert_eq!(
+                side[1],
+                json!([["Değişiklikler", true], ["Alt ajanlar", false]]),
+                "{side}"
+            );
+            assert_eq!(side[2], false, "the editor preview's slot: {side}");
+            assert_eq!(side[3], "Bu sohbette değişen dosya yok.", "{side}");
+            let gap = |i: usize| side[i].as_i64().is_some_and(|gap| gap >= 0);
+            if side[6].as_f64().is_some_and(|w| w > 1120.0) {
+                assert!(gap(4), "the panel is beside the chat: {side}");
+            } else {
+                assert!(gap(5), "the panel is under the chat: {side}");
+            }
+        };
+        let wide = side()?;
+        placed(&wide);
+        let was = call("window.place", json!({}))?;
+        call("window.resize", json!({"w": 1000.0, "h": 640.0}))?;
+        // A resize changes no element, so nothing the page observes says when it is laid out
+        // anew: its width is read again until it is the new one.
+        for _ in 0..500 {
+            let w = in_shell("return innerWidth;".into())?;
+            if w.as_f64().is_some_and(|w| w <= 1000.0) {
+                break;
+            }
+        }
+        let narrow = side()?;
+        assert!(narrow[6].as_f64().is_some_and(|w| w <= 1000.0), "{narrow}");
+        placed(&narrow);
+        call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
 
         // Chat 2 from the shell's dialog; it is shown when it starts.
         let before = last_seq()?;
