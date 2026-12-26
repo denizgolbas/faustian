@@ -65,7 +65,7 @@ pub fn words_in(
 
 /// When the limit opens, as v2 says it (`chatoutcome.js` `opensAt`): "07:00" today (or in the
 /// past), "yarın 07:00", else "2 Oca 07:00"; in English "07:00", "tomorrow 07:00", "2 Jan 07:00".
-fn opens_at(lang: Lang, at: Timestamp, now: Timestamp, tz: &TimeZone) -> String {
+pub(crate) fn opens_at(lang: Lang, at: Timestamp, now: Timestamp, tz: &TimeZone) -> String {
     const TR: [&str; 12] = [
         "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara",
     ];

@@ -836,6 +836,54 @@ fn claude_spec_runs_the_adapter_on_node_for_the_account() {
     assert!(s.env.iter().all(|(n, _)| n != "CLAUDE_CONFIG_DIR"));
 }
 
+/// An app opened from the Finder gets no shell PATH: `node` and `claude` are still found in the
+/// folders they are usually installed in (here the home's `.npm-global/bin` and `.local/bin`),
+/// and the agent's PATH starts with their folders.
+#[cfg(unix)]
+#[test]
+fn with_no_path_node_and_claude_are_found_where_they_are_usually_installed() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("root");
+    let home = d.path().join("home");
+    adapters_in(&root.join("adapters"));
+    let program = |p: PathBuf| {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    };
+    let node = program(home.join(".npm-global/bin/node"));
+    let claude = program(home.join(".local/bin/claude"));
+    let o = ClaudeOpts {
+        node: None,
+        claude: None,
+        ..opts(&root)
+    };
+    let empty = PathBuf::new();
+    for env in [
+        env_of(&[(HOME, &home), ("PATH", &empty)]),
+        env_of(&[(HOME, &home)]),
+    ] {
+        let s = claude_spec_in(&o, &env).unwrap();
+        assert_eq!(s.executable, node);
+        let var = |k: &str| s.env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        assert_eq!(
+            var("CLAUDE_CODE_EXECUTABLE"),
+            Some(claude.to_string_lossy().into())
+        );
+        let path = var("PATH").unwrap();
+        let dirs: Vec<_> = std::env::split_paths(&path).collect();
+        assert_eq!(
+            dirs[..2],
+            [node.parent().unwrap(), claude.parent().unwrap()]
+        );
+        assert!(dirs.contains(&PathBuf::from("/usr/bin")), "{dirs:?}");
+        // An empty entry would be the working folder.
+        assert!(!dirs.contains(&PathBuf::new()), "{dirs:?}");
+    }
+}
+
 /// FAUSTIAN_ACP_ADAPTERS, then `<root>/adapters`, then v2's install (read only, with a note).
 #[test]
 fn the_adapter_is_looked_for_in_order() {

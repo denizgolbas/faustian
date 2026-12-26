@@ -14,9 +14,12 @@ on:
 permissions:
   contents: read
 
+# Not cancelled by the next push (workflow_rules.rb, NO_CANCEL): with pushes every few minutes
+# each run was cancelled while it waited for a runner, and none started. The run in the group
+# goes to its end; a newer push replaces only the one waiting behind it.
 concurrency:
   group: v3-heavy-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   start:

@@ -744,6 +744,8 @@ pub struct ChatUnqueueArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatUnqueueData {
     pub chat: String,
+    /// The message taken back, for the message box.
+    pub text: String,
     /// The messages waiting now.
     pub queued: Vec<String>,
 }
@@ -2881,7 +2883,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["start"]),
-        description: "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other. model, effort and mode pick the new agent's settings before its first message, so the first turn already runs on them: give a value of that option's choices as list_chats shows them for a chat of the same tool (options[].choices[].value, e.g. opencode/deepseek-v4.1-flash-free); a value the tool does not offer is refused with the valid ones, and the chat is closed. Without model, the account's default model (defaultModel in list_accounts) or the tool's own is used. A mode that lets the agent act without asking is the user's choice only.",
+        description: "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other. model, effort and mode pick the new agent's settings before its first message, so the first turn already runs on them: give a value of that option's choices as list_chats shows them for a chat of the same tool (options[].choices[].value, e.g. opencode/deepseek-v4.1-flash-free); a value the tool does not offer is refused with the valid ones, and the chat is closed. Without model, the account's default model (defaultModel in list_accounts) or the tool's own is used. A mode that lets the agent act without asking is the user's choice only. A folder an agent cannot work in is refused BAD_ARGS before anything is made, its message in English and detail {code, args} for the user's language: folder_none {}; folder_not_full_path {folder}; folder_missing {folder}; folder_unreachable {folder, error}; folder_is_file {folder}; folder_unreadable {folder, error} (error is \"permission denied\" when the system says so).",
         args: &[
             ArgInfo { name: "account", kind: "string", required: true, cli: false, description: "The account's id or label (from list_accounts)." },
             ArgInfo { name: "folder", kind: "string", required: true, cli: false, description: "The folder the agent works in." },
@@ -3250,7 +3252,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's queue box only"),
-        description: "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent. With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND.",
+        description: "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent, and the chat keeps no item of it (a waiting message is a user item only once it goes). With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },
@@ -3273,7 +3275,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's queue box only"),
-        description: "Sends a message waiting for the running turn (its place in the chat's meta queued, oldest first 0) into that turn now, when the chat's agent can take one in (ACP _session/steering); its user item is there since it was sent. outcome injected: the agent took it; queued: it did not (the turn ended meanwhile), and the message waits again in its place. With text, only if that message is still the one there; else NOT_FOUND. No turn running: BAD_ARGS; an agent that cannot: REFUSED.",
+        description: "Sends a message waiting for the running turn (its place in the chat's meta queued, oldest first 0) into that turn now, when the chat's agent can take one in (ACP _session/steering); its user item comes once the agent took it. outcome injected: the agent took it; queued: it did not (the turn ended meanwhile), and the message waits again in its place. With text, only if that message is still the one there; else NOT_FOUND. No turn running: BAD_ARGS; an agent that cannot: REFUSED.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },

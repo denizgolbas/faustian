@@ -37,6 +37,17 @@ pub fn run(args: Args) -> i32 {
     let exit_after = args.effective_exit_after();
     let smoke =
         args.smoke || args.smoke_chat.is_some() || args.smoke_reopen || args.smoke_shell.is_some();
+    // The timer below runs on GPUI's loop: a hidden run whose loop never starts, or whose quit
+    // hangs, is ended a little later all the same (exit 1: it did not end as asked).
+    if let Some(after) = exit_after {
+        faustian_app::exit_backstop(after + faustian_app::BACKSTOP_GRACE, move || {
+            println!(
+                "{}",
+                faustian_app::event_line("timeout_exit", json!({"ms": ms(started)}))
+            );
+            std::process::exit(1);
+        });
+    }
     app.run(move |cx: &mut App| {
         identity::icon();
         // The last window closed: the app ends (the window has told the hub by then).

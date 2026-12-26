@@ -7,8 +7,8 @@
 // (`off: "signedOut"`) or at its usage limit (`off: "limit"`, `opens`: when it opens) is shown
 // but cannot be picked. A pick goes back as `areaMsg {area: "ajanlar", msg: {op: "handoverTo",
 // chat, account}}`; nothing is handed over before it.
-// With a single account there is nowhere to hand a chat to: the page gets the `fa-one-account`
-// class and app.css keeps the three buttons hidden.
+// With no other signed-in account there is nowhere to hand a chat to: app.css keeps the three
+// buttons hidden (`fa-one-account`, set by compat.js).
 // Its words are in the page's language (`<html lang>`), as rowmenu.js's are.
 (() => {
   const F = window.faustianShell;
@@ -111,8 +111,4 @@
     if (d.page !== "handover" || !d.msg || typeof d.msg.chat !== "string") return;
     show(d.msg.chat, Array.isArray(d.msg.accounts) ? d.msg.accounts : []);
   });
-
-  const count = () => document.documentElement.classList.toggle("fa-one-account", !F || F.accounts().length < 2);
-  window.addEventListener("faustian-state", count);
-  count();
 })();

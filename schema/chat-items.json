@@ -715,7 +715,7 @@
           "items": {
             "type": "string"
           },
-          "description": "The user's messages waiting for the running turn to end, oldest first (empty when none)."
+          "description": "The user's messages waiting for the running turn to end, oldest first (empty when none); each is a user item only once it goes."
         },
         "commands": {
           "type": "array",

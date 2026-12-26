@@ -2,11 +2,13 @@
 //! English and, beside it, a stable `code` with `args`, its variable parts by name (the codes:
 //! `NoticeItem` in `schema/chat-items.json`). The page gets the line for the code in the
 //! language of [`crate::outcome::language`]; a notice with no code, with one this pane does not
-//! know, or with an arg missing keeps the hub's text. English is the hub's own line.
+//! know, or with an arg missing keeps the hub's text. English is the hub's own line, but for
+//! the account's limit, whose time the pane says as the chat's last line does.
 
+use jiff::{Timestamp, tz::TimeZone};
 use serde_json::Value;
 
-use crate::outcome::{Lang, language};
+use crate::outcome::{Lang, language, opens_at};
 
 /// `item` as the page gets it: a notice's `text` in the user's language when its code is known.
 pub fn for_page(item: &Value) -> Value {
@@ -31,6 +33,35 @@ const ANEW: &str = "Yeniden başlatmak için mesajını yeniden gönder.";
 
 /// The line for `code` with `args` in `lang`, if this pane has one of its own.
 pub fn words_in(lang: Lang, code: &str, args: &Value) -> Option<String> {
+    words_at(lang, code, args, Timestamp::now(), &TimeZone::system())
+}
+
+/// [`words_in`] at `now` in `tz`: a limit's line says when it opens as the chat's last line
+/// does ("07:00", "yarın 07:00", "2 Oca 07:00").
+pub fn words_at(
+    lang: Lang,
+    code: &str,
+    args: &Value,
+    now: Timestamp,
+    tz: &TimeZone,
+) -> Option<String> {
+    // The account's limit (instead of a failed or refused turn that was one), in both
+    // languages: when it opens, if the agent said so (`resetsAt`, ms; null when not), in the
+    // user's own time.
+    if code == "usage_limit" {
+        let opens = args["resetsAt"]
+            .as_i64()
+            .and_then(|ms| Timestamp::from_millisecond(ms).ok())
+            .map(|at| opens_at(lang, at, now, tz));
+        return Some(match (lang, opens) {
+            (Lang::Tr, Some(at)) => format!("Hesabın kullanım limiti doldu; {at}'de açılır."),
+            (Lang::Tr, None) => "Hesabın kullanım limiti doldu.".to_string(),
+            (Lang::En, Some(at)) => {
+                format!("The account's usage limit is reached; it opens at {at}.")
+            }
+            (Lang::En, None) => "The account's usage limit is reached.".to_string(),
+        });
+    }
     if lang == Lang::En {
         return None;
     }
@@ -239,6 +270,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_limit_says_when_it_opens_as_the_chats_last_line_does() {
+        let tz = TimeZone::get("Europe/Istanbul").unwrap();
+        let now: Timestamp = "2026-01-01T09:00:00+03:00".parse().unwrap();
+        let at = |when: &str| when.parse::<Timestamp>().unwrap().as_millisecond();
+        let say = |args: Value| words_at(Lang::Tr, "usage_limit", &args, now, &tz);
+        assert_eq!(
+            say(json!({"resetsAt": at("2026-01-01T19:00:00+03:00"), "error": "x"})).as_deref(),
+            Some("Hesabın kullanım limiti doldu; 19:00'de açılır.")
+        );
+        assert_eq!(
+            say(json!({"resetsAt": at("2026-01-02T07:00:00+03:00"), "error": "x"})).as_deref(),
+            Some("Hesabın kullanım limiti doldu; yarın 07:00'de açılır.")
+        );
+        assert_eq!(
+            say(json!({"resetsAt": null, "error": "x"})).as_deref(),
+            Some("Hesabın kullanım limiti doldu.")
+        );
+        let en = |args: Value| words_at(Lang::En, "usage_limit", &args, now, &tz);
+        assert_eq!(
+            en(json!({"resetsAt": at("2026-01-02T07:00:00+03:00")})).as_deref(),
+            Some("The account's usage limit is reached; it opens at tomorrow 07:00.")
+        );
+        assert_eq!(
+            en(json!({"resetsAt": null})).as_deref(),
+            Some("The account's usage limit is reached.")
+        );
+    }
+
     /// Every code of the schema's list has a line (but the adapter's own note).
     #[test]
     fn every_code_the_hub_writes_has_a_line() {
@@ -262,6 +322,7 @@ mod tests {
             "setting_failed",
             "turn_ended",
             "turn_failed",
+            "usage_limit",
             "agent_exited",
             "handed_from",
             "handed_to",
