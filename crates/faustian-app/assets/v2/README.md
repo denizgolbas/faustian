@@ -47,3 +47,5 @@ again. v2 itself (`main`) is not touched.
 - `chat.js`, a notice: when it has a `detail` (an agent that did not start: the agent's own
   words), that goes under the line, closed, as the MCP line's reasons do (`.thought` with
   `toggle-thought`, its label `detailLabel`: "Ayrıntı"). #551
+- `chat.js`, a web link's menu: no "Önizlemede aç". The app has no preview beside the chat, so it
+  opened the browser as "Tarayıcıda aç" above it does. #556

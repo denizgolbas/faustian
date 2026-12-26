@@ -7,6 +7,12 @@
   display: none !important;
 }
 
+/* The composer's "↻" (reconnect the MCP servers, v2's `mcpRefresh`): the hub has no op for it
+   yet (no `chat.mcpRefresh`), so a click would do nothing. Left out until it has one. */
+[data-act="mcpRefresh"] {
+  display: none !important;
+}
+
 /* The work mode ("Çalışma şekli", chat.option): only when the chat's agent offers a mode (the
    shim marks the page otherwise); the menu's "Faustian" section (auto approval, no hub op) is
    left out by the shim. */
