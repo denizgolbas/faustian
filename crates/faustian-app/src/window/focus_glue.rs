@@ -153,6 +153,23 @@ impl FocusState {
         self.pending.extend(effects);
     }
 
+    /// The keyboard to whoever has it by the handover's count, once more: for the window
+    /// after something outside the ring had GPUI's focus and gave it up (the close question,
+    /// left with "Vazgeç"). A stop of the top bar is focused again; a page is entered where
+    /// focus was in it last. Carried out with the next tick.
+    pub(super) fn focus_again(&mut self) {
+        let effect = match self.focus.owner().clone() {
+            Owner::Native(stop) => Effect::FocusNative { stop },
+            Owner::Island { island, part } => Effect::FocusIsland {
+                island,
+                part,
+                entry: s1_focus::msg::Entry::Restore,
+            },
+        };
+        report("focus_again", json!({"owner": self.focus.owner_name()}));
+        self.pending.push(effect);
+    }
+
     /// The chat island shows another page now.
     pub(super) fn page_changed(&mut self) {
         let effects = self.focus.page_changed(focus::CHAT);
@@ -338,6 +355,21 @@ impl AppWindow {
         #[cfg(not(target_os = "macos"))]
         let by = "nothing";
         report("stop_said", json!({"stop": stop, "text": text, "by": by}));
+    }
+
+    /// A line of the window's own said to a screen reader (see [`AppWindow::say_stop`]): the
+    /// close question as it opens, and each of its buttons as it takes the keyboard. A
+    /// `said` event has the line and who said it.
+    pub(super) fn say_line(&self, what: &str, text: &str) {
+        #[cfg(target_os = "macos")]
+        let by = if crate::mac::announce::say(text) {
+            "system"
+        } else {
+            "nothing"
+        };
+        #[cfg(not(target_os = "macos"))]
+        let by = "nothing";
+        report("said", json!({"what": what, "text": text, "by": by}));
     }
 
     /// Runs an action of the key table that came from a menu item, not from a key: the same

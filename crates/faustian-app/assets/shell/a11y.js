@@ -65,7 +65,7 @@
   }
   try {
     const sheet = new CSSStyleSheet();
-    const ring = [".ajanlar .switch", ".ajanlar .na-modal .linkbtn", ".ajanlar .na-modal .na-task .txt", ".ajanlar .na-modal .wt .in input", ".ajanlar.ajan .search input", ".ajanlar.hs .srch input", "#root .none.fa-signin .fa-cmd"]
+    const ring = [".ajanlar .switch", ".ajanlar .na-modal .linkbtn", ".ajanlar .na-modal .na-task .txt", ".ajanlar .na-modal .wt .in input", ".ajanlar.ajan .search input", ".ajanlar.hs .srch input", "#root .none.fa-signin .fa-cmd", ".na-modal .fa-setup-step .fa-cmd"]
       .map((sel) => `${sel}:focus-visible`)
       .join(", ");
     sheet.replaceSync(`${ring} { outline: 2px solid var(--ember); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }`);
@@ -95,6 +95,7 @@
 
   // A heading and the rows that follow it, up to the next heading, as one group.
   let rowIds = 0;
+  let askIds = 0;
   function groups(list) {
     let group = null;
     let owned = [];
@@ -149,7 +150,8 @@
       set(el, "role", "group");
       set(el, "aria-label", `${W.step} ${i + 1}/${steps.length}`);
     });
-    for (const el of root.querySelectorAll(".none.fa-signin .fa-cmd")) {
+    // (Also the command of the new agent dialog's line that says what to install first.)
+    for (const el of document.querySelectorAll("#root .none.fa-signin .fa-cmd, .na-modal .fa-setup-step .fa-cmd")) {
       set(el, "role", "textbox");
       set(el, "aria-readonly", "true");
       set(el, "aria-label", W.command);
@@ -187,6 +189,16 @@
     const by = root.querySelector(".chead .fa-started-by");
     if (by) set(by, "aria-label", clean(by.textContent).replace(/^↳\s*/, ""));
     set(root.querySelector(".chead .fa-team-note"), "aria-live", "off");
+
+    // A question of the page's (v2's states.js `confirm`: an alert dialog named by its title;
+    // closing a chat at work, forgetting one): what it explains under the title is its
+    // description, so a reader says it with the question.
+    for (const box of document.querySelectorAll(".st-dialog")) {
+      const text = box.querySelector(".st-d-text");
+      if (!text) continue;
+      if (!text.id) text.id = `fa-ask-${++askIds}`;
+      set(box, "aria-describedby", text.id);
+    }
 
     const modal = document.querySelector(".na-modal");
     if (!modal) return;

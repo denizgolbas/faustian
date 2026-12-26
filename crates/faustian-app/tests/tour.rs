@@ -1312,8 +1312,14 @@ fn from_a_bare_computer(w: &Words) {
     // to go on or to start again.
     const CHAT_JS: &str = "const all = (q) => [...document.querySelectorAll(q)]\
            .map((n) => n.textContent.replace(/\\s+/g, ' ').trim()); \
+         const said = (q, less) => [...document.querySelectorAll(q)].map((n) => { \
+           const c = n.cloneNode(true); \
+           for (const x of c.querySelectorAll('button, .thought' + less)) x.remove(); \
+           for (const x of c.querySelectorAll('pre')) x.before(' '); \
+           return c.textContent.replace(/\\s+/g, ' ').trim(); }); \
          return { notices: all('#log > .notice').length, \
-           why: all('#log > .notice.fa-failed'), waits: all('#queue .q > span'), \
+           why: said('#log > .notice.fa-failed', ''), \
+           line: said('#log > .notice.fa-failed', ', pre'), waits: all('#queue .q > span'), \
            sent: document.querySelectorAll('#log > .user').length, \
            answers: all('#log > .step > .md'), \
            onward: !!document.querySelector('#log > .tail.outcome, #bar .pill.restart'), \
@@ -1392,9 +1398,17 @@ fn from_a_bare_computer(w: &Words) {
         // and why; nothing offers to go on with a chat that never began.
         let marks = ["claude.ai/install", "", "npm install --prefix"];
         for (i, what) in ["claude", "node", "adapter"].into_iter().enumerate() {
-            let why = text_in(d, "chat", "#log > .notice.fa-failed", w.setup[i])?;
-            let why = why.split_whitespace().collect::<Vec<_>>().join(" ");
-            assert!(why.ends_with(w.again), "{why}");
+            // (As a reader is told of it: the notice's line, and the command when it stands
+            // in a block of its own under the line; not a button beside it.)
+            text_in(d, "chat", "#log > .notice.fa-failed", w.setup[i])?;
+            let chat = d.chat(CHAT_JS)?;
+            let why = chat["why"][0].as_str().unwrap_or_default().to_string();
+            let line = chat["line"][0].as_str().unwrap_or_default();
+            // (What follows "send your message again" is the hub's to add: where it looked.)
+            assert!(
+                line.starts_with(w.setup[i]) && line.contains(w.again),
+                "{line}"
+            );
             for (j, mark) in marks.iter().enumerate() {
                 assert!(
                     mark.is_empty() || why.contains(mark) == (i == j),
@@ -1402,9 +1416,8 @@ fn from_a_bare_computer(w: &Words) {
                 );
             }
             assert!(!why.contains("CLAUDE_CONFIG_DIR"), "{why}");
-            let chat = d.chat(CHAT_JS)?;
             assert_eq!(chat["notices"], i + 1, "{chat}");
-            assert_eq!(chat["why"], json!([why]), "{chat}");
+            assert_eq!(chat["why"].as_array().map(Vec::len), Some(1), "{chat}");
             assert_eq!(chat["alert"], why.as_str(), "{chat}");
             assert_eq!(chat["onward"], false, "{chat}");
             assert_eq!((&chat["sent"], &chat["answers"]), (&json!(0), &json!([])));
@@ -1431,12 +1444,14 @@ fn from_a_bare_computer(w: &Words) {
         }
 
         // 4. Everything is installed: how to sign in, with the account's command.
-        let why = text_in(d, "chat", "#log > .notice.fa-failed", w.signed_out)?;
+        text_in(d, "chat", "#log > .notice.fa-failed", w.signed_out)?;
+        let chat = d.chat(CHAT_JS)?;
+        let why = chat["why"][0].as_str().unwrap_or_default();
         assert!(
             why.contains("CLAUDE_CONFIG_DIR=") && why.contains("/login"),
             "the notice has the command to run: {why}"
         );
-        let chat = d.chat(CHAT_JS)?;
+        assert_eq!(chat["alert"], why, "{chat}");
         assert_eq!(chat["waits"], json!(["merhaba"]), "{chat}");
         assert_eq!(chat["onward"], false, "{chat}");
         text_in(
@@ -1850,15 +1865,20 @@ fn not_signed_in(w: &Words) {
         let t = d.last_seq()?;
         d.call("click", json!({"test_id": "app.button.account-claude"}))?;
         event(d, "chat_ready", t)?;
-        let why = text_in(d, "chat", "#log > .notice.fa-failed", w.signed_out)?;
+        text_in(d, "chat", "#log > .notice.fa-failed", w.signed_out)?;
+        // (As a reader is told of it: the notice's line and its command, not a button.)
+        let why = d.chat(
+            "const c = document.querySelector('#log > .notice.fa-failed').cloneNode(true); \
+             for (const x of c.querySelectorAll('button, .thought')) x.remove(); \
+             for (const x of c.querySelectorAll('pre')) x.before(' '); \
+             return c.textContent.replace(/\\s+/g, ' ').trim();",
+        )?;
+        let why = why.as_str().unwrap_or_default().to_string();
         assert!(
             why.contains("CLAUDE_CONFIG_DIR=") && why.contains("/login"),
             "the notice has the command to run: {why}"
         );
-        assert_eq!(
-            text_of(d, "chat", "#fa-alert")?,
-            why.split_whitespace().collect::<Vec<_>>().join(" ")
-        );
+        assert_eq!(text_of(d, "chat", "#fa-alert")?, why);
         // Its row says that it did not start and why, to a reader too, and offers nothing to
         // go on with (the list is v2's: Turkish for every user).
         let line = text_in(d, "shell", "#root .inbox .list > .it .l3", "Başlamadı")?;
