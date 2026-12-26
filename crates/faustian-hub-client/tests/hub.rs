@@ -831,8 +831,11 @@ async fn a_refused_data_folder_names_its_path_and_reason() {
 
 /// A start that meets a hub on its way out (listener closed, `hub.json` still `ready`, the lock
 /// still held: the window a real hub spends flushing) waits for it to leave and then starts the
-/// next hub, at once and not at the 10 s deadline (review of #177, finding 1). The stand-in's
-/// `--linger-ms` holds that window open for 0–196 ms; 50 rounds.
+/// next hub, at once and not at its deadline (review of #177, finding 1). The stand-in's
+/// `--linger-ms` holds that window open for 0–196 ms; 50 rounds. The deadline here is 30 s and
+/// a round may take 15: starting a process alone can take seconds when the system stalls every
+/// start at once (seen: 5–8.8 s inside the spawn, in six test runs together), which is not the
+/// wait for the deadline this test is about.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_that_meets_a_stopping_hub_starts_the_next_one() {
     let scratch = Scratch::new();
@@ -854,11 +857,13 @@ async fn a_start_that_meets_a_stopping_hub_starts_the_next_one() {
         )
         .await;
         let began = Instant::now();
-        let next = HubClient::connect(scratch.opts_with(true, program(round)))
+        let mut o = scratch.opts_with(true, program(round));
+        o.starter.timeout = Duration::from_secs(30);
+        let next = HubClient::connect(o)
             .await
             .unwrap_or_else(|e| panic!("round {round}: {e}"));
         assert!(
-            began.elapsed() < Duration::from_secs(5),
+            began.elapsed() < Duration::from_secs(15),
             "round {round}: the next hub took {:?}",
             began.elapsed()
         );

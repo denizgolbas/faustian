@@ -1,7 +1,7 @@
 name: oracle
 
 # The hub oracle (w0mzyq): v2's black-box hub tests, unchanged, against the Node SEA hub on
-# macOS, Windows and Linux (must be green), and against the Rust hub (failures go to the transit
+# Windows and Linux (must be green; macOS left out, GitHub is short of macOS arm64 machines), and against the Rust hub (failures go to the transit
 # table, not red). There is no nightly run: schedule and workflow_dispatch only fire for workflow
 # files on the default branch (main), and this file lives on v3 only. The Rust lane runs on every
 # push to v3 instead, and on a PR that touches the paths below; while no crate builds a `faustiand`
@@ -53,9 +53,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # No macOS job on pull requests (the free macOS queue takes about a day and blocks the PR);
-        # macOS still runs on push to v3 and on manual runs.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["macos-15", "windows-2025", "ubuntu-24.04"]') }}
+        # No macOS job: nothing here is macOS-only, and GitHub is short of macOS arm64 machines
+        # (workflow_rules.rb, macos-listed). Windows only off pull requests.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["windows-2025", "ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Pinned v2 commit
