@@ -5,6 +5,12 @@
 //! screen capture or needs a permission. Each look is put together from the frame with the shell
 //! page and the chat island laid over it at the places the shell gave them:
 //! - `0-first-run.png`: a new root, its account not signed in: the first screen says how;
+//! - before that, on a computer without what an agent runs on (a scratch home, an empty
+//!   adapters folder, `FAUSTIAN_TEST_PROGRAM_DIRS` standing for the whole program search, no
+//!   stand-in agent), the first screen says what to install, in order, each with its command:
+//!   `0-setup-node.png` (nothing installed), `0-setup-adapter.png` (Node.js installed),
+//!   `0-setup-claude.png` (only `claude` missing); once that is installed too and the window is
+//!   active again, it says how to sign in;
 //! - with two signed-in accounts, the work folder a repository on `main`:
 //!   - `1-empty.png`: the shell before any chat;
 //!   - `2-chat.png`: a chat opened from the top bar and answered, in the shell's middle column;
@@ -95,6 +101,11 @@ struct Look {
 
 impl Look {
     fn start(s: &Scratch, drv: &client::Scratch) -> Look {
+        Look::start_with(s, drv, &[])
+    }
+
+    /// [`Look::start`] with more environment on top (the hub the app starts inherits it).
+    fn start_with(s: &Scratch, drv: &client::Scratch, env: &[(&str, &std::ffi::OsStr)]) -> Look {
         drv.write_auth_file().unwrap();
         let listener = Listener::bind().unwrap();
         std::fs::create_dir_all(s.work()).unwrap();
@@ -121,6 +132,7 @@ impl Look {
             .env("LANG", "tr_TR.UTF-8")
             .env("LC_ALL", "")
             .env_remove("FAUSTIAN_HUBD")
+            .envs(env.iter().copied())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -292,6 +304,170 @@ fn the_first_screen_of_a_new_root_says_how_to_sign_in() {
             "Önce giriş yap",
         )?;
         l.look("0-first-run.png")
+    })();
+    l.end(steps);
+}
+
+/// A computer without what an agent runs on: its programs folder (the whole search for `node`
+/// and `claude`), its adapters folder, both empty; no stand-in agent.
+struct Bare {
+    bin: PathBuf,
+    adapters: PathBuf,
+}
+
+impl Bare {
+    fn new(s: &Scratch) -> Bare {
+        let bare = Bare {
+            bin: s.dir.path().join("bin"),
+            adapters: s.dir.path().join("adapters"),
+        };
+        std::fs::create_dir_all(&bare.bin).unwrap();
+        std::fs::create_dir_all(&bare.adapters).unwrap();
+        bare
+    }
+
+    fn start(&self, s: &Scratch, drv: &client::Scratch) -> Look {
+        Look::start_with(
+            s,
+            drv,
+            &[
+                ("FAUSTIAN_TEST_ACP", "".as_ref()),
+                ("FAUSTIAN_TEST_PROGRAM_DIRS", self.bin.as_os_str()),
+                ("FAUSTIAN_ACP_ADAPTERS", self.adapters.as_os_str()),
+            ],
+        )
+    }
+
+    /// Installs `node` or `claude` (a file the search takes for it; never run here).
+    fn program(&self, name: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let p = self.bin.join(name);
+        std::fs::write(&p, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Installs the adapter (its entry point, as npm puts it).
+    fn adapter(&self) {
+        let dist = self
+            .adapters
+            .join("node_modules/@agentclientprotocol/claude-agent-acp/dist");
+        std::fs::create_dir_all(&dist).unwrap();
+        std::fs::write(dist.join("index.js"), "").unwrap();
+    }
+}
+
+/// What the first screen asks to install, as drawn: `[what, command, more]` for each, and the
+/// screen's text.
+fn needs(l: &Look) -> Result<(Vec<[String; 3]>, String), String> {
+    let got = l.shell(
+        "const n = document.querySelector('#root section.panel.chat > .none.fa-setup'); \
+         if (!n) return null; \
+         const t = (e, s) => { const x = e.querySelector(s); return x ? x.textContent : ''; }; \
+         return JSON.stringify({ text: n.textContent, buttons: n.querySelectorAll('button').length, \
+           needs: [...n.querySelectorAll('.fa-need')].map((e) => [e.dataset.what, t(e, '.fa-cmd'), t(e, '.fa-more')]) });",
+    )?;
+    let got: Value = serde_json::from_str(got.as_str().ok_or(format!("no setup screen: {got}"))?)
+        .map_err(|e| e.to_string())?;
+    assert_eq!(got["buttons"], 0, "no \"+ Yeni ajan\": {got}");
+    let needs = serde_json::from_value(got["needs"].clone()).map_err(|e| e.to_string())?;
+    Ok((needs, got["text"].as_str().unwrap_or("").to_string()))
+}
+
+/// Nothing installed: Node.js first, then the adapter and `claude`, each with its command; the
+/// sign-in waits for them.
+#[test]
+fn with_nothing_installed_the_first_screen_says_to_install_node_first() {
+    let s = Scratch::new();
+    let bare = Bare::new(&s);
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let mut l = bare.start(&s, &drv);
+    let steps = (|| {
+        l.ready()?;
+        l.in_shell(
+            ".none.fa-setup .fa-need[data-what=node]",
+            "brew install node",
+        )?;
+        let (needs, text) = needs(&l)?;
+        let what: Vec<&str> = needs.iter().map(|n| n[0].as_str()).collect();
+        assert_eq!(what, ["node", "adapter", "claude"], "{needs:?}");
+        assert_eq!(needs[0][1], "brew install node");
+        assert!(needs[0][2].contains("https://nodejs.org"), "{needs:?}");
+        assert!(text.contains("Önce kurulum"), "{text}");
+        assert!(
+            !text.contains("Önce giriş yap"),
+            "not before the setup: {text}"
+        );
+        assert!(
+            text.contains("giriş komutu burada çıkacak"),
+            "the account is signed out, its turn comes: {text}"
+        );
+        l.look("0-setup-node.png")
+    })();
+    l.end(steps);
+}
+
+/// Node.js installed: the adapter's npm command (into this root's `adapters` folder) comes
+/// first.
+#[test]
+fn with_node_installed_the_first_screen_says_to_install_the_adapter() {
+    let s = Scratch::new();
+    let bare = Bare::new(&s);
+    bare.program("node");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let mut l = bare.start(&s, &drv);
+    let steps = (|| {
+        l.ready()?;
+        l.in_shell(".none.fa-setup .fa-need[data-what=adapter]", "npm install")?;
+        let (needs, _) = needs(&l)?;
+        let what: Vec<&str> = needs.iter().map(|n| n[0].as_str()).collect();
+        assert_eq!(what, ["adapter", "claude"], "{needs:?}");
+        let install = &needs[0][1];
+        assert!(
+            install.starts_with("npm install --prefix")
+                && install.contains(&*s.home().join("adapters").to_string_lossy())
+                && install.contains("@agentclientprotocol/claude-agent-acp@"),
+            "{install}"
+        );
+        l.look("0-setup-adapter.png")
+    })();
+    l.end(steps);
+}
+
+/// Only `claude` missing: its install command; once it is installed and the window is active
+/// again (the accounts, and with them `setup`, are read again), the screen says how to sign in.
+#[test]
+fn with_only_claude_missing_the_first_screen_says_so_then_how_to_sign_in() {
+    let s = Scratch::new();
+    let bare = Bare::new(&s);
+    bare.program("node");
+    bare.adapter();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let mut l = bare.start(&s, &drv);
+    let steps = (|| {
+        l.ready()?;
+        l.in_shell(
+            ".none.fa-setup .fa-need[data-what=claude]",
+            "claude.ai/install",
+        )?;
+        let (needs, _) = needs(&l)?;
+        assert_eq!(needs.len(), 1, "{needs:?}");
+        assert_eq!(
+            needs[0][1],
+            "curl -fsSL https://claude.ai/install.sh | bash"
+        );
+        l.look("0-setup-claude.png")?;
+
+        bare.program("claude");
+        let after = l.seq()?;
+        l.call("window.activated", json!({}))?;
+        l.event("accounts_read", after)?;
+        l.in_shell(
+            "#root section.panel.chat > .none.fa-signin:not(.fa-setup) .fa-cmd",
+            "CLAUDE_CONFIG_DIR=",
+        )?;
+        let left = l.shell("return document.querySelectorAll('.fa-need').length;")?;
+        assert_eq!(left, 0, "nothing left to install");
+        Ok(())
     })();
     l.end(steps);
 }

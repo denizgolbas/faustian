@@ -41,11 +41,37 @@
   outline: none;
 }
 .fa-rename input:focus { border-color: var(--ember); }
+/* The hub's refusal of another call on a chat (rowmenu.js): an alert line at the page's foot. */
+.fa-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 8px 8px 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--err);
+  background: var(--bg1);
+  color: var(--tx);
+  font-size: 13px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* The hub's refusal of the name (rowmenu.js), under the box it was typed in. */
 .fa-rename .fa-why:not(:empty) { margin-top: 8px; font-size: 12px; color: var(--err); }
 
-/* The first screen while no account is signed in (firstrun.js): the sign-in command, to copy. */
+/* The first screen while no account is signed in (firstrun.js): the sign-in command, to copy.
+   Before it, while something an agent runs on is missing (`fa-setup`): each with its command. */
 #root .none.fa-signin { max-width: 560px; }
+#root .none.fa-setup .fa-need { margin-top: 12px; text-align: left; }
+#root .none.fa-setup .fa-more,
+#root .none.fa-setup .fa-then { margin-top: 4px; font-size: 12px; color: var(--tx3); user-select: text; -webkit-user-select: text; }
+#root .none.fa-setup .fa-then { margin-top: 14px; }
 #root .none.fa-signin .fa-cmd {
   margin: 4px 0 0;
   padding: 8px 12px;

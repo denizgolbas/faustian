@@ -865,6 +865,7 @@ impl ShellPane {
                     (Waiting::Places, Err(_)) => vec![],
                     (Waiting::Accounts { dialog }, Ok(v)) => {
                         self.shell.accounts = Account::list(&v);
+                        self.shell.setup = state::setup_of(&v);
                         let mut out: Vec<Out> = self.state().into_iter().collect();
                         if dialog {
                             let accounts = self.shell.dialog_accounts();

@@ -153,6 +153,9 @@ pub struct Shell {
     /// This computer's name ([`machine_name`]): v2's `machines.here`, "Bu <name>" in the new
     /// agent dialog; empty when not known ("Bu bilgisayar").
     pub here: String,
+    /// What this computer still lacks to run an agent ([`setup_of`]), as last read: the app's
+    /// own first screen says it before how to sign in.
+    pub setup: Vec<Value>,
 }
 
 impl Default for Shell {
@@ -169,8 +172,32 @@ impl Default for Shell {
             detail: Value::Null,
             places: Vec::new(),
             here: String::new(),
+            setup: Vec::new(),
         }
     }
+}
+
+/// The `setup` rows of an `accounts.list` answer (`[{what, command?, url?}]`: `node`,
+/// `adapter`, `claude`, in the order to install them), as the page gets them: a row whose
+/// `what` is not one of these is left out, and only the text fields are kept. None from a hub
+/// that does not say.
+pub fn setup_of(answer: &Value) -> Vec<Value> {
+    answer["setup"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|n| matches!(n["what"].as_str(), Some("node" | "adapter" | "claude")))
+        .take(3)
+        .map(|n| {
+            let mut row = json!({ "what": n["what"] });
+            for k in ["command", "url"] {
+                if let Some(v) = n[k].as_str().filter(|v| !v.trim().is_empty()) {
+                    row[k] = json!(v);
+                }
+            }
+            row
+        })
+        .collect()
 }
 
 /// A chat's mark (the hub's `chat.flag {flag}`).
@@ -411,6 +438,8 @@ impl Shell {
             "pageData": null,
             "chats": self.chats.iter().map(chat_row).collect::<Vec<_>>(),
             "accounts": accounts,
+            // The app's own (firstrun.js): what to install before signing in.
+            "setup": self.setup,
             "questions": [],
             "badges": {},
             "stats": {"turns": 0, "tokens": 0, "hours": [0, 0, 0, 0, 0, 0, 0, 0]},
@@ -1121,6 +1150,36 @@ pub fn detail(chat: &str, changes: Vec<Value>, subagents: Vec<Value>) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn what_to_install_reaches_the_page_as_the_hub_says_it() {
+        let answer = json!({"accounts": [], "setup": [
+            {"what": "node", "command": "brew install node", "url": "https://nodejs.org"},
+            {"what": "python", "command": "x"},
+            {"what": "adapter", "command": "npm install x", "url": 3, "more": true},
+            {"command": "no what"},
+            {"what": "claude", "command": "  "}
+        ]});
+        let setup = setup_of(&answer);
+        assert_eq!(
+            setup,
+            [
+                json!({"what": "node", "command": "brew install node", "url": "https://nodejs.org"}),
+                json!({"what": "adapter", "command": "npm install x"}),
+                json!({"what": "claude"}),
+            ]
+        );
+        assert!(
+            setup_of(&json!({"accounts": []})).is_empty(),
+            "a hub before it"
+        );
+        let shell = Shell {
+            setup,
+            ..Shell::default()
+        };
+        assert_eq!(shell.state()["setup"][1]["what"], "adapter");
+        assert_eq!(Shell::default().state()["setup"], json!([]));
+    }
+
     #[test]
     fn a_refused_folder_is_said_in_turkish_by_its_code() {
         use serde_json::json;
