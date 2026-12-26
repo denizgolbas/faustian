@@ -1683,7 +1683,8 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
                 nickname: None
             },
             model: Some("opus".into()),
-            level: Some("high".into())
+            level: Some("high".into()),
+            mode: None
         }
     );
     assert!(matches!(
@@ -1700,6 +1701,37 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
         calls(&out)[0].args,
         json!({"account": "work", "folder": "/w", "prompt": "go", "model": "opus", "effort": "high"})
     );
+}
+
+/// The dialog's work mode ("Çalışma şekli") goes to `agent.start`'s `mode`, as Claude Code
+/// names it, so the first turn already runs in it; "Her şeyi sor" is the default and sends
+/// none. "Otomatik" asks for the mode that acts without asking: the hub starts in the default
+/// and says why in the chat.
+#[test]
+fn the_dialogs_work_mode_goes_to_agent_start() {
+    use fa_shell_pane::state::start_mode;
+    assert_eq!(start_mode("ask"), None);
+    assert_eq!(start_mode("edits"), Some("acceptEdits"));
+    assert_eq!(start_mode("plan"), Some("plan"));
+    assert_eq!(start_mode("auto"), Some("bypassPermissions"));
+    assert_eq!(start_mode("other"), None);
+    let started = |mode: Value| {
+        let mut p = ShellPane::new("/w", "/v2/tools/");
+        p.on_page_ready();
+        let out = p.on_page(&area(
+            json!({"op": "newStart", "account": "work", "task": "go", "mode": mode}),
+        ));
+        calls(&out)[0].args.clone()
+    };
+    assert_eq!(
+        started(json!("plan")),
+        json!({"account": "work", "folder": "/w", "prompt": "go", "mode": "plan"})
+    );
+    assert_eq!(started(json!("edits"))["mode"], "acceptEdits");
+    assert_eq!(started(json!("auto"))["mode"], "bypassPermissions");
+    for none in [json!("ask"), Value::Null] {
+        assert!(started(none.clone()).get("mode").is_none(), "{none}");
+    }
 }
 
 #[test]
