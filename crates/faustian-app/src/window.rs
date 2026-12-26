@@ -57,8 +57,11 @@ struct Page {
     drops: FileDrops,
     /// How often the host loaded the page again, as last said (`island_restarted`).
     restarts: u32,
-    /// The host gave the page up and that was said (`island_gave_up`).
+    /// The host gave the page up and the window has seen it.
     gave_up: bool,
+    /// The window made this island in place of one the host had given up
+    /// ([`AppWindow::remake_page`]): if it is given up too, the window says so.
+    remade: bool,
 }
 
 /// What the close question's two ways of leaving do, under its line.
@@ -78,27 +81,34 @@ fn leave_button(answer: Leave) -> String {
 fn page_failure_text(kind: &str) -> &'static str {
     if kind == "shell" {
         lang::say(
-            "Faustian'ın sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.",
-            "Faustian's page did not open: it was loaded three more times and did not start.",
+            "Faustian'ın sayfası açılamadı: bir kez yeniden denendi, yine başlamadı.",
+            "Faustian's page did not open: it was tried once more and still did not start.",
         )
     } else {
         lang::say(
-            "Sohbetin sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.",
-            "The chat's page did not open: it was loaded three more times and did not start.",
+            "Sohbetin sayfası açılamadı: bir kez yeniden denendi, yine başlamadı.",
+            "The chat's page did not open: it was tried once more and still did not start.",
         )
     }
 }
 
-/// TEST ONLY: `FAUSTIAN_TEST_ISLAND_NEVER=shell|chat` makes the first island of that kind
-/// one whose page never starts (the host loads it again, then gives it up); the next one,
-/// the user's "Yeniden dene", starts as any other. macOS only: the host watches there.
+/// TEST ONLY: `FAUSTIAN_TEST_ISLAND_NEVER=shell|chat` makes the first two islands of that
+/// kind ones whose page never starts: the one the window opens and the one it makes in its
+/// place when the host gave that up, so the window says the page did not open; the next one,
+/// the user's "Yeniden dene", starts as any other. `shell:once|chat:once` is the first island
+/// alone: the one the window makes in its place starts. macOS only: the host watches there.
 #[cfg(all(feature = "automation", target_os = "macos"))]
 fn never_start_for_test(kind: &str) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static USED: AtomicBool = AtomicBool::new(false);
-    if std::env::var("FAUSTIAN_TEST_ISLAND_NEVER").is_ok_and(|k| k == kind)
-        && !USED.swap(true, Ordering::Relaxed)
-    {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static MADE: AtomicU32 = AtomicU32::new(0);
+    let Ok(never) = std::env::var("FAUSTIAN_TEST_ISLAND_NEVER") else {
+        return;
+    };
+    let (of, islands) = match never.split_once(':') {
+        Some((of, "once")) => (of, 1),
+        _ => (never.as_str(), 2),
+    };
+    if of == kind && MADE.fetch_add(1, Ordering::Relaxed) < islands {
         fa_island_host::mac::never_start_for_test();
     }
 }
@@ -127,12 +137,13 @@ impl Page {
             drops,
             restarts: 0,
             gave_up: false,
+            remade: false,
         })
     }
 
-    /// What the host did with a page that did not start, since the last tick: each load again
-    /// is reported (`island_restarted`); true once, when it gave the page up (`island_gave_up`)
-    /// and the window must say so.
+    /// What the host did with the page since the last tick: each time it loaded the page
+    /// again (its web content process had ended) is reported (`island_restarted`); true once,
+    /// when it gave up a page that did not start: the window makes the island anew, or says so.
     fn watch(&mut self, started: Instant) -> bool {
         let n = self.island.restarts();
         if n != self.restarts {
@@ -146,10 +157,6 @@ impl Page {
             return false;
         }
         self.gave_up = true;
-        report(
-            "island_gave_up",
-            json!({"ms": ms(started), "island": self.kind, "restarts": n}),
-        );
         true
     }
 
@@ -260,9 +267,13 @@ pub struct AppWindow {
     /// The file picker last opened was for the shell's new agent dialog ("+ Dosya ya da görsel
     /// ekle"), not the chat page's "+": what it gives goes there ([`AppWindow::files_picked`]).
     pick_for_shell: bool,
-    /// The island whose page the host gave up (`shell` or `chat`): the window says so under
-    /// the top bar, with "Yeniden dene" ([`AppWindow::retry_page`]).
+    /// The island whose page the host gave up twice, as the window opened it and as the
+    /// window made it anew (`shell` or `chat`): the window says so under the top bar, with
+    /// "Yeniden dene" ([`AppWindow::retry_page`]).
     page_failed: Option<&'static str>,
+    /// How often the window made an island anew because the host had given its page up
+    /// ([`AppWindow::remake_page`]): the shell's, a chat's.
+    remade: [u32; 2],
     /// The close question, while it is asked ([`faustian_app::leave`]).
     leaving: Option<Leaving>,
     /// The question's buttons, in order: "Arka planda bitsin", "Durdur ve çık", "Vazgeç".
@@ -488,6 +499,7 @@ impl AppWindow {
             slot: None,
             pick_for_shell: false,
             page_failed: None,
+            remade: [0; 2],
             leaving: None,
             leave_stops: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
             close_wanted: false,
@@ -528,7 +540,7 @@ impl AppWindow {
         while let Some(msg) = self.hub.try_recv() {
             self.on_hub(msg, window, cx);
         }
-        self.watch_pages(cx);
+        self.watch_pages(window, cx);
         self.leave_tick(window, cx);
         let said = self.shell.as_mut().map(Page::take).unwrap_or_default();
         for inbound in said {
@@ -1176,9 +1188,12 @@ impl AppWindow {
         true
     }
 
-    /// A page the host loaded again and then gave up (it never asked for its first file): the
-    /// window says so ([`AppWindow::page_failed`]) instead of an empty pane under "yükleniyor".
-    fn watch_pages(&mut self, cx: &mut Context<Self>) {
+    /// A page the host gave up (it never asked for its first file). The first time the window
+    /// makes that island anew by itself ([`AppWindow::remake_page`]): a new web view started
+    /// every time one had stayed silent, and loading the page again never helped. When the
+    /// new one is given up too, the window says so ([`AppWindow::page_failed`]) instead of an
+    /// empty pane under "yükleniyor".
+    fn watch_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let started = self.started;
         let shell = self.shell.as_mut().is_some_and(|p| p.watch(started));
         let chat = self
@@ -1186,20 +1201,61 @@ impl AppWindow {
             .as_mut()
             .and_then(|c| c.page.as_mut())
             .is_some_and(|p| p.watch(started));
-        let failed = if shell {
-            "shell"
-        } else if chat {
-            "chat"
-        } else {
+        let mut failed = None;
+        for (n, kind) in [(0, shell::KIND), (1, chat::KIND)] {
+            if ![shell, chat][n] || self.remake_page(n, kind, window, cx) {
+                continue;
+            }
+            report(
+                "island_gave_up",
+                json!({"ms": ms(started), "island": kind, "remade": self.remade[n]}),
+            );
+            // The shell's failure is the bigger one (the whole window is its page).
+            failed = failed.or(Some(kind));
+        }
+        let Some(failed) = failed else {
             return;
         };
-        // The shell's failure is the bigger one (the whole window is its page): it stays said.
+        // The shell's failure stays said.
         if self.page_failed != Some("shell") {
             self.page_failed = Some(failed);
         }
         self.status = lang::say("sayfa açılamadı", "the page did not open").into();
         self.say_page_failure();
         cx.notify();
+    }
+
+    /// The island of `kind` whose page the host gave up is made anew, once: false when it is
+    /// itself one the window made anew (or it could not be made), and the user is told.
+    fn remake_page(
+        &mut self,
+        n: usize,
+        kind: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.page_of(kind).is_none_or(|p| p.remade) {
+            return false;
+        }
+        self.open_again(kind, window, cx);
+        let Some(p) = self.page_of(kind) else {
+            return false;
+        };
+        p.remade = true;
+        self.remade[n] += 1;
+        report(
+            "island_remade",
+            json!({"ms": ms(self.started), "island": kind, "n": self.remade[n]}),
+        );
+        true
+    }
+
+    /// The page of `kind` (`shell` or `chat`), if there is one now.
+    fn page_of(&mut self, kind: &str) -> Option<&mut Page> {
+        match kind {
+            shell::KIND => self.shell.as_mut(),
+            _ => self.chat.as_mut().and_then(|c| c.page.as_mut()),
+        }
     }
 
     /// The line under the top bar, said to a screen reader as it appears: the window's own
@@ -1236,7 +1292,13 @@ impl AppWindow {
             json!({"ms": ms(self.started), "island": kind}),
         );
         self.status = lang::say("yükleniyor", "loading").into();
-        if kind == "shell" {
+        self.open_again(kind, window, cx);
+    }
+
+    /// A new island in place of the one of `kind` (`shell` or `chat`): a new web view, the
+    /// same page; the chat's bound to the same chat.
+    fn open_again(&mut self, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if kind == shell::KIND {
             self.shell = None;
             match Page::open(shell::KIND, shell_spec(), window, cx) {
                 Ok(p) => {
