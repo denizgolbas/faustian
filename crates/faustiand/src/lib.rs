@@ -15,6 +15,16 @@
 //! - [`team`]: "Ekip", the team socket a team chat's agent reaches the hub through; [`mcp`]:
 //!   `faustiand mcp`, the MCP server that agent runs.
 
+/// `eprintln!`, but a closed stderr (the terminal or the process that started the hub gone)
+/// takes nothing and stops nothing, where `eprintln!` would panic.
+#[macro_export]
+macro_rules! errln {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr().lock(), $($t)*);
+    }};
+}
+
 pub mod ask;
 pub mod attach;
 pub mod chats;

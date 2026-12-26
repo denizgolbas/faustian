@@ -275,7 +275,7 @@ mod on {
             match msg {
                 Msg::Req(req) => call(req, this, cx),
                 Msg::Closed => {
-                    eprintln!("faustian-app: the test runner went away");
+                    faustian_app::errln!("faustian-app: the test runner went away");
                     let _ = cx.update(|_, cx| cx.quit());
                     return;
                 }

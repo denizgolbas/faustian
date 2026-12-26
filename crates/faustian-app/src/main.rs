@@ -29,12 +29,12 @@ use std::time::Duration;
 /// `~/.faustian-preview`, never v2's `~/.faustian`.
 fn run_hub() -> i32 {
     let Some(root) = faustian_hub_life::Root::from_env() else {
-        eprintln!("faustian-app --hubd: no data root (FAUSTIAN_HOME or a home folder)");
+        faustian_app::errln!("faustian-app --hubd: no data root (FAUSTIAN_HOME or a home folder)");
         return 2;
     };
     let home = faustian_link::discover::home_from_env();
     if let Err(e) = faustian_hub_client::app::refuse_v2(root.path(), home.as_deref()) {
-        eprintln!("faustian-app --hubd: {e}");
+        faustian_app::errln!("faustian-app --hubd: {e}");
         return 1;
     }
     faustiand::daemon::run(&root, &faustiand::daemon::Opts::default())
@@ -46,14 +46,14 @@ fn hub_check() -> i32 {
     match t.recv() {
         Some(FromHub::Ready { accounts }) => {
             let ids: Vec<&str> = accounts.iter().map(|a| a.id.as_str()).collect();
-            println!(
+            faustian_app::outln!(
                 "{}",
                 faustian_app::event_line("hub_ready", json!({"accounts": ids}))
             );
             0
         }
         Some(FromHub::Failed { word, why }) => {
-            println!(
+            faustian_app::outln!(
                 "{}",
                 faustian_app::event_line("hub_failed", json!({"word": word, "why": why}))
             );
@@ -67,8 +67,9 @@ fn hub_check() -> i32 {
 /// chat's pane (`fa_chat_live`), this plays the page (ready, then the message once the chat is
 /// there) and prints the agent's answer, as the page was sent it, when the turn is over.
 fn chat_check(text: &str) -> i32 {
-    let say =
-        |event: &str, f: serde_json::Value| println!("{}", faustian_app::event_line(event, f));
+    let say = |event: &str, f: serde_json::Value| {
+        faustian_app::outln!("{}", faustian_app::event_line(event, f))
+    };
     let limit = Duration::from_secs(120);
     let t = hub::spawn(hub::opts());
     let account = match t.recv() {
@@ -153,8 +154,8 @@ fn main() {
     let args = match faustian_app::parse_args(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("faustian-app: {e}");
-            eprintln!("{}", faustian_app::USAGE);
+            faustian_app::errln!("faustian-app: {e}");
+            faustian_app::errln!("{}", faustian_app::USAGE);
             std::process::exit(2);
         }
     };
@@ -171,7 +172,7 @@ fn main() {
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = args;
-        println!(
+        faustian_app::outln!(
             "{}",
             faustian_app::event_line(
                 "unsupported",

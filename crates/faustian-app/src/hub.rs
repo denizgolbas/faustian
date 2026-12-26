@@ -205,7 +205,7 @@ async fn watch(app: AppHub, tx: mpsc::Sender<FromHub>) {
     let mut events = match app.hub().subscribe(Subscription::events(args)).await {
         Ok((_, events)) => events,
         Err(e) => {
-            eprintln!("faustian-app: the connection is not followed: {e}");
+            crate::errln!("faustian-app: the connection is not followed: {e}");
             return;
         }
     };
@@ -273,7 +273,7 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
                         folder: folder.display().to_string(),
                     };
                     if let Err(e) = last::save(root, &kept) {
-                        eprintln!("faustian-app: the last chat was not kept: {e}");
+                        crate::errln!("faustian-app: the last chat was not kept: {e}");
                     }
                     FromHub::Chat { chat: c.chat }
                 }
@@ -287,7 +287,7 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
         }
         ToHub::KeepLast(kept) => {
             if let Err(e) = last::save(root, &kept) {
-                eprintln!("faustian-app: the last chat was not kept: {e}");
+                crate::errln!("faustian-app: the last chat was not kept: {e}");
             }
         }
         ToHub::Live { chat, page, post } => {

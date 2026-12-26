@@ -153,7 +153,7 @@ impl Web {
                 Change::Visible(visible) => webview.set_visible(visible),
             };
             if done.is_err() {
-                eprintln!("fa-island-host: the child window refused a change");
+                errln!("fa-island-host: the child window refused a change");
             }
         });
         Ok(Self { webview, slot })
@@ -190,7 +190,7 @@ impl Web {
     /// [`Web::try_post`], with a refusal written to stderr.
     pub fn post(&self, script: &str) {
         if !self.try_post(script) {
-            eprintln!("fa-island-host: island call failed");
+            errln!("fa-island-host: island call failed");
         }
     }
 
@@ -201,7 +201,7 @@ impl Web {
             .evaluate_script_with_callback(js, done)
             .is_err()
         {
-            eprintln!("fa-island-host: island read failed");
+            errln!("fa-island-host: island read failed");
         }
     }
 
