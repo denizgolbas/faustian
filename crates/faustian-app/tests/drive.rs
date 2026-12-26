@@ -1870,6 +1870,46 @@ fn the_dialog_names_this_computer() {
     r.end(steps, "quit");
 }
 
+/// An account whose last turn stopped at its usage limit (faustiand's `accounts.list` `limit`,
+/// #355) is "Limit doldu" on the new agent dialog's card, with when it opens.
+#[test]
+fn the_dialog_says_an_account_at_its_limit_is_full() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        chat(&r, "merhaba")?;
+        send(&r, "hit-limit")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l3", "text": "Limit doldu",
+                "timeout_ms": 20000}),
+        )?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        // (The accounts are read again as the dialog opens.)
+        let card = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".na-modal .nacc .m", "text": "Limit doldu",
+                "timeout_ms": 10000}),
+            )
+            .map_err(|e| format!("the card does not say the limit: {e}"))?;
+        let text = card["text"].as_str().unwrap_or_default();
+        assert!(text.contains(':'), "when it opens: {text:?}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's model chip (faustiand's `accounts.list` `models`, `levels`, #326):
 /// before any agent of the account it is a label; once one offered its settings it is a menu of
 /// them, and what is picked there is what "Başlat" starts with: the new chat runs on it.
