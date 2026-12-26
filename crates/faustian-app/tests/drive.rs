@@ -3894,11 +3894,8 @@ fn a_turn_the_hub_died_in_says_it_was_cut_short() {
         );
         let old = s.hub_pid().ok_or("no hub runs")?;
         let after = r.seq()?;
-        let killed = Command::new("kill")
-            .args(["-KILL", &old.to_string()])
-            .status()
-            .map_err(|e| e.to_string())?;
-        assert!(killed.success(), "kill -KILL {old}");
+        // (Ended at once, as a crash would: `kill -9`, `taskkill /F` on Windows.)
+        assert!(Scratch::kill(old), "the hub {old} was not ended");
         r.event("hub_back", after)?;
         let tail = r
             .call(
@@ -3956,11 +3953,8 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
         );
         let old = s.hub_pid().ok_or("no hub runs")?;
         let after = r.seq()?;
-        let killed = Command::new("kill")
-            .args(["-KILL", &old.to_string()])
-            .status()
-            .map_err(|e| e.to_string())?;
-        assert!(killed.success(), "kill -KILL {old}");
+        // (Ended at once, as a crash would: `kill -9`, `taskkill /F` on Windows.)
+        assert!(Scratch::kill(old), "the hub {old} was not ended");
         // Said in the top bar while it lasts (the restart takes a moment, but may be quick).
         let lost = r.event("hub_lost", after)?;
         assert_eq!(
