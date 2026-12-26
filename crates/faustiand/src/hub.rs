@@ -51,7 +51,9 @@
 //!   models, model, levels, level, limit?, resetsAt?}]}` (folders
 //!   under `<root>/accounts`); one not signed in has `signIn: {command, then}`, the command to
 //!   paste in a terminal and what to type in it after (`/login`); one whose last turn stopped
-//!   at its usage limit has `limit: true` (and `resetsAt`, ms, when the agent said) until then
+//!   at its usage limit has `limit: true` (and `resetsAt`, ms, when the agent said) until then.
+//!   A root with no account folder yet gets the default one, `claude` (its folder made, not
+//!   signed in), so the sign-in command is there from the first start
 //! - `chats.list` → `ChatSummary` rows of the open chats
 //! - `events.subscribe {kinds?, since?}` → `{sub, seq, list, reset?}`, then `chat.list` events
 //!   when the list changes ([`crate::events`]); `events.unsubscribe {sub}`
@@ -188,6 +190,9 @@ fn sign_in_needed(root: &Path, account: &str) -> Option<String> {
         )
     })
 }
+
+/// The account a root with none has (`accounts.list`): Claude Code's, under its own name.
+pub const DEFAULT_ACCOUNT: &str = "claude";
 
 /// The fields of a tool's input that say what it would do (a command, a path, a URL …), in
 /// the order v2 reads them (`extension/session.js`).
@@ -2002,6 +2007,15 @@ impl Hub {
     /// usage read from Anthropic: that needs the account's token).
     fn accounts(&self) -> Vec<Value> {
         let mut rows = agent::list_accounts(&self.root);
+        // A root with no account yet has the default one, not signed in, so the first screen
+        // and the new agent dialog say how to sign in. Its folder is made (private, as
+        // agent.start makes it) before the sign-in command names it.
+        if rows.is_empty() {
+            let dir = agent::account_dir(&self.root, DEFAULT_ACCOUNT);
+            if faustian_hub_life::paths::ensure_private_dir(&dir).is_ok() {
+                rows = agent::list_accounts(&self.root);
+            }
+        }
         let chats = self.chats.lock().unwrap();
         let latest = |account: Option<&str>| {
             chats
