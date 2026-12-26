@@ -73,6 +73,9 @@ pub enum App {
     /// "Klasör seç…" was pressed in the new agent dialog: the window opens its folder picker
     /// and sends what was picked back ([`ShellPane::folder_picked`], `ShellIn::Folder`).
     PickFolder,
+    /// Show this item of the shown chat (a file row of the right panel clicked: the card of its
+    /// last change). The window asks the chat's pane (`fa_chat_live::PageIn::Reveal`).
+    Reveal { chat: String, item: String },
     /// `agent.start` made this chat (it is shown too: an [`App::Show`] follows).
     Started { chat: String, start: Start },
     /// `agent.start` failed.
@@ -524,6 +527,23 @@ impl ShellPane {
         })
     }
 
+    /// The card of `path`'s last change in the shown `chat` (the right panel's file row): the
+    /// item the panel's reading found; nothing for another chat or a file it did not list.
+    fn reveal_file(&self, chat: &str, path: &str) -> Option<Out> {
+        if self.shell.shown.as_deref() != Some(chat) || self.shell.detail["id"] != chat {
+            return None;
+        }
+        let item = self.shell.detail["changes"]
+            .as_array()?
+            .iter()
+            .find(|c| c["path"] == path)?["item"]
+            .as_str()?;
+        Some(Out::App(App::Reveal {
+            chat: chat.into(),
+            item: item.into(),
+        }))
+    }
+
     /// The account picked in the hand-over menu: `chat.handover` (a closed chat is opened again
     /// first); one the menu did not let be picked is not asked for.
     fn hand_over(&mut self, chat: &str, account: &str) -> Vec<Out> {
@@ -756,6 +776,7 @@ impl ShellPane {
                 Waiting::HandoverMenu(self.key_of(&chat)),
             )],
             Ask::HandoverTo { chat, account } => self.hand_over(&self.key_of(&chat), &account),
+            Ask::OpenFile { chat, path } => self.reveal_file(&chat, &path).into_iter().collect(),
             Ask::Earlier { account, cwd } => {
                 vec![self.call(
                     "chats.history",

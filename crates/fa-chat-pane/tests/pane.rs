@@ -1225,6 +1225,36 @@ fn the_shells_handover_opens_the_pages_account_menu_once_it_can_offer_them() {
     assert!(!pick(&out)[..pick(&out).len() - 1].contains(&true));
 }
 
+#[test]
+fn the_shells_file_row_shows_its_card_on_the_page_once() {
+    let reveal = |out: &[Out]| -> Vec<Value> {
+        posts(out)
+            .iter()
+            .filter(|e| e.t == "chat.update")
+            .map(|e| e.b.as_ref().unwrap()["meta"]["revealItem"].clone())
+            .collect()
+    };
+    let mut pane = ChatPane::new(CHAT);
+    pane.start();
+    // Before the page and the chat: kept for the first drawing, on its full update.
+    assert!(pane.reveal("id-0").is_empty());
+    pane.on_page_ready();
+    let out = pane.on_hub(HubIn::Page(page_of(1, vec![item(0, "user", "hi")], None)));
+    assert_eq!(reveal(&out), vec![json!("id-0")]);
+    // Once: the next update says nothing of it.
+    let out = pane.on_hub(HubIn::Accounts(json!({ "accounts": [] })));
+    assert_eq!(reveal(&out), vec![Value::Null]);
+    // With all there: at once; a later ask takes the place of one not sent yet.
+    assert_eq!(reveal(&pane.reveal("id-0")), vec![json!("id-0")]);
+    pane.on_page_gone();
+    assert!(pane.reveal("id-1").is_empty());
+    assert!(pane.reveal("id-0").is_empty());
+    let out = pane.on_page_ready();
+    let said = reveal(&out);
+    assert_eq!(said.last(), Some(&json!("id-0")), "{out:?}");
+    assert!(said[..said.len() - 1].iter().all(Value::is_null));
+}
+
 /// A chat that never started because its account is not signed in: the page offers only its
 /// notice (the command to sign in, then send again), not "Yarım kaldı · Devam et" or
 /// "Yeniden başlat", which would say some work had begun.
