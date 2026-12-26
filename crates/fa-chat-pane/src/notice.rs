@@ -22,7 +22,9 @@ pub fn for_page(item: &Value) -> Value {
         Some("setup_needed" | "sign_in_needed" | "sign_in_again" | "session_failed") => {
             &item["args"]["command"]
         }
-        Some("agent_did_not_start" | "agent_too_slow") => &item["args"]["install"],
+        Some("agent_did_not_start" | "agent_too_slow" | "adapter_version") => {
+            &item["args"]["install"]
+        }
         _ => &Value::Null,
     };
     if let Some(c) = command.as_str().map(str::trim).filter(|c| !c.is_empty()) {
@@ -286,6 +288,33 @@ fn command_words(lang: Lang, code: &str, args: &Value) -> Option<String> {
                 format!("The agent did not start: {e} {}", reinstall(lang))
             }
         }
+        // The adapter installed is of another version than the one Faustian is tried with
+        // (`found`: null when its package does not say): said once a start, with the command
+        // that installs the one tried.
+        "adapter_version" => {
+            install()?;
+            let tried = s("tried")?;
+            let found = s("found").filter(|f| !f.trim().is_empty());
+            match (found, tr) {
+                (Some(f), true) => format!(
+                    "Claude Code'un kurulu ACP bağdaştırıcısı {f} sürümünde; Faustian {tried} ile \
+                     denendi. Bir şey çalışmazsa bu sürümü aşağıdaki komutla kur."
+                ),
+                (None, true) => format!(
+                    "Claude Code'un kurulu ACP bağdaştırıcısı sürümünü söylemiyor; Faustian \
+                     {tried} ile denendi. Bir şey çalışmazsa bu sürümü aşağıdaki komutla kur."
+                ),
+                (Some(f), false) => format!(
+                    "Claude Code's ACP adapter {f} is installed; Faustian is tried with {tried}. \
+                     If something does not work, install that one with the command below."
+                ),
+                (None, false) => format!(
+                    "The installed Claude Code ACP adapter does not say its version; Faustian \
+                     is tried with {tried}. If something does not work, install that one with \
+                     the command below."
+                ),
+            }
+        }
         "agent_too_slow" => {
             install()?;
             let seconds = args["seconds"].as_f64()?;
@@ -356,6 +385,7 @@ pub fn words_at(
             | "setup_needed"
             | "agent_did_not_start"
             | "agent_too_slow"
+            | "adapter_version"
     ) {
         return command_words(lang, code, args);
     }
@@ -908,12 +938,13 @@ mod tests {
             "account": "a", "command": "c", "error": "e", "install": "i", "seconds": 5.0,
             "during": "starting", "from": "f", "to": "t", "kind": "mode", "value": "v",
             "current": "cur", "reason": "r", "code": 1, "name": "n", "title": "ti", "note": "no",
-            "way": "summary", "max": 3, "what": "node", "url": "u",
+            "way": "summary", "max": 3, "what": "node", "url": "u", "tried": "0.116.0",
         });
         for code in [
             "sign_in_needed",
             "sign_in_again",
             "setup_needed",
+            "adapter_version",
             "start_failed",
             "agent_did_not_start",
             "agent_too_slow",
@@ -944,6 +975,33 @@ mod tests {
     /// A notice that asks for a command in a terminal has it on its own, to copy: the install
     /// step, the sign-in, the adapter to reinstall; another has none, nor an empty one.
     #[test]
+    fn an_adapter_of_another_version_is_said_with_the_command_below() {
+        let args = |found: Value| json!({"found": found, "tried": "0.116.0", "install": "npm i x@0.116.0"});
+        assert_eq!(
+            words_in(Lang::Tr, "adapter_version", &args(json!("0.100.0"))).as_deref(),
+            Some(
+                "Claude Code'un kurulu ACP bağdaştırıcısı 0.100.0 sürümünde; Faustian 0.116.0 \
+                 ile denendi. Bir şey çalışmazsa bu sürümü aşağıdaki komutla kur."
+            )
+        );
+        let none = words_in(Lang::Tr, "adapter_version", &args(Value::Null)).unwrap();
+        assert!(
+            none.starts_with("Claude Code'un kurulu ACP bağdaştırıcısı sürümünü söylemiyor;"),
+            "{none}"
+        );
+        let en = words_in(Lang::En, "adapter_version", &args(json!("0.100.0"))).unwrap();
+        assert!(
+            en.starts_with("Claude Code's ACP adapter 0.100.0 is installed;")
+                && en.ends_with("with the command below."),
+            "{en}"
+        );
+        // Not the command in the line: it is drawn under it, to copy as it is.
+        for line in [&none, &en] {
+            assert!(!line.contains("npm i"), "{line}");
+        }
+    }
+
+    #[test]
     fn a_notice_that_asks_for_a_command_has_it_to_copy() {
         let item = |code: &str, args: Value| json!({"kind": "notice", "id": "n1", "text": "the hub's line", "code": code, "args": args});
         let sign_in = json!({"account": "a", "command": " CLAUDE_CONFIG_DIR='/x' claude "});
@@ -972,6 +1030,13 @@ mod tests {
                     json!({"error": "e", "install": "npm i -g x", "kind": "other"}),
                 ),
                 json!("npm i -g x"),
+            ),
+            (
+                item(
+                    "adapter_version",
+                    json!({"found": "0.100.0", "tried": "0.116.0", "install": "npm i x@0.116.0"}),
+                ),
+                json!("npm i x@0.116.0"),
             ),
             // Node.js on Linux: no command, the page that says how is in the line.
             (
