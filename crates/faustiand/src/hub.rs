@@ -2909,7 +2909,8 @@ impl Hub {
     /// account whose last turn to end stopped at its usage limit has `limit: true` and the
     /// `resetsAt` its agent said, until that time passes or a later turn ends otherwise (no
     /// usage read from Anthropic: that needs the account's token). `rateLimit`: what its agents
-    /// last said of its rate limit ([`limit::rate_limit`]), since the hub started.
+    /// last said of its rate limit ([`limit::rate_limit`]), since the hub started; `allowed`
+    /// again once the reset it said has passed ([`limit::rate_limit_as_of`]).
     fn accounts(&self) -> Vec<Value> {
         let mut rows = agent::list_accounts(&self.root);
         // A root with no account yet has the default one, not signed in, so the first screen
@@ -2982,7 +2983,7 @@ impl Hub {
                 .filter_map(|e| e.chat.rate_limit.as_ref())
                 .max_by_key(|rl| rl["seenAt"].as_i64().unwrap_or(0))
             {
-                row["rateLimit"] = rl.clone();
+                row["rateLimit"] = limit::rate_limit_as_of(rl, now);
             }
         }
         rows
@@ -3031,18 +3032,22 @@ impl Hub {
             .get("limit")
             .and_then(Value::as_u64)
             .map_or(50, |l| l.clamp(1, 200) as usize);
-        let chats = self.chats.lock().unwrap();
-        let mut all: Vec<&Entry> = chats.values().collect();
-        all.sort_by_key(|e| std::cmp::Reverse(e.chat.last_activity));
-        Ok(Value::Array(
+        // All chats are in memory (closed ones too, since the hub started): nothing is read
+        // from disk. Reading them all takes a moment with many (about 50 ms for 1 000 chats of
+        // 100 messages, see search.rs): off the runtime's turn.
+        let rows = tokio::task::block_in_place(|| {
+            let chats = self.chats.lock().unwrap();
+            let mut all: Vec<&Entry> = chats.values().collect();
+            all.sort_by_key(|e| std::cmp::Reverse(e.chat.last_activity));
             all.into_iter()
                 .filter_map(|e| {
                     let m = crate::search::matched(&e.chat, &needle)?;
                     Some(json!({"chat": e.chat.summary(), "closed": e.chat.closed, "match": m}))
                 })
                 .take(limit)
-                .collect(),
-        ))
+                .collect()
+        });
+        Ok(Value::Array(rows))
     }
 
     /// `places.list`: the folders to start an agent in ([`places`]): those chats worked in, the
