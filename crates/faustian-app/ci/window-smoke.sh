@@ -13,6 +13,10 @@
 #               island takes its place, the first comes back, gets a frame and is as wide as
 #               before; the engine's picture of it is a PNG of the island's size
 #   host-quit   the app quits with a live island: exit 0
+#   host-close-early  the app quits while the island's web view is still being made: it
+#               must end by itself (30 s), with 0
+#   host-focus  Windows, where the web view's window belongs to another thread than the
+#               GPUI window: the keyboard goes into the web view and comes back out
 #   host-drop   a file dropped on an island that takes file drops (no mouse): on Linux the
 #               host takes it and queues its path; on Windows nothing is taken
 #   shell       faustian-app --smoke: window, shell island ready over the bridge, hub connected
@@ -75,6 +79,10 @@ step() {
 
 step host-swap 0 120 "picture " "$host" --swap --picture
 step host-quit 0 120 "done in" "$host" --quit
+step host-close-early 0 30 "closing with an island still starting" "$host" --close-early
+if [ -n "$exe" ]; then
+  step host-focus 0 120 "focus out" "$host" --focus
+fi
 # Linux takes the drop; on Windows file drops are not bound, and the try says so.
 case "$(uname -s)" in
   Linux) drop_says="dropped 1 file at 12,34" ;;

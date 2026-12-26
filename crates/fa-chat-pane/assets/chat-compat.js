@@ -338,14 +338,27 @@
   // A chat that failed (its agent could not start or answer) says why, and what to do, in its
   // last notice (faustiand's); v2 draws notices small and faint, so that one is marked
   // (chat-pane.css draws it as an error) whenever the log is painted.
+  // macOS 15's WebKit leaves a notice already laid out with its old style when the mark is
+  // added (still small, faint, without the padding: v2's rules for a notice win though the
+  // mark's rule is the more specific); a new element, or one drawn again, gets the rule. So a
+  // notice whose mark changed is taken out of the layout and put back once.
   let failed = false;
+  const restyle = (n) => {
+    const was = n.style.display;
+    n.style.display = "none";
+    void n.offsetWidth;
+    n.style.display = was;
+  };
   const markFailed = () => {
     const log = document.getElementById("log");
     if (!log) return;
     const notices = log.querySelectorAll(":scope > .notice");
     notices.forEach((n, i) => {
       const on = failed && i === notices.length - 1;
-      if (n.classList.contains("fa-failed") !== on) n.classList.toggle("fa-failed", on);
+      if (n.classList.contains("fa-failed") !== on) {
+        n.classList.toggle("fa-failed", on);
+        restyle(n);
+      }
     });
   };
   // A folded box (a thought, the MCP line, a compaction's summary: v2's `.thought`) opens on a

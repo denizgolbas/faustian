@@ -1129,6 +1129,9 @@ fn times_json(island: &Island) -> Value {
         // still shows whether its page was asked for, loaded, or lost its process.
         "life": island.life.iter().map(|(at, what)| json!([ms(*at), what])).collect::<Vec<_>>(),
         "life_dropped": island.life_dropped,
+        // How often the host loaded the page again (a page that did not start in time, or
+        // whose web content process ended). Never silent: each time is in `life` too.
+        "restarts": island.restarts,
     })
 }
 

@@ -82,6 +82,9 @@ pub struct Island {
     pub life: Vec<(Duration, String)>,
     /// Notes that were not kept ([`LIFE_KEPT`]).
     pub life_dropped: u32,
+    /// How often the host loaded the page again because it had not started or its web
+    /// content process had ended ([`Controller::restarted`]).
+    pub restarts: u32,
 }
 
 /// How many notes of an island's life are kept: a page asks for some eighty files, and the
@@ -134,8 +137,19 @@ impl Controller {
                 foreign: 0,
                 life: Vec::new(),
                 life_dropped: 0,
+                restarts: 0,
             },
         );
+    }
+
+    /// The host loaded island `id`'s page again, for `why`: counted, and noted in its life.
+    pub fn restarted(&mut self, id: usize, why: &str, now: Instant) {
+        let Some(island) = self.islands.get_mut(&id) else {
+            return;
+        };
+        island.restarts += 1;
+        let n = island.restarts;
+        self.note(id, format!("loaded again ({n}): {why}"), now);
     }
 
     /// Something the engine did for island `id` (the host calls this from the engine's
@@ -328,6 +342,36 @@ mod tests {
         assert_eq!(island.life.len(), LIFE_KEPT);
         assert_eq!(island.life[1].1, "load started");
         assert_eq!(island.life_dropped, 7);
+    }
+
+    /// A page the host loaded again is counted, and its life says when and why.
+    #[test]
+    fn a_page_loaded_again_is_counted_and_noted() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(Platform::Mac);
+        c.add(2, Kind::Chat, None, vec![], t0);
+        c.restarted(2, "no file asked for", t0 + Duration::from_secs(4));
+        c.note(
+            2,
+            "asked /index.html 200 OK",
+            t0 + Duration::from_millis(5300),
+        );
+        c.restarted(7, "no such island", t0);
+        let island = &c.islands[&2];
+        assert_eq!(island.restarts, 1);
+        assert_eq!(
+            island.life.as_slice(),
+            [
+                (
+                    Duration::from_secs(4),
+                    "loaded again (1): no file asked for".to_string()
+                ),
+                (
+                    Duration::from_millis(5300),
+                    "asked /index.html 200 OK".to_string()
+                ),
+            ]
+        );
     }
 
     fn posts(actions: &[Action]) -> Vec<&str> {

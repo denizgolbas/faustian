@@ -19,6 +19,18 @@
 //! taken and queued with its path and place, and a drop without files must be left to the
 //! page; on Windows, where file drops are not bound, nothing may be taken.
 //!
+//! `--close-early` quits the app right after the island was asked for, while its web view is
+//! still being made (on Windows and Linux that happens after `Island::create` returns, on
+//! Windows on a thread of its own): the process must end by itself, with 0, and not hang.
+//!
+//! `--focus` (Windows) gives the web view the keyboard and takes it back: the page must say
+//! it has the focus (`document.hasFocus()`), then that it has not. The web view's window
+//! belongs to another thread than the GPUI window; this is what that must not break.
+//!
+//! `--late-start` (macOS) makes the island without its start page, as a web view that never
+//! asks for it: the host's watch must load the page after a while, the page must become
+//! ready as ever, and the island must say it was loaded again once.
+//!
 //! `--picture` takes the engine's picture of the island that is laid out
 //! (`Island::snapshot`): it must be a PNG at least as wide as the island's 480 px slot.
 
@@ -163,6 +175,23 @@ fn pump(window: &Window) -> Option<fa_island_host::mac::Pump> {
     fa_island_host::mac::Pump::new(window)
 }
 
+/// Whether the try's window is the one the user's keys go to: without that, what a page
+/// says about its focus says nothing about the host.
+#[cfg(windows)]
+fn foreground(window: &gpui::WindowHandle<Smoke>, cx: &mut gpui::AsyncApp) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let ours = window.update(cx, |_, window, _| {
+        match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+            Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+            _ => 0,
+        }
+    });
+    // SAFETY: asks Windows which window is in front.
+    let front = unsafe { GetForegroundWindow() }.0 as isize;
+    ours.is_ok_and(|ours| ours != 0 && ours == front)
+}
+
 fn fail(why: impl std::fmt::Display) -> ! {
     println!("{why}");
     std::process::exit(1);
@@ -203,6 +232,12 @@ fn main() {
             // The first island takes file drops when asked to (`--drop`).
             let drops = FileDrops::default();
             let dropping = std::env::args().any(|a| a == "--drop");
+            #[cfg(target_os = "macos")]
+            let late = std::env::args().any(|a| a == "--late-start");
+            #[cfg(target_os = "macos")]
+            if late {
+                fa_island_host::mac::start_nowhere_for_test();
+            }
             for (round, kind) in KINDS.into_iter().enumerate().take(rounds) {
                 let spec = match round {
                     0 if dropping => spec(round).with_file_drops(&drops),
@@ -229,6 +264,13 @@ fn main() {
                     Ok(Ok(())) => println!("island created"),
                     Ok(Err(e)) => fail(format!("no island: {e}")),
                     Err(_) => fail("the window is gone"),
+                }
+                if std::env::args().any(|a| a == "--close-early") {
+                    // The window and the island that is still starting are torn down by
+                    // GPUI; whoever runs this gives it a time limit.
+                    println!("closing with an island still starting");
+                    cx.update(|cx| cx.quit());
+                    return;
                 }
                 loop {
                     cx.background_executor()
@@ -381,6 +423,61 @@ fn main() {
                         }
                     }
                     println!("a frame after idling, {} ms", since.elapsed().as_millis());
+                }
+            }
+            #[cfg(windows)]
+            if std::env::args().any(|a| a == "--focus") {
+                for (give, wanted, word) in [(true, "true", "in"), (false, "false", "out")] {
+                    let asked = window.update(cx, |smoke, _, _| {
+                        let island = &smoke.pages[smoke.shown].island;
+                        if give {
+                            island.focus();
+                        } else {
+                            island.unfocus();
+                        }
+                    });
+                    if asked.is_err() {
+                        fail("the window is gone");
+                    }
+                    let (tx, rx) = std::sync::mpsc::channel::<String>();
+                    let since = Instant::now();
+                    let mut last = None;
+                    loop {
+                        let tx = tx.clone();
+                        let read = window.update(cx, |smoke, _, _| {
+                            smoke.pages[smoke.shown]
+                                .island
+                                .read("document.hasFocus()", move |v| drop(tx.send(v)));
+                        });
+                        if read.is_err() {
+                            fail("the window is gone");
+                        }
+                        cx.background_executor()
+                            .timer(Duration::from_millis(100))
+                            .await;
+                        if let Some(v) = rx.try_iter().last() {
+                            last = Some(v);
+                        }
+                        if last.as_deref().map(str::trim) == Some(wanted) {
+                            break;
+                        }
+                        if since.elapsed() > Duration::from_secs(10) {
+                            fail(format!(
+                                "focus {word}: document.hasFocus() is {last:?}, wanted {wanted}; \
+                                 the window is the foreground one: {}",
+                                foreground(&window, cx)
+                            ));
+                        }
+                    }
+                    println!("focus {word}");
+                }
+            }
+            #[cfg(target_os = "macos")]
+            if late {
+                match window.update(cx, |smoke, _, _| smoke.pages[0].island.restarts()) {
+                    Ok(1) => println!("loaded again 1"),
+                    Ok(n) => fail(format!("the island was loaded again {n} times, not once")),
+                    Err(_) => fail("the window is gone"),
                 }
             }
             if dropping {

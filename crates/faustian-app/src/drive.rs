@@ -556,12 +556,18 @@ mod on {
                 })
             }
             "window.place" => {
-                let place = cx.update(|window, _| crate::window::place_of(window));
+                let place = cx.update(|window, cx| {
+                    (
+                        crate::window::place_of(window),
+                        crate::window::screen_of(window, cx),
+                    )
+                });
                 with(|d| {
                     d.send(match place {
-                        Ok(p) => Response::ok(
+                        Ok((p, screen)) => Response::ok(
                             re,
-                            json!({"x": p.x, "y": p.y, "w": p.w, "h": p.h, "maximized": p.maximized}),
+                            json!({"x": p.x, "y": p.y, "w": p.w, "h": p.h, "maximized": p.maximized,
+                                "screen": screen.map(|(x, y, w, h)| json!({"x": x, "y": y, "w": w, "h": h}))}),
                         ),
                         Err(e) => Response::err(re, "gone", e.to_string()),
                     })
