@@ -1,78 +1,173 @@
-//! The Windows host: WebView2 web views as child windows of the GPUI window, as S3's host
-//! (`s3-chats/src/host_win.rs`) with one browser process for all islands. Everything runs on
-//! the UI thread, so the watchdog counts what WebView2 does there: the creation (wry waits for
-//! WebView2 while pumping the message loop; GPUI may draw meanwhile, see `fa_islands::watchdog`)
-//! and the IPC handler, which WebView2 calls on the UI thread.
+//! The Windows host: the app's own island host (`fa-island-host`), whose WebView2 web views
+//! are made and live on a thread of their own. This scene had a host of its own before, which
+//! made the web views on the UI thread; the watchdog's verdict was about that host, not the
+//! one the app uses.
 //!
-//! `create` must not run while GPUI's app state is borrowed (call it from an async task,
-//! between updates) nor while the controller's lock is held.
+//! What the watchdog counts on the UI thread here:
+//!
+//! - `create`, from the island being asked for until its web view is made. The work is on
+//!   the island thread now, but a creation that still delayed frames (the two threads share
+//!   the machine, and their windows are parent and child) must show as it did before, so the
+//!   call stays open for as long as the creation lasts ([`Inner::each_frame`] closes it);
+//! - `ipc`: a page's message, taken from the island's inbox once a frame and handled here.
+//!
+//! The islands' web views follow elements laid out in the scene's root view
+//! ([`Hosts::frame_hook`]), as in the app's window.
 
 use std::{
-    cell::{OnceCell, RefCell},
+    cell::RefCell,
     collections::{BTreeMap, HashMap},
     num::NonZeroIsize,
-    path::PathBuf,
-    rc::{Rc, Weak},
-    sync::{Arc, Mutex},
+    rc::Rc,
+    sync::{Arc, Mutex, OnceLock},
     time::Instant,
 };
 
+use fa_island_host::{Incoming, Reports, Spec, win::Web};
 use fa_islands::watchdog::Watchdog;
-use raw_window_handle::{
-    HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
+use gpui::AnyElement;
+use s1_bridge::{
+    assets::Asset,
+    origin::{self, Platform},
+    test_run::Action,
 };
-use s1_bridge::{origin::SCHEME, test_run::Action};
-use s3_chats::{PhysRect, Serve, control::Controller};
-use wry::{
-    MemoryUsageLevel, NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder,
-    WebViewBuilderExtWindows, WebViewExtWindows,
-    dpi::{PhysicalPosition, PhysicalSize},
+use s3_chats::{
+    PhysRect,
+    control::Controller,
+    pages::{KINDS, OPEN_PAGES, Pages},
 };
 
-struct Parent(NonZeroIsize);
+/// The pages every island is served from. The island host's `Spec` takes plain functions,
+/// so the pages are the process's ([`Hosts::new`] sets them once).
+static PAGES: OnceLock<Arc<Pages>> = OnceLock::new();
 
-impl HasWindowHandle for Parent {
-    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-        let raw = RawWindowHandle::Win32(Win32WindowHandle::new(self.0));
-        // SAFETY: the HWND belongs to the GPUI window the islands live in; they are closed
-        // before it goes (`Hosts::close_all`).
-        Ok(unsafe { WindowHandle::borrow_raw(raw) })
+/// The scheme handler's file for `url`, as `Pages::respond` serves the plan's pages: the
+/// file of the kind the URL names, and none of the pages that are only for the origin
+/// experiment.
+fn serve(url: &str) -> Option<Asset> {
+    let pages = PAGES.get()?;
+    let (kind, path) = KINDS.iter().find_map(|kind| {
+        origin::request_path_on(url, kind, Platform::current()).map(|path| (*kind, path))
+    })?;
+    if OPEN_PAGES.contains(&path) {
+        return None;
+    }
+    pages.asset(kind, path)
+}
+
+fn allow_chat(url: &str) -> bool {
+    origin::navigation_allowed(url, "chat", Platform::current())
+}
+
+fn allow_shell(url: &str) -> bool {
+    origin::navigation_allowed(url, "shell", Platform::current())
+}
+
+/// The navigation rule of an island of `kind`: only its own origin.
+fn allow_for(kind: &str) -> fn(&str) -> bool {
+    if kind == "shell" {
+        allow_shell
+    } else {
+        allow_chat
     }
 }
 
-type Slot = Rc<OnceCell<Weak<WebView>>>;
-
 struct Held {
-    view: Rc<WebView>,
+    web: Web,
+    inbox: Reports,
+    rect: PhysRect,
     visible: bool,
+    /// The web view is still being made: the watchdog's `create` call is open for it.
+    making: bool,
+}
+
+struct Inner {
+    parent: NonZeroIsize,
+    ctl: Arc<Mutex<Controller>>,
+    wd: Rc<RefCell<Watchdog>>,
+    views: RefCell<HashMap<usize, Held>>,
+    errors: RefCell<Vec<String>>,
 }
 
 pub struct Hosts {
-    parent: NonZeroIsize,
-    ctl: Arc<Mutex<Controller>>,
-    serve: Serve,
-    wd: Rc<RefCell<Watchdog>>,
-    views: RefCell<HashMap<usize, Held>>,
-    data_dir: PathBuf,
-    pub errors: RefCell<Vec<String>>,
+    inner: Rc<Inner>,
 }
 
-fn apply(webview: &WebView, id: usize, actions: Vec<Action>) {
-    for action in actions {
-        let result = match action {
-            Action::Post(script) => webview.evaluate_script(&script),
-            Action::Load(url) => webview.load_url(&url),
-        };
-        if let Err(e) = result {
-            eprintln!("islands-e2e: island {id}: call failed: {e}");
+impl Inner {
+    /// Once per frame of the window: the creations that ended, then what the pages said.
+    fn each_frame(&self) {
+        let now = Instant::now();
+        let mut ended = Vec::new();
+        for (id, held) in self.views.borrow_mut().iter_mut() {
+            if held.making
+                && let Some(result) = held.web.made()
+            {
+                held.making = false;
+                ended.push((*id, result));
+            }
         }
+        for (id, result) in ended {
+            self.wd.borrow_mut().end(now);
+            if let Err(e) = result {
+                self.errors
+                    .borrow_mut()
+                    .push(format!("WebView2 island {id} could not be created: {e}"));
+            }
+        }
+        let mail: Vec<(usize, Vec<Incoming>)> = self
+            .views
+            .borrow()
+            .iter()
+            .map(|(id, held)| (*id, held.inbox.take()))
+            .filter(|(_, incoming)| !incoming.is_empty())
+            .collect();
+        for (id, incoming) in mail {
+            for one in incoming {
+                match one {
+                    Incoming::Message { at, from, raw } => {
+                        // Not held across the work, as for every host call.
+                        self.wd.borrow_mut().begin("ipc", Instant::now());
+                        let actions = self.ctl.lock().unwrap().on_message(id, &from, &raw, at);
+                        if let Some(held) = self.views.borrow().get(&id) {
+                            apply(&held.web, actions);
+                        }
+                        self.wd.borrow_mut().end(Instant::now());
+                    }
+                    Incoming::NavigationDenied(url) | Incoming::NewWindowDenied(url) => {
+                        self.ctl.lock().unwrap().navigation_denied(id, url);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Where each island's element goes in the root view.
+    fn elements(&self) -> Vec<(PhysRect, AnyElement)> {
+        self.views
+            .borrow()
+            .values()
+            .map(|held| (held.rect, held.web.element()))
+            .collect()
+    }
+
+    /// Takes island `id` out, closing its creation for the watchdog if it was still open.
+    fn take(&self, id: usize) -> Option<Held> {
+        let held = self.views.borrow_mut().remove(&id);
+        if held.as_ref().is_some_and(|h| h.making) {
+            self.wd.borrow_mut().end(Instant::now());
+        }
+        held
     }
 }
 
-fn to_wry(rect: PhysRect) -> Rect {
-    Rect {
-        position: PhysicalPosition::new(rect.x, rect.y).into(),
-        size: PhysicalSize::new(rect.w.max(1) as u32, rect.h.max(1) as u32).into(),
+fn apply(web: &Web, actions: Vec<Action>) {
+    for action in actions {
+        match action {
+            Action::Post(script) => web.post(&script),
+            Action::Load(url) => {
+                web.load(&url);
+            }
+        }
     }
 }
 
@@ -81,154 +176,140 @@ impl Hosts {
     pub fn new(
         parent: NonZeroIsize,
         ctl: Arc<Mutex<Controller>>,
-        serve: Serve,
+        pages: Arc<Pages>,
         wd: Rc<RefCell<Watchdog>>,
     ) -> Result<Self, String> {
-        let data_dir =
-            std::env::temp_dir().join(format!("faustian-islands-e2e-{}", std::process::id()));
+        // One scene per process: the first pages stay.
+        let _ = PAGES.set(pages);
         Ok(Self {
-            parent,
-            ctl,
-            serve,
-            wd,
-            views: RefCell::default(),
-            data_dir,
-            errors: RefCell::default(),
+            inner: Rc::new(Inner {
+                parent,
+                ctl,
+                wd,
+                views: RefCell::default(),
+                errors: RefCell::default(),
+            }),
         })
     }
 
-    pub fn create(&self, id: usize, url: String, rect: PhysRect) {
-        if let Err(e) = self.build(id, url, rect) {
-            self.errors.borrow_mut().push(e);
-        }
+    /// What the scene's root view does at every frame: the host's own work, then the
+    /// islands' elements with the rectangles they are laid out in.
+    pub fn frame_hook(&self) -> Box<dyn Fn() -> Vec<(PhysRect, AnyElement)>> {
+        let inner = self.inner.clone();
+        Box::new(move || {
+            inner.each_frame();
+            inner.elements()
+        })
     }
 
-    fn build(&self, id: usize, url: String, rect: PhysRect) -> Result<(), String> {
-        let mut context = WebContext::new(Some(self.data_dir.clone()));
-        let slot: Slot = Rc::default();
-        let serve = self.serve.clone();
-        let (ipc, nav, window) = (self.ctl.clone(), self.ctl.clone(), self.ctl.clone());
-        let ipc_slot = slot.clone();
-        let wd = self.wd.clone();
-        let mut builder = WebViewBuilder::new_with_web_context(&mut context)
-            .with_bounds(to_wry(rect))
-            .with_incognito(true)
-            .with_focused(false)
-            .with_https_scheme(true)
-            .with_custom_protocol(SCHEME.into(), move |_id, request| {
-                serve(&request.uri().to_string())
-            })
-            .with_url(url)
-            .with_ipc_handler(move |request| {
-                let now = Instant::now();
-                // Not held across the work: a frame may be drawn from inside it.
-                wd.borrow_mut().begin("ipc", now);
-                let from = request.uri().to_string();
-                let actions = ipc
-                    .lock()
-                    .unwrap()
-                    .on_message(id, &from, request.body(), now);
-                if let Some(webview) = ipc_slot.get().and_then(Weak::upgrade) {
-                    apply(&webview, id, actions);
-                }
-                wd.borrow_mut().end(Instant::now());
-            })
-            .with_navigation_handler(move |url| {
-                let mut ctl = nav.lock().unwrap();
-                let allowed = ctl.navigation_allowed(id, &url);
-                if !allowed {
-                    ctl.navigation_denied(id, url);
-                }
-                allowed
-            })
-            .with_new_window_req_handler(move |url, _| {
-                window.lock().unwrap().navigation_denied(id, url);
-                NewWindowResponse::Deny
-            })
-            .with_download_started_handler(|_, _| false);
-        let environment = self
-            .views
-            .borrow()
-            .iter()
-            .find(|(k, _)| **k != id)
-            .map(|(_, h)| h.view.environment());
-        if let Some(environment) = environment {
-            builder = builder.with_environment(environment);
+    /// Asks for island `id`'s web view and returns: it is made on the island thread.
+    pub fn create(&self, id: usize, url: String, rect: PhysRect) {
+        let kind = {
+            let ctl = self.inner.ctl.lock().unwrap();
+            ctl.islands.get(&id).map_or("chat", |i| i.kind.name())
+        };
+        let inbox = Reports::default();
+        let spec = Spec::new(url, serve, allow_for(kind));
+        match Web::create(spec, inbox.clone(), self.inner.parent) {
+            Ok(web) => {
+                // Under the no-freeze fault an island may be created again while its old
+                // view is kept: the old one goes.
+                drop(self.inner.take(id));
+                // Open until the web view is made (see the module comment).
+                self.inner.wd.borrow_mut().begin("create", Instant::now());
+                self.inner.views.borrow_mut().insert(
+                    id,
+                    Held {
+                        web,
+                        inbox,
+                        rect,
+                        visible: true,
+                        making: true,
+                    },
+                );
+            }
+            Err(e) => self
+                .inner
+                .errors
+                .borrow_mut()
+                .push(format!("WebView2 island {id} could not be created: {e}")),
         }
-        let webview = builder
-            .build_as_child(&Parent(self.parent))
-            .map_err(|e| format!("WebView2 island {id} could not be created: {e}"))?;
-        let webview = Rc::new(webview);
-        let _ = slot.set(Rc::downgrade(&webview));
-        // Under the no-freeze fault an island may be created again while its old view is kept.
-        let old = self.views.borrow_mut().insert(
-            id,
-            Held {
-                view: webview,
-                visible: true,
-            },
-        );
-        drop(old);
-        Ok(())
     }
 
     /// Creations that failed so far.
     pub fn errors_now(&self) -> Vec<String> {
-        self.errors.borrow().clone()
+        self.inner.errors.borrow().clone()
     }
 
     pub fn set_visible(&self, id: usize, visible: bool) {
-        let view = self.views.borrow().get(&id).map(|h| h.view.clone());
-        if let Some(view) = view {
-            match view.set_visible(visible) {
-                Ok(()) => {
-                    if let Some(h) = self.views.borrow_mut().get_mut(&id) {
-                        h.visible = visible;
-                    }
-                }
-                Err(e) => eprintln!("islands-e2e: island {id}: set_visible failed: {e}"),
-            }
+        if let Some(held) = self.inner.views.borrow_mut().get_mut(&id) {
+            held.web.set_visible(visible);
+            held.visible = visible;
         }
     }
 
-    /// WebView2's `MemoryUsageTargetLevel`. True: the engine took it.
+    /// WebView2's `MemoryUsageTargetLevel`. True: the island exists and was asked (the level
+    /// is set on the island thread).
     pub fn set_memory_low(&self, id: usize, low: bool) -> bool {
-        let level = if low {
-            MemoryUsageLevel::Low
-        } else {
-            MemoryUsageLevel::Normal
-        };
-        let view = self.views.borrow().get(&id).map(|h| h.view.clone());
-        view.is_some_and(|v| v.set_memory_usage_level(level).is_ok())
+        self.inner
+            .views
+            .borrow()
+            .get(&id)
+            .is_some_and(|held| held.web.set_memory_low(low))
     }
 
     pub fn post(&self, id: usize, script: String) {
-        let view = self.views.borrow().get(&id).map(|h| h.view.clone());
-        if let Some(view) = view {
-            apply(&view, id, vec![Action::Post(script)]);
+        if let Some(held) = self.inner.views.borrow().get(&id) {
+            held.web.post(&script);
         }
     }
 
     pub fn destroy(&self, id: usize) {
-        let held = self.views.borrow_mut().remove(&id);
-        drop(held);
+        drop(self.inner.take(id));
     }
 
     /// The web views that exist and the visibility this host last set on each.
     pub fn views(&self) -> Result<BTreeMap<usize, bool>, String> {
         Ok(self
+            .inner
             .views
             .borrow()
             .iter()
-            .map(|(id, h)| (*id, h.visible))
+            .map(|(id, held)| (*id, held.visible))
             .collect())
     }
 
     pub fn close_all(&self) -> bool {
-        let views: Vec<_> = self.views.borrow_mut().drain().collect();
-        drop(views);
-        // Best effort: the browser process may still hold files for a moment.
-        let _ = std::fs::remove_dir_all(&self.data_dir);
+        let ids: Vec<usize> = self.inner.views.borrow().keys().copied().collect();
+        for id in ids {
+            drop(self.inner.take(id));
+        }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An island may go nowhere but its own origin, whichever kind it is.
+    #[test]
+    fn an_island_of_a_kind_navigates_only_inside_its_own_origin() {
+        let chat = origin::start_url("chat", "/index.html");
+        let shell = origin::start_url("shell", "/index.html");
+        assert!(allow_for("chat")(&chat) && !allow_for("chat")(&shell));
+        assert!(allow_for("shell")(&shell) && !allow_for("shell")(&chat));
+        for kind in ["chat", "shell"] {
+            assert!(!allow_for(kind)("https://example.com/"));
+        }
+    }
+
+    /// Before the scene has loaded its pages nothing is served.
+    #[test]
+    fn nothing_is_served_before_the_pages_are_there() {
+        if PAGES.get().is_none() {
+            assert_eq!(serve(&origin::start_url("chat", "/index.html")), None);
+        }
+        assert_eq!(serve("https://example.com/index.html"), None);
     }
 }
