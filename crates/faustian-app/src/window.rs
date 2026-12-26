@@ -1069,12 +1069,10 @@ impl AppWindow {
     }
 }
 
-/// Where a new chat's agent works when the dialog names no folder.
+/// Where a new chat's agent works when no folder is picked: the home folder
+/// ([`faustian_app::chat_folder`]), not the folder the app was started in.
 fn app_folder() -> std::path::PathBuf {
-    faustian_app::chat_folder(
-        std::env::current_dir().ok(),
-        faustian_link::discover::home_from_env(),
-    )
+    faustian_app::chat_folder(faustian_link::discover::home_from_env())
 }
 
 /// The data root, as the hub thread has it (`FAUSTIAN_HOME`, else the home folder's).

@@ -102,7 +102,8 @@ impl Run {
                 "--exit-after-ms",
                 "120000",
             ])
-            // The chat's agent works there (the stand-in writes its stub.pid in it).
+            // Another folder than the home: a chat with no folder picked works in the home
+            // (`s.user()`), not there; `--chat-check`'s works there.
             .current_dir(s.work())
             .env("FAUSTIAN_HOME", s.home())
             .envs(s.own_env())
@@ -2764,6 +2765,87 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
     r.end(steps, "quit");
 }
 
+/// A chat with no folder picked works in the home folder, wherever the app was started: the
+/// app here runs in another folder (`s.work()`); the new agent dialog's "Ev klasörü" (no
+/// folder: `cwd` null) and the top bar's account button both start the agent in the home (the test's,
+/// `s.user()`), as the hub keeps the chat and as the agent writes its `stub.pid`.
+#[test]
+fn a_chat_with_no_folder_picked_works_in_the_home_folder() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let home = std::fs::canonicalize(s.user()).unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let chosen = shell(
+            "const h = [...document.querySelectorAll('.na-modal .where .proj')]\
+               .find(c => c.querySelector('.nm') && c.querySelector('.nm').textContent === 'Ev klasörü'); \
+             if (!h) return 'none'; h.click(); \
+             const c = document.querySelector('.na-modal .where .proj.on .nm'); \
+             return c ? c.textContent : 'none';",
+        )?;
+        assert_eq!(chosen, "Ev klasörü");
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'first'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: first")?;
+        assert!(
+            s.user().join("stub.pid").is_file() && !s.work().join("stub.pid").exists(),
+            "the agent works in the home, not where the app was started"
+        );
+        // The top bar's account button: the home too.
+        open_chat(&r)?;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let hub = s.client(&rt);
+        let listed = rt
+            .block_on(hub.call_raw("chats.list", json!({})))
+            .map_err(|e| e.to_string())?;
+        rt.block_on(hub.close());
+        let rows = listed
+            .get("chats")
+            .or_else(|| listed.get("list"))
+            .unwrap_or(&listed)
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let folders: Vec<std::path::PathBuf> = rows
+            .iter()
+            .filter_map(|c| c["folder"].as_str().or_else(|| c["cwd"].as_str()))
+            .map(|f| std::fs::canonicalize(f).unwrap_or_else(|_| f.into()))
+            .collect();
+        assert_eq!(folders.len(), 2, "two chats: {listed}");
+        assert!(
+            folders.iter().all(|f| *f == home),
+            "{folders:?} not {home:?}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's "Bilgisayar" names this computer ("Bu <its name>"), as v2 did, not
 /// "Bu bilgisayar".
 #[test]
@@ -4018,7 +4100,7 @@ fn after_the_window_is_closed_the_next_start_brings_the_last_chat_back() {
             !text.contains("replayed"),
             "the agent's replayed history was added again: {text:?}"
         );
-        let loaded = std::fs::read_to_string(s.work().join("loaded"))
+        let loaded = std::fs::read_to_string(s.user().join("loaded"))
             .map_err(|e| format!("the agent did not load a session: {e}"))?;
         assert_eq!(
             loaded, "stub-1",

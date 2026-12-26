@@ -482,9 +482,10 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
-    // The work folder is a repository's top folder on `main` (what the hub's card of it reads).
-    std::fs::create_dir_all(s.work().join(".git")).unwrap();
-    std::fs::write(s.work().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    // The home, where a chat with no folder picked works, is a repository's top folder on
+    // `main` (what the hub's card of it reads).
+    std::fs::create_dir_all(s.user().join(".git")).unwrap();
+    std::fs::write(s.user().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let mut l = Look::start(&s, &drv);
     let steps = (|| {
