@@ -39,7 +39,7 @@ use wry::{
 use crate::{
     PhysRect, Reports, Spec,
     child::{Change, Slot},
-    message, navigation, new_window, respond,
+    dragged, message, navigation, new_window, respond,
 };
 
 thread_local! {
@@ -221,6 +221,7 @@ fn to_wry(rect: PhysRect) -> Rect {
 /// On the island thread.
 fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<(), String> {
     let start = spec.start.clone();
+    let drops = spec.drops.clone();
     PAGES.with(|pages| pages.borrow_mut().insert(id, spec.clone()));
     let rule = spec;
     let (nav, popups, messages) = (inbox.clone(), inbox.clone(), inbox);
@@ -246,6 +247,11 @@ fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<(), Strin
             message(&messages, from, request.into_body());
         })
         .with_url(start);
+    // Only an island that asked for file drops gets wry's drag handler (called on this
+    // thread): without one a drag is WebKit's alone, as before.
+    if let Some(drops) = drops {
+        builder = builder.with_drag_drop_handler(move |event| dragged(&drops, event));
+    }
     let related = VIEWS.with(|v| v.borrow().values().next().map(WebViewExtUnix::webview));
     if let Some(related) = related {
         builder = builder.with_related_view(related);
