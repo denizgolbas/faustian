@@ -404,6 +404,26 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
         let echo = seen["echo"].as_str().unwrap_or_default();
         assert_eq!(echo.matches("[link a.txt file://").count(), 2, "{echo}");
         assert!(echo.contains(".pdf application/pdf]"), "{echo}");
+        // One larger than the hub keeps comes back, and the box says the hub's own most.
+        r.call(
+            "island.eval",
+            json!({"js": "const dt = new DataTransfer(); \
+                dt.items.add(new File([new Uint8Array(6 * 1024 * 1024)], 'big.pdf', {type: 'application/pdf'})); \
+                document.getElementById('input').dispatchEvent(new ClipboardEvent('paste', \
+                  {bubbles: true, cancelable: true, clipboardData: dt})); return true;"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-chip.ready", "text": "big.pdf",
+                "timeout_ms": 30000}),
+        )?;
+        send(&r, "büyük")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
+                "text": "\"big.pdf\" 6.0 MB; en çok 5 MB olabilir.", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the box does not say the hub's most: {e}"))?;
         Ok(())
     })();
     r.end(steps, "quit");

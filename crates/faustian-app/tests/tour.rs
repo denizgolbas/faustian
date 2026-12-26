@@ -512,15 +512,14 @@ struct Words {
     summary: [&'static str; 2],
     no_summary: &'static str,
     /// Attachments on the chat page: the tray's name, an image's ✕, what a reader is told when
-    /// one is ready or taken off, the note for a file that is no image, and what the ones
-    /// that went with a message are called.
+    /// one is ready or taken off, and what the ones that went with a message are called.
     tray: &'static str,
     remove: &'static str,
     attached: &'static str,
     detached: &'static str,
-    only_images: &'static str,
     sent: &'static str,
     image: &'static str,
+    file: &'static str,
     /// After an image's name, when the hub could not keep it (the system's words follow).
     not_kept: &'static str,
     /// A message that waited when the hub ended: its word, and its ↑'s name.
@@ -550,13 +549,13 @@ const TR: Words = Words {
     taken: ["", " (claude) sohbetinden devralındı: merhaba"],
     summary: ["Devir, ", " sohbetinin yazdığı özetle yapıldı."],
     no_summary: " özet yazamadı. Dökümü bu sohbet kendisi özetliyor.",
-    tray: "Eklenen resimler",
+    tray: "Eklenen dosyalar",
     remove: "Kaldır",
     attached: "Eklendi",
     detached: "Kaldırıldı",
-    only_images: "Şimdilik yalnız resim",
     sent: "Ekler",
     image: "Resim",
+    file: "Dosya",
     not_kept: " saklanamadı: ",
     held: "Gönderilmedi",
     send_now: "Şimdi gönder",
@@ -582,13 +581,13 @@ const EN: Words = Words {
     taken: ["Taken over from ", " (claude): merhaba"],
     summary: ["The handover is a summary ", " wrote."],
     no_summary: " could not write a summary. This chat summarizes the transcript itself.",
-    tray: "Attached images",
+    tray: "Attached files",
     remove: "Remove",
     attached: "Attached",
     detached: "Removed",
-    only_images: "Only images",
     sent: "Attachments",
     image: "Image",
+    file: "File",
     not_kept: " could not be kept: ",
     held: "Not sent",
     send_now: "Send now",
@@ -1306,9 +1305,9 @@ fn nothing_of_the_machine_reaches_the_app_of_a_test() {
     });
 }
 
-/// An image goes with a message. A file that is no image is not taken, and the box says so. An
-/// image pasted into the box, or dropped on the chat, is a chip above it, named, with a ✕ that
-/// says what it takes off;
+/// An image goes with a message, and so does a file that is no image (the agent gets a link to
+/// the hub's copy of it). A file pasted into the box, or dropped on the chat, is a chip above
+/// it, named, with a ✕ that says what it takes off;
 /// a reader is told when it is ready and when one is taken off. Sent, the agent gets the image,
 /// and the message shows it as a list of what went with it, each named with what it is.
 #[test]
@@ -1355,21 +1354,37 @@ fn an_image_with_a_message(w: &Words) {
         d.start_chat()?;
         hear(d)?;
 
-        // A file that is no image: not taken, and the box says why, as a status.
+        // A file that is no image: a named chip with a file's mark, and a reader is told.
+        // Sent, the agent gets a link to the hub's copy, and the message lists it as a file.
+        let off = |name: &str| format!("{}: {name}", w.remove);
         paste(d, "notes.pdf", "application/pdf")?;
-        let note = text_in(
-            d,
-            "chat",
-            "#composer .fa-attach-note[role=\"status\"]",
-            w.only_images,
-        )?;
-        assert!(note.contains("PNG"), "{note}");
-        assert_eq!(tray(d)?[2], json!([]), "no chip for it");
+        d.there("chat", "#composer .fa-attach .fa-chip.ready")?;
+        assert_eq!(
+            tray(d)?,
+            json!([
+                "list",
+                w.tray,
+                [["listitem", "notes.pdf", "true", off("notes.pdf")]]
+            ])
+        );
+        assert_eq!(
+            d.chat("return document.querySelector('#composer .fa-chip-ic').textContent;")?,
+            "▤"
+        );
+        heard(d, &format!("{}: notes.pdf", w.attached))?;
+        say(d, "dosya", "[link notes.pdf file://")?;
+        assert_eq!(
+            d.chat(
+                "const u = [...document.querySelectorAll('#log .user')].pop(); \
+                 return [...u.querySelectorAll('.fa-sent .fa-chip')].map((c) => \
+                   c.getAttribute('aria-label'));"
+            )?,
+            json!([format!("{}: notes.pdf", w.file)])
+        );
 
         // An image: a named chip, and a reader is told.
         paste(d, "shot.png", "image/png")?;
         d.there("chat", "#composer .fa-attach .fa-chip.ready")?;
-        let off = |name: &str| format!("{}: {name}", w.remove);
         assert_eq!(
             tray(d)?,
             json!([
