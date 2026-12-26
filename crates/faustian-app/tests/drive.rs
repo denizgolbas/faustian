@@ -4849,6 +4849,8 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
 
         // The dialog again, on the repository: the worktree still stands, listed under
         // "Çalışma yeri" with its branch, its work not committed and its open chat. Only shown.
+        // The file is written just before the dialog opens, on what the hub said before; what
+        // it says as the dialog opens puts the list again.
         std::fs::write(std::path::Path::new(&folder).join("draft.txt"), "x").unwrap();
         new_agent(&r)?;
         let after = r.seq()?;
@@ -4862,7 +4864,7 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
             .call(
                 "island.wait_for",
                 json!({"island": "shell", "selector": ".na-modal .opts > .wt + .fa-wts-k + .fa-wts .fa-wt",
-                    "text": "faustian/repo-", "timeout_ms": 20000}),
+                    "text": "kaydedilmemiş iş var", "timeout_ms": 20000}),
             )
             .map_err(|e| format!("the dialog does not list the worktree still standing: {e}"))?;
         let row = row["text"].as_str().unwrap_or_default().to_string();
