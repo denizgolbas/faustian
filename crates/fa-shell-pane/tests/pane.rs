@@ -2032,9 +2032,10 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
         (a.running, a.model.as_str(), a.level.as_str()),
         (2, "default", "low")
     );
-    // A choice without a string value is left out; one without a name is named by its value.
+    // A choice without a string value is left out; one without a name is named by its value,
+    // a level in the user's language (Turkish in the tests).
     assert_eq!(a.models.len(), 2);
-    assert_eq!(a.levels[1], json!({"value": "high", "name": "high"}));
+    assert_eq!(a.levels[1], json!({"value": "high", "name": "yüksek"}));
 
     let shell = Shell {
         accounts: Account::list(&list),

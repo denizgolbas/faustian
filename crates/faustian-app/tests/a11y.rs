@@ -343,7 +343,7 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
             .into_iter()
             .find(|n| n["name"] == "+ Yeni ajan")
             .unwrap_or_else(|| panic!("{:?}", names(&tree, "button")));
-        assert_eq!(new["st"]["keyshortcuts"], "Meta+J", "{new}");
+        assert_eq!(new["st"]["keyshortcuts"], "Meta+N", "{new}");
 
         // A row's menu.
         d.shell("document.querySelector('#root .inbox .list > .it').focus(); return true;")?;

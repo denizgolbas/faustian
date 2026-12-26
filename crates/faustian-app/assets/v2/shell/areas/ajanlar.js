@@ -433,7 +433,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     if (!chats.length && !orphans.length) { list.append(el('div', 'empty', q ? 'Aramaya uyan sohbet yok.' : 'Açık sohbet yok.')); }
     const foot = el('div', 'foot');
     const add = btn('', 'primary', () => post({ op: 'newAgent' }));
-    add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘J' : 'Ctrl+J'));
+    add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
     foot.append(add);
     col.append(top, list, foot);
     // The row's right-click menu; Takipte's title in its words' own language (its capitals).

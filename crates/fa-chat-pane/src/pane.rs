@@ -173,6 +173,7 @@ pub fn page_meta(meta: &Value) -> Value {
     if let Some(Value::Array(rows)) = out.get_mut("options") {
         for row in rows.iter_mut() {
             hold_back_automatic(row);
+            effort_words(row);
         }
     }
     // faustiand's `outcome` (with `resetsAt` on a limit): v2's page draws an interrupted or
@@ -222,6 +223,32 @@ pub fn page_meta(meta: &Value) -> Value {
         out.insert("steerable".into(), json!(ups));
     }
     Value::Object(out)
+}
+
+/// The reasoning effort's row (`category` "thought_level") with its levels in the user's
+/// language: the agent names them in English ("High"); the chip and the menu draw the names,
+/// the values stay what the agent is set with.
+fn effort_words(row: &mut Value) {
+    if row["category"] != "thought_level" {
+        return;
+    }
+    let lang = outcome::language();
+    let say = |value: &Value, name: &Value| {
+        let value = value.as_str().unwrap_or("");
+        json!(crate::notice::effort_name(
+            lang,
+            value,
+            name.as_str().unwrap_or(value)
+        ))
+    };
+    let current = say(&row["current"], &row["currentName"]);
+    row["currentName"] = current;
+    if let Some(Value::Array(choices)) = row.get_mut("choices") {
+        for c in choices.iter_mut() {
+            let name = say(&c["value"], &c["name"]);
+            c["name"] = name;
+        }
+    }
 }
 
 /// The page's menu offers only the choices that ask: one faustiand marks `automatic` (it lets
