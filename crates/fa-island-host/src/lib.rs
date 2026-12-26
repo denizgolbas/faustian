@@ -187,6 +187,7 @@ impl FileDrops {
 pub struct StartWatch {
     asked: bool,
     restarts: u32,
+    gave_up: bool,
 }
 
 impl StartWatch {
@@ -199,12 +200,19 @@ impl StartWatch {
     /// The page asked the scheme handler for a file: it started.
     pub fn asked(&mut self) {
         self.asked = true;
+        self.gave_up = false;
     }
 
     /// [`StartWatch::WAIT`] has passed since the page was last loaded. True: load it again
-    /// (this counts it). False: it started, or it was loaded again often enough.
+    /// (this counts it). False: it started, or it was loaded again often enough; in that
+    /// last case the host gives the page up ([`StartWatch::gave_up`]).
     pub fn waited(&mut self) -> bool {
-        !self.asked && self.again()
+        if self.asked {
+            return false;
+        }
+        let again = self.again();
+        self.gave_up = !again;
+        again
     }
 
     /// The web content process ended, and the page with it. True: load it again (this
@@ -228,6 +236,12 @@ impl StartWatch {
     /// How often the page was loaded again.
     pub fn restarts(&self) -> u32 {
         self.restarts
+    }
+
+    /// The page was loaded again [`StartWatch::TRIES`] times and still asked for nothing:
+    /// the host leaves it, and its pane is empty. A window should say so to its user.
+    pub fn gave_up(&self) -> bool {
+        self.gave_up
     }
 }
 
@@ -595,8 +609,14 @@ style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'none'";
             assert!(silent.waited(), "try {n}");
             assert_eq!(silent.restarts(), n);
         }
+        assert!(!silent.gave_up(), "not before the last load had its time");
         assert!(!silent.waited(), "after the last try it is left as it is");
         assert_eq!(silent.restarts(), StartWatch::TRIES);
+        assert!(silent.gave_up(), "and the host says it gave the page up");
+        // A page that comes up after all is not given up any more.
+        silent.asked();
+        assert!(!silent.gave_up());
+        assert!(!started.gave_up());
 
         // The second load worked: no third.
         let mut late = StartWatch::default();

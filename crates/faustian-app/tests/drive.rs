@@ -3151,7 +3151,8 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
 /// The new agent dialog's work mode ("Çalışma şekli") is the one the new chat starts in: "Önce
 /// plan" starts in Claude Code's plan mode (the hub sets it before the first message, so the
 /// first turn already runs in it); "Otomatik" acts without asking, so the hub starts in the
-/// default and the chat says why.
+/// default and the chat says why. That is why the dialog does not show "Otomatik" (app.css); it
+/// is still in v2's markup, so a chat asked for in it is checked as well.
 #[test]
 fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
     let s = Scratch::new();
@@ -3169,6 +3170,30 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
             )?;
             assert_eq!(pressed, "pressed");
             r.event("new_agent_dialog", after)?;
+            // The modes shown: no "Otomatik", for Claude (four in v2's markup) and for another
+            // tool (two: v2 draws "Her şeyi sor" and "Otomatik" only; a copy of its markup).
+            let shown = shell(
+                "const shown = (sg) => [...sg.querySelectorAll(':scope > a')]\
+                   .filter(a => getComputedStyle(a).display !== 'none')\
+                   .map(a => a.textContent.trim()); \
+                 const sg = [...document.querySelectorAll('.na-modal .opts > .row > .seg')]\
+                   .find(sg => sg.textContent.includes('Her şeyi sor')); \
+                 if (!sg) return 'none'; \
+                 const row = document.createElement('div'); row.className = 'row'; \
+                 const two = document.createElement('span'); two.className = 'seg'; \
+                 for (const t of ['Her şeyi sor', 'Otomatik']) { \
+                   const a = document.createElement('a'); a.textContent = t; two.append(a); } \
+                 row.append(two); sg.closest('.opts').append(row); \
+                 const out = [shown(sg), shown(two)]; row.remove(); return out;",
+            )?;
+            assert_eq!(
+                shown,
+                json!([
+                    ["Her şeyi sor", "Düzenlemeleri onayla", "Önce plan"],
+                    ["Her şeyi sor"]
+                ]),
+                "the dialog shows a mode the hub does not start in"
+            );
             let picked = shell(&format!(
                 "const a = [...document.querySelectorAll('.na-modal .seg a')]\
                    .find(a => a.textContent.trim() === {}); \

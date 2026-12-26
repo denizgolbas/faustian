@@ -251,6 +251,12 @@ impl Island {
         0
     }
 
+    /// Whether the host gave the page up after loading it again in vain. Not watched on
+    /// Windows and Linux: always false.
+    pub fn gave_up(&self) -> bool {
+        false
+    }
+
     /// Windows: gives the web view the keyboard. Nothing while the web view is not there.
     #[cfg(windows)]
     pub fn focus(&self) {
