@@ -115,6 +115,9 @@ pub struct Chat {
     /// The agent's slash commands (`{name, description}`), as it last said; none while no agent
     /// runs.
     pub commands: Vec<Value>,
+    /// Whether its agent takes a message into the running turn (`chat.steer`); false while no
+    /// agent runs.
+    pub can_steer: bool,
     /// How many of its subagents run now (the hub counts them).
     pub subagents: usize,
     /// The settings its agent offered last (kept when the agent ends): the new agent dialog
@@ -154,6 +157,7 @@ impl Chat {
             queued: Vec::new(),
             usage: None,
             commands: Vec::new(),
+            can_steer: false,
             subagents: 0,
             seen_options: Vec::new(),
             handed_from: None,
@@ -205,6 +209,7 @@ impl Chat {
             "options": self.options,
             "queued": self.queued,
             "commands": self.commands,
+            "canSteer": self.can_steer,
             "outcome": self.outcome(),
         });
         if let Some(u) = &self.usage {
@@ -256,6 +261,15 @@ impl Chat {
     pub fn set_commands(&mut self, commands: Vec<Value>) {
         if self.commands != commands {
             self.commands = commands;
+            self.meta_changed();
+        }
+    }
+
+    /// Whether its agent takes a message into the running turn now (a delta with the meta when
+    /// it changed).
+    pub fn set_can_steer(&mut self, can: bool) {
+        if self.can_steer != can {
+            self.can_steer = can;
             self.meta_changed();
         }
     }
@@ -823,6 +837,19 @@ mod tests {
             )
         );
         serde_json::from_value::<faustian_proto::generated::types::Item>(item.clone()).unwrap();
+    }
+
+    #[test]
+    fn the_meta_says_whether_the_agent_takes_a_message_into_its_turn() {
+        let mut c = chat();
+        assert_eq!(c.meta()["canSteer"], false, "no agent yet");
+        let seq = c.seq;
+        c.set_can_steer(true);
+        assert_eq!(c.seq, seq + 1, "a delta");
+        assert_eq!(c.ring.back().unwrap().1["meta"]["canSteer"], true);
+        c.set_can_steer(true);
+        assert_eq!(c.seq, seq + 1, "no delta when it stays the same");
+        serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(c.meta()).unwrap();
     }
 
     #[test]

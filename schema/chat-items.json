@@ -736,6 +736,10 @@
             ]
           }
         },
+        "canSteer": {
+          "type": "boolean",
+          "description": "Whether the agent takes a message into the running turn (chat.steer, ACP _meta.steering.supported); false while no agent runs."
+        },
         "autoApprove": {
           "type": "boolean"
         },

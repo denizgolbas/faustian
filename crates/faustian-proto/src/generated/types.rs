@@ -938,6 +938,10 @@ pub struct ChatMeta {
     /// The agent's slash commands (ACP available_commands_update), as it last said, without login and logout; empty while no agent runs or before it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<Vec<ChatMetaCommands>>,
+    /// Whether the agent takes a message into the running turn (chat.steer, ACP _meta.steering.supported); false while no agent runs.
+    #[serde(rename = "canSteer")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_steer: Option<bool>,
     #[serde(rename = "autoApprove")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_approve: Option<bool>,
