@@ -121,6 +121,8 @@ pub struct Chat {
     pub queued: Vec<String>,
     /// The attachments of `queued`'s messages, by place (saved with them; not in the meta).
     pub queued_attachments: Vec<Vec<Value>>,
+    /// Which of them `chat.steer` takes into a running turn, by place (the hub's rule).
+    pub queued_steerable: Vec<bool>,
     /// How many of `queued`, at its front, are held: they waited when the hub ended or the chat
     /// was closed, and go only when the user says (saved with it, as `queued` is).
     pub held: usize,
@@ -180,6 +182,7 @@ impl Chat {
             not_started: None,
             queued: Vec::new(),
             queued_attachments: Vec::new(),
+            queued_steerable: Vec::new(),
             held: 0,
             usage: None,
             commands: Vec::new(),
@@ -213,6 +216,10 @@ impl Chat {
         c.team_depth = s.team_depth;
         c.held = s.queued.len();
         c.queued = s.queued;
+        // What waited comes back as the user's: one goes into a turn when it has no attachments.
+        c.queued_steerable = (0..c.queued.len())
+            .map(|i| s.queued_attachments.get(i).is_none_or(Vec::is_empty))
+            .collect();
         c.queued_attachments = s.queued_attachments;
         c.stop = match s.stop.as_deref() {
             Some("done") => Some("done"),
@@ -277,6 +284,12 @@ impl Chat {
                 .map(|i| self.queued_attachments.get(i).map_or(0, Vec::len))
                 .collect();
             m["queuedAttachments"] = json!(counts);
+        }
+        if self.queued_steerable.iter().any(|s| !s) {
+            let steerable: Vec<bool> = (0..self.queued.len())
+                .map(|i| self.queued_steerable.get(i).copied().unwrap_or(true))
+                .collect();
+            m["queuedSteerable"] = json!(steerable);
         }
         if let Some(u) = &self.usage {
             m["usage"] = u.clone();
@@ -352,13 +365,24 @@ impl Chat {
     }
 
     /// The messages waiting now, how many of them at the front are held, and each one's
-    /// attachments, by place (a delta with the meta when they changed; written at once: they
-    /// are the user's words).
-    pub fn set_queued(&mut self, queued: Vec<String>, held: usize, attachments: Vec<Vec<Value>>) {
-        if self.queued != queued || self.held != held || self.queued_attachments != attachments {
+    /// attachments and whether `chat.steer` takes it into a running turn, by place (a delta
+    /// with the meta when they changed; written at once: they are the user's words).
+    pub fn set_queued(
+        &mut self,
+        queued: Vec<String>,
+        held: usize,
+        attachments: Vec<Vec<Value>>,
+        steerable: Vec<bool>,
+    ) {
+        if self.queued != queued
+            || self.held != held
+            || self.queued_attachments != attachments
+            || self.queued_steerable != steerable
+        {
             self.queued = queued;
             self.held = held;
             self.queued_attachments = attachments;
+            self.queued_steerable = steerable;
             self.meta_changed();
             self.keep();
         }
@@ -1163,7 +1187,12 @@ mod tests {
     #[test]
     fn what_waited_is_saved_and_comes_back_held() {
         let mut c = chat();
-        c.set_queued(vec!["one".into(), "two".into()], 0, Vec::new());
+        c.set_queued(
+            vec!["one".into(), "two".into()],
+            0,
+            Vec::new(),
+            vec![true, true],
+        );
         assert_eq!(
             (c.meta()["queued"].clone(), c.meta()["held"].clone()),
             (json!(["one", "two"]), json!(0))
@@ -1172,17 +1201,23 @@ mod tests {
             c.meta().get("queuedAttachments").is_none(),
             "none with none"
         );
+        assert!(
+            c.meta().get("queuedSteerable").is_none(),
+            "absent when each one is"
+        );
         let shot = json!({"kind": "image", "name": "a.png", "path": "/h/attachments/a.png"});
         c.set_queued(
             vec!["one".into(), "two".into()],
             0,
             vec![vec![], vec![shot.clone(), shot]],
+            vec![true, false],
         );
         assert_eq!(
             c.meta()["queuedAttachments"],
             json!([0, 2]),
             "how many each has"
         );
+        assert_eq!(c.meta()["queuedSteerable"], json!([true, false]));
         let back = Chat::from_saved(c.to_saved(None), 8);
         assert_eq!(
             (back.meta()["queued"].clone(), back.meta()["held"].clone()),
@@ -1193,6 +1228,11 @@ mod tests {
             back.meta()["queuedAttachments"],
             json!([0, 2]),
             "and its attachments"
+        );
+        assert_eq!(
+            back.meta()["queuedSteerable"],
+            json!([true, false]),
+            "the one with attachments goes as its own turn"
         );
         serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(back.meta()).unwrap();
     }

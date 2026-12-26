@@ -184,6 +184,12 @@ impl Waiting {
         }
     }
 
+    /// Whether `chat.steer` takes it into a running turn: text only, and the user's (one with
+    /// attachments, or another agent's, goes as its own turn).
+    fn steerable(&self) -> bool {
+        self.attachments.is_empty() && self.from.is_none()
+    }
+
     fn with(mut self, attachments: Vec<Value>) -> Self {
         self.attachments = attachments;
         self
@@ -755,8 +761,9 @@ fn take_waiting(
     Ok((index, taken))
 }
 
-/// The meta's `queued`: the messages waiting now, how many of them at the front are held, and
-/// how many attachments each has (`queuedAttachments`).
+/// The meta's `queued`: the messages waiting now, how many of them at the front are held, how
+/// many attachments each has (`queuedAttachments`), and which `chat.steer` takes into a running
+/// turn (`queuedSteerable`).
 fn set_waiting(e: &mut Entry) {
     let waiting = e.session.queue.iter().map(|w| w.text.clone()).collect();
     let held = e.session.queue.iter().take_while(|w| w.held).count();
@@ -766,7 +773,8 @@ fn set_waiting(e: &mut Entry) {
         .iter()
         .map(|w| w.attachments.clone())
         .collect();
-    e.chat.set_queued(waiting, held, attachments);
+    let steerable = e.session.queue.iter().map(Waiting::steerable).collect();
+    e.chat.set_queued(waiting, held, attachments, steerable);
 }
 
 /// Whether a message waits that goes by itself (not a held one).
@@ -2069,8 +2077,7 @@ impl Hub {
                 ));
             }
             let (index, waiting) = take_waiting(e, "chat.steer", args)?;
-            if !waiting.attachments.is_empty() || waiting.from.is_some() {
-                // Steering takes text only, and the user's: it goes as its own turn.
+            if !waiting.steerable() {
                 e.session.queue.insert(index, waiting);
                 set_waiting(e);
                 return Err(HubError::new(

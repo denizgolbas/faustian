@@ -989,6 +989,10 @@ pub struct ChatMeta {
     #[serde(rename = "queuedAttachments")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued_attachments: Option<Vec<u64>>,
+    /// Whether chat.steer takes each of queued into a running turn, by place (as long as queued); absent when it takes each. One with attachments, or another agent's message (a user item with from), goes as its own turn: steering it is REFUSED.
+    #[serde(rename = "queuedSteerable")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_steerable: Option<Vec<bool>>,
     /// The agent's slash commands (ACP available_commands_update), as it last said, without login and logout; empty while no agent runs or before it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<Vec<ChatMetaCommands>>,
