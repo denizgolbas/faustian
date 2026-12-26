@@ -288,6 +288,13 @@ fn a_click_waits_for_its_element_to_come_into_view() {
             json!({"js": "return [window.__faLooked > 0, window.__faClicked || null];"}),
         )?;
         assert_eq!(then, json!([true, null]), "the click did not wait");
+        // Where it was and the page's size are kept, for a wait that runs out to say.
+        let unseen = r.call(
+            "island.eval",
+            json!({"js": "const u = window.__faUnseen; \
+                return [u.what, u.at[0] < 0, u.view[0] === innerWidth && u.view[1] === innerHeight];"}),
+        )?;
+        assert_eq!(unseen, json!(["button#fa-late", true, true]));
         // In view now: the page changed, the click is made.
         r.call(
             "island.eval",

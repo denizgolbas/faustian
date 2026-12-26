@@ -846,7 +846,10 @@ mod on {
             const inside = () => r.left + r.width / 2 >= 0 && r.top + r.height / 2 >= 0 \
               && r.left + r.width / 2 < innerWidth && r.top + r.height / 2 < innerHeight; \
             if (!inside()) { e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); r = e.getBoundingClientRect(); } \
-            if (!inside()) return 'out of view'; \
+            if (!inside()) { window.__faUnseen = { what: name(e), at: [r.left, r.top, r.width, r.height].map(Math.round), \
+              view: [innerWidth, innerHeight], page: [document.documentElement.clientWidth, document.documentElement.clientHeight, \
+                document.documentElement.scrollHeight], scrolled: [scrollX, scrollY], when: Math.round(performance.now()) }; \
+              return 'out of view'; } \
             const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); \
             if (at && at !== e && !e.contains(at)) return 'under ' + name(at); \
             return null; }; \
