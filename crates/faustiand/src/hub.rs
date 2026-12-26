@@ -146,6 +146,14 @@ struct Session {
     handover: Option<Handover>,
     /// A team chat's token for this session ([`crate::team`]): only in memory.
     team_token: Option<String>,
+    /// The running turn's place in a chain of agents' messages (the user's: 0), and the team
+    /// message it answers, if it does.
+    turn_hops: u32,
+    turn_msg: Option<u64>,
+    /// When it sent its last team messages (for [`crate::team::may_send`]).
+    team_sent: VecDeque<Instant>,
+    /// The turn's answer to a team message, to go back once the turn is over.
+    reply_out: Option<(u64, String)>,
 }
 
 /// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
@@ -158,6 +166,10 @@ struct Waiting {
     held: bool,
     /// Its attachments, as its user item says them ([`crate::attach`]).
     attachments: Vec<Value>,
+    /// Another team chat's message or answer, not the user's ([`crate::team`]).
+    from: Option<team_ops::From>,
+    /// Its place in a chain of agents' messages (the user's: 0).
+    hops: u32,
 }
 
 impl Waiting {
@@ -167,6 +179,8 @@ impl Waiting {
             shown,
             held: false,
             attachments: Vec::new(),
+            from: None,
+            hops: 0,
         }
     }
 
@@ -291,6 +305,10 @@ impl Session {
             start_with: Vec::new(),
             handover: None,
             team_token: None,
+            turn_hops: 0,
+            turn_msg: None,
+            team_sent: VecDeque::new(),
+            reply_out: None,
         }
     }
 }
@@ -318,6 +336,8 @@ pub struct Hub {
     server: std::sync::OnceLock<faustian_hub_wire::Server>,
     /// The team socket's address, once it listens ([`crate::team`]); none: no team tools.
     team_address: std::sync::OnceLock<faustian_link::discover::Address>,
+    /// The team messages waiting for their answers (locked after `chats`, never before).
+    team: Mutex<team_ops::State>,
     /// The connections that made a call, by `welcome.client` (only with `test_ops`).
     conns: Mutex<HashMap<String, Conn>>,
     /// Hub-wide events and their subscribers (locked after `chats`, never before).
@@ -769,8 +789,23 @@ fn take_attachments(root: &Path, args: &Map<String, Value>) -> Result<Vec<Value>
 
 /// A waiting message goes to the agent now: its user item, unless it had one.
 fn show_waiting(e: &mut Entry, w: &Waiting) {
-    if !w.shown {
-        e.chat.add_with("user", &w.text, &w.attachments);
+    if w.shown {
+        return;
+    }
+    match &w.from {
+        // Another agent's: it says whose.
+        Some(f) => {
+            let mut item = Map::new();
+            item.insert("kind".into(), json!("user"));
+            item.insert("text".into(), json!(w.text));
+            item.insert("label".into(), json!(f.name));
+            item.insert("from".into(), json!(f.key));
+            e.chat.add_item(item);
+            e.chat.keep();
+        }
+        None => {
+            e.chat.add_with("user", &w.text, &w.attachments);
+        }
     }
 }
 
@@ -890,6 +925,7 @@ impl Hub {
             store: crate::store::Store::new(root),
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
+            team: Mutex::new(team_ops::State::default()),
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
             saving: Mutex::new(()),
@@ -1901,6 +1937,7 @@ impl Hub {
                 .map_err(|e| HubError::new(ErrorCode::Failed, format!("the chat's file: {e}")))?;
         }
         let mut e = chats.remove(&key).expect("found above");
+        self.team_cut(&mut chats, &key, true);
         cancel_perms(&mut e);
         let agent = e.session.agent.take();
         if !e.chat.closed {
@@ -1933,7 +1970,13 @@ impl Hub {
         let mut chats = self.chats.lock().unwrap();
         let e = Self::find_named(&mut chats, "chat.unqueue", args)?;
         let (_, taken) = take_waiting(e, "chat.unqueue", args)?;
-        Ok(json!({"chat": e.chat.key, "text": taken.text, "queued": e.chat.queued}))
+        let answer = json!({"chat": e.chat.key, "text": taken.text, "queued": e.chat.queued});
+        // Another agent's message taken back: who sent it hears so.
+        if let Some(msg) = taken.from.as_ref().and_then(|f| f.msg) {
+            let key = e.chat.key.clone();
+            self.team_drop(msg, team_ops::taken_back(&key));
+        }
+        Ok(answer)
     }
 
     /// The chat `args` names (its `chat`), or why not.
@@ -2024,13 +2067,13 @@ impl Hub {
                 ));
             }
             let (index, waiting) = take_waiting(e, "chat.steer", args)?;
-            if !waiting.attachments.is_empty() {
-                // Steering takes text only: it goes as its own turn.
+            if !waiting.attachments.is_empty() || waiting.from.is_some() {
+                // Steering takes text only, and the user's: it goes as its own turn.
                 e.session.queue.insert(index, waiting);
                 set_waiting(e);
                 return Err(HubError::new(
                     ErrorCode::Refused,
-                    "a message with attachments goes as its own turn, not into the running one",
+                    "a message with attachments, or another agent's, goes as its own turn, not into the running one",
                 ));
             }
             Ok((e.chat.key.clone(), agent, sid, index, waiting))
@@ -2158,6 +2201,9 @@ impl Hub {
                 "the chat is at work; close it with stop: true to end its turn",
             ));
         }
+        let key = e.chat.key.clone();
+        self.team_cut(&mut chats, &key, true);
+        let e = chats.get_mut(&key).expect("found above");
         cancel_perms(e);
         let agent = e.session.agent.take();
         let s = &mut e.session;
@@ -2211,8 +2257,11 @@ impl Hub {
             // A new turn: its plan is a new item.
             s.plan = None;
             e.chat.close_open();
+            s.turn_hops = next.hops;
+            s.turn_msg = next.from.as_ref().and_then(|f| f.msg);
             let agent = s.agent.clone()?;
-            let blocks = crate::attach::blocks(&next.text, &next.attachments, agent.takes_images());
+            let text = team_ops::prompt_text(&next);
+            let blocks = crate::attach::blocks(&text, &next.attachments, agent.takes_images());
             let go = (agent, s.session_id.clone()?, blocks);
             show_waiting(e, &next);
             e.chat.set_state("running");
@@ -2384,6 +2433,11 @@ impl Hub {
                             let said = e.chat.last_reply();
                             e.chat.notice(&at_the_limit(&e.chat, n, &said));
                         }
+                        let mut reply = e.chat.last_reply();
+                        if matches!(stop, StopReason::Cancelled) {
+                            reply.push_str("\n(stopped by the user)");
+                        }
+                        team_ops::answer_out(e, reply);
                         end_turn(e)
                     }
                     AgentEvent::TurnFailed { error, .. } => {
@@ -2397,6 +2451,7 @@ impl Hub {
                             format!("the turn failed: {error}"),
                         );
                         e.chat.notice(&at_the_limit(&e.chat, n, &error));
+                        team_ops::answer_out(e, format!("(the turn failed: {error})"));
                         end_turn(e)
                     }
                     // Ended by the hub (it is stopping, or the session never opened): nothing to say.
@@ -2404,6 +2459,9 @@ impl Hub {
                     AgentEvent::Exited { code, stderr_tail } => {
                         if e.session.busy || limit::is_limit_error(&stderr_tail) {
                             stopped_by(e, &stderr_tail);
+                        }
+                        if e.session.busy {
+                            team_ops::answer_out(e, "(its agent stopped during the turn)".into());
                         }
                         cancel_perms(e);
                         e.session.agent = None;
@@ -2498,6 +2556,10 @@ impl Hub {
                 }
             })
             .unwrap_or(false);
+        // The turn's answer to a team message goes back.
+        if let Some(Some(out)) = self.with_chat(key, |e| e.session.reply_out.take()) {
+            self.team_answer(key, out);
+        }
         if turn_over {
             self.next_turn(key);
         }
@@ -2630,7 +2692,11 @@ impl Hub {
         {
             agent.cancel(sid);
         }
-        Ok(json!({"chat": e.chat.key, "state": e.chat.state}))
+        let answer = json!({"chat": e.chat.key, "state": e.chat.state});
+        // The user's "stop" cuts its chain of team messages.
+        let key = e.chat.key.clone();
+        self.team_cut(&mut chats, &key, false);
+        Ok(answer)
     }
 
     /// `permission.answer`: the user's choice for an open permission question.
