@@ -368,8 +368,8 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         for group in ["Hangi hesapla", "Nerede", "Çalışma şekli"] {
             node(&tree, "radiogroup", group);
         }
-        // No new worktree can be asked for (agent.start takes no branch): its choice is not
-        // drawn, so a screen reader does not offer it either.
+        // The folder is no git repository's, so no new worktree can be made in it: its choice
+        // ("Çalışma yeri") is not drawn, so a screen reader does not offer it either.
         assert!(
             !names(&tree, "radiogroup").contains(&"Çalışma yeri".to_string()),
             "{:?}",

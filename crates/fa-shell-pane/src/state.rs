@@ -764,12 +764,15 @@ pub enum Ask {
     Start(Start),
     /// Start an agent on the model or reasoning level picked in the dialog's model menu, or in
     /// the work mode picked there (v2's `newStart {model, level, mode}`; `agent.start {model,
-    /// effort, mode}`, the mode as [`start_mode`] names it).
+    /// effort, mode}`, the mode as [`start_mode`] names it), or in a new git worktree ("Çalışma
+    /// yeri: Yeni worktree", v2's non-empty `branch`; `agent.start {worktree: true}`: the hub
+    /// makes it and names its branch).
     StartWith {
         start: Start,
         model: Option<String>,
         level: Option<String>,
         mode: Option<String>,
+        worktree: bool,
     },
     /// Sign this account in (the dialog's "Giriş yap" for a signed-out account): the dialog
     /// is told how ([`sign_in_text`]).
@@ -905,13 +908,15 @@ pub fn ask(m: &Value) -> Ask {
                             nickname: text(&a["nickname"]),
                         };
                         let mode = a["mode"].as_str().and_then(start_mode).map(str::to_string);
-                        match (text(&a["model"]), text(&a["level"]), mode) {
-                            (None, None, None) => Ask::Start(start),
-                            (model, level, mode) => Ask::StartWith {
+                        let worktree = text(&a["branch"]).is_some();
+                        match (text(&a["model"]), text(&a["level"]), mode, worktree) {
+                            (None, None, None, false) => Ask::Start(start),
+                            (model, level, mode, worktree) => Ask::StartWith {
                                 start,
                                 model,
                                 level,
                                 mode,
+                                worktree,
                             },
                         }
                     }

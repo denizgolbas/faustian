@@ -99,6 +99,18 @@
   window.addEventListener("resize", tell);
   new MutationObserver(tell).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 
+  // A changed file's row in the right panel shows the card of the file's last change in the chat
+  // (fa-shell-pane, #435), not the file in an editor: its tip says so, in the page's language
+  // (v2 puts "Kodda aç" on it, and draws the rows anew with each state).
+  const fileTip = (document.documentElement.lang || "tr").toLowerCase().startsWith("tr")
+    ? "Son düzenlemesine git"
+    : "Go to its last change";
+  new MutationObserver(() => {
+    for (const f of document.querySelectorAll("#root .ctxp .file")) {
+      if (f.title !== fileTip) f.title = fileTip;
+    }
+  }).observe(document.body, { subtree: true, childList: true });
+
   // The right panel's first tab, "Önizleme", has nothing behind it in the app (app.css hides
   // it): the panel opens on "Değişiklikler", as v2's host could ask, once the page has a state.
   let tabbed = false;

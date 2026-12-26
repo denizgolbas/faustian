@@ -1684,7 +1684,8 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
             },
             model: Some("opus".into()),
             level: Some("high".into()),
-            mode: None
+            mode: None,
+            worktree: false
         }
     );
     assert!(matches!(
@@ -1732,6 +1733,51 @@ fn the_dialogs_work_mode_goes_to_agent_start() {
     for none in [json!("ask"), Value::Null] {
         assert!(started(none.clone()).get("mode").is_none(), "{none}");
     }
+}
+
+/// The dialog's "Çalışma yeri: Yeni worktree" (v2 sends the branch it would name) asks
+/// `agent.start` for a new worktree; the hub makes it and names its branch, so v2's name is not
+/// sent. The chat then works in the hub's folder, which the start reports.
+#[test]
+fn the_dialogs_new_worktree_goes_to_agent_start() {
+    let started = |branch: Value| {
+        let mut p = ShellPane::new("/w", "/v2/tools/");
+        p.on_page_ready();
+        let out = p.on_page(&area(
+            json!({"op": "newStart", "account": "work", "cwd": "/w/repo", "branch": branch}),
+        ));
+        calls(&out)[0].args.clone()
+    };
+    assert_eq!(
+        started(json!("feat/is")),
+        json!({"account": "work", "folder": "/w/repo", "worktree": true})
+    );
+    for none in [json!(""), Value::Null] {
+        assert!(started(none.clone()).get("worktree").is_none(), "{none}");
+    }
+    // The folder the hub answers is the started chat's.
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.on_page_ready();
+    let out = p.on_page(&area(
+        json!({"op": "newStart", "account": "work", "cwd": "/w/repo", "branch": "x"}),
+    ));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(
+            json!({"chat": "hub:1", "nickname": "Chat 1", "state": "starting",
+            "folder": "/root/worktrees/repo-1", "branch": "faustian/repo-1"}),
+        ),
+    });
+    let folder = out.iter().find_map(|o| match o {
+        Out::App(App::Started { start, .. }) => Some(start.folder.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        folder,
+        Some(Some("/root/worktrees/repo-1".into())),
+        "{out:?}"
+    );
 }
 
 #[test]
