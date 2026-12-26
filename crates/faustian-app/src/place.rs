@@ -1,7 +1,9 @@
 //! Where the window was when it closed (`<root>/app/window.json`): its size and position in
 //! screen points, and whether it filled the screen, so that it opens there again. A kept place
 //! is used only if it is a usable size and its top lies on a display (a display unplugged since
-//! leaves the window off screen otherwise).
+//! leaves the window off screen otherwise). The window opens wholly on the display's visible
+//! part, its title bar too ([`Place::fit`]): a place kept on a larger screen, or the first
+//! run's 1280 × 800 on a small one, is moved and shrunk to it.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -24,6 +26,14 @@ pub struct Place {
     #[serde(default)]
     pub maximized: bool,
 }
+
+/// The first run's size.
+pub const FIRST_W: f32 = 1280.0;
+pub const FIRST_H: f32 = 800.0;
+
+/// The title bar the system draws above a window's content, which a place does not count
+/// (macOS's; elsewhere a place is the whole window).
+pub const BAR_H: f32 = if cfg!(target_os = "macos") { 32.0 } else { 0.0 };
 
 /// A display's bounds in screen points: x, y, width, height.
 pub type Display = (f32, f32, f32, f32);
@@ -64,6 +74,52 @@ impl Place {
                 across >= REACH_W && down >= REACH_H
             })
     }
+
+    /// The first run's place: 1280 × 800, centred on `area` (a display's visible part), and
+    /// [fitted](Self::fit) to it.
+    pub fn first(area: Display) -> Place {
+        let (ax, ay, aw, ah) = area;
+        let w = FIRST_W.min(aw);
+        let h = FIRST_H.min(ah - BAR_H).max(0.0);
+        Place {
+            x: ax + (aw - w) / 2.0,
+            y: ay + (ah - BAR_H - h) / 2.0,
+            w,
+            h,
+            maximized: false,
+        }
+        .fit(area)
+    }
+
+    /// The place moved, and shrunk if it is larger, so that the whole window, its title bar
+    /// ([`BAR_H`]) above `y` included, lies on `area`: a display's visible part (without the
+    /// menu bar, the Dock or the taskbar). A place already on it stays as it is.
+    pub fn fit(self, area: Display) -> Place {
+        let (ax, ay, aw, ah) = area;
+        let w = self.w.min(aw).max(0.0);
+        let h = self.h.min(ah - BAR_H).max(0.0);
+        Place {
+            x: self.x.min(ax + aw - w).max(ax),
+            y: self.y.min(ay + ah - BAR_H - h).max(ay),
+            w,
+            h,
+            ..self
+        }
+    }
+
+    /// Which of `areas` the place is on: the one holding most of its top, if any does.
+    pub fn area(&self, areas: &[Display]) -> Option<Display> {
+        let top = |&(dx, dy, dw, dh): &Display| {
+            let across = (self.x + self.w).min(dx + dw) - self.x.max(dx);
+            let down = (self.y + REACH_H).min(dy + dh) - self.y.max(dy);
+            across.max(0.0) * down.max(0.0)
+        };
+        areas
+            .iter()
+            .copied()
+            .filter(|a| top(a) > 0.0)
+            .max_by(|a, b| top(a).total_cmp(&top(b)))
+    }
 }
 
 #[cfg(test)]
@@ -103,6 +159,67 @@ mod tests {
         assert!(!at(100.0, 80.0, MIN_W - 1.0, 800.0).fits(&[SCREEN]));
         assert!(!at(100.0, 80.0, 1280.0, MIN_H - 1.0).fits(&[SCREEN]));
         assert!(!at(f32::NAN, 80.0, 1280.0, 800.0).fits(&[SCREEN]));
+    }
+
+    #[test]
+    fn a_place_on_the_visible_area_stays_as_it_is() {
+        let p = at(100.0, 80.0, 1100.0, 700.0);
+        assert_eq!(p.fit(SCREEN), p);
+        let maximized = Place {
+            maximized: true,
+            ..p
+        };
+        assert_eq!(maximized.fit(SCREEN), maximized);
+    }
+
+    #[test]
+    fn a_place_larger_than_the_visible_area_or_over_its_edge_is_shrunk_and_moved_onto_it() {
+        // A 1024 x 768 screen with a 25 pt menu bar and the Dock below: 1024 x 718 to use.
+        let small: Display = (0.0, 25.0, 1024.0, 718.0);
+        let fitted = at(90.0, 110.0, 1280.0, 800.0).fit(small);
+        assert_eq!((fitted.w, fitted.h), (1024.0, 718.0 - BAR_H));
+        assert_eq!((fitted.x, fitted.y), (0.0, 25.0));
+        // Its width fits, its right edge and bottom do not: it moves left and up.
+        let moved = at(90.0, 110.0, 1000.0, 700.0).fit(small);
+        assert_eq!((moved.w, moved.h), (1000.0, 700.0f32.min(718.0 - BAR_H)));
+        assert_eq!(moved.x, 1024.0 - 1000.0);
+        assert_eq!(moved.y + BAR_H + moved.h, 25.0 + 718.0);
+        // Partly off the right or the top edge: moved back.
+        let right = at(1300.0, 80.0, 1280.0, 800.0).fit(SCREEN);
+        assert_eq!((right.x, right.w), (1440.0 - 1280.0, 1280.0));
+        let above = at(100.0, -50.0, 800.0, 600.0).fit(SCREEN);
+        assert_eq!(above.y, 0.0);
+        // On a second display: kept on it.
+        let other = at(1600.0, 100.0, 1280.0, 800.0).fit(RIGHT);
+        assert_eq!(other, at(1600.0, 100.0, 1280.0, 800.0));
+    }
+
+    #[test]
+    fn the_first_place_is_centred_and_fitted() {
+        let big = Place::first(SCREEN);
+        assert_eq!((big.w, big.h), (FIRST_W, FIRST_H));
+        assert_eq!(big.x, (1440.0 - FIRST_W) / 2.0);
+        assert_eq!(big.fit(SCREEN), big);
+        let small: Display = (0.0, 25.0, 1024.0, 718.0);
+        let first = Place::first(small);
+        assert_eq!((first.x, first.y, first.w), (0.0, 25.0, 1024.0));
+        assert_eq!(first.h, FIRST_H.min(718.0 - BAR_H));
+    }
+
+    #[test]
+    fn a_place_is_on_the_area_holding_most_of_its_top() {
+        assert_eq!(
+            at(100.0, 80.0, 1280.0, 800.0).area(&[SCREEN, RIGHT]),
+            Some(SCREEN)
+        );
+        assert_eq!(
+            at(1400.0, 80.0, 1280.0, 800.0).area(&[SCREEN, RIGHT]),
+            Some(RIGHT)
+        );
+        assert_eq!(
+            at(-9000.0, 80.0, 1280.0, 800.0).area(&[SCREEN, RIGHT]),
+            None
+        );
     }
 
     #[test]

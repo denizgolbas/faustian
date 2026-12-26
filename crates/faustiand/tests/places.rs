@@ -185,7 +185,10 @@ async fn only_a_hub_on_the_users_own_data_root_looks_through_the_home() {
     assert_eq!(places(&r), Vec::<String>::new(), "a scratch root: no home");
     stop(c, &scratch_root).await;
 
-    let own_root = Root::from_flag(home.join(".faustian-preview"));
+    // The root as that hub sees it (its home is `home`): the default root of its home, whose
+    // Windows pipe name hashes the home. `Root::from_flag` here would read this process's own
+    // home, call the root overridden and look for the hub on another pipe.
+    let own_root = Root::default_in(&home);
     let c = HubClient::connect(without_stand_in(&own_root))
         .await
         .unwrap();

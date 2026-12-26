@@ -1042,37 +1042,64 @@ fn data_root() -> Option<std::path::PathBuf> {
 
 /// Where the window opens: where it was when it last closed, if that still fits a display
 /// ([`faustian_app::place`]); else 1280 × 800 in the middle of the screen (v2's pages keep
-/// their third column, the history's card or a chat's panel, beside the others from 1120 px).
+/// their third column, the history's card or a chat's panel, beside the others from 1120 px;
+/// below that the panel is a row of its own under the chat). Either is
+/// [fitted](place::Place::fit) to the visible part of its display, title bar included: on a
+/// small screen the window opens smaller rather than past its edge.
 pub fn opening_bounds(cx: &gpui::App) -> gpui::WindowBounds {
-    let displays: Vec<place::Display> = cx
+    let rect = |b: gpui::Bounds<gpui::Pixels>| -> place::Display {
+        (
+            f32::from(b.origin.x),
+            f32::from(b.origin.y),
+            f32::from(b.size.width),
+            f32::from(b.size.height),
+        )
+    };
+    let displays: Vec<place::Display> = cx.displays().iter().map(|d| rect(d.bounds())).collect();
+    let areas: Vec<place::Display> = cx
         .displays()
         .iter()
-        .map(|d| {
-            let b = d.bounds();
-            (
-                f32::from(b.origin.x),
-                f32::from(b.origin.y),
-                f32::from(b.size.width),
-                f32::from(b.size.height),
-            )
-        })
+        .map(|d| rect(d.visible_bounds()))
         .collect();
-    match data_root().and_then(|root| place::load(&root, &displays)) {
-        Some(p) => {
-            let bounds =
-                gpui::Bounds::new(gpui::point(px(p.x), px(p.y)), gpui::size(px(p.w), px(p.h)));
-            if p.maximized {
-                gpui::WindowBounds::Maximized(bounds)
-            } else {
-                gpui::WindowBounds::Windowed(bounds)
-            }
-        }
-        None => gpui::WindowBounds::Windowed(gpui::Bounds::centered(
-            None,
-            gpui::size(px(1280.0), px(800.0)),
-            cx,
-        )),
+    let primary = cx.primary_display().map(|d| rect(d.visible_bounds()));
+    let p = match data_root().and_then(|root| place::load(&root, &displays)) {
+        Some(p) => match p.area(&areas).or(primary) {
+            Some(area) => p.fit(area),
+            None => p,
+        },
+        None => match primary {
+            Some(area) => place::Place::first(area),
+            None => place::Place {
+                x: 0.0,
+                y: 0.0,
+                w: place::FIRST_W,
+                h: place::FIRST_H,
+                maximized: false,
+            },
+        },
+    };
+    let bounds = gpui::Bounds::new(gpui::point(px(p.x), px(p.y)), gpui::size(px(p.w), px(p.h)));
+    if p.maximized {
+        gpui::WindowBounds::Maximized(bounds)
+    } else {
+        gpui::WindowBounds::Windowed(bounds)
     }
+}
+
+/// The visible part of the display the window is on (the primary one if it is on none): what
+/// its place is [fitted](place::Place::fit) to when it opens. The test driver's `window.place`
+/// gives it as `screen`.
+pub(crate) fn screen_of(window: &Window, cx: &gpui::App) -> Option<place::Display> {
+    let b = window
+        .display(cx)
+        .or_else(|| cx.primary_display())?
+        .visible_bounds();
+    Some((
+        f32::from(b.origin.x),
+        f32::from(b.origin.y),
+        f32::from(b.size.width),
+        f32::from(b.size.height),
+    ))
 }
 
 /// The window's place now, to keep (and the test driver's `window.place`).
