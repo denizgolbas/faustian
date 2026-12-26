@@ -49,3 +49,7 @@ again. v2 itself (`main`) is not touched.
   `toggle-thought`, its label `detailLabel`: "Ayrıntı"). #551
 - `chat.js`, a web link's menu: no "Önizlemede aç". The app has no preview beside the chat, so it
   opened the browser as "Tarayıcıda aç" above it does. #556
+- `chat.js`, a notice: when it has a `command` (one to run in a terminal: to install, to sign in,
+  to reinstall the adapter), that goes under the line on its own (`pre.cmd`), with v2's code
+  block "Kopyala" (`copyCode`); and its hub `code` is its `data-code` (`chat-pane.css` shows only
+  the last of the steps to install or sign in).

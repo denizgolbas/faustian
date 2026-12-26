@@ -2968,8 +2968,33 @@ fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
             )
             .map_err(|e| format!("no short line: {e}"))?;
         let said = notice["text"].as_str().unwrap_or("");
-        assert!(said.contains("bağdaştırıcısını yeniden kur"), "{said}");
+        assert!(
+            said.contains("bağdaştırıcısını aşağıdaki komutla yeniden kur"),
+            "{said}"
+        );
         assert!(said.contains("Sonra mesajını yeniden gönder."), "{said}");
+        // The command to reinstall the adapter on its own, not in the line, with "Kopyala"
+        // always shown.
+        let cmd = r.call(
+            "island.eval",
+            json!({"js": "const p = document.querySelector('#log .notice pre.cmd'); \
+                if (!p) return 'none'; const b = p.querySelector('button.copy'); \
+                return [p.querySelector('code').textContent, b && b.textContent, \
+                  b && getComputedStyle(b).opacity, b && b.dataset.act, \
+                  p.parentElement.firstChild.textContent];"}),
+        )?;
+        let command = cmd[0].as_str().unwrap_or("");
+        assert!(
+            command.ends_with("@agentclientprotocol/claude-agent-acp@0.116.0"),
+            "{cmd}"
+        );
+        let line = cmd[4].as_str().unwrap_or("");
+        assert!(!line.contains("npm install"), "not in the line: {cmd}");
+        assert_eq!(
+            cmd,
+            json!([command, "Kopyala", "1", "copyCode", line]),
+            "{cmd}"
+        );
         // The agent's words: under "Ayrıntı", closed until it is opened.
         let words = "Cannot find module";
         let more = "#log .notice .thought[data-act=\"toggle-thought\"]";
@@ -2993,6 +3018,139 @@ fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
                 "timeout_ms": 10000}),
         )
         .map_err(|e| format!("the words are not shown when opened: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A computer without what an agent runs on (no `claude`, no Node.js, no adapter; no stand-in
+/// agent): the chat says the step to install first, its command not in the line but on its own
+/// with "Kopyala", as it is to paste (no stop after it); once that step is done and the message
+/// sent again, the next step's notice is the only one shown, Node.js's with its page too, then
+/// the adapter's, whose command "Kopyala" copies as it is (it ends with the version).
+#[cfg(unix)]
+#[test]
+fn a_step_to_install_has_its_command_on_its_own_and_the_done_one_goes() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new();
+    let bin = s.dir.path().join("bin");
+    let adapters = s.dir.path().join("adapters");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&adapters).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(
+        &s,
+        &drv,
+        &[
+            ("FAUSTIAN_TEST_ACP", ""),
+            ("FAUSTIAN_TEST_PROGRAM_DIRS", bin.to_str().unwrap()),
+            ("FAUSTIAN_ACP_ADAPTERS", adapters.to_str().unwrap()),
+        ],
+    );
+    // The setup notices shown: `[what the line says, its command, its button]`.
+    let shown = "return JSON.stringify([...document.querySelectorAll('#log > .notice[data-code=\"setup_needed\"]')] \
+          .filter((n) => getComputedStyle(n).display !== 'none') \
+          .map((n) => [n.firstChild.textContent, (n.querySelector('pre.cmd code') || {}).textContent || null, \
+            (n.querySelector('pre.cmd button.copy') || {}).textContent || null]));";
+    let steps = (|| {
+        open_chat(&r)?;
+        let first = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#log", "until": format!("const v = (() => {{ {shown} }})(); \
+                    return JSON.parse(v).length ? v : null;"), "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("no step to install: {e}"))?;
+        let first: Value = serde_json::from_str(first["text"].as_str().unwrap_or("[]"))
+            .map_err(|e| e.to_string())?;
+        let command = "curl -fsSL https://claude.ai/install.sh | bash";
+        assert_eq!(first.as_array().map(Vec::len), Some(1), "{first}");
+        let line = first[0][0].as_str().unwrap_or("");
+        assert!(
+            line.starts_with("Claude Code (`claude` komutu) kurulu değil"),
+            "{first}"
+        );
+        assert!(
+            !line.contains("install.sh"),
+            "the command is not in the line: {first}"
+        );
+        assert_eq!(first[0][1], command, "as it is to paste: {first}");
+        assert_eq!(first[0][2], "Kopyala", "{first}");
+
+        // `claude` installed (a file the search takes for it; never run here); sent again.
+        let claude = bin.join("claude");
+        std::fs::write(&claude, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        send(&r, "merhaba")?;
+        let next = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#log", "until": format!("const v = (() => {{ {shown} }})(); \
+                    return v.includes('Node.js') ? v : null;"), "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                format!(
+                    "no next step: {e} {:?}",
+                    r.call("island.eval", json!({"js": shown}))
+                )
+            })?;
+        let next: Value = serde_json::from_str(next["text"].as_str().unwrap_or("[]"))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(
+            next.as_array().map(Vec::len),
+            Some(1),
+            "the done step goes: {next}"
+        );
+        let line = next[0][0].as_str().unwrap_or("");
+        assert!(line.contains("https://nodejs.org"), "its page too: {next}");
+        if cfg!(target_os = "macos") {
+            assert_eq!(next[0][1], "brew install node", "{next}");
+            assert!(!line.contains("brew install"), "{next}");
+        }
+
+        // Node.js there too: the adapter is next, its install command ends with its version
+        // (`…@0.116.0`), and "Kopyala" copies it as it is: no stop after it.
+        let node = bin.join("node");
+        std::fs::write(&node, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        send(&r, "merhaba")?;
+        let last = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#log", "until": format!("const v = (() => {{ {shown} }})(); \
+                    return v.includes('bağdaştırıcısı kurulu değil') ? v : null;"), "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("no adapter step: {e}"))?;
+        let last: Value = serde_json::from_str(last["text"].as_str().unwrap_or("[]"))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(last.as_array().map(Vec::len), Some(1), "{last}");
+        let command = last[0][1].as_str().unwrap_or("").to_string();
+        assert!(
+            command.starts_with("npm install --prefix ")
+                && command.ends_with("@agentclientprotocol/claude-agent-acp@0.116.0"),
+            "{last}"
+        );
+        assert!(
+            !last[0][0].as_str().unwrap_or("").contains("npm install"),
+            "{last}"
+        );
+        r.call(
+            "island.eval",
+            json!({"js": "window.faCopied = []; document.execCommand = (c) => { \
+                if (c === 'copy') { const e = document.activeElement; \
+                  window.faCopied.push(e && 'value' in e ? e.value.slice(e.selectionStart, e.selectionEnd) : String(getSelection())); } \
+                return true; }; \
+                const ns = [...document.querySelectorAll('#log > .notice[data-code=\"setup_needed\"]')] \
+                  .filter((n) => getComputedStyle(n).display !== 'none'); \
+                ns[ns.length - 1].querySelector('pre.cmd button.copy').click(); return 'ok';"}),
+        )?;
+        let copied = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify(window.faCopied);"}),
+        )?;
+        let copied: Vec<String> =
+            serde_json::from_str(copied.as_str().unwrap_or("[]")).map_err(|e| e.to_string())?;
+        assert_eq!(copied, vec![command], "copied as it is");
         Ok(())
     })();
     r.end(steps, "quit");
