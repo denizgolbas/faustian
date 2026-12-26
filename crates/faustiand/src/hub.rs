@@ -1223,7 +1223,7 @@ impl Hub {
                 }
                 e.chat.close_open();
                 e.chat.notice(&why);
-                e.chat.set_state("failed");
+                e.chat.fail_start(why.code);
             });
         };
         if let Some(why) = sign_in_needed(&self.root, &account) {
@@ -1436,7 +1436,7 @@ impl Hub {
                              start it anew."
                         ),
                     ));
-                    e.chat.set_state("failed");
+                    e.chat.fail_start("auto_mode_stuck");
                 });
                 agent.shutdown_with(Duration::from_secs(1)).await;
                 return;

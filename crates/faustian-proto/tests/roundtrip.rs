@@ -206,6 +206,13 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "outcome": "limit", "resetsAt": 1767225600000u64, "subagents": 2,
         "first": "Plan the move:\nthen ship it"});
     same::<ChatSummary>(&row, "a limit row");
+    // A chat whose agent did not start says why, not that a turn was cut short.
+    let never = serde_json::json!({"key": "hub:3", "nickname": "New", "state": "failed",
+        "outcome": "not_started", "notStarted": "sign_in_needed"});
+    same::<ChatSummary>(&never, "a row that did not start");
+    let meta = serde_json::json!({"nickname": "New", "state": "failed",
+        "outcome": "not_started", "notStarted": "sign_in_needed"});
+    same::<ChatMeta>(&meta, "a meta that did not start");
     // A chat waiting on a permission question says which.
     let asking = serde_json::json!({"key": "hub:2", "nickname": "Docs", "state": "permission",
         "waitingPermission": true, "permission": {"title": "Run ls", "item": "i-7"}});

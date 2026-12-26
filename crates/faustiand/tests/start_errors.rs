@@ -4,7 +4,8 @@
 //! at start (its error, and how to reinstall), one that does not answer (a time limit), and one
 //! that exits in a turn (the next message starts it anew, with its session). A folder the agent
 //! cannot work in (not there, a file, not readable, not a full path) is refused at once, saying
-//! why, and nothing is made.
+//! why, and nothing is made. A chat whose agent failed to start says not_started (and why),
+//! not interrupted: no turn was cut short.
 //!
 //! The real `~/.faustian` is never reached: HOME is an empty scratch folder, and the adapters
 //! folder an empty one.
@@ -81,6 +82,38 @@ async fn stop(c: HubClient, root: &Root) {
     ends(pid).await;
 }
 
+/// The chat's outcome and notStarted in the list, the same in its page's meta.
+async fn outcome(c: &HubClient, chat: &str) -> (Value, Value) {
+    let rows = c.call_raw("chats.list", json!({})).await.unwrap();
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == chat)
+        .cloned()
+        .expect("the chat's row");
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let got = (
+        row["outcome"].clone(),
+        row.get("notStarted").cloned().unwrap_or(Value::Null),
+    );
+    assert_eq!(
+        (
+            page["meta"]["outcome"].clone(),
+            page["meta"]
+                .get("notStarted")
+                .cloned()
+                .unwrap_or(Value::Null)
+        ),
+        got,
+        "the meta says what the list says"
+    );
+    got
+}
+
 async fn start(c: &HubClient, folder: &Path) -> String {
     std::fs::create_dir_all(folder).unwrap();
     let r = c
@@ -140,6 +173,11 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         .unwrap();
     assert_eq!(item["code"], "sign_in_needed");
     assert_eq!(item["args"]["account"], "claude");
+    // No turn ran, so none was cut short: not started, saying why.
+    assert_eq!(
+        outcome(&c, &chat).await,
+        (json!("not_started"), json!("sign_in_needed"))
+    );
     assert!(
         item["args"]["command"]
             .as_str()
@@ -189,6 +227,9 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     assert!(n.contains("adapter is not installed"), "{n}");
     assert!(n.contains("npm install --prefix"), "{n}");
     assert!(n.ends_with("Then send your message again."), "{n}");
+    let (said, why) = outcome(&c, &chat).await;
+    assert_eq!(said, "not_started");
+    assert_ne!(why, "sign_in_needed", "the reason is the latest start's");
     stop(c, &root).await;
 }
 
@@ -215,6 +256,10 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
         n.contains("reinstall") && n.contains("npm install --prefix"),
         "{n}"
     );
+    assert_eq!(
+        outcome(&c, &chat).await,
+        (json!("not_started"), json!("agent_did_not_start"))
+    );
 
     // Never answers: the time limit fails the chat (and ends the process), not a wait for ever.
     let hang = dir.path().join("no-answer");
@@ -237,6 +282,11 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
     let n = &failed_with(&c, &chat, 1).await[0];
     assert!(n.contains("exited (code 3)"), "{n}");
     assert!(n.contains("Send your message again"), "{n}");
+    assert_eq!(
+        outcome(&c, &chat).await,
+        (json!("interrupted"), Value::Null),
+        "a turn the agent died in was cut short"
+    );
     c.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
         .await
         .unwrap();
@@ -261,6 +311,7 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
     .await
     .expect("answered in time");
     assert_eq!(page["meta"]["state"], "idle");
+    assert_eq!(outcome(&c, &chat).await, (json!("done"), Value::Null));
     assert_eq!(
         std::fs::read_to_string(work.join("loaded")).unwrap(),
         "stub-1",
