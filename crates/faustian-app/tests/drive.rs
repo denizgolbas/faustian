@@ -3015,7 +3015,8 @@ fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
 /// A computer without what an agent runs on (no `claude`, no Node.js, no adapter; no stand-in
 /// agent): the chat says the step to install first, its command not in the line but on its own
 /// with "Kopyala", as it is to paste (no stop after it); once that step is done and the message
-/// sent again, the next step's notice is the only one shown, Node.js's with its page too.
+/// sent again, the next step's notice is the only one shown, Node.js's with its page too, then
+/// the adapter's, whose command "Kopyala" copies as it is (it ends with the version).
 #[cfg(unix)]
 #[test]
 fn a_step_to_install_has_its_command_on_its_own_and_the_done_one_goes() {
@@ -3095,6 +3096,50 @@ fn a_step_to_install_has_its_command_on_its_own_and_the_done_one_goes() {
             assert_eq!(next[0][1], "brew install node", "{next}");
             assert!(!line.contains("brew install"), "{next}");
         }
+
+        // Node.js there too: the adapter is next, its install command ends with its version
+        // (`…@0.116.0`), and "Kopyala" copies it as it is: no stop after it.
+        let node = bin.join("node");
+        std::fs::write(&node, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        send(&r, "merhaba")?;
+        let last = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#log", "until": format!("const v = (() => {{ {shown} }})(); \
+                    return v.includes('bağdaştırıcısı kurulu değil') ? v : null;"), "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("no adapter step: {e}"))?;
+        let last: Value = serde_json::from_str(last["text"].as_str().unwrap_or("[]"))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(last.as_array().map(Vec::len), Some(1), "{last}");
+        let command = last[0][1].as_str().unwrap_or("").to_string();
+        assert!(
+            command.starts_with("npm install --prefix ")
+                && command.ends_with("@agentclientprotocol/claude-agent-acp@0.116.0"),
+            "{last}"
+        );
+        assert!(
+            !last[0][0].as_str().unwrap_or("").contains("npm install"),
+            "{last}"
+        );
+        r.call(
+            "island.eval",
+            json!({"js": "window.faCopied = []; document.execCommand = (c) => { \
+                if (c === 'copy') { const e = document.activeElement; \
+                  window.faCopied.push(e && 'value' in e ? e.value.slice(e.selectionStart, e.selectionEnd) : String(getSelection())); } \
+                return true; }; \
+                const ns = [...document.querySelectorAll('#log > .notice[data-code=\"setup_needed\"]')] \
+                  .filter((n) => getComputedStyle(n).display !== 'none'); \
+                ns[ns.length - 1].querySelector('pre.cmd button.copy').click(); return 'ok';"}),
+        )?;
+        let copied = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify(window.faCopied);"}),
+        )?;
+        let copied: Vec<String> =
+            serde_json::from_str(copied.as_str().unwrap_or("[]")).map_err(|e| e.to_string())?;
+        assert_eq!(copied, vec![command], "copied as it is");
         Ok(())
     })();
     r.end(steps, "quit");
