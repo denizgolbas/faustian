@@ -157,12 +157,18 @@
     const below = r.bottom + 4;
     const top = below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : below;
     // The chat's island lies over its place in the middle column and would cover the menu: one
-    // that would reach into it goes beside it, to its right (over the right panel) or its left.
+    // that would reach into it goes beside it, on the side of its button (the list's "Başka
+    // hesapla" on the left, the header's "Devret" on the right), else on the other side.
     const slot = document.querySelector("#root .ajan .slot");
     const s = slot ? slot.getBoundingClientRect() : null;
     if (s && s.width > 1 && left < s.right && left + w > s.left && top < s.bottom && top + h > s.top) {
-      if (s.right + 4 + w <= window.innerWidth - 8) left = s.right + 4;
-      else if (s.left - 4 - w >= 8) left = s.left - 4 - w;
+      const toLeft = s.left - 4 - w;
+      const toRight = s.right + 4;
+      const fitsLeft = toLeft >= 8;
+      const fitsRight = toRight + w <= window.innerWidth - 8;
+      const leftSide = (r.left + r.right) / 2 < s.left + s.width / 2;
+      if (fitsLeft && (leftSide || !fitsRight)) left = toLeft;
+      else if (fitsRight) left = toRight;
     }
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
