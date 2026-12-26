@@ -2,10 +2,17 @@
 //! `t01-driver`, as in `tests/focus.rs`) against the real hub and faustiand's stand-in agent;
 //! the driver's `window.render` draws the window's own frame offscreen (GPUI's scene: the native
 //! top bar), and `island.snapshot` takes WKWebView's own picture of each island; neither is a
-//! screen capture or needs a permission. Two looks are put together, the frame with the shell
+//! screen capture or needs a permission. Each look is put together from the frame with the shell
 //! page and the chat island laid over it at the places the shell gave them:
-//! - `1-empty.png`: the shell before any chat;
-//! - `2-chat.png`: a chat opened from the top bar and answered, in the shell's middle column.
+//! - `0-first-run.png`: a new root, its account not signed in: the first screen says how;
+//! - with two signed-in accounts, the work folder a repository on `main`:
+//!   - `1-empty.png`: the shell before any chat;
+//!   - `2-chat.png`: a chat opened from the top bar and answered, in the shell's middle column;
+//!   - `3-new-agent.png`: the new agent dialog, with the hub's card of the folder the chat works
+//!     in;
+//!   - `4-handover.png`: the chat header's "Devret": the chat's account menu, the other account
+//!     to pick;
+//!   - `5-limit.png`: the chat at its usage limit ("Limit doldu", "Başka hesapla").
 //!
 //! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them), else to the
 //! scratch folder. The test checks that the top bar and each island drew something (not one
@@ -18,15 +25,16 @@ mod common;
 
 use std::{
     io::{BufRead, BufReader},
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    thread::JoinHandle,
     time::Duration,
 };
 
 use common::Scratch;
 use image::{Rgba, RgbaImage, imageops};
 use serde_json::{Value, json};
-use t01_driver::client::{self, Listener};
+use t01_driver::client::{self, Client, Listener};
 
 const ACP: &str = env!("CARGO_BIN_EXE_faustian-app-acp-stub");
 const CALL: Duration = Duration::from_secs(30);
@@ -74,163 +82,311 @@ fn window_look(
     out
 }
 
+/// One run of the app under the driver, and the folder its pictures go to.
+struct Look {
+    app: Child,
+    c: Client,
+    lines: JoinHandle<Vec<String>>,
+    dir: PathBuf,
+    /// The shell page's width in CSS px.
+    area_w: f64,
+    area_h: f64,
+}
+
+impl Look {
+    fn start(s: &Scratch, drv: &client::Scratch) -> Look {
+        drv.write_auth_file().unwrap();
+        let listener = Listener::bind().unwrap();
+        std::fs::create_dir_all(s.work()).unwrap();
+        let dir: PathBuf = std::env::var_os("FAUSTIAN_LOOK_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| s.dir.path().join("look"));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A home of its own: nothing of the machine's home gets into the pictures.
+        let home = s.dir.path().join("user");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut app = Command::new(env!("CARGO_BIN_EXE_faustian-app"))
+            .current_dir(s.work())
+            .args([
+                "--automation",
+                &listener.addr.to_string(),
+                "--automation-home",
+                drv.dir.to_str().unwrap(),
+                "--exit-after-ms",
+                "120000",
+            ])
+            .env("FAUSTIAN_HOME", s.home())
+            .env("HOME", &home)
+            .env("FAUSTIAN_TEST_ACP", ACP)
+            .env("LANG", "tr_TR.UTF-8")
+            .env("LC_ALL", "")
+            .env_remove("FAUSTIAN_HUBD")
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdout = app.stdout.take().unwrap();
+        let lines = std::thread::spawn(move || {
+            BufReader::new(stdout)
+                .lines()
+                .map_while(Result::ok)
+                .collect::<Vec<_>>()
+        });
+        let c = match listener.accept(drv, Duration::from_secs(30)) {
+            Ok((c, _, _)) => c,
+            Err(e) => {
+                let _ = app.kill();
+                let _ = app.wait();
+                panic!("{e}; app said {:#?}", lines.join().unwrap());
+            }
+        };
+        Look {
+            app,
+            c,
+            lines,
+            dir,
+            area_w: 0.0,
+            area_h: 0.0,
+        }
+    }
+
+    fn call(&self, m: &str, p: Value) -> Result<Value, String> {
+        self.c.call(m, p, CALL).map_err(|f| format!("{m}: {f:?}"))
+    }
+
+    /// Waits for app event `event` after event seq `after`; its data.
+    fn event(&self, event: &str, after: u64) -> Result<Value, String> {
+        let done = self.call(
+            "wait_for",
+            json!({"cond": {"event": event, "after": after}, "timeout_ms": 20000}),
+        )?;
+        Ok(done["event"]["data"].clone())
+    }
+
+    fn seq(&self) -> Result<u64, String> {
+        Ok(self
+            .call("events", json!({}))?
+            .as_array()
+            .and_then(|e| e.last())
+            .and_then(|e| e["seq"].as_u64())
+            .unwrap_or(0))
+    }
+
+    fn shell(&self, js: &str) -> Result<Value, String> {
+        self.call("island.eval", json!({"island": "shell", "js": js}))
+    }
+
+    fn in_shell(&self, selector: &str, text: &str) -> Result<Value, String> {
+        self.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("shell {selector} {text:?}: {e}"))
+    }
+
+    /// Waits until the hub and the window are ready; reads the shell page's size.
+    fn ready(&mut self) -> Result<Value, String> {
+        let hub = self.event("hub_ready", 0)?;
+        self.event("ready", 0)?;
+        let area = self.shell(AREA_JS)?;
+        self.area_w = area[0].as_f64().ok_or(format!("area {area}"))?;
+        self.area_h = area[1].as_f64().unwrap_or(0.0);
+        Ok(hub)
+    }
+
+    /// An island's picture, and what the driver said of it (the chat's place).
+    fn snap(&self, island: &str, name: &str) -> Result<(RgbaImage, Value), String> {
+        let path = self.dir.join(name);
+        let got = self.call(
+            "island.snapshot",
+            json!({"island": island, "path": path, "timeout_ms": 20000}),
+        )?;
+        let img = image::open(&path).map_err(|e| format!("{path:?}: {e}"))?;
+        Ok((img.to_rgba8(), got))
+    }
+
+    /// The window's own frame: its top bar drew the app's name and the accounts' buttons.
+    fn frame(&self, name: &str) -> Result<RgbaImage, String> {
+        let path = self.dir.join(name);
+        self.call("window.render", json!({"path": path}))?;
+        let img = image::open(&path)
+            .map_err(|e| format!("{path:?}: {e}"))?
+            .to_rgba8();
+        let bar = (f64::from(TOP_BAR) * f64::from(img.width()) / self.area_w).round() as u32;
+        let strip = imageops::crop_imm(&img, 0, 0, img.width(), bar).to_image();
+        assert!(colours(&strip, 30) >= 8, "the top bar drew nothing");
+        Ok(img)
+    }
+
+    /// The window as it is now, saved as `name`: the frame, the shell, and the chat where the
+    /// shell placed it (when one is shown).
+    fn look(&self, name: &str) -> Result<(), String> {
+        let stem = name.trim_end_matches(".png");
+        let (shell, _) = self.snap("shell", &format!("{stem}-shell.png"))?;
+        assert!(colours(&shell, 50) >= 20, "the shell page drew nothing");
+        // No chat island (none open), or one with no place (hidden): the shell alone.
+        let chat = match self.snap("chat", &format!("{stem}-chat.png")) {
+            Ok((pic, got)) => got["place"]
+                .as_array()
+                .and_then(|p| p.iter().map(Value::as_f64).collect::<Option<Vec<_>>>())
+                .map(|p| {
+                    assert!(colours(&pic, 50) >= 10, "the chat page drew nothing");
+                    (pic, [p[0], p[1], p[2], p[3]])
+                }),
+            Err(_) => None,
+        };
+        if let Some((_, [x, y, w, h])) = &chat {
+            let (x, y, w, h) = (*x, *y, *w, *h);
+            assert!(
+                x > 0.0
+                    && y >= 0.0
+                    && w > 100.0
+                    && h > 100.0
+                    && x + w <= self.area_w + 1.0
+                    && y + h <= self.area_h + 1.0,
+                "the chat's place {:?} is not inside the shell page ({} x {})",
+                [x, y, w, h],
+                self.area_w,
+                self.area_h
+            );
+        }
+        let frame = self.frame(&format!("{stem}-frame.png"))?;
+        window_look(
+            &frame,
+            &shell,
+            self.area_w,
+            chat.as_ref().map(|(pic, place)| (pic, *place)),
+        )
+        .save(self.dir.join(name))
+        .map_err(|e| e.to_string())
+    }
+
+    /// Quits once `steps` went well (else kills the app); checks that it exited 0.
+    fn end(mut self, steps: Result<(), String>) {
+        let steps = steps.and_then(|()| {
+            self.call("quit", json!({}))?;
+            self.c
+                .wait_closed(Duration::from_secs(10))
+                .then_some(())
+                .ok_or_else(|| "the app did not close".to_string())
+        });
+        if steps.is_err() {
+            let _ = self.app.kill();
+        }
+        let status = self.app.wait().unwrap();
+        let lines = self.lines.join().unwrap();
+        steps.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
+        assert!(status.success(), "exit {status:?}; app said {lines:#?}");
+        println!("look: {}", self.dir.display());
+    }
+}
+
+#[test]
+fn the_first_screen_of_a_new_root_says_how_to_sign_in() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let mut l = Look::start(&s, &drv);
+    let steps = (|| {
+        l.ready()?;
+        l.in_shell(
+            "#root section.panel.chat > .none.fa-signin",
+            "Önce giriş yap",
+        )?;
+        l.look("0-first-run.png")
+    })();
+    l.end(steps);
+}
+
 #[test]
 fn the_shell_and_the_chat_draw_something_where_they_belong() {
     let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    // The work folder is a repository's top folder on `main` (what the hub's card of it reads).
+    std::fs::create_dir_all(s.work().join(".git")).unwrap();
+    std::fs::write(s.work().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    drv.write_auth_file().unwrap();
-    let listener = Listener::bind().unwrap();
-    std::fs::create_dir_all(s.work()).unwrap();
-    let dir: PathBuf = std::env::var_os("FAUSTIAN_LOOK_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| s.dir.path().join("look"));
-    std::fs::create_dir_all(&dir).unwrap();
-    let mut app = Command::new(env!("CARGO_BIN_EXE_faustian-app"))
-        .current_dir(s.work())
-        .args([
-            "--automation",
-            &listener.addr.to_string(),
-            "--automation-home",
-            drv.dir.to_str().unwrap(),
-            "--exit-after-ms",
-            "120000",
-        ])
-        .env("FAUSTIAN_HOME", s.home())
-        .env("FAUSTIAN_TEST_ACP", ACP)
-        .env_remove("FAUSTIAN_HUBD")
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stdout = app.stdout.take().unwrap();
-    let lines = std::thread::spawn(move || {
-        BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-            .collect::<Vec<_>>()
-    });
-
-    let run = || -> Result<(), String> {
-        let (c, _, _) = listener.accept(&drv, Duration::from_secs(30))?;
-        let call = |m: &str, p: Value| c.call(m, p, CALL).map_err(|f| format!("{m}: {f:?}"));
-        let snap = |island: &str, path: &Path| -> Result<(RgbaImage, Value), String> {
-            let got = call(
-                "island.snapshot",
-                json!({"island": island, "path": path, "timeout_ms": 20000}),
-            )?;
-            let img = image::open(path).map_err(|e| format!("{path:?}: {e}"))?;
-            Ok((img.to_rgba8(), got))
-        };
-        let last_seq = || -> Result<u64, String> {
-            Ok(call("events", json!({}))?
-                .as_array()
-                .and_then(|e| e.last())
-                .and_then(|e| e["seq"].as_u64())
-                .unwrap_or(0))
-        };
-
-        let ready = call(
-            "wait_for",
-            json!({"cond": {"event": "hub_ready"}, "timeout_ms": 20000}),
-        )?;
-        call(
-            "wait_for",
-            json!({"cond": {"event": "ready"}, "timeout_ms": 20000}),
-        )?;
-        // Before a chat, `island.eval` runs in the shell page.
-        let area = call("island.eval", json!({"js": AREA_JS}))?;
-        let area_w = area[0].as_f64().ok_or(format!("area {area}"))?;
-
-        // The window's own frame: its top bar drew the app's name and the account's button.
-        let frame = |path: &Path| -> Result<RgbaImage, String> {
-            call("window.render", json!({"path": path}))?;
-            let img = image::open(path)
-                .map_err(|e| format!("{path:?}: {e}"))?
-                .to_rgba8();
-            let bar = (f64::from(TOP_BAR) * f64::from(img.width()) / area_w).round() as u32;
-            let strip = imageops::crop_imm(&img, 0, 0, img.width(), bar).to_image();
-            assert!(colours(&strip, 30) >= 8, "the top bar drew nothing");
-            Ok(img)
-        };
-
+    let mut l = Look::start(&s, &drv);
+    let steps = (|| {
+        let hub = l.ready()?;
         // 1. The shell alone.
-        let (shell, _) = snap("shell", &dir.join("shell-empty.png"))?;
-        assert!(colours(&shell, 50) >= 20, "the shell page drew nothing");
-        let window = frame(&dir.join("frame-empty.png"))?;
-        window_look(&window, &shell, area_w, None)
-            .save(dir.join("1-empty.png"))
-            .map_err(|e| e.to_string())?;
+        l.in_shell("#root section.panel.chat > .none", "")?;
+        l.look("1-empty.png")?;
 
         // 2. A chat from the top bar, answered, in the shell's middle column.
-        let account = ready["event"]["data"]["accounts"][0]
-            .as_str()
-            .unwrap_or("claude")
-            .to_string();
+        let account = hub["accounts"][0].as_str().unwrap_or("claude").to_string();
         let button = format!("app.button.account-{account}");
-        call(
+        l.call(
             "wait_for",
             json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
         )?;
-        let before = last_seq()?;
-        call("click", json!({"test_id": button}))?;
-        call(
-            "wait_for",
-            json!({"cond": {"event": "chat_ready", "after": before}, "timeout_ms": 20000}),
-        )?;
-        call(
+        let before = l.seq()?;
+        l.call("click", json!({"test_id": button}))?;
+        let chat = l.event("chat_ready", before)?["chat"].clone();
+        l.call(
             "island.type",
             json!({"selector": "#input", "text": "merhaba"}),
         )?;
-        call("island.click", json!({"selector": "#go"}))?;
-        call(
+        l.call("island.click", json!({"selector": "#go"}))?;
+        l.call(
             "island.wait_for",
             json!({"selector": "#log", "text": "echo: merhaba", "timeout_ms": 20000}),
         )?;
-        call(
-            "wait_for",
-            json!({"cond": {"event": "chat_slot", "after": before}, "timeout_ms": 10000}),
-        )?;
+        l.event("chat_slot", before)?;
         // The shell's list has the chat's turn over too (its row says so).
-        call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": "#root .list", "text": "Bitti", "timeout_ms": 10000}),
-        )?;
-        let (shell, _) = snap("shell", &dir.join("shell-chat.png"))?;
-        let (chat, got) = snap("chat", &dir.join("chat.png"))?;
-        assert!(colours(&chat, 50) >= 10, "the chat page drew nothing");
-        let place = got["place"]
-            .as_array()
-            .and_then(|p| p.iter().map(Value::as_f64).collect::<Option<Vec<_>>>())
-            .ok_or(format!("the chat has no place in the shell: {got}"))?;
-        let [x, y, w, h] = [place[0], place[1], place[2], place[3]];
-        let area_h = area[1].as_f64().unwrap_or(0.0);
-        assert!(
-            x > 0.0
-                && y >= 0.0
-                && w > 100.0
-                && h > 100.0
-                && x + w <= area_w + 1.0
-                && y + h <= area_h + 1.0,
-            "the chat's place {place:?} is not inside the shell page ({area_w} x {area_h})"
-        );
-        let window = frame(&dir.join("frame-chat.png"))?;
-        window_look(&window, &shell, area_w, Some((&chat, [x, y, w, h])))
-            .save(dir.join("2-chat.png"))
-            .map_err(|e| e.to_string())?;
-        println!("look: {}", dir.display());
+        l.in_shell("#root .list", "Bitti")?;
+        l.look("2-chat.png")?;
 
-        call("quit", json!({}))?;
-        assert!(
-            c.wait_closed(Duration::from_secs(10)),
-            "the app did not close"
-        );
-        Ok(())
-    };
-    let result = run();
-    if result.is_err() {
-        let _ = app.kill();
-    }
-    let status = app.wait().unwrap();
-    let lines = lines.join().unwrap();
-    result.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
-    assert!(status.success(), "exit {status:?}; app said {lines:#?}");
+        // 3. The new agent dialog, with the card of the folder the chat works in.
+        let after = l.seq()?;
+        let pressed = l.shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        l.event("new_agent_dialog", after)?;
+        l.in_shell(".na-modal .where .proj .s", "main · 1 ajan")?;
+        l.look("3-new-agent.png")?;
+        l.shell(
+            "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); \
+             return 'ok';",
+        )?;
+        l.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead", "timeout_ms": 10000}),
+        )?;
+
+        // 4. "Devret": the chat's account menu, the other account to pick.
+        let after = l.seq()?;
+        let clicked = l.shell(
+            "const b = [...document.querySelectorAll('#root .ajan .chead button')]\
+               .find((b) => b.textContent.trim() === 'Devret'); if (b) b.click(); return !!b;",
+        )?;
+        assert_eq!(clicked, true, "no \"Devret\" in the chat header");
+        let asked = l.event("chat_pick_account", after)?;
+        assert_eq!(asked["chat"], chat, "{asked}");
+        l.call(
+            "island.wait_for",
+            json!({"selector": "#menu:not([hidden]) [data-pick]", "timeout_ms": 20000}),
+        )?;
+        l.look("4-handover.png")?;
+        l.call(
+            "island.eval",
+            json!({"js": "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 'ok';"}),
+        )?;
+
+        // 5. The usage limit.
+        l.call(
+            "island.type",
+            json!({"selector": "#input", "text": "hit-limit"}),
+        )?;
+        l.call("island.click", json!({"selector": "#go"}))?;
+        l.call(
+            "island.wait_for",
+            json!({"selector": "#log > .tail.outcome.limit", "text": "Limit doldu", "timeout_ms": 20000}),
+        )?;
+        l.in_shell("#root .ajan .list .it .onward", "Başka hesapla")?;
+        l.look("5-limit.png")
+    })();
+    l.end(steps);
 }
