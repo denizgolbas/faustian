@@ -2412,20 +2412,24 @@ fn the_dialog_says_what_this_computer_lacks_first_in_the_hubs_order() {
                 .as_str()
                 .unwrap_or("")
                 .to_string(),
+            accounts[i]["setup"]["command"].clone(),
         )
     };
-    let (what, text) = step(0);
+    // The step, and its command apart (drawn on its own, to copy as it is).
+    let (what, text, command) = step(0);
     assert_eq!(what, "claude");
-    assert!(text.starts_with("Önce Claude Code kurulmalı"), "{text}");
-    assert!(
-        text.ends_with("sonra buraya dön:\ncurl -fsSL https://claude.ai/install.sh | bash"),
-        "its command on a line of its own: {text}"
+    assert_eq!(
+        text,
+        "Önce Claude Code kurulmalı: bu bilgisayarda `claude` komutu yok; giriş için gerekli. \
+         Bir terminalde şunu çalıştır, sonra buraya dön:"
     );
+    assert_eq!(command, "curl -fsSL https://claude.ai/install.sh | bash");
     // Signed in: the adapter has its own `claude`; Node.js is first, said by its page here.
-    let (what, text) = step(1);
+    let (what, text, command) = step(1);
     assert_eq!(what, "node");
     assert!(text.starts_with("Önce Node.js kurulmalı"), "{text}");
-    assert!(text.ends_with("\nhttps://nodejs.org"), "{text}");
+    assert!(text.ends_with("Nasıl kurulacağı şurada:"), "{text}");
+    assert_eq!(command, "https://nodejs.org");
 
     // "Yeniden denetle": the hub is asked again; with Node.js there, the adapter is next.
     let out = p.on_page(&area(json!({"op": "newSetupCheck"})));
@@ -2446,11 +2450,8 @@ fn the_dialog_says_what_this_computer_lacks_first_in_the_hubs_order() {
     let accounts = &again[0]["msg"]["msg"]["accounts"];
     assert_eq!(accounts[0]["setup"]["what"], "claude");
     assert_eq!(accounts[1]["setup"]["what"], "adapter");
-    assert!(
-        accounts[1]["setup"]["text"]
-            .as_str()
-            .unwrap_or("")
-            .ends_with("\nnpm install x"),
+    assert_eq!(
+        accounts[1]["setup"]["command"], "npm install x",
         "{accounts}"
     );
 

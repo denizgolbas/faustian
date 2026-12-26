@@ -51,6 +51,6 @@ again. v2 itself (`main`) is not touched.
   opened the browser as "Tarayıcıda aç" above it does. #556
 - `areas/ajanlar.js`, the new agent dialog's foot: an account whose `setup` says what this
   computer lacks first (the shell pane's, in the hub's order: `claude` while signed out,
-  Node.js, the adapter) gets that step on the foot's line and "Yeniden denetle" (`newSetupCheck`)
-  in place of "Giriş yap" or "Başlat", and ⌘⏎ says the step too. v2's dialog only knew a
-  signed-out account.
+  Node.js, the adapter) gets that step on the foot (`.fa-setup-step`, its command on its own,
+  `.fa-cmd`) and "Yeniden denetle" (`newSetupCheck`) in place of "Giriş yap" or "Başlat"; ⌘⏎
+  starts nothing then. v2's dialog only knew a signed-out account.

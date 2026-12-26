@@ -4513,6 +4513,7 @@ fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
                 "const f = document.querySelector('.na-modal .foot'); \
                  return JSON.stringify({ \
                    step: (f.querySelector('.fa-setup-step') || {}).textContent || null, \
+                   cmd: (f.querySelector('.fa-setup-step .fa-cmd') || {}).textContent || null, \
                    buttons: [...f.querySelectorAll('button')].map((b) => b.textContent) });",
             )
             .and_then(|v| {
@@ -4526,9 +4527,9 @@ fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
         )
         .map_err(|e| format!("the dialog does not say what to install: {e}"))?;
         let f = foot()?;
-        let step = f["step"].as_str().unwrap_or("");
-        assert!(
-            step.contains("\ncurl -fsSL https://claude.ai/install.sh"),
+        // Its command on its own, as it is to paste.
+        assert_eq!(
+            f["cmd"], "curl -fsSL https://claude.ai/install.sh | bash",
             "{f}"
         );
         assert!(f["buttons"].to_string().contains("Yeniden denetle"), "{f}");

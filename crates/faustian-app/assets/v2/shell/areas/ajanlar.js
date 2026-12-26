@@ -1173,7 +1173,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if (!nw || nw.busy) { return; }
     if (!nw.account) { nw.error = 'Bir hesap seç.'; drawNew(); return; }
     const lacks = nw.data.accounts.find((a) => a.id === nw.account);
-    if (nw.where === 'here' && lacks && lacks.setup) { nw.error = lacks.setup.text; drawNew(); return; }
+    if (nw.where === 'here' && lacks && lacks.setup) { nw.error = ''; drawNew(); return; }
     if (nw.where === 'here' && signedOut(nw.data.accounts.find((a) => a.id === nw.account))) { nw.error = 'Bu hesabın oturumu kapalı: önce giriş yap.'; drawNew(); return; }
     nw.busy = true;
     nw.error = '';
@@ -1400,7 +1400,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if (!out && !need) { go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘⏎' : 'Ctrl+⏎')])); }
     go.disabled = nw.busy || !nw.account;
     foot.append(job, el('span', 'grow'));
-    if (nw.error) { foot.append(el('span', 'err', nw.error)); } else if (need) { foot.append(el('span', 'err fa-setup-step', need.text)); } else if (out) { foot.append(el('span', 'err', 'Bu hesabın oturumu kapalı.')); }
+    if (nw.error) { foot.append(el('span', 'err', nw.error)); } else if (need) { const st = el('div', 'err fa-setup-step', need.text); if (need.command) { st.append(el('pre', 'fa-cmd', need.command)); } foot.append(st); } else if (out) { foot.append(el('span', 'err', 'Bu hesabın oturumu kapalı.')); }
     foot.append(name, btn('Vazgeç', '', closeNew), go);
     modal.append(foot);
     const keep = document.activeElement && scrim.contains(document.activeElement) ? document.activeElement.className : '';

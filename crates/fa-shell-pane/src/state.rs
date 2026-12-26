@@ -619,9 +619,10 @@ impl Shell {
 
     /// What this computer lacks first for an agent of an account (signed in or not) to start,
     /// in the hub's order: the `claude` command while it is not signed in (signing in runs it;
-    /// signed in, the adapter has its own copy), Node.js, then the adapter. `{what, text}`: the
-    /// step as the dialog says it, its command on a line of its own; none when nothing is
-    /// lacking (or the hub does not say).
+    /// signed in, the adapter has its own copy), Node.js, then the adapter. `text`: the step as
+    /// the dialog says it; none when nothing is
+    /// lacking (or the hub does not say). `{what, text, command}`: `command` is what to run (or,
+    /// without one, the page that says how), drawn on its own (`.fa-cmd`, to copy).
     pub fn setup_step(&self, signed_in: bool) -> Option<Value> {
         let need = ["claude", "node", "adapter"]
             .into_iter()
@@ -630,8 +631,8 @@ impl Shell {
         let what = need["what"].as_str().unwrap_or("");
         let lacks = match what {
             "claude" => say(
-                "Önce Claude Code kurulmalı: bu bilgisayarda `claude` komutu yok, giriş onunla yapılıyor.",
-                "Claude Code comes first: this computer has no `claude` command, and signing in needs it.",
+                "Önce Claude Code kurulmalı: bu bilgisayarda `claude` komutu yok; giriş için gerekli.",
+                "Claude Code comes first: this computer has no `claude` command; signing in needs it.",
             ),
             "node" => say(
                 "Önce Node.js kurulmalı: bu bilgisayarda `node` yok, Claude Code'un bağdaştırıcısı onunla çalışıyor.",
@@ -642,24 +643,24 @@ impl Shell {
                 "Claude Code's ACP adapter comes first: Faustian talks with the agent through it.",
             ),
         };
-        let text = match (need["command"].as_str(), need["url"].as_str()) {
-            (Some(c), _) => format!(
-                "{lacks} {}\n{c}",
+        let (how, command) = match (need["command"].as_str(), need["url"].as_str()) {
+            (Some(c), _) => (
                 say(
                     "Bir terminalde şunu çalıştır, sonra buraya dön:",
                     "Run this in a terminal, then come back here:",
-                )
+                ),
+                json!(c),
             ),
-            (None, Some(u)) => format!(
-                "{lacks} {}\n{u}",
-                say("Nasıl kurulacağı şurada:", "How to install it:")
+            (None, Some(u)) => (
+                say("Nasıl kurulacağı şurada:", "How to install it:"),
+                json!(u),
             ),
-            (None, None) => format!(
-                "{lacks} {}",
-                say("Kur, sonra buraya dön.", "Install it, then come back here.")
+            (None, None) => (
+                say("Kur, sonra buraya dön.", "Install it, then come back here."),
+                Value::Null,
             ),
         };
-        Some(json!({ "what": what, "text": text }))
+        Some(json!({ "what": what, "text": format!("{lacks} {how}"), "command": command }))
     }
 
     /// The new agent dialog's data (`areaMsg {op: "newAgent", data}`): the accounts, and the
