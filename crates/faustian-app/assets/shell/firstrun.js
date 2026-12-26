@@ -27,7 +27,9 @@
         thenSignIn: "Kurulum bitince giriş komutu burada çıkacak.",
         title: "Önce giriş yap",
         noCommand: (who) => `${who ? `${who} hesabının` : "Hesabının"} oturumu kapalı; giriş komutu alınamadı.`,
-        how: (who, then) => `${who ? `${who} hesabının` : "Hesabının"} oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca ${then} yaz, sonra buraya dön:`,
+        how: (who, then) => then
+          ? `${who ? `${who} hesabının` : "Hesabının"} oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca ${then} yaz, sonra buraya dön:`
+          : `${who ? `${who} hesabının` : "Hesabının"} oturumu kapalı. Bir terminalde şunu çalıştır; Claude giriş ekranını açar. Girişi tamamlayınca buraya dön:`,
       }
     : {
         setupTitle: "Install first",
@@ -41,7 +43,9 @@
         thenSignIn: "Once this is done, the sign-in command shows here.",
         title: "Sign in first",
         noCommand: (who) => `${who ? `The account ${who}` : "Your account"} is signed out; how to sign in could not be read.`,
-        how: (who, then) => `${who ? `The account ${who}` : "Your account"} is signed out. Run this in a terminal, type ${then} when Claude opens, then come back here:`,
+        how: (who, then) => then
+          ? `${who ? `The account ${who}` : "Your account"} is signed out. Run this in a terminal, type ${then} when Claude opens, then come back here:`
+          : `${who ? `The account ${who}` : "Your account"} is signed out. Run this in a terminal; Claude opens on its sign-in. Sign in, then come back here:`,
       };
 
   function el(tag, cls, text) {
@@ -104,7 +108,9 @@
         parts.push(el("div", null, W.noCommand(who)));
         continue;
       }
-      const then = field(a.signIn, "then") || "/login";
+      // What to type once Claude Code is open (`/login`); none in a fresh account folder, where
+      // it opens on its sign-in by itself (#576: the hub leaves `then` out).
+      const then = field(a.signIn, "then") || "";
       parts.push(
         el("div", null, W.how(who, then)),
         el("pre", "fa-cmd", command),
