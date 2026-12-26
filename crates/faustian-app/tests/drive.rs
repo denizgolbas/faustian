@@ -4723,6 +4723,15 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         };
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
+        // (The list column draws its "Yeni ajan" a moment after the window is ready.)
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root",
+                "until": "return [...document.querySelectorAll('#root button')]\
+                    .some(b => b.textContent.includes('Yeni ajan')) || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no Yeni ajan: {e}"))?;
         let after = r.seq()?;
         click("#root button", "Yeni ajan")?;
         r.event("new_agent_dialog", after)?;
@@ -4768,6 +4777,13 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
                 "timeout_ms": 20000}),
         )
         .map_err(|e| format!("the starter is not shown: {e}"))?;
+        // Its turn is over (the helper's answer drawn is not yet its end): a chat at work would
+        // be asked about first ("Durdur ve kapat"), not closed.
+        r.call(
+            "island.wait_for",
+            json!({"island": "chat", "selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the starter's turn does not end: {e}"))?;
 
         // The starter closed: the helper is in the agents' own group; its starter is closed.
         let closed = shell(&format!(
@@ -4777,7 +4793,14 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
             json!(starter)
         ))?;
         assert_eq!(closed, "closed");
-        in_shell("#root .ajan .list .fold", "Ajanların açtığı sohbetler")?;
+        in_shell("#root .ajan .list .fold", "Ajanların açtığı sohbetler").map_err(|e| {
+            let asked = shell("return !!document.querySelector('.st-dialog');")
+                .map_or_else(|e| format!("not read: {e}"), |v| v.to_string());
+            format!(
+                "{e}; asked to close a chat at work: {asked}; {}",
+                fold_note(&r, &s)
+            )
+        })?;
         let showing = shown()?;
         if showing != helper {
             click("#root .ajan .list .fold", "Ajanların açtığı sohbetler")?;
