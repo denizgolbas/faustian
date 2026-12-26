@@ -219,6 +219,15 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
             ".na-modal :not(.att) > .menuwrap > button.chip",
             "Opus",
         )?;
+        // And another way of working ("Çalışma şekli"): plan first.
+        let picked = d.shell(
+            "const a = [...document.querySelectorAll('.na-modal .seg a')]\
+               .find((x) => x.textContent.trim() === 'Önce plan'); \
+             if (!a) return 'no Önce plan'; a.focus(); a.click(); \
+             return [...document.querySelectorAll('.na-modal .seg a.on')]\
+               .some((x) => x.textContent.trim() === 'Önce plan') ? 'picked' : 'not on';",
+        )?;
+        assert_eq!(picked, "picked");
         let chat = start(d, "ikinci")?;
         *second.borrow_mut() = chat["chat"].as_str().unwrap_or_default().to_string();
         assert_ne!(
@@ -228,8 +237,9 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         );
         text_in(d, "chat", "#log", "echo: ikinci")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
-        // It runs on the model picked in the dialog.
+        // It runs on the model picked in the dialog, in the way of working picked there.
         text_in(d, "chat", "#bar [data-act=\"settings\"]", "Opus")?;
+        text_in(d, "chat", "#bar button.mode", w.plan_mode)?;
         let (names, shown) = rows(d)?;
         assert_eq!(names.len(), 2, "{names:?}");
         assert_eq!(shown.as_deref(), Some("Chat 2"));
@@ -449,6 +459,8 @@ struct Words {
     /// The work mode the stand-in agent starts in, and its button's name for a reader.
     mode: &'static str,
     mode_name: &'static str,
+    /// The work mode "Önce plan" of the dialog, on the chat page.
+    plan_mode: &'static str,
     /// In the limit's line.
     limit: [&'static str; 2],
     /// The notice of a turn the agent refused at the account's limit: how it begins, and how
@@ -476,6 +488,7 @@ const TR: Words = Words {
     restart: "Yeniden başlat",
     mode: "Her şeyi sor",
     mode_name: "Çalışma şekli: Her şeyi sor",
+    plan_mode: "Önce plan",
     limit: ["Limit doldu", "açılır"],
     refused: ["Hesabın kullanım limiti doldu; ", "'de açılır."],
     queued: "Sıraya eklendi",
@@ -496,6 +509,7 @@ const EN: Words = Words {
     restart: "Start again",
     mode: "Ask every time",
     mode_name: "Work mode: Ask every time",
+    plan_mode: "Plan first",
     limit: ["Limit reached", "opens"],
     refused: ["The account's usage limit is reached; it opens at ", "."],
     queued: "Queued",
