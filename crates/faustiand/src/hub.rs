@@ -763,7 +763,7 @@ fn take_waiting(
 
 /// The meta's `queued`: the messages waiting now, how many of them at the front are held, how
 /// many attachments each has (`queuedAttachments`), and which `chat.steer` takes into a running
-/// turn (`queuedSteerable`).
+/// turn (`queuedSteerable`), and which another agent sent (`queuedFrom`).
 fn set_waiting(e: &mut Entry) {
     let waiting = e.session.queue.iter().map(|w| w.text.clone()).collect();
     let held = e.session.queue.iter().take_while(|w| w.held).count();
@@ -774,7 +774,18 @@ fn set_waiting(e: &mut Entry) {
         .map(|w| w.attachments.clone())
         .collect();
     let steerable = e.session.queue.iter().map(Waiting::steerable).collect();
-    e.chat.set_queued(waiting, held, attachments, steerable);
+    let from = e
+        .session
+        .queue
+        .iter()
+        .map(|w| {
+            w.from
+                .as_ref()
+                .map(|f| json!({"chat": f.key, "name": f.name}))
+        })
+        .collect();
+    e.chat
+        .set_queued(waiting, held, attachments, steerable, from);
 }
 
 /// Whether a message waits that goes by itself (not a held one).

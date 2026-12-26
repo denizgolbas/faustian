@@ -785,6 +785,21 @@
           },
           "description": "Whether chat.steer takes each of queued into a running turn, by place (as long as queued); absent when it takes each. One with attachments, or another agent's message (a user item with from), goes as its own turn: steering it is REFUSED."
         },
+        "queuedFrom": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "chat": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "Who sent each of queued, by place (as long as queued): {chat, name} for another team chat's agent (a message or an answer; it goes as a user item with from and label), {} for the user's; absent when none is another agent's. Not saved: what waited comes back as the user's."
+        },
         "commands": {
           "type": "array",
           "description": "The agent's slash commands (ACP available_commands_update), as it last said, without login and logout; empty while no agent runs or before it says.",
