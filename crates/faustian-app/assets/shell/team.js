@@ -6,8 +6,11 @@
 // ("Ekibi durdur": this chat and every chat its agents started, down the chain; `teamStop`, the
 // hub's `team.stop`). What came of it is said beside the chip (`shell.pageMsg {page: "team",
 // msg: {chat, op, team?, note?, stopped?, error?}}`, a "faustian-page" event from compat.js):
-// how many chats stopped, or why the hub refused. v2 draws its header again on every state, so
-// the chip and the line are put again after each draw.
+// how many chats stopped, or why the hub refused. A chat an agent started says so in its header
+// too (the row's `starter`): "↳ <name> başlattı", a button to that chat while it is open (`under`,
+// v2's own `show`), else with "başlatanı kapandı" (`orphan`), which its line in v2's list then
+// says as well. v2 draws its header and list again on every state, so all of it is put again
+// after each draw.
 // Its words are in the page's language (`<html lang>`), as rowmenu.js's are.
 (() => {
   const F = window.faustianShell;
@@ -24,6 +27,9 @@
         stopped: (n) => `Ekip durduruldu: ${n} sohbet.`,
         offFailed: (e) => `Ekip kapatılamadı: ${e}`,
         stopFailed: (e) => `Ekip durdurulamadı: ${e}`,
+        startedBy: (n) => `↳ ${n} başlattı`,
+        starterClosed: "başlatanı kapandı",
+        toStarter: (n) => `${n} sohbetine git`,
       }
     : {
         on: "Team on",
@@ -36,6 +42,9 @@
         stopped: (n) => `Team stopped: ${n} chat${n === 1 ? "" : "s"}.`,
         offFailed: (e) => `The team could not be turned off: ${e}`,
         stopFailed: (e) => `The team could not be stopped: ${e}`,
+        startedBy: (n) => `↳ started by ${n}`,
+        starterClosed: "its starter is closed",
+        toStarter: (n) => `Go to ${n}`,
       };
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -102,11 +111,55 @@
     true,
   );
 
+  // A chat an agent started, in its header: who started it.
+  const putStarter = (chips, c) => {
+    let by = chips.querySelector(":scope > .fa-started-by");
+    const name = c && typeof c.starter === "string" && c.starter ? c.starter : "";
+    const to = name && c.under ? c.under : "";
+    const text = name ? (to ? W.startedBy(name) : `${W.startedBy(name)} · ${W.starterClosed}`) : "";
+    if (!text) {
+      if (by) by.remove();
+      return;
+    }
+    if (by && (by.dataset.to || "") !== to) {
+      by.remove();
+      by = null;
+    }
+    if (!by) {
+      by = el(to ? "button" : "span", to ? "chip link fa-started-by" : "chip fa-started-by");
+      by.dataset.to = to;
+      if (to) {
+        by.type = "button";
+        by.addEventListener("click", () => {
+          if (F) F.post({ type: "areaMsg", area: "ajanlar", msg: { op: "show", chat: by.dataset.to } });
+        });
+      }
+      chips.append(by);
+    }
+    if (by.textContent !== text) by.textContent = text;
+    const title = to ? W.toStarter(name) : "";
+    if (by.title !== title) by.title = title;
+  };
+
+  // A chat whose starter is closed, standing in v2's list: its "↳ <name> başlattı" says so.
+  const putOrphans = () => {
+    for (const it of document.querySelectorAll("#root .ajan .list .it")) {
+      const nm = it.querySelector(".l1 .nm");
+      const c = nm ? chats.find((x) => x.name === nm.textContent) : null;
+      const line = it.querySelector(":scope > .grow > .l4:not(.fa-branch)");
+      if (!c || !c.orphan || !c.starter || !line) continue;
+      const text = `${W.startedBy(c.starter)} · ${W.starterClosed}`;
+      if (line.textContent !== text) line.textContent = text;
+    }
+  };
+
   // Only what differs is written, so this settles after one round.
   const put = () => {
+    putOrphans();
     const chips = document.querySelector("#root .ajan .chead .row.chips");
     if (!chips) return;
     const c = row();
+    putStarter(chips, c);
     let chip = chips.querySelector(":scope > .fa-team");
     if (!c || c.team !== true) {
       if (chip) chip.remove();
