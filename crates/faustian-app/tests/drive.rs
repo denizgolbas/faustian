@@ -5790,9 +5790,10 @@ fn the_stop_button_ends_a_long_answer_and_the_next_message_is_answered() {
 }
 
 /// The first screen, no chat yet: while no account is signed in, the middle column says how to
-/// sign in (the hub's command, on a line of its own to copy) instead of "+ Yeni ajan"; once the
-/// account signed in and the window is active again (`window.activated`, as a hidden window is
-/// never activated), the accounts are read again and "+ Yeni ajan" is back. A picture of each
+/// sign in (the hub's command, on a line of its own to copy, broken at a space and not inside a
+/// word) instead of "+ Yeni ajan"; once the account signed in and the window is active again
+/// (`window.activated`, as a hidden window is never activated), the accounts are read again and
+/// "+ Yeni ajan" is back. A picture of each
 /// goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
@@ -5824,7 +5825,8 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
             "const n = document.querySelector('#root section.panel.chat > .none'); \
              const c = n.querySelector('.fa-cmd'); const st = getComputedStyle(c); \
              return JSON.stringify({ text: n.textContent, cmd: c.textContent, \
-               select: st.userSelect || st.webkitUserSelect, buttons: n.querySelectorAll('button').length });",
+               select: st.userSelect || st.webkitUserSelect, buttons: n.querySelectorAll('button').length, \
+               wrap: [st.overflowWrap, st.wordBreak] });",
         )?;
         let first: Value = serde_json::from_str(first.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {first}"))?;
@@ -5843,6 +5845,11 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
         assert_ne!(
             first["select"], "none",
             "the command can be selected: {first}"
+        );
+        assert_eq!(
+            first["wrap"],
+            json!(["anywhere", "normal"]),
+            "the command breaks at a space, not inside a word: {first}"
         );
         assert_eq!(first["buttons"], 0, "no \"+ Yeni ajan\" yet: {first}");
         picture("first-signed-out.png")?;

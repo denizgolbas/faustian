@@ -153,6 +153,23 @@ fn fake_agent() {
                     std::process::exit(9);
                 };
                 match text.as_str() {
+                    // Says who its process is signed in as (Claude's adapter's extension), once
+                    // with an e-mail that must not be kept, and once with no kind (not an event).
+                    "auth" => {
+                        send(
+                            &mut out,
+                            json!({"jsonrpc": "2.0", "method": "_auth/status_update", "params": {"authStatus": {"kind": "account", "label": "Claude Max", "account": {"email": "someone@example.com"}}}}),
+                        );
+                        send(
+                            &mut out,
+                            json!({"jsonrpc": "2.0", "method": "_auth/status_update", "params": {"authStatus": {"label": "?"}}}),
+                        );
+                        send(
+                            &mut out,
+                            json!({"jsonrpc": "2.0", "method": "_auth/status_update", "params": {"authStatus": {"kind": "none", "label": "Not logged in"}}}),
+                        );
+                        done(&mut out, "end_turn");
+                    }
                     // Says the message's blocks back as it got them.
                     "blocks" => {
                         let got = params["prompt"].to_string();
@@ -332,6 +349,31 @@ fn text_of(events: &[AgentEvent]) -> String {
 }
 
 // ------------------------------------------------------------------ tests
+
+/// Claude's adapter says who its process is signed in as (`_auth/status_update`): an `Auth`
+/// event with its kind and label only (no e-mail); one with no kind is none.
+#[tokio::test]
+async fn the_agent_says_who_it_is_signed_in_as() {
+    let (agent, mut events, s) = start(PermissionPolicy::Reject).await;
+    assert_eq!(agent.prompt(&s, "auth").await.unwrap(), StopReason::EndTurn);
+    let auth: Vec<AgentEvent> = drain(&mut events)
+        .into_iter()
+        .filter(|e| matches!(e, AgentEvent::Auth { .. }))
+        .collect();
+    assert_eq!(
+        auth,
+        [
+            AgentEvent::Auth {
+                kind: "account".into(),
+                label: "Claude Max".into()
+            },
+            AgentEvent::Auth {
+                kind: "none".into(),
+                label: "Not logged in".into()
+            },
+        ]
+    );
+}
 
 #[tokio::test]
 async fn a_loaded_session_goes_on_without_its_replayed_history() {
