@@ -162,6 +162,15 @@ pub fn search_msg() -> Envelope {
     )
 }
 
+/// A line for the shell page to say to a screen reader at once (its alert region,
+/// `assets/shell/a11y.js`): something the window says outside the pages.
+pub fn alert_msg(text: &str) -> Envelope {
+    Envelope::event(
+        "shell.pageMsg",
+        Some(json!({"page": "a11y", "msg": {"alert": text}})),
+    )
+}
+
 /// The top bar's first stop, always there: the window's title.
 pub const TITLE: &str = "title";
 
@@ -175,9 +184,16 @@ pub fn stop_account(stop: &str) -> Option<&str> {
     stop.strip_prefix("account:")
 }
 
-fn ring(accounts: &[String], parts: &[String], chat: bool) -> Ring {
+/// The stop of "Yeniden dene", under the top bar while the window says that a page did not
+/// open: the bar's last stop.
+pub const RETRY: &str = "page-retry";
+
+fn ring(accounts: &[String], parts: &[String], chat: bool, retry: bool) -> Ring {
     let mut bar = vec![Stop::Native(TITLE.into())];
     bar.extend(accounts.iter().map(|a| Stop::Native(account_stop(a))));
+    if retry {
+        bar.push(Stop::Native(RETRY.into()));
+    }
     let mut regions = vec![Region {
         name: "bar".into(),
         stops: bar,
@@ -237,6 +253,9 @@ pub struct Focus {
     /// A chat page got ready and has not been given the keyboard yet: it was not shown then
     /// (the new agent dialog still covered its place).
     composer_wanted: bool,
+    /// The island whose page did not open, while the window says so ([`SHELL`] or [`CHAT`]):
+    /// "Yeniden dene" is a stop.
+    failed: Option<String>,
 }
 
 impl Focus {
@@ -245,11 +264,12 @@ impl Focus {
         let table = KeyTable::builtin(DEFAULT).expect("the default key table is built in");
         Self {
             platform,
-            handover: Handover::new(ring(&[], &[], false), table, platform),
+            handover: Handover::new(ring(&[], &[], false, false), table, platform),
             accounts: Vec::new(),
             parts: Vec::new(),
             chat: false,
             composer_wanted: false,
+            failed: None,
         }
     }
 
@@ -339,9 +359,40 @@ impl Focus {
         self.focus_composer()
     }
 
+    /// The island whose page did not open and the window says so with "Yeniden dene"
+    /// ([`SHELL`] or [`CHAT`]), or none. While it is said the button is the top bar's last
+    /// stop ([`RETRY`]). When it is first said the keyboard goes to the button, unless it is
+    /// in the other page, which works: someone writing there is not interrupted, and reaches
+    /// the button with Tab or F6. When it is no longer said the stop is gone; if the keyboard
+    /// was on it, the title has it until the new page takes it.
+    pub fn set_failed(&mut self, island: Option<&str>) -> Vec<Effect> {
+        if island == self.failed.as_deref() {
+            return vec![];
+        }
+        self.failed = island.map(str::to_string);
+        let mut effects = self.rebuild();
+        if let Some(failed) = island {
+            let elsewhere = self
+                .handover
+                .owner()
+                .on_island()
+                .is_some_and(|at| at != failed);
+            if !elsewhere {
+                effects = self
+                    .handover
+                    .focus_stop(&Stop::Native(RETRY.into()), Entry::First);
+            }
+        }
+        effects
+    }
+
     fn rebuild(&mut self) -> Vec<Effect> {
-        self.handover
-            .set_ring(ring(&self.accounts, &self.parts, self.chat))
+        self.handover.set_ring(ring(
+            &self.accounts,
+            &self.parts,
+            self.chat,
+            self.failed.is_some(),
+        ))
     }
 
     /// A key GPUI dispatched in the window.
@@ -738,6 +789,41 @@ mod tests {
         // A chat opens: the buttons go; the stop that had focus is gone, the title takes it.
         assert_eq!(f.set_accounts(&[]), native(TITLE));
         assert_eq!(f.stops(), [TITLE]);
+    }
+
+    #[test]
+    fn try_again_is_a_stop_while_a_page_did_not_open() {
+        // The shell's page did not open (the window just started: the title has the
+        // keyboard): the button takes it, and is the bar's last stop.
+        let mut f = Focus::new(Platform::Mac);
+        f.start();
+        assert_eq!(f.set_failed(Some(SHELL)), native(RETRY));
+        assert_eq!(f.stops(), [TITLE, RETRY]);
+        assert_eq!(f.owner_name(), RETRY);
+        assert_eq!(f.set_failed(Some(SHELL)), vec![]);
+        assert_eq!(key(&mut f, "shift-tab"), native(TITLE));
+        assert_eq!(key(&mut f, "tab"), native(RETRY));
+        // Tried again: the stop is gone, the title has the keyboard.
+        assert_eq!(f.set_failed(None), native(TITLE));
+        assert_eq!(f.stops(), [TITLE]);
+
+        // A chat's page did not open while the keyboard is in the shell's list: it stays
+        // there, and F6 walks on to the bar, where Tab reaches the button.
+        let mut f = Focus::new(Platform::Mac);
+        f.start();
+        shell_parts(&mut f, &["inbox"]);
+        f.focus_list();
+        assert_eq!(f.owner_name(), "shell:inbox");
+        assert_eq!(f.set_failed(Some(CHAT)), vec![]);
+        assert_eq!(f.owner_name(), "shell:inbox");
+        assert_eq!(f.stops(), [TITLE, RETRY]);
+        // The keyboard on the page that did not open: the button takes it.
+        let mut f = Focus::new(Platform::Mac);
+        f.start();
+        f.set_chat(true);
+        f.focus_composer();
+        assert_eq!(f.owner_name(), "chat");
+        assert_eq!(f.set_failed(Some(CHAT)), native(RETRY));
     }
 
     #[test]
