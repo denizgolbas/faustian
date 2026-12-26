@@ -103,3 +103,16 @@
 .ajanlar .na-modal .opts > .k:has(+ .wt) {
   display: none !important;
 }
+
+/* The dialog's "Ekip" switch (v2's `team`: the agent may message the others and start helpers):
+   nothing takes it yet, so it is not shown until something does. */
+.ajanlar .na-modal .opts > .team,
+.ajanlar .na-modal .opts > .k:has(+ .team) {
+  display: none !important;
+}
+
+/* The dialog foot's "Ajanın adı:" while the shell pane gives no name (the hub names a new chat
+   when it starts it): an empty label is not shown. */
+.ajanlar .na-modal .foot .nm:has(> b:empty) {
+  display: none !important;
+}

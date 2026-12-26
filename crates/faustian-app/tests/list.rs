@@ -200,6 +200,15 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             );
         }
         assert!(shown.iter().any(|b| b.contains("Klasör seç")), "{shown:?}");
+        // Nor the "Ekip" switch, which nothing takes yet, nor an empty "Ajanın adı:".
+        let unwired = in_shell(
+            "return [...document.querySelectorAll('.na-modal .opts > .k, .na-modal .opts > .team, \
+               .na-modal .foot .nm')]\
+               .filter(e => e.offsetParent !== null).map(e => e.textContent.trim())\
+               .filter(t => /Ekip|yardımcı ajan|Ajanın adı/.test(t));"
+                .into(),
+        )?;
+        assert_eq!(unwired, json!([]), "unwired controls are shown");
         assert!(
             shown.iter().any(|b| b.contains("Şuradan devam")),
             "{shown:?}"
