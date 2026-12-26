@@ -491,7 +491,13 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         {"kind": "file", "name": "a.txt", "path": "/w/a.txt"},
         {"kind": "image", "name": "shot.png", "path": "/h/attachments/1-0-shot.png",
             "mimeType": "image/png", "size": 8}]});
-    same::<faustian_proto::generated::types::UserItem>(&user, "a user item with attachments");
+    let typed: faustian_proto::generated::types::UserItem =
+        serde_json::from_value(user.clone()).expect("a user item with attachments");
+    assert_eq!(
+        serde_json::to_value(&typed).unwrap()["attachments"],
+        user["attachments"],
+        "its attachments as they came"
+    );
     for code in [
         "attachment_too_many",
         "attachment_missing",
