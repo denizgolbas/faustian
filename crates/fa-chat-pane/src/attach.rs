@@ -1,14 +1,16 @@
-//! Images the page hands over for the next message: bridge v1's `attach.begin {name, mime,
-//! size}` (a token back), `attach.chunk {token, seq, data}` (base64, in order) and `attach.end
-//! {token}`; `chat.send {attachments: [token…]}` then takes them to the hub as faustiand's
-//! `{name, mimeType, data}` (#449). Kept in memory until they are sent; nothing is written to the
-//! disk here (the hub keeps an image's bytes).
+//! Files the page hands over for the next message (pasted or dropped: a web page cannot know
+//! their path): bridge v1's `attach.begin {name, mime, size}` (a token back), `attach.chunk
+//! {token, seq, data}` (base64, in order) and `attach.end {token}`; `chat.send {attachments:
+//! [token…]}` then takes them to the hub as faustiand's `{name, mimeType, data}` (#449, #470).
+//! Kept in memory until they are sent; nothing is written to the disk here (the hub keeps the
+//! bytes).
 //!
-//! Only what the hub takes as an image: PNG, JPEG, GIF or WebP, at most [`MAX_IMAGE`] bytes, at
-//! most [`MAX_KEPT`] at a time (the hub's own most for one message), at most [`MAX_TOTAL`] bytes
-//! in all (one hub call is one frame of at most 16 MiB of JSON, the base64 in it). A web page
-//! cannot know a dropped file's path, and the hub takes other files only by their path, so they
-//! are not taken.
+//! Any type: the hub takes PNG, JPEG, GIF and WebP as images and any other as a file, each up to
+//! its own most, which it says when it refuses one (`attachment_too_large {max}`); a type it
+//! does not read as a media type it refuses too. One with no type goes as
+//! `application/octet-stream`. Here: at most [`MAX_KEPT`] at a time (the hub's own most for one
+//! message) and at most [`MAX_TOTAL`] bytes in all (one hub call is one frame of at most 16 MiB
+//! of JSON, the base64 in it).
 //!
 //! An image taken off the page (its ✕) is dropped at once when the page says so (`attach.cancel`,
 //! [`Attachments::cancel`]); one whole but not named when a message goes is dropped then
@@ -17,12 +19,6 @@
 use s1_bridge::envelope::{Envelope, ErrorCode};
 use serde_json::{Value, json};
 
-/// The image types faustiand takes (`attachment_bad_type` for the others).
-pub const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-
-/// faustiand's most for an image (`attachment_too_large`): 5 MiB.
-pub const MAX_IMAGE: u64 = 5 * 1024 * 1024;
-
 /// faustiand's most for one message (`attachment_too_many`), and so the most kept here.
 pub const MAX_KEPT: usize = 10;
 
@@ -30,25 +26,24 @@ pub const MAX_KEPT: usize = 10;
 /// under the hub's 16 MiB frame.
 pub const MAX_TOTAL: u64 = 11 * 1024 * 1024;
 
-/// Why an image was not taken: the code the page reads in the reply's message (faustiand's
+/// Why a file was not taken: the code the page reads in the reply's message (faustiand's
 /// names for the same).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refused {
-    BadType,
+    /// More than [`MAX_TOTAL`] bytes on its own.
     TooLarge,
     TooMany,
     /// More than [`MAX_TOTAL`] bytes in all.
     TooMuch,
     /// A token not given, or an image already ended.
     Unknown,
-    /// Out of order, not base64, or more or less than it said.
+    /// Empty, out of order, not base64, or more or less than it said.
     BadData,
 }
 
 impl Refused {
     pub fn code(self) -> &'static str {
         match self {
-            Refused::BadType => "attachment_bad_type",
             Refused::TooLarge => "attachment_too_large",
             Refused::TooMany => "attachment_too_many",
             Refused::TooMuch => "attachment_total_too_large",
@@ -81,14 +76,19 @@ pub struct Attachments {
 }
 
 impl Attachments {
-    /// `attach.begin`: a token for an image of `mime` and `size` bytes.
+    /// `attach.begin`: a token for a file of `mime` (none: `application/octet-stream`) and
+    /// `size` bytes.
     pub fn begin(&mut self, name: &str, mime: &str, size: u64) -> Result<String, Refused> {
-        if !IMAGE_TYPES.contains(&mime) {
-            return Err(Refused::BadType);
+        if size == 0 {
+            return Err(Refused::BadData);
         }
-        if size == 0 || size > MAX_IMAGE {
+        if size > MAX_TOTAL {
             return Err(Refused::TooLarge);
         }
+        let mime = match mime.trim() {
+            "" => "application/octet-stream",
+            m => m,
+        };
         if self.images.len() >= MAX_KEPT {
             return Err(Refused::TooMany);
         }
@@ -310,15 +310,16 @@ mod tests {
     /// still being handed over stays.
     #[test]
     fn the_bytes_kept_have_a_most_and_the_whole_ones_go_with_the_message() {
+        const FIVE: u64 = 5 * 1024 * 1024;
         let mut a = Attachments::default();
-        a.begin("big.png", "image/png", MAX_IMAGE).unwrap();
-        a.begin("big2.png", "image/png", MAX_IMAGE).unwrap();
+        a.begin("big.png", "image/png", FIVE).unwrap();
+        a.begin("big2.png", "image/png", FIVE).unwrap();
         assert_eq!(
-            a.begin("big3.png", "image/png", MAX_IMAGE),
+            a.begin("big3.png", "image/png", FIVE),
             Err(Refused::TooMuch)
         );
         assert_eq!(Refused::TooMuch.code(), "attachment_total_too_large");
-        a.begin("fits.png", "image/png", MAX_TOTAL - 2 * MAX_IMAGE)
+        a.begin("fits.png", "image/png", MAX_TOTAL - 2 * FIVE)
             .unwrap();
         assert_eq!(a.begin("one.png", "image/png", 1), Err(Refused::TooMuch));
 
@@ -335,5 +336,28 @@ mod tests {
         a.drop_ended();
         assert!(a.name(&t2).is_none(), "taken off the page, so dropped");
         assert_eq!(a.name(&going), Some("going.png"), "still being handed over");
+    }
+
+    /// Any type is taken (the hub says what it will not keep); one with no type goes as
+    /// `application/octet-stream`; an empty one, or one larger than all may be, is not.
+    #[test]
+    fn a_file_of_any_type_is_taken() {
+        let mut a = Attachments::default();
+        let whole = |a: &mut Attachments, name: &str, mime: &str| {
+            let t = a.begin(name, mime, 3).unwrap();
+            a.chunk(&t, 0, "AQID").unwrap();
+            a.end(&t).unwrap();
+            t
+        };
+        let pdf = whole(&mut a, "notes.pdf", "application/pdf");
+        let odd = whole(&mut a, "blob", " ");
+        let sent = a.take(&[&pdf, &odd]);
+        assert_eq!(sent[0]["mimeType"], "application/pdf");
+        assert_eq!(sent[1]["mimeType"], "application/octet-stream");
+        assert_eq!(a.begin("empty.txt", "text/plain", 0), Err(Refused::BadData));
+        assert_eq!(
+            a.begin("big.bin", "", MAX_TOTAL + 1),
+            Err(Refused::TooLarge)
+        );
     }
 }
