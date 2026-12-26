@@ -2603,9 +2603,10 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
     r.end(steps, "quit");
 }
 
-/// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder): the hub makes a new
-/// worktree of the folder's repository, with a branch of its own naming (so v2's field for a
-/// branch name is not shown), and the chat works there.
+/// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder; a folder in no
+/// repository has no such choice): the hub makes a new worktree of the folder's repository, with
+/// a branch of its own naming (so v2's field for a branch name is not shown), and the chat works
+/// there; its card names the repository and that branch.
 #[test]
 fn the_dialogs_new_worktree_is_where_the_chat_works() {
     let s = Scratch::new();
@@ -2626,6 +2627,8 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
     };
     git(&["init", "-q"]);
     git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    let plain = s.work().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let steps = (|| {
@@ -2648,7 +2651,23 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         )?;
         assert_eq!(pressed, "pressed");
         r.event("pick_folder", after)?;
+        // A folder in no repository first: no "Çalışma yeri" (a worktree is of a repository).
+        r.call("folder.pick", json!({"path": plain.display().to_string()}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+                "text": "plain", "timeout_ms": 10000}),
+        )?;
+        let wt = shell("return !!document.querySelector('.na-modal .opts > .wt');")?;
+        assert_eq!(
+            wt, false,
+            "a folder in no repository offers no new worktree"
+        );
         r.call("folder.pick", json!({"path": repo.display().to_string()}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .opts > .wt", "timeout_ms": 10000}),
+        )?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
@@ -2683,6 +2702,20 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         drawn(&r, "echo: burada")?;
         let branches = git(&["branch", "--list", "faustian/*"]);
         assert!(branches.contains("faustian/repo-"), "{branches}");
+        // Its card names the repository and the worktree's branch.
+        let chip = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .chead .chips",
+                    "until": "const c = [...document.querySelectorAll('#root .ajan .chead .chips .chip')]\
+                       .map(c => c.textContent).find(t => t.includes('faustian/repo-')); return c || null;",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the card does not name the worktree's branch: {e}"))?;
+        assert!(
+            chip["text"].as_str().is_some_and(|t| t.starts_with("repo")),
+            "{chip}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
