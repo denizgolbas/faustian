@@ -2079,13 +2079,17 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         chat(&r, "merhaba")?;
-        // A single account: nowhere to hand the chat to, no "Devret" (handover.js, app.css).
+        // A single account: nowhere to hand the chat to, no "Devret" (handover.js, app.css). The
+        // chat's header is drawn first (the shell's page may draw it after the chat's page is
+        // ready), then its "Devret" is hidden.
         let devret = r.call(
-            "island.eval",
-            json!({"island": "shell", "js": "const b = [...document.querySelectorAll('#root .ajan .chead button')] \
-                .find((b) => b.textContent.trim() === 'Devret'); return b ? getComputedStyle(b).display : 'not drawn';"}),
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root",
+                "until": "const b = [...document.querySelectorAll('#root .ajan .chead button')] \
+                    .find((b) => b.textContent.trim() === 'Devret'); return b ? getComputedStyle(b).display : null;",
+                "timeout_ms": 20000}),
         )?;
-        assert_eq!(devret, "none");
+        assert_eq!(devret["text"], "none", "{devret}");
         // The panel opens on "Değişiklikler" (the app's `compat.js`; v2's "Önizleme" has
         // nothing behind it and is hidden).
         let none = r.call(
@@ -2578,10 +2582,36 @@ fn the_panes_wiring_works_in_the_window() {
             foot["ws"], "pre-line",
             "the command stays on a line of its own: {foot}"
         );
+        let closed = r.seq()?;
         shell(
             "[...document.querySelectorAll('button')]\
                .find(b => b.textContent.trim() === 'Vazgeç').click(); return 'ok';",
         )?;
+        // The dialog took the chat's place; once that is given back, the chat's page has its size
+        // again before its menu opens (a menu placed before the page is resized stays where it
+        // was: on Linux the resize comes a moment later).
+        let mut at = closed;
+        let slot = loop {
+            let done = r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 20000}),
+            )?;
+            at = done["event"]["seq"]
+                .as_u64()
+                .ok_or("an event without its seq")?;
+            let slot = done["event"]["data"]["slot"].clone();
+            if !slot.is_null() {
+                break slot;
+            }
+        };
+        r.call(
+            "island.wait_for",
+            json!({"selector": "body", "until": format!(
+                "return Math.abs(innerWidth - {}) < 2 && Math.abs(innerHeight - {}) < 2 || null;",
+                slot["w"], slot["h"]),
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the chat's page is not of its place's size {slot}: {e}"))?;
 
         // A model picked from the chat page's settings pill reaches the agent.
         r.call(
@@ -3289,7 +3319,9 @@ fn a_team_agents_message_waits_saying_who_sent_it_and_without_its_up_arrow() {
             ))
             .map_err(|e| format!("agent.start: {e}"))
         };
-        let a = start(&folder, "slow")?;
+        // Its slow turn starts once its chat is shown (below): the stand-in streams for 30 s at
+        // most, and a slow machine takes a part of that to show it.
+        let a = start(&folder, "merhaba")?;
         let (key, name) = (
             a["chat"].as_str().unwrap_or("").to_string(),
             a["nickname"].as_str().unwrap_or("").to_string(),
@@ -3310,6 +3342,8 @@ fn a_team_agents_message_waits_saying_who_sent_it_and_without_its_up_arrow() {
         ))?;
         assert_eq!(shown, "shown");
         r.event("chat_ready", after)?;
+        drawn(&r, "echo: merhaba")?;
+        send(&r, "slow")?;
         drawn(&r, "slow line 1")?;
 
         let b = start(
@@ -3348,10 +3382,13 @@ fn a_team_agents_message_waits_saying_who_sent_it_and_without_its_up_arrow() {
         )
         .map_err(|e| format!("the user's message has no ↑ beside the agent's: {e}"))?;
 
-        // Stopped: the agent's message goes in a turn of its own; its line says who sent it.
+        // Stopped: the agent's message goes in a turn of its own; its line says who sent it. (On a
+        // slow machine the slow turn may have ended by itself by now: what waited goes all the
+        // same.)
         r.call(
-            "island.click",
-            json!({"selector": "#go[data-act=\"cancel\"]"}),
+            "island.eval",
+            json!({"js": "const b = document.querySelector('#go[data-act=\"cancel\"]'); \
+                if (!b) return 'ended'; b.click(); return 'stopped';"}),
         )?;
         r.call(
             "island.wait_for",
