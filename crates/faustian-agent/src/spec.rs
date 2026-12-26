@@ -155,8 +155,8 @@ pub fn account_dir(root: &Path, id: &str) -> PathBuf {
 /// (`{id, label, tool, toolName, signedIn, signIn?, plan?}`). Signed in: its own `.claude.json`
 /// has an `oauthAccount` (what `/login` writes); of it only `planDisplayName` is returned, as
 /// `plan` (at most 30 characters; v2's usage.js reads the same). One not signed in says how:
-/// `signIn: {command, then}`, the command to paste in a terminal ([`sign_in_command`]) and what
-/// to type in it after (`/login`).
+/// `signIn: {command, then?}`, the command to paste in a terminal ([`sign_in_command`]) and what
+/// to type in it after (`/login`; none in a fresh folder, [`sign_in_then`]).
 pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
     let mut ids: Vec<String> = std::fs::read_dir(root.join("accounts"))
         .into_iter()
@@ -173,8 +173,11 @@ pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
             let signed_in = signed_in(&dir);
             let mut row = serde_json::json!({"id": id, "label": id, "tool": "claude", "toolName": "Claude Code", "signedIn": signed_in});
             if !signed_in {
-                row["signIn"] =
-                    serde_json::json!({"command": sign_in_command(&dir), "then": "/login"});
+                let mut how = serde_json::json!({"command": sign_in_command(&dir)});
+                if let Some(then) = sign_in_then(&dir) {
+                    how["then"] = serde_json::json!(then);
+                }
+                row["signIn"] = how;
             }
             if let Some(plan) = plan(&dir) {
                 row["plan"] = serde_json::json!(plan);
@@ -202,18 +205,36 @@ fn plan(dir: &Path) -> Option<String> {
     (!p.is_empty()).then(|| p.chars().take(30).collect())
 }
 
-/// How to sign in once with the account folder `dir`: the command for a terminal.
+/// What to type in Claude Code, once it is open with the account folder `dir`, to sign in:
+/// `/login` when it has been run with that folder before, none when the folder is fresh (its
+/// `.claude.json` is not there, or says neither `hasCompletedOnboarding` nor an
+/// `oauthAccount`): Claude Code then opens on its sign-in by itself.
+pub fn sign_in_then(dir: &Path) -> Option<&'static str> {
+    let seen = std::fs::read(dir.join(".claude.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| {
+            v["hasCompletedOnboarding"] == true
+                || v.get("oauthAccount").is_some_and(|a| !a.is_null())
+        });
+    seen.then_some("/login")
+}
+
+/// How to sign in once with the account folder `dir`: the command for a terminal, then
+/// "then type /login" where it is needed ([`sign_in_then`]).
 pub fn sign_in_hint(dir: &Path) -> String {
     let c = sign_in_command(dir);
-    if cfg!(windows) {
-        format!("{c}   (PowerShell), then type /login")
-    } else {
-        format!("{c}   then type /login")
+    let shell = if cfg!(windows) { "   (PowerShell)" } else { "" };
+    match sign_in_then(dir) {
+        Some(then) if cfg!(windows) => format!("{c}{shell}, then type {then}"),
+        Some(then) => format!("{c}   then type {then}"),
+        None => format!("{c}{shell}"),
     }
 }
 
 /// The command that starts Claude Code with the account folder `dir`, to paste as it is in a
-/// terminal (PowerShell on Windows); `/login` is typed in it after. The folder is quoted.
+/// terminal (PowerShell on Windows); `/login` is typed in it after where it is needed
+/// ([`sign_in_then`]). The folder is quoted.
 pub fn sign_in_command(dir: &Path) -> String {
     let d = dir.display().to_string();
     if cfg!(windows) {
@@ -686,12 +707,29 @@ mod tests {
 
     #[test]
     fn the_sign_in_hint_names_the_folder_and_login() {
-        let dir = Path::new("/data/accounts/claude");
-        let h = sign_in_hint(dir);
+        // A fresh folder: Claude Code opens on its sign-in by itself, nothing to type.
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("accounts/claude");
+        std::fs::create_dir_all(&dir).unwrap();
+        let h = sign_in_hint(&dir);
         assert!(h.contains("CLAUDE_CONFIG_DIR"), "{h}");
         assert!(h.contains(&dir.display().to_string()), "{h}");
-        assert!(h.contains("/login"), "{h}");
-        assert!(!signed_in(dir), "no folder, no sign-in");
+        assert!(!h.contains("/login"), "{h}");
+        assert_eq!(sign_in_then(&dir), None);
+        assert!(!signed_in(&dir), "no sign-in");
+        // Claude Code was run with it before (signed out since): `/login` is typed in it.
+        std::fs::write(
+            dir.join(".claude.json"),
+            r#"{"hasCompletedOnboarding": true}"#,
+        )
+        .unwrap();
+        assert_eq!(sign_in_then(&dir), Some("/login"));
+        let h = sign_in_hint(&dir);
+        assert!(h.contains("then type /login"), "{h}");
+        assert!(!signed_in(&dir), "run, not signed in");
+        // Run once but left before its set-up ended: it opens on it again.
+        std::fs::write(dir.join(".claude.json"), r#"{"numStartups": 1}"#).unwrap();
+        assert_eq!(sign_in_then(&dir), None);
     }
 
     #[test]
@@ -722,6 +760,12 @@ mod tests {
         assert!(list_accounts(root).is_empty());
         std::fs::create_dir_all(root.join("accounts/work")).unwrap();
         std::fs::create_dir_all(root.join("accounts/claude")).unwrap();
+        std::fs::create_dir_all(root.join("accounts/old")).unwrap();
+        std::fs::write(
+            root.join("accounts/old/.claude.json"),
+            r#"{"hasCompletedOnboarding": true}"#,
+        )
+        .unwrap();
         std::fs::create_dir_all(root.join("accounts/bad name")).unwrap();
         std::fs::write(root.join("accounts/stray.txt"), "x").unwrap();
         std::fs::write(
@@ -731,16 +775,23 @@ mod tests {
         .unwrap();
         let a = list_accounts(root);
         let ids: Vec<&str> = a.iter().map(|v| v["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["claude", "work"]);
+        assert_eq!(ids, ["claude", "old", "work"]);
         assert_eq!(a[0]["signedIn"], true);
-        assert_eq!(a[1]["signedIn"], false);
+        assert_eq!(a[2]["signedIn"], false);
         assert!(a[0].get("signIn").is_none(), "signed in: nothing to do");
         let work = account_dir(root, "work");
         assert_eq!(
-            a[1]["signIn"],
-            serde_json::json!({"command": sign_in_command(&work), "then": "/login"})
+            a[2]["signIn"],
+            serde_json::json!({"command": sign_in_command(&work)}),
+            "a fresh folder: Claude Code opens on its sign-in, nothing to type"
         );
-        let c = a[1]["signIn"]["command"].as_str().unwrap();
+        // Claude Code was run with it before: `/login` is typed in it.
+        assert_eq!(a[1]["signedIn"], false);
+        assert_eq!(
+            a[1]["signIn"],
+            serde_json::json!({"command": sign_in_command(&account_dir(root, "old")), "then": "/login"})
+        );
+        let c = a[2]["signIn"]["command"].as_str().unwrap();
         assert!(
             c.contains(&*work.to_string_lossy()) && c.contains("claude"),
             "{c}"
