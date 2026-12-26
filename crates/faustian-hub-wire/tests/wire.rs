@@ -417,7 +417,15 @@ async fn hub_metrics_lists_per_client_queue_bytes() {
     assert_eq!(i["capBytes"], 8 * MIB);
     assert_eq!(i["framing"], "ndjson");
     assert_eq!(m["totals"]["clients"], 3);
-    assert_eq!(m["totals"]["queueBytes"].as_u64().unwrap(), q);
+    // The total is every client's queue: the asker's may still count a few hundred bytes in
+    // flight (a piece it has read, whose write the hub's writer has not marked done yet; seen on
+    // Windows).
+    let all: u64 = clients
+        .iter()
+        .map(|c| c["queueBytes"].as_u64().unwrap())
+        .sum();
+    assert_eq!(m["totals"]["queueBytes"].as_u64().unwrap(), all, "{m}");
+    assert!(all - q < 64 * 1024, "{m}");
     idle.close().await;
     asker.close().await;
     hub.stop();
