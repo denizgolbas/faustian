@@ -434,6 +434,35 @@ async fn a_chat_handed_over_with_a_summary_says_who_wrote_it() {
         "nothing asked of a chat at its limit"
     );
 
+    // Its agent gone: the new chat summarizes the transcript, and the old chat's words in it
+    // ("exit") are no cue for the stand-in: the new chat's agent answers and lives on.
+    let (failed, failed_name) = start("hello").await;
+    c.call_raw("chat.send", json!({"chat": failed, "text": "exit"}))
+        .await
+        .unwrap();
+    page_until(&c, &failed, |p| p["meta"]["state"] == "failed").await;
+    let r = hand(&failed, "summary").await.unwrap();
+    let new = r["chat"].as_str().unwrap().to_string();
+    let way = notice_of(&c, &new, "handover_way").await;
+    assert_eq!(
+        way["args"],
+        json!({"way": "summary_by_next", "reason": "failed", "name": failed_name})
+    );
+    let first = first_message(&c, &new).await;
+    assert!(first.contains("USER: exit"), "{first}");
+    let page = page_until(&c, &new, |p| p["meta"]["state"] == "idle").await;
+    assert!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["kind"] == "agent"
+                && i["text"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with("echo: You are taking over"))),
+        "{page}"
+    );
+
     // At work: a summary waits for its turn to end; refused, saying so.
     let (busy, _) = start("hello").await;
     c.call_raw("chat.send", json!({"chat": busy, "text": "slow"}))

@@ -2,7 +2,8 @@
 //! and pasted ones by their bytes (`{name?, mimeType?, data}`, as a page that knows no path
 //! gives them). Pasted bytes are kept under the hub's data root (`<root>/attachments/`): an
 //! image of a type the agents take as an image (PNG, JPEG, GIF, WebP; at most [`MAX_IMAGE`]),
-//! anything else as a file (at most [`MAX_FILE`]). The message's user item says each
+//! anything else as a file (at most [`MAX_FILE`]; a bigger one goes only by its path), kept
+//! private and never executable. The message's user item says each
 //! attachment (`attachments: [{kind, name, path, mimeType?, size?}]`) and is saved with the
 //! chat. To the agent they go as ACP content blocks beside the text: a file as a
 //! `resource_link`, an image as an `image` block (as a `resource_link` to its kept file when
@@ -29,9 +30,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The most a pasted image may be (its bytes): 5 MiB, as the model takes.
 pub const MAX_IMAGE: usize = 5 * 1024 * 1024;
-/// The most a pasted file that is no image may be (its bytes): 10 MiB, so that one fits a
-/// frame of the hub's wire with its base64.
-pub const MAX_FILE: usize = 10 * 1024 * 1024;
+/// The most a pasted file that is no image may be (its bytes): 5 MiB, as an image; a bigger
+/// one goes only by its path.
+pub const MAX_FILE: usize = 5 * 1024 * 1024;
 /// The most attachments a message may have.
 pub const MAX_COUNT: usize = 10;
 /// The image types the agents take.
@@ -281,7 +282,12 @@ fn keep(root: &Path, name: &str, ext: &str, bytes: &[u8]) -> std::io::Result<Pat
         .map_or(0, |d| d.as_millis());
     let n = N.fetch_add(1, Ordering::Relaxed);
     let path = dir.join(format!("{ms}-{n}-{stem}.{ext}"));
-    std::fs::write(&path, bytes)?;
+    // Only the user may read it, and nobody may run it: it is bytes a page handed over.
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    std::io::Write::write_all(&mut open.open(&path)?, bytes)?;
     Ok(path)
 }
 

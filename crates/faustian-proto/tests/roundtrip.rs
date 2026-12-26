@@ -221,6 +221,12 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         &serde_json::json!({"nickname": "Helper", "state": "idle", "team": true}),
         "a team meta",
     );
+    // Its waiting messages say how many attachments each has.
+    same::<ChatMeta>(
+        &serde_json::json!({"nickname": "Helper", "state": "running",
+            "queued": ["plain", "with"], "queuedAttachments": [0, 2]}),
+        "a meta whose waiting message has attachments",
+    );
     // A chat waiting on a permission question says which.
     let asking = serde_json::json!({"key": "hub:2", "nickname": "Docs", "state": "permission",
         "waitingPermission": true, "permission": {"title": "Run ls", "item": "i-7"}});
@@ -497,7 +503,9 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             .unwrap()
             .args
             .iter()
-            .any(|a| a.name == "attachments" && a.description.contains("at most 10 MiB")),
+            .any(|a| a.name == "attachments"
+                && a.description
+                    .contains("at most 5 MiB; a bigger one goes only by its path")),
         "the limit of a pasted file is said"
     );
     let eleven: Vec<serde_json::Value> = (0..11)
