@@ -2812,6 +2812,113 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
     r.end(steps, "quit");
 }
 
+/// A message another agent of the team sent waits in the chat's queue saying who sent it
+/// ("Sırada · <name>", the hub's `queuedFrom`), with no ↑ (`queuedSteerable` false: it goes in a
+/// turn of its own); the user's beside it keeps its ↑. Once it goes, its line in the chat says who
+/// sent it.
+#[test]
+fn a_team_agents_message_waits_saying_who_sent_it_and_without_its_up_arrow() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // The stand-in takes messages into a running turn only in a folder named so.
+    let folder = s.work().join("can-steer");
+    std::fs::create_dir_all(&folder).unwrap();
+    let other = s.work().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        let start = |folder: &std::path::Path, prompt: &str| {
+            rt.block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": folder.display().to_string(),
+                    "prompt": prompt, "team": true}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))
+        };
+        let a = start(&folder, "slow")?;
+        let (key, name) = (
+            a["chat"].as_str().unwrap_or("").to_string(),
+            a["nickname"].as_str().unwrap_or("").to_string(),
+        );
+        assert!(!key.is_empty() && !name.is_empty(), "{a}");
+        // Shown from the list.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l1 .nm", "text": name,
+                "timeout_ms": 20000}),
+        )?;
+        let after = r.seq()?;
+        let shown = shell(&format!(
+            "const it = [...document.querySelectorAll('#root .ajan .list .it')]\
+               .find(i => i.querySelector('.l1 .nm').textContent === {}); \
+             if (!it) return 'none'; it.click(); return 'shown';",
+            json!(name)
+        ))?;
+        assert_eq!(shown, "shown");
+        r.event("chat_ready", after)?;
+        drawn(&r, "slow line 1")?;
+
+        let b = start(
+            &other,
+            &format!(
+                "team-call send_message {}",
+                json!({"chat": key, "text": "selam"})
+            ),
+        )?;
+        let sender = b["nickname"].as_str().unwrap_or("").to_string();
+        assert!(!sender.is_empty(), "{b}");
+        let line = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#queue .q", "text": "selam", "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the team message does not wait: {e}"))?;
+        let said = line["text"].as_str().unwrap_or("");
+        assert!(said.contains(&format!("Sırada · {sender}")), "{said}");
+        let ups = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#queue .q button[data-act=\"steerQueued\"]').length;"}),
+        )?;
+        assert_eq!(ups, 0, "no ↑ on another agent's message");
+
+        // The user's own, beside it, has its ↑.
+        send(&r, "araya gir")?;
+        r.call(
+            "island.wait_for",
+            json!({"until": "const q = [...document.querySelectorAll('#queue .q')]; \
+                return q.length === 2 \
+                  && !q[0].querySelector('button[data-act=\"steerQueued\"]') \
+                  && !!q[1].querySelector('button[data-act=\"steerQueued\"]') \
+                  && !q[1].querySelector('.from') || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the user's message has no ↑ beside the agent's: {e}"))?;
+
+        // Stopped: the agent's message goes in a turn of its own; its line says who sent it.
+        r.call(
+            "island.click",
+            json!({"selector": "#go[data-act=\"cancel\"]"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .user time b", "text": sender, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("its line does not say who sent it: {e}"))?;
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The home has one card in the new agent dialog, v2's "Ev klasörü": the app's folder (now the
 /// home) is not listed again as a card of the home's name, nor the home the hub knows once a chat
 /// worked there, nor the home picked with "Klasör seç…" (that picks "Ev klasörü"). The dialog
