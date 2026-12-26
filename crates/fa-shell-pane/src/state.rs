@@ -895,8 +895,14 @@ pub enum Ask {
     /// (`resumeOther`). The page's account menu opens (`assets/shell/handover.js`); nothing is
     /// handed over until the user picks one there.
     Handover(String),
-    /// The account picked in that menu (`handoverTo {chat, account}`, the app's own message).
-    HandoverTo { chat: String, account: String },
+    /// The account picked in that menu and how (`handoverTo {chat, account, way}`, the app's
+    /// own message): `way` "summary" (the old chat's agent writes a handover note) or
+    /// "transcript" (the hub's default, the conversation as it is); none for another word.
+    HandoverTo {
+        chat: String,
+        account: String,
+        way: Option<String>,
+    },
     /// A file row of the right panel's "Değişiklikler" clicked (v2's `openFile {chat, path}`;
     /// no editor in the app): the chat shows the card of its last change.
     OpenFile { chat: String, path: String },
@@ -977,7 +983,11 @@ pub fn ask(m: &Value) -> Ask {
                     _ => Ask::Nothing,
                 },
                 Some("handoverTo") => match (text(&a["chat"]), text(&a["account"])) {
-                    (Some(chat), Some(account)) => Ask::HandoverTo { chat, account },
+                    (Some(chat), Some(account)) => Ask::HandoverTo {
+                        chat,
+                        account,
+                        way: text(&a["way"]).filter(|w| w == "summary" || w == "transcript"),
+                    },
                     _ => Ask::Nothing,
                 },
                 Some("newEarlier") => match text(&a["account"]) {

@@ -1013,6 +1013,91 @@ fn handing_a_chat_over_shows_it_and_asks_for_its_account_menu() {
     );
 }
 
+/// The hand-over menu asks how (v2's "Özetle" / "Dökümle"): it is told the chat's name (its
+/// agent writes the summary) and whether it is at work (a summary is not written then); the way
+/// picked goes to `chat.handover`, also for a closed chat opened again first.
+#[test]
+fn the_way_picked_in_the_handover_menu_goes_to_chat_handover() {
+    let answer = json!({"accounts": [
+        {"id": "work", "signedIn": true},
+        {"id": "home", "signedIn": true},
+    ]});
+    let menu_of = |p: &mut ShellPane| {
+        let out = p.on_page(&area(
+            json!({"op": "act", "act": "handover", "chat": "hub:3"}),
+        ));
+        let out = p.on_hub(HubIn::Reply {
+            tag: calls(&out)[0].tag.unwrap(),
+            result: Ok(answer.clone()),
+        });
+        page_msg(&out)
+    };
+    // Running: at work.
+    let mut p = showing();
+    let menu = menu_of(&mut p);
+    assert_eq!(
+        (&menu["name"], &menu["busy"]),
+        (&json!("Chat 3"), &json!(true))
+    );
+    // Idle with a message waiting: still at work.
+    let mut c = summary();
+    c["state"] = json!("idle");
+    c["queued"] = json!(1);
+    p.on_hub(HubIn::List(vec![c.clone()]));
+    assert_eq!(menu_of(&mut p)["busy"], true);
+    c["queued"] = json!(0);
+    p.on_hub(HubIn::List(vec![c]));
+    assert_eq!(menu_of(&mut p)["busy"], false);
+
+    let out = p.on_page(&area(
+        json!({"op": "handoverTo", "chat": "hub:3", "account": "home", "way": "summary"}),
+    ));
+    assert_eq!(
+        (calls(&out)[0].op, &calls(&out)[0].args),
+        (
+            "chat.handover",
+            &json!({"chat": "hub:3", "account": "home", "way": "summary"})
+        )
+    );
+    let out = p.on_page(&area(
+        json!({"op": "handoverTo", "chat": "hub:3", "account": "home", "way": "transcript"}),
+    ));
+    assert_eq!(
+        calls(&out)[0].args,
+        json!({"chat": "hub:3", "account": "home", "way": "transcript"})
+    );
+
+    // A closed chat: opened again, then handed over the way picked.
+    p.on_hub(HubIn::List(vec![]));
+    let tag = p
+        .on_page(&area(json!({"op": "route", "route": "history"})))
+        .iter()
+        .find_map(|o| match o {
+            Out::Hub(c) if c.op == "chats.history" => c.tag,
+            _ => None,
+        })
+        .unwrap();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!([closed()])),
+    });
+    let out = p.on_page(&area(
+        json!({"op": "handoverTo", "chat": "hub:3", "account": "home", "way": "summary"}),
+    ));
+    assert_eq!(calls(&out)[0].op, "chat.resume");
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:3", "state": "idle"})),
+    });
+    assert_eq!(
+        (calls(&out)[0].op, &calls(&out)[0].args),
+        (
+            "chat.handover",
+            &json!({"chat": "hub:3", "account": "home", "way": "summary"})
+        )
+    );
+}
+
 #[test]
 fn resuming_an_open_chat_shows_it_without_the_hub() {
     let mut p = showing();
@@ -1154,9 +1239,25 @@ fn the_host_row_menus_names_and_a_rows_continue_are_carried_out() {
         a(json!({"op": "handoverTo", "chat": "hub:3", "account": "home"})),
         Ask::HandoverTo {
             chat: "hub:3".into(),
-            account: "home".into()
+            account: "home".into(),
+            way: None,
         }
     );
+    for (way, read) in [
+        ("summary", Some("summary")),
+        ("transcript", Some("transcript")),
+        ("other", None),
+    ] {
+        assert_eq!(
+            a(json!({"op": "handoverTo", "chat": "hub:3", "account": "home", "way": way})),
+            Ask::HandoverTo {
+                chat: "hub:3".into(),
+                account: "home".into(),
+                way: read.map(String::from),
+            },
+            "{way}"
+        );
+    }
     assert_eq!(
         a(json!({"op": "handoverTo", "chat": "hub:3"})),
         Ask::Nothing

@@ -8,3 +8,7 @@
 .fa-handover .fa-h-dot { flex: none; font-size: 10px; }
 .fa-handover .fa-h-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fa-handover .fa-h-why { flex: none; font-size: 11px; color: var(--tx3); }
+/* The second step's two ways: the hint under the name, wrapped. */
+.fa-handover .o.fa-h-way { flex-direction: column; align-items: flex-start; gap: 1px; }
+.fa-handover .o.fa-h-way .fa-h-name { flex: none; max-width: 100%; }
+.fa-handover .o.fa-h-way .fa-h-why { flex: none; white-space: normal; }
