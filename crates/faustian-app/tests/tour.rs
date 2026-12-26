@@ -49,8 +49,16 @@ fn text_in(d: &Driven, island: &str, selector: &str, text: &str) -> Result<Strin
 }
 
 /// A message typed into the composer and sent; waits for `answer` on the page and the turn's
-/// end.
+/// end. (Once the composer is in view: a chat shown again after another view may be laid out
+/// a moment later, on Linux.)
 fn say(d: &Driven, text: &str, answer: &str) -> Result<(), String> {
+    until_in(
+        d,
+        "chat",
+        "(() => { const i = document.getElementById('input'); if (!i) return false; \
+           const r = i.getBoundingClientRect(); \
+           return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; })()",
+    )?;
     d.call("island.type", json!({"selector": "#input", "text": text}))?;
     d.call("island.click", json!({"selector": "#go"}))?;
     text_in(d, "chat", "#log", answer)?;
@@ -1537,6 +1545,16 @@ fn from_a_bare_computer(w: &Words) {
                     "{step}"
                 );
                 text_in(d, "shell", "#fa-alert", "Claude Code kurulmalı")?;
+                // Its "Kopyala", named by what it copies, takes Enter (a focused button's
+                // click), and a reader is told it copied.
+                assert_eq!(
+                    d.shell(
+                        "const b = document.querySelector('.na-modal .fa-setup-step button.copy'); \
+                         if (!b) return null; b.focus(); b.click(); return b.getAttribute('aria-label');"
+                    )?,
+                    "Komutu kopyala"
+                );
+                text_in(d, "shell", "#fa-live", "Kopyalandı")?;
                 assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
                 d.there("shell", "body:not(:has(.na-modal:not([hidden])))")?;
             }

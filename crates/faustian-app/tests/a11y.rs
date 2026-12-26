@@ -1145,6 +1145,44 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
 /// request for a summary at a handover) carries whose it is before its time: a reader gets it
 /// by that name, not as the user's. The stand-in makes no such message, so the test draws one
 /// as v2 draws it, beside a real one of the user's.
+/// An account's card in the new agent dialog, once its agents said how much of its rate limit
+/// is used (the stand-in's "rate-warning": the 5-hour window, 80%): a reader hears its bars with
+/// what they are of, not bare numbers, and none for what was not said (the week).
+#[test]
+fn an_account_cards_bars_are_said_with_what_they_are_of() {
+    driven(|d| {
+        d.start_chat()?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "rate-warning"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "echo: rate-warning", "timeout_ms": WAIT_MS}),
+        )?;
+        d.shell(
+            "const b = [...document.querySelectorAll('#root .inbox button')]\
+               .find((x) => x.textContent.includes('Yeni ajan')); b.focus(); b.click(); return true;",
+        )?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .nacc .b", "text": "%80",
+                "timeout_ms": WAIT_MS}),
+        )?;
+        let name = d.shell(
+            "return document.querySelector('.na-modal .nacc').getAttribute('aria-label');",
+        )?;
+        let name = name.as_str().unwrap_or_default();
+        assert!(
+            name.contains("5 saat %80") && !name.contains("hafta") && name.contains("Boşta"),
+            "{name}"
+        );
+        d.shell(&press("Escape", "Escape", ""))?;
+        Ok(())
+    });
+}
+
 /// A question of the page's (v2's own box for "are you sure": deleting a chat, closing one
 /// whose agent is at work) for a keyboard and a reader: it is an alert dialog named by its
 /// title and described by the text under it, so both are said when it opens; focus goes into

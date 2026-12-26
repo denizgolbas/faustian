@@ -74,6 +74,10 @@ pub struct Account {
     /// `resetsAt` (ms) when its agent said when it opens.
     pub limit: bool,
     pub resets_at: Option<i64>,
+    /// `rateLimit {status, type?, utilization?, resetsAt?, seenAt}`: what its agents last said
+    /// of its rate limit (none read from the service; `allowed` again, without `utilization`,
+    /// once its reset has passed).
+    pub rate_limit: Option<Value>,
 }
 
 /// A `[{value, name}]` list of choices: those with a string value (named by it when nameless).
@@ -112,7 +116,59 @@ impl Account {
             level: s("level").unwrap_or_default(),
             limit: row["limit"] == true,
             resets_at: row["resetsAt"].as_i64().filter(|_| row["limit"] == true),
+            rate_limit: row
+                .get("rateLimit")
+                .filter(|r| r["status"].is_string())
+                .cloned(),
         })
+    }
+
+    /// At its usage limit: its last turn stopped there, or its agents said the rate limit
+    /// refuses (`rateLimit.status: "rejected"`).
+    pub fn full(&self) -> bool {
+        self.limit
+            || self
+                .rate_limit
+                .as_ref()
+                .is_some_and(|r| r["status"] == "rejected")
+    }
+
+    /// When its usage limit opens (ms), as its agent said: the stopped turn's, else the rate
+    /// limit's; none while it is not full.
+    pub fn opens(&self) -> Option<i64> {
+        if !self.full() {
+            return None;
+        }
+        self.resets_at.or_else(|| {
+            self.rate_limit
+                .as_ref()
+                .and_then(|r| r["resetsAt"].as_i64())
+        })
+    }
+
+    /// The use its agents last said, as v2's bars read it: `{h5, week, windows, usageSeen}`,
+    /// the percent used of the 5-hour window, of the week (`seven_day…`) or of another
+    /// (`windows: [{type, percent}]`), and when it was said (ms). All null (and no window)
+    /// without a `utilization`: then nothing is known of the use.
+    pub fn usage(&self) -> Value {
+        let mut out = json!({ "h5": null, "week": null, "windows": [], "usageSeen": null });
+        let Some(r) = &self.rate_limit else {
+            return out;
+        };
+        let Some(u) = r["utilization"].as_f64().filter(|u| u.is_finite()) else {
+            return out;
+        };
+        let percent = (u * 100.0).round().clamp(0.0, 999.0) as u64;
+        let kind = r["type"].as_str().unwrap_or("");
+        if kind == "five_hour" {
+            out["h5"] = json!(percent);
+        } else if kind.starts_with("seven_day") {
+            out["week"] = json!(percent);
+        } else {
+            out["windows"] = json!([{ "type": kind, "percent": percent }]);
+        }
+        out["usageSeen"] = r["seenAt"].clone();
+        out
     }
 
     /// The rows of an `accounts.list` answer (`{accounts: [...]}` or the array itself).
@@ -550,8 +606,10 @@ impl Shell {
     /// goes to `agent.start` ([`Ask::StartWith`]). `model` is the current one's name, as v2's
     /// chip and card say it.
     /// The accounts the hand-over menu offers a chat of account `own`: every other one, as
-    /// `{id, name, color, off, opens}`. `off` says why one cannot be picked: `"signedOut"`, or
-    /// `"limit"` at its usage limit (`opens`: when it opens, if the hub knows); null when it can.
+    /// `{id, name, color, off, opens, h5, week}`. `off` says why one cannot be picked:
+    /// `"signedOut"`, or `"limit"` at its usage limit ([`Account::full`]; `opens`: when it opens,
+    /// if the hub knows); null when it can. `h5`, `week`: the percent of its 5-hour window and
+    /// of its week used, as its agents last said ([`Account::usage`]); null when unknown.
     pub fn handover_accounts(&self, own: &str) -> Vec<Value> {
         self.accounts
             .iter()
@@ -559,17 +617,20 @@ impl Shell {
             .map(|a| {
                 let off = if a.signed_in == Some(false) {
                     json!("signedOut")
-                } else if a.limit {
+                } else if a.full() {
                     json!("limit")
                 } else {
                     Value::Null
                 };
+                let usage = a.usage();
                 json!({
                     "id": a.id,
                     "name": a.label.clone().unwrap_or_else(|| a.id.clone()),
                     "color": CLAUDE_COLOR,
                     "off": off,
-                    "opens": a.resets_at,
+                    "opens": a.opens(),
+                    "h5": usage["h5"],
+                    "week": usage["week"],
                 })
             })
             .collect()
@@ -595,7 +656,7 @@ impl Shell {
                     .map(|m| m["name"].clone())
                     .or_else(|| (!current.is_empty()).then(|| json!(current)))
                     .unwrap_or(Value::Null);
-                json!({
+                let mut row = json!({
                     "id": id, "tool": tool, "label": label,
                     "plan": a.and_then(|a| a.plan.clone()).unwrap_or_default(),
                     "signedIn": signed.unwrap_or(true), "read": signed.is_some(),
@@ -607,12 +668,17 @@ impl Shell {
                     "level": a.map(|a| a.level.clone()).unwrap_or_default(),
                     // At its limit: v2's card says "Limit doldu" and when it opens, and the
                     // dialog picks another account first.
-                    "full": a.is_some_and(|a| a.limit),
-                    "opens": a.and_then(|a| a.resets_at),
+                    "full": a.is_some_and(Account::full),
+                    "opens": a.and_then(Account::opens),
                     // What this computer lacks first for it ([`Shell::setup_step`]): the dialog
                     // says it instead of "Giriş yap" or "Başlat".
                     "setup": self.setup_step(signed == Some(true)),
-                })
+                });
+                // The bars (5 hours, week), from what its agents last said of the rate limit.
+                if let (Some(a), Some(row)) = (a, row.as_object_mut()) {
+                    row.extend(a.usage().as_object().cloned().unwrap_or_default());
+                }
+                row
             })
             .collect()
     }
@@ -949,10 +1015,10 @@ pub fn sign_in_text(sign_in: Option<&Value>) -> String {
                 "This account is signed out. Run this in a terminal, type {then} when Claude opens, then open the dialog again:\n{command}"
             ),
             (None, true) => format!(
-                "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır; Claude giriş ekranını açar. Sonra kutuyu yeniden aç:\n{command}"
+                "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır; Claude giriş ekranını açar. Girişi tamamlayınca kutuyu yeniden aç:\n{command}"
             ),
             (None, false) => format!(
-                "This account is signed out. Run this in a terminal; Claude opens on its sign-in. Then open the dialog again:\n{command}"
+                "This account is signed out. Run this in a terminal; Claude opens on its sign-in. Once signed in, open the dialog again:\n{command}"
             ),
         },
         None => say(
