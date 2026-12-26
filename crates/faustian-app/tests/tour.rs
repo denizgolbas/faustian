@@ -497,6 +497,35 @@ const EN: Words = Words {
     signed_out: "is not signed in",
 };
 
+/// On an English chat page nothing the user sees or a reader is told is left in Turkish: no
+/// shown text, name, title or placeholder has a Turkish letter (what the user and the agent
+/// wrote is theirs, and is not looked at).
+fn no_turkish_left(d: &Driven, w: &Words, at: &str) -> Result<(), String> {
+    if w.lang != "en" {
+        return Ok(());
+    }
+    let left = d.chat(
+        "const tr = /[çğıöşüÇĞİÖŞÜ]/; const seen = new Set(); \
+         const take = (t) => { t = String(t || '').replace(/\\s+/g, ' ').trim(); \
+           if (t && tr.test(t)) seen.add(t.slice(0, 120)); }; \
+         const theirs = '#said, script, style, #log > .user, #log > .step > .md, #queue .q > span'; \
+         const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; \
+         while ((n = walk.nextNode())) { const p = n.parentElement; \
+           if (p && !p.closest(theirs) && p.getClientRects().length) take(n.nodeValue); } \
+         for (const el of document.querySelectorAll('[aria-label], [title], [placeholder]')) { \
+           if (!el.getClientRects().length) continue; take(el.getAttribute('aria-label')); \
+           take(el.title); take(el.getAttribute('placeholder')); } \
+         for (const id of ['fa-live', 'fa-alert']) take(document.getElementById(id).textContent); \
+         return [...seen];",
+    )?;
+    assert_eq!(
+        left,
+        json!([]),
+        "Turkish left on the English chat page {at}"
+    );
+    Ok(())
+}
+
 /// Keeps every line the chat page's polite region says, from now on, in a hidden element of
 /// the page: a line can be replaced by the next one before the test looks.
 fn hear(d: &Driven) -> Result<(), String> {
@@ -636,6 +665,7 @@ fn what_goes_wrong(w: &Words) {
             modes.contains(title) && modes.contains(w.mode),
             "the work mode's menu: {modes}"
         );
+        no_turkish_left(d, w, "with the work mode's menu open")?;
         d.chat(&press("Escape", "Escape", ""))?;
         d.there("chat", "#menu[hidden]")?;
 
@@ -670,6 +700,7 @@ fn what_goes_wrong(w: &Words) {
         assert!(!refused.contains('|'), "{refused}");
         heard(d, &refused)?;
         d.there("chat", "#go[data-act=\"send\"]")?;
+        no_turkish_left(d, w, "at the limit")?;
 
         // 5. A message written while the agent works waits in the queue; ✕ takes it back,
         // and the keyboard is in the composer again.
@@ -693,6 +724,7 @@ fn what_goes_wrong(w: &Words) {
         )?;
         d.there("chat", "#queue:not(:has(.q))")?;
         heard(d, w.unqueued)?;
+        no_turkish_left(d, w, "while a turn runs")?;
 
         // 6. The hub dies under the open window, in the middle of that turn: the top bar says
         // that the connection dropped and is being made again, then that it is ready; the
