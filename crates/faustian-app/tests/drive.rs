@@ -1113,6 +1113,35 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
     r.end(steps, "quit");
 }
 
+/// The shell's right panel lists the shown chat's subagents ("Alt ajanlar"), each with its title,
+/// steps and state, the tab counting them.
+#[test]
+fn the_right_panel_lists_the_chats_subagents() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        send(&r, "run-subagent")?;
+        let tab = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ctxp .aj-tabs a:nth-child(3)",
+                "text": "Alt ajanlar1", "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the subagent is not counted: {e}"))?;
+        assert_eq!(tab["text"], "Alt ajanlar1", "{tab}");
+        let rows = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "document.querySelector('#root .ctxp .aj-tabs a:nth-child(3)').click(); \
+                return [...document.querySelectorAll('#root .ctxp .pane .file')].map(f => f.textContent);"}),
+        )?;
+        assert_eq!(rows, json!(["A1Alt ajan · Find the start1 adımBİTTİ"]));
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// What the shell and chat panes wire, end to end in the window (what `tests/list.rs` does not
 /// cover): the new agent dialog's "Giriş yap" for a signed-out account shows the hub's sign-in
 /// command as a line to copy; a model picked on the chat page reaches the agent; a chat whose
