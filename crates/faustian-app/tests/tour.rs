@@ -177,7 +177,7 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
             d,
             "shell",
             "#root section.panel.chat > .none button",
-            sh(w.lang, "Yeni ajan"),
+            sh(w.lang, "Ajana iş ver"),
         )?;
 
         // 3. The new agent dialog: a folder is picked, the task written, "Başlat".
@@ -544,6 +544,7 @@ fn sh(lang: &str, tr: &'static str) -> &'static str {
         "Terminal komutu" => "Terminal command",
         "Komutu kopyala" => "Copy the command",
         "Yeni ajan" => "New agent",
+        "Ajana iş ver" => "Give an agent a task",
         "1 alt ajan" => "1 subagent",
         "Limit doldu" => "Limit reached",
         "Önce plan" => "Plan first",
