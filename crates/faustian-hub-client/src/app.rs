@@ -72,7 +72,9 @@ pub struct AppHub {
 
 impl AppHub {
     /// The app's options: the root from the environment (refused when it touches `~/.faustian`),
-    /// may start the hub, the program from the environment.
+    /// may start the hub and keeps it ([`HubOpts::keep_hub`]: a hub lost while the app runs is
+    /// started again, even one that stopped on purpose; the closing app closes its starter), the
+    /// program from the environment.
     pub fn opts() -> Result<HubOpts, ConnectError> {
         let root = Root::from_env().ok_or_else(|| ConnectError::Folder {
             path: PathBuf::new(),
@@ -80,7 +82,7 @@ impl AppHub {
         })?;
         let home = faustian_link::discover::home_from_env();
         refuse_v2(root.path(), home.as_deref())?;
-        Ok(HubOpts::new(root, APP_NAME).may_start(true))
+        Ok(HubOpts::new(root, APP_NAME).may_start(true).keep_hub(true))
     }
 
     /// [`AppHub::opts`], then [`AppHub::open_with`].

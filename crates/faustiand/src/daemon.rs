@@ -151,9 +151,19 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         let srv = server.clone();
         let serving = tokio::spawn(async move { srv.serve(listener).await });
         let why = wait_for_stop(&server, &ops, &mut stop_rx, opts.idle).await;
+        // From here on no new connection, and hub.json says so: a client that comes now finds
+        // no hub and starts the next one (it waits for this one's lock), instead of reaching
+        // this one as it goes. The connections there are stay until the end.
+        serving.abort();
+        let _ = serving.await;
+        let _ = hub.set_state(faustian_hub_life::hub_json::HubState::Stopping);
+        ops.not_listening();
+        if why == "hub.stop" {
+            // Let the answer to hub.stop leave first.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         ops.stop_agents().await;
         ops.save_dirty();
-        serving.abort();
         Ok::<_, io::Error>(why)
     });
     rt.shutdown_timeout(Duration::from_millis(500));
@@ -200,11 +210,7 @@ async fn wait_for_stop(
     let mut quiet_since = tokio::time::Instant::now();
     loop {
         tokio::select! {
-            _ = stop.changed() => {
-                // Let the answer to hub.stop leave first.
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                return "hub.stop";
-            }
+            _ = stop.changed() => return "hub.stop",
             _ = terminated() => return "signal",
             _ = list_tick.tick() => ops.publish_list(),
             _ = ops.save_wanted() => ops.save_dirty(),
