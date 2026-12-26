@@ -22,6 +22,17 @@ pub fn for_page(item: &Value) -> Value {
     out
 }
 
+/// A message of the hub's own among the user's (its `label` says whose: "Handover", the request
+/// for a summary the old chat's agent gets), with that label in the user's language. The
+/// message itself is what the agent was told, as it was told.
+pub fn labelled(item: &Value) -> Value {
+    let mut out = item.clone();
+    if language() == Lang::Tr && item["label"] == "Handover" {
+        out["label"] = Value::String("Devir".into());
+    }
+    out
+}
+
 /// What comes after a command to sign in with.
 const THEN_LOGIN: &str = if cfg!(windows) {
     "   (PowerShell) Claude açılınca /login yaz"
@@ -188,6 +199,24 @@ pub fn words_at(
                 e => format!("Ajan süreci kapandı{code}: {} {ANEW}", stop(e)),
             }
         }
+        // Which way the handover took, said in the new chat: the old chat's transcript, a
+        // summary its agent wrote, or a summary this chat writes itself because the old one
+        // could not (`reason`: its account's limit, or it failed).
+        "handover_way" => {
+            let name = s("name")?;
+            match (s("way")?, s("reason")?) {
+                ("transcript", _) => "Devir, sohbetin dökümüyle yapıldı.".to_string(),
+                ("summary", _) => format!("Devir, {name} sohbetinin yazdığı özetle yapıldı."),
+                ("summary_by_next", "limit") => format!(
+                    "{name} özet yazamadı: hesabının kullanım limiti dolu. Dökümü bu sohbet \
+                     kendisi özetliyor."
+                ),
+                ("summary_by_next", _) => {
+                    format!("{name} özet yazamadı. Dökümü bu sohbet kendisi özetliyor.")
+                }
+                _ => return None,
+            }
+        }
         "handed_from" => format!(
             "{} ({}) sohbetinden devralındı: {}",
             s("name")?,
@@ -299,6 +328,51 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_hubs_own_message_has_its_label_in_turkish() {
+        let ask =
+            json!({"kind": "user", "id": "u1", "text": "Write a summary.", "label": "Handover"});
+        let page = labelled(&ask);
+        assert_eq!(
+            (&page["label"], &page["text"]),
+            (&json!("Devir"), &ask["text"])
+        );
+        // The user's own message, and another label, stay.
+        let mine = json!({"kind": "user", "id": "u2", "text": "merhaba"});
+        assert_eq!(labelled(&mine), mine);
+        let other = json!({"kind": "user", "id": "u3", "text": "x", "label": "Phone"});
+        assert_eq!(labelled(&other), other);
+    }
+
+    #[test]
+    fn the_handovers_way_is_said_in_turkish() {
+        let say = |way: &str, reason: &str| {
+            let args = json!({"way": way, "reason": reason, "name": "Chat 1"});
+            words_in(Lang::Tr, "handover_way", &args)
+        };
+        assert_eq!(
+            say("transcript", "").as_deref(),
+            Some("Devir, sohbetin dökümüyle yapıldı.")
+        );
+        assert_eq!(
+            say("summary", "").as_deref(),
+            Some("Devir, Chat 1 sohbetinin yazdığı özetle yapıldı.")
+        );
+        assert_eq!(
+            say("summary_by_next", "limit").as_deref(),
+            Some(
+                "Chat 1 özet yazamadı: hesabının kullanım limiti dolu. Dökümü bu sohbet \
+                 kendisi özetliyor."
+            )
+        );
+        assert_eq!(
+            say("summary_by_next", "failed").as_deref(),
+            Some("Chat 1 özet yazamadı. Dökümü bu sohbet kendisi özetliyor.")
+        );
+        // A way that came after this table keeps the hub's line.
+        assert_eq!(say("by_pigeon", ""), None);
+    }
+
     /// Every code of the schema's list has a line (but the adapter's own note).
     #[test]
     fn every_code_the_hub_writes_has_a_line() {
@@ -306,6 +380,7 @@ mod tests {
             "account": "a", "command": "c", "error": "e", "install": "i", "seconds": 5.0,
             "during": "starting", "from": "f", "to": "t", "kind": "mode", "value": "v",
             "current": "cur", "reason": "r", "code": 1, "name": "n", "title": "ti", "note": "no",
+            "way": "summary",
         });
         for code in [
             "sign_in_needed",
@@ -327,6 +402,7 @@ mod tests {
             "handed_from",
             "handed_to",
             "handover_failed",
+            "handover_way",
         ] {
             assert!(words_in(Lang::Tr, code, &args).is_some(), "{code}");
         }

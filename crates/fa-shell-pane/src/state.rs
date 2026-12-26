@@ -1131,6 +1131,10 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
             "\"{}\" başka bir sohbetin adı. Başka bir ad seç.",
             args["nickname"].as_str()?
         ),
+        // `chat.handover` with a summary, while the chat's turn runs.
+        "handover_busy" => "Sohbet iş başında: turu bitince özetle devret, ya da şimdi dökümüyle \
+                            devret."
+            .to_string(),
         _ => return None,
     })
 }
@@ -1336,6 +1340,10 @@ mod tests {
             Some(
                 "\"/w/x\" için yeni worktree açılamadı: fatal: a branch named 'f/1' already exists"
             )
+        );
+        assert_eq!(
+            say("handover_busy", json!({})).as_deref(),
+            Some("Sohbet iş başında: turu bitince özetle devret, ya da şimdi dökümüyle devret.")
         );
         let account = json!({"account": "a b", "error": "permission denied"});
         for code in [
