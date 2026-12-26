@@ -120,3 +120,26 @@ fn a_page_that_does_not_start_is_loaded_by_the_host() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// A page that never starts, whatever the host does: the host loads it again three times,
+/// saying so each time, then says it gave the page up, and the island says the same.
+#[test]
+fn a_page_that_never_starts_is_given_up_after_three_loads() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_fa-island-host-smoke"))
+        .arg("--never-start")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{said}\n{err}");
+    assert!(said.contains("gave up after 3 loads"), "{said}");
+    assert!(!said.contains("ready"), "the page never started: {said}");
+    for n in 1..=3 {
+        let line = format!("the page did not start; loading it again ({n})");
+        assert!(err.contains(&line), "{err}");
+    }
+    assert!(
+        err.contains("the page still did not start; it is left empty"),
+        "{err}"
+    );
+}

@@ -31,6 +31,9 @@
 //! asks for it: the host's watch must load the page after a while, the page must become
 //! ready as ever, and the island must say it was loaded again once.
 //!
+//! `--never-start` (macOS) makes an island whose page never starts, not even when the host
+//! loads it again: the host must count its tries and then say it gave the page up.
+//!
 //! `--picture` takes the engine's picture of the island that is laid out
 //! (`Island::snapshot`): it must be a PNG at least as wide as the island's 480 px slot.
 
@@ -238,6 +241,12 @@ fn main() {
             if late {
                 fa_island_host::mac::start_nowhere_for_test();
             }
+            #[cfg(target_os = "macos")]
+            let never = std::env::args().any(|a| a == "--never-start");
+            #[cfg(target_os = "macos")]
+            if never {
+                fa_island_host::mac::never_start_for_test();
+            }
             for (round, kind) in KINDS.into_iter().enumerate().take(rounds) {
                 let spec = match round {
                     0 if dropping => spec(round).with_file_drops(&drops),
@@ -264,6 +273,33 @@ fn main() {
                     Ok(Ok(())) => println!("island created"),
                     Ok(Err(e)) => fail(format!("no island: {e}")),
                     Err(_) => fail("the window is gone"),
+                }
+                // An island whose page never starts says nothing: the host must give it up.
+                #[cfg(target_os = "macos")]
+                if never {
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(16))
+                            .await;
+                        if let Some(pump) = &pump {
+                            pump.draw();
+                        }
+                        let state = window.update(cx, |smoke, _, _| {
+                            let island = &smoke.pages[0].island;
+                            (island.gave_up(), island.restarts())
+                        });
+                        match state {
+                            Ok((true, n)) => {
+                                println!("gave up after {n} loads");
+                                std::process::exit(0);
+                            }
+                            Ok((false, _)) => {}
+                            Err(_) => fail("the window is gone"),
+                        }
+                        if started.elapsed() > LIMIT {
+                            fail("the host did not give the page up in time");
+                        }
+                    }
                 }
                 if std::env::args().any(|a| a == "--close-early") {
                     // The window and the island that is still starting are torn down by

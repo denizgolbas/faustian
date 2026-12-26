@@ -304,7 +304,11 @@ async fn ensure(opts: &HubOpts) -> Result<(Link, Arc<LocalDial>), ConnectError> 
     lo.target = Target::Custom(dial.clone());
     lo.cookie = Some(opts.root.data_root().cookie());
 
-    let link = match connect_once(&lo, opts.welcome_timeout).await {
+    let first = closed_tries(
+        || connect_once(&lo, opts.welcome_timeout),
+        || hub_said(&opts.root),
+    );
+    let link = match first.await {
         Ok(link) => link,
         Err(e) => {
             // A data folder that cannot be used says so, with its path, whatever the dial said.
@@ -337,6 +341,83 @@ async fn ensure(opts: &HubOpts) -> Result<(Link, Arc<LocalDial>), ConnectError> 
     }
     dial.armed.store(true, Ordering::Release);
     Ok((link, dial))
+}
+
+/// How many times a first connection that the other side closed before its welcome is tried
+/// again ([`LinkError::closed_before_welcome`]: a hub stopping as it is reached; seen once on
+/// Windows as "the pipe is being closed", os error 232), and how long to wait before each. The
+/// same rule on every system. A refused cookie, a squatted pipe, a protocol the link cannot
+/// speak or a data folder that cannot be used are not tried again.
+pub const CLOSED_WAITS_MS: [u64; 3] = [50, 150, 300];
+/// Tries again only while this long has not passed since the first one.
+pub const CLOSED_FOR: Duration = Duration::from_secs(2);
+
+/// `attempt` until it gives anything but a connection closed before its welcome, at most
+/// [`CLOSED_WAITS_MS`] more times and within [`CLOSED_FOR`]. The error of the last one, when
+/// that was closed too, says how many were and what `about` says (where the hub is).
+pub async fn closed_tries<T, F, Fut>(
+    mut attempt: F,
+    about: impl Fn() -> String,
+) -> Result<T, LinkError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, LinkError>>,
+{
+    let began = tokio::time::Instant::now();
+    let mut closed = 0;
+    loop {
+        let e = match attempt().await {
+            Err(e) if e.closed_before_welcome() => e,
+            done => return done,
+        };
+        let wait = CLOSED_WAITS_MS
+            .get(closed)
+            .map(|ms| Duration::from_millis(*ms));
+        closed += 1;
+        match wait {
+            Some(w) if began.elapsed() + w < CLOSED_FOR => tokio::time::sleep(w).await,
+            _ => {
+                let note = format!(
+                    "closed before its welcome {closed} time{} while connecting; {}",
+                    if closed == 1 { "" } else { "s" },
+                    about()
+                );
+                return Err(noted(e, &note));
+            }
+        }
+    }
+}
+
+/// `e` of the same kind, its message followed by `note`.
+fn noted(e: LinkError, note: &str) -> LinkError {
+    match e {
+        LinkError::NotRunning(why) => LinkError::NotRunning(format!("{why} ({note})")),
+        LinkError::Disconnected(why) => LinkError::Disconnected(format!("{why} ({note})")),
+        LinkError::Io(io) => {
+            LinkError::Io(std::io::Error::new(io.kind(), format!("{io} ({note})")))
+        }
+        e => e,
+    }
+}
+
+/// What `hub.json` says of the root's hub, for a connection that failed: its state and whether
+/// its process lives.
+fn hub_said(root: &Root) -> String {
+    match hub_json::read(&root.hub_json()) {
+        Ok(Some(j)) => format!(
+            "hub.json says {:?}, pid {} {}",
+            j.state,
+            j.pid,
+            if same_process(j.pid, j.pid_start) {
+                "alive"
+            } else {
+                "gone"
+            }
+        )
+        .to_lowercase(),
+        Ok(None) => "no hub.json".into(),
+        Err(e) => format!("hub.json unreadable: {e}"),
+    }
 }
 
 /// One connection attempt, with the welcome deadline on top of the link's own.
@@ -458,6 +539,109 @@ mod tests {
     use super::*;
     use faustian_hub_life::hub_json::HubJson;
     use faustian_hub_life::liveness::process_start;
+
+    /// What [`closed_tries`] does with each kind of failure: tries again only a connection the
+    /// other side closed before its welcome, however the system said it, a bounded number of
+    /// times; anything else, and a success, at once.
+    #[tokio::test]
+    async fn only_a_connection_closed_before_its_welcome_is_tried_again_and_not_for_ever() {
+        use std::io::{Error, ErrorKind};
+        use std::sync::atomic::AtomicUsize;
+        let closed = || -> Vec<LinkError> {
+            vec![
+                LinkError::Disconnected("broken pipe".into()),
+                LinkError::Io(Error::new(
+                    ErrorKind::BrokenPipe,
+                    "The pipe is being closed. (os error 232)",
+                )),
+                LinkError::Io(Error::new(ErrorKind::ConnectionReset, "reset")),
+                LinkError::NotRunning(faustian_link::error::CLOSED_BEFORE_WELCOME.into()),
+            ]
+        };
+        // Closed twice, then answered: one success, three attempts.
+        for e in closed() {
+            let tries = AtomicUsize::new(0);
+            let mut first = Some(e);
+            let mut second = Some(LinkError::Disconnected("again".into()));
+            let r = closed_tries(
+                || {
+                    tries.fetch_add(1, Ordering::Relaxed);
+                    let r = match (first.take(), second.take()) {
+                        (Some(e), s) => {
+                            second = s;
+                            Err(e)
+                        }
+                        (None, Some(e)) => Err(e),
+                        (None, None) => Ok(7),
+                    };
+                    async move { r }
+                },
+                || "about".into(),
+            )
+            .await;
+            assert_eq!(r.unwrap(), 7);
+            assert_eq!(tries.load(Ordering::Relaxed), 3);
+        }
+        // Closed every time: given up after the waits, within the time, saying how often and
+        // where the hub is; of the same kind as the last one.
+        for e in closed() {
+            let kind = std::mem::discriminant(&e);
+            let tries = AtomicUsize::new(0);
+            let began = std::time::Instant::now();
+            let mut each = closed().into_iter().cycle();
+            let mut last = Some(e);
+            let r: Result<(), LinkError> = closed_tries(
+                || {
+                    let n = tries.fetch_add(1, Ordering::Relaxed);
+                    let e = if n == CLOSED_WAITS_MS.len() {
+                        last.take().unwrap()
+                    } else {
+                        each.next().unwrap()
+                    };
+                    async move { Err(e) }
+                },
+                || "hub.json says stopping".into(),
+            )
+            .await;
+            let e = r.unwrap_err();
+            assert_eq!(tries.load(Ordering::Relaxed), CLOSED_WAITS_MS.len() + 1);
+            assert!(began.elapsed() < CLOSED_FOR, "{:?}", began.elapsed());
+            assert_eq!(std::mem::discriminant(&e), kind, "{e:?}");
+            let said = e.to_string();
+            assert!(
+                said.contains("closed before its welcome 4 times while connecting")
+                    && said.contains("hub.json says stopping"),
+                "{said}"
+            );
+        }
+        // Not tried again: nothing there, a squatted pipe, a refused cookie, an old protocol.
+        for e in [
+            LinkError::NotRunning("no hub at /r/remote/hub.sock".into()),
+            LinkError::WrongOwner("not ours".into()),
+            LinkError::Unauthenticated("cookie".into()),
+            LinkError::Protocol {
+                hub: 3,
+                ours: 4,
+                why: "old".into(),
+            },
+            LinkError::Io(Error::new(ErrorKind::PermissionDenied, "denied")),
+        ] {
+            let want = e.to_string();
+            let tries = AtomicUsize::new(0);
+            let mut once = Some(e);
+            let r: Result<(), LinkError> = closed_tries(
+                || {
+                    tries.fetch_add(1, Ordering::Relaxed);
+                    let e = once.take().expect("tried once");
+                    async move { Err(e) }
+                },
+                || "about".into(),
+            )
+            .await;
+            assert_eq!(tries.load(Ordering::Relaxed), 1);
+            assert_eq!(r.unwrap_err().to_string(), want, "unchanged");
+        }
+    }
 
     fn with_hub_json(root: &Root, pid: u32, pid_start: Option<u64>, state: HubState) {
         faustian_hub_life::paths::ensure_private_dir(&root.run_dir()).unwrap();

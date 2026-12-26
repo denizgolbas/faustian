@@ -6,6 +6,9 @@ use serde_json::{Map, Value};
 use std::fmt;
 use std::io;
 
+/// What a connection the hub closed before its welcome says ([`LinkError::NotRunning`]).
+pub const CLOSED_BEFORE_WELCOME: &str = "the hub closed the connection before its welcome";
+
 /// Why a Link operation failed.
 #[derive(Debug)]
 pub enum LinkError {
@@ -79,6 +82,26 @@ impl LinkError {
             LinkError::Protocol { .. } => Some(ErrorCode::Protocol),
             LinkError::Timeout(_) => Some(ErrorCode::Timeout),
             _ => None,
+        }
+    }
+
+    /// Whether the other side closed the connection before its welcome, however the system says
+    /// so: a write or a read on it failed (`disconnected`), the pipe or socket was closed under it
+    /// (an I/O error: Windows' "the pipe is being closed", 232, is a broken pipe), or the stream
+    /// ended ([`CLOSED_BEFORE_WELCOME`]). A hub that is stopping as it is reached says so; a
+    /// moment later the next one answers, or nothing is there.
+    pub fn closed_before_welcome(&self) -> bool {
+        match self {
+            LinkError::Disconnected(_) => true,
+            LinkError::NotRunning(why) => why.starts_with(CLOSED_BEFORE_WELCOME),
+            LinkError::Io(e) => matches!(
+                e.kind(),
+                io::ErrorKind::ConnectionReset
+                    | io::ErrorKind::ConnectionAborted
+                    | io::ErrorKind::BrokenPipe
+                    | io::ErrorKind::UnexpectedEof
+            ),
+            _ => false,
         }
     }
 
@@ -183,6 +206,30 @@ impl Clone for LinkError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_connection_closed_before_its_welcome_is_known_however_the_system_says_it() {
+        for closed in [
+            LinkError::Disconnected("Broken pipe (os error 32)".into()),
+            LinkError::Io(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "The pipe is being closed. (os error 232)",
+            )),
+            LinkError::Io(io::Error::new(io::ErrorKind::ConnectionReset, "reset")),
+            LinkError::NotRunning(CLOSED_BEFORE_WELCOME.into()),
+        ] {
+            assert!(closed.closed_before_welcome(), "{closed:?}");
+        }
+        for other in [
+            LinkError::NotRunning("no hub at /r/remote/hub.sock".into()),
+            LinkError::WrongOwner("not ours".into()),
+            LinkError::Unauthenticated("cookie".into()),
+            LinkError::Timeout("no welcome".into()),
+            LinkError::Io(io::Error::new(io::ErrorKind::PermissionDenied, "denied")),
+        ] {
+            assert!(!other.closed_before_welcome(), "{other:?}");
+        }
+    }
 
     #[test]
     fn words_and_exits_come_from_the_generated_tables() {
