@@ -7,7 +7,8 @@
 //   reader would read the page again and again. It is switched off; what happens is said in
 //   `#fa-live` (role status, polite) and `#fa-alert` (role alert) instead: a chat that is not
 //   the one shown asks for permission ("Chat 2 izin istiyor: …"), or stops working ("Chat 2:
-//   Bitti"; at most one such line in five seconds, the names together), or fails (the alert).
+//   Bitti"; such lines within five seconds of one another are said together), or fails (the
+//   alert).
 //   Why the new agent dialog did not start a chat is an alert too.
 //   The shown chat's own page says its own.
 // - The columns are named landmarks ("Sohbetler", "Sohbet: <title>", "Bağlam"), the list is
@@ -190,23 +191,21 @@
   // What the chats that are not shown do, said when it changes.
   const states = new Map(); // a chat's name → what its row said last
   let primed = false; // the list was read once: what it says at first is not news
-  let waiting = []; // the lines held back so that they do not come one after another
-  let last = 0;
-  let timer = null;
-  function sayLater(line) {
-    waiting.push(line);
-    if (timer) return;
-    timer = setTimeout(
-      () => {
-        timer = null;
-        last = Date.now();
-        polite.textContent = waiting.join(". ");
-        waiting = [];
-      },
-      Math.max(0, last + 5000 - Date.now()),
-    );
+  // Lines of chats that stop within five seconds of one another are said together, the
+  // earlier ones again: a reader may say only the last text a region got. (No timer holds a
+  // line back: in a window that is not seen the system lets a page's timers sleep, a minute
+  // and more, and the line would wait with them.)
+  let last = 0; // when such lines were said last
+  let lastLines = ""; // those lines
+  function sayStopped(lines) {
+    const at = Date.now();
+    const text = lines.join(". ");
+    polite.textContent = at - last < 5000 && lastLines && lastLines !== text ? `${lastLines}. ${text}` : text;
+    last = at;
+    lastLines = text;
   }
   function watch() {
+    const stopped = [];
     for (const row of root.querySelectorAll(".inbox .list > .it")) {
       const name = textOf(row, ".nm");
       const l3 = row.querySelector(".l3");
@@ -218,9 +217,10 @@
       if (!primed || was === kind || was === undefined || row.classList.contains("on")) continue;
       if (kind === "ask") polite.textContent = `${name} ${W.asks}: ${clean(text.slice(5))}`;
       else if (kind === "err") alert.textContent = `${name}: ${text}`;
-      else if (kind === "idle" && was === "run") sayLater(`${name}: ${text}`);
+      else if (kind === "idle" && was === "run") stopped.push(`${name}: ${text}`);
     }
     primed = true;
+    if (stopped.length) sayStopped(stopped);
   }
 
   // Why the new agent dialog did not start a chat (a folder that is gone, say): said when it
