@@ -601,6 +601,75 @@ fn files_picked_with_the_plus_go_with_the_message_by_their_path() {
     r.end(steps, "quit");
 }
 
+/// A file dropped on the chat island (macOS and Linux: the host takes the drop, the page sees no
+/// `drop`; `island.drop` is what the engine's drag handler does on one) goes by its path, as a
+/// picked one does: a chip at once, of any size, sent with the next message as a link to it,
+/// wherever on the page it fell (here on the conversation, not the message box). A folder dropped
+/// is not taken, and the box says why. The page's drop look ("dropping", from the drag coming
+/// in) ends with the files added. On Windows the island takes no drop and the page reads it as
+/// data (`the_chat_page_takes_no_dropped_or_pasted_file`).
+#[test]
+fn files_dropped_on_the_chat_go_with_the_message_by_their_path() {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.work()).unwrap();
+    let big = s.work().join("big.pdf");
+    std::fs::write(&big, vec![0u8; 20 * 1024 * 1024]).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        // The drag comes in: the page shows it takes it.
+        let dropping = r.call(
+            "island.eval",
+            json!({"js": "const dt = new DataTransfer(); \
+                dt.items.add(new File(['x'], 'big.pdf', {type: 'application/pdf'})); \
+                for (const kind of ['dragenter', 'dragover']) document.getElementById('log')\
+                  .dispatchEvent(new DragEvent(kind, {bubbles: true, cancelable: true, dataTransfer: dt})); \
+                return document.body.classList.contains('dropping');"}),
+        )?;
+        assert_eq!(dropping, true);
+        let after = r.seq()?;
+        let folder = s.work().display().to_string();
+        let taken = r.call(
+            "island.drop",
+            json!({"island": "chat", "x": 40, "y": 40,
+                "paths": [big.display().to_string(), folder]}),
+        )?;
+        assert_eq!(taken["taken"], !cfg!(windows), "{taken}");
+        if cfg!(windows) {
+            return Ok(());
+        }
+        let dropped = r.event("files_dropped", after)?;
+        assert_eq!(dropped["island"], "chat", "{dropped}");
+        assert_eq!(dropped["count"], 2, "{dropped}");
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-chip.ready", "text": "big.pdf",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no chip for the dropped file: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
+                "text": "Klasör eklenemez", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the box does not say a folder is not taken: {e}"))?;
+        let still = r.call(
+            "island.eval",
+            json!({"js": "return document.body.classList.contains('dropping');"}),
+        )?;
+        assert_eq!(
+            still, false,
+            "the page still looks as if a drag were over it"
+        );
+        send(&r, "bıraktım")?;
+        drawn(&r, "echo: bıraktım [link big.pdf file://")
+            .map_err(|e| format!("the message went without the dropped file: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A message with an image the hub cannot keep (its attachments folder is a file here) comes
 /// back to the message box, and the box says why in the user's language (chat.draft {note}).
 #[test]
@@ -3198,6 +3267,84 @@ fn files_picked_in_the_new_agent_dialog_go_with_its_first_message() {
         r.event("chat_started", after)?;
         r.event("chat_ready", after)?;
         drawn(&r, "[link big.pdf file://")
+            .map_err(|e| format!("the first message went without its file: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A file dropped on the shell island (macOS and Linux: the host takes it) goes to the new agent
+/// dialog while it is open, wherever on the page it fell: one of the dialog's files (v2's chip),
+/// sent with the first message by its path. With no dialog open, a drop is kept nowhere: the
+/// next dialog has no files. On Windows the island takes no drop and the dialog reads it as data.
+#[test]
+fn files_dropped_on_the_shell_go_to_the_open_new_agent_dialog() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    std::fs::create_dir_all(s.work()).unwrap();
+    let notes = s.work().join("notes.txt");
+    std::fs::write(&notes, b"notlar").unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let drop = |at: i64| {
+            r.call(
+                "island.drop",
+                json!({"island": "shell", "x": at, "y": at,
+                    "paths": [notes.display().to_string()]}),
+            )
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let taken = drop(60)?;
+        assert_eq!(taken["taken"], !cfg!(windows), "{taken}");
+        if cfg!(windows) {
+            return Ok(());
+        }
+        let dropped = r.event("files_dropped", after)?;
+        assert_eq!(dropped["island"], "shell", "{dropped}");
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal textarea.txt", "timeout_ms": 20000}),
+        )?;
+        let chips = shell(
+            "return document.querySelectorAll('.na-modal .att > .chip:not(button)').length;",
+        )?;
+        assert_eq!(chips, 0, "the drop before the dialog was kept");
+        let after = r.seq()?;
+        drop(20)?;
+        r.event("files_dropped", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .att",
+                "until": "return [...document.querySelectorAll('.na-modal .att > .chip')]\
+                  .some(c => c.textContent.includes('notes.txt')) || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the dialog has no chip for the dropped file: {e}"))?;
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'oku'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "[link notes.txt file://")
             .map_err(|e| format!("the first message went without its file: {e}"))?;
         Ok(())
     })();

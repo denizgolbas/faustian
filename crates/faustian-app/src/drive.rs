@@ -489,6 +489,36 @@ mod on {
                     })
                 })
             }
+            // Files dropped on one island (`island` "shell" or "chat") at `x`, `y` of its page,
+            // without a mouse: what the engine's drag handler does on a drop
+            // (`Island::drop_for_test`). `{taken}`: the host took it (macOS and Linux; on
+            // Windows the page reads a drop itself and this takes nothing).
+            "island.drop" => {
+                let paths = p["paths"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(PathBuf::from))
+                    .collect();
+                let at = |k: &str| {
+                    p[k].as_i64()
+                        .and_then(|v| i32::try_from(v).ok())
+                        .unwrap_or(0)
+                };
+                let (x, y) = (at("x"), at("y"));
+                let name = p["island"].as_str().unwrap_or("chat").to_string();
+                let done = this.update(cx, |w, _| {
+                    w.island_named(Some(&name))
+                        .map(|island| island.drop_for_test(paths, x, y))
+                });
+                with(|d| {
+                    d.send(match done {
+                        Ok(Some(taken)) => Response::ok(re, json!({ "taken": taken })),
+                        Ok(None) => Response::err(re, "no_island", format!("no island {name}")),
+                        Err(e) => Response::err(re, "gone", e.to_string()),
+                    })
+                })
+            }
             // As if the window became the active one (a hidden window never does).
             "window.activated" => {
                 let done = this.update(cx, |w, _| w.activated());

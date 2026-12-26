@@ -38,7 +38,8 @@
 // page cannot know their path): images as images, the others as files. v2's own "dropFile" (a
 // file read whole, posted for an extension to keep) is not reached. The composer's "+" asks the
 // host for its file picker (attach.pick); the files picked come back by path (attach.added,
-// any size), chips ready at once.
+// any size), chips ready at once. On macOS and Linux the host takes a file dropped on the island
+// itself (the page sees no `drop`): those come back by path too; on Windows the page reads them.
 // A paste that also has text pastes the text. A sent message's files are chips under it. A
 // message the hub refused comes back to the box (chat.draft {text, prepend}), its `note` (why, in
 // the user's language) said in the tray's line. The
@@ -62,9 +63,17 @@
 
   // For the message going out (compat's "send"): the files ready, taken from the box.
   // `note(text)`: why a message came back (chat.draft {note}), said beside the box.
-  // `added(b)`: files picked with "+" (attach.added), by path.
+  // `added(b)`: files picked with "+" or dropped on the island (attach.added), by path. A drop
+  // the host took never reaches the page as `drop` or `dragleave`: the drop look ends here.
   Object.defineProperty(window, "faustianAttach", {
-    value: Object.freeze({ take: tray.take, note: tray.note, added: tray.added }),
+    value: Object.freeze({
+      take: tray.take,
+      note: tray.note,
+      added: (b) => {
+        done();
+        tray.added(b);
+      },
+    }),
   });
 
   // Before v2's own handlers (window, capture), which are then not reached: v2 would read a
