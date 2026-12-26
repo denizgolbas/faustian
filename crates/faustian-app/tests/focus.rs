@@ -725,6 +725,26 @@ fn a_rows_menu_opens_from_the_keyboard() {
             "Tab left the menu: {m}"
         );
 
+        // The list is drawn anew under the open menu (the chat's turn starts, then ends: its
+        // row says so): v2 draws the menu again with its own options and the app adds its two
+        // after that. Focus stays on the option it was on, the last one, which is the app's.
+        d.shell("document.querySelector('#root .rowmenu').dataset.old = '1'; return true;")?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "merhaba"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "echo: merhaba", "timeout_ms": WAIT_MS}),
+        )?;
+        d.there("shell", "#root .rowmenu:not([data-old])")?;
+        let m = d.shell(MENU_JS)?;
+        assert!(
+            m["at"] == n - 1 && m["open"] == true,
+            "focus moved in the menu when the list was drawn anew: {m}"
+        );
+
         // Escape (v2's own key): the menu goes, focus is on the row again.
         d.shell(&press("Escape", "Escape", ""))?;
         let m = d.shell(MENU_JS)?;
