@@ -216,6 +216,9 @@ pub struct ShellPane {
     /// Images pasted or dropped in the new agent dialog ([`fa_chat_pane::attach`]): v2 has each
     /// as a file whose path is its token, and its `newStart {files}` names them.
     attachments: Attachments,
+    /// The new agent dialog is open (from its `newAgent` until v2's `newClosed`): files dropped
+    /// on the shell page go to it, and to nothing while it is closed.
+    dialog_open: bool,
 }
 
 fn called(method: &'static str, chat: &str, error: Option<String>) -> Out {
@@ -255,6 +258,7 @@ impl ShellPane {
             changes_read: None,
             changes_due: None,
             attachments: Attachments::default(),
+            dialog_open: false,
             places_due: true,
         }
     }
@@ -263,8 +267,12 @@ impl ShellPane {
     /// there ([`fa_chat_pane::attach::found`]): the files are kept by their path for the
     /// dialog's first message, and v2 is given them as its files (`newFiles`, each path the
     /// file's token), which it draws as chips; the shell page hears why one was not taken
-    /// (`attach.added`'s `refused`, said under the dialog's files). Nothing picked, nothing said.
+    /// (`attach.added`'s `refused`, said under the dialog's files). Nothing picked, nothing said;
+    /// with no dialog open (files dropped on the shell page then), nothing is kept.
     pub fn files_picked(&mut self, files: &[(String, fa_chat_pane::attach::Found)]) -> Vec<Out> {
+        if !self.dialog_open {
+            return vec![];
+        }
         let Some(added) = self.attachments.add_paths(files) else {
             return vec![];
         };
@@ -832,6 +840,7 @@ impl ShellPane {
             Ask::NewAgent => {
                 // A dialog opened anew has no files: the last one's images go.
                 self.attachments = Attachments::default();
+                self.dialog_open = true;
                 let data = self.shell.new_agent_with(&self.folder, &self.picked);
                 let mut out: Vec<Out> = self
                     .to_page(state::area_msg(json!({ "op": "newAgent", "data": data })))
@@ -867,6 +876,10 @@ impl ShellPane {
             }
             Ask::Folder => vec![Out::App(App::PickFolder)],
             Ask::Files => vec![Out::App(App::PickFiles)],
+            Ask::DialogClosed => {
+                self.dialog_open = false;
+                vec![]
+            }
             Ask::Start(s) => self.start_from(s, true, images),
             Ask::StartWith {
                 start,

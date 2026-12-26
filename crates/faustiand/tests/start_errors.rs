@@ -322,6 +322,97 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
     stop(c, &root).await;
 }
 
+/// A chat whose agent did not start keeps its first message waiting, and the notice says to send
+/// it again: sent again, it goes to the agent once, not twice. Another message goes after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_first_message_sent_again_after_a_failed_start_goes_once() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let empty = dir.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
+        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
+    let c = HubClient::connect(opts(&root, program)).await.unwrap();
+    let answers = |page: &Value| -> Vec<String> {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == "agent")
+            .map(|i| i["text"].as_str().unwrap_or("").to_string())
+            .collect()
+    };
+    let idle_with = |chat: String, want: usize| {
+        let c = c.clone();
+        async move {
+            let mut check = tokio::time::interval(Duration::from_millis(50));
+            tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    check.tick().await;
+                    let page = c
+                        .call_raw("chat.page", json!({"chat": chat}))
+                        .await
+                        .unwrap();
+                    if page["meta"]["state"] == "idle"
+                        && page["meta"]["queued"]
+                            .as_array()
+                            .is_none_or(|q| q.is_empty())
+                        && answers(&page).len() >= want
+                    {
+                        return page;
+                    }
+                }
+            })
+            .await
+            .expect("answered in time")
+        }
+    };
+
+    for (again, want) in [
+        ("first", vec!["echo: first"]),
+        ("second", vec!["echo: first", "echo: second"]),
+    ] {
+        let work = dir.path().join(format!("work-{again}"));
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(work.join("exit-at-start"), "").unwrap();
+        let r = c
+            .call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": work.to_string_lossy(), "prompt": "first"}),
+            )
+            .await
+            .unwrap();
+        let chat = r["chat"].as_str().unwrap().to_string();
+        let n = &failed_with(&c, &chat, 1).await[0];
+        assert!(n.contains("send your message again"), "{n}");
+        let page = c
+            .call_raw("chat.page", json!({"chat": chat}))
+            .await
+            .unwrap();
+        assert_eq!(page["meta"]["queued"], json!(["first"]), "it waits");
+
+        // Mended; the user sends as the notice says.
+        std::fs::remove_file(work.join("exit-at-start")).unwrap();
+        c.call_raw("chat.send", json!({"chat": chat, "text": again}))
+            .await
+            .unwrap();
+        let page = idle_with(chat.clone(), want.len()).await;
+        assert_eq!(answers(&page), want, "{again}");
+        let users: Vec<&Value> = page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == "user")
+            .map(|i| &i["text"])
+            .collect();
+        let shown: Vec<Value> = want.iter().map(|w| json!(&w[6..])).collect();
+        assert_eq!(users, shown.iter().collect::<Vec<_>>(), "{again}");
+    }
+    stop(c, &root).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_folder_the_agent_cannot_work_in_is_refused_saying_why() {
     let dir = scratch();

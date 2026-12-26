@@ -953,6 +953,9 @@ pub enum Ask {
     /// The new agent dialog's "+ Dosya ya da görsel ekle" (v2's `newAttach`): the window's file
     /// picker.
     Files,
+    /// The new agent dialog closed (v2's `newClosed`: started, given up, or left for the
+    /// accounts panel).
+    DialogClosed,
     /// Close this chat (v2's row menu or X); `stop`: the owner agreed to stop its work.
     Close { chat: String, stop: bool },
     /// Delete this chat (the hub's `chat.forget`): a key or a nickname (the host's row menu
@@ -1034,6 +1037,7 @@ pub fn ask(m: &Value) -> Ask {
                 Some("newSignIn") => text(&a["account"]).map_or(Ask::Nothing, Ask::SignIn),
                 Some("newFolder") => Ask::Folder,
                 Some("newAttach") => Ask::Files,
+                Some("newClosed") => Ask::DialogClosed,
                 Some("close") => text(&a["chat"]).map_or(Ask::Nothing, |chat| Ask::Close {
                     chat,
                     stop: a["stop"] == true,
