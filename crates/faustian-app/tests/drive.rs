@@ -2917,8 +2917,8 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
     r.end(steps, "quit");
 }
 
-/// A chat whose agent did not start says why in short on the chat page ("Ajan başlamadı: süreci
-/// 1 koduyla kapandı.", the hub's `kind` and `code`) and what to do; the agent's own words are
+/// A chat whose agent did not start says why in short on the chat page ("Ajan başlamadı: 1 koduyla
+/// kapandı.", the hub's `kind` and `code`) and what to do; the agent's own words are
 /// under a closed "Ayrıntı", shown when it is opened.
 #[test]
 fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
@@ -2963,7 +2963,7 @@ fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
         let notice = r
             .call(
                 "island.wait_for",
-                json!({"selector": "#log .notice", "text": "Ajan başlamadı: süreci 1 koduyla kapandı.",
+                json!({"selector": "#log .notice", "text": "Ajan başlamadı: 1 koduyla kapandı.",
                     "timeout_ms": 20000}),
             )
             .map_err(|e| format!("no short line: {e}"))?;
