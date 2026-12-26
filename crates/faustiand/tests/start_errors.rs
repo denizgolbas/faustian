@@ -913,8 +913,11 @@ async fn an_adapter_of_another_version_is_said_with_its_own_code() {
 
 /// A message sent while something this computer lacks is missing waits (`queued: true` in the
 /// notice, which says so in place of "send your message again"), and goes by itself, once,
-/// when that is installed: the hub looks again while a chat waits so. A chat with no message
-/// waiting is told to send it again. (The `node` here starts the stand-in agent.)
+/// when all is there: `claude` missing, then installed, then the adapter, then the sign-in,
+/// the user doing nothing in the chat. Each step's notice says what holds now; the one before
+/// it is done with (`resolved`), and one said again (the first message after a start with
+/// none) is said in place, not twice. A chat with no message waiting is told to send it
+/// again. (The `node` here starts the stand-in agent.)
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_waiting_for_an_install_goes_by_itself_once_it_is_done() {
@@ -926,7 +929,6 @@ async fn a_message_waiting_for_an_install_goes_by_itself_once_it_is_done() {
     let adapters = dir.path().join("adapters");
     std::fs::create_dir_all(&empty).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
-    program(&bin, "claude");
     let node = bin.join("node");
     std::fs::write(
         &node,
@@ -937,13 +939,6 @@ async fn a_message_waiting_for_an_install_goes_by_itself_once_it_is_done() {
     )
     .unwrap();
     std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let account = root.path().join("accounts").join("claude");
-    std::fs::create_dir_all(&account).unwrap();
-    std::fs::write(
-        account.join(".claude.json"),
-        r#"{"oauthAccount": {"accountUuid": "test"}}"#,
-    )
-    .unwrap();
     let program_env = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
         .own_home()
         .env("FAUSTIAN_TEST_ACP", "")
@@ -951,13 +946,53 @@ async fn a_message_waiting_for_an_install_goes_by_itself_once_it_is_done() {
         .env("FAUSTIAN_ACP_ADAPTERS", &adapters)
         .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
     let c = HubClient::connect(opts(&root, program_env)).await.unwrap();
+    let page = |chat: String| {
+        let c = c.clone();
+        async move {
+            c.call_raw("chat.page", json!({"chat": chat}))
+                .await
+                .unwrap()
+        }
+    };
+    let notices = |p: &Value| -> Vec<Value> {
+        p["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == "notice")
+            .cloned()
+            .collect()
+    };
+    // The chat's page once `done` holds for it.
+    let until = |chat: String, done: Box<dyn Fn(&Value) -> bool + Send>| {
+        let c = c.clone();
+        async move {
+            let mut check = tokio::time::interval(Duration::from_millis(50));
+            let mut last = Value::Null;
+            let got = tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    check.tick().await;
+                    let p = c
+                        .call_raw("chat.page", json!({"chat": chat}))
+                        .await
+                        .unwrap();
+                    if done(&p) {
+                        return p;
+                    }
+                    last = p;
+                }
+            })
+            .await;
+            got.unwrap_or_else(|_| panic!("not in time: {last}"))
+        }
+    };
 
     // No message: nothing waits, send it again once installed.
     let bare = start(&c, &dir.path().join("bare")).await;
     let n = &failed_notices(&c, &bare, 1).await[0];
     assert_eq!(
         (&n["code"], &n["args"]["what"], &n["args"]["queued"]),
-        (&json!("setup_needed"), &json!("adapter"), &json!(false)),
+        (&json!("setup_needed"), &json!("claude"), &json!(false)),
         "{n}"
     );
     assert!(
@@ -967,56 +1002,79 @@ async fn a_message_waiting_for_an_install_goes_by_itself_once_it_is_done() {
             .ends_with("Then send your message again."),
         "{n}"
     );
-
-    // Its first message waits, and the notice says so.
-    let folder = dir.path().join("work");
-    std::fs::create_dir_all(&folder).unwrap();
-    let r = c
-        .call_raw(
-            "agent.start",
-            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "hello"}),
-        )
+    // Another with no message: it stays as it is, whatever is installed.
+    let idle = start(&c, &dir.path().join("idle")).await;
+    failed_notices(&c, &idle, 1).await;
+    // Its first message: the same step said again in place, now saying that it waits.
+    c.call_raw("chat.send", json!({"chat": bare, "text": "merhaba"}))
         .await
         .unwrap();
-    let chat = r["chat"].as_str().unwrap().to_string();
-    let n = &failed_notices(&c, &chat, 1).await[0];
-    assert_eq!(
-        (&n["code"], &n["args"]["queued"]),
-        (&json!("setup_needed"), &json!(true)),
-        "{n}"
-    );
-    let text = n["text"].as_str().unwrap();
-    assert!(!text.contains("send your message again"), "{n}");
+    let p = until(
+        bare.clone(),
+        Box::new(|p| {
+            p["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|i| i["args"]["queued"] == true)
+        }),
+    )
+    .await;
+    let ns = notices(&p);
+    assert_eq!(ns.len(), 1, "said once: {ns:?}");
+    let text = ns[0]["text"].as_str().unwrap();
+    assert!(!text.contains("send your message again"), "{text}");
     assert!(
         text.ends_with("Your message waits and goes by itself once that is done."),
-        "{n}"
+        "{text}"
     );
 
-    // Installed in a terminal: the message goes, once, unasked.
-    adapter(&adapters);
-    let mut check = tokio::time::interval(Duration::from_millis(50));
-    let page = tokio::time::timeout(Duration::from_secs(20), async {
-        loop {
-            check.tick().await;
-            let page = c
-                .call_raw("chat.page", json!({"chat": chat}))
-                .await
-                .unwrap();
-            if page["meta"]["state"] == "idle"
-                && page["items"]
+    // Each step installed in a terminal: the next one is said by itself, the one before is
+    // done with, and the message still waits.
+    for (put, next) in [("claude", "adapter"), ("adapter", "sign_in_needed")] {
+        if put == "claude" {
+            program(&bin, "claude");
+        } else {
+            adapter(&adapters);
+        }
+        let p = until(
+            bare.clone(),
+            Box::new(move |p| {
+                p["items"].as_array().unwrap().iter().any(|i| {
+                    i["kind"] == "notice" && (i["args"]["what"] == next || i["code"] == next)
+                })
+            }),
+        )
+        .await;
+        let ns = notices(&p);
+        let (last, before) = ns.split_last().unwrap();
+        assert!(before.iter().all(|n| n["resolved"] == true), "{ns:?}");
+        assert!(last.get("resolved").is_none(), "{last}");
+        assert_eq!(last["args"]["queued"], true, "{last}");
+        assert_eq!(p["meta"]["queued"], json!(["merhaba"]), "it waits");
+    }
+
+    // Signed in: the message goes, once, unasked; nothing it said holds any more.
+    let account = root.path().join("accounts").join("claude");
+    std::fs::write(
+        account.join(".claude.json"),
+        r#"{"oauthAccount": {"accountUuid": "test"}}"#,
+    )
+    .unwrap();
+    let p = until(
+        bare.clone(),
+        Box::new(|p| {
+            p["meta"]["state"] == "idle"
+                && p["items"]
                     .as_array()
                     .unwrap()
                     .iter()
                     .any(|i| i["kind"] == "agent")
-            {
-                return page;
-            }
-        }
-    })
-    .await
-    .expect("the waiting message goes once the adapter is installed");
+        }),
+    )
+    .await;
     let said = |kind: &str| -> Vec<Value> {
-        page["items"]
+        p["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -1024,13 +1082,24 @@ async fn a_message_waiting_for_an_install_goes_by_itself_once_it_is_done() {
             .map(|i| i["text"].clone())
             .collect()
     };
-    assert_eq!(said("user"), [json!("hello")], "{page}");
-    assert_eq!(said("agent"), [json!("echo: hello")], "{page}");
+    assert_eq!(said("user"), [json!("merhaba")], "{p}");
+    assert_eq!(said("agent"), [json!("echo: merhaba")], "{p}");
+    // The steps' notices (the fake adapter's unknown version is said as well, after them).
+    let ns: Vec<Value> = notices(&p)
+        .into_iter()
+        .filter(|n| n["code"] != "adapter_version")
+        .collect();
+    assert_eq!(
+        ns.iter()
+            .map(|n| n["code"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["setup_needed", "setup_needed", "sign_in_needed"],
+        "one notice a step: {ns:?}"
+    );
+    assert!(ns.iter().all(|n| n["resolved"] == true), "{ns:?}");
+
     // The chat with nothing waiting did not start by itself.
-    let page = c
-        .call_raw("chat.page", json!({"chat": bare}))
-        .await
-        .unwrap();
-    assert_eq!(page["meta"]["state"], "failed", "{page}");
+    let p = page(idle.clone()).await;
+    assert_eq!(p["meta"]["state"], "failed", "{p}");
     stop(c, &root).await;
 }

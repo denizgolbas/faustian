@@ -571,6 +571,10 @@
         "args": {
           "type": "object",
           "description": "With code: its variable parts, by name (strings, a number for seconds and code)."
+        },
+        "resolved": {
+          "type": "boolean",
+          "description": "A set-up step's notice (setup_needed, sign_in_needed) whose step is done since: a later step's notice, or the agent starting, says what holds now; the window may fold it away."
         }
       },
       "required": [
