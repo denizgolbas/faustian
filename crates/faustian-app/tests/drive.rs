@@ -40,13 +40,15 @@ struct Run {
 }
 
 impl Run {
-    /// For a Turkish user: these tests read the pages' Turkish words, and the chat page's
-    /// follow the user's language (the chat pane's limit and interrupted lines too).
+    /// For a Turkish user ([`Run::start_with`]).
     fn start(s: &Scratch, drv: &client::Scratch) -> Run {
-        Run::start_with(s, drv, &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", "")])
+        Run::start_with(s, drv, &[])
     }
 
-    /// [`Run::start`] with more variables for the app (`LANG`, …).
+    /// The app started for a Turkish user, whatever the machine's language: these tests read
+    /// the pages' Turkish words, and the chat page's follow the user's language (the chat
+    /// pane's limit and interrupted lines, the hub's notices). `env` comes on top of that
+    /// (another `LC_ALL`, another agent …).
     fn start_with(s: &Scratch, drv: &client::Scratch, env: &[(&str, &str)]) -> Run {
         Run::start_exe(s, drv, env!("CARGO_BIN_EXE_faustian-app").as_ref(), env)
     }
@@ -75,6 +77,7 @@ impl Run {
             .env("FAUSTIAN_HOME", s.home())
             .env("FAUSTIAN_TEST_ACP", ACP)
             .env_remove("FAUSTIAN_HUBD")
+            .env("LC_ALL", "tr_TR.UTF-8")
             .envs(env.iter().copied())
             .stdout(Stdio::piped())
             .spawn()
@@ -209,7 +212,7 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turkish() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    let r = Run::start_with(&s, &drv, &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", "")]);
+    let r = Run::start(&s, &drv);
     let steps = (|| {
         chat(&r, "merhaba")?;
         let seen = r.call(
@@ -1994,6 +1997,46 @@ fn the_dialog_names_this_computer() {
             here.starts_with("Bu ") && here != "Bu bilgisayar",
             "{here:?}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// An account whose last turn stopped at its usage limit (faustiand's `accounts.list` `limit`,
+/// #355) is "Limit doldu" on the new agent dialog's card, with when it opens.
+#[test]
+fn the_dialog_says_an_account_at_its_limit_is_full() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        chat(&r, "merhaba")?;
+        send(&r, "hit-limit")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l3", "text": "Limit doldu",
+                "timeout_ms": 20000}),
+        )?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        // (The accounts are read again as the dialog opens.)
+        let card = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".na-modal .nacc .m", "text": "Limit doldu",
+                "timeout_ms": 10000}),
+            )
+            .map_err(|e| format!("the card does not say the limit: {e}"))?;
+        let text = card["text"].as_str().unwrap_or_default();
+        assert!(text.contains(':'), "when it opens: {text:?}");
         Ok(())
     })();
     r.end(steps, "quit");

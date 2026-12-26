@@ -122,6 +122,17 @@ fn start(d: &Driven, task: &str) -> Result<Value, String> {
 
 #[test]
 fn a_user_goes_from_the_first_start_to_the_next_one() {
+    from_the_first_start_to_the_next_one(&TR);
+}
+
+/// The same ways for a user whose language is English: the chat page, the top bar and the
+/// hub's notices speak English; v2's shell page has only Turkish.
+#[test]
+fn an_english_user_goes_from_the_first_start_to_the_next_one() {
+    from_the_first_start_to_the_next_one(&EN);
+}
+
+fn from_the_first_start_to_the_next_one(w: &Words) {
     let s = Scratch::new();
     // An account the hub lists, not signed in yet (its folder made, no sign-in in it).
     std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
@@ -131,9 +142,9 @@ fn a_user_goes_from_the_first_start_to_the_next_one() {
     let project = project.display().to_string();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let second: RefCell<String> = RefCell::new(String::new());
-    let turkish = Some("tr_TR.UTF-8");
+    let language = Some(w.locale);
 
-    driven_on(&s, &drv, turkish, "close", |d| {
+    driven_on(&s, &drv, language, "close", |d| {
         event(d, "hub_ready", 0)?;
         event(d, "ready", 0)?;
 
@@ -357,7 +368,7 @@ fn a_user_goes_from_the_first_start_to_the_next_one() {
 
     // 12. The next start: the window is as large as it was, and the last chat is back with
     // what was said in it; the deleted chat is nowhere, in the list or in the history.
-    driven_on(&s, &drv, turkish, "quit", |d| {
+    driven_on(&s, &drv, language, "quit", |d| {
         let started = event(d, "chat_started", 0)?;
         assert_eq!(
             started["chat"],
@@ -421,6 +432,61 @@ fn text_of(d: &Driven, island: &str, selector: &str) -> Result<String, String> {
         .ok_or_else(|| format!("the {island} page has no {selector}"))
 }
 
+/// The words the scenarios read that follow the user's language: the chat page's, the top
+/// bar's, the hub's notices (said in Turkish by the chat pane, the hub's own English line
+/// otherwise). The shell page's are v2's Turkish for every user.
+struct Words {
+    /// `LC_ALL` for the app.
+    locale: &'static str,
+    /// The chat page's `<html lang>`.
+    lang: &'static str,
+    /// In the notice of an agent that died.
+    died: &'static str,
+    interrupted: &'static str,
+    restart: &'static str,
+    /// In the limit's line.
+    limit: [&'static str; 2],
+    /// In the notice of a turn that failed.
+    refused: &'static str,
+    queued: &'static str,
+    unqueued: &'static str,
+    /// The top bar while the hub is gone, and how it begins when it is back.
+    lost: &'static str,
+    ready: &'static str,
+    /// In the notice of an account that is not signed in.
+    signed_out: &'static str,
+}
+
+const TR: Words = Words {
+    locale: "tr_TR.UTF-8",
+    lang: "tr",
+    died: "Yeniden başlatmak için mesajını yeniden gönder",
+    interrupted: "Yarım kaldı",
+    restart: "Yeniden başlat",
+    limit: ["Limit doldu", "açılır"],
+    refused: "Tur başarısız oldu",
+    queued: "Sıraya eklendi",
+    unqueued: "Sıradan çıkarıldı",
+    lost: "hub: bağlantı koptu, yeniden bağlanıyor…",
+    ready: "hub: hazır",
+    signed_out: "henüz giriş yapmamış",
+};
+
+const EN: Words = Words {
+    locale: "en_US.UTF-8",
+    lang: "en",
+    died: "Send your message again to start it anew",
+    interrupted: "Interrupted",
+    restart: "Start again",
+    limit: ["Limit reached", "opens"],
+    refused: "the turn failed",
+    queued: "Queued",
+    unqueued: "Taken out of the queue",
+    lost: "hub: the connection dropped, connecting again…",
+    ready: "hub: ready",
+    signed_out: "is not signed in",
+};
+
 /// Keeps every line the chat page's polite region says, from now on, in a hidden element of
 /// the page: a line can be replaced by the next one before the test looks.
 fn hear(d: &Driven) -> Result<(), String> {
@@ -454,6 +520,15 @@ fn heard(d: &Driven, want: &str) -> Result<(), String> {
 /// what the window says to do, where a sighted user reads it and where a screen reader is told.
 #[test]
 fn a_user_meets_what_goes_wrong_and_goes_on() {
+    what_goes_wrong(&TR);
+}
+
+#[test]
+fn an_english_user_meets_what_goes_wrong_and_goes_on() {
+    what_goes_wrong(&EN);
+}
+
+fn what_goes_wrong(w: &Words) {
     let s = Scratch::new();
     s.sign_in("claude");
     let gone = s.work().join("gitti");
@@ -474,7 +549,7 @@ fn a_user_meets_what_goes_wrong_and_goes_on() {
         Ok(())
     };
 
-    driven_on(&s, &drv, Some("tr_TR.UTF-8"), "quit", |d| {
+    driven_on(&s, &drv, Some(w.locale), "quit", |d| {
         event(d, "hub_ready", 0)?;
         event(d, "ready", 0)?;
 
@@ -506,6 +581,11 @@ fn a_user_meets_what_goes_wrong_and_goes_on() {
         pick(d, &stays, "burada")?;
         start(d, "merhaba")?;
         hear(d)?;
+        assert_eq!(
+            d.chat("return document.documentElement.lang;")?,
+            w.lang,
+            "the chat page says its language"
+        );
         text_in(d, "chat", "#log", "echo: merhaba")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
@@ -516,21 +596,16 @@ fn a_user_meets_what_goes_wrong_and_goes_on() {
             json!({"selector": "#input", "text": "exit now"}),
         )?;
         d.call("island.click", json!({"selector": "#go"}))?;
-        let died = text_in(
-            d,
-            "chat",
-            "#log > .notice.fa-failed",
-            "Yeniden başlatmak için mesajını yeniden gönder",
-        )?;
+        let died = text_in(d, "chat", "#log > .notice.fa-failed", w.died)?;
         assert_eq!(
             text_of(d, "chat", "#fa-alert")?,
             died,
             "a reader is told why"
         );
-        text_in(d, "chat", "#log > .tail.outcome", "Yarım kaldı")?;
-        heard(d, "Yarım kaldı")?;
+        text_in(d, "chat", "#log > .tail.outcome", w.interrupted)?;
+        heard(d, w.interrupted)?;
         text_in(d, "shell", "#root .inbox .list > .it .l3", "Yarım kaldı")?;
-        text_in(d, "chat", "#bar .pill.restart", "Yeniden başlat")?;
+        text_in(d, "chat", "#bar .pill.restart", w.restart)?;
         d.call("island.click", json!({"selector": "#bar .pill.restart"}))?;
         d.there("chat", "#bar:not(:has(.pill.restart))")?;
         say(d, "tekrar", "echo: tekrar")?;
@@ -542,10 +617,10 @@ fn a_user_meets_what_goes_wrong_and_goes_on() {
             json!({"selector": "#input", "text": "hit-limit"}),
         )?;
         d.call("island.click", json!({"selector": "#go"}))?;
-        let limit = text_in(d, "chat", "#log > .tail.outcome.limit", "açılır")?;
-        assert!(limit.contains("Limit doldu"), "{limit}");
+        let limit = text_in(d, "chat", "#log > .tail.outcome.limit", w.limit[1])?;
+        assert!(limit.contains(w.limit[0]), "{limit}");
         text_in(d, "shell", "#root .inbox .list > .it .l3", "Limit doldu")?;
-        heard(d, "Limit doldu")?;
+        heard(d, w.limit[0])?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
         // 4. A turn the agent refuses with an error: the log says it (the agent's error as it
@@ -555,8 +630,8 @@ fn a_user_meets_what_goes_wrong_and_goes_on() {
             json!({"selector": "#input", "text": "quota-error"}),
         )?;
         d.call("island.click", json!({"selector": "#go"}))?;
-        text_in(d, "chat", "#log > .notice ~ .notice", "Tur başarısız oldu")?;
-        heard(d, "Tur başarısız oldu")?;
+        text_in(d, "chat", "#log > .notice ~ .notice", w.refused)?;
+        heard(d, w.refused)?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
         // 5. A message written while the agent works waits in the queue; ✕ takes it back,
@@ -574,13 +649,13 @@ fn a_user_meets_what_goes_wrong_and_goes_on() {
         d.chat("document.getElementById('input').focus(); return true;")?;
         d.chat(&press("Enter", "Enter", ""))?;
         text_in(d, "chat", "#queue .q", "sirada bekle")?;
-        heard(d, "Sıraya eklendi: sirada bekle")?;
+        heard(d, &format!("{}: sirada bekle", w.queued))?;
         d.chat(
             "const b = document.querySelector('#queue .q button[data-act=\"unqueue\"]'); \
              b.focus(); b.click(); return true;",
         )?;
         d.there("chat", "#queue:not(:has(.q))")?;
-        heard(d, "Sıradan çıkarıldı")?;
+        heard(d, w.unqueued)?;
 
         // 6. The hub dies under the open window, in the middle of that turn: the top bar says
         // that the connection dropped and is being made again, then that it is ready; the
@@ -595,15 +670,12 @@ fn a_user_meets_what_goes_wrong_and_goes_on() {
             .is_ok_and(|s| s.success());
         assert!(killed, "kill -9 {hub}");
         let lost = event(d, "hub_lost", t)?;
-        assert_eq!(
-            lost["says"], "hub: bağlantı koptu, yeniden bağlanıyor…",
-            "{lost}"
-        );
+        assert_eq!(lost["says"], w.lost, "{lost}");
         let back = event(d, "hub_back", t)?;
         assert!(
             back["says"]
                 .as_str()
-                .is_some_and(|t| t.starts_with("hub: hazır")),
+                .is_some_and(|t| t.starts_with(w.ready)),
             "{back}"
         );
         d.there("chat", "#go[data-act=\"send\"]")?;
@@ -627,11 +699,20 @@ fn a_user_meets_what_goes_wrong_and_goes_on() {
 /// far as starting an agent.)
 #[test]
 fn a_chat_on_an_account_that_is_not_signed_in_says_how_to_sign_in() {
+    not_signed_in(&TR);
+}
+
+#[test]
+fn an_english_users_chat_on_an_account_that_is_not_signed_in_says_how_to_sign_in() {
+    not_signed_in(&EN);
+}
+
+fn not_signed_in(w: &Words) {
     let s = Scratch::new();
     std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let no_stand_in = [("FAUSTIAN_TEST_ACP", "")];
-    driven_with(&s, &drv, Some("tr_TR.UTF-8"), &no_stand_in, "quit", |d| {
+    driven_with(&s, &drv, Some(w.locale), &no_stand_in, "quit", |d| {
         event(d, "hub_ready", 0)?;
         event(d, "ready", 0)?;
         text_in(
@@ -643,12 +724,7 @@ fn a_chat_on_an_account_that_is_not_signed_in_says_how_to_sign_in() {
         let t = d.last_seq()?;
         d.call("click", json!({"test_id": "app.button.account-claude"}))?;
         event(d, "chat_ready", t)?;
-        let why = text_in(
-            d,
-            "chat",
-            "#log > .notice.fa-failed",
-            "henüz giriş yapmamış",
-        )?;
+        let why = text_in(d, "chat", "#log > .notice.fa-failed", w.signed_out)?;
         assert!(
             why.contains("CLAUDE_CONFIG_DIR=") && why.contains("/login"),
             "the notice has the command to run: {why}"

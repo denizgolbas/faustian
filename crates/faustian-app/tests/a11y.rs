@@ -147,15 +147,18 @@ fn hear(d: &Driven, island: &str) -> Result<(), String> {
 /// The line with `want` in it that the page's polite region said since [`hear`], once there
 /// is one.
 fn said(d: &Driven, island: &str, want: &str) -> Result<String, String> {
-    d.call(
+    let waited = d.call(
         "island.wait_for",
         json!({"island": island, "selector": "#said", "text": want, "timeout_ms": WAIT_MS}),
-    )
-    .map_err(|e| format!("waiting for the {island} page to say {want:?}: {e}"))?;
+    );
     let lines = d.call(
         "island.eval",
         json!({"island": island, "js": "return [...document.querySelectorAll('#said > p')].map((p) => p.textContent);"}),
     )?;
+    // (A wait that ran out says what the page did say.)
+    waited.map_err(|e| {
+        format!("waiting for the {island} page to say {want:?}: {e}; it said {lines}")
+    })?;
     lines
         .as_array()
         .and_then(|l| {
