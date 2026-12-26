@@ -57,4 +57,6 @@ again. v2 itself (`main`) is not touched.
   computer lacks first (the shell pane's, in the hub's order: `claude` while signed out,
   Node.js, the adapter) gets that step on the foot (`.fa-setup-step`, its command on its own,
   `.fa-cmd`) and "Yeniden denetle" (`newSetupCheck`) in place of "Giriş yap" or "Başlat"; ⌘⏎
-  starts nothing then. v2's dialog only knew a signed-out account.
+  starts nothing then. v2's dialog only knew a signed-out account. The command has a
+  "Kopyala" beside it (`.fa-cmd-box > button.copy`, "Komutu kopyala" to a reader; shell/dialog.js
+  copies), and the account's card says "Kurulum gerekli · <the step>" in place of "Oturum kapalı".
