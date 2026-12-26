@@ -1497,6 +1497,40 @@ fn from_a_bare_computer(w: &Words) {
                     "const b = {COPY}; b.focus(); b.click(); return true;"
                 ))?;
                 text_in(d, "chat", "#fa-live", w.copied)?;
+
+                // The new agent dialog, opened all the same, says the same first step with its
+                // command, not how to sign in: the line is said to a reader, the command is a
+                // stop named for a reader and selected whole as it takes focus, to copy with
+                // ⌘C. Escape leaves the dialog.
+                open_dialog(d)?;
+                let step = text_in(
+                    d,
+                    "shell",
+                    ".na-modal .foot .fa-setup-step",
+                    "Claude Code kurulmalı",
+                )?;
+                let cmd = d.shell(
+                    "const f = document.querySelector('.na-modal .foot'); \
+                     const c = f.querySelector('.fa-setup-step .fa-cmd'); c.focus(); \
+                     return [c.textContent, c.tabIndex, c.getAttribute('role'), \
+                       c.getAttribute('aria-label'), String(getSelection()) === c.textContent, \
+                       [...f.querySelectorAll('button')].some((b) => b.textContent.includes('Giriş yap'))];",
+                )?;
+                assert_eq!(
+                    cmd,
+                    json!([
+                        "curl -fsSL https://claude.ai/install.sh | bash",
+                        0,
+                        "textbox",
+                        "Terminal komutu",
+                        true,
+                        false
+                    ]),
+                    "{step}"
+                );
+                text_in(d, "shell", "#fa-alert", "Claude Code kurulmalı")?;
+                assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+                d.there("shell", "body:not(:has(.na-modal:not([hidden])))")?;
             }
             // Installed; the message is sent (again).
             s.install(what, stand_in);
