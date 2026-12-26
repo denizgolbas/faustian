@@ -31,7 +31,8 @@
 //! write `ready`), `--mute` (accept connections but never send a welcome: a hung hub),
 //! `--exit-0-once PATH` (when PATH does not exist: make it, say "already running" and exit 0,
 //! as a process that lost the lock does), `--linger-ms N` (after closing the listener, wait N ms before `hub.json` says `stopping`: the
-//! window a real hub spends flushing; `hub.log` says `closed` when it opens).
+//! window a real hub spends flushing; `hub.log` says `closed` when it opens), `--slow-ms N` (do
+//! nothing for N ms first, as a process the system checks before its first start does).
 
 use faustian_hub_life::{Begin, Hub, HubInfo, Root, SystemClock};
 use faustian_link::auth;
@@ -61,6 +62,7 @@ struct Flags {
     never_ready: bool,
     mute: bool,
     linger: Duration,
+    slow: Duration,
 }
 
 fn flags() -> Result<Flags, String> {
@@ -73,6 +75,7 @@ fn flags() -> Result<Flags, String> {
         never_ready: false,
         mute: false,
         linger: Duration::ZERO,
+        slow: Duration::ZERO,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -88,6 +91,7 @@ fn flags() -> Result<Flags, String> {
             "--never-ready" => f.never_ready = true,
             "--mute" => f.mute = true,
             "--linger-ms" => f.linger = Duration::from_millis(num("--linger-ms")?),
+            "--slow-ms" => f.slow = Duration::from_millis(num("--slow-ms")?),
             "--exit-0-once" => {
                 f.exit_0_once = Some(it.next().ok_or("--exit-0-once needs a path")?.into())
             }
@@ -116,6 +120,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    std::thread::sleep(f.slow);
     if f.fail_start || f.fail_start_file.as_ref().is_some_and(|p| p.exists()) {
         eprintln!("faustian-hubd-stub: planted start failure (--fail-start)");
         return ExitCode::from(1);
