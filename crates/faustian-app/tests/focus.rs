@@ -762,11 +762,6 @@ fn next_owner(d: &Driven, after: &mut u64) -> Result<String, String> {
         .to_string())
 }
 
-/// A key at a stop of the top bar, as GPUI dispatches a typed one; whether something took it.
-fn bar_key(d: &Driven, keys: &str) -> Result<Value, String> {
-    Ok(d.call("key", json!({"keys": keys}))?["taken"].clone())
-}
-
 /// The shell's page never starts and the window says so under the top bar, with "Yeniden
 /// dene" (the host's test hook makes such a page). Without a mouse: the keyboard goes to the
 /// button as the line appears, the line is said to a screen reader (by the system: no page is
@@ -791,19 +786,19 @@ fn a_shell_page_that_did_not_open_is_tried_again_from_the_keyboard() {
         // button once the hub said its accounts, which may be later than this; else the
         // title), and Tab from the title comes back to it past whatever is between.
         let mut t = d.last_seq()?;
-        assert_eq!(bar_key(d, "shift-tab")?, true);
+        assert_eq!(d.key("shift-tab")?, true);
         let mut at = next_owner(d, &mut t)?;
         assert!(at == "title" || at.starts_with("account:"), "{at}");
         let mut tabs = 0;
         while at != "page-retry" {
             tabs += 1;
             assert!(tabs <= 3, "Tab does not come back to the button: {at}");
-            assert_eq!(bar_key(d, "tab")?, true);
+            assert_eq!(d.key("tab")?, true);
             at = next_owner(d, &mut t)?;
             assert!(at == "page-retry" || at.starts_with("account:"), "{at}");
         }
 
-        assert_eq!(bar_key(d, "enter")?, true);
+        assert_eq!(d.key("enter")?, true);
         assert_eq!(said(d, "island_retried", t)?["island"], "shell");
         d.event("ready", t)?;
         d.owner(t, "title")?;
@@ -848,7 +843,7 @@ fn a_chat_page_that_did_not_open_is_tried_again_from_the_keyboard() {
         )
         .map_err(|e| format!("the shell page does not say the line: {e}"))?;
 
-        assert_eq!(bar_key(d, "space")?, true);
+        assert_eq!(d.key("space")?, true);
         assert_eq!(said(d, "island_retried", t)?["island"], "chat");
         d.event("chat_ready", t)?;
         d.owner(t, "chat")?;

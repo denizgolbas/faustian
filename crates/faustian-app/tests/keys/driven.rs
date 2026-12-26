@@ -88,6 +88,12 @@ impl Driven<'_> {
         }
     }
 
+    /// A key at a stop of the top bar, as GPUI dispatches a typed one (`tab`, `enter`); whether
+    /// something took it. A page's keys are pressed in the page ([`press`]).
+    pub fn key(&self, keys: &str) -> Result<Value, String> {
+        Ok(self.call("key", json!({"keys": keys}))?["taken"].clone())
+    }
+
     /// Starts a chat from the top bar and waits until its composer has the keyboard.
     pub fn start_chat(&self) -> Result<u64, String> {
         let ready = self.call(

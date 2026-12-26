@@ -101,6 +101,60 @@ impl Scratch {
         ]
     }
 
+    /// A computer with nothing an agent runs on: the environment that makes the hub look for
+    /// `node`, `claude` and the adapter in this test's own folders and nowhere else, which are
+    /// empty until [`Scratch::install`] puts something there. For a test of what a first start
+    /// says is missing, on the real agent's path.
+    pub fn bare(&self) -> Vec<(&'static str, std::ffi::OsString)> {
+        let bin = self.dir.path().join("bin");
+        let adapters = self.dir.path().join("adapters");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&adapters).unwrap();
+        vec![
+            ("FAUSTIAN_TEST_PROGRAM_DIRS", bin.into()),
+            ("FAUSTIAN_ACP_ADAPTERS", adapters.into()),
+        ]
+    }
+
+    /// Installs one of the things an agent runs on in the folders of [`Scratch::bare`], as its
+    /// owner would between two tries: `claude` (a file the program search takes for it, never
+    /// run), `adapter` (its entry point, as npm puts it) or `node`. `node` is a copy of
+    /// `stand_in`, the stand-in agent's program: the hub runs "node <the adapter>", which is
+    /// then the stand-in agent, so a start on the real agent's path ends with an agent that
+    /// answers.
+    pub fn install(&self, what: &str, stand_in: &std::path::Path) {
+        let bin = self.dir.path().join("bin");
+        let program = |name: &str| {
+            bin.join(if cfg!(windows) {
+                format!("{name}.exe")
+            } else {
+                name.to_string()
+            })
+        };
+        match what {
+            "adapter" => {
+                let dist = self
+                    .dir
+                    .path()
+                    .join("adapters/node_modules/@agentclientprotocol/claude-agent-acp/dist");
+                std::fs::create_dir_all(&dist).unwrap();
+                std::fs::write(dist.join("index.js"), "").unwrap();
+            }
+            "node" => {
+                std::fs::copy(stand_in, program("node")).unwrap();
+            }
+            name => {
+                let p = program(name);
+                std::fs::write(&p, "#!/bin/sh\n").unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+                }
+            }
+        }
+    }
+
     /// Whether `folder` (a chat's, as the hub says it) is a worktree the hub made of the
     /// repository named `repo`: a folder `<repo>-…` under this root's `worktrees`. Compared as
     /// paths the system resolves, not as text: a path's separators and a home's short name
