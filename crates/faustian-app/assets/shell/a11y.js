@@ -178,6 +178,9 @@
       set(hint.parentElement, "aria-keyshortcuts", shortcut(hint.textContent));
     }
     for (const row of root.querySelectorAll(".inbox .list > .it")) set(row, "aria-label", rowName(row));
+    // A fold of the list (the chats an agent started, under it): its arrow is a drawing; that
+    // it is open is the button's own `aria-expanded` (v2's).
+    for (const chev of root.querySelectorAll(".inbox .list > button.fold .chev")) set(chev, "aria-hidden", "true");
     groups(root.querySelector(".inbox .list"));
     history();
     set(root.querySelector(".ctxp .aj-tabs"), "aria-label", W.tabs);
@@ -204,7 +207,20 @@
     if (!modal) return;
     for (const el of modal.querySelectorAll(".ember, .fi")) set(el, "aria-hidden", "true");
     set(modal.querySelector("textarea.txt"), "aria-label", textOf(modal, ".na-task .lbl").replace(/^✦\s*/, ""));
-    for (const el of modal.querySelectorAll("button.switch")) set(el, "aria-label", clean((el.nextElementSibling || {}).textContent));
+    for (const el of modal.querySelectorAll("button.switch")) {
+      const hint = el.nextElementSibling;
+      // A switch with a label of its own in the grid's cell before it ("Ekip"): that is its
+      // name, and the sentence beside it what it does. Else the sentence is its name.
+      const cell = el.closest(".opts > *");
+      const label = cell && cell.previousElementSibling && cell.previousElementSibling.matches(".k") ? clean(cell.previousElementSibling.textContent) : "";
+      if (label && hint) {
+        set(el, "aria-label", label);
+        if (!hint.id) hint.id = `fa-ask-${++askIds}`;
+        set(el, "aria-describedby", hint.id);
+      } else {
+        set(el, "aria-label", clean((hint || {}).textContent));
+      }
+    }
     for (const el of modal.querySelectorAll(".accs, .where")) {
       const section = el.closest(".nsec");
       set(el, "role", "radiogroup");

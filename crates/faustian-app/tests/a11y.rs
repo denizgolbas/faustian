@@ -380,11 +380,20 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
             "{:?}",
             names(&tree, "radio")
         );
-        // Nor the "Ekip" switch (v2's `team`), which nothing takes yet (app.css).
+        // The "Ekip" switch: named by its label, off at first; the sentence beside it says what
+        // it does.
+        let team = node(&tree, "switch", "Ekip");
+        assert_eq!(team["name"], "Ekip", "{team}");
+        assert_eq!(team["st"]["checked"], "false", "{team}");
+        let said = d.shell(
+            "const s = document.querySelector('.na-modal .team [role=switch]'); \
+             const d = document.getElementById(s.getAttribute('aria-describedby')); \
+             return d ? d.textContent : null;",
+        )?;
         assert!(
-            with_role(&tree, "switch").is_empty(),
-            "{:?}",
-            names(&tree, "switch")
+            said.as_str()
+                .is_some_and(|t| t.starts_with("Bu ajan diğer ekip ajanlarına yazabilir")),
+            "{said}"
         );
         let start = node(&tree, "button", "Başlat");
         assert_eq!(start["name"], "Başlat", "{start}");
