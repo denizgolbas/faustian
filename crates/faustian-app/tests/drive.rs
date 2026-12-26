@@ -4582,7 +4582,9 @@ fn the_dock_and_the_menu_bar_say_faustian_with_v2s_icon() {
 
 /// The preview app `ci/mac_preview_app.sh` builds (plan/13), here around this build's binary:
 /// its `Info.plist` names it and gives it v2's icon, so the app leaves both alone; the hub runs
-/// from the app's one binary as before.
+/// from the app's one binary as before. The binary is named as the app, so its processes (the
+/// window's and the hub's) are "Faustian Preview" in Activity Monitor and `ps` too, never
+/// `faustian-app`, and never the installed Faustian's "Faustian".
 #[cfg(target_os = "macos")]
 #[test]
 fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
@@ -4608,13 +4610,14 @@ fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
     let r = Run::start_exe(
         &s,
         &drv,
-        &app.join("Contents/MacOS/faustian-app"),
+        &app.join("Contents/MacOS/Faustian Preview"),
         &[("LANG", "tr_TR.UTF-8"), ("LC_ALL", "")],
     );
     let steps = (|| {
         r.event("ready", 0)?;
         let id = r.call("app.identity", json!({}))?;
         assert_eq!(id["bundle"], "Faustian Preview", "{id}");
+        assert_eq!(id["process"], "Faustian Preview", "{id}");
         assert_eq!(id["id"], "dev.faustian.preview", "{id}");
         assert_eq!(
             id["gaveIcon"], false,
@@ -4626,8 +4629,18 @@ fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
             .as_f64()
             .ok_or(format!("no icon: {id}"))?;
         assert!(distance < 8.0, "the Dock's icon is not v2's: {id}");
-        // The hub, started from the app's own binary (`--hubd`), answers.
+        // The hub, started from the app's own binary (`--hubd`), answers, under its name.
         r.event("hub_ready", 0)?;
+        let hub = s.hub_pid().ok_or("no hub")?;
+        let ps = Command::new("ps")
+            .args(["-o", "comm=", "-p", &hub.to_string()])
+            .output()
+            .map_err(|e| e.to_string())?;
+        let comm = String::from_utf8_lossy(&ps.stdout).trim().to_string();
+        assert!(
+            comm.ends_with("/Contents/MacOS/Faustian Preview"),
+            "the hub runs as {comm:?}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
