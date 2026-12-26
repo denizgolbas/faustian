@@ -40,6 +40,15 @@ fn main() {
         agent();
         return;
     }
+    // A test runner asks for the list first (`--list`, as cargo-nextest does; `--ignored`
+    // for the ignored ones): the one test, named as libtest names it, and nothing is run.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--list") {
+        if !args.iter().any(|a| a == "--ignored") {
+            println!("a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown: test");
+        }
+        return;
+    }
     a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown();
     println!("test a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown ... ok");
 }
@@ -208,9 +217,16 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
             }
         }
         to_shell.send(ShellIn::Folder(Some(folder.clone()))).unwrap();
+        // The place, which may come after another of the dialog's messages (the accounts' list
+        // is read at the same time).
         let place = loop {
             match next(&mut out_rx).await {
-                ToWindow::Post(env) if env.t == "shell.pageMsg" => break env.b.unwrap(),
+                ToWindow::Post(env)
+                    if env.t == "shell.pageMsg"
+                        && env.b.as_ref().is_some_and(|b| b["msg"]["msg"]["op"] == "newPlace") =>
+                {
+                    break env.b.unwrap();
+                }
                 other => seen.push(other),
             }
         };

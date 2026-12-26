@@ -36,6 +36,15 @@ fn main() {
         agent();
         return;
     }
+    // A test runner asks for the list first (`--list`, as cargo-nextest does; `--ignored`
+    // for the ignored ones): the one test, named as libtest names it, and nothing is run.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--list") {
+        if !args.iter().any(|a| a == "--ignored") {
+            println!("a_sent_message_comes_back_streamed_to_the_page: test");
+        }
+        return;
+    }
     a_sent_message_comes_back_streamed_to_the_page();
     println!("test a_sent_message_comes_back_streamed_to_the_page ... ok");
 }
