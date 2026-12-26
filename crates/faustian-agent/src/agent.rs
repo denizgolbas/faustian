@@ -114,8 +114,13 @@ pub enum AgentEvent {
         session: SessionId,
         stop: StopReason,
     },
-    /// A turn failed: the agent answered `session/prompt` with an error.
-    TurnFailed { session: SessionId, error: String },
+    /// A turn failed: the agent answered `session/prompt` with an error; `data`, the error's
+    /// own (null when none: Claude's adapter says `{errorKind, rateLimit?}`).
+    TurnFailed {
+        session: SessionId,
+        error: String,
+        data: Value,
+    },
     /// The process ended. The last event: the receiver ends after it.
     Exited {
         code: Option<i32>,
@@ -336,6 +341,11 @@ impl Shared {
                 let Some(p) = self.state.lock().unwrap().pending.remove(&n) else {
                     return;
                 };
+                let data = msg
+                    .get("error")
+                    .and_then(|e| e.get("data"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
                 let reply = match msg.get("error") {
                     Some(e) => Err(AgentError::Rpc {
                         code: e.get("code").and_then(Value::as_i64).unwrap_or(0),
@@ -357,6 +367,7 @@ impl Shared {
                         Err(e) => AgentEvent::TurnFailed {
                             session,
                             error: e.to_string(),
+                            data,
                         },
                     });
                 }
