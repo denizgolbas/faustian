@@ -12,6 +12,9 @@
 //!   protocol.md, from `schema/hub/grants.json` (`grants.rs`).
 //! - `schema/gen/review-ledger.js` and `crates/faustian-review-ledger/src/generated.rs`: the review
 //!   ledger's constants, string shapes and field order (`ledger.rs`).
+//! - then `schema/tests/golden.json` and `samples.json`, by `schema/tools/golden.js` with v2 at the
+//!   commit the schema was exported from (`golden.rs`): a schema change without them is caught here,
+//!   not only in CI.
 //!
 //! `cargo xtask bridge [--check]` does the same for the island bridge (`schema/island-bridge.json`,
 //! `bridge.rs`).
@@ -24,6 +27,7 @@ mod feed;
 mod gen_docs;
 mod gen_rust;
 mod gen_ts;
+mod golden;
 mod grants;
 mod ir;
 mod ledger;
@@ -75,7 +79,18 @@ fn run(check: bool) -> ExitCode {
     };
     let dirs = ["crates/faustian-proto/src/generated", "schema/gen"];
     // schema/gen also holds the bridge's table; it is `cargo xtask bridge`'s, not stale here.
-    write_or_check(&root, "schema", check, &outputs, &dirs, bridge::OUTPUTS)
+    let code = write_or_check(&root, "schema", check, &outputs, &dirs, bridge::OUTPUTS);
+    if code != ExitCode::SUCCESS {
+        return code;
+    }
+    // The golden cases are made from the generated JavaScript checker, so they come after it.
+    match golden::run(&root, check) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(1)
+        }
+    }
 }
 
 fn run_bridge(check: bool) -> ExitCode {
