@@ -8,7 +8,10 @@
 //   is an article ("Sen, 14:02" / "Ajan"), a permission request a group named by what it asks.
 // - `#fa-live` (role status, polite): a permission request that waits for an answer ("İzin
 //   istiyor: … . Bir kez izin ver, Reddet"), and the agent's answer once its turn is over (its
-//   first 600 characters). Nothing is said for a chat's history as it loads.
+//   first 600 characters), how the turn ended when it did not simply end ("Limit doldu ·
+//   18:00'de açılır", "Yarım kaldı"), a notice the hub wrote at the log's end (a turn that
+//   failed), and a message going into the queue or taken back from it. Nothing is said for a
+//   chat's history as it loads.
 // - `#fa-alert` (role alert): why a chat failed.
 // - The composer is named "Mesaj"; the work mode button says what it is and its value.
 // - A step's box of input and output opens and closes on a click anywhere in it. Its first
@@ -42,8 +45,8 @@
   if (!log) return;
   const tr = !!(window.STR && window.STR.lang === "tr");
   const W = tr
-    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi" }
-    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed" };
+    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı" }
+    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue" };
   const TOGGLE = '.io[data-act="toggle"] > .row:first-child > .lab';
   const SUB = '#log > .step > .sub-head[data-act="show-sub"]';
   // The buttons of the composer's bar that open the menu.
@@ -253,10 +256,34 @@
   const asked = new Set(); // the permission requests that were said
   const copied = new WeakSet(); // the copy buttons that say "copied" now
   const failed = new WeakSet();
+  const noticed = new Set(); // by place and text: v2 may draw the log's lines anew
   let working = false;
+  let turned = false; // a turn ran while this page was open
+  let ending = ""; // the outcome line that is shown
+  let waiting = 0; // how many messages wait in the queue
+  let tookBack = false; // the owner pressed a queued message's ✕
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (e.target.closest && e.target.closest('#queue button[data-act="unqueue"]')) tookBack = true;
+    },
+    true,
+  );
+  // How a turn ended when it did not simply end ("Limit doldu · 18:00'de açılır", "Yarım
+  // kaldı"): the line's own words, without its sign and its buttons.
+  function outcome() {
+    const tail = log.querySelector(":scope > .tail.outcome");
+    if (!tail) return "";
+    const copy = tail.cloneNode(true);
+    for (const b of copy.querySelectorAll("button")) b.remove();
+    return clean(copy.textContent).replace(/^[^\p{L}\p{N}]+/u, "");
+  }
   let answered = null; // the last answer that was said
+  let saidAt = 0; // when the polite region last got lines from `announce`
+  let saidLast = ""; // those lines
 
   function announce() {
+    const said = []; // what the polite region gets, in the order it happened
     for (const step of log.querySelectorAll(":scope > .step.run")) {
       const perm = step.querySelector(":scope > .perm");
       const btns = perm && perm.querySelector(".btns");
@@ -266,17 +293,32 @@
       polite.textContent = `${permName(perm)}. ${options.join(", ")}`;
     }
     const now = !!log.querySelector(":scope > .tail.working");
+    if (now) turned = true;
     if (working && !now) {
       const answers = log.querySelectorAll(":scope > .step > .md");
       const last = answers[answers.length - 1];
       const id = last && last.parentElement.dataset.id;
-      if (last && id !== answered) {
+      // (A turn that ended with no answer has the one before it as the last: not news.)
+      const users = log.querySelectorAll(":scope > .user");
+      const mine = users[users.length - 1];
+      const fresh = !mine || !!(mine.compareDocumentPosition(last || mine) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if (last && id !== answered && fresh) {
         answered = id;
         const text = clean(last.textContent);
-        polite.textContent = `${W.agent}: ${text.length > 600 ? `${text.slice(0, 600)}…` : text}`;
+        said.push(`${W.agent}: ${text.length > 600 ? `${text.slice(0, 600)}…` : text}`);
       }
     }
     working = now;
+    // The queue: a message that went in, and one the owner took back (one that left because
+    // its turn came is in the log by then, and is not said).
+    const queue = document.getElementById("queue");
+    const count = queue ? queue.querySelectorAll(":scope > .q").length : 0;
+    if (count > waiting) {
+      const text = queue.querySelector(":scope > .q:last-child > span");
+      said.push(`${W.queued}: ${clean(text ? text.textContent : "")}`);
+    } else if (count < waiting && tookBack) said.push(W.unqueued);
+    if (count !== waiting) tookBack = false;
+    waiting = count;
     // v2 writes "Kopyalandı" on the button for a moment; focus is on it, so a reader says nothing.
     const done = window.STR && window.STR.copied;
     for (const el of done ? document.querySelectorAll("button.copy") : []) {
@@ -286,10 +328,39 @@
         polite.textContent = done;
       }
     }
-    for (const el of log.querySelectorAll(":scope > .notice.fa-failed")) {
-      if (failed.has(el)) continue;
-      failed.add(el);
-      alert.textContent = clean(el.textContent);
+    // Why a chat failed is an alert. Any other notice the hub wrote at the log's end (a turn
+    // that failed, a handover) is said once; the ones above it came with the history.
+    const notices = log.querySelectorAll(":scope > .notice");
+    notices.forEach((el, i) => {
+      if (el.classList.contains("fa-failed")) {
+        if (failed.has(el)) return;
+        failed.add(el);
+        noticed.add(`${i} ${clean(el.textContent)}`);
+        alert.textContent = clean(el.textContent);
+        return;
+      }
+      const text = clean(el.textContent);
+      if (noticed.has(`${i} ${text}`)) return;
+      noticed.add(`${i} ${text}`);
+      let after = el.nextElementSibling;
+      while (after && !after.matches(".user, .step")) after = after.nextElementSibling;
+      if (i === notices.length - 1 && !after) said.push(text);
+    });
+    // A turn that stopped at a limit or half way says so last ("Limit doldu · 18:00'de açılır"):
+    // one of this visit's turns, not what the chat's history ended with.
+    const how = outcome();
+    if (how !== ending) {
+      ending = how;
+      if (how && turned) said.push(how);
+    }
+    if (said.length) {
+      // Lines that follow one another at once (a turn that failed, then the limit it ran into)
+      // are one message: a reader may say only the last text a region got.
+      const at = Date.now();
+      const lines = said.join(". ");
+      polite.textContent = at - saidAt < 2000 && saidLast.length < 300 ? `${saidLast}. ${lines}` : lines;
+      saidAt = at;
+      saidLast = lines;
     }
   }
 

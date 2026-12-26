@@ -5,6 +5,10 @@
 //! deleting, closing the window, and the next start, which brings the window's size and the
 //! last chat back.
 //!
+//! A second way goes through what goes wrong on it (a folder that is gone, an agent that dies,
+//! a limit, a refused turn, a queued message taken back, the hub dying), and a third starts a
+//! chat on an account that is not signed in: at each, what the window says to do.
+//!
 //! Each step has a test of its own elsewhere (`tests/drive.rs`, `tests/list.rs`, `tests/
 //! focus.rs`); this one is for what only shows when they follow one another on one home.
 
@@ -18,7 +22,7 @@ mod driven;
 use std::cell::RefCell;
 
 use common::Scratch;
-use driven::{Driven, WAIT_MS, driven_on, press};
+use driven::{Driven, WAIT_MS, driven_on, driven_with, press};
 use serde_json::{Value, json};
 use t01_driver::client;
 
@@ -396,6 +400,258 @@ fn a_user_goes_from_the_first_start_to_the_next_one() {
         d.shell(&press("Escape", "Escape", ""))?;
         d.there("shell", "#root > .ajan")?;
         say(d, "yine", "echo: yine")?;
+        Ok(())
+    });
+}
+
+/// What a page's element says, without line breaks (`null` when it is not there).
+fn text_of(d: &Driven, island: &str, selector: &str) -> Result<String, String> {
+    let js = format!(
+        "const n = document.querySelector({}); \
+         return n ? n.textContent.replace(/\\s+/g, ' ').trim() : null;",
+        json!(selector)
+    );
+    let v = if island == "shell" {
+        d.shell(&js)?
+    } else {
+        d.chat(&js)?
+    };
+    v.as_str()
+        .map(str::to_string)
+        .ok_or_else(|| format!("the {island} page has no {selector}"))
+}
+
+/// Keeps every line the chat page's polite region says, from now on, in a hidden element of
+/// the page: a line can be replaced by the next one before the test looks.
+fn hear(d: &Driven) -> Result<(), String> {
+    d.chat(
+        "if (document.getElementById('said')) return false; \
+         const log = document.createElement('div'); log.id = 'said'; log.hidden = true; \
+         document.body.appendChild(log); \
+         const keep = (text) => { if (!text) return; const line = document.createElement('p'); \
+           line.textContent = text; log.appendChild(line); }; \
+         const live = document.getElementById('fa-live'); keep(live.textContent); \
+         new MutationObserver((records) => { for (const r of records) \
+           for (const n of r.addedNodes) keep(n.textContent); }) \
+           .observe(live, { childList: true }); return true;",
+    )?;
+    Ok(())
+}
+
+/// Waits until the chat page's polite region said `want` (since [`hear`]).
+fn heard(d: &Driven, want: &str) -> Result<(), String> {
+    d.call(
+        "island.wait_for",
+        json!({"island": "chat", "selector": "#said", "text": want, "timeout_ms": WAIT_MS}),
+    )
+    .map_err(|e| format!("waiting for the chat page to say {want:?}: {e}"))?;
+    Ok(())
+}
+
+/// The same way's wrong turns, each followed by what the user does next: a folder that is gone,
+/// an agent that dies in the middle of a turn, a limit, a turn the agent refuses, a queued
+/// message taken back, and the hub dying under the open window. At each one the test reads
+/// what the window says to do, where a sighted user reads it and where a screen reader is told.
+#[test]
+fn a_user_meets_what_goes_wrong_and_goes_on() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let gone = s.work().join("gitti");
+    let stays = s.work().join("burada");
+    std::fs::create_dir_all(&gone).unwrap();
+    std::fs::create_dir_all(&stays).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let pick = |d: &Driven, folder: &std::path::Path, name: &str| -> Result<(), String> {
+        let t = d.last_seq()?;
+        d.shell(
+            "const b = [...document.querySelectorAll('.na-modal button')]\
+             .find((x) => x.textContent.includes('Klasör seç')); b.focus(); b.click(); return true;",
+        )?;
+        event(d, "pick_folder", t)?;
+        d.call("folder.pick", json!({"path": folder.display().to_string()}))?;
+        event(d, "folder_picked", t)?;
+        text_in(d, "shell", ".na-modal .where .proj.on .nm", name)?;
+        Ok(())
+    };
+
+    driven_on(&s, &drv, Some("tr_TR.UTF-8"), "quit", |d| {
+        event(d, "hub_ready", 0)?;
+        event(d, "ready", 0)?;
+
+        // 1. A folder that is gone by the time "Başlat" is pressed: the dialog stays, says why
+        // and what to do, and starts once another folder is picked.
+        open_dialog(d)?;
+        pick(d, &gone, "gitti")?;
+        std::fs::remove_dir(&gone).unwrap();
+        let t = d.last_seq()?;
+        d.shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); ta.value = 'merhaba'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); \
+             [...document.querySelectorAll('.na-modal .foot button')]\
+               .find((b) => b.textContent.trim().startsWith('Başlat')).click(); return true;",
+        )?;
+        let why = event(d, "chat_start_failed", t)?;
+        let err = text_in(d, "shell", ".na-modal .foot .err", "gitti")?;
+        assert!(
+            err.contains("does not exist") && err.contains("Pick another one"),
+            "the dialog says what to do: {err}; {why}"
+        );
+        assert_eq!(rows(d)?.0.len(), 0, "no chat was started");
+        assert_eq!(
+            text_of(d, "shell", "#fa-alert")?,
+            err,
+            "a reader is told why"
+        );
+        // (Another folder is picked; the line about the old one stays until "Başlat".)
+        pick(d, &stays, "burada")?;
+        start(d, "merhaba")?;
+        hear(d)?;
+        text_in(d, "chat", "#log", "echo: merhaba")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+
+        // 2. The agent dies in the middle of a turn: the log says so as an error, a reader is
+        // told at once, and "Yeniden başlat" brings the chat back.
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "exit now"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        let died = text_in(
+            d,
+            "chat",
+            "#log > .notice.fa-failed",
+            "Send your message again",
+        )?;
+        assert_eq!(
+            text_of(d, "chat", "#fa-alert")?,
+            died,
+            "a reader is told why"
+        );
+        text_in(d, "chat", "#log > .tail.outcome", "Yarım kaldı")?;
+        heard(d, "Yarım kaldı")?;
+        text_in(d, "shell", "#root .inbox .list > .it .l3", "Yarım kaldı")?;
+        text_in(d, "chat", "#bar .pill.restart", "Yeniden başlat")?;
+        d.call("island.click", json!({"selector": "#bar .pill.restart"}))?;
+        d.there("chat", "#bar:not(:has(.pill.restart))")?;
+        say(d, "tekrar", "echo: tekrar")?;
+
+        // 3. The account's limit: the chat and its row say when it opens again, and a reader
+        // hears it after the agent's own words.
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "hit-limit"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        let limit = text_in(d, "chat", "#log > .tail.outcome.limit", "açılır")?;
+        assert!(limit.contains("Limit doldu"), "{limit}");
+        text_in(d, "shell", "#root .inbox .list > .it .l3", "Limit doldu")?;
+        heard(d, "Limit doldu")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+
+        // 4. A turn the agent refuses with an error: the log says it (in the hub's words), and
+        // a reader is told.
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "quota-error"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        text_in(d, "chat", "#log > .notice ~ .notice", "the turn failed")?;
+        heard(d, "the turn failed")?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+
+        // 5. A message written while the agent works waits in the queue; ✕ takes it back,
+        // and the keyboard is in the composer again.
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "slow please"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        text_in(d, "chat", "#log", "slow line 1")?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "sirada bekle"}),
+        )?;
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        d.chat(&press("Enter", "Enter", ""))?;
+        text_in(d, "chat", "#queue .q", "sirada bekle")?;
+        heard(d, "Sıraya eklendi: sirada bekle")?;
+        d.chat(
+            "const b = document.querySelector('#queue .q button[data-act=\"unqueue\"]'); \
+             b.focus(); b.click(); return true;",
+        )?;
+        d.there("chat", "#queue:not(:has(.q))")?;
+        heard(d, "Sıradan çıkarıldı")?;
+
+        // 6. The hub dies under the open window, in the middle of that turn: the top bar says
+        // that the connection dropped and is being made again, then that it is ready; the
+        // window stays, the next message is answered by the hub started anew, and a new agent
+        // can be started. (The turn that was cut ends where it was; the chat does not say why.)
+        text_in(d, "chat", "#log", "slow line 2")?;
+        let hub = s.hub_pid().ok_or("no hub runs")?;
+        let t = d.last_seq()?;
+        let killed = std::process::Command::new("kill")
+            .args(["-9", &hub.to_string()])
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(killed, "kill -9 {hub}");
+        let lost = event(d, "hub_lost", t)?;
+        assert_eq!(
+            lost["says"], "hub: bağlantı koptu, yeniden bağlanıyor…",
+            "{lost}"
+        );
+        let back = event(d, "hub_back", t)?;
+        assert!(
+            back["says"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("hub: hazır")),
+            "{back}"
+        );
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        say(d, "hub yokken", "echo: hub yokken")?;
+        assert!(
+            s.hub_pid().is_some_and(|now| now != hub),
+            "another hub runs"
+        );
+        open_dialog(d)?;
+        pick(d, &stays, "burada")?;
+        start(d, "ikinci")?;
+        text_in(d, "chat", "#log", "echo: ikinci")?;
+        assert_eq!(rows(d)?.0.len(), 2, "both chats are in the list");
+        Ok(())
+    });
+}
+
+/// An account that is not signed in: the first screen says how to sign in, and a chat started
+/// anyway (the top bar's button) says it too, as an error with the command to run. (The hub
+/// checks the sign-in only for the real agent, so this run has no stand-in; it never gets as
+/// far as starting an agent.)
+#[test]
+fn a_chat_on_an_account_that_is_not_signed_in_says_how_to_sign_in() {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let no_stand_in = [("FAUSTIAN_TEST_ACP", "")];
+    driven_with(&s, &drv, Some("tr_TR.UTF-8"), &no_stand_in, "quit", |d| {
+        event(d, "hub_ready", 0)?;
+        event(d, "ready", 0)?;
+        text_in(
+            d,
+            "shell",
+            "#root section.panel.chat > .none.fa-signin",
+            "Önce giriş yap",
+        )?;
+        let t = d.last_seq()?;
+        d.call("click", json!({"test_id": "app.button.account-claude"}))?;
+        event(d, "chat_ready", t)?;
+        let why = text_in(d, "chat", "#log > .notice.fa-failed", "not signed in")?;
+        assert!(
+            why.contains("CLAUDE_CONFIG_DIR=") && why.contains("/login"),
+            "the notice has the command to run: {why}"
+        );
+        assert_eq!(
+            text_of(d, "chat", "#fa-alert")?,
+            why.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
         Ok(())
     });
 }
