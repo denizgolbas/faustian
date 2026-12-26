@@ -49,6 +49,9 @@ again. v2 itself (`main`) is not touched.
   `toggle-thought`, its label `detailLabel`: "Ayrıntı"). #551
 - `chat.js`, a web link's menu: no "Önizlemede aç". The app has no preview beside the chat, so it
   opened the browser as "Tarayıcıda aç" above it does. #556
+- `chat.js`, an update that is not the whole chat draws the composer's bar again only when what
+  it shows changed (the meta, whether the box holds text, the subagents and their states): each
+  piece of a streamed answer drew it anew, and the web view's memory grew with every drawing.
 - `chat.js`, a notice: when it has a `command` (one to run in a terminal: to install, to sign in,
   to reinstall the adapter), that goes under the line on its own (`pre.cmd`), with v2's code
   block "Kopyala" (`copyCode`); and its hub `code` is its `data-code` (`chat-pane.css` shows only
