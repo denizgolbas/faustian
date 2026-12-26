@@ -164,3 +164,131 @@ fn a_stuck_hub_process_is_named_with_how_to_end_it() {
     );
     assert_eq!(s.hub_pid(), Some(pid), "it is left alone");
 }
+
+/// A hub thread for `s`'s root that starts the app's own hub (`--hubd`) with the test's
+/// environment.
+fn hub_thread(s: &Scratch) -> faustian_app::hub::HubThread {
+    use faustian_hub_client::{HubOpts, HubProgram};
+    let mut program = HubProgram::new(env!("CARGO_BIN_EXE_faustian-app"))
+        .arg(faustian_app::hub::HUBD_ARG)
+        .own_home();
+    for (k, v) in s.own_env() {
+        program = program.env(k, v);
+    }
+    let root = faustian_hub_life::Root::new(s.home());
+    let mut o = HubOpts::new(root, "faustian-app").may_start(true);
+    o.starter.program = Some(program);
+    faustian_app::hub::spawn(Ok(o))
+}
+
+/// `start.lock` held, as another starter holds it while it spawns: a start waits for it.
+fn hold_start_lock(s: &Scratch) -> std::fs::File {
+    let run = faustian_hub_life::Root::new(s.home()).run_dir();
+    std::fs::create_dir_all(&run).unwrap();
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(run.join("start.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    lock
+}
+
+/// Fails if a hub other than `old` comes up for `s`'s root within `wait` (a hub spawned is
+/// ready, `hub.json` naming a live process, well within it); such a hub is ended.
+fn no_hub_comes(s: &Scratch, old: Option<u32>, wait: std::time::Duration) {
+    let until = std::time::Instant::now() + wait;
+    while std::time::Instant::now() < until {
+        if let Some(pid) = s.hub_pid().filter(|&p| Some(p) != old) {
+            Scratch::kill(pid);
+            panic!("the closing app started hub {pid} behind it");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50)); // sleep-ok: a hub that must not start gives no event to wait on
+    }
+}
+
+/// The window closing while the app is still starting its first hub (the start waits for
+/// `start.lock`, another starter's): the hub thread reads the close only once connected, but
+/// asking it closed the starter, so when the lock goes no hub is spawned and the start ends.
+/// Before, the hub was spawned once the lock went, and stayed after a window that had
+/// stopped waiting.
+#[test]
+fn an_app_closing_during_its_first_start_starts_no_hub() {
+    use faustian_app::hub::{FromHub, ToHub};
+    use std::time::Duration;
+
+    let s = Scratch::new();
+    let lock = hold_start_lock(&s);
+    let t = hub_thread(&s);
+    // The start is on its way: it waits for the lock (nothing comes from the thread yet).
+    assert!(t.recv_timeout(Duration::from_millis(500)).is_none());
+    t.ask(ToHub::Close);
+    drop(lock);
+    let said = t
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the start ends");
+    assert!(
+        matches!(&said, FromHub::Failed { why, .. } if why.contains("closing")),
+        "{said:?}"
+    );
+    no_hub_comes(&s, None, Duration::from_secs(3));
+}
+
+/// The app closing while its connection redials a crashed hub starts no hub behind it. The
+/// redial waits for `start.lock` (another starter's, held here); the window asks the hub thread
+/// to close, whose `hub.stop` connection then hangs on a socket that never answers (5 s, the
+/// welcome's time), and the lock goes meanwhile. The starter is closed first, so the redial
+/// spawns nothing; before, it spawned a hub that stayed after the app.
+#[cfg(unix)]
+#[test]
+fn an_app_closing_while_it_redials_starts_no_hub_behind_it() {
+    use faustian_app::hub::{FromHub, ToHub};
+    use faustian_link::discover::Address;
+    use std::time::{Duration, Instant};
+
+    let s = Scratch::new();
+    let t = hub_thread(&s);
+    let next = |what: &str| {
+        t.recv_timeout(Duration::from_secs(30))
+            .unwrap_or_else(|| panic!("the hub thread said nothing; waited for {what}"))
+    };
+    let ready = next("ready");
+    assert!(matches!(ready, FromHub::Ready { .. }), "{ready:?}");
+    let old = s.hub_pid().expect("a hub runs");
+
+    let lock = hold_start_lock(&s);
+    assert!(Scratch::kill(old), "the hub is killed");
+    loop {
+        match next("the link lost") {
+            FromHub::Lost { .. } => break,
+            FromHub::Back { .. } => panic!("back before the lock went"),
+            _ => {}
+        }
+    }
+    // The redial's first look (after up to 300 ms) is over; it waits for the lock now.
+    std::thread::sleep(Duration::from_secs(1)); // sleep-ok: the redial's wait for the lock gives no event
+    // A socket in the hub's place that takes connections and never answers.
+    let Address::Socket(path) = faustian_hub_life::Root::new(s.home()).address() else {
+        panic!("a socket on Unix")
+    };
+    let _ = std::fs::remove_file(&path);
+    let silent = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    let asked = Instant::now();
+    t.ask(ToHub::Close);
+    std::thread::sleep(Duration::from_millis(300)); // sleep-ok: the close's hub.stop connection is on the silent socket by then
+    drop(lock);
+    loop {
+        if let FromHub::Closed = next("closed") {
+            break;
+        }
+    }
+    assert!(
+        asked.elapsed() >= Duration::from_secs(1),
+        "the close did not wait on the silent socket: {:?}",
+        asked.elapsed()
+    );
+    drop(silent);
+    no_hub_comes(&s, Some(old), Duration::from_secs(3));
+}
