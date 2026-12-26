@@ -274,6 +274,50 @@ fn chat(r: &Run, text: &str) -> Result<String, String> {
     Ok(key)
 }
 
+/// The chat as design/ draws it (ajanlar): your message a bubble on the right, the agent's words
+/// and steps with no head over them ("Sen", the agent's name and mark), a tool call a step on a
+/// line (its verb and what it worked on, a dot on the line), not a chip.
+#[test]
+fn the_chat_draws_your_message_on_the_right_and_the_agents_steps_on_a_line() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        send(&r, "run-subagent")?;
+        drawn(&r, "echo: run-subagent")?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const log = document.getElementById('log').getBoundingClientRect(); \
+                const user = document.querySelector('#log > .user'); \
+                const box = user.querySelector('.box').getBoundingClientRect(); \
+                const step = [...document.querySelectorAll('#log > .step')].find((s) => s.querySelector(':scope > .head:not(.sub-head)') && !s.querySelector(':scope > .diff')); \
+                const st = getComputedStyle(step); \
+                return JSON.stringify({ \
+                  right: Math.round(log.right - parseFloat(getComputedStyle(document.getElementById('log')).paddingRight) - box.right), \
+                  left: Math.round(box.left - log.left), \
+                  head: [getComputedStyle(user, '::before').content, getComputedStyle(user, '::after').content, getComputedStyle(user.querySelector('time')).display], \
+                  step: [st.display, st.borderLeftWidth, Math.round(step.getBoundingClientRect().width) >= Math.round(log.width * 0.8), getComputedStyle(step, '::before').content], \
+                  verb: step.querySelector('.head b').textContent });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        // The bubble ends at the right edge, far from the left.
+        assert!(
+            seen["right"].as_i64().is_some_and(|d| d.abs() <= 2),
+            "{seen}"
+        );
+        assert!(seen["left"].as_i64().is_some_and(|d| d > 100), "{seen}");
+        // No "SN", no agent's name, no time over it.
+        assert_eq!(seen["head"], json!(["none", "none", "none"]), "{seen}");
+        // A step: a line across, with its dot.
+        assert_eq!(seen["step"], json!(["flex", "1px", true, "\"\""]), "{seen}");
+        assert_eq!(seen["verb"], "Düşündü", "{seen}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 #[test]
 fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
     let s = Scratch::new();
@@ -6076,7 +6120,7 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         let open = r.call("island.query", json!({"selector": ALLOW}))?;
         assert_eq!(open.as_array().map(Vec::len), Some(1), "{open}");
         // The question is to write a file: its input is not said as a shell command ("$"),
-        // which only a command's is (a tool of the kind `execute`).
+        // which only a command's is (a tool of the kind `execute`); a "›" opens its box.
         let mark = |kind: Option<&str>| -> Result<String, String> {
             let set = kind.map_or(String::new(), |k| format!("card.dataset.kind = '{k}';"));
             let seen = r.call(
@@ -6089,7 +6133,7 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         };
         let edit = mark(None)?;
         assert!(
-            edit.starts_with("[\"edit\",") && !edit.contains('$'),
+            edit.starts_with("[\"edit\",") && edit.contains('›') && !edit.contains('$'),
             "{edit}"
         );
         let command = mark(Some("execute"))?;

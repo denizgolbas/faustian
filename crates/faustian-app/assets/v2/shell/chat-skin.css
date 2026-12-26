@@ -117,7 +117,8 @@ button.copy { background: var(--bg3); }
 .perm .io { margin: 10px 0 12px; background: var(--bg0); border: 1px solid var(--line); border-radius: 9px; cursor: default; }
 .perm .io .row { padding: 9px 12px; gap: 8px; }
 .perm .io .lab { width: auto; font-size: 0; padding: 0; }
-.perm[data-kind="execute"] .io .lab::before { content: "$"; font: 12.5px var(--mono); color: var(--tx3); }
+.perm .io .lab::before { content: "›"; font: 12.5px var(--mono); color: var(--tx3); }
+.perm[data-kind="execute"] .io .lab::before { content: "$"; }
 .perm .io pre { font: 12.5px var(--mono); color: var(--tx); }
 .perm .btns { margin-top: 0; gap: 8px; }
 .perm .dec { color: var(--tx3); }
