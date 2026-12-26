@@ -104,8 +104,18 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         .env("FAUSTIAN_ACP_ADAPTERS", &empty)
         .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
     let c = HubClient::connect(opts(&root, program)).await.unwrap();
+    // A new root: the default account, not signed in, saying how to sign in; its folder made.
     let accounts = c.call_raw("accounts.list", json!({})).await.unwrap();
-    assert_eq!(accounts["accounts"], json!([]));
+    let rows = accounts["accounts"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{accounts}");
+    assert_eq!(
+        (&rows[0]["id"], &rows[0]["signedIn"]),
+        (&json!("claude"), &json!(false))
+    );
+    let command = rows[0]["signIn"]["command"].as_str().unwrap();
+    assert!(command.contains("CLAUDE_CONFIG_DIR"), "{command}");
+    assert_eq!(rows[0]["signIn"]["then"], "/login");
+    assert!(root.path().join("accounts/claude").is_dir());
 
     let chat = start(&c, &dir.path().join("work")).await;
     let notices = failed_with(&c, &chat, 1).await;

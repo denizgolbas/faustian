@@ -15,6 +15,8 @@ const ACP: &str = env!("CARGO_BIN_EXE_faustian-app-acp-stub");
 #[test]
 fn the_new_agent_dialog_starts_a_chat_that_is_listed_and_answered() {
     let s = Scratch::new();
+    // Signed in, so the dialog offers "Başlat" for the default account.
+    s.sign_in("claude");
     let out = s.app_with(
         &["--smoke-shell", "merhaba", "--exit-after-ms", "60000"],
         &[("FAUSTIAN_TEST_ACP", ACP)],

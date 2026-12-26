@@ -23,8 +23,8 @@ fn the_app_starts_its_own_hub_and_lists_the_accounts() {
     assert_eq!(ev[0]["event"], "hub_ready", "{ev:?}");
     assert_eq!(
         ev[0]["accounts"],
-        serde_json::json!([]),
-        "a new root has no accounts"
+        serde_json::json!(["claude"]),
+        "a new root has the default account (not signed in yet)"
     );
 
     let pid = s.hub_pid().expect("the hub runs after the app exits");

@@ -105,8 +105,13 @@ async fn the_app_talks_to_an_agent_through_faustiand() {
     let app = AppHub::open_with(opts).await.expect("faustiand starts");
     assert!(app.no_hub().is_none());
 
-    // No account folder yet: the list is empty, and agent.start makes one.
-    assert!(app.accounts().await.unwrap().is_empty());
+    // No account folder yet: the default account, not signed in; agent.start makes another.
+    let first = app.accounts().await.unwrap();
+    assert_eq!(
+        first.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+        ["claude"]
+    );
+    assert_eq!(first[0].raw["signedIn"], false);
     let started = app.start_chat("test", &folder, None).await.unwrap();
     let chat = started.chat;
     assert_eq!(
@@ -116,7 +121,7 @@ async fn the_app_talks_to_an_agent_through_faustiand() {
             .iter()
             .map(|a| a.id.as_str())
             .collect::<Vec<_>>(),
-        ["test"],
+        ["claude", "test"],
         "the account agent.start made is listed"
     );
 
