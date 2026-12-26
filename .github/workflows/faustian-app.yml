@@ -131,6 +131,17 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: faustian-app-windows
+      # The runner's screen is 1024 x 768: the app's 1280 x 800 window does not fit it and
+      # opens 1024 x 720 (seen in tests/drive.rs, `the_window_opens_where_it_was_when_it_closed`).
+      # A refusal is said and the job goes on: the size that was set is printed either way.
+      - name: a screen the window fits (1920 x 1080)
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force }
+          catch { Write-Host "::warning::the screen's size was not set: $_" }
+          Add-Type -AssemblyName System.Windows.Forms
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "screen: $($b.Width) x $($b.Height)"
       - name: build
         run: |
           cargo build --locked -p faustian-app --features test-acp-stub
