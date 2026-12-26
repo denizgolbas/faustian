@@ -258,7 +258,7 @@ jobs:
           crates/fa-islands-e2e/ci/run-win.ps1 -Exe target/release/faustian-islands-e2e.exe
           -Media v2/extension/media -Strings out/strings.json -Out out/scene
 
-      - name: self-check (four faults on purpose, test-hooks build)
+      - name: self-check (five faults on purpose, test-hooks build)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |

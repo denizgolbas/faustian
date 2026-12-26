@@ -352,6 +352,26 @@ mod on {
                     Err(e) => d.send(Response::err(re, "bad_request", e.to_string())),
                 },
             ),
+            // A key as GPUI dispatches a typed one, to what has GPUI's focus (a stop of the top
+            // bar; a page's keys are pressed in the page): `{keys: "enter"}`, GPUI's keystroke
+            // text. The answer says whether something took it.
+            "key" => {
+                // (GPUI's parser wants a 'static text; a test's few keys are left allocated.)
+                let keys: &'static str = Box::leak(p["keys"].as_str().unwrap_or_default().into());
+                let key = gpui::Keystroke::parse(keys).map_err(|e| e.to_string());
+                let sent = match key {
+                    Ok(key) => cx
+                        .update(|window, cx| window.dispatch_keystroke(key, cx))
+                        .map_err(|e| ("gone", e.to_string())),
+                    Err(e) => Err(("bad_request", e)),
+                };
+                with(|d| {
+                    d.send(match sent {
+                        Ok(taken) => Response::ok(re, json!({"taken": taken})),
+                        Err((code, msg)) => Response::err(re, code, msg),
+                    })
+                })
+            }
             "click" => {
                 let r = click(p["test_id"].as_str().unwrap_or_default(), cx);
                 with(|d| {

@@ -22,6 +22,8 @@
 //! | `chat.forget {chat}` | `forget`, [`ShellPane::forget`] | it leaves the history; when it was shown, as for `chat.close` |
 //! | `chat.rename {chat, nickname}` | `rename`, [`ShellPane::rename`] | its rows redrawn with the nickname (the hub sends no list for it) |
 //! | `chat.flag {chat, flag, on}` | a row's star or menu (`flag`), [`ShellPane::flag`] | the row redrawn with the mark |
+//! | `chat.team {chat, on: false}` | the chat header's "Ekip açık" menu, "Ekibi kapat" (`teamOff {chat}`, `assets/shell/team.js`) | the row's `team` off; `shell.pageMsg {page: "team", msg: {chat, op: "off", team, note?}}` (or `error`) |
+//! | `team.stop {chat}` | the same menu's "Ekibi durdur" (`teamStop {chat}`) | the rows of the chats stopped, their team off; `shell.pageMsg {page: "team", msg: {chat, op: "stop", stopped}}` (how many; or `error`) |
 //! | `chat.send {chat, text: "Devam et"}` | a row's `act: "continue"`, [`ShellPane::go_on`] | [`App::Called`] |
 //! | `chats.history` | `route: "history"`, [`ShellPane::route`] | the history view's data (`areaData.history`) |
 //! | `chat.resume {chat}` | `resume` (history's "Kaldığı yerden devam et"), [`ShellPane::resume`] | the chat shown, the view back on the chats; an open chat is shown without the call |

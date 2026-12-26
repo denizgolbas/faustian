@@ -223,6 +223,8 @@ impl AppWindow {
         // The chat is a stop while its island is drawn: not frozen, and the shell has room.
         let chat = self.slot != Some(None) && self.focus_island(focus::CHAT).is_some();
         effects.extend(self.focus_state.focus.set_chat(chat));
+        // "Yeniden dene" is a stop while the window says that a page did not open.
+        effects.extend(self.focus_state.focus.set_failed(self.page_failed));
         // A click focused a stop: GPUI moved its focus, the handover hears of it here.
         let focused = self
             .focus_state
@@ -385,7 +387,7 @@ impl AppWindow {
     }
 
     /// A key GPUI dispatched in the window: Tab, Shift+Tab, the key table's chords, Enter or
-    /// Space on an account button, and Escape at a native stop (it stops a running turn, as
+    /// Space on an account button or on "Yeniden dene", and Escape at a native stop (it stops a running turn, as
     /// it does in the chat's composer).
     pub(super) fn focus_key(
         &mut self,
@@ -403,6 +405,12 @@ impl AppWindow {
             let account = account.to_string();
             cx.stop_propagation();
             return self.start_chat(account, cx);
+        }
+        if matches!(self.focus_state.focus.owner(), Owner::Native(stop) if stop == focus::RETRY)
+            && matches!(chord.to_string().as_str(), "enter" | "space")
+        {
+            cx.stop_propagation();
+            return self.retry_page(window, cx);
         }
         if matches!(self.focus_state.focus.owner(), Owner::Native(_))
             && chord.to_string() == "escape"

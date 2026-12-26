@@ -37,6 +37,9 @@ pub enum FromHub {
     /// Connected again after [`FromHub::Lost`]; the accounts read anew. The panes' streams
     /// come back on their own (faustian-link re-opens them; a new hub answers `reset`).
     Back { accounts: Vec<Account> },
+    /// An account was signed in or out (in a terminal, say), as the hub saw it happen
+    /// (`accounts.changed`): the accounts as they are now.
+    Accounts { accounts: Vec<Account> },
     /// `agent.start` made this chat ([`ToHub::StartChat`]).
     Chat { chat: String },
     /// `agent.start` failed.
@@ -206,18 +209,17 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
     }
 }
 
-/// The kind of hub event [`watch`] subscribes to: one the hub never sends, so its stream carries
-/// only the connection's own news.
-const NO_EVENTS: &str = "faustian-app.link";
+/// The hub event [`watch`] subscribes to: an account signed in or out.
+const ACCOUNTS_CHANGED: &str = "accounts.changed";
 
-/// Follows the connection while the app runs: a stream of no events (`events.subscribe` for
-/// [`NO_EVENTS`]) still says when the link drops ([`FromHub::Lost`]) and when it is back, to the
-/// same hub or to a new one ([`FromHub::Back`], the accounts read again). It ends when the
-/// stream does: the link closed (the window is closing) or reconnecting gave up
-/// ([`FromHub::Failed`]).
+/// Follows the connection while the app runs: a stream of `accounts.changed` only
+/// (`events.subscribe`) gives each sign-in or sign-out as it happens ([`FromHub::Accounts`]), and
+/// says when the link drops ([`FromHub::Lost`]) and when it is back, to the same hub or to a new
+/// one ([`FromHub::Back`], the accounts read again). It ends when the stream does: the link
+/// closed (the window is closing) or reconnecting gave up ([`FromHub::Failed`]).
 async fn watch(app: AppHub, tx: mpsc::Sender<FromHub>) {
     let mut args = serde_json::Map::new();
-    args.insert("kinds".into(), json!([NO_EVENTS]));
+    args.insert("kinds".into(), json!([ACCOUNTS_CHANGED]));
     let mut events = match app.hub().subscribe(Subscription::events(args)).await {
         Ok((_, events)) => events,
         Err(e) => {
@@ -239,6 +241,9 @@ async fn watch(app: AppHub, tx: mpsc::Sender<FromHub>) {
                     Err(e) => failed(&e),
                 }
             }
+            StreamItem::Event(e) if e.event == ACCOUNTS_CHANGED => FromHub::Accounts {
+                accounts: faustian_hub_client::app::accounts_of(&serde_json::Value::Object(e.data)),
+            },
             StreamItem::End(e) => {
                 // The window's own close ends the link too; it no longer listens by then.
                 let _ = tx.send(failed(&e));

@@ -24,7 +24,7 @@ use std::{
 };
 
 use common::Scratch;
-use driven::{WAIT_MS, driven, press};
+use driven::{Driven, WAIT_MS, driven, driven_with, press};
 use serde_json::{Value, json};
 use t01_driver::client::{self, Listener};
 
@@ -681,6 +681,103 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
     });
 }
 
+/// An event after `after`, with what it says.
+fn said(d: &Driven, name: &str, after: u64) -> Result<Value, String> {
+    let e = d
+        .call(
+            "wait_for",
+            json!({"cond": {"event": name, "after": after}, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("waiting for the event {name}: {e}"))?;
+    Ok(e["event"]["data"].clone())
+}
+
+/// A key at a stop of the top bar, as GPUI dispatches a typed one; whether something took it.
+fn bar_key(d: &Driven, keys: &str) -> Result<Value, String> {
+    Ok(d.call("key", json!({"keys": keys}))?["taken"].clone())
+}
+
+/// The shell's page never starts and the window says so under the top bar, with "Yeniden
+/// dene" (the host's test hook makes such a page). Without a mouse: the keyboard goes to the
+/// button as the line appears, the line is said to a screen reader (by the system: no page is
+/// there to say it), Tab and Shift+Tab go between the button and the bar's other stops, and
+/// Enter tries again; the page starts, the button is gone and the title has the keyboard.
+#[test]
+fn a_shell_page_that_did_not_open_is_tried_again_from_the_keyboard() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let never = [("FAUSTIAN_TEST_ISLAND_NEVER", "shell")];
+    driven_with(&s, &drv, None, &never, "quit", |d| {
+        d.event("island_gave_up", 0)?;
+        d.owner(0, "page-retry")?;
+        let line = said(d, "announced", 0)?;
+        assert_eq!(
+            line,
+            json!({"text": "Faustian'ın sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.",
+                "by": "system"})
+        );
+
+        // It is the bar's last stop, after the account's button.
+        let t = d.last_seq()?;
+        assert_eq!(bar_key(d, "shift-tab")?, true);
+        let t = d.owner(t, "account:claude")?;
+        assert_eq!(bar_key(d, "tab")?, true);
+        let t = d.owner(t, "page-retry")?;
+
+        assert_eq!(bar_key(d, "enter")?, true);
+        assert_eq!(said(d, "island_retried", t)?["island"], "shell");
+        d.event("ready", t)?;
+        d.owner(t, "title")?;
+        d.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.button.page-retry", "exists": false}, "timeout_ms": WAIT_MS}),
+        )?;
+        Ok(())
+    });
+}
+
+/// The same for a chat's page, started from its account's button in the top bar: the button
+/// under the bar takes the keyboard, the shell's page says the line in its alert region, and
+/// Space tries again; the chat's page starts and its composer has the keyboard.
+#[test]
+fn a_chat_page_that_did_not_open_is_tried_again_from_the_keyboard() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let never = [("FAUSTIAN_TEST_ISLAND_NEVER", "chat")];
+    driven_with(&s, &drv, None, &never, "quit", |d| {
+        let ready = said(d, "hub_ready", 0)?;
+        d.event("ready", 0)?;
+        let account = ready["accounts"][0].as_str().unwrap_or("claude");
+        let button = format!("app.button.account-{account}");
+        d.call(
+            "wait_for",
+            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": WAIT_MS}),
+        )?;
+        let t = d.last_seq()?;
+        d.call("click", json!({"test_id": button}))?;
+        d.event("island_gave_up", t)?;
+        let t = d.owner(t, "page-retry")?;
+        let line = "Sohbetin sayfası açılamadı: üç kez yeniden yüklendi, yine başlamadı.";
+        assert_eq!(
+            said(d, "announced", 0)?,
+            json!({"text": line, "by": "page"})
+        );
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#fa-alert", "text": line, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("the shell page does not say the line: {e}"))?;
+
+        assert_eq!(bar_key(d, "space")?, true);
+        assert_eq!(said(d, "island_retried", t)?["island"], "chat");
+        d.event("chat_ready", t)?;
+        d.owner(t, "chat")?;
+        assert_eq!(d.chat(FOCUSED_JS)?, "input", "the composer is not focused");
+        Ok(())
+    });
+}
+
 /// A list row's menu without a mouse: Shift+F10 on the row opens it with focus on its first
 /// option, the arrows and Tab stay inside it, Escape closes it and focus is back on the row;
 /// after an option was taken it is in the list too (on the row, if the option left it there).
@@ -723,6 +820,26 @@ fn a_rows_menu_opens_from_the_keyboard() {
         assert!(
             m["at"] == n - 1 && m["open"] == true,
             "Tab left the menu: {m}"
+        );
+
+        // The list is drawn anew under the open menu (the chat's turn starts, then ends: its
+        // row says so): v2 draws the menu again with its own options and the app adds its two
+        // after that. Focus stays on the option it was on, the last one, which is the app's.
+        d.shell("document.querySelector('#root .rowmenu').dataset.old = '1'; return true;")?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "merhaba"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "echo: merhaba", "timeout_ms": WAIT_MS}),
+        )?;
+        d.there("shell", "#root .rowmenu:not([data-old])")?;
+        let m = d.shell(MENU_JS)?;
+        assert!(
+            m["at"] == n - 1 && m["open"] == true,
+            "focus moved in the menu when the list was drawn anew: {m}"
         );
 
         // Escape (v2's own key): the menu goes, focus is on the row again.

@@ -398,6 +398,8 @@ pub fn chat_row(c: &Value) -> Value {
         "resumable": c["sleeping"] == true,
         "starred": c["starred"] == true,
         "important": c["important"] == true,
+        // Its team is on ("Ekip"; `assets/shell/team.js` says so in its header). Not v2's.
+        "team": c["team"] == true,
         "trail": [],
         // How many of its subagents run now (v2 writes "· N alt ajan" for a truthy one).
         "subagents": c["subagents"].as_u64().unwrap_or(0),
@@ -621,6 +623,7 @@ impl Shell {
     /// and its row has the branch (`branch`, said under it in the list).
     fn row_of(&self, c: &Value) -> Value {
         let mut row = chat_row(c);
+        self.team_place(c, &mut row);
         let Some(w) = self.worktree_of(c["folder"].as_str().unwrap_or("")) else {
             return row;
         };
@@ -634,6 +637,38 @@ impl Shell {
             row["branch"] = json!(branch);
         }
         row
+    }
+
+    /// Where a chat an agent started stands in v2's list (the hub's `startedBy {chat, name,
+    /// closed?}`): folded under the chat that started it while that one is open (`under`, its
+    /// key; `starter`, its name: "↳ <name> başlattı" when it stands in the list itself), else in
+    /// the agents' own group, "Ajanların açtığı sohbetler" (`orphan`; `assets/shell/team.js`
+    /// says "başlatanı kapandı"). A starter's row counts the chats folded under it (`kids`),
+    /// those waiting for the user (`kidsWaiting`) and those at work (`kidsRunning`).
+    fn team_place(&self, c: &Value, row: &mut Value) {
+        let by = &c["startedBy"];
+        if let Some(starter) = by["chat"].as_str().filter(|k| !k.is_empty()) {
+            let open = by["closed"] != true && self.chats.iter().any(|o| o["key"] == starter);
+            row["starter"] = json!(by["name"].as_str().unwrap_or(starter));
+            if open {
+                row["under"] = json!(starter);
+            } else {
+                row["orphan"] = json!(true);
+            }
+        }
+        let key = c["key"].as_str().unwrap_or("");
+        let kids: Vec<&Value> = self
+            .chats
+            .iter()
+            .filter(|k| {
+                !key.is_empty() && k["startedBy"]["chat"] == key && k["startedBy"]["closed"] != true
+            })
+            .collect();
+        let waits = |k: &&&Value| !permission_ask(k).is_null() || k["state"] == "failed";
+        let works = |k: &&&Value| matches!(k["state"].as_str(), Some("running" | "starting"));
+        row["kids"] = json!(kids.len());
+        row["kidsWaiting"] = json!(kids.iter().filter(waits).count());
+        row["kidsRunning"] = json!(kids.iter().filter(works).count());
     }
 
     /// The shown chat's panel ([`Shell::detail`]) with the branch of the worktree it works in
@@ -986,6 +1021,12 @@ pub enum Ask {
     Continue(String),
     /// Set or clear a mark (`starred` or `important`) on this chat.
     Flag { chat: String, flag: Flag, on: bool },
+    /// Turn this chat's team off (the chat header's "Ekip açık" menu, `assets/shell/team.js`:
+    /// `teamOff {chat}`; `chat.team {on: false}`).
+    TeamOff(String),
+    /// Stop this chat's team: it and every chat its agents started, down the chain (the same
+    /// menu's "Ekibi durdur", `teamStop {chat}`; `team.stop`).
+    TeamStop(String),
     /// Change the view (v2's `route`).
     Route(Route),
     /// Pick a closed chat in the history.
@@ -1086,6 +1127,8 @@ pub fn ask(m: &Value) -> Ask {
                 Some("act") if a["act"] == "handover" => {
                     text(&a["chat"]).map_or(Ask::Nothing, Ask::Handover)
                 }
+                Some("teamOff") => text(&a["chat"]).map_or(Ask::Nothing, Ask::TeamOff),
+                Some("teamStop") => text(&a["chat"]).map_or(Ask::Nothing, Ask::TeamStop),
                 Some("flag") => {
                     let flag = match a["flag"].as_str() {
                         Some("starred") => Some(Flag::Starred),
