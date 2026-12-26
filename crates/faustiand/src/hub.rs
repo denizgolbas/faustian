@@ -1150,7 +1150,7 @@ impl Hub {
         let (key, nickname, made) = match started {
             Ok(s) => s,
             Err(e) => {
-                crate::attach::drop_kept(&attachments);
+                crate::attach::drop_kept(&self.root, &attachments);
                 return Err(e);
             }
         };
