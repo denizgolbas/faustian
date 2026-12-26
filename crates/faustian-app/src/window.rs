@@ -951,6 +951,13 @@ impl AppWindow {
 
     /// A top bar account button: the pane starts an agent in the app's folder.
     fn start_chat(&mut self, account: String, cx: &mut Context<Self>) {
+        self.ask_start_chat(account);
+        cx.notify();
+    }
+
+    /// [`Self::start_chat`] without drawing the window again (a key's action: the next tick
+    /// draws it).
+    pub(crate) fn ask_start_chat(&mut self, account: String) {
         self.status = if lang::turkish() {
             format!("{account} ile sohbet başlıyor")
         } else {
@@ -962,7 +969,6 @@ impl AppWindow {
             prompt: None,
             nickname: None,
         }));
-        cx.notify();
     }
 
     /// What the shell pane asks of the window.

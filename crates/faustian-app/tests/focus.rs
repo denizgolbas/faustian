@@ -727,6 +727,33 @@ fn the_new_agent_dialog_is_walked_with_the_keyboard() {
     });
 }
 
+/// ⌘J from a chat starts another one with the defaults (design/KLAVYE.md: a new chat, as in
+/// v2), not the new agent dialog (⌘N): the new chat is shown in the list, and its composer has
+/// the keyboard.
+#[test]
+fn cmd_j_starts_a_chat_with_the_defaults() {
+    driven(|d| {
+        let t = d.start_chat()?;
+        assert_eq!(d.chat(&press("j", "KeyJ", "metaKey: true,"))?, true);
+        let started = said(d, "chat_started", t)?;
+        let ready = d.event("chat_ready", t)?;
+        d.owner(ready, "chat")?;
+        let since = d.call("events", json!({"after": t}))?;
+        assert!(
+            !since.to_string().contains("new_agent_dialog"),
+            "⌘J opened the dialog: {started}"
+        );
+        // Both chats are listed; the new one is shown.
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .inbox", "until":
+                "return document.querySelectorAll('#root .inbox .list > .it').length === 2 || null;",
+                "timeout_ms": WAIT_MS}),
+        )?;
+        Ok(())
+    });
+}
+
 /// An event after `after`, with what it says.
 fn said(d: &Driven, name: &str, after: u64) -> Result<Value, String> {
     let e = d
