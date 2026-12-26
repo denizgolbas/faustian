@@ -1865,6 +1865,7 @@ dependencies = [
  "s1-bridge",
  "s3-chats",
  "serde_json",
+ "windows-sys 0.61.2",
  "wry",
 ]
 
@@ -1940,6 +1941,7 @@ dependencies = [
  "faustian-hub-life",
  "faustian-link",
  "faustian-proto",
+ "faustian-tokens",
  "faustiand",
  "gpui",
  "gpui_platform",

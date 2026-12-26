@@ -27,7 +27,8 @@
 //
 // Freezing: on sys.visibility {freezing} the half-typed message goes out as sys.stateSave
 // {data: {draft}} (the island manager destroys the web view once it came, fa-islands
-// IslandManager::saved). The next page's sys.init.state brings it back as {type: "draft"}.
+// IslandManager::saved). The next page's sys.init.state brings it back as {type: "draft"}. It
+// goes out each time it changes too, so a page loaded again after its process ended gets it.
 //
 // Messages posted before sys.init arrived wait and go out in order.
 //
@@ -269,6 +270,8 @@
         // With the images added to the message box (above), ready by now.
         const A = window.faustianAttach;
         B.send("chat.send", { text: String(m.text || ""), attachments: A ? A.take() : [], mode: "queue" });
+        // v2 empties the box before it posts: what is saved is empty again.
+        keepDraft();
         return;
       }
       case "cancel":
@@ -546,28 +549,54 @@
     };
     step();
   }
-  B.on("chat.insert", (env) => deliverAfter({ type: "insert", ...env.b }));
+  B.on("chat.insert", (env) => {
+    deliverAfter({ type: "insert", ...env.b });
+    keepDraft();
+  });
   B.on("attach.added", (env) => {
     if (window.faustianAttach) window.faustianAttach.added(env.b);
   });
   B.on("chat.draft", (env) => {
     const { note, ...draft } = env.b || {};
     deliverAfter({ type: "draft", ...draft });
+    keepDraft();
     if (typeof note === "string" && note && window.faustianAttach) window.faustianAttach.note(note);
   });
   // At most 64 KB as JSON: 15 000 characters stay under it whatever they are.
   const DRAFT_MAX = 15000;
   const box = () => document.getElementById("input");
+  const draftNow = () => {
+    const input = box();
+    return input ? String(input.value).slice(0, DRAFT_MAX) : "";
+  };
   B.on("sys.visibility", (env) => {
     if (!env.b || env.b.state !== "freezing") return;
-    const input = box();
-    B.send("sys.stateSave", { data: { draft: input ? String(input.value).slice(0, DRAFT_MAX) : "" } });
+    kept = draftNow();
+    B.send("sys.stateSave", { data: { draft: kept } });
   });
+  // The half-typed message is saved as it changes too (typed, sent, put back), not only on a
+  // freeze: a page whose web content process ended is loaded again (fa-island-host), and its
+  // sys.init.state brings back what was saved last. At once, not after a pause: a freeze takes
+  // the web view once something is saved, so what was saved must be the box as it is.
+  let kept = null;
+  function keepDraft() {
+    if (!live) return;
+    const now = draftNow();
+    if (now === kept || (kept === null && !now)) return;
+    kept = now;
+    B.send("sys.stateSave", { data: { draft: now } });
+  }
+  document.addEventListener("input", (e) => {
+    if (e.target && e.target.id === "input") keepDraft();
+  }, true);
   B.hello({ kind: "chat", page: "fa-chat-pane-0.1.0", caps: [] }).then(
     (init) => {
       live = true;
-      const kept = init && init.state && init.state.draft;
-      if (typeof kept === "string" && kept) deliver({ type: "draft", text: kept });
+      const saved = init && init.state && init.state.draft;
+      if (typeof saved === "string" && saved) {
+        kept = saved;
+        deliver({ type: "draft", text: saved });
+      }
       for (const m of waiting.splice(0)) post(m);
       // After the first frame. A hidden page (a warm island, a window not shown) gets no
       // frames, so it says ready on the next task instead of never; so does a page hidden

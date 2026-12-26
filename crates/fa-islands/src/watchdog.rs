@@ -36,6 +36,18 @@
 //!
 //! Calls may nest (WebView2 calls the IPC handler from inside the creation's message pump);
 //! the outer call covers the inner one.
+//!
+//! A host that can read its thread's CPU time hands it in with the call's end
+//! ([`Watchdog::end_cpu`]). Wall-clock time alone cannot tell a call that worked long from one
+//! that the machine stopped: on an x64 Windows runner one `ipc` call took 96.9 ms of a 97.7 ms
+//! frame (run 51962445027) where the same call takes about 7 ms. So a call that never waits
+//! ([`NEVER_WAIT`]) and was on the CPU for less than half of a wall-clock time over the limit
+//! is **set down to the machine**: in its frame only its CPU time counts as island work. A
+//! call that may wait (a creation, which waits on the engine) is never set down, since a wait
+//! uses no CPU and the CPU time would hide it. Every call longer than the frame budget is
+//! reported with both times side by side (`long_calls`), and the calls set down are counted
+//! (`machine_calls`): a run with more than [`MACHINE_CALLS_ALLOWED`] of them is red all the
+//! same, so that the measure is no quiet way out.
 
 use std::{
     collections::BTreeMap,
@@ -49,6 +61,28 @@ pub const FRAME_LIMIT: Duration = Duration::from_millis(16);
 
 /// How many over-limit frames are kept with their calls.
 const KEEP: usize = 20;
+
+/// How many long calls are kept with their times; the calls set down to the machine are all
+/// counted ([`Report::machine_calls`]).
+const KEEP_LONG: usize = 100;
+
+/// The calls that never wait on anything: all their time is work on the UI thread, so the part
+/// of it spent off the CPU is the machine's. `ipc` handles a page's message.
+pub const NEVER_WAIT: &[&str] = &["ipc"];
+
+/// The most calls one run may set down to the machine; more makes the run red anyway.
+pub const MACHINE_CALLS_ALLOWED: u64 = 3;
+
+/// A call longer than half the limit (the frame budget), with its wall-clock time and, when
+/// the host gave it, the CPU time its thread spent in it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LongCall {
+    pub call: String,
+    pub wall_ms: f64,
+    pub cpu_ms: Option<f64>,
+    /// Set down to the machine: only `cpu_ms` counted as island work in its frame.
+    pub machine: bool,
+}
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct CallStats {
@@ -158,6 +192,11 @@ pub struct Report {
     pub worst_call: Option<(String, f64)>,
     pub over: Vec<OverFrame>,
     pub by_call: BTreeMap<String, CallStats>,
+    /// The calls longer than half the limit, wall-clock and CPU time side by side (the first
+    /// [`KEEP_LONG`]).
+    pub long_calls: Vec<LongCall>,
+    /// The calls set down to the machine ([`Watchdog::end_cpu`]).
+    pub machine_calls: u64,
 }
 
 pub struct Watchdog {
@@ -170,8 +209,9 @@ pub struct Watchdog {
     open: Option<(&'static str, Instant)>,
     /// Calls begun inside the open one.
     depth: u32,
-    /// Calls that ended since the last frame: (name, start, end).
-    done: Vec<(&'static str, Instant, Instant)>,
+    /// Calls that ended since the last frame: (name, start, end, the most of it that counts
+    /// as island work if not all of it).
+    done: Vec<(&'static str, Instant, Instant, Option<Duration>)>,
     frames_over: u64,
     frames_late_anyway: u64,
     frames_late: u64,
@@ -187,6 +227,8 @@ pub struct Watchdog {
     waits_done: Vec<(Instant, Instant)>,
     waited: Histogram,
     otherwise: Histogram,
+    long_calls: Vec<LongCall>,
+    machine_calls: u64,
 }
 
 impl Default for Watchdog {
@@ -222,6 +264,8 @@ impl Watchdog {
             waits_done: Vec::new(),
             waited: Histogram::default(),
             otherwise: Histogram::default(),
+            long_calls: Vec::new(),
+            machine_calls: 0,
         }
     }
 
@@ -258,15 +302,36 @@ impl Watchdog {
     }
 
     pub fn end(&mut self, at: Instant) {
+        self.end_cpu(at, None);
+    }
+
+    /// The call ends at `at`, its thread having been on the CPU for `cpu` of it (`None`: not
+    /// known). Returns the call if it was long (more than half the limit), with both times and
+    /// whether it was set down to the machine (see the module's notes), for the host's log.
+    pub fn end_cpu(&mut self, at: Instant, cpu: Option<Duration>) -> Option<LongCall> {
         if self.depth > 0 {
             self.depth -= 1;
-            return;
+            return None;
         }
-        let Some((call, start)) = self.open.take() else {
-            return;
-        };
-        self.done.push((call, start, at));
+        let (call, start) = self.open.take()?;
         let took = at.saturating_duration_since(start);
+        let machine = NEVER_WAIT.contains(&call)
+            && took > self.limit
+            && cpu.is_some_and(|cpu| cpu * 2 < took);
+        self.done
+            .push((call, start, at, if machine { cpu } else { None }));
+        self.machine_calls += u64::from(machine);
+        let long = (took > self.limit / 2).then(|| LongCall {
+            call: call.to_string(),
+            wall_ms: ms(took),
+            cpu_ms: cpu.map(ms),
+            machine,
+        });
+        if let Some(long) = &long
+            && self.long_calls.len() < KEEP_LONG
+        {
+            self.long_calls.push(long.clone());
+        }
         let s = self.by_call.entry(call).or_default();
         s.count += 1;
         s.total_ms += took.as_secs_f64() * 1000.0;
@@ -274,6 +339,12 @@ impl Watchdog {
         if self.worst_call.is_none_or(|(_, w)| took > w) {
             self.worst_call = Some((call, took));
         }
+        long
+    }
+
+    /// The calls set down to the machine so far.
+    pub fn machine_calls(&self) -> u64 {
+        self.machine_calls
     }
 
     /// A frame at `at`: closes the frame interval that just ended.
@@ -291,7 +362,7 @@ impl Watchdog {
         let mut calls: Vec<(&'static str, Duration)> = self
             .done
             .drain(..)
-            .map(|(c, s, e)| (c, clip(s, e)))
+            .map(|(c, s, e, most)| (c, most.map_or(clip(s, e), |m| clip(s, e).min(m))))
             .collect();
         if let Some((c, s)) = self.open {
             calls.push((c, clip(s, at)));
@@ -368,6 +439,8 @@ impl Watchdog {
                     )
                 })
                 .collect(),
+            long_calls: self.long_calls.clone(),
+            machine_calls: self.machine_calls,
         }
     }
 }
@@ -576,6 +649,72 @@ mod tests {
         let s = h.stats();
         assert_eq!((s.frames, s.late, s.p50_ms, s.p99_ms), (5, 1, 17, 1000));
         assert_eq!(s.max_ms, 5000.0);
+    }
+
+    /// A call that never waits and was mostly off the CPU is the machine's: the 96.9 ms `ipc`
+    /// of a 97.7 ms frame (run 51962445027) with 7 ms of CPU time leaves its frame not over.
+    /// The same call with its CPU time near its wall-clock time is island work as ever, and a
+    /// creation is never set down, whatever its CPU time. Every long call is reported with both
+    /// times, and the ones set down are counted.
+    #[test]
+    fn a_call_that_never_waits_and_was_off_the_cpu_is_set_down_to_the_machine() {
+        let t0 = Instant::now();
+        let us = |micros: u64| t0 + Duration::from_micros(micros);
+        let mut w = Watchdog::default();
+        w.frame_at(t0);
+        w.begin("ipc", us(500));
+        let long = w.end_cpu(us(97_400), Some(Duration::from_millis(7)));
+        w.frame_at(us(97_700));
+        assert_eq!(
+            long,
+            Some(LongCall {
+                call: "ipc".into(),
+                wall_ms: 96.9,
+                cpu_ms: Some(7.0),
+                machine: true
+            })
+        );
+        assert_eq!((w.frames_over(), w.machine_calls()), (0, 1));
+        // Worked for 28 of its 30 ms: over.
+        w.begin("ipc", us(98_000));
+        w.end_cpu(us(128_000), Some(Duration::from_millis(28)));
+        w.frame_at(us(130_000));
+        assert_eq!((w.frames_over(), w.machine_calls()), (1, 1));
+        // A creation off the CPU waits on the engine: over, not the machine's.
+        w.begin("create", us(130_100));
+        w.end_cpu(us(170_000), Some(Duration::from_millis(1)));
+        w.frame_at(us(171_000));
+        // Short calls are not listed; a call over the budget but under the limit is, and it is
+        // never set down.
+        w.begin("ipc", us(171_100));
+        w.end_cpu(us(172_000), Some(Duration::ZERO));
+        w.begin("ipc", us(172_000));
+        w.end_cpu(us(182_000), Some(Duration::ZERO));
+        w.frame_at(us(188_000));
+        let r = w.report();
+        assert_eq!((r.frames_over, r.machine_calls), (2, 1), "{r:?}");
+        assert_eq!(r.over[0].calls, vec![("ipc".to_string(), 30.0)]);
+        let listed: Vec<(&str, f64, Option<f64>, bool)> = r
+            .long_calls
+            .iter()
+            .map(|l| (l.call.as_str(), l.wall_ms, l.cpu_ms, l.machine))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("ipc", 96.9, Some(7.0), true),
+                ("ipc", 30.0, Some(28.0), false),
+                ("create", 39.9, Some(1.0), false),
+                ("ipc", 10.0, Some(0.0), false),
+            ]
+        );
+        // Without a CPU time nothing is set down: the stall is over, as before.
+        let mut w = Watchdog::default();
+        w.frame_at(t0);
+        w.begin("ipc", us(500));
+        w.end(us(97_400));
+        w.frame_at(us(97_700));
+        assert_eq!((w.frames_over(), w.machine_calls()), (1, 0));
     }
 
     #[test]

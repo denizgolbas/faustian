@@ -514,6 +514,46 @@ fn the_top_bar_leaves_the_window_buttons_room_on_macos() {
     });
 }
 
+/// The top bar says the shown chat's project and its branch (the design's title bar): before a
+/// chat the app's name; a chat in the home folder, a git folder on "deneme", says "Ev klasörü"
+/// and "deneme".
+#[test]
+fn the_top_bar_says_the_shown_chats_project_and_branch() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let git = s.user().join(".git");
+    std::fs::create_dir_all(&git).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/deneme\n").unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    driven::driven_with(&s, &drv, None, &[], "quit", |d| {
+        let text = |id: &str| -> Result<Value, String> {
+            Ok(d.call("query", json!({"test_id": id}))?[0]["text"].clone())
+        };
+        d.call(
+            "wait_for",
+            json!({"cond": {"event": "hub_ready"}, "timeout_ms": driven::WAIT_MS}),
+        )?;
+        assert_eq!(text("app.label.title")?, "Faustian");
+        assert_eq!(
+            text("app.label.branch")?,
+            Value::Null,
+            "a branch with no chat"
+        );
+        d.start_chat()?;
+        d.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.title", "text": "Ev klasörü"},
+                "timeout_ms": driven::WAIT_MS}),
+        )?;
+        d.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.branch", "text": "deneme"},
+                "timeout_ms": driven::WAIT_MS}),
+        )?;
+        Ok(())
+    });
+}
+
 /// With a chat open, the top bar's account button starts another chat, which is shown.
 #[test]
 fn the_top_bar_starts_a_chat_while_one_is_open() {

@@ -4849,6 +4849,8 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
 
         // The dialog again, on the repository: the worktree still stands, listed under
         // "Çalışma yeri" with its branch, its work not committed and its open chat. Only shown.
+        // The file is written just before the dialog opens, on what the hub said before; what
+        // it says as the dialog opens puts the list again.
         std::fs::write(std::path::Path::new(&folder).join("draft.txt"), "x").unwrap();
         new_agent(&r)?;
         let after = r.seq()?;
@@ -4862,7 +4864,7 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
             .call(
                 "island.wait_for",
                 json!({"island": "shell", "selector": ".na-modal .opts > .wt + .fa-wts-k + .fa-wts .fa-wt",
-                    "text": "faustian/repo-", "timeout_ms": 20000}),
+                    "text": "kaydedilmemiş iş var", "timeout_ms": 20000}),
             )
             .map_err(|e| format!("the dialog does not list the worktree still standing: {e}"))?;
         let row = row["text"].as_str().unwrap_or_default().to_string();
@@ -5591,6 +5593,53 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
     r.end(steps, "quit");
 }
 
+/// A chat page loaded again in the same web view, as one is when its web content process
+/// ended (fa-island-host loads its start page again), has the half-written message back: the
+/// page saves it as it changes, not only when it freezes. A message sent is not put back.
+#[test]
+fn a_chat_page_loaded_again_has_its_draft_back_and_not_a_message_sent() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    // Loads the page again and waits until the new one said ready and has drawn the chat; its
+    // box's text. (A request to the old page while it goes gets no answer.)
+    let again = |seen: &str| -> Result<String, String> {
+        let after = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"js": "window.faOld = true; setTimeout(() => location.reload(), 0); return true;"}),
+        )?;
+        r.event("chat_ready", after)?;
+        let until = format!(
+            "return !window.faOld && document.getElementById('log') \
+             && document.getElementById('log').textContent.includes({seen:?}) || null;"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"until": until, "timeout_ms": 20000}),
+        )?;
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        Ok(input[0]["value"].as_str().unwrap_or("").to_string())
+    };
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        let draft = "yarım kalan mesaj ğüşiöç";
+        let typed = r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        assert_eq!(typed["value"], draft);
+        assert_eq!(again("echo: merhaba")?, draft, "the draft is back");
+        // Sent from the page loaded again: the box is empty after another load.
+        r.call("island.click", json!({"selector": "#go"}))?;
+        drawn(&r, &format!("echo: {draft}"))?;
+        assert_eq!(
+            again(&format!("echo: {draft}"))?,
+            "",
+            "a message sent is not a draft"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent is at work: a slow answer (the stand-in streams it for 30 s) under way.
 fn a_working_chat(r: &Run) -> Result<String, String> {
     let key = open_chat(r)?;
@@ -6026,6 +6075,26 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         )?;
         let open = r.call("island.query", json!({"selector": ALLOW}))?;
         assert_eq!(open.as_array().map(Vec::len), Some(1), "{open}");
+        // The question is to write a file: its input is not said as a shell command ("$"),
+        // which only a command's is (a tool of the kind `execute`).
+        let mark = |kind: Option<&str>| -> Result<String, String> {
+            let set = kind.map_or(String::new(), |k| format!("card.dataset.kind = '{k}';"));
+            let seen = r.call(
+                "island.eval",
+                json!({"js": format!("const card = document.querySelector('#log .perm'); {set} \
+                    const lab = card.querySelector('.io .lab'); \
+                    return JSON.stringify([card.dataset.kind, getComputedStyle(lab, '::before').content]);")}),
+            )?;
+            Ok(seen.as_str().unwrap_or("").to_string())
+        };
+        let edit = mark(None)?;
+        assert!(
+            edit.starts_with("[\"edit\",") && !edit.contains('$'),
+            "{edit}"
+        );
+        let command = mark(Some("execute"))?;
+        assert!(command.contains('$'), "{command}");
+        mark(Some("edit"))?;
         // No answer before the decision.
         let before = drawn(&r, "permission please")?;
         assert!(

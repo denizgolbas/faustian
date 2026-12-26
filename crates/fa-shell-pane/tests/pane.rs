@@ -2677,8 +2677,8 @@ fn the_dialog_offers_the_hubs_folders_with_their_branches_and_agents() {
     );
 
     // Read in the background at the start; the dialog lists the folders picked in it first,
-    // then the app's (the one it starts in when none is picked), then the hub's, each once and
-    // as the hub knows it.
+    // then the hub's (the most recently used first), then the app's (the one it starts in when
+    // nothing was picked or used), each once and as the hub knows it.
     let mut p = ShellPane::new("/w/app", "/v2/tools/");
     p.start();
     p.on_page_ready();
@@ -2700,12 +2700,41 @@ fn the_dialog_offers_the_hubs_folders_with_their_branches_and_agents() {
         .iter()
         .map(|p| p["path"].as_str().unwrap())
         .collect();
-    assert_eq!(paths, ["/w/picked", "/w/notes", "/w/app", "/w/web"]);
+    assert_eq!(paths, ["/w/picked", "/w/notes", "/w/web", "/w/app"]);
     assert_eq!(places[1]["shown"], "~/w/notes");
-    assert_eq!(places[2]["agents"], 1);
+    assert_eq!(places[3]["agents"], 1);
     // Read again for the next dialog.
     let out = p.background();
     assert_eq!(calls(&out)[0].op, "places.list");
+    // What it says while the dialog is still open goes to it too (the worktrees it lists, a
+    // file written in one just before it opened): its cards again, v2's dialog left alone.
+    let wt = json!({"repo": "/w/web", "folder": "/root/worktrees/web-1", "branch": "faustian/web-1",
+        "uncommitted": true, "unmerged": 0, "chats": 1});
+    let fresh = json!({"places": [
+        {"path": "/w/web", "name": "web", "shown": "~/w/web", "branch": "main", "agents": 2, "lastUsed": 5},
+    ], "worktrees": [wt]});
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(fresh.clone()),
+    });
+    let msg = page_msg(&out);
+    assert_eq!(msg["msg"]["op"], "newPlaces", "{msg}");
+    let cards = msg["msg"]["places"].as_array().unwrap();
+    let web = cards.iter().find(|c| c["path"] == "/w/web").unwrap();
+    assert_eq!(web["worktrees"][0]["uncommitted"], true, "{web}");
+    // Opened again and closed before the answer: nothing goes to it.
+    p.on_page(&Envelope::event("shell.newChat", None));
+    p.on_page(&area(json!({"op": "newClosed"})));
+    let out = p.background();
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(fresh),
+    });
+    assert!(
+        posts(&out).iter().all(|e| e.t != "shell.pageMsg"),
+        "{:?}",
+        posts(&out)
+    );
 }
 
 #[test]
@@ -2937,6 +2966,35 @@ fn the_home_folder_is_not_listed_again_beside_v2s_ev_klasoru() {
     let mut q = ShellPane::new("/w/app", "/v2/tools/").with_home(Some("/home/u".into()));
     q.on_page_ready();
     assert_eq!(dialog(&mut q), (vec!["/w/app".to_string()], json!(false)));
+    // An agent worked in another folder last: the dialog opens on it, not on the app's folder
+    // (the home, or another), which comes after it.
+    let with_places = |app: &str, places: Value| {
+        let mut p = ShellPane::new(app, "/v2/tools/").with_home(Some("/home/u".into()));
+        p.start();
+        p.on_page_ready();
+        let out = p.background();
+        let tag = calls(&out)[0].tag.unwrap();
+        p.on_hub(HubIn::Reply {
+            tag,
+            result: Ok(json!({ "places": places })),
+        });
+        p
+    };
+    let used = json!([
+        {"path": "/w/work", "name": "work", "shown": "~/w/work", "agents": 1, "lastUsed": 9},
+        {"path": "/home/u", "name": "u", "shown": "~", "agents": 0, "lastUsed": 5},
+    ]);
+    assert_eq!(
+        dialog(&mut with_places("/home/u", used.clone())),
+        (vec!["/w/work".to_string()], json!(false))
+    );
+    assert_eq!(
+        dialog(&mut with_places("/w/app", used)),
+        (
+            vec!["/w/work".to_string(), "/w/app".to_string()],
+            json!(false)
+        )
+    );
 }
 
 #[test]

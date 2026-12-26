@@ -12,7 +12,9 @@
 // committed, how many commits only its branch has, how many open chats work in it. Only shown:
 // nothing here removes one. v2 draws the dialog again on every pick, so the list is put again
 // after each draw, under the picked folder's "Çalışma yeri" (cards are matched to places by the
-// path v2 puts in their title).
+// path v2 puts in their title). The dialog opens on what the hub said last; places.list is read
+// again as it opens, and what it says then (`newPlaces`, the cards again) puts the list again
+// (a file written in a worktree just before), v2's dialog left as it is.
 (() => {
   let chats = [];
   let places = [];
@@ -84,6 +86,8 @@
       places = d.msg.data && Array.isArray(d.msg.data.places) ? d.msg.data.places : [];
     } else if (d.msg.op === "newPlace" && d.msg.place) {
       places = [d.msg.place, ...places.filter((p) => p.path !== d.msg.place.path)];
+    } else if (d.msg.op === "newPlaces" && Array.isArray(d.msg.places)) {
+      places = d.msg.places;
     } else return;
     standing();
   });

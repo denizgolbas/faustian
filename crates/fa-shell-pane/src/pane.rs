@@ -1137,7 +1137,21 @@ impl ShellPane {
                         self.shell.worktrees =
                             v["worktrees"].as_array().cloned().unwrap_or_default();
                         // A chat in one of them shows its repository and branch.
-                        self.state().into_iter().collect()
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        // The dialog opened on what was read before (it is read again as the
+                        // dialog opens): its cards again, for the worktrees it lists
+                        // (`assets/shell/worktree.js`); v2's dialog is left as it is.
+                        if self.dialog_open {
+                            let data = self.shell.new_agent_with(
+                                &self.folder,
+                                &self.picked,
+                                self.home.as_deref(),
+                            );
+                            out.extend(self.to_page(state::area_msg(
+                                json!({ "op": "newPlaces", "places": data["places"] }),
+                            )));
+                        }
+                        out
                     }
                     // The app's folder and the picked ones are still offered.
                     (Waiting::Places, Err(_)) => vec![],
