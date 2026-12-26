@@ -2993,6 +2993,7 @@ fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
             json!({"island": "shell", "selector": "#root .ajan .list .it .l1 .nm", "text": name,
                 "timeout_ms": 20000}),
         )?;
+        let after = r.seq()?;
         let shown = shell(&format!(
             "const it = [...document.querySelectorAll('#root .ajan .list .it')]\
                .find(i => i.querySelector('.l1 .nm').textContent === {}); \
@@ -3000,6 +3001,9 @@ fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
             json!(name)
         ))?;
         assert_eq!(shown, "shown");
+        // The click opens the chat through the shell's message; the waits below are on the
+        // island in front, so the chat must be up first (as in the other tests here).
+        r.event("chat_ready", after)?;
         let notice = r
             .call(
                 "island.wait_for",

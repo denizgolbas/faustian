@@ -40,7 +40,15 @@ mod focus_glue;
 pub(crate) mod menus;
 
 const ISLAND_BG: u32 = 0x0e0e11;
+/// The window's tick while it is active, or something is under way ([`AppWindow::ticks_often`]),
+/// or for [`LINGER`] after something came ([`faustian_app::wake`]).
 const TICK: Duration = Duration::from_millis(16);
+/// The tick otherwise (the window in the background or hidden, nothing under way): what comes
+/// for the window wakes it at once, so this only paces what nothing tells it of (the host's
+/// page restarts, a moved window's place).
+const IDLE_TICK: Duration = Duration::from_secs(1);
+/// How long the tick stays at [`TICK`] after a wake: an answer is often followed by more.
+const LINGER: Duration = Duration::from_millis(500);
 /// The colour of the focus ring on a native stop.
 const FOCUS_RING: u32 = 0xffd60a;
 
@@ -448,21 +456,37 @@ impl AppWindow {
         });
         // Back in the window (after signing in in a terminal, say): the accounts are read again.
         cx.observe_window_activation(window, |this, window, _| {
+            faustian_app::wake::wake();
             if window.is_window_active() {
                 this.activated();
             }
         })
         .detach();
+        // The pages' messages and drops wake the tick (the hub thread and the panes do it
+        // themselves, the driver too).
+        fa_island_host::on_report(faustian_app::wake::wake);
         cx.spawn_in(window, async move |this, cx| {
+            // At TICK at first, while the window ticks often, and for LINGER after each wake.
+            let (mut often, mut linger) = (true, Instant::now() + LINGER);
             loop {
-                cx.background_executor().timer(TICK).await;
-                if this
-                    .update_in(cx, |this, window, cx| this.tick(window, cx))
-                    .is_err()
-                {
-                    break;
+                let wait = if often || Instant::now() < linger {
+                    TICK
+                } else {
+                    IDLE_TICK
+                };
+                tokio::select! {
+                    biased;
+                    _ = faustian_app::wake::woken() => linger = Instant::now() + LINGER,
+                    _ = cx.background_executor().timer(wait) => {}
                 }
-                drive::tick(&this, cx);
+                let Ok(window_often) = this.update_in(cx, |this, window, cx| {
+                    this.tick(window, cx);
+                    this.ticks_often(window)
+                }) else {
+                    break;
+                };
+                // The driver's tick runs either way; a call that waits keeps the tick often.
+                often = drive::tick(&this, cx) || window_often;
             }
         })
         .detach();
@@ -531,6 +555,23 @@ impl AppWindow {
                 allowed: Arc::default(),
             }),
         }
+    }
+
+    /// Whether the window ticks at [`TICK`] now: it is active (a click or a key may move the
+    /// focus, which [`Self::focus_tick`] reads), or something it steps by time is under way (a
+    /// page not ready yet, the close question, a freezing chat, a smoke run). Else it waits for
+    /// a wake, or [`IDLE_TICK`].
+    fn ticks_often(&self, window: &Window) -> bool {
+        let chat = self.chat.as_ref();
+        window.is_window_active()
+            || self.shell.as_ref().is_some_and(|p| !p.ready)
+            || chat
+                .is_some_and(|c| c.freezing.is_some() || c.page.as_ref().is_some_and(|p| !p.ready))
+            || self.leaving.is_some()
+            || self.close_wanted
+            || self.smoke
+            || self.smoke_chat.is_some()
+            || self.smoke_shell.is_some()
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {

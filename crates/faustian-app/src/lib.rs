@@ -37,6 +37,7 @@ pub mod leave;
 pub mod place;
 pub mod seen;
 pub mod shell;
+pub mod wake;
 
 /// Height of the native top bar, logical px. The island fills the rest.
 pub const TOP_BAR_HEIGHT: f32 = 40.0;

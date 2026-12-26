@@ -166,6 +166,7 @@ pub fn opts() -> Result<HubOpts, ConnectError> {
 pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
     let starter = opts.as_ref().ok().map(|o| o.starter.clone());
     let (tx, rx) = mpsc::channel();
+    let tx = WindowTx(tx);
     let (ask, mut asks) = tmpsc::unbounded_channel::<ToHub>();
     std::thread::Builder::new()
         .name("hub".into())
@@ -235,6 +236,34 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
     }
 }
 
+/// The hub thread's messages to the window: each one sent wakes the window's tick
+/// ([`crate::wake`]), which reads them.
+#[derive(Clone)]
+struct WindowTx(mpsc::Sender<FromHub>);
+
+impl WindowTx {
+    fn send(&self, msg: FromHub) -> Result<(), mpsc::SendError<FromHub>> {
+        let sent = self.0.send(msg);
+        crate::wake::wake();
+        sent
+    }
+}
+
+/// A pane's way to the window whose posts wake the window's tick ([`crate::wake`]): a task on
+/// the hub thread hands each one on, then wakes it. It ends with the pane (or the window).
+fn waking<T: Send + 'static>(out: tmpsc::UnboundedSender<T>) -> tmpsc::UnboundedSender<T> {
+    let (tx, mut posts) = tmpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(post) = posts.recv().await {
+            if out.send(post).is_err() {
+                break;
+            }
+            crate::wake::wake();
+        }
+    });
+    tx
+}
+
 /// The hub event [`watch`] subscribes to: an account signed in or out.
 const ACCOUNTS_CHANGED: &str = "accounts.changed";
 
@@ -243,7 +272,7 @@ const ACCOUNTS_CHANGED: &str = "accounts.changed";
 /// says when the link drops ([`FromHub::Lost`]) and when it is back, to the same hub or to a new
 /// one ([`FromHub::Back`], the accounts read again). It ends when the stream does: the link
 /// closed (the window is closing) or reconnecting gave up ([`FromHub::Failed`]).
-async fn watch(app: AppHub, tx: mpsc::Sender<FromHub>) {
+async fn watch(app: AppHub, tx: WindowTx) {
     let mut args = serde_json::Map::new();
     args.insert("kinds".into(), json!([ACCOUNTS_CHANGED]));
     let mut events = match app.hub().subscribe(Subscription::events(args)).await {
@@ -293,7 +322,7 @@ fn failed(e: &dyn ErrorWord) -> FromHub {
 
 /// One request: `agent.start` (the chat is kept as the last one), a chat's pane, or the last
 /// chat again.
-async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<FromHub>) {
+async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &WindowTx) {
     match what {
         ToHub::StartChat {
             account,
@@ -330,7 +359,7 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
         }
         ToHub::Shell { folder, input, out } => {
             let logo_base = crate::shell::LOGO_BASE.to_string();
-            fa_shell_live::run(app.clone(), folder, logo_base, input, out).await;
+            fa_shell_live::run(app.clone(), folder, logo_base, input, waking(out)).await;
         }
         ToHub::KeepLast(kept) => {
             if let Err(e) = last::save(root, &kept) {
@@ -338,7 +367,7 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &mpsc::Sender<Fro
             }
         }
         ToHub::Live { chat, page, post } => {
-            fa_chat_live::run(app.clone(), chat, page, post).await;
+            fa_chat_live::run(app.clone(), chat, page, waking(post)).await;
         }
         ToHub::Reopen => {
             let found = match last::load(root) {
