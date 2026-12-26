@@ -386,44 +386,78 @@ fn end_subagents(e: &mut Entry) {
 }
 
 /// Whether an agent can work in `folder`, and if not, why, in words the person who picked it
-/// understands: none given, not a full path, not there, a file, or not readable.
-pub fn check_folder(folder: &Path) -> Result<(), String> {
+/// understands (with a code and args for their language, as a notice has): none given
+/// (`folder_none`), not a full path (`folder_not_full_path`), not there (`folder_missing`),
+/// unreachable (`folder_unreachable`), a file (`folder_is_file`), or not readable
+/// (`folder_unreadable`).
+pub fn check_folder(folder: &Path) -> Result<(), Notice> {
     let shown = folder.display();
+    let f = json!({"folder": shown.to_string()});
+    let with = |error: String| json!({"folder": shown.to_string(), "error": error});
     if folder.as_os_str().is_empty() {
-        return Err("No folder was given for the agent to work in. Pick one.".into());
+        return Err(Notice::new(
+            "folder_none",
+            json!({}),
+            "No folder was given for the agent to work in. Pick one.",
+        ));
     }
     if !folder.is_absolute() {
-        return Err(format!(
-            "The folder \"{shown}\" is not a full path. Pick the folder again."
+        return Err(Notice::new(
+            "folder_not_full_path",
+            f,
+            format!("The folder \"{shown}\" is not a full path. Pick the folder again."),
         ));
     }
-    let meta = match std::fs::metadata(folder) {
-        Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(format!(
-                "The folder \"{shown}\" does not exist. Pick another one, or create it first."
-            ));
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            return Err(format!(
-                "The folder \"{shown}\" cannot be reached: permission denied. Pick another one, or allow access to it."
-            ));
-        }
-        Err(e) => return Err(format!("The folder \"{shown}\" cannot be reached: {e}.")),
-    };
-    if !meta.is_dir() {
-        return Err(format!(
-            "\"{shown}\" is a file, not a folder. Pick the folder it is in."
-        ));
-    }
-    if let Err(e) = std::fs::read_dir(folder) {
-        let why = if e.kind() == std::io::ErrorKind::PermissionDenied {
+    let denied = |e: &std::io::Error| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
             "permission denied".to_string()
         } else {
             e.to_string()
-        };
-        return Err(format!(
-            "The folder \"{shown}\" cannot be read: {why}. Pick another one, or allow access to it."
+        }
+    };
+    let meta = match std::fs::metadata(folder) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(Notice::new(
+                "folder_missing",
+                f,
+                format!(
+                    "The folder \"{shown}\" does not exist. Pick another one, or create it first."
+                ),
+            ));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(Notice::new(
+                "folder_unreachable",
+                with(denied(&e)),
+                format!(
+                    "The folder \"{shown}\" cannot be reached: permission denied. Pick another one, or allow access to it."
+                ),
+            ));
+        }
+        Err(e) => {
+            return Err(Notice::new(
+                "folder_unreachable",
+                with(e.to_string()),
+                format!("The folder \"{shown}\" cannot be reached: {e}."),
+            ));
+        }
+    };
+    if !meta.is_dir() {
+        return Err(Notice::new(
+            "folder_is_file",
+            f,
+            format!("\"{shown}\" is a file, not a folder. Pick the folder it is in."),
+        ));
+    }
+    if let Err(e) = std::fs::read_dir(folder) {
+        let why = denied(&e);
+        return Err(Notice::new(
+            "folder_unreadable",
+            with(why.clone()),
+            format!(
+                "The folder \"{shown}\" cannot be read: {why}. Pick another one, or allow access to it."
+            ),
         ));
     }
     Ok(())
@@ -879,7 +913,12 @@ impl Hub {
     ) -> Result<(String, String), HubError> {
         agent::check_account(account).map_err(bad)?;
         // Before anything is made: a folder picked wrong leaves nothing behind.
-        check_folder(Path::new(folder)).map_err(bad)?;
+        check_folder(Path::new(folder)).map_err(|n| {
+            // The words, and for the user's language their code and args.
+            let mut e = bad(n.text);
+            e.detail = json!({"code": n.code, "args": n.args}).as_object().cloned();
+            e
+        })?;
         // Made before the answer, so an accounts.list right after it lists the account
         // (claude_command makes it too, for a session opened later).
         let dir = agent::account_dir(&self.root, account);
@@ -2562,19 +2601,33 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ok = dir.path().join("work");
         std::fs::create_dir_all(&ok).unwrap();
-        assert_eq!(check_folder(&ok), Ok(()));
+        assert!(check_folder(&ok).is_ok());
         let why = |p: &Path| check_folder(p).unwrap_err();
-        assert!(why(Path::new("")).contains("No folder was given"));
-        assert!(why(Path::new("work")).contains("is not a full path"));
+        let n = why(Path::new(""));
+        assert!(n.text.contains("No folder was given"));
+        assert_eq!((n.code, &n.args), ("folder_none", &json!({})));
+        let n = why(Path::new("work"));
+        assert!(n.text.contains("is not a full path"));
+        assert_eq!(
+            (n.code, &n.args),
+            ("folder_not_full_path", &json!({"folder": "work"}))
+        );
         let gone = dir.path().join("gone");
-        let w = why(&gone);
+        let n = why(&gone);
+        let w = &n.text;
         assert!(
             w.contains("does not exist") && w.contains(&*gone.to_string_lossy()),
             "{w}"
         );
+        assert_eq!(
+            (n.code, &n.args),
+            ("folder_missing", &json!({"folder": gone.to_string_lossy()}))
+        );
         let file = dir.path().join("notes.md");
         std::fs::write(&file, "x").unwrap();
-        assert!(why(&file).contains("is a file, not a folder"));
+        let n = why(&file);
+        assert!(n.text.contains("is a file, not a folder"));
+        assert_eq!(n.code, "folder_is_file");
     }
 
     #[test]
