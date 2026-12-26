@@ -886,6 +886,38 @@ fn what_goes_wrong(w: &Words) {
         start(d, "ikinci")?;
         text_in(d, "chat", "#log", "echo: ikinci")?;
         assert_eq!(rows(d)?.0.len(), 2, "both chats are in the list");
+
+        // 7. A call on a chat that the hub refuses (closing one it does not have, as a chat
+        // another window closed meanwhile): an alert line at the page's foot says what did not
+        // happen, in the page's words and then the hub's, without the hub call's name. It takes
+        // no focus; Escape closes it, and focus is where it was.
+        d.shell(&format!("{} row.focus(); return true;", row("Chat 1")))?;
+        let t = d.last_seq()?;
+        d.shell(
+            "window.faustianShell.post({ type: 'areaMsg', area: 'ajanlar', \
+               msg: { op: 'close', chat: 'hub:999' } }); return true;",
+        )?;
+        event(d, "chat_call", t)?;
+        let refused = text_in(
+            d,
+            "shell",
+            ".fa-notice[role=\"alert\"] span",
+            "Sohbet kapanmadı: ",
+        )?;
+        assert!(
+            !refused.contains("chat.close") && refused.len() > "Sohbet kapanmadı: ".len(),
+            "what did not happen, then the hub's words: {refused}"
+        );
+        let focus = "const a = document.activeElement; \
+             return [a.matches('#root .inbox .list > .it'), a.querySelector('.nm').textContent];";
+        assert_eq!(
+            d.shell(focus)?,
+            json!([true, "Chat 1"]),
+            "the line took focus"
+        );
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        d.there("shell", "body:not(:has(.fa-notice))")?;
+        assert_eq!(d.shell(focus)?, json!([true, "Chat 1"]), "focus was lost");
         Ok(())
     });
 }

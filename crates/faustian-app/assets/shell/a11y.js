@@ -49,8 +49,8 @@
   // The names this script gives, in the page's language. v2's shell page is written in Turkish
   // only (`<html lang="tr">`); the English ones are for the day it is not.
   const W = (document.documentElement.lang || "tr").toLowerCase().startsWith("tr")
-    ? { chats: "Sohbetler", open: "Açık sohbetler", chat: "Sohbet", context: "Bağlam", tabs: "Bağlam sekmeleri", menu: "Sohbet menüsü", history: "Geçmiş sohbetler", picked: "Seçili sohbet", old: "Eski sohbetler", account: "Hesap", project: "Proje", period: "Dönem", asks: "izin istiyor" }
-    : { chats: "Chats", open: "Open chats", chat: "Chat", context: "Context", tabs: "Context tabs", menu: "Chat menu", history: "Earlier chats", picked: "The picked chat", old: "Earlier chats", account: "Account", project: "Project", period: "Period", asks: "asks for permission" };
+    ? { chats: "Sohbetler", open: "Açık sohbetler", chat: "Sohbet", context: "Bağlam", tabs: "Bağlam sekmeleri", menu: "Sohbet menüsü", history: "Geçmiş sohbetler", picked: "Seçili sohbet", old: "Eski sohbetler", account: "Hesap", project: "Proje", period: "Dönem", asks: "izin istiyor", step: "Adım", command: "Terminal komutu" }
+    : { chats: "Chats", open: "Open chats", chat: "Chat", context: "Context", tabs: "Context tabs", menu: "Chat menu", history: "Earlier chats", picked: "The picked chat", old: "Earlier chats", account: "Account", project: "Project", period: "Period", asks: "asks for permission", step: "Step", command: "Terminal command" };
 
   function region(id, role, live) {
     const el = document.createElement("div");
@@ -65,7 +65,7 @@
   }
   try {
     const sheet = new CSSStyleSheet();
-    const ring = [".ajanlar .switch", ".ajanlar .na-modal .linkbtn", ".ajanlar .na-modal .na-task .txt", ".ajanlar .na-modal .wt .in input", ".ajanlar.ajan .search input", ".ajanlar.hs .srch input"]
+    const ring = [".ajanlar .switch", ".ajanlar .na-modal .linkbtn", ".ajanlar .na-modal .na-task .txt", ".ajanlar .na-modal .wt .in input", ".ajanlar.ajan .search input", ".ajanlar.hs .srch input", "#root .none.fa-signin .fa-cmd"]
       .map((sel) => `${sel}:focus-visible`)
       .join(", ");
     sheet.replaceSync(`${ring} { outline: 2px solid var(--ember); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }`);
@@ -136,6 +136,18 @@
 
   function dress() {
     set(root, "aria-live", "off");
+    // The first screen (what to install, in order, then how to sign in): each thing to
+    // install is a step with its place among them, and a command line says what it is.
+    const steps = Array.from(root.querySelectorAll(".none.fa-setup > .fa-need"));
+    steps.forEach((el, i) => {
+      set(el, "role", "group");
+      set(el, "aria-label", `${W.step} ${i + 1}/${steps.length}`);
+    });
+    for (const el of root.querySelectorAll(".none.fa-signin .fa-cmd")) {
+      set(el, "role", "textbox");
+      set(el, "aria-readonly", "true");
+      set(el, "aria-label", W.command);
+    }
     const inbox = root.querySelector("aside.panel.inbox");
     set(inbox, "aria-label", W.chats);
     set(root.querySelector(".inbox .list"), "aria-label", W.open);
@@ -235,12 +247,29 @@
     if (text) alert.textContent = text;
   }
 
+  // The first screen's next step, said when it comes (the owner installed something, or signed
+  // in, and came back to the window): its heading and what it asks for. What is there when the
+  // page opens is not news.
+  let firstScreen = null;
+  function watchFirstScreen() {
+    const none = root.querySelector("section.panel.chat > .none.fa-signin");
+    const key = none ? none.dataset.faSignIn || "" : "";
+    const was = firstScreen;
+    firstScreen = key;
+    if (was === null || key === was || !key) return;
+    // (While something is to be installed: the first thing of them, which is the next.)
+    const head = none.querySelector("h1");
+    const first = none.querySelector(".fa-need > div") || (head && head.nextElementSibling);
+    polite.textContent = [head, first].filter(Boolean).map((el) => clean(el.textContent)).join(". ");
+  }
+
   // Right after v2 drew (before anything is read or painted): a name must be there when focus
   // or a reader's cursor arrives. What this writes itself brings it here once more, to no change.
   function changed() {
     dress();
     watch();
     watchDialog();
+    watchFirstScreen();
   }
   new MutationObserver(changed).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
   dress();
