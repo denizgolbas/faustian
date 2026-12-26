@@ -585,6 +585,9 @@ impl Driver {
             report.frames_over == 0,
             json!({ "frames_over": report.frames_over, "frames_late": report.frames_late,
                     "worst_frame_island_ms": report.worst_frame_ms, "worst_call": report.worst_call,
+                    // How late the frames a call covered were, beside all the others: the
+                    // same share and intervals in both is the machine, not the islands.
+                    "covered": report.covered, "rest": report.rest,
                     "over": report.over }),
         );
         self.phases
