@@ -26,7 +26,7 @@
         more: (url) => `Ayrıntısı: ${url}`,
         thenSignIn: "Kurulum bitince giriş komutu burada çıkacak.",
         title: "Önce giriş yap",
-        noCommand: (who) => `${who ? `${who} hesabının` : "Hesabının"} oturumu kapalı; giriş komutunu hub söylemedi.`,
+        noCommand: (who) => `${who ? `${who} hesabının` : "Hesabının"} oturumu kapalı; giriş komutu alınamadı.`,
         how: (who, then) => `${who ? `${who} hesabının` : "Hesabının"} oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca ${then} yaz, sonra buraya dön:`,
       }
     : {
@@ -40,7 +40,7 @@
         more: (url) => `More: ${url}`,
         thenSignIn: "Once this is done, the sign-in command shows here.",
         title: "Sign in first",
-        noCommand: (who) => `${who ? `The account ${who}` : "Your account"} is signed out; the hub did not say how to sign in.`,
+        noCommand: (who) => `${who ? `The account ${who}` : "Your account"} is signed out; how to sign in could not be read.`,
         how: (who, then) => `${who ? `The account ${who}` : "Your account"} is signed out. Run this in a terminal, type ${then} when Claude opens, then come back here:`,
       };
 

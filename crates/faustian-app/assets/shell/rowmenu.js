@@ -18,7 +18,7 @@
   const W = (document.documentElement.lang || "tr").toLowerCase().startsWith("tr")
     ? {
         rename: "Yeniden adlandır", renameTitle: "Sohbeti yeniden adlandır", cancel: "Vazgeç", save: "Kaydet", forget: "Sil",
-        noAnswer: "Hub cevap vermedi; ad değişmedi.",
+        noAnswer: "Faustian'ın arka plan hizmeti cevap vermedi; ad değişmedi.",
         refused: {
           "chat.close": "Sohbet kapanmadı",
           "chat.forget": "Sohbet silinmedi",
@@ -34,7 +34,7 @@
       }
     : {
         rename: "Rename", renameTitle: "Rename the chat", cancel: "Cancel", save: "Save", forget: "Delete",
-        noAnswer: "The hub did not answer; the name is unchanged.",
+        noAnswer: "Faustian's background service did not answer; the name is unchanged.",
         refused: {
           "chat.close": "The chat did not close",
           "chat.forget": "The chat was not deleted",
