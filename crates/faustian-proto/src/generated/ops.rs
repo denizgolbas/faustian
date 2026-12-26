@@ -855,6 +855,14 @@ pub struct ChatForgetData {
 pub struct AccountsListArgs {
 }
 
+/// `accounts.list` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountsListData {
+    pub accounts: Vec<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<Vec<SetupNeed>>,
+}
+
 /// `usage.history` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UsageHistoryArgs {
@@ -3366,9 +3374,9 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["accounts"]),
-        description: "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models.",
+        description: "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models. `setup` lists what this computer still lacks to run an agent (Node.js, Claude Code's ACP adapter, the claude command), in the order to install it, each with the command to paste in a terminal or the page that says how; empty when nothing is missing.",
         args: &[],
-        has_data: false,
+        has_data: true,
     },
     OpInfo {
         name: "usage.history",

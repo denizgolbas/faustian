@@ -1785,6 +1785,46 @@ pub struct CompactItem {
     pub entries: Option<Vec<String>>,
 }
 
+// ---- schema/hub/ops/accounts.json
+
+/// Something an agent needs that is not installed on this computer, with how to install it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetupNeed {
+    pub what: SetupNeedWhat,
+    /// To paste as it is in a terminal (PowerShell on Windows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The page that says how, where there is no one command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SetupNeedWhat {
+    #[serde(rename = "node")]
+    Node,
+    #[serde(rename = "adapter")]
+    Adapter,
+    #[serde(rename = "claude")]
+    Claude,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl SetupNeedWhat {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SetupNeedWhat::Node => "node",
+            SetupNeedWhat::Adapter => "adapter",
+            SetupNeedWhat::Claude => "claude",
+            SetupNeedWhat::Unknown => "",
+        }
+    }
+}
+
 // ---- schema/hub/ops/changes.json
 
 /// One hunk of a change set's file.

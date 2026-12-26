@@ -28,7 +28,8 @@ pub use agent::{
     PermissionId, PermissionPolicy, SHUTDOWN_GRACE, SessionId, SessionOpts, StopReason,
 };
 pub use spec::{
-    ADAPTER_PACKAGE, ADAPTER_VERSION, ADAPTERS_ENV, AgentSpec, ClaudeOpts, KEEP_ENV, TEST_ACP_ENV,
-    account_dir, adapter_entry, check_account, claude_spec, claude_spec_in, install_hint,
-    list_accounts, sign_in_command, sign_in_hint, signed_in, version_note, which,
+    ADAPTER_PACKAGE, ADAPTER_VERSION, ADAPTERS_ENV, AgentSpec, ClaudeOpts, KEEP_ENV, Need,
+    TEST_ACP_ENV, TEST_PROGRAM_DIRS_ENV, account_dir, adapter_entry, check_account, claude_spec,
+    claude_spec_in, install_hint, list_accounts, setup, setup_in, sign_in_command, sign_in_hint,
+    signed_in, version_note, which,
 };
