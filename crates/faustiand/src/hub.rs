@@ -578,15 +578,26 @@ fn start_limit() -> Duration {
 }
 
 /// The folder whose code folders `places.list` looks through: `FAUSTIAN_PLACES_HOME` when set
-/// (empty: none), else the user's `home`. With the stand-in agent (a test) only that variable
-/// names one, so a test never looks through, and never starts an agent in, the real home's
-/// repositories.
-fn places_home(home: Option<&Path>) -> Option<std::path::PathBuf> {
-    match std::env::var_os("FAUSTIAN_PLACES_HOME") {
-        Some(h) => (!h.is_empty()).then(|| h.into()),
-        None if std::env::var_os(agent::TEST_ACP_ENV).is_some_and(|v| !v.is_empty()) => None,
-        None => home.map(Path::to_path_buf),
+/// (empty: none); else the user's `home`, only when the hub's data `root` is the user's own
+/// (`~/.faustian-preview` or `~/.faustian`) and no stand-in agent runs. A test or a driven app
+/// (a scratch data root, the stand-in agent) so never reads, nor starts an agent in, the user's
+/// real folders: it looks only where the variable points, a scratch home.
+fn places_home(home: Option<&Path>, root: &Path) -> Option<std::path::PathBuf> {
+    if let Some(h) = std::env::var_os("FAUSTIAN_PLACES_HOME") {
+        return (!h.is_empty()).then(|| h.into());
     }
+    if std::env::var_os(agent::TEST_ACP_ENV).is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
+    let home = home?;
+    let same = |a: &Path, b: &Path| {
+        a == b
+            || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+    };
+    [".faustian-preview", ".faustian"]
+        .iter()
+        .any(|d| same(root, &home.join(d)))
+        .then(|| home.to_path_buf())
 }
 
 /// `text` as a sentence, then "Then send your message again."
@@ -2393,7 +2404,7 @@ impl Hub {
             .filter(|h| !h.is_empty())
             .map(std::path::PathBuf::from);
         // The home's code folders are looked through only when the used ones do not fill the list.
-        let found = match places_home(home.as_deref()) {
+        let found = match places_home(home.as_deref(), &self.root) {
             Some(h) if used.len() < limit => places::discover(&h),
             _ => Vec::new(),
         };
