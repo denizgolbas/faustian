@@ -50,7 +50,8 @@
     },
   });
   // For the app's own page scripts (rowmenu.js, firstrun.js): post as v2 does without taking
-  // the API, the id of the chat drawn under a name, and the accounts drawn.
+  // the API, the id of the chat drawn under a name, the accounts drawn, and what this computer
+  // still lacks to run an agent (the shell pane's `setup`, from `accounts.list`).
   Object.defineProperty(window, "faustianShell", {
     value: Object.freeze({
       post: (m) => api.postMessage(m),
@@ -59,6 +60,7 @@
         return c ? c.id : null;
       },
       accounts: () => (drawn && Array.isArray(drawn.accounts) ? drawn.accounts : []),
+      setup: () => (drawn && Array.isArray(drawn.setup) ? drawn.setup : []),
     }),
   });
   let taken = false;
