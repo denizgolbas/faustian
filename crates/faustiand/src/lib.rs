@@ -5,6 +5,7 @@
 //! - [`hub`]: the ops and the agent sessions; [`chats`]: transcripts, deltas, subscribers.
 //! - The agent processes are faustian-agent's (ACP over the agent's stdio).
 //! - [`events`]: hub-wide events (`events.subscribe`: the live chat list).
+//! - [`handover`]: a chat handed over closes once the new one is at work.
 //! - [`limit`]: a turn stopped by the account's usage limit, and when it opens again.
 //! - [`options`]: a chat's settings (model, mode) as the agent offers them; automatic modes.
 //! - [`places`]: the folders the new agent dialog offers, with their branches.
@@ -17,6 +18,7 @@ pub mod chats;
 pub mod compaction;
 pub mod daemon;
 pub mod events;
+pub mod handover;
 pub mod hub;
 pub mod limit;
 pub mod options;

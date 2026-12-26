@@ -172,7 +172,7 @@ async fn a_chat_handed_over_goes_on_with_another_account_from_its_transcript() {
         .expect("the new chat is listed");
     assert_eq!(row["title"], "fix the login page", "the work's title");
 
-    // The old chat says where its work went, and stays.
+    // The old chat says where its work went.
     let to = json!({"chat": new, "name": new_name, "account": "other"});
     let page = page_until(&c, &old, |p| p["meta"]["handedTo"] == to).await;
     let last = page["items"].as_array().unwrap().last().cloned().unwrap();
@@ -180,15 +180,75 @@ async fn a_chat_handed_over_goes_on_with_another_account_from_its_transcript() {
         (&last["kind"], &last["text"]),
         (
             &json!("notice"),
-            &json!(format!("Handed over to other ({new_name})."))
+            &json!(format!(
+                "Handed over to other ({new_name}). This chat closes once {new_name} is at \
+                 work; it stays in the history."
+            ))
         )
     );
     assert_eq!(page["meta"]["state"], "idle");
+
+    // The new chat's first turn ended well: the old one closes, to the history.
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let history = c.call_raw("chats.history", json!({})).await.unwrap();
+            if history.as_array().unwrap().iter().any(|r| r["key"] == old) {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the old chat closes");
+    let list = c.call_raw("chats.list", json!({})).await.unwrap();
+    let open: Vec<&Value> = list.as_array().unwrap().iter().map(|r| &r["key"]).collect();
+    assert!(!open.contains(&&json!(old)), "{open:?}");
+    assert!(open.contains(&&json!(new)), "{open:?}");
 
     // Both links are saved: a later hub has them.
     stop(c, &root).await;
     let c = HubClient::connect(opts(&root)).await.unwrap();
     page_until(&c, &new, |p| p["meta"]["handedFrom"]["chat"] == old).await;
     page_until(&c, &old, |p| p["meta"]["handedTo"] == to).await;
+    stop(c, &root).await;
+}
+
+#[tokio::test]
+async fn a_chat_whose_new_chat_did_not_get_going_stays_open_and_says_so() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // The stand-in fails session/new here: the old chat failed too, its message kept.
+    let folder = dir.path().join("no-session");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "go on"}),
+        )
+        .await
+        .unwrap();
+    let old = r["chat"].as_str().unwrap().to_string();
+    page_until(&c, &old, |p| p["meta"]["state"] == "failed").await;
+    let r = c
+        .call_raw("chat.handover", json!({"chat": old, "account": "other"}))
+        .await
+        .unwrap();
+    let new_name = r["nickname"].as_str().unwrap().to_string();
+    let want = format!("{new_name} did not get going, so this chat stays open.");
+    page_until(&c, &old, |p| {
+        p["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["kind"] == "notice" && i["text"] == want)
+    })
+    .await;
+    let list = c.call_raw("chats.list", json!({})).await.unwrap();
+    assert!(
+        list.as_array().unwrap().iter().any(|r| r["key"] == old),
+        "the old chat is still open"
+    );
     stop(c, &root).await;
 }
