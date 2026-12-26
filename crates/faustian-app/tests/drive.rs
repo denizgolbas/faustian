@@ -1483,6 +1483,86 @@ fn the_dialogs_pick_folder_reaches_the_window() {
     r.end(steps, "quit");
 }
 
+/// The new agent dialog's folders are the hub's (`places.list`, #346): a folder a chat works in
+/// is offered as the hub knows it, with its branch and how many open chats work in it; a git
+/// folder is not offered a new worktree (agent.start takes no branch).
+#[test]
+fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let folder = s.work().join("placed");
+    // A repository's top folder, on a branch (what the hub reads of it).
+    std::fs::create_dir_all(folder.join(".git")).unwrap();
+    std::fs::write(folder.join(".git/HEAD"), "ref: refs/heads/feat/x\n").unwrap();
+    let folder = folder.display().to_string();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let open_dialog = || -> Result<(), String> {
+            let after = r.seq()?;
+            let pressed = shell(
+                "const b = [...document.querySelectorAll('#root button')]\
+                   .find(b => b.textContent.includes('Yeni ajan')); \
+                 if (!b) return 'none'; b.click(); return 'pressed';",
+            )?;
+            assert_eq!(pressed, "pressed");
+            r.event("new_agent_dialog", after)?;
+            Ok(())
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        open_dialog()?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": folder}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+                "text": "placed", "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'first'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        // The next dialog: the hub's card of the folder, an agent at work in it.
+        let card = |js_name: &str| {
+            shell(&format!(
+                "const c = [...document.querySelectorAll('.na-modal .where .proj')]\
+                   .find(c => c.querySelector('.nm') && c.querySelector('.nm').textContent === {js_name}); \
+                 return c ? c.querySelector('.s').textContent : 'none';"
+            ))
+        };
+        // (Read again once the agent started: its page came after that answer.)
+        open_dialog()?;
+        let seen = card("'placed'")?;
+        assert_eq!(seen, "feat/x · 1 ajan");
+        let picked = shell(
+            "const c = [...document.querySelectorAll('.na-modal .where .proj')]\
+               .find(c => c.querySelector('.nm') && c.querySelector('.nm').textContent === 'placed'); \
+             c.click(); const wt = document.querySelector('.na-modal .opts > .wt'); \
+             return wt ? getComputedStyle(wt).display : 'not drawn';",
+        )?;
+        assert_eq!(picked, "none", "no new worktree to ask for");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's model chip (faustiand's `accounts.list` `models`, `levels`, #326):
 /// before any agent of the account it is a label; once one offered its settings it is a menu of
 /// them, and what is picked there is what "Başlat" starts with.

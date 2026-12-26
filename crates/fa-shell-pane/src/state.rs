@@ -142,6 +142,8 @@ pub struct Shell {
     pub days: u32,
     /// The shown chat's right panel (v2's `areaData.detail`, [`detail`]); null until read.
     pub detail: Value,
+    /// `places.list`'s folders as the new agent dialog lists them ([`hub_places`]), as last read.
+    pub places: Vec<Value>,
 }
 
 impl Default for Shell {
@@ -156,6 +158,7 @@ impl Default for Shell {
             pick: None,
             days: 7,
             detail: Value::Null,
+            places: Vec::new(),
         }
     }
 }
@@ -499,15 +502,27 @@ impl Shell {
     }
 
     /// [`Shell::new_agent`] with the folders picked earlier ("Klasör seç…", newest first)
-    /// before the app's.
+    /// first, then the app's (the one picked when none was), then the hub's in its order
+    /// ([`Shell::places`], the most recently used first); each once.
     pub fn new_agent_with(&self, folder: &str, picked: &[String]) -> Value {
         let accounts = self.dialog_accounts();
-        let mut places: Vec<Value> = picked
-            .iter()
-            .filter(|p| p.as_str() != folder)
-            .map(|p| place(p))
-            .collect();
-        places.push(place(folder));
+        // Each folder once, as the hub knows it (its branch, its agents) when it does.
+        let card = |path: &str| {
+            self.places
+                .iter()
+                .find(|p| p["path"] == path)
+                .cloned()
+                .unwrap_or_else(|| place(path))
+        };
+        let mut paths: Vec<&str> = Vec::new();
+        let hub = self.places.iter().filter_map(|p| p["path"].as_str());
+        let picked = picked.iter().map(String::as_str).filter(|p| *p != folder);
+        for path in picked.chain([folder]).chain(hub) {
+            if !path.is_empty() && !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        let places: Vec<Value> = paths.into_iter().map(card).collect();
         json!({
             "accounts": accounts,
             "best": null,
@@ -518,6 +533,28 @@ impl Shell {
             "team": {"agents": true, "mayStart": true},
         })
     }
+}
+
+/// `places.list`'s answer as the new agent dialog lists it: `{path, name, shown, branch,
+/// agents}`, `branch` null for a folder that is not a repository's top (v2's "git yok").
+pub fn hub_places(v: &Value) -> Vec<Value> {
+    v["places"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let path = p["path"].as_str().filter(|p| !p.is_empty())?;
+            let mut card = place(path);
+            for k in ["name", "shown"] {
+                if let Some(t) = p[k].as_str().filter(|t| !t.is_empty()) {
+                    card[k] = json!(t);
+                }
+            }
+            card["branch"] = p.get("branch").cloned().unwrap_or(Value::Null);
+            card["agents"] = json!(p["agents"].as_u64().unwrap_or(0));
+            Some(card)
+        })
+        .collect()
 }
 
 /// A folder as the new agent dialog lists it (v2's `places` entry; `newPlace {place}`): its path,

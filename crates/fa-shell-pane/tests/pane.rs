@@ -1515,3 +1515,54 @@ fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn(
     let out = p.show("hub:4");
     assert_eq!(state_of(&out)["areaData"]["detail"], Value::Null);
 }
+
+#[test]
+fn the_dialog_offers_the_hubs_folders_with_their_branches_and_agents() {
+    use fa_shell_pane::state::hub_places;
+    let answer = json!({"places": [
+        {"path": "/w/web", "name": "web", "shown": "~/w/web", "branch": "main", "agents": 2, "lastUsed": 5},
+        {"path": "/w/notes", "name": "notes", "shown": "~/w/notes", "agents": 0, "lastUsed": 3},
+        {"path": "/w/app", "name": "app", "shown": "~/w/app", "branch": "", "agents": 1, "lastUsed": 1},
+        {"path": "", "name": "?", "shown": "", "agents": 0, "lastUsed": 0},
+    ]});
+    // Not a repository's top: no branch (v2's "git yok"); a detached one's is empty.
+    assert_eq!(
+        json!(hub_places(&answer)),
+        json!([
+            {"path": "/w/web", "name": "web", "shown": "~/w/web", "branch": "main", "agents": 2},
+            {"path": "/w/notes", "name": "notes", "shown": "~/w/notes", "branch": null, "agents": 0},
+            {"path": "/w/app", "name": "app", "shown": "~/w/app", "branch": "", "agents": 1},
+        ])
+    );
+
+    // Read in the background at the start; the dialog lists the folders picked in it first,
+    // then the app's (the one it starts in when none is picked), then the hub's, each once and
+    // as the hub knows it.
+    let mut p = ShellPane::new("/w/app", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    let out = p.background();
+    let c = calls(&out);
+    assert_eq!((c[0].op, &c[0].args), ("places.list", &json!({})));
+    p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(answer),
+    });
+    assert!(p.background().is_empty(), "read once");
+    p.folder_picked(Some("/w/notes".into()));
+    p.folder_picked(Some("/w/picked".into()));
+    let out = p.on_page(&Envelope::event("shell.newChat", None));
+    let places = &page_msg(&out)["msg"]["data"]["places"];
+    let paths: Vec<&str> = places
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["/w/picked", "/w/notes", "/w/app", "/w/web"]);
+    assert_eq!(places[1]["shown"], "~/w/notes");
+    assert_eq!(places[2]["agents"], 1);
+    // Read again for the next dialog.
+    let out = p.background();
+    assert_eq!(calls(&out)[0].op, "places.list");
+}
