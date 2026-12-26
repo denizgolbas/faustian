@@ -6162,6 +6162,7 @@ dependencies = [
 name = "s3-chats"
 version = "0.0.0"
 dependencies = [
+ "fa-island-host",
  "gpui",
  "gpui_platform",
  "gtk",
