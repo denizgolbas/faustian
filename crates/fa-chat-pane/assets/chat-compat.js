@@ -36,7 +36,9 @@
 // shown as a chip above the box, with ✕ to take it off; the next message carries the ready
 // ones' tokens (chat.send {attachments}), which the pane sends the hub with their bytes (a web
 // page cannot know their path): images as images, the others as files. v2's own "dropFile" (a
-// file read whole, posted for an extension to keep) is not reached.
+// file read whole, posted for an extension to keep) is not reached. The composer's "+" asks the
+// host for its file picker (attach.pick); the files picked come back by path (attach.added,
+// any size), chips ready at once.
 // A paste that also has text pastes the text. A sent message's files are chips under it. A
 // message the hub refused comes back to the box (chat.draft {text, prepend}), its `note` (why, in
 // the user's language) said in the tray's line. The
@@ -60,7 +62,10 @@
 
   // For the message going out (compat's "send"): the files ready, taken from the box.
   // `note(text)`: why a message came back (chat.draft {note}), said beside the box.
-  Object.defineProperty(window, "faustianAttach", { value: Object.freeze({ take: tray.take, note: tray.note }) });
+  // `added(b)`: files picked with "+" (attach.added), by path.
+  Object.defineProperty(window, "faustianAttach", {
+    value: Object.freeze({ take: tray.take, note: tray.note, added: tray.added }),
+  });
 
   // Before v2's own handlers (window, capture), which are then not reached: v2 would read a
   // dropped file whole and post it as {type: "dropFile"}, which nothing carries.
@@ -230,6 +235,11 @@
       }
       case "cancel":
         B.send("chat.cancel", {});
+        return;
+      // The composer's "+": the host opens the system's file picker; what is picked comes back
+      // as attach.added (below), by path.
+      case "attach":
+        B.send("attach.pick", {});
         return;
       case "continueTurn":
         B.send("chat.send", { text: "Devam et", attachments: [], mode: "queue" });
@@ -430,6 +440,9 @@
     step();
   }
   B.on("chat.insert", (env) => deliver({ type: "insert", ...env.b }));
+  B.on("attach.added", (env) => {
+    if (window.faustianAttach) window.faustianAttach.added(env.b);
+  });
   B.on("chat.draft", (env) => {
     const { note, ...draft } = env.b || {};
     deliver({ type: "draft", ...draft });

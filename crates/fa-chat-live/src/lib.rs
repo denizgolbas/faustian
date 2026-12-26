@@ -40,6 +40,9 @@ pub enum PageIn {
     /// A file row of the shell's right panel was clicked: the page shows this item, the card
     /// of the file's last change (`ChatPane::reveal`).
     Reveal(String),
+    /// Files picked with the page's "+" (the system's picker after its `attach.pick`): their
+    /// full paths and sizes (`ChatPane::picked`).
+    Picked(Vec<(String, u64)>),
 }
 
 /// What a hub call came back with.
@@ -83,6 +86,7 @@ pub async fn run(
                 Some(PageIn::Gone) => pane.on_page_gone(),
                 Some(PageIn::PickAccount) => outs = pane.pick_account(),
                 Some(PageIn::Reveal(id)) => outs = pane.reveal(&id),
+                Some(PageIn::Picked(files)) => outs = pane.picked(&files),
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {

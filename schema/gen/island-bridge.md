@@ -56,6 +56,8 @@ Automation builds only: `test` (plan §4.1: the test probe is injected only in a
 | `attach.chunk` | p2h | yes | `AttachChunk` | `Empty` | 1048576 |  |  |
 | `attach.end` | p2h | yes | `AttachToken` | `AttachPath` | 1048576 |  |  |
 | `attach.cancel` | p2h |  | `AttachToken` |  | 1048576 |  | An attachment taken off before its message went (begun, half way or whole): the host drops it. Without it the host drops a whole one once a message goes without it. |
+| `attach.pick` | p2h |  | `Empty` |  | 1048576 |  | The page's "+": the host opens the system's file picker; what is picked comes back as attach.added (nothing, if the picker was closed). |
+| `attach.added` | h2p |  | `AttachAdded` |  | 1048576 |  | Files the host took by their full path (picked after attach.pick): each is ready, its token goes with the next message like a handed-over one's; the hub reads the file then. refused: why the rest were not taken (attachment_too_many). |
 | `link.open` | p2h |  | `LinkOpen` |  | 1048576 |  | http and https only; the host refuses any other scheme (javascript:, file:, mailto:). |
 | `file.open` | p2h |  | `FileOpen` |  | 1048576 |  | The host canonicalizes the path: inside the project root or the attachments folder. |
 | `diff.open` | p2h |  | `DiffOpen` |  | 1048576 |  |  |

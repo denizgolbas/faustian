@@ -10,7 +10,8 @@
 // `window.faustianAttachTray({ place, focus })` makes the chat page's tray: a chip per file,
 // with ✕ to take it off (the host is told, attach.cancel); `note(text)` says why a message came
 // back; `take()` gives the ready ones' tokens for the message going out and
-// clears them. `place()` gives where the tray goes, `{parent, before}`, or null while there is
+// clears them; `added({files, refused})` shows the files the host took by their path (the
+// chat's "+", attach.added), ready at once. `place()` gives where the tray goes, `{parent, before}`, or null while there is
 // no such place; `focus()` is where the focus goes after a chip is taken off. (The new agent
 // dialog has v2's own chips: shell/attach.js.)
 // A chunk is a whole number of 3-byte groups, so its base64 pieces join into one.
@@ -161,6 +162,14 @@
       // Files dropped or pasted.
       takeFiles(list) {
         for (const f of list) add(f);
+      },
+      // Files the host took by their path (attach.added {files: [{name, mime, token}], refused}).
+      added(b) {
+        for (const f of (b && b.files) || []) {
+          kept.push({ token: f.token, name: String(f.name || ""), image: TYPES.includes(f.mime), state: "ready", gone: false });
+        }
+        said = refusal(b && b.refused) || "";
+        draw();
       },
       // Why a message came back (the host's chat.draft {note}), beside the box.
       note: say,

@@ -492,6 +492,67 @@ fn a_pasted_image_goes_with_the_message() {
     r.end(steps, "quit");
 }
 
+/// The composer's "+" (shown) opens the system's file picker (`attach.pick`, reported as
+/// `pick_files`); under the driver no panel opens and `files.pick` gives the paths instead. Each
+/// file picked is a chip at once, of any size (it goes by its path: the hub reads it), and goes
+/// with the next message: the agent gets each as a link to it (the hub gives a file by its path
+/// so, an image too).
+#[test]
+fn files_picked_with_the_plus_go_with_the_message_by_their_path() {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.work()).unwrap();
+    let big = s.work().join("big.pdf");
+    std::fs::write(&big, vec![0u8; 20 * 1024 * 1024]).unwrap();
+    let shot = s.work().join("shot.png");
+    std::fs::write(&shot, [137, 80, 78, 71, 13, 10, 26, 10]).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let after = r.seq()?;
+        let pressed = r.call(
+            "island.eval",
+            json!({"js": "const b = document.querySelector('#bar [data-act=attach]'); \
+                if (!b) return 'none'; if (b.offsetParent === null) return 'hidden'; \
+                b.click(); return 'pressed';"}),
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_files", after)?;
+        r.call(
+            "files.pick",
+            json!({"paths": [big.display().to_string(), shot.display().to_string()]}),
+        )?;
+        let picked = r.event("files_picked", after)?;
+        assert_eq!(picked["count"], 2, "{picked}");
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach",
+                "until": "return document.querySelectorAll('#composer .fa-attach .fa-chip.ready').length === 2 || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no chips for the picked files: {e}"))?;
+        let chips = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify([...document.querySelectorAll('#composer .fa-attach .fa-chip')]\
+                .map(c => c.textContent));"}),
+        )?;
+        assert_eq!(chips, json!("[\"▤big.pdf✕\",\"▤shot.png✕\"]"));
+        send(&r, "seçtim")?;
+        let echo = drawn(&r, "[link shot.png file://")?;
+        assert!(
+            echo.contains("echo: seçtim [link big.pdf file://"),
+            "{echo}"
+        );
+        let left = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#composer .fa-attach .fa-chip').length;"}),
+        )?;
+        assert_eq!(left, 0);
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A message with an image the hub cannot keep (its attachments folder is a file here) comes
 /// back to the message box, and the box says why in the user's language (chat.draft {note}).
 #[test]

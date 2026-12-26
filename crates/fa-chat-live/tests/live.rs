@@ -242,6 +242,13 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
         let shown = post(&mut post_rx).await.b.unwrap();
         assert_eq!(shown["meta"]["revealItem"], json!(id), "{shown}");
 
+        // Files picked with the page's "+": the page is told each one's token (attach.added).
+        let picked = folder.join("notes.pdf").display().to_string();
+        page_tx.send(PageIn::Picked(vec![(picked, 7)])).unwrap();
+        let added = post(&mut post_rx).await;
+        assert_eq!(added.t, "attach.added");
+        assert_eq!(added.b.unwrap()["files"][0]["name"], "notes.pdf");
+
         // A message waiting behind a running turn, taken back with its ✕: it comes back for
         // the message box (chat.draft, before what is typed there).
         let send = |text: &str| {

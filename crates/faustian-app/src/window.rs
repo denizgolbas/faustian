@@ -424,6 +424,29 @@ impl AppWindow {
                             None => report("open_link_refused", json!({})),
                         }
                     }
+                    // The page's "+": the system's file picker (several files); what it gives
+                    // goes to the pane by path ([`Self::files_picked`]). Under the test driver
+                    // no panel opens: the driver's `files.pick` gives the paths instead.
+                    Inbound::App(env) if env.t == "attach.pick" => {
+                        report("pick_files", json!({"ms": ms(self.started)}));
+                        if !drive::active() {
+                            let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+                                files: true,
+                                directories: false,
+                                multiple: true,
+                                prompt: Some(lang::say("Ekle", "Attach").into()),
+                            });
+                            cx.spawn(async move |this, cx| {
+                                let paths = match paths.await {
+                                    Ok(Ok(Some(paths))) => paths,
+                                    _ => Vec::new(),
+                                };
+                                let paths = paths.iter().map(|p| p.display().to_string()).collect();
+                                let _ = this.update(cx, |w, _| w.files_picked(paths));
+                            })
+                            .detach();
+                        }
+                    }
                     // `focus.*` and `key.*` are the window's, not the pane's.
                     Inbound::App(env)
                         if self.focus_state.on_page(faustian_app::focus::CHAT, &env) => {}
@@ -816,6 +839,25 @@ impl AppWindow {
     pub(crate) fn folder_picked(&mut self, path: Option<String>) {
         report("folder_picked", json!({"path": path}));
         let _ = self.to_shell.send(ShellIn::Folder(path));
+    }
+
+    /// The files picked with the chat page's "+" (none when the picker was closed): the chat's
+    /// pane keeps each file there by its path (with its size) for the next message and tells the
+    /// page. A path that is no file is left out.
+    pub(crate) fn files_picked(&mut self, paths: Vec<String>) {
+        let files: Vec<(String, u64)> = paths
+            .into_iter()
+            .filter_map(|p| {
+                let meta = std::fs::metadata(&p).ok().filter(|m| m.is_file())?;
+                Some((p, meta.len()))
+            })
+            .collect();
+        report("files_picked", json!({"count": files.len()}));
+        if let Some(c) = &self.chat
+            && !files.is_empty()
+        {
+            let _ = c.to_pane.send(PageIn::Picked(files));
+        }
     }
 
     /// A chat island's page, bound to `chat_key`, its `sys.init.state` `saved`.

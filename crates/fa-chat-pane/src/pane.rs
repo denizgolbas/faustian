@@ -547,6 +547,16 @@ impl ChatPane {
         self.partial(&[]).into_iter().collect()
     }
 
+    /// Files picked with the page's "+" (the host's file picker after `attach.pick`; `path`,
+    /// `size` each): kept by their path for the next message, the page told (`attach.added`).
+    pub fn picked(&mut self, files: &[(String, u64)]) -> Vec<Out> {
+        self.attachments
+            .add_paths(files)
+            .map(Out::Page)
+            .into_iter()
+            .collect()
+    }
+
     /// What this update asks of the page once (`pickAccount`, `revealItem`), and the asks used
     /// up.
     fn take_once(&mut self) -> Vec<(&'static str, Value)> {

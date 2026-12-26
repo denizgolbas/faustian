@@ -125,6 +125,10 @@ export interface AttachBegin {
   /** At most 50 MB (v2's MAX_DROP; the chat.dropMax limit). */
   size: number;
 }
+export interface AttachAdded {
+  files: ClipFile[];
+  refused?: string;
+}
 export interface AttachToken {
   token: string;
 }
@@ -315,6 +319,7 @@ export interface PageToHost {
   "attach.chunk": AttachChunk;
   "attach.end": AttachToken;
   "attach.cancel": AttachToken;
+  "attach.pick": Empty;
   "link.open": LinkOpen;
   "file.open": FileOpen;
   "diff.open": DiffOpen;
@@ -359,6 +364,7 @@ export interface HostToPage {
   "focus.enter": FocusEnter;
   "key.hints": KeyHints;
   "key.reserved": KeyReserved;
+  "attach.added": AttachAdded;
   "theme.set": Theme;
   "locale.set": LocaleSet;
   "chat.update": ChatUpdate;
