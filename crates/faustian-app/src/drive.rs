@@ -3,26 +3,27 @@
 //! runner on loopback and answers its calls. Nothing comes to the front: the window is hidden,
 //! native clicks enter through GPUI's `Window::dispatch_event`, island calls run as scripts in
 //! the page. A build without the feature has none of it (the functions below do nothing, and
-//! `--automation` is refused). The driver works on macOS only so far (its frame end draws
-//! through the window's layer); on Linux and Windows a build with the feature refuses
-//! `--automation` too.
+//! `--automation` is refused). On macOS the hidden window is drawn by hand (the host's
+//! `Pump`); on Linux and Windows a hidden run shows its window without the focus
+//! (`child::run`: for CI runners and Xvfb, not for a desk), so it draws itself and is only
+//! asked for its next frame.
 //!
 //! Calls: `query`, `tree`, `events`, `wait_for` (an app event: each `report` line is one; or an
 //! element's text or presence), `click` (a tagged native element), `island.query`,
 //! `island.click`, `island.type`, `island.eval` (a synchronous function body), `island.wait_for`
 //! (a selector whose text contains `text`, or `until`: a function body whose value, once it is
 //! not null, false or undefined, is the answer; a MutationObserver in the page answers through
-//! the bridge's `test.event`, nothing polls), `island.snapshot` (WKWebView's picture of an island,
+//! the bridge's `test.event`, nothing polls), `island.snapshot` (the web view's picture of an island,
 //! as PNG), `close` (the window, as its close button), `quit`. The island calls take
 //! `island: "shell" | "chat"`; without it they go to the chat once one is open.
 
-#[cfg(all(feature = "automation", target_os = "macos"))]
+#[cfg(feature = "automation")]
 pub use on::*;
 
-#[cfg(not(all(feature = "automation", target_os = "macos")))]
+#[cfg(not(feature = "automation"))]
 pub use off::*;
 
-#[cfg(not(all(feature = "automation", target_os = "macos")))]
+#[cfg(not(feature = "automation"))]
 mod off {
     use crate::window::AppWindow;
     use faustian_app::Args;
@@ -31,9 +32,7 @@ mod off {
 
     pub fn start(args: &Args) -> Result<(), String> {
         match args.automation {
-            Some(_) => {
-                Err("this build has no driver (cargo feature `automation`, on macOS)".into())
-            }
+            Some(_) => Err("this build has no driver (cargo feature `automation`)".into()),
             None => Ok(()),
         }
     }
@@ -54,7 +53,7 @@ mod off {
     pub fn tick(_: &WeakEntity<AppWindow>, _: &mut AsyncWindowContext) {}
 }
 
-#[cfg(all(feature = "automation", target_os = "macos"))]
+#[cfg(feature = "automation")]
 mod on {
     use std::{
         cell::RefCell,
@@ -66,6 +65,7 @@ mod on {
     };
 
     use crate::window::AppWindow;
+    #[cfg(target_os = "macos")]
     use fa_island_host::mac::Pump;
     use faustian_app::{Args, TOP_BAR_HEIGHT};
     use gpui::{
@@ -101,6 +101,7 @@ mod on {
         /// Island calls in flight (the page answers them, not the core).
         island: HashSet<u64>,
         answers: Answers,
+        #[cfg(target_os = "macos")]
         pump: Option<Pump>,
     }
 
@@ -162,6 +163,7 @@ mod on {
                 deadlines: HashMap::new(),
                 island: HashSet::new(),
                 answers: Answers::default(),
+                #[cfg(target_os = "macos")]
                 pump: None,
             })
         });
@@ -264,6 +266,7 @@ mod on {
         let Some(msgs) = with(|d| d.rx.try_iter().collect::<Vec<_>>()) else {
             return;
         };
+        #[cfg(target_os = "macos")]
         if with(|d| d.pump.is_none()) == Some(true) {
             let pump = cx.update(|window, _| Pump::new(window)).ok().flatten();
             with(|d| d.pump = pump);
@@ -305,11 +308,18 @@ mod on {
             d.flush();
         });
         // Outside any borrow: drawing runs the tag canvases, which borrow the driver.
-        let pump = with(|d| d.pump.take()).flatten();
-        if let Some(p) = pump {
-            p.draw();
-            with(|d| d.pump = Some(p));
+        #[cfg(target_os = "macos")]
+        {
+            let pump = with(|d| d.pump.take()).flatten();
+            if let Some(p) = pump {
+                p.draw();
+                with(|d| d.pump = Some(p));
+            }
         }
+        // Linux and Windows: the window is shown there (`child::run`), so it draws itself;
+        // it is only asked for its next frame.
+        #[cfg(not(target_os = "macos"))]
+        let _ = cx.update(|window, _| window.refresh());
     }
 
     fn call(req: Request, this: &WeakEntity<AppWindow>, cx: &mut AsyncWindowContext) {
@@ -373,7 +383,7 @@ mod on {
                 }
                 Some(())
             }
-            // A picture of one island (`shell` or `chat`) as WKWebView draws it, written as PNG
+            // A picture of one island (`shell` or `chat`) as its web view draws it, written as PNG
             // to `path`; the answer has its pixel size and, for the chat, where it is drawn.
             "island.snapshot" => {
                 let Some(answers) = with(|d| {

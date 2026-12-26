@@ -61,9 +61,15 @@ fn focus_view(island: &Island, window: &mut Window, cx: &mut App) {
     window.focus(&handle, cx);
 }
 
-/// Not yet on a child window (see the module comment): the page is still told where.
+/// A child window's island: GPUI's focus leaves the stop it was on, as it does on macOS when
+/// the island's view takes it. Left on the stop, the next tick took it for a click on that
+/// stop and handed the keyboard straight back (seen on Linux: `focus` chat, then the account
+/// button again). The OS focus is not moved yet (see the module comment); the page is told
+/// where.
 #[cfg(not(target_os = "macos"))]
-fn focus_view(_: &Island, _: &mut Window, _: &mut App) {}
+fn focus_view(_: &Island, window: &mut Window, cx: &mut App) {
+    window.blur(cx);
+}
 
 pub(super) struct FocusState {
     focus: Focus,

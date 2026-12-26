@@ -12,7 +12,7 @@
 //! renderer process. The profile is InPrivate: nothing an island stores outlives it.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     num::NonZeroIsize,
     path::PathBuf,
     rc::{Rc, Weak},
@@ -23,6 +23,13 @@ use raw_window_handle::{
     HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
 };
 use s1_bridge::origin::SCHEME;
+use webview2_com::{
+    CapturePreviewCompletedHandler,
+    Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+};
+use windows::Win32::System::Com::{
+    IStream, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET, StructuredStorage::CreateStreamOnHGlobal,
+};
 use wry::{
     MemoryUsageLevel, NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder,
     WebViewBuilderExtWindows, WebViewExtWindows,
@@ -194,9 +201,71 @@ impl Web {
         }
     }
 
+    /// A picture of the page as WebView2 draws it (`CapturePreview`), as PNG bytes, handed
+    /// to `done` on this thread; a refusal answers with the reason.
+    pub fn snapshot(&self, done: impl FnOnce(Result<Vec<u8>, String>) + Send + 'static) {
+        type Done = Box<dyn FnOnce(Result<Vec<u8>, String>)>;
+        // Shared by the handler and this call: whichever ends the snapshot takes it.
+        let done: Rc<Cell<Option<Done>>> = Rc::new(Cell::new(Some(Box::new(done))));
+        let answer = |done: &Cell<Option<Done>>, picture: Result<Vec<u8>, String>| {
+            if let Some(done) = done.take() {
+                done(picture);
+            }
+        };
+        // SAFETY: COM calls on the UI thread that owns the web view; the stream and the
+        // handler are reference counted and live until the handler has run.
+        let stream: IStream = match unsafe { CreateStreamOnHGlobal(Default::default(), true) } {
+            Ok(stream) => stream,
+            Err(e) => return answer(&done, Err(format!("stream: {e}"))),
+        };
+        let (read_from, in_handler) = (stream.clone(), done.clone());
+        let handler = CapturePreviewCompletedHandler::create(Box::new(move |hr| {
+            let picture = match hr {
+                Ok(()) => read_png(&read_from),
+                Err(e) => Err(format!("CapturePreview failed: {e}")),
+            };
+            answer(&in_handler, picture);
+            Ok(())
+        }));
+        let core = self.webview.webview();
+        // SAFETY: as above.
+        if let Err(e) = unsafe {
+            core.CapturePreview(
+                COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+                &stream,
+                &handler,
+            )
+        } {
+            answer(&done, Err(format!("CapturePreview: {e}")));
+        }
+    }
+
     /// Loads another URL of the island's origin (the navigation rule still applies).
     pub fn load(&self, url: &str) -> bool {
         self.webview.load_url(url).is_ok()
+    }
+}
+
+/// The bytes WebView2 wrote into `stream`.
+fn read_png(stream: &IStream) -> Result<Vec<u8>, String> {
+    // SAFETY: a live stream this thread owns; `buf` has room for `len` bytes.
+    unsafe {
+        stream
+            .Seek(0, STREAM_SEEK_SET, None)
+            .map_err(|e| e.to_string())?;
+        let mut stat = STATSTG::default();
+        stream
+            .Stat(&mut stat, STATFLAG_NONAME)
+            .map_err(|e| e.to_string())?;
+        let len = stat.cbSize as usize;
+        let mut buf = vec![0u8; len];
+        let mut read = 0u32;
+        stream
+            .Read(buf.as_mut_ptr().cast(), len as u32, Some(&mut read))
+            .ok()
+            .map_err(|e| e.to_string())?;
+        buf.truncate(read as usize);
+        Ok(buf)
     }
 }
 

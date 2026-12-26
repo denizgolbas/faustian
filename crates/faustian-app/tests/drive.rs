@@ -10,7 +10,7 @@
 //!
 //! The scratch root's hub is stopped when a test ends.
 
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
 mod common;
 
@@ -3415,7 +3415,12 @@ fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
     use s1_bridge::origin::Platform;
     use s1_focus::keymap::{DEFAULT, KeyTable};
     let table = KeyTable::builtin(DEFAULT).unwrap();
-    let chord = |action: &str| table.chord_for(Platform::Mac, action).map(str::to_string);
+    // The table's chords for the system the app runs on (cmd on macOS, ctrl elsewhere).
+    let chord = |action: &str| {
+        table
+            .chord_for(Platform::current(), action)
+            .map(str::to_string)
+    };
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -3457,7 +3462,13 @@ fn the_menu_bar_has_the_key_tables_chords_and_does_what_they_do() {
         ] {
             let it = item("Düzen", name)?;
             assert_eq!(it["system"], system, "{it}");
-            assert_eq!(it["chord"], key, "{it}");
+            // The menu binds these chords on macOS only (`window/menus.rs`): elsewhere the
+            // page being typed in takes ctrl-x and the others itself.
+            if cfg!(target_os = "macos") {
+                assert_eq!(it["chord"], key, "{it}");
+            } else {
+                assert!(it["chord"].is_null(), "{it}");
+            }
         }
         item("Pencere", "Küçült")?;
         item("Faustian", "Faustian Hakkında")?;
@@ -3568,6 +3579,7 @@ fn the_dock_and_the_menu_bar_say_faustian_with_v2s_icon() {
 /// The preview app `ci/mac_preview_app.sh` builds (plan/13), here around this build's binary:
 /// its `Info.plist` names it and gives it v2's icon, so the app leaves both alone; the hub runs
 /// from the app's one binary as before.
+#[cfg(target_os = "macos")]
 #[test]
 fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
     let s = Scratch::new();

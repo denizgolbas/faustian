@@ -37,8 +37,18 @@ gpui_platform = { workspace = true, optional = true, features = ["runtime_shader
 # wry's child web view is X11-only on Linux (plan/03 §5.4).
 wry = { version = "=0.58.2", default-features = false, features = ["os-webview", "x11"] }
 gtk = "0.19"
+# `Island::snapshot`: WebKit's picture of the page (a cairo surface), written as a PNG.
+webkit2gtk = "3.1"
+png = "0.18"
 gpui_platform = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 wry = { version = "=0.58.2", default-features = false }
+# `Island::snapshot`: WebView2's `CapturePreview` into a PNG stream.
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+] }
 gpui_platform = { workspace = true, optional = true }
