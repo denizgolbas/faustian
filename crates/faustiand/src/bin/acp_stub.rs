@@ -14,8 +14,9 @@
 //! contains "no-images".
 //! It writes those files only in a scratch folder (under the system's temporary folder): in any
 //! other folder it writes nothing and still answers.
-//! Started in a folder whose name contains "exit-at-start", it writes a Node.js-like error to
-//! stderr and exits at once (as a broken adapter install does); in one containing "no-answer",
+//! Started in a folder whose name contains "exit-at-start", or that holds a file of that name
+//! (deleted, the install is mended), it writes a Node.js-like error to stderr and exits at once
+//! (as a broken adapter install does); in one containing "no-answer",
 //! `session/new` is never answered (an agent that hangs).
 //! A prompt containing "slow" streams a long answer, one numbered line every 50 ms for at most
 //! 30 s, until a `session/cancel` comes; it then ends its turn with `stopReason` "cancelled".
@@ -122,7 +123,7 @@ fn config_options(mode: &str, model: &str, effort: &str) -> Value {
 
 fn main() {
     let here = std::env::current_dir().unwrap_or_default();
-    if here.to_string_lossy().contains("exit-at-start") {
+    if here.to_string_lossy().contains("exit-at-start") || here.join("exit-at-start").exists() {
         eprintln!("Error: Cannot find module '@anthropic-ai/claude-agent-sdk'");
         std::process::exit(1);
     }

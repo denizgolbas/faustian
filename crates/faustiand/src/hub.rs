@@ -186,6 +186,15 @@ impl Waiting {
         }
     }
 
+    /// Whether a message the user sends with `text` and `attachments` is this one again: the
+    /// user's, the same text, and no files or files of the same names.
+    fn is_again(&self, text: &str, attachments: &[Value]) -> bool {
+        let names = |a: &[Value]| a.iter().map(|f| f["name"].clone()).collect::<Vec<_>>();
+        self.from.is_none()
+            && self.text == text
+            && (attachments.is_empty() || names(attachments) == names(&self.attachments))
+    }
+
     /// Whether `chat.steer` takes it into a running turn: text only, and the user's (one with
     /// attachments, or another agent's, goes as its own turn).
     fn steerable(&self) -> bool {
@@ -2633,10 +2642,24 @@ impl Hub {
             // A message to a closed chat opens it again.
             let back = self.reopen(e);
             e.chat.close_open();
-            // Its user item once it goes ([`Hub::next_turn`]): taken back before, it leaves none.
-            e.session
-                .queue
-                .push_back(Waiting::new(text, false).with(attachments));
+            // A chat whose agent did not start says "send your message again", while what was
+            // sent still waits (it reached no agent): the same message again is that one, and
+            // the start sends it once. (Its new copies of the same files are not kept twice.)
+            let again = e.chat.not_started.is_some()
+                && e.session.agent.is_none()
+                && e.session
+                    .queue
+                    .iter()
+                    .any(|w| w.is_again(text, &attachments));
+            if again {
+                crate::attach::drop_kept(&self.root, &attachments);
+            } else {
+                // Its user item once it goes ([`Hub::next_turn`]): taken back before, it leaves
+                // none.
+                e.session
+                    .queue
+                    .push_back(Waiting::new(text, false).with(attachments));
+            }
             // A chat loaded from disk, closed or failed has no agent: one starts now, and takes
             // up the saved session when it can (a failed chat tries again so).
             if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {
