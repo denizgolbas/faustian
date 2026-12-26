@@ -1113,6 +1113,35 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
     r.end(steps, "quit");
 }
 
+/// The shell's right panel lists the shown chat's subagents ("Alt ajanlar"), each with its title,
+/// steps and state, the tab counting them.
+#[test]
+fn the_right_panel_lists_the_chats_subagents() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        send(&r, "run-subagent")?;
+        let tab = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ctxp .aj-tabs a:nth-child(3)",
+                "text": "Alt ajanlar1", "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the subagent is not counted: {e}"))?;
+        assert_eq!(tab["text"], "Alt ajanlar1", "{tab}");
+        let rows = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "document.querySelector('#root .ctxp .aj-tabs a:nth-child(3)').click(); \
+                return [...document.querySelectorAll('#root .ctxp .pane .file')].map(f => f.textContent);"}),
+        )?;
+        assert_eq!(rows, json!(["A1Alt ajan · Find the start1 adımBİTTİ"]));
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// What the shell and chat panes wire, end to end in the window (what `tests/list.rs` does not
 /// cover): the new agent dialog's "Giriş yap" for a signed-out account shows the hub's sign-in
 /// command as a line to copy; a model picked on the chat page reaches the agent; a chat whose
@@ -1485,7 +1514,7 @@ fn the_dialogs_pick_folder_reaches_the_window() {
 
 /// The new agent dialog's model chip (faustiand's `accounts.list` `models`, `levels`, #326):
 /// before any agent of the account it is a label; once one offered its settings it is a menu of
-/// them, and what is picked there is what "Başlat" starts with.
+/// them, and what is picked there is what "Başlat" starts with: the new chat runs on it.
 #[test]
 fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had() {
     let s = Scratch::new();
@@ -1599,27 +1628,29 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
                 "High"
             ])
         );
-        // Until faustiand applies the pick, the open menu says so under its choices.
+        // faustiand applies the pick (#363): the open menu has no note saying it does not.
         let note = shell(&format!(
             "const c = {chip}; c.click(); \
              const m = document.querySelector('.na-modal :not(.att) > .menuwrap > .menu'); \
              const n = m ? getComputedStyle(m, '::after').content : 'no menu'; \
              c.click(); return n;"
         ))?;
-        assert!(
-            note.as_str()
-                .is_some_and(|n| n.contains("henüz uygulanmıyor")),
-            "{note}"
-        );
+        assert_eq!(note, "none", "{note}");
         pick("Opus")?;
         pick("High")?;
         let label = shell(&format!("return {chip}.textContent;"))?;
         assert_eq!(label, "OpusHigh▾");
         let chat = start("second")?;
         assert!(chat["chat"].is_string(), "{chat}");
-        // (That the new chat then runs on them is faustiand's: its agent.start takes `model`
-        // and `effort`, which it does not apply yet. The pane's call is checked in
-        // fa-shell-pane's tests.)
+        // The new chat runs on them: its page's settings pill says so.
+        let pill = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#bar [data-act=\"settings\"]", "text": "Opus", "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the new chat is not on Opus: {e}"))?;
+        let pill = pill["text"].as_str().unwrap_or_default().to_string();
+        assert!(pill.contains("High"), "{pill}");
         Ok(())
     })();
     r.end(steps, "quit");
