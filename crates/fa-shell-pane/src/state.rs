@@ -733,12 +733,14 @@ pub enum Ask {
     NewAgent,
     /// Start an agent.
     Start(Start),
-    /// Start an agent on the model or reasoning level picked in the dialog's model menu (v2's
-    /// `newStart {model, level}`; `agent.start {model, effort}`).
+    /// Start an agent on the model or reasoning level picked in the dialog's model menu, or in
+    /// the work mode picked there (v2's `newStart {model, level, mode}`; `agent.start {model,
+    /// effort, mode}`, the mode as [`start_mode`] names it).
     StartWith {
         start: Start,
         model: Option<String>,
         level: Option<String>,
+        mode: Option<String>,
     },
     /// Sign this account in (the dialog's "Giriş yap" for a signed-out account): the dialog
     /// is told how ([`sign_in_text`]).
@@ -873,12 +875,14 @@ pub fn ask(m: &Value) -> Ask {
                             prompt: text(&a["task"]),
                             nickname: text(&a["nickname"]),
                         };
-                        match (text(&a["model"]), text(&a["level"])) {
-                            (None, None) => Ask::Start(start),
-                            (model, level) => Ask::StartWith {
+                        let mode = a["mode"].as_str().and_then(start_mode).map(str::to_string);
+                        match (text(&a["model"]), text(&a["level"]), mode) {
+                            (None, None, None) => Ask::Start(start),
+                            (model, level, mode) => Ask::StartWith {
                                 start,
                                 model,
                                 level,
+                                mode,
                             },
                         }
                     }
@@ -888,6 +892,21 @@ pub fn ask(m: &Value) -> Ask {
             }
         }
         _ => Ask::Nothing,
+    }
+}
+
+/// The agent's mode for the work mode picked in the new agent dialog (v2's `mode`: "Her şeyi
+/// sor", "Düzenlemeleri onayla", "Önce plan", "Otomatik"), as Claude Code names its modes; the
+/// hub sets it before the first message. "Her şeyi sor" is the default, so none. "Otomatik"
+/// asks for the mode that acts without asking: the hub never starts in it and says so in the
+/// chat (notice `setting_auto_mode`); an agent with no such mode says that it has none
+/// (`setting_not_offered`).
+pub fn start_mode(v2: &str) -> Option<&'static str> {
+    match v2 {
+        "edits" => Some("acceptEdits"),
+        "plan" => Some("plan"),
+        "auto" => Some("bypassPermissions"),
+        _ => None,
     }
 }
 
@@ -912,7 +931,7 @@ pub fn earlier(history: &[Value], account: &str, cwd: &str, folder: &str) -> Val
 
 /// Why the hub refused to start an agent, in the page's language, from the code and args it
 /// gives beside its English message (`agent.start`'s error `detail {code, args}`: a folder,
-/// an account or a name that will not do). `None` for a code this pane does not know, an arg that is missing, and
+/// a worktree, an account or a name that will not do). `None` for a code this pane does not know, an arg that is missing, and
 /// an English page: the hub's message is the English line.
 pub fn refusal(detail: &Value) -> Option<String> {
     refusal_in(language(), detail)
@@ -955,7 +974,19 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
             folder()?
         ),
         "folder_unreadable" => format!("\"{}\" klasörü okunamıyor: {}. {allow}", folder()?, why()?),
-        // The account and the name (the hub is about to name these too).
+        // "Yeni worktree" (the dialog's "Çalışma yeri"): the folder is in no repository, or git
+        // could not make one (its own words stay).
+        "worktree_no_repo" => format!(
+            "\"{}\" bir git deposunda değil; ondan worktree açılamaz. \"Ana klasör\"ü seç ya \
+             da bir depodaki klasörü seç.",
+            folder()?
+        ),
+        "worktree_failed" => format!(
+            "\"{}\" için yeni worktree açılamadı: {}",
+            folder()?,
+            args["error"].as_str()?
+        ),
+        // The account and the name.
         "account_missing" => "Hangi hesapla çalışacağı verilmedi. Bir hesap seç.".to_string(),
         "account_invalid" => format!(
             "\"{}\" bir hesap adı olamaz: yalnız harf, rakam, nokta, alt çizgi ve tire.",
@@ -1132,6 +1163,23 @@ mod tests {
         assert_eq!(
             say("nickname_too_long", json!({"max": 200})).as_deref(),
             Some("Ad çok uzun: en çok 200 karakter olabilir.")
+        );
+        assert_eq!(
+            say("worktree_no_repo", json!({"folder": "/w/x"})).as_deref(),
+            Some(
+                "\"/w/x\" bir git deposunda değil; ondan worktree açılamaz. \"Ana klasör\"ü \
+                 seç ya da bir depodaki klasörü seç."
+            )
+        );
+        assert_eq!(
+            say(
+                "worktree_failed",
+                json!({"folder": "/w/x", "error": "fatal: a branch named 'f/1' already exists"})
+            )
+            .as_deref(),
+            Some(
+                "\"/w/x\" için yeni worktree açılamadı: fatal: a branch named 'f/1' already exists"
+            )
         );
         let account = json!({"account": "a b", "error": "permission denied"});
         for code in [

@@ -228,7 +228,8 @@
   let refused = "";
   function watchDialog() {
     const err = document.querySelector(".na-modal .foot .err");
-    const text = err ? clean(err.textContent) : "";
+    // (The app hides the line once another folder is picked: then there is none.)
+    const text = err && err.getClientRects().length ? clean(err.textContent) : "";
     if (text === refused) return;
     refused = text;
     if (text) alert.textContent = text;

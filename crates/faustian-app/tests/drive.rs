@@ -302,6 +302,62 @@ fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
     r.end(steps, "quit");
 }
 
+/// A file dropped on the chat or pasted into its message box is not taken: nothing carries it to
+/// the agent yet, so the page does not look as if it took it (v2's "dropping") nor reads it to
+/// send it on, where it would be lost without a word. A paste of text still pastes.
+#[test]
+fn the_chat_page_takes_no_dropped_or_pasted_file() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "window.__read = 0; \
+                class Watched extends File { arrayBuffer() { window.__read++; return super.arrayBuffer(); } } \
+                const dt = new DataTransfer(); dt.items.add(new Watched(['x'], 'a.txt', {type: 'text/plain'})); \
+                const fire = (kind) => { const e = new DragEvent(kind, {bubbles: true, cancelable: true, dataTransfer: dt}); \
+                  document.getElementById('log').dispatchEvent(e); return e; }; \
+                fire('dragenter'); const over = fire('dragover'); \
+                const dropping = document.body.classList.contains('dropping'); \
+                fire('drop'); \
+                const input = document.getElementById('input'); \
+                const paste = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: dt}); \
+                input.dispatchEvent(paste); \
+                const both = new DataTransfer(); both.setData('text/plain', 'metin'); \
+                both.items.add(new Watched(['y'], 'b.png', {type: 'image/png'})); \
+                const withText = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: both}); \
+                input.dispatchEvent(withText); \
+                return JSON.stringify({ files: dt.files.length, dropping, effect: over.dataTransfer.dropEffect, \
+                  pasteFiles: paste.clipboardData ? paste.clipboardData.files.length : -1, \
+                  pastePrevented: paste.defaultPrevented, textPrevented: withText.defaultPrevented, \
+                  textFiles: withText.clipboardData ? withText.clipboardData.files.length : -1, \
+                  read: window.__read });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(seen["files"], 1, "the test's drag has its file: {seen}");
+        assert_eq!(seen["dropping"], false, "{seen}");
+        assert_eq!(seen["effect"], "none", "{seen}");
+        // A paste of files alone does nothing; one with text pastes the text.
+        assert_eq!(
+            (&seen["pasteFiles"], &seen["textFiles"]),
+            (&json!(1), &json!(1)),
+            "the test's pastes have their files: {seen}"
+        );
+        assert_eq!(seen["pastePrevented"], true, "{seen}");
+        assert_eq!(seen["textPrevented"], false, "{seen}");
+        // v2 starts reading a file it takes at once, in the same event (to send it on).
+        assert_eq!(
+            seen["read"], 0,
+            "the page read the file to send it on: {seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent cannot start ends failed with the hub's reason and what to do in its last
 /// notice; the page draws that one as an error (not v2's small faint notice), selectable.
 #[test]
@@ -2469,6 +2525,69 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
             .map_err(|e| format!("the new chat is not on Opus: {e}"))?;
         let pill = pill["text"].as_str().unwrap_or_default().to_string();
         assert!(pill.contains("High"), "{pill}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The new agent dialog's work mode ("Çalışma şekli") is the one the new chat starts in: "Önce
+/// plan" starts in Claude Code's plan mode (the hub sets it before the first message, so the
+/// first turn already runs in it); "Otomatik" acts without asking, so the hub starts in the
+/// default and the chat says why.
+#[test]
+fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let start_in = |mode: &str, task: &str| -> Result<(), String> {
+            let after = r.seq()?;
+            let pressed = shell(
+                "const b = [...document.querySelectorAll('#root button')]\
+                   .find(b => b.textContent.includes('Yeni ajan')); \
+                 if (!b) return 'none'; b.click(); return 'pressed';",
+            )?;
+            assert_eq!(pressed, "pressed");
+            r.event("new_agent_dialog", after)?;
+            let picked = shell(&format!(
+                "const a = [...document.querySelectorAll('.na-modal .seg a')]\
+                   .find(a => a.textContent.trim() === {}); \
+                 if (!a) return 'none'; a.click(); \
+                 const on = [...document.querySelectorAll('.na-modal .seg a.on')]\
+                   .map(a => a.textContent.trim()); return on.includes({0}) ? 'picked' : on.join(', ');",
+                json!(mode)
+            ))?;
+            assert_eq!(picked, "picked", "{mode}");
+            let started = shell(&format!(
+                "const ta = document.querySelector('.na-modal textarea.txt'); \
+                 const go = [...document.querySelectorAll('.na-modal .foot button')]\
+                   .find(b => b.textContent.trim().startsWith('Başlat')); \
+                 if (!ta || !go) return 'none'; ta.value = {}; \
+                 ta.dispatchEvent(new Event('input', {{ bubbles: true }})); go.click(); \
+                 return 'started';",
+                json!(task)
+            ))?;
+            assert_eq!(started, "started");
+            r.event("chat_started", after)?;
+            r.event("chat_ready", after)?;
+            Ok(())
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        // The stand-in says the mode its turn ran in ("options?").
+        start_in("Önce plan", "options? planla")?;
+        // (Streamed: what is drawn may stop in the middle of the word, so the whole one.)
+        drawn(&r, "[mode=plan ")
+            .map_err(|e| format!("the first turn does not run in plan mode: {e}"))?;
+        start_in("Otomatik", "options? hemen")?;
+        drawn(&r, "[mode=default ")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "sormadan iş yapar", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the chat does not say why it is not automatic: {e}"))?;
         Ok(())
     })();
     r.end(steps, "quit");

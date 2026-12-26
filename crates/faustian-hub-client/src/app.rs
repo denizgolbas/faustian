@@ -118,19 +118,10 @@ impl AppHub {
         folder: &Path,
         prompt: Option<&str>,
     ) -> Result<StartedChat, LinkError> {
-        let args = AgentStartArgs {
-            account: account.into(),
-            folder: folder.to_string_lossy().into_owned(),
-            prompt: prompt.map(str::to_string),
-            nickname: None,
-            model: None,
-            effort: None,
-            mode: None,
-            wait: None,
-            timeout_seconds: None,
-            session_id: None,
-        };
-        let v = self.hub.call_raw("agent.start", to_value(&args)).await?;
+        let v = self
+            .hub
+            .call_raw("agent.start", start_args(account, folder, prompt))
+            .await?;
         started_of(v)
     }
 
@@ -192,6 +183,24 @@ fn bad_answer(op: &str, e: impl std::fmt::Display) -> LinkError {
         ours: faustian_proto::PROTOCOL,
         why: format!("{op}: unexpected answer: {e}"),
     }
+}
+
+/// `start_chat`'s `agent.start` args: the folder itself (no new worktree), the hub's defaults
+/// for the rest.
+fn start_args(account: &str, folder: &Path, prompt: Option<&str>) -> Value {
+    to_value(&AgentStartArgs {
+        account: account.into(),
+        folder: folder.to_string_lossy().into_owned(),
+        prompt: prompt.map(str::to_string),
+        nickname: None,
+        model: None,
+        effort: None,
+        mode: None,
+        wait: None,
+        timeout_seconds: None,
+        session_id: None,
+        worktree: None,
+    })
 }
 
 fn to_value<T: serde::Serialize>(v: &T) -> Value {
@@ -300,6 +309,18 @@ mod tests {
         std::os::unix::fs::symlink(h.join(".faustian"), h.join("preview")).unwrap();
         assert!(refuse_v2(&h.join("preview"), Some(h)).is_err());
         assert!(refuse_v2(&h.join("preview/run"), Some(h)).is_err());
+    }
+
+    #[test]
+    fn a_chat_started_from_the_app_works_in_the_folder_itself() {
+        assert_eq!(
+            start_args("claude", Path::new("/w"), Some("hi")),
+            json!({"account": "claude", "folder": "/w", "prompt": "hi"})
+        );
+        assert_eq!(
+            start_args("claude", Path::new("/w"), None),
+            json!({"account": "claude", "folder": "/w"})
+        );
     }
 
     #[test]

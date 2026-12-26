@@ -26,3 +26,4 @@ pub mod places;
 pub mod store;
 pub mod subagents;
 pub mod tools;
+pub mod worktree;

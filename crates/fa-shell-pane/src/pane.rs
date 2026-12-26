@@ -638,16 +638,17 @@ impl ShellPane {
     }
 
     fn start_from(&mut self, s: Start, dialog: bool) -> Vec<Out> {
-        self.start_on(s, dialog, None, None)
+        self.start_on(s, dialog, None, None, None)
     }
 
-    /// [`Self::start_from`] on a model or reasoning level picked in the dialog.
+    /// [`Self::start_from`] on a model, reasoning level or mode picked in the dialog.
     fn start_on(
         &mut self,
         s: Start,
         dialog: bool,
         model: Option<String>,
         level: Option<String>,
+        mode: Option<String>,
     ) -> Vec<Out> {
         if self.starting {
             return match dialog {
@@ -677,6 +678,9 @@ impl ShellPane {
         }
         if let Some(l) = level {
             args["effort"] = json!(l);
+        }
+        if let Some(m) = mode {
+            args["mode"] = json!(m);
         }
         vec![self.call("agent.start", args, Waiting::Start { start: s, dialog })]
     }
@@ -748,7 +752,8 @@ impl ShellPane {
                 start,
                 model,
                 level,
-            } => self.start_on(start, true, model, level),
+                mode,
+            } => self.start_on(start, true, model, level, mode),
             Ask::Close { chat, stop } => self.close(&chat, stop),
             Ask::Forget(chat) => self.forget(&self.key_of(&chat)),
             Ask::Rename { chat, nickname } => self.rename(&self.key_of(&chat), &nickname),

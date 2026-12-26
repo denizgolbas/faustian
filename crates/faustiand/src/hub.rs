@@ -4,9 +4,11 @@
 //! - `hub.stop {ifIdle?}` → `{stopping}`: stops the hub (its agents are shut down). With
 //!   `ifIdle: true` (the app's window closing) only when no other client is connected and no
 //!   agent is at work; else `{stopping: false, clients, working}` and the idle rule ends it later
-//! - `agent.start {account, folder, prompt?, nickname?, model?, effort?, mode?}` →
-//!   `{chat, nickname, state}`: a new chat
-//!   (named `Chat N` when no nickname is given; one another chat has is refused); the agent starts in the background (ACP
+//! - `agent.start {account, folder, prompt?, nickname?, model?, effort?, mode?, worktree?}` →
+//!   `{chat, nickname, state, folder?, branch?}`: a new chat
+//!   (named `Chat N` when no nickname is given; one another chat has is refused), in a new git
+//!   worktree of the folder's repository with `worktree: true` ([`crate::worktree`]; its folder
+//!   and branch are in the answer); the agent starts in the background (ACP
 //!   `initialize`, `session/new`), then the prompt is sent
 //! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
 //!   message sent while the agent is starting or busy waits its turn (in the meta's `queued`),
@@ -968,29 +970,39 @@ impl Hub {
             .into_iter()
             .filter_map(|k| s(k).filter(|v| !v.is_empty()).map(|v| (k, v.to_string())))
             .collect();
-        let (key, nickname) = self.new_chat(
+        let worktree = args.get("worktree").and_then(Value::as_bool) == Some(true);
+        let (key, nickname, made) = self.new_chat(
             account,
             folder,
+            worktree,
             s("nickname"),
             s("prompt"),
             start_with,
             |_| {},
         )?;
-        Ok(json!({"chat": key, "nickname": nickname, "state": "starting"}))
+        let mut r = json!({"chat": key, "nickname": nickname, "state": "starting"});
+        if let Some(m) = made {
+            r["folder"] = json!(m.folder.to_string_lossy());
+            r["branch"] = json!(m.branch);
+        }
+        Ok(r)
     }
 
     /// A new chat with its agent starting in the background (ACP `initialize`, `session/new`),
-    /// then `prompt` sent: its key and nickname. `start_with`: settings set before the prompt
-    /// goes. `prepare` sees the chat before anyone else.
+    /// then `prompt` sent: its key and nickname, and the worktree made for it when `worktree`
+    /// asks for one ([`crate::worktree`]; the agent works there). `start_with`: settings set
+    /// before the prompt goes. `prepare` sees the chat before anyone else.
+    #[allow(clippy::too_many_arguments)]
     fn new_chat(
         self: &Arc<Self>,
         account: &str,
         folder: &str,
+        worktree: bool,
         nickname: Option<&str>,
         prompt: Option<&str>,
         start_with: Vec<(&'static str, String)>,
         prepare: impl FnOnce(&mut Chat),
-    ) -> Result<(String, String), HubError> {
+    ) -> Result<(String, String, Option<crate::worktree::Made>), HubError> {
         agent::check_account(account).map_err(|why| {
             refused(
                 ErrorCode::BadArgs,
@@ -1019,13 +1031,34 @@ impl Hub {
             return Err(nickname_taken(n));
         }
         let n = self.next_chat.fetch_add(1, Ordering::Relaxed) + 1;
+        // Last of the checks, as it is the one that makes something: git's work can take a
+        // while, so off the runtime's turn.
+        let made = if worktree {
+            let m = tokio::task::block_in_place(|| {
+                crate::worktree::make(Path::new(folder), &self.root, n)
+            })
+            .map_err(|n| {
+                let code = if n.code == "worktree_no_repo" {
+                    ErrorCode::BadArgs
+                } else {
+                    ErrorCode::Failed
+                };
+                refused(code, n)
+            })?;
+            Some(m)
+        } else {
+            None
+        };
+        let folder = made
+            .as_ref()
+            .map_or_else(|| folder.to_string(), |m| m.folder.to_string_lossy().into());
         let key = format!("hub:{n}");
         let nickname = nickname.map_or_else(|| format!("Chat {n}"), str::to_string);
         let mut chat = Chat::new(
             key.clone(),
             nickname.clone(),
             account.into(),
-            folder.into(),
+            folder.clone(),
             self.epoch,
         );
         chat.saver = Some(self.save_wanted.clone());
@@ -1050,9 +1083,9 @@ impl Hub {
         // On disk at once (once it is in the list): a hub that dies right after keeps it.
         self.save_wanted.notify_one();
         let me = self.clone();
-        let (account, folder, k) = (account.to_string(), folder.to_string(), key.clone());
+        let (account, k) = (account.to_string(), key.clone());
         tokio::spawn(async move { me.open_session(k, account, folder).await });
-        Ok((key, nickname))
+        Ok((key, nickname, made))
     }
 
     /// `chat.handover`: the chat's work goes on with another account (v2's handover "with the
@@ -1100,9 +1133,10 @@ impl Hub {
                 .filter(|t| !t.is_empty())
                 .unwrap_or("—"),
         );
-        let (key, nickname) = self.new_chat(
+        let (key, nickname, _) = self.new_chat(
             account,
             &folder,
+            false,
             s("nickname"),
             Some(&prompt),
             Vec::new(),
@@ -1189,7 +1223,7 @@ impl Hub {
                 }
                 e.chat.close_open();
                 e.chat.notice(&why);
-                e.chat.set_state("failed");
+                e.chat.fail_start(why.code);
             });
         };
         if let Some(why) = sign_in_needed(&self.root, &account) {
@@ -1402,7 +1436,7 @@ impl Hub {
                              start it anew."
                         ),
                     ));
-                    e.chat.set_state("failed");
+                    e.chat.fail_start("auto_mode_stuck");
                 });
                 agent.shutdown_with(Duration::from_secs(1)).await;
                 return;

@@ -1052,6 +1052,11 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn_when_the_agent_can
         json!([]),
         "nothing waits"
     );
+    // A held message (it waited when the hub ended) has ↑ with no turn running too: the user
+    // sends it, or takes it back. The page gets how many are held.
+    let held = page_meta(&json!({ "state": "idle", "queued": ["a", "b"], "held": 1 }));
+    assert_eq!(held["steerable"], json!([true, false]));
+    assert_eq!(held["held"], 1);
     // A v2 header (the replay's) keeps its own.
     assert_eq!(
         page_meta(&json!({ "steerable": [true], "queued": ["a"] }))["steerable"],
