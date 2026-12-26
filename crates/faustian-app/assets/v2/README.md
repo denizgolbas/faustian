@@ -60,6 +60,12 @@ again. v2 itself (`main`) is not touched.
   starts nothing then. v2's dialog only knew a signed-out account. The command has a
   "Kopyala" beside it (`.fa-cmd-box > button.copy`, "Komutu kopyala" to a reader; shell/dialog.js
   copies), and the account's card says "Kurulum gerekli · <the step>" in place of "Oturum kapalı".
+- `areas/ajanlar.js`, the history's search box: what it holds goes to the shell pane as well
+  (`historySearch {text}`; the hub's `chats.search`, in the closed chats' names and messages).
+  Once the pane has the hub's answer for that text (`history.found {text, rows}`), the list keeps
+  the chats it found in place of v2's own match on the words shown, and one found by a message
+  has its quote under its name (`.fa-found`, "Sen: …" or "Ajan: …"); the list is drawn again
+  when `found` changes (its key).
 - `areas/ajanlar.js`, the new agent dialog's account card: after "Boşta" (or how many agents
   work), "son okuma HH:MM" when the use its bars show (`usageSeen`, what the account's agents
   last said of its rate limit) was said more than 10 minutes ago. The bars cannot say how old

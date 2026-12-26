@@ -925,7 +925,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const input = el('input');
     input.placeholder = 'Eski sohbetlerde ara…';
     input.value = histQuery;
-    input.addEventListener('input', () => { histQuery = input.value; redraw(); const again = document.querySelector('#root .hs .srch input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
+    input.addEventListener('input', () => { histQuery = input.value; post({ op: 'historySearch', text: histQuery }); redraw(); const again = document.querySelector('#root .hs .srch input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
     srch.append(icon('search', 13), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
     const flt = el('div', 'flt');
     const fchip = (label, on, color, onClick) => { const s = el('span', on ? 'on' : ''); if (color) { const i = el('i'); i.style.background = color; s.append(i); } s.append(document.createTextNode(label)); s.addEventListener('click', onClick); return s; };
@@ -942,7 +942,9 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     }
     const list = el('div', 'items');
     const q = histQuery.trim().toLocaleLowerCase('tr');
-    const shown = h.chats.filter((c) => (!histAccount || c.account === histAccount) && (!histProject || c.project === histProject) && (!q || `${c.title} ${c.name} ${c.project} ${c.accountName}`.toLocaleLowerCase('tr').includes(q)));
+    // The hub's search for the box's text (`found`: the chats whose name or messages hold it), once it answered; till then the words shown.
+    const hit = h.found && h.found.text === histQuery.trim() ? new Map(h.found.rows.map((r) => [r.id, r])) : null;
+    const shown = h.chats.filter((c) => (!histAccount || c.account === histAccount) && (!histProject || c.project === histProject) && (!q || (hit ? hit.has(c.id) : `${c.title} ${c.name} ${c.project} ${c.accountName}`.toLocaleLowerCase('tr').includes(q))));
     let day = '';
     for (const c of shown.slice(0, 150)) {
       const label = dayLabel(c.at);
@@ -951,6 +953,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       const bar = el('i', 'c'); if (c.color) { bar.style.background = c.color; }
       const g = el('div', 'grow');
       g.append(el('div', 'n', c.title), el('div', 's', [c.name || c.accountName.split(' · ').pop(), c.project, c.ms ? dur(c.ms) : '', c.open ? 'açık' : ''].filter(Boolean).join(' · ')));
+      const m = hit && hit.get(c.id);
+      if (m && m.where !== 'name' && m.snippet) { g.append(el('div', 'fa-found', `${m.where === 'user' ? 'Sen' : 'Ajan'}: ${m.snippet}`)); }
       hc.append(bar, g, el('span', 't', hhmm(c.at)));
       hc.addEventListener('click', () => post({ op: 'historyPick', id: c.id }));
       hc.addEventListener('dblclick', () => post({ op: 'resume', id: c.id }));
@@ -1120,7 +1124,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   function historyPage() {
     const h = data.history;
     if (!h) { return el('div', 'ajanlar hs'); }
-    const keys = [JSON.stringify([h.chats.map((c) => [c.id, c.title, c.at, c.open, c.ms]), h.pick && h.pick.id, histQuery, histAccount, histProject]), JSON.stringify([h.days, h.total, h.bars, h.legend, h.projects, h.topChats, h.accepted, h.most, h.turns]), JSON.stringify(h.pick)];
+    const keys = [JSON.stringify([h.chats.map((c) => [c.id, c.title, c.at, c.open, c.ms]), h.pick && h.pick.id, histQuery, histAccount, histProject, h.found]), JSON.stringify([h.days, h.total, h.bars, h.legend, h.projects, h.topChats, h.accepted, h.most, h.turns]), JSON.stringify(h.pick)];
     return columns('history', 'hs', [() => historyList(h), () => historyCenter(h), () => historyRight(h)], keys);
   }
 

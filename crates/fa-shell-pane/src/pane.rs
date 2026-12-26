@@ -10,7 +10,8 @@
 //! `chat.close`, `forget` `chat.forget`, `rename` `chat.rename` (both by key or by name),
 //! `flag` `chat.flag`, `act: "continue"` `chat.send "Devam et"`; each answered call is said to
 //! the window ([`App::Called`]); `route: "history"` fetches
-//! `chats.history` and draws it, `historyPick` / `historyDays` redraw it, `resume` opens a
+//! `chats.history` and draws it, `historyPick` / `historyDays` redraw it, `historySearch`
+//! asks `chats.search` for the history's search box (the answer for its latest text), `resume` opens a
 //! closed chat again (`chat.resume`) and shows it. Hub side: the chat list and the accounts
 //! redraw the page; `chat.gone` takes a shown chat that closed away (the open chat that did
 //! something last is shown instead, [`App::Show`]; [`App::Hide`] when none is left).
@@ -164,6 +165,8 @@ enum Waiting {
     /// `team.stop` for this chat.
     TeamStop(String),
     History,
+    /// `chats.search` for the history's search box, for this text.
+    Search(String),
     /// `then`: then hand it to this account (`chat.handover`).
     /// A chat opened again; then handed to this account, in this way (`chat.handover`).
     Resume(String, Option<(String, Option<String>)>),
@@ -953,6 +956,21 @@ impl ShellPane {
                 self.shell.days = days;
                 self.state().into_iter().collect()
             }
+            Ask::HistorySearch(text) => {
+                if text == self.shell.search {
+                    return vec![];
+                }
+                self.shell.search = text.clone();
+                self.shell.found = None;
+                if text.is_empty() {
+                    return self.state().into_iter().collect();
+                }
+                vec![self.call(
+                    "chats.search",
+                    json!({ "text": text, "limit": 200 }),
+                    Waiting::Search(text),
+                )]
+            }
             Ask::Resume(chat) => self.resume(&chat),
             // The accounts are read again for it: a limit may have come or gone.
             Ask::Handover(chat) => vec![self.call(
@@ -1104,6 +1122,14 @@ impl ShellPane {
                     }
                     // The history stays as it was.
                     (Waiting::History, Err(_)) => vec![],
+                    // Only the answer for what the box holds now; one for an older text is
+                    // dropped. Without an answer the page's own filter stays.
+                    (Waiting::Search(text), Ok(v)) if text == self.shell.search => {
+                        let rows = v.as_array().map_or(&[][..], Vec::as_slice);
+                        self.shell.found = Some(rows.iter().filter_map(state::found_row).collect());
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::Search(_), _) => vec![],
                     (Waiting::Close(chat), Ok(v)) => {
                         let key = key_in(&v, &chat);
                         let mut out = vec![called("chat.close", &key, None)];
