@@ -5,7 +5,7 @@
 export const PROTOCOL = 4;
 export const MIN_PROTOCOL = 3;
 export const ITEMS_UI = 2;
-export const SCHEMA_HASH = '8127dc6c5a91173d0e23bca8797ff5bf1759e76541307effbdeb8ddbd552711e';
+export const SCHEMA_HASH = 'ae57f59eddf366e99ac170f4d1474719f69cc32424adbc2c04705c2e5227a915';
 export const ERROR_CODES: Record<ErrorCode, { word: string; exit: number }> = {"BAD_ARGS":{"word":"usage","exit":2},"UNKNOWN_OP":{"word":"unknown-op","exit":1},"NOT_FOUND":{"word":"no-{what}","exit":4},"AMBIGUOUS":{"word":"ambiguous","exit":4},"REFUSED":{"word":"not-allowed","exit":5},"NOT_CONNECTED":{"word":"unauthenticated","exit":5},"UNAUTHENTICATED":{"word":"unauthenticated","exit":5},"NEEDS_CONFIRM":{"word":"needs-confirmation","exit":5},"MANAGED":{"word":"managed","exit":5},"PERMISSION_WAITING":{"word":"permission","exit":6},"SKIPPED":{"word":"skipped","exit":7},"OFFLINE":{"word":"offline","exit":8},"NO_WINDOW":{"word":"no-window","exit":9},"PROTOCOL":{"word":"protocol","exit":10},"CONFLICT":{"word":"conflict","exit":11},"LIMIT":{"word":"limit","exit":12},"AUTH":{"word":"auth","exit":13},"TIMEOUT":{"word":"timeout","exit":124},"RATE_LIMITED":{"word":"rate-limited","exit":1},"DRAINING":{"word":"draining","exit":3},"TOO_LARGE":{"word":"too-large","exit":1},"TOO_SLOW":{"word":"disconnected","exit":3},"INTERNAL":{"word":"internal","exit":1},"FAILED":{"word":"failed","exit":1}};
 
 export const CLIENT_CODES: Record<string, { exit: number }> = {"not-running":{"exit":3},"disconnected":{"exit":3},"wrong-owner":{"exit":5},"interrupted":{"exit":130}};
@@ -1006,7 +1006,7 @@ export type AgentStartArgs = {
   folder: string;
   /** The first message. */
   prompt?: string;
-  /** The chat's name (Chat N by default). */
+  /** The chat's name (Chat N by default; Sohbet N in a hub started with FAUSTIAN_LANG=tr). */
   nickname?: string;
   /** The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value). */
   model?: string;
@@ -1258,7 +1258,7 @@ export type ChatHandoverArgs = {
   chat: string;
   /** The account to go on with (accounts.list id), not the chat's own. */
   account: string;
-  /** The new chat's nickname (Chat N when not given). */
+  /** The new chat's nickname (Chat N when not given; Sohbet N in a hub started with FAUSTIAN_LANG=tr). */
   nickname?: string;
   /** transcript (the default): the new chat starts from the old one's transcript; it uses nothing of the old chat's account. summary: the old chat's agent writes a handover in a turn the old chat shows (a user item labeled Handover asks for it), and the new chat starts from it once that turn ends; when the old chat's account is at its limit or its agent cannot answer, the new chat gets the transcript and summarizes it itself. */
   way?: "transcript" | "summary";
