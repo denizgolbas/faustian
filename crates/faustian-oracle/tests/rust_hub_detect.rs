@@ -74,8 +74,8 @@ fn a_library_or_another_bin_is_not_a_hub() {
 }
 
 #[test]
-fn this_workspace_has_no_rust_hub_yet() {
-    // Flips when 2mwct1 adds the hub; then the CI rust lane runs.
+fn this_workspace_has_its_rust_hub_in_faustiand() {
+    // 2mwct1 added the hub (crates/faustiand); the CI rust lane runs on it.
     let m = faustian_oracle::repo_root().join("Cargo.toml");
-    assert_eq!(find(Some(&m)).unwrap(), None);
+    assert_eq!(find(Some(&m)).unwrap().as_deref(), Some("faustiand"));
 }

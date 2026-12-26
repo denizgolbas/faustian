@@ -164,7 +164,10 @@ fn main() -> ExitCode {
             }
         }
     };
-    say("start", Some(json!({"pid": std::process::id()})));
+    let pid = std::process::id();
+    // With its start time, so a test can tell this process from a later one with its pid.
+    let pid_start = faustian_hub_life::liveness::process_start(pid);
+    say("start", Some(json!({"pid": pid, "pid_start": pid_start})));
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

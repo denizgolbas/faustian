@@ -1938,6 +1938,7 @@ impl Hub {
         }
         let mut e = chats.remove(&key).expect("found above");
         self.team_cut(&mut chats, &key, true);
+        team_ops::starter_closed(&mut chats, &key, true);
         cancel_perms(&mut e);
         let agent = e.session.agent.take();
         if !e.chat.closed {
@@ -2025,14 +2026,15 @@ impl Hub {
             let at = e.session.queue.iter().take_while(|w| w.held).count();
             e.session.queue.insert(at, w);
             set_waiting(e);
-            self.reopen(e);
+            let back = self.reopen(e);
             if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {
                 self.start_again(e);
             }
-            Some(Ok((
-                e.chat.key.clone(),
-                if running { "queued" } else { "sent" },
-            )))
+            let key = e.chat.key.clone();
+            if back {
+                team_ops::starter_closed(&mut chats, &key, false);
+            }
+            Some(Ok((key, if running { "queued" } else { "sent" })))
         })();
         match held {
             Some(Err(e)) => return conn.reply(id, Err(e)),
@@ -2229,6 +2231,7 @@ impl Hub {
         e.chat.closed = true;
         e.chat.keep();
         let key = e.chat.key.clone();
+        team_ops::starter_closed(&mut chats, &key, true);
         {
             let mut events = self.events.lock().unwrap();
             events.gone(&key);
@@ -2592,7 +2595,7 @@ impl Hub {
             let e = Self::find(&mut chats, name)
                 .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
             // A message to a closed chat opens it again.
-            self.reopen(e);
+            let back = self.reopen(e);
             e.chat.close_open();
             // Its user item once it goes ([`Hub::next_turn`]): taken back before, it leaves none.
             e.session
@@ -2603,7 +2606,11 @@ impl Hub {
             if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {
                 self.start_again(e);
             }
-            e.chat.key.clone()
+            let key = e.chat.key.clone();
+            if back {
+                team_ops::starter_closed(&mut chats, &key, false);
+            }
+            key
         };
         let queued = self
             .with_chat(&key, |e| e.session.busy || e.session.session_id.is_none())
@@ -2816,6 +2823,8 @@ impl Handler for Hub {
             "chat.option" => return me.set_option(conn, call.id, &args),
             "chat.steer" => return me.steer_queued(conn, call.id, &args),
             "chat.forget" => self.forget_chat(&args),
+            "chat.team" => self.set_team(&args),
+            "team.stop" => self.team_stop(&args),
             "permission.answer" => self.answer_permission(&args),
             "accounts.list" => Ok(json!({
                 "accounts": self.accounts(),
@@ -3033,12 +3042,16 @@ impl Hub {
                 format!("no chat {name:?}"),
             ));
         };
-        self.reopen(e);
+        let back = self.reopen(e);
         let answer = json!({
             "chat": e.chat.key,
             "state": e.chat.state,
             "sleeping": e.chat.summary()["sleeping"],
         });
+        if back {
+            let key = e.chat.key.clone();
+            team_ops::starter_closed(&mut chats, &key, false);
+        }
         self.events.lock().unwrap().list(Self::summaries(&chats));
         Ok(answer)
     }

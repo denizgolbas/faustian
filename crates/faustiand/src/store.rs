@@ -33,6 +33,10 @@ pub struct Saved {
     /// The chats it was handed over from and to (`chat.handover`).
     pub handed_from: Option<Value>,
     pub handed_to: Option<Value>,
+    /// The team chat that started it (`startedBy`), and how far down a chain of starts it is
+    /// (`teamDepth`, written when not 0).
+    pub started_by: Option<Value>,
+    pub team_depth: u32,
     /// How its last turn ended ("done", "interrupted" or "limit"; "interrupted" too when it was
     /// saved while a turn ran, so a hub that died meanwhile says the turn was cut short), and
     /// with "limit", when the limit opens again (ms).
@@ -72,10 +76,14 @@ impl Saved {
         for (k, link) in [
             ("handedFrom", &self.handed_from),
             ("handedTo", &self.handed_to),
+            ("startedBy", &self.started_by),
         ] {
             if let Some(l) = link {
                 v[k] = l.clone();
             }
+        }
+        if self.team_depth > 0 {
+            v["teamDepth"] = json!(self.team_depth);
         }
         if let Some(stop) = &self.stop {
             v["stop"] = json!(stop);
@@ -111,6 +119,11 @@ impl Saved {
             team: v["team"].as_bool() == Some(true),
             handed_from: v.get("handedFrom").filter(|l| l.is_object()).cloned(),
             handed_to: v.get("handedTo").filter(|l| l.is_object()).cloned(),
+            started_by: v.get("startedBy").filter(|l| l.is_object()).cloned(),
+            team_depth: v["teamDepth"]
+                .as_u64()
+                .and_then(|d| u32::try_from(d).ok())
+                .unwrap_or(0),
             stop: s("stop"),
             resets_at: v["resetsAt"].as_i64(),
             queued: v["queued"]
@@ -284,6 +297,9 @@ mod tests {
             ),
             handed_to: (n == 10)
                 .then(|| json!({"chat": "hub:11", "name": "Chat 11", "account": "b"})),
+            started_by: (n == 2)
+                .then(|| json!({"chat": "hub:1", "name": "Chat 1", "closed": true})),
+            team_depth: if n == 2 { 1 } else { 0 },
             stop: Some(if n == 10 { "limit" } else { "interrupted" }.into()),
             resets_at: (n == 10).then_some(1767225600000),
             queued: if n == 10 {
