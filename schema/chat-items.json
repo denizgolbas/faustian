@@ -126,24 +126,24 @@
             "file",
             "image"
           ],
-          "description": "file: a file the user attached, by its path; image: a pasted image, its bytes kept by the hub."
+          "description": "file: a file the user attached by its path, or pasted bytes of a type that is no image the agents take, kept by the hub; image: a pasted image, its bytes kept by the hub."
         },
         "name": {
           "type": "string",
-          "description": "Its name (the file's, or the pasted image's)."
+          "description": "Its name (the file's, or the pasted one's)."
         },
         "path": {
           "type": "string",
-          "description": "Its full path: the file's own, or where the hub keeps the image."
+          "description": "Its full path: the file's own, or where the hub keeps the pasted bytes."
         },
         "mimeType": {
           "type": "string",
-          "description": "An image's type (image/png, image/jpeg, image/gif, image/webp)."
+          "description": "The type of what was pasted (an image's is image/png, image/jpeg, image/gif or image/webp)."
         },
         "size": {
           "type": "integer",
           "minimum": 0,
-          "description": "An image's bytes."
+          "description": "The pasted bytes' count."
         }
       },
       "required": [

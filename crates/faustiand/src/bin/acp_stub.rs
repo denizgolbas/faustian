@@ -8,7 +8,7 @@
 //! folder; in a folder whose name contains "no-session" it then fails. `session/load` replays a
 //! line of history and writes the session id to `loaded` in the folder ("no-load": it fails).
 //! What comes beside a prompt's text is said after the echo: " [image <type>, <n> bytes]", " [link
-//! <name> <uri>]"; it takes images (`promptCapabilities.image`) but in a folder whose name
+//! <name> <uri>]" (" [link <name> <uri> <type>]" with a type); it takes images (`promptCapabilities.image`) but in a folder whose name
 //! contains "no-images".
 //! It writes those files only in a scratch folder (under the system's temporary folder): in any
 //! other folder it writes nothing and still answers.
@@ -534,7 +534,7 @@ fn main() {
 /// system's temporary folder (where every test makes its folders): a stand-in started in a real
 /// folder (the user's, by mistake) leaves nothing there. It still answers.
 /// What came beside the text: " [image <type>, <n> bytes]" for an image block, " [link <name>
-/// <uri>]" for a resource link.
+/// <uri>]" for a resource link (" [link <name> <uri> <type>]" with a `mimeType`).
 fn attached(prompt: &Value) -> String {
     prompt
         .as_array()
@@ -551,9 +551,13 @@ fn attached(prompt: &Value) -> String {
                 )
             }
             Some("resource_link") => format!(
-                " [link {} {}]",
+                " [link {} {}{}]",
                 b["name"].as_str().unwrap_or(""),
-                b["uri"].as_str().unwrap_or("")
+                b["uri"].as_str().unwrap_or(""),
+                b["mimeType"]
+                    .as_str()
+                    .map(|m| format!(" {m}"))
+                    .unwrap_or_default()
             ),
             _ => String::new(),
         })

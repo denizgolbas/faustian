@@ -487,6 +487,19 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         {"path": "/w/a.txt"}, {"name": "shot.png", "mimeType": "image/png", "data": "iVBORw=="}]});
     same::<ChatSendArgs>(&send, "chat.send with attachments");
     assert_eq!(check_args("chat.send", Some(&send)), "");
+    // Pasted bytes of any type (a page knows no path), its type and name may be left out.
+    let pasted = serde_json::json!({"chat": "hub:1", "text": "read", "attachments": [
+        {"name": "plan.pdf", "mimeType": "application/pdf", "data": "JVBERg=="}, {"data": "AA=="}]});
+    same::<ChatSendArgs>(&pasted, "chat.send with pasted files");
+    assert_eq!(check_args("chat.send", Some(&pasted)), "");
+    assert!(
+        op("chat.send")
+            .unwrap()
+            .args
+            .iter()
+            .any(|a| a.name == "attachments" && a.description.contains("at most 10 MiB")),
+        "the limit of a pasted file is said"
+    );
     let eleven: Vec<serde_json::Value> = (0..11)
         .map(|_| serde_json::json!({"path": "/w/a.txt"}))
         .collect();
@@ -508,6 +521,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     );
     let user = serde_json::json!({"kind": "user", "id": "i-3", "text": "look", "attachments": [
         {"kind": "file", "name": "a.txt", "path": "/w/a.txt"},
+        {"kind": "file", "name": "plan.pdf", "path": "/h/attachments/1-1-plan.pdf",
+            "mimeType": "application/pdf", "size": 5},
         {"kind": "image", "name": "shot.png", "path": "/h/attachments/1-0-shot.png",
             "mimeType": "image/png", "size": 8}]});
     let typed: faustian_proto::generated::types::UserItem =

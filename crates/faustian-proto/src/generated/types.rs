@@ -396,17 +396,17 @@ pub struct UserItem {
 /// An attachment of a user message, as the hub keeps it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Attachment {
-    /// file: a file the user attached, by its path; image: a pasted image, its bytes kept by the hub.
+    /// file: a file the user attached by its path, or pasted bytes of a type that is no image the agents take, kept by the hub; image: a pasted image, its bytes kept by the hub.
     pub kind: AttachmentKind,
-    /// Its name (the file's, or the pasted image's).
+    /// Its name (the file's, or the pasted one's).
     pub name: String,
-    /// Its full path: the file's own, or where the hub keeps the image.
+    /// Its full path: the file's own, or where the hub keeps the pasted bytes.
     pub path: String,
-    /// An image's type (image/png, image/jpeg, image/gif, image/webp).
+    /// The type of what was pasted (an image's is image/png, image/jpeg, image/gif or image/webp).
     #[serde(rename = "mimeType")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mime_type: Option<String>,
-    /// An image's bytes.
+    /// The pasted bytes' count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
 }
