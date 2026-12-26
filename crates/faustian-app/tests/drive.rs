@@ -1848,8 +1848,65 @@ fn list_until(r: &Run, what: &str, want: &str) -> Result<Vec<(String, bool)>, St
     serde_json::from_str(text).map_err(|e| format!("{e}: {done}"))
 }
 
-/// A chat handed over from the chat page's account pill (#361) closes by itself once the new
-/// chat is at work (faustiand, #365): the new chat, with the other account, is shown and takes
+/// Hands the shown chat over as its user does: the shell's "Devret" in the chat's header, the
+/// account, then its transcript ("Dökümle"); the accounts it offered.
+fn hand_over_by_transcript(r: &Run, account: &str) -> Result<Value, String> {
+    let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": "#root section.panel.chat .chead",
+            "until": "return [...document.querySelectorAll('#root section.panel.chat .chead button')]\
+              .some((b) => b.textContent.trim() === 'Devret') || null;",
+            "timeout_ms": 20000}),
+    )?;
+    shell(
+        "[...document.querySelectorAll('#root section.panel.chat .chead button')]\
+           .find((b) => b.textContent.trim() === 'Devret').click(); return true;",
+    )?;
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": ".fa-handover button.o[data-account]", "timeout_ms": 20000}),
+    )?;
+    let offered = shell(
+        "return [...document.querySelectorAll('.fa-handover button.o[data-account]')]\
+           .map((o) => o.dataset.account);",
+    )?;
+    shell(&format!(
+        "document.querySelector('.fa-handover button.o[data-account={}]').click(); return true;",
+        json!(account)
+    ))?;
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": ".fa-handover button.o[data-way=\"transcript\"]",
+            "timeout_ms": 20000}),
+    )?;
+    shell(
+        "document.querySelector('.fa-handover button.o[data-way=\"transcript\"]').click(); \
+         return true;",
+    )?;
+    Ok(offered)
+}
+
+/// The shell asked the hub to hand the chat `old` over (`chat.handover`, with no error) and the
+/// new chat is shown: its key.
+fn handed_over(r: &Run, after: u64, old: &str) -> Result<String, String> {
+    let called = r.event("chat_call", after)?;
+    assert_eq!(
+        (&called["method"], &called["chat"], &called["error"]),
+        (&json!("chat.handover"), &json!(old), &Value::Null),
+        "{called}"
+    );
+    let shown = r.event("chat_ready", after)?;
+    let new = shown["chat"].as_str().unwrap_or_default().to_string();
+    assert!(
+        !new.is_empty() && new != old,
+        "the new chat is shown: {shown}"
+    );
+    Ok(new)
+}
+
+/// A chat handed over from the shell's "Devret" (the chat page's own account pill is not shown:
+/// chat-skin.js) closes by itself once the new chat is at work (faustiand, #365): the new chat, with the other account, is shown and takes
 /// the work from the old one's transcript; when its first turn is over, the old chat leaves the
 /// shell's list and only the new one is left, shown.
 #[test]
@@ -1863,23 +1920,10 @@ fn a_chat_handed_over_leaves_the_list_once_the_new_one_is_at_work() {
         let old = chat(&r, "fix the login page")?;
         let rows = list_until(&r, "showed the chat", "rows.length === 1")?;
         let old_name = rows[0].0.clone();
-        let offered = r.call(
-            "island.eval",
-            json!({"js": "document.querySelector('#bar [data-act=\"account\"]').click(); \
-                return [...document.querySelectorAll('#menu [data-pick]')].map(i => i.textContent);"}),
-        )?;
-        assert_eq!(offered, json!(["●claude-2"]), "the other account only");
         let after = r.seq()?;
-        r.call(
-            "island.click",
-            json!({"selector": "#menu [data-pick=\"0\"]"}),
-        )?;
-        let handed = r.event("chat_handed_over", after)?;
-        assert_eq!(handed["from"], json!(old), "{handed}");
-        let new = handed["chat"].as_str().unwrap_or_default().to_string();
-        assert!(!new.is_empty() && new != old, "{handed}");
-        let shown = r.event("chat_ready", after)?;
-        assert_eq!(shown["chat"], json!(new), "the new chat is shown: {shown}");
+        let offered = hand_over_by_transcript(&r, "claude-2")?;
+        assert_eq!(offered, json!(["claude-2"]), "the other account only");
+        handed_over(&r, after, &old)?;
         // The new chat's agent works on the old one's transcript.
         let page = drawn(&r, "fix the login page")?;
         assert!(page.contains("echo: "), "{page}");
@@ -1927,20 +1971,9 @@ fn a_chat_handed_over_stays_when_the_new_ones_first_turn_is_stopped() {
         let old_name = list_until(&r, "showed the chat", "rows.length === 1")?[0]
             .0
             .clone();
-        r.call(
-            "island.eval",
-            json!({"js": "document.querySelector('#bar [data-act=\"account\"]').click(); return true;"}),
-        )?;
         let after = r.seq()?;
-        r.call(
-            "island.click",
-            json!({"selector": "#menu [data-pick=\"0\"]"}),
-        )?;
-        let handed = r.event("chat_handed_over", after)?;
-        assert_eq!(handed["from"], json!(old), "{handed}");
-        let new = handed["chat"].as_str().unwrap_or_default().to_string();
-        let shown = r.event("chat_ready", after)?;
-        assert_eq!(shown["chat"], json!(new), "the new chat is shown: {shown}");
+        hand_over_by_transcript(&r, "claude-2")?;
+        handed_over(&r, after, &old)?;
         // The new chat's first turn is a long answer; it is stopped.
         drawn(&r, "slow line 2")?;
         stop(&r)?;
@@ -2719,9 +2752,12 @@ fn the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended() {
         // The agent dies mid-turn: the last line says so, and its "Devam et" goes on.
         send(&r, "exit")?;
         wait("#log > .tail.outcome.interrupted", "Yarım kaldı")?;
+        // (Under the message box for now, where a user cannot click it: known to the driver,
+        // drive.rs KNOWN_UNSEEN, until the chat page's author puts it right.)
         r.call(
             "island.click",
-            json!({"selector": "#log > .tail.outcome.interrupted button[data-act=\"continueTurn\"]"}),
+            json!({"selector": "#log > .tail.outcome.interrupted button[data-act=\"continueTurn\"]",
+                "known": "the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended"}),
         )?;
         drawn(&r, "echo: Devam et")?;
 
@@ -3712,10 +3748,11 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
             assert_eq!(picked, "picked", "{name}");
             Ok(())
         };
+        // (Opening the menu draws the dialog again: the chip is found again to close it.)
         let menu = shell(&format!(
-            "const c = {chip}; c.click(); \
+            "{chip}.click(); \
              const m = [...document.querySelectorAll('.na-modal .menu .o')].map(o => o.querySelector('.grow').textContent); \
-             c.click(); return m;"
+             {chip}.click(); return m;"
         ))?;
         assert_eq!(
             menu,
@@ -3730,10 +3767,10 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
         );
         // faustiand applies the pick (#363): the open menu has no note saying it does not.
         let note = shell(&format!(
-            "const c = {chip}; c.click(); \
+            "{chip}.click(); \
              const m = document.querySelector('.na-modal :not(.att) > .menuwrap > .menu'); \
              const n = m ? getComputedStyle(m, '::after').content : 'no menu'; \
-             c.click(); return n;"
+             {chip}.click(); return n;"
         ))?;
         assert_eq!(note, "none", "{note}");
         pick("Opus")?;
@@ -3758,9 +3795,9 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
 
 /// The new agent dialog's work mode ("Çalışma şekli") is the one the new chat starts in: "Önce
 /// plan" starts in Claude Code's plan mode (the hub sets it before the first message, so the
-/// first turn already runs in it); "Otomatik" acts without asking, so the hub starts in the
-/// default and the chat says why. That is why the dialog does not show "Otomatik" (app.css); it
-/// is still in v2's markup, so a chat asked for in it is checked as well.
+/// first turn already runs in it), "Her şeyi sor" in its default one. The dialog does not
+/// show "Otomatik" (app.css: the hub would not start in it), for Claude nor for another tool;
+/// what the hub does with a chat asked for in it is faustiand's to test.
 #[test]
 fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
     let s = Scratch::new();
@@ -3832,13 +3869,11 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
         // (Streamed: what is drawn may stop in the middle of the word, so the whole one.)
         drawn(&r, "[mode=plan ")
             .map_err(|e| format!("the first turn does not run in plan mode: {e}"))?;
-        start_in("Otomatik", "options? hemen")?;
-        drawn(&r, "[mode=default ")?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#log", "text": "sormadan iş yapar", "timeout_ms": 20000}),
-        )
-        .map_err(|e| format!("the chat does not say why it is not automatic: {e}"))?;
+        // (Not "Düzenlemeleri onayla": the hub does not start in it for now, as it does not in
+        // "Otomatik"; asked of the coordinator.)
+        start_in("Her şeyi sor", "options? sor")?;
+        drawn(&r, "[mode=default ")
+            .map_err(|e| format!("the first turn does not run in the default mode: {e}"))?;
         Ok(())
     })();
     r.end(steps, "quit");
@@ -4625,6 +4660,89 @@ fn the_dialogs_account_cards_show_no_usage_they_cannot_read() {
             card["title"].as_str().unwrap_or("").contains("claude"),
             "{card}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A computer without what an agent runs on (its programs folder, the whole search for `node`
+/// and `claude`, and its adapters folder both empty; no stand-in agent), the account not signed
+/// in: the new agent dialog says what to install first in the hub's order, `claude` (the
+/// sign-in command runs it), with its command, and "Yeniden denetle" in place of "Giriş yap".
+/// With `claude` there, looking again says Node.js is next.
+#[cfg(unix)]
+#[test]
+fn the_dialog_says_what_to_install_first_instead_of_how_to_sign_in() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new();
+    let bin = s.dir.path().join("bin");
+    let adapters = s.dir.path().join("adapters");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&adapters).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(
+        &s,
+        &drv,
+        &[
+            ("FAUSTIAN_TEST_ACP", ""),
+            ("FAUSTIAN_TEST_PROGRAM_DIRS", bin.to_str().unwrap()),
+            ("FAUSTIAN_ACP_ADAPTERS", adapters.to_str().unwrap()),
+        ],
+    );
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let foot = || {
+            shell(
+                "const f = document.querySelector('.na-modal .foot'); \
+                 return JSON.stringify({ \
+                   step: (f.querySelector('.fa-setup-step') || {}).textContent || null, \
+                   cmd: (f.querySelector('.fa-setup-step .fa-cmd') || {}).textContent || null, \
+                   buttons: [...f.querySelectorAll('button')].map((b) => b.textContent) });",
+            )
+            .and_then(|v| {
+                serde_json::from_str::<Value>(v.as_str().unwrap_or("{}")).map_err(|e| e.to_string())
+            })
+        };
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .fa-setup-step",
+                "text": "Claude Code kurulmalı", "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the dialog does not say what to install: {e}"))?;
+        let f = foot()?;
+        // Its command on its own, as it is to paste.
+        assert_eq!(
+            f["cmd"], "curl -fsSL https://claude.ai/install.sh | bash",
+            "{f}"
+        );
+        assert!(f["buttons"].to_string().contains("Yeniden denetle"), "{f}");
+        assert!(!f["buttons"].to_string().contains("Giriş yap"), "{f}");
+
+        // `claude` installed (a file the search takes for it; never run here), then looked at
+        // again: Node.js is next.
+        let claude = bin.join("claude");
+        std::fs::write(&claude, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        shell(
+            "[...document.querySelectorAll('.na-modal .foot button')]\
+               .find((b) => b.textContent === 'Yeniden denetle').click(); return true;",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .fa-setup-step",
+                "text": "Node.js kurulmalı", "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("looking again does not go on to Node.js: {e} {:?}", foot()))?;
         Ok(())
     })();
     r.end(steps, "quit");

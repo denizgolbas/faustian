@@ -912,6 +912,9 @@ impl ShellPane {
                 out.push(Out::App(App::SignIn(account)));
                 out
             }
+            // "Yeniden denetle": the hub looks again at what this computer has; the dialog gets
+            // its accounts with the next step (or none).
+            Ask::SetupCheck => self.read_accounts(),
             Ask::Folder => vec![Out::App(App::PickFolder)],
             Ask::Files => vec![Out::App(App::PickFiles)],
             Ask::DialogClosed => {

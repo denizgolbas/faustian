@@ -720,15 +720,39 @@ mod on {
                    return {{tag: e.tagName.toLowerCase(), id: e.id, text: e.textContent, \
                      value: e.value ?? null, rect: [r.x, r.y + {TOP_BAR_HEIGHT}, r.width, r.height]}}; }});"
             ),
-            "island.click" => format!(
-                "const e = document.querySelector({sel}); \
-                 if (!e) throw new Error('no element ' + {sel}); e.click(); return {{}};"
-            ),
+            "island.click" => {
+                // A click this list knows a user cannot make yet, for one test, with why
+                // ([`KNOWN_UNSEEN`]): made without asking whether it is seen. Any other
+                // `known` is refused.
+                let known = match p["known"].as_str() {
+                    None => false,
+                    Some(test) => {
+                        let sel = p["selector"].as_str().unwrap_or_default();
+                        if !KNOWN_UNSEEN.iter().any(|(t, s, _)| *t == test && *s == sel) {
+                            let msg = json!(format!(
+                                "{test}: no known unseen click on {sel} (drive.rs KNOWN_UNSEEN)"
+                            ));
+                            return format!("JSON.stringify({{err: {msg}}})");
+                        }
+                        true
+                    }
+                };
+                let pass = if known {
+                    "window.__faDriving = 2; "
+                } else {
+                    ""
+                };
+                format!(
+                    "const e = document.querySelector({sel}); \
+                     if (!e) throw new Error('no element ' + {sel}); {pass}e.click(); return {{}};"
+                )
+            }
             "island.type" => {
                 let text = json!(p["text"].as_str().unwrap_or_default());
                 format!(
                     "const e = document.querySelector({sel}); \
                      if (!e) throw new Error('no element ' + {sel}); \
+                     window.__faSeen(e, 'typing in'); \
                      e.value = {text}; e.dispatchEvent(new Event('input', {{bubbles: true}})); \
                      return {{value: e.value}};"
                 )
@@ -762,11 +786,70 @@ mod on {
                 );
             }
         };
+        // A test clicks and types as a user does: on what the user can see. While the test's
+        // script runs, a click it makes itself (not one the page makes in answer to it) on an
+        // element that is not shown, has no size, is see-through, or lies under something else
+        // fails, saying so ([`SEEN_JS`]).
         format!(
-            "(() => {{ try {{ const v = (() => {{ {body} }})(); return JSON.stringify({{ok: v ?? null}}); }} \
-               catch (e) {{ return JSON.stringify({{err: String(e)}}); }} }})()"
+            "(() => {{ {SEEN_JS} window.__faDriving = 1; \
+               try {{ const v = (() => {{ {body} }})(); return JSON.stringify({{ok: v ?? null}}); }} \
+               catch (e) {{ return JSON.stringify({{err: String(e)}}); }} \
+               finally {{ window.__faDriving = 0; }} }})()"
         )
     }
+
+    /// The clicks a test makes on what a user cannot see, known and not yet put right: the
+    /// test's name, the selector it clicks (`island.click {selector, known: <test>}`), and why.
+    /// Each one is a fault of the app's that someone owns; it goes when that is put right.
+    const KNOWN_UNSEEN: &[(&str, &str, &str)] = &[(
+        "the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended",
+        "#log > .tail.outcome.interrupted button[data-act=\"continueTurn\"]",
+        "the \"Devam et\" of a turn that stopped half way lies under the message box (#dock); \
+         the chat page's author puts it right",
+    )];
+
+    /// Installed once in a page by every island call but a wait: `window.__faSeen(el, what)`
+    /// throws when a user could not do `what` to `el`, and a test's own `click()` asks it.
+    /// An element out of view is scrolled to first, as the user would scroll; one a style
+    /// shows while the pointer is over it or its row (`:hover`) counts as seen, as the user
+    /// would point at it first.
+    const SEEN_JS: &str = "if (!window.__faSeen) { \
+          const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') \
+            + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).join('.') : ''); \
+          const onHover = (e) => { \
+            for (const sheet of document.styleSheets) { let rules; try { rules = sheet.cssRules; } catch (x) { continue; } \
+              for (const r of rules) { \
+                if (!r.selectorText || !r.selectorText.includes(':hover') || !r.style) continue; \
+                if (!['display', 'opacity', 'visibility'].some((k) => r.style.getPropertyValue(k))) continue; \
+                for (const one of r.selectorText.split(',')) { \
+                  if (!one.includes(':hover')) continue; \
+                  try { if (e.matches(one.replace(/:hover/g, ''))) return true; } catch (x) {} } } } \
+            return false; }; \
+          const why = (e) => { \
+            if (!e.isConnected) return 'not in the page'; \
+            if (!e.getClientRects().length) return onHover(e) ? null : 'not shown'; \
+            for (let a = e; a && a.nodeType === 1; a = a.parentElement) { \
+              const cs = getComputedStyle(a); \
+              if (cs.visibility !== 'visible' && a === e) return 'hidden'; \
+              if (parseFloat(cs.opacity) === 0 && !onHover(a)) return 'see-through (' + name(a) + ')'; } \
+            let r = e.getBoundingClientRect(); \
+            if (r.width < 1 || r.height < 1) return 'of no size'; \
+            const inside = () => r.left + r.width / 2 >= 0 && r.top + r.height / 2 >= 0 \
+              && r.left + r.width / 2 < innerWidth && r.top + r.height / 2 < innerHeight; \
+            if (!inside()) { e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); r = e.getBoundingClientRect(); } \
+            if (!inside()) return 'out of view'; \
+            const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); \
+            if (at && at !== e && !e.contains(at)) return 'under ' + name(at); \
+            return null; }; \
+          window.__faSeen = (e, what) => { const w = why(e); \
+            if (w) throw new Error('a user cannot see what the test is ' + what + ': ' + name(e) \
+              + ' (\"' + (e.textContent || '').trim().slice(0, 40) + '\") is ' + w); }; \
+          const click = HTMLElement.prototype.click; \
+          HTMLElement.prototype.click = function () { \
+            if (window.__faDriving !== 1) return click.call(this); \
+            window.__faDriving = 2; \
+            try { window.__faSeen(this, 'clicking'); return click.call(this); } \
+            finally { window.__faDriving = 1; } }; }";
 
     impl Drive {
         fn send(&mut self, r: Response) {
