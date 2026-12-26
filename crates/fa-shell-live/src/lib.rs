@@ -199,6 +199,10 @@ async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
             Err(e) => {
                 let text = e.to_string();
                 match e {
+                    // Only when confirmed (closing a chat at work): the pane asks the page.
+                    LinkError::Hub { .. } if e.word() == "needs-confirmation" => {
+                        HubIn::NeedsConfirm { tag, text }
+                    }
                     // Why, by name: the pane says it in the page's language.
                     LinkError::Hub {
                         detail: Some(detail),

@@ -128,6 +128,10 @@ pub enum HubIn {
         text: String,
         detail: Value,
     },
+    /// A tagged call the hub makes only when it is confirmed (its NEEDS_CONFIRM: `chat.close`
+    /// of a chat at work, the hub's `text` why). A close asks the page ("Durdur ve kapat");
+    /// anything else is a failed [`HubIn::Reply`].
+    NeedsConfirm { tag: u32, text: String },
 }
 
 /// A tagged call waiting for its answer.
@@ -982,6 +986,31 @@ impl ShellPane {
                 self.state().into_iter().collect()
             }
             HubIn::Gone(chat) => self.hide(&chat),
+            HubIn::NeedsConfirm { tag, text } => {
+                let close = self
+                    .waiting
+                    .iter()
+                    .position(|(t, w)| *t == tag && matches!(w, Waiting::Close(_)));
+                match close.map(|at| self.waiting.remove(at).1) {
+                    Some(Waiting::Close(chat)) => {
+                        let key = self.key_of(&chat);
+                        let name = self
+                            .shell
+                            .chats
+                            .iter()
+                            .find(|c| c["key"] == key.as_str())
+                            .and_then(|c| c["nickname"].as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let msg = json!({"op": "confirm", "chat": key, "name": name});
+                        vec![post("shell.pageMsg", json!({"page": "close", "msg": msg}))]
+                    }
+                    _ => self.on_hub(HubIn::Reply {
+                        tag,
+                        result: Err(text),
+                    }),
+                }
+            }
             HubIn::Refused { tag, text, detail } => {
                 let why = state::refusal(&detail).unwrap_or(text);
                 self.on_hub(HubIn::Reply {

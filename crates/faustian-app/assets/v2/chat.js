@@ -571,7 +571,6 @@
     const go = (how) => () => vscode.postMessage({ type: 'openLink', url, how });
     showMenu(link, [{ title: url.length > 60 ? url.slice(0, 58) + '…' : url, items: [
       { label: T('linkBrowser'), pick: go('browser') },
-      { label: T('linkPreview'), pick: go('preview') },
       { label: T('linkCopy'), pick: go('copy') },
     ] }]);
   }, true);

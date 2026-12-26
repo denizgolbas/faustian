@@ -648,6 +648,40 @@ fn closing_the_shown_chat_calls_the_hub_and_hides_its_island() {
         }]
     );
     assert_eq!(p.shell().shown.as_deref(), Some("hub:3"));
+
+    // The hub wants it confirmed (its NEEDS_CONFIRM: at work though the row did not look so):
+    // the page asks as v2 does ("Durdur ve kapat"), the window is told no failure.
+    let out = p.close("hub:3", false);
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::NeedsConfirm {
+        tag,
+        text: "the chat is at work".into(),
+    });
+    assert!(apps(&out).is_empty(), "{out:?}");
+    assert_eq!(
+        posts(&out)[0].b.clone().unwrap()["page"],
+        "close",
+        "{out:?}"
+    );
+    assert_eq!(
+        page_msg(&out),
+        json!({"op": "confirm", "chat": "hub:3", "name": "Chat 3"})
+    );
+    // Another call the hub wants confirmed: a failure, as before.
+    let out = p.on_page(&area(json!({"op": "forget", "chat": "hub:3"})));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::NeedsConfirm {
+        tag,
+        text: "sure?".into(),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&App::Called {
+            method: "chat.forget",
+            chat: "hub:3".into(),
+            error: Some("sure?".into())
+        }]
+    );
 }
 
 #[test]

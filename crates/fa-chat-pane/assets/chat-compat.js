@@ -231,8 +231,8 @@
         toClipboard(m.text);
         return;
       case "openLink":
-        // "Tarayıcıda aç" and "Önizlemede aç" (the app has no preview beside the chat) both open
-        // the default browser; the host opens only http and https.
+        // "Tarayıcıda aç" opens the default browser (the menu has no "Önizlemede aç": the app
+        // has no preview beside the chat); the host opens only http and https.
         if (m.how === "copy") toClipboard(m.url);
         else B.send("link.open", { url: String(m.url || ""), where: "browser" });
         return;
@@ -401,6 +401,11 @@
       attributeFilter: ["class"],
     });
   }
+  // A right click: v2's chat-clip.js takes it for the editor's menu, which v2's shell drew over
+  // the chat's frame (`op: "menu"`); nothing here draws one, so it would leave no menu at all.
+  // Until the app has its own, the right click is the web view's (the system's menu: copy the
+  // selection, look it up). Caught at the window before chat-clip's listener on the document.
+  window.addEventListener("contextmenu", (e) => e.stopPropagation(), true);
   // The work mode button only when the chat's agent offers a mode (none before it runs), the
   // commands button only when it named commands; the mode menu's "Faustian" section (auto
   // approval: no hub op for it yet) left out.

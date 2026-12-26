@@ -320,23 +320,33 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         .await;
         assert_eq!(rows(&st, "chats")[0]["title"], "hello shell", "{st}");
 
-        // At work (a turn that does not end): v2's X sends close without stop, the hub refuses,
-        // the window is told and the chat stays; after v2's "Durdur ve kapat" it is closed.
+        // At work (a turn that does not end): v2's X sends close without stop, the hub wants it
+        // confirmed (NEEDS_CONFIRM), the page is asked ("Durdur ve kapat", `shell.pageMsg {page:
+        // "close"}`), not a failure told, and the chat stays; after "Durdur ve kapat" it is
+        // closed.
         app.hub()
             .call_raw("chat.send", json!({"chat": chat, "text": "slow"}))
             .await
             .unwrap();
         state_until(&mut out_rx, &mut seen, |s| rows(s, "chats").iter().any(|c| c["state"] == "running")).await;
         to_shell.send(area(json!({"op": "close", "chat": chat}))).unwrap();
-        let refused = loop {
+        let asked = loop {
             match next(&mut out_rx).await {
-                ToWindow::App(App::Called { method: "chat.close", error, .. }) => break error,
+                ToWindow::Post(env)
+                    if env.t == "shell.pageMsg"
+                        && env.b.as_ref().is_some_and(|b| b["page"] == "close") =>
+                {
+                    break env.b.unwrap()["msg"].clone();
+                }
+                ToWindow::App(App::Called { method: "chat.close", error, .. }) => {
+                    panic!("told the window instead of asking: {error:?}")
+                }
                 ToWindow::App(App::Hide(_)) => panic!("a chat at work closed without stop"),
                 other => seen.push(other),
             }
         };
-        let refused = refused.expect("refused without stop");
-        assert!(refused.contains("NEEDS_CONFIRM") || refused.contains("at work"), "{refused}");
+        assert_eq!(asked["op"], "confirm", "{asked}");
+        assert_eq!(asked["chat"], json!(chat), "{asked}");
         let still = app.hub().call_raw("chats.list", json!({})).await.unwrap();
         assert_eq!(still[0]["state"], "running", "{still}");
 

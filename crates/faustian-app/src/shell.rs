@@ -82,6 +82,8 @@ pub fn asset(path: &str) -> Option<Asset> {
         // A chat's team ("Ekip"): its header says it is on, and turns it off or stops it.
         "/shell/team.js" => (JS, include_bytes!("../assets/shell/team.js")),
         "/shell/team.css" => (CSS, include_bytes!("../assets/shell/team.css")),
+        // A chat's ✕ the hub wants confirmed asks as v2 does ("Durdur ve kapat").
+        "/shell/close.js" => (JS, include_bytes!("../assets/shell/close.js")),
         // An image pasted or dropped in the new agent dialog goes with its first message: the
         // chat page's hand-over (fa-chat-pane's), and the dialog's part.
         "/shell/attach-tray.js" => (JS, fa_chat_pane::page::ATTACH_TRAY_JS.as_bytes()),

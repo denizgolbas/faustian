@@ -4766,6 +4766,7 @@ fn the_copy_buttons_copy_the_answer_and_the_code() {
 
 /// A web link in an answer: v2's menu on it, "Tarayıcıda aç" asks the window to open it
 /// (`link.open`); the window opens it in the default browser, under the driver only says so.
+/// The menu has no "Önizlemede aç" (the app has no preview beside the chat).
 #[test]
 fn a_link_in_an_answer_is_handed_to_the_browser() {
     let s = Scratch::new();
@@ -4783,6 +4784,22 @@ fn a_link_in_an_answer_is_handed_to_the_browser() {
             "island.click",
             json!({"selector": "#log .md a[href=\"https://example.com/sayfa\"]"}),
         )?;
+        let items = r.call(
+            "island.eval",
+            json!({"js": "return [...document.querySelectorAll('#menu .it')].map((e) => e.textContent.trim());"}),
+        )?;
+        let items: Vec<&str> = items
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        assert!(
+            items.iter().any(|i| i.contains("Tarayıcıda aç")),
+            "{items:?}"
+        );
+        assert!(
+            !items.iter().any(|i| i.contains("Önizleme")),
+            "no preview in the menu: {items:?}"
+        );
         let after = r.seq()?;
         let picked = r.call(
             "island.eval",
@@ -4796,6 +4813,105 @@ fn a_link_in_an_answer_is_handed_to_the_browser() {
             opened["opened"], false,
             "no browser under the driver: {opened}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A chat the hub says is at work though its row did not ask first (`chat.close` without stop:
+/// the hub's NEEDS_CONFIRM) asks as v2 does, "Durdur ve kapat" or "Vazgeç", not a warning that
+/// it did not close: "Vazgeç" keeps it, "Durdur ve kapat" closes it with its turn stopped.
+#[test]
+fn a_chat_the_hub_says_is_at_work_closes_after_durdur_ve_kapat() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let key = chat(&r, "merhaba")?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 1")?;
+        // As a ✕ that did not ask (the row not at work by its look): close without stop.
+        let close = format!(
+            "window.faustianShell.post({{type: 'areaMsg', area: 'ajanlar', \
+               msg: {{op: 'close', chat: {}}}}}); return true;",
+            json!(key)
+        );
+        let asked = |r: &Run| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".st-dialog", "text": "Durdur ve kapat",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("no question: {e}"))
+        };
+        shell(&close)?;
+        let q = asked(&r)?;
+        let said = q["text"].as_str().unwrap_or("");
+        assert!(said.contains("Ajan çalışıyor, kapatılsın mı?"), "{said}");
+        let pick = |word: &str| {
+            shell(&format!(
+                "const b = [...document.querySelectorAll('.st-dialog .st-d-acts button')]\
+                   .find((b) => b.textContent.trim() === {}); \
+                 if (!b) return 'none'; b.click(); return 'picked';",
+                json!(word)
+            ))
+        };
+        assert_eq!(pick("Vazgeç")?, "picked");
+        let warned = shell("return document.body.textContent.includes('Sohbet kapanmadı');")?;
+        assert_eq!(warned, false, "no warning that it did not close");
+        let open = r.call(
+            "island.query",
+            json!({"island": "shell", "selector": "#root .ajan .list .it"}),
+        )?;
+        assert_eq!(
+            open.as_array().map(Vec::len),
+            Some(1),
+            "Vazgeç keeps it: {open}"
+        );
+
+        shell(&close)?;
+        asked(&r)?;
+        assert_eq!(pick("Durdur ve kapat")?, "picked");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan",
+                "until": "return document.querySelectorAll('#root .ajan .list .it').length === 0 || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("it is not closed: {e}"))?;
+        let warned = shell("return document.body.textContent.includes('Sohbet kapanmadı');")?;
+        assert_eq!(warned, false, "no warning that it did not close");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The chat page's right click is the web view's own (the system's menu): nothing here draws the
+/// editor's menu v2's chat-clip.js asks for. Its composer has no "↻" (MCP servers again): the
+/// hub has no op for it.
+#[test]
+fn the_chat_pages_right_click_is_the_systems_and_its_mcp_refresh_is_left_out() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        let taken = r.call(
+            "island.eval",
+            json!({"js": "const e = new MouseEvent('contextmenu', {bubbles: true, cancelable: true}); \
+                document.getElementById('log').dispatchEvent(e); return e.defaultPrevented;"}),
+        )?;
+        assert_eq!(taken, false, "the right click is left to the system");
+        // As v2 draws it for an agent with the /mcp command.
+        let shown = r.call(
+            "island.eval",
+            json!({"js": "const b = document.createElement('button'); b.className = 'ic'; \
+                b.dataset.act = 'mcpRefresh'; b.textContent = '↻'; \
+                document.getElementById('bar').append(b); \
+                const d = getComputedStyle(b).display; b.remove(); return d;"}),
+        )?;
+        assert_eq!(shown, "none", "no ↻");
         Ok(())
     })();
     r.end(steps, "quit");
