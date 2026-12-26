@@ -576,7 +576,7 @@ fn what_goes_wrong(w: &Words) {
         let why = event(d, "chat_start_failed", t)?;
         let err = text_in(d, "shell", ".na-modal .foot .err", "gitti")?;
         assert!(
-            err.contains("does not exist") && err.contains("Pick another one"),
+            err.contains("klasörü yok") && err.contains("Başka bir klasör seç"),
             "the dialog says what to do: {err}; {why}"
         );
         assert_eq!(rows(d)?.0.len(), 0, "no chat was started");
