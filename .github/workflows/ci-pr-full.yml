@@ -177,9 +177,14 @@ jobs:
       - name: Changed tests
         id: tests
         run: |
+          # Why each test is taken, or why none is, goes to the log (the script's stderr).
           filter="$(python3 ci/changed_tests.py "origin/${{ github.base_ref }}")"
           echo "filter=$filter" >> "$GITHUB_OUTPUT"
-          echo "changed tests: ${filter:-none}"
+          if [ -z "$filter" ]; then
+            echo "::notice title=stress skipped::no test was added or changed (reasons in this step's log)"
+          else
+            echo "changed tests: $filter"
+          fi
       - uses: ./.github/actions/rust-setup
         if: steps.tests.outputs.filter != ''
         with:
