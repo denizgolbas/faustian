@@ -2283,7 +2283,10 @@ impl Handler for Hub {
             "chat.steer" => return me.steer_queued(conn, call.id, &args),
             "chat.forget" => self.forget_chat(&args),
             "permission.answer" => self.answer_permission(&args),
-            "accounts.list" => Ok(json!({"accounts": self.accounts()})),
+            "accounts.list" => Ok(json!({
+                "accounts": self.accounts(),
+                "setup": agent::setup(&self.root).iter().map(agent::Need::to_json).collect::<Vec<_>>(),
+            })),
             "test.emit" if self.test_ops => self.test_emit(&args),
             "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),

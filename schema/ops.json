@@ -2010,12 +2010,33 @@
           "accounts"
         ]
       },
-      "description": "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models.",
+      "description": "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models. `setup` lists what this computer still lacks to run an agent (Node.js, Claude Code's ACP adapter, the claude command), in the order to install it, each with the command to paste in a terminal or the page that says how; empty when nothing is missing.",
       "args": {
         "type": "object",
         "properties": {},
         "required": [],
         "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "setup": {
+            "type": "array",
+            "items": {
+              "$ref": "hub/ops/accounts.json#/$defs/SetupNeed"
+            },
+            "maxItems": 3
+          }
+        },
+        "required": [
+          "accounts"
+        ]
       }
     },
     {

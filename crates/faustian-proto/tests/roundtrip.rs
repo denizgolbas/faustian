@@ -417,3 +417,36 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "the options are in the answer"
     );
 }
+
+/// `accounts.list` says what this computer still lacks to run an agent (`setup`), each with how
+/// to install it; a hub before it says nothing of it.
+#[test]
+fn accounts_list_says_what_is_missing_to_run_an_agent() {
+    let list = op("accounts.list").unwrap();
+    assert!(list.has_data);
+    let answer = serde_json::json!({
+        "accounts": [{"id": "claude", "label": "claude", "signedIn": false}],
+        "setup": [
+            {"what": "node", "command": "brew install node", "url": "https://nodejs.org"},
+            {"what": "adapter", "command": "npm install --prefix '/r/adapters' x@1"},
+            {"what": "claude", "command": "curl -fsSL https://claude.ai/install.sh | bash"}
+        ]
+    });
+    same::<AccountsListData>(&answer, "accounts.list");
+    assert_eq!(check_data("accounts.list", Some(&answer)), "");
+    let older = serde_json::json!({"accounts": []});
+    same::<AccountsListData>(&older, "accounts.list without setup");
+    assert_eq!(check_data("accounts.list", Some(&older)), "");
+    let odd = serde_json::json!({"accounts": [], "setup": [{"what": "python"}]});
+    assert_ne!(
+        check_data("accounts.list", Some(&odd)),
+        "",
+        "only what the hub knows"
+    );
+    let bare = serde_json::json!({"accounts": [], "setup": [{"command": "x"}]});
+    assert_ne!(
+        check_data("accounts.list", Some(&bare)),
+        "",
+        "a need says what"
+    );
+}

@@ -3,8 +3,8 @@
 
 use faustian_agent::{
     ADAPTERS_ENV, Agent, AgentError, AgentEvent, AgentSpec, ClaudeOpts, KEEP_ENV, PermAnswer,
-    PermissionPolicy, SessionId, SessionOpts, StopReason, TEST_ACP_ENV, adapter_entry,
-    claude_spec_in,
+    PermissionPolicy, SessionId, SessionOpts, StopReason, TEST_ACP_ENV, TEST_PROGRAM_DIRS_ENV,
+    adapter_entry, claude_spec_in, install_hint, setup_in,
 };
 use serde_json::{Value, json};
 use std::ffi::OsString;
@@ -882,6 +882,109 @@ fn with_no_path_node_and_claude_are_found_where_they_are_usually_installed() {
         // An empty entry would be the working folder.
         assert!(!dirs.contains(&PathBuf::new()), "{dirs:?}");
     }
+}
+
+/// A program file the search takes for `node` or `claude` (it is never run here).
+#[cfg(unix)]
+fn program(p: PathBuf) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+/// A computer with nothing installed: Node.js, the adapter and `claude` are all missing, in the
+/// order to install them, each with how; `FAUSTIAN_TEST_PROGRAM_DIRS` (an empty folder here)
+/// stands for the whole search, so this machine's own programs are not found.
+#[test]
+fn a_bare_computer_needs_node_the_adapter_and_claude_in_that_order() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("root");
+    let home = d.path().join("home");
+    let bin = d.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let needs = setup_in(
+        &root,
+        &env_of(&[(HOME, &home), (TEST_PROGRAM_DIRS_ENV, &bin)]),
+    );
+    let what: Vec<&str> = needs.iter().map(|n| n.what).collect();
+    assert_eq!(what, ["node", "adapter", "claude"]);
+    let rows: Vec<Value> = needs.iter().map(|n| n.to_json()).collect();
+    assert_eq!(rows[0]["url"], "https://nodejs.org", "{}", rows[0]);
+    if cfg!(target_os = "macos") {
+        assert_eq!(rows[0]["command"], "brew install node");
+    }
+    assert_eq!(
+        rows[1],
+        json!({"what": "adapter", "command": install_hint(&root)})
+    );
+    let claude = rows[2]["command"].as_str().unwrap();
+    assert!(claude.contains("https://claude.ai/install."), "{claude}");
+    assert!(rows[2].get("url").is_none(), "{}", rows[2]);
+}
+
+/// `FAUSTIAN_TEST_PROGRAM_DIRS` replaces `PATH` and the home's folders as well, not only the
+/// usual install folders: `node` and `claude` in either are not found, nor started.
+#[cfg(unix)]
+#[test]
+fn the_test_program_folders_replace_the_whole_search() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("root");
+    let home = d.path().join("home");
+    let on_path = d.path().join("on-path");
+    let bin = d.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    adapters_in(&root.join("adapters"));
+    program(home.join(".local/bin/claude"));
+    program(home.join(".npm-global/bin/node"));
+    program(on_path.join("node"));
+    program(on_path.join("claude"));
+    let env = env_of(&[
+        (HOME, &home),
+        ("PATH", &on_path),
+        (TEST_PROGRAM_DIRS_ENV, &bin),
+    ]);
+    let what: Vec<&str> = setup_in(&root, &env).iter().map(|n| n.what).collect();
+    assert_eq!(what, ["node", "claude"], "the adapter is installed");
+    let o = ClaudeOpts {
+        node: None,
+        claude: None,
+        ..opts(&root)
+    };
+    let e = claude_spec_in(&o, &env).unwrap_err();
+    assert!(e.to_string().contains("Node.js"), "{e}");
+
+    // Installed in the given folder: nothing is missing, and they are the ones started.
+    let node = program(bin.join("node"));
+    let claude = program(bin.join("claude"));
+    assert_eq!(setup_in(&root, &env), []);
+    let s = claude_spec_in(&o, &env).unwrap();
+    assert_eq!(s.executable, node);
+    let var = |k: &str| s.env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    assert_eq!(
+        var("CLAUDE_CODE_EXECUTABLE"),
+        Some(claude.to_string_lossy().into())
+    );
+    assert_eq!(
+        var("PATH"),
+        Some(bin.to_string_lossy().into()),
+        "nothing of the machine's"
+    );
+}
+
+/// The stand-in agent of the tests needs nothing installed.
+#[test]
+fn with_the_stand_in_agent_nothing_is_missing() {
+    let d = tempfile::tempdir().unwrap();
+    let bin = d.path().join("bin");
+    let stub = d.path().join("stub");
+    let env = env_of(&[
+        (HOME, d.path()),
+        (TEST_PROGRAM_DIRS_ENV, &bin),
+        (TEST_ACP_ENV, &stub),
+    ]);
+    assert_eq!(setup_in(&d.path().join("root"), &env), []);
 }
 
 /// FAUSTIAN_ACP_ADAPTERS, then `<root>/adapters`, then v2's install (read only, with a note).
