@@ -1787,6 +1787,22 @@ fn team_tour(w: &Words) {
     });
 }
 
+/// How the new agent dialog says to sign in while its account is signed out: its "Giriş yap"
+/// pressed (a click is the browser's Enter on a focused button), its foot's line read (the
+/// shell page is Turkish for every user); Escape leaves the dialog.
+fn dialog_sign_in(d: &Driven) -> Result<String, String> {
+    open_dialog(d)?;
+    text_in(d, "shell", ".na-modal .foot button.primary", "Giriş yap")?;
+    d.shell(
+        "const b = document.querySelector('.na-modal .foot button.primary'); \
+         b.focus(); b.click(); return true;",
+    )?;
+    let line = text_in(d, "shell", ".na-modal .foot .err", "CLAUDE_CONFIG_DIR=")?;
+    assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+    d.there("shell", "body:not(:has(.na-modal:not([hidden])))")?;
+    Ok(line)
+}
+
 /// Waits until `cond` (an expression) holds in a page.
 fn until_in(d: &Driven, island: &str, cond: &str) -> Result<(), String> {
     d.call(
@@ -2226,8 +2242,15 @@ fn not_signed_in(w: &Words) {
             json!([false, false, true])
         );
 
+        // The new agent dialog says the same of a fresh folder: nothing to type.
+        let line = dialog_sign_in(d)?;
+        assert!(
+            line.contains("Claude giriş ekranını açar") && !line.contains("/login"),
+            "{line}"
+        );
+
         // The folder has been seen by Claude Code (run with it once, not signed in): the next
-        // try's notice says to type /login once it is open.
+        // try's notice says to type /login once it is open, and so does the dialog.
         std::fs::write(
             s.home().join("accounts/claude/.claude.json"),
             r#"{"hasCompletedOnboarding": true}"#,
@@ -2247,6 +2270,8 @@ fn not_signed_in(w: &Words) {
                 "timeout_ms": WAIT_MS}),
         )
         .map_err(|e| format!("the notice of a seen folder does not say /login: {e}"))?;
+        let line = dialog_sign_in(d)?;
+        assert!(line.contains("/login"), "{line}");
         Ok(())
     });
 }
