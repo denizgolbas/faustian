@@ -201,6 +201,36 @@ impl Run {
     }
 }
 
+/// Waits until the chat island has its place again after `after` (the first `chat_slot` that
+/// is not null: a dialog, or another chat being shown, takes it away for a moment) and its page
+/// is of that place's size. A call made to the page before that may be lost (Windows: the page
+/// did not answer) or find it laid out for its old size (Linux).
+fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
+    let mut at = after;
+    let slot = loop {
+        let done = r.call(
+            "wait_for",
+            json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 20000}),
+        )?;
+        at = done["event"]["seq"]
+            .as_u64()
+            .ok_or("an event without its seq")?;
+        let slot = done["event"]["data"]["slot"].clone();
+        if !slot.is_null() {
+            break slot;
+        }
+    };
+    r.call(
+        "island.wait_for",
+        json!({"selector": "body", "until": format!(
+            "return Math.abs(innerWidth - {}) < 2 && Math.abs(innerHeight - {}) < 2 || null;",
+            slot["w"], slot["h"]),
+            "timeout_ms": 20000}),
+    )
+    .map_err(|e| format!("the chat's page is not of its place's size {slot}: {e}"))?;
+    Ok(slot)
+}
+
 /// Presses the list's "+ Yeni ajan" once the page has drawn it and waits for its dialog. The
 /// list's column draws it a moment after the window is ready, later on a loaded machine: a
 /// test that looks for it once right after `ready` misses it. The events' count before the
@@ -1772,6 +1802,9 @@ fn the_shells_handover_opens_the_chats_account_menu() {
             !new.is_empty() && new != old,
             "the new chat is shown: {shown}"
         );
+        // (Its page is asked once the chat island has its place again: on Windows a call made
+        // while the old chat gives way to it went unanswered.)
+        slot_back(&r, after)?;
         // A summary was asked for: the old account is at its limit, so the new chat says it
         // summarizes the transcript itself (the hub's handover_way, way summary_by_next, in the
         // chat pane's Turkish words).
@@ -2794,28 +2827,7 @@ fn the_panes_wiring_works_in_the_window() {
         // The dialog took the chat's place; once that is given back, the chat's page has its size
         // again before its menu opens (a menu placed before the page is resized stays where it
         // was: on Linux the resize comes a moment later).
-        let mut at = closed;
-        let slot = loop {
-            let done = r.call(
-                "wait_for",
-                json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 20000}),
-            )?;
-            at = done["event"]["seq"]
-                .as_u64()
-                .ok_or("an event without its seq")?;
-            let slot = done["event"]["data"]["slot"].clone();
-            if !slot.is_null() {
-                break slot;
-            }
-        };
-        r.call(
-            "island.wait_for",
-            json!({"selector": "body", "until": format!(
-                "return Math.abs(innerWidth - {}) < 2 && Math.abs(innerHeight - {}) < 2 || null;",
-                slot["w"], slot["h"]),
-                "timeout_ms": 20000}),
-        )
-        .map_err(|e| format!("the chat's page is not of its place's size {slot}: {e}"))?;
+        slot_back(&r, closed)?;
 
         // A model picked from the chat page's settings pill reaches the agent.
         r.call(
