@@ -779,6 +779,8 @@ fn what_goes_wrong(w: &Words) {
             "{back}"
         );
         d.there("chat", "#go[data-act=\"send\"]")?;
+        // The turn the hub died in says that it was cut short.
+        text_in(d, "chat", "#log > .tail.outcome.interrupted", w.interrupted)?;
         let kept = text_in(d, "chat", "#queue .q[data-fa-held]", "bekleyen")?;
         assert!(kept.contains(w.held), "the held message says so: {kept}");
         heard(d, &format!("{}: bekleyen", w.held))?;
@@ -849,6 +851,16 @@ fn not_signed_in(w: &Words) {
         assert_eq!(
             text_of(d, "chat", "#fa-alert")?,
             why.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
+        // A chat that never began offers nothing to go on with or to start again: only the
+        // notice, and the message box.
+        assert_eq!(
+            d.chat(
+                "return [!!document.querySelector('#log > .tail.outcome'), \
+                 !!document.querySelector('#bar .pill.restart'), \
+                 !!document.getElementById('input')];"
+            )?,
+            json!([false, false, true])
         );
         Ok(())
     });
