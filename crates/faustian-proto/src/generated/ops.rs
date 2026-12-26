@@ -766,7 +766,7 @@ pub struct ChatSteerArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatSteerData {
     pub chat: String,
-    /// injected: the agent took it into the turn; queued: it waits again.
+    /// injected: the agent took it into the turn; queued: it waits again (a held one: it goes after the running turn); sent: a held one went at once, no turn was running.
     pub outcome: ChatSteerDataOutcome,
     /// The messages waiting now.
     pub queued: Vec<String>,
@@ -778,6 +778,8 @@ pub enum ChatSteerDataOutcome {
     Injected,
     #[serde(rename = "queued")]
     Queued,
+    #[serde(rename = "sent")]
+    Sent,
     /// A value this build does not know (a newer peer's). Writing it is an error, so it is
     /// never sent on as the word `Unknown`.
     #[serde(other, skip_serializing)]
@@ -790,6 +792,7 @@ impl ChatSteerDataOutcome {
         match self {
             ChatSteerDataOutcome::Injected => "injected",
             ChatSteerDataOutcome::Queued => "queued",
+            ChatSteerDataOutcome::Sent => "sent",
             ChatSteerDataOutcome::Unknown => "",
         }
     }
@@ -3252,7 +3255,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's queue box only"),
-        description: "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent, and the chat keeps no item of it (a waiting message is a user item only once it goes). With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND.",
+        description: "Takes back a message waiting for the running turn (its place in the chat's meta queued, oldest first 0): it is not sent, and the chat keeps no item of it (a waiting message is a user item only once it goes). With text, only if that message is still the one there (it may have been sent meanwhile); else NOT_FOUND. A held message is taken back the same way.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },
@@ -3275,7 +3278,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's queue box only"),
-        description: "Sends a message waiting for the running turn (its place in the chat's meta queued, oldest first 0) into that turn now, when the chat's agent can take one in (ACP _session/steering); its user item comes once the agent took it. outcome injected: the agent took it; queued: it did not (the turn ended meanwhile), and the message waits again in its place. With text, only if that message is still the one there; else NOT_FOUND. No turn running: BAD_ARGS; an agent that cannot: REFUSED.",
+        description: "Sends a message waiting for the running turn (its place in the chat's meta queued, oldest first 0) into that turn now, when the chat's agent can take one in (ACP _session/steering); its user item comes once the agent took it. outcome injected: the agent took it; queued: it did not (the turn ended meanwhile), and the message waits again in its place. With text, only if that message is still the one there; else NOT_FOUND. No turn running: BAD_ARGS; an agent that cannot: REFUSED. A held message (meta held: it waited when the hub ended or the chat was closed) is sent by this too: at once when no turn runs (its agent starts if it is asleep; outcome sent), or after the running turn when the agent cannot take it in (outcome queued).",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },

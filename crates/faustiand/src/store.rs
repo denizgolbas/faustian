@@ -3,7 +3,7 @@
 //! a chat's content never goes to the log.
 //!
 //! The file: `{v: 1, key, nickname, account, folder, sessionId?, lastActivity, items, stop?,
-//! resetsAt?, ...}`; the items are the chat's `ChatPage` items as they are.
+//! resetsAt?, queued?, ...}`; the items are the chat's `ChatPage` items as they are.
 
 use serde_json::{Value, json};
 use std::fs::OpenOptions;
@@ -36,6 +36,8 @@ pub struct Saved {
     /// with "limit", when the limit opens again (ms).
     pub stop: Option<String>,
     pub resets_at: Option<i64>,
+    /// The messages that waited (`queued`); they come back held.
+    pub queued: Vec<String>,
 }
 
 impl Saved {
@@ -75,6 +77,9 @@ impl Saved {
         if let Some(at) = self.resets_at {
             v["resetsAt"] = json!(at);
         }
+        if !self.queued.is_empty() {
+            v["queued"] = json!(self.queued);
+        }
         v
     }
 
@@ -98,6 +103,14 @@ impl Saved {
             handed_to: v.get("handedTo").filter(|l| l.is_object()).cloned(),
             stop: s("stop"),
             resets_at: v["resetsAt"].as_i64(),
+            queued: v["queued"]
+                .as_array()
+                .map(|q| {
+                    q.iter()
+                        .filter_map(|t| t.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
     }
 }
@@ -254,6 +267,11 @@ mod tests {
                 .then(|| json!({"chat": "hub:11", "name": "Chat 11", "account": "b"})),
             stop: Some(if n == 10 { "limit" } else { "interrupted" }.into()),
             resets_at: (n == 10).then_some(1767225600000),
+            queued: if n == 10 {
+                vec!["then this".into()]
+            } else {
+                Vec::new()
+            },
         }
     }
 

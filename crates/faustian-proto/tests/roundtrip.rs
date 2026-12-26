@@ -341,6 +341,10 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let steered = serde_json::json!({"chat": "hub:1", "outcome": "injected", "queued": []});
     same::<faustian_proto::generated::ops::ChatSteerData>(&steered, "chat.steer");
     assert_eq!(check_data("chat.steer", Some(&steered)), "");
+    // A held message sent at once, no turn running.
+    let sent = serde_json::json!({"chat": "hub:1", "outcome": "sent", "queued": []});
+    same::<faustian_proto::generated::ops::ChatSteerData>(&sent, "chat.steer sent");
+    assert_eq!(check_data("chat.steer", Some(&sent)), "");
     assert_ne!(
         check_data(
             "chat.steer",
@@ -369,7 +373,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let meta = serde_json::json!({"nickname": "Notes", "state": "running",
         "queued": ["second", "third"], "usage": {"used": 52000, "size": 200000},
         "outcome": "limit", "resetsAt": 1767225600000u64,
-        "commands": [{"name": "review", "description": "Review the changes"}], "canSteer": true});
+        "commands": [{"name": "review", "description": "Review the changes"}], "canSteer": true,
+        "held": 1});
     same::<ChatMeta>(&meta, "a chat's meta");
     let page = serde_json::json!({"chat": "hub:1", "epoch": 1, "seq": 2, "total": 0, "first": 0,
         "items": [], "meta": meta});
@@ -387,6 +392,13 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         check_data("chat.page", Some(&bad)),
         "",
         "a command has a description"
+    );
+    let mut bad = page.clone();
+    bad["meta"]["held"] = serde_json::json!(-1);
+    assert_ne!(
+        check_data("chat.page", Some(&bad)),
+        "",
+        "held is not below 0"
     );
     let mut bad = page.clone();
     bad["meta"]["canSteer"] = serde_json::json!("yes");

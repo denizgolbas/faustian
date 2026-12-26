@@ -138,10 +138,23 @@ struct Session {
 }
 
 /// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
-/// unless it was one from the start (`agent.start`'s prompt, the chat's title).
+/// unless it was one from the start (`agent.start`'s prompt, the chat's title). A held one (it
+/// waited when the hub ended or the chat was closed) is not sent by itself: the user sends it
+/// (`chat.steer`) or takes it back (`chat.unqueue`). Held ones come first.
 struct Waiting {
     text: String,
     shown: bool,
+    held: bool,
+}
+
+impl Waiting {
+    fn new(text: impl Into<String>, shown: bool) -> Self {
+        Waiting {
+            text: text.into(),
+            shown,
+            held: false,
+        }
+    }
 }
 
 /// A chat handed over and waiting to close.
@@ -614,10 +627,16 @@ fn take_waiting(
     Ok((index, taken))
 }
 
-/// The meta's `queued`: the messages waiting now.
+/// The meta's `queued`: the messages waiting now, and how many of them at the front are held.
 fn set_waiting(e: &mut Entry) {
     let waiting = e.session.queue.iter().map(|w| w.text.clone()).collect();
-    e.chat.set_queued(waiting);
+    let held = e.session.queue.iter().take_while(|w| w.held).count();
+    e.chat.set_queued(waiting, held);
+}
+
+/// Whether a message waits that goes by itself (not a held one).
+fn has_waiting(s: &Session) -> bool {
+    s.queue.iter().any(|w| !w.held)
 }
 
 /// A waiting message goes to the agent now: its user item, unless it had one.
@@ -797,7 +816,12 @@ impl Hub {
             .unwrap_or(0);
         for s in saved {
             top = top.max(crate::store::number_of(&s.key).unwrap_or(0));
-            let mut session = Session::new(VecDeque::new());
+            // What waited when the hub ended waits again, held: sent when the user says.
+            let held = s.queued.iter().map(|t| Waiting {
+                held: true,
+                ..Waiting::new(t.clone(), false)
+            });
+            let mut session = Session::new(held.collect());
             session.saved_session = s.session_id.clone();
             let mut chat = Chat::from_saved(s, self.epoch);
             chat.saver = Some(self.save_wanted.clone());
@@ -871,8 +895,7 @@ impl Hub {
             .values()
             .filter(|e| {
                 let s = &e.session;
-                e.chat.state != "failed"
-                    && (s.busy || e.chat.state == "starting" || !s.queue.is_empty())
+                e.chat.state != "failed" && (s.busy || e.chat.state == "starting" || has_waiting(s))
             })
             .count()
     }
@@ -978,10 +1001,7 @@ impl Hub {
         // The first message is the chat's first user item (its title), as one sent later is.
         if let Some(p) = prompt.filter(|p| !p.is_empty()) {
             chat.add("user", p);
-            queue.push_back(Waiting {
-                text: p.to_string(),
-                shown: true,
-            });
+            queue.push_back(Waiting::new(p, true));
         }
         chat.queued = queue.iter().map(|w| w.text.clone()).collect();
         self.chats.lock().unwrap().insert(
@@ -1585,6 +1605,56 @@ impl Hub {
     /// once the agent took it. When the agent does not take it in (the turn ended meanwhile), it
     /// waits again in its place: `outcome` says which.
     fn steer_queued(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        // A held message (it waited when the hub ended or the chat was closed): the user sends
+        // it now. With no turn running it goes at once (its agent starts if it is asleep); with
+        // one running that the agent cannot take it into, it goes after that turn.
+        let held = (|| -> Option<Result<(String, &'static str), HubError>> {
+            let mut chats = self.chats.lock().unwrap();
+            let e = match Self::find_named(&mut chats, "chat.steer", args) {
+                Ok(e) => e,
+                Err(err) => return Some(Err(err)),
+            };
+            let index = args.get("index").and_then(Value::as_u64)? as usize;
+            if !e.session.queue.get(index)?.held {
+                return None;
+            }
+            let running =
+                e.session.busy && matches!(e.chat.state.as_str(), "running" | "permission");
+            let can = e.session.agent.as_ref().is_some_and(|a| a.can_steer());
+            if running && can {
+                return None;
+            }
+            let (_, mut w) = match take_waiting(e, "chat.steer", args) {
+                Ok(t) => t,
+                Err(err) => return Some(Err(err)),
+            };
+            w.held = false;
+            let at = e.session.queue.iter().take_while(|w| w.held).count();
+            e.session.queue.insert(at, w);
+            set_waiting(e);
+            self.reopen(e);
+            if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {
+                self.start_again(e);
+            }
+            Some(Ok((
+                e.chat.key.clone(),
+                if running { "queued" } else { "sent" },
+            )))
+        })();
+        match held {
+            Some(Err(e)) => return conn.reply(id, Err(e)),
+            Some(Ok((key, outcome))) => {
+                self.next_turn(&key);
+                let queued = self
+                    .with_chat(&key, |e| e.chat.queued.clone())
+                    .unwrap_or_default();
+                return conn.reply(
+                    id,
+                    Ok(json!({"chat": key, "outcome": outcome, "queued": queued})),
+                );
+            }
+            None => {}
+        }
         let go = (|| {
             let mut chats = self.chats.lock().unwrap();
             let e = Self::find_named(&mut chats, "chat.steer", args)?;
@@ -1724,7 +1794,7 @@ impl Hub {
         }
         let s = &e.session;
         let at_work = s.busy
-            || !s.queue.is_empty()
+            || has_waiting(s)
             || matches!(e.chat.state.as_str(), "starting" | "running" | "permission");
         if at_work && !stop {
             return Err(HubError::new(
@@ -1737,8 +1807,11 @@ impl Hub {
         let s = &mut e.session;
         s.closes += 1;
         s.busy = false;
-        s.queue.clear();
-        e.chat.queued.clear();
+        // What still waits is kept, held: it was the user's, and goes when they say.
+        for w in s.queue.iter_mut() {
+            w.held = true;
+        }
+        set_waiting(e);
         let s = &mut e.session;
         if let Some(sid) = s.session_id.take() {
             s.saved_session = Some(sid.0);
@@ -1774,7 +1847,8 @@ impl Hub {
             if s.busy || s.session_id.is_none() || s.agent.is_none() {
                 return None;
             }
-            let next = s.queue.pop_front()?;
+            let at = s.queue.iter().position(|w| !w.held)?;
+            let next = s.queue.remove(at)?;
             set_waiting(e);
             let s = &mut e.session;
             s.busy = true;
@@ -2088,10 +2162,7 @@ impl Hub {
             self.reopen(e);
             e.chat.close_open();
             // Its user item once it goes ([`Hub::next_turn`]): taken back before, it leaves none.
-            e.session.queue.push_back(Waiting {
-                text: text.to_string(),
-                shown: false,
-            });
+            e.session.queue.push_back(Waiting::new(text, false));
             // A chat loaded from disk, closed or failed has no agent: one starts now, and takes
             // up the saved session when it can (a failed chat tries again so).
             if e.session.agent.is_none() && matches!(e.chat.state.as_str(), "idle" | "failed") {
