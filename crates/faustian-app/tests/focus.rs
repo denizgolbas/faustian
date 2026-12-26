@@ -762,6 +762,77 @@ fn next_owner(d: &Driven, after: &mut u64) -> Result<String, String> {
         .to_string())
 }
 
+/// The next line of the window's own that was said to a screen reader after `after` (a `said`
+/// event), which moves on to it.
+fn next_said(d: &Driven, after: &mut u64) -> Result<Value, String> {
+    let e = d
+        .call(
+            "wait_for",
+            json!({"cond": {"event": "said", "after": *after}, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("waiting for a line to be said: {e}"))?;
+    *after = e["event"]["seq"]
+        .as_u64()
+        .ok_or("a said event with no seq")?;
+    Ok(e["event"]["data"].clone())
+}
+
+/// The close question (the window is closed while an agent works: "N ajan çalışıyor." and three
+/// buttons, the window's own) without a mouse and for a screen reader: it is said as it opens,
+/// with what its answers do and the button that has the keyboard; Tab and Shift+Tab go between
+/// the buttons, each said as it takes the keyboard; Escape leaves the question and the
+/// keyboard is back where it was, in the chat's composer.
+#[test]
+fn the_close_question_is_said_and_gives_the_keyboard_back() {
+    driven(|d| {
+        d.start_chat()?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "slow please"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.call(
+            "island.wait_for",
+            json!({"selector": "#log", "text": "slow line 3", "timeout_ms": WAIT_MS}),
+        )?;
+
+        // ⌘W in the chat while its agent writes.
+        let mut t = d.last_seq()?;
+        assert_eq!(d.chat(&press("w", "KeyW", "metaKey: true,"))?, true);
+        assert_eq!(said(d, "leave_asked", t)?["working"], 1);
+        let asked = next_said(d, &mut t)?;
+        assert_eq!(
+            (&asked["what"], &asked["by"]),
+            (&json!("leave"), &json!("system"))
+        );
+        let text = asked["text"].as_str().unwrap_or("");
+        assert!(
+            text.starts_with("1 ajan çalışıyor. Arka planda bitsin: ")
+                && text.ends_with(" Arka planda bitsin, düğme"),
+            "{text}"
+        );
+        // Tab: the next button, said. Shift+Tab: back.
+        assert_eq!(d.key("tab")?, true);
+        assert_eq!(next_said(d, &mut t)?["text"], "Durdur ve çık, düğme");
+        assert_eq!(d.key("tab")?, true);
+        assert_eq!(next_said(d, &mut t)?["text"], "Vazgeç, düğme");
+        assert_eq!(d.key("shift-tab")?, true);
+        assert_eq!(next_said(d, &mut t)?["text"], "Durdur ve çık, düğme");
+
+        // Escape: nothing is closed, and the keyboard is the chat's again, in its composer.
+        assert_eq!(d.key("escape")?, true);
+        assert_eq!(said(d, "leave_chosen", t)?["choice"], "cancel");
+        assert_eq!(said(d, "focus_again", t)?["owner"], "chat");
+        d.there("chat", "#log")?;
+        assert_eq!(d.chat(FOCUSED_JS)?, "input", "the composer is not focused");
+        // The turn still runs: it is stopped, so that the test's own quit asks nothing.
+        assert_eq!(d.chat(&press(".", "Period", "metaKey: true,"))?, true);
+        d.event("turn_stop", t)?;
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        Ok(())
+    });
+}
+
 /// The shell's page never starts and the window says so under the top bar, with "Yeniden
 /// dene" (the host's test hook makes such a page). Without a mouse: the keyboard goes to the
 /// button as the line appears, the line is said to a screen reader (by the system: no page is
