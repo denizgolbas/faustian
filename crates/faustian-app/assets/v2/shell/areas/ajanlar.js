@@ -32,6 +32,7 @@
     x: [['line', { x1: 6, y1: 6, x2: 18, y2: 18 }], ['line', { x1: 18, y1: 6, x2: 6, y2: 18 }]],
     back: [['polyline', { points: '15 18 9 12 15 6' }]],
     star: [['polygon', { points: '12 2.5 15 8.6 21.7 9.6 16.8 14.3 18 21 12 17.8 6 21 7.2 14.3 2.3 9.6 9 8.6' }]],
+    spark: [['path', { d: 'M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8z' }]],
     flag: [['path', { d: 'M5 21V4' }], ['path', { d: 'M5 4h11l-2 4 2 4H5' }]],
   };
   const icon = (name, size) => svg('svg', { width: size || 14, height: size || 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ICONS[name].map(([t, a]) => svg(t, a)));
@@ -433,7 +434,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
       list.append(foldRow('*', 'Ajanların açtığı sohbetler', orphans.length, waiting, orphans.filter((c) => c.state === 'running' || c.state === 'starting').length, true));
       if (unfolded.has('*')) { for (const c of orphans.filter((k) => !needsOwner(k) && k.id !== data.chat)) { list.append(inboxItem(c, c.id === data.chat, true)); } }
     }
-    if (!chats.length && !orphans.length) { list.append(el('div', 'empty', q ? 'Aramaya uyan sohbet yok.' : 'Açık sohbet yok.')); }
+    // No chat yet: one plain line, as design/ says it (the middle says the rest); a search that finds none says so.
+    if (!chats.length && !orphans.length) { list.append(q ? el('div', 'empty', 'Aramaya uyan sohbet yok.') : el('div', 'fa-nochat', `Henüz sohbet yok. ${MAC ? '⌘N' : 'Ctrl+N'} ile ilk ajanı başlat.`)); }
     const foot = el('div', 'foot');
     const add = btn('', 'primary', () => post({ op: 'newAgent' }));
     add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
@@ -458,7 +460,12 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const col = el('section', 'panel chat');
     if (!c) {
       const none = el('div', 'none');
-      none.append(el('h1', null, 'Açık sohbet yok'), el('div', null, 'Bir ajan başlat; sohbeti burada açılır.'), btn('+ Yeni ajan', 'primary', () => post({ op: 'newAgent' })));
+      // design/'s empty state: its mark, "Henüz ajan yok", what happens, "Ajana iş ver ⌘N".
+      const mark = el('div', 'fa-mark');
+      mark.append(icon('spark', 18));
+      const go = btn('Ajana iş ver ', 'primary', () => post({ op: 'newAgent' }));
+      go.append(el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
+      none.append(mark, el('h1', null, 'Henüz ajan yok'), el('div', null, 'Bir işi anlat; Faustian uygun hesabı, modeli ve çalışma yerini seçer. Seçtiklerini burada görür, istersen değiştirirsin.'), go);
       col.append(none);
       return col;
     }
