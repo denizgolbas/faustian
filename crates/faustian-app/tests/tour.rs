@@ -520,7 +520,7 @@ fn a_user_meets_what_goes_wrong_and_goes_on() {
             d,
             "chat",
             "#log > .notice.fa-failed",
-            "Send your message again",
+            "Yeniden başlatmak için mesajını yeniden gönder",
         )?;
         assert_eq!(
             text_of(d, "chat", "#fa-alert")?,
@@ -548,15 +548,15 @@ fn a_user_meets_what_goes_wrong_and_goes_on() {
         heard(d, "Limit doldu")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
-        // 4. A turn the agent refuses with an error: the log says it (in the hub's words), and
-        // a reader is told.
+        // 4. A turn the agent refuses with an error: the log says it (the agent's error as it
+        // came, after the window's own words), and a reader is told.
         d.call(
             "island.type",
             json!({"selector": "#input", "text": "quota-error"}),
         )?;
         d.call("island.click", json!({"selector": "#go"}))?;
-        text_in(d, "chat", "#log > .notice ~ .notice", "the turn failed")?;
-        heard(d, "the turn failed")?;
+        text_in(d, "chat", "#log > .notice ~ .notice", "Tur başarısız oldu")?;
+        heard(d, "Tur başarısız oldu")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
 
         // 5. A message written while the agent works waits in the queue; ✕ takes it back,
@@ -643,7 +643,12 @@ fn a_chat_on_an_account_that_is_not_signed_in_says_how_to_sign_in() {
         let t = d.last_seq()?;
         d.call("click", json!({"test_id": "app.button.account-claude"}))?;
         event(d, "chat_ready", t)?;
-        let why = text_in(d, "chat", "#log > .notice.fa-failed", "not signed in")?;
+        let why = text_in(
+            d,
+            "chat",
+            "#log > .notice.fa-failed",
+            "henüz giriş yapmamış",
+        )?;
         assert!(
             why.contains("CLAUDE_CONFIG_DIR=") && why.contains("/login"),
             "the notice has the command to run: {why}"

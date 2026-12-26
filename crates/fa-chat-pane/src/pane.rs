@@ -323,7 +323,8 @@ fn option_key(kind: &str) -> Option<&'static str> {
     })
 }
 
-/// An item as v2's page reads it. Only a permission question changes: faustiand's is
+/// An item as v2's page reads it. A notice of the hub's is said in the user's language
+/// ([`crate::notice`]). Of the others only a permission question changes: faustiand's is
 /// `{title, options: [{id, name, kind}], state: open|decided|cancelled, chosenId, decision: <kind>,
 /// decidedBy}`; v2's page draws each option's `label` (or the string `key` names) and, once
 /// `decision` is set, "Decision: <decision>" instead of the buttons. So each option gets
@@ -335,6 +336,7 @@ pub fn page_item(item: &Value) -> Value {
     match item["kind"].as_str() {
         Some("permission") => {}
         Some("tool" | "plan" | "subagent" | "thought") => return filled_in(item),
+        Some("notice") => return crate::notice::for_page(item),
         _ => return item.clone(),
     }
     let mut out = item.as_object().cloned().unwrap_or_default();
