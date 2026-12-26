@@ -50,3 +50,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The new agent dialog's account card: what it says (left) and its model (right) share a line
+   while they fit; else the model goes under it, still on the right, and a text too long for the
+   card alone is cut with "…". v2's line never wraps: "Kurulum gerekli · bağdaştırıcı" pushed
+   "varsayılan model" out of the card. */
+.ajanlar .na-modal .nacc .m { flex-wrap: wrap; row-gap: 2px; }
+.ajanlar .na-modal .nacc .m > span { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ajanlar .na-modal .nacc .m > span:last-child { margin-left: auto; }
