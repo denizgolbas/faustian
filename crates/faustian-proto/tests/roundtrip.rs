@@ -296,6 +296,14 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "chat.handover needs account"
     );
+    assert_eq!(
+        check_args(
+            "chat.handover",
+            Some(&serde_json::json!({"chat": "hub:1", "account": "b", "nickname": "Docs 2"}))
+        ),
+        "",
+        "the new chat's nickname"
+    );
     let meta: faustian_proto::generated::types::ChatMeta =
         serde_json::from_value(serde_json::json!({
             "handedFrom": {"chat": "hub:1", "name": "Chat 1", "title": "Fix it", "account": "a"},
