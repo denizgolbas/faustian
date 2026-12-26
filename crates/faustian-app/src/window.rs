@@ -42,14 +42,13 @@ pub(crate) mod menus;
 const ISLAND_BG: u32 = 0x0e0e11;
 /// Behind the islands and the top bar's line: v2's `--bg0`.
 const WINDOW_BG: u32 = 0x08080a;
-/// The top bar, as v2's title bar: `--top1`, a line under it (`--line` over it), its text
-/// `--tx` and `--tx3`.
-const TOP_BAR_BG: u32 = 0x0c0c0f;
-const TOP_BAR_LINE: u32 = 0x1b1b1e;
-const TOP_BAR_DIM: u32 = 0x6c6c78;
-/// A top bar button, as v2's: `--bg3` with a `--line2` edge.
-const BUTTON_BG: u32 = 0x1b1b21;
-const BUTTON_EDGE: u32 = 0x2a2a30;
+/// The top bar's colours, the design's title bar (`design/ui.css` `.titlebar`, `.crumb`,
+/// `.btn`): `--bg-0` with a `--line-1` under it, the crumb `--tx-2` and `--tx-3`, a button
+/// `--bg-3` with a `--line-2` edge.
+fn tok(c: faustian_tokens::Rgba) -> gpui::Rgba {
+    gpui::rgba(c.to_rgba_u32())
+}
+const T: &faustian_tokens::Palette = &faustian_tokens::DARK;
 /// On macOS the top bar is the title bar ([`crate::mac`] hides the system's): the window's
 /// buttons sit at its left, in this much room.
 const TRAFFIC_LIGHTS: f32 = 78.0;
@@ -277,6 +276,9 @@ pub struct AppWindow {
     shell: Option<Page>,
     chat: Option<ChatIsland>,
     status: String,
+    /// The shown chat's project and branch, as the hub thread read them when it was shown
+    /// ([`ToHub::Shown`]): the top bar's crumb ([`faustian_app::crumb`]).
+    shown: Option<faustian_app::crumb::Shown>,
     hub: HubThread,
     hub_state: Option<FromHub>,
     accounts: Vec<Account>,
@@ -535,12 +537,15 @@ impl AppWindow {
         Self {
             started,
             smoke: args.smoke,
+            // What the top bar says beside the hub: only what went wrong or is under way, not
+            // the window's state ("yükleniyor", "hazır", "sohbet" said nothing to a user).
             status: if shell.is_some() {
-                lang::say("yükleniyor", "loading")
+                ""
             } else {
                 lang::say("sayfa açılamadı", "the page could not be opened")
             }
             .into(),
+            shown: None,
             shell,
             chat: None,
             hub,
@@ -622,7 +627,7 @@ impl AppWindow {
                         "ready",
                         json!({"ms": ms(self.started), "painted_ms": r.painted_ms}),
                     );
-                    self.status = lang::say("hazır", "ready").into();
+                    self.status.clear();
                     let _ = self.to_shell.send(ShellIn::Ready);
                     cx.notify();
                     // The shell page learns the app's chords; it takes no focus by itself.
@@ -952,6 +957,12 @@ impl AppWindow {
                 }
             }
             FromHub::Closed => {}
+            // Only for the chat shown now (another may have been shown since it was asked).
+            FromHub::Shown { chat, shown } => {
+                if self.chat.as_ref().is_some_and(|c| c.chat == chat) {
+                    self.shown = shown;
+                }
+            }
         }
         cx.notify();
     }
@@ -1040,7 +1051,7 @@ impl AppWindow {
                     "chat_started",
                     json!({"chat": chat, "folder": start.folder}),
                 );
-                self.status = lang::say("hazır", "ready").into();
+                self.status.clear();
                 self.hub.ask(ToHub::KeepLast(faustian_app::last::Last {
                     chat,
                     account: start.account,
@@ -1060,6 +1071,7 @@ impl AppWindow {
             PaneApp::Hide(chat) => {
                 if self.chat.as_ref().is_some_and(|c| c.chat == chat) {
                     self.chat = None;
+                    self.shown = None;
                     report("chat_hidden", json!({"ms": ms(self.started), "chat": chat}));
                 }
             }
@@ -1204,6 +1216,9 @@ impl AppWindow {
     }
 
     fn open_chat(&mut self, chat_key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The top bar's crumb: the hub thread reads the chat's project and branch.
+        self.shown = None;
+        self.hub.ask(ToHub::Shown(chat_key.to_string()));
         if let Some(page) = Self::chat_page(chat_key, None, window, cx) {
             let (to_pane, page_rx) = tmpsc::unbounded_channel();
             let (post, posts) = tmpsc::unbounded_channel();
@@ -1221,7 +1236,7 @@ impl AppWindow {
                 posts,
                 seen: Seen::default(),
             });
-            self.status = lang::say("sohbet", "chat").into();
+            self.status.clear();
             // The island shows another page: what the old one said about focus is gone.
             self.focus_state.page_changed();
         }
@@ -1369,7 +1384,7 @@ impl AppWindow {
             "island_retried",
             json!({"ms": ms(self.started), "island": kind}),
         );
-        self.status = lang::say("yükleniyor", "loading").into();
+        self.status.clear();
         self.open_again(kind, window, cx);
     }
 
@@ -1703,9 +1718,29 @@ impl Render for AppWindow {
         // The ring on a stop of the top bar once the keyboard moved focus, not before (the
         // window starts on the title) and not after a click.
         let keyed = self.focus_state.keyed;
-        let ring = move |own: u32| if keyed { FOCUS_RING } else { own };
-        // Drawn with a chat open too: each starts a new chat with its account, beside the
-        // app's name.
+        let ring = move |own: gpui::Rgba| if keyed { rgb(FOCUS_RING) } else { own };
+        let title_text = self
+            .shown
+            .as_ref()
+            .map_or_else(|| "Faustian".to_string(), |s| s.project.clone());
+        let mark = self.shown.as_ref().map(|s| {
+            // The design's `.mark`: 18 px, its letter in `--bg-0` on the project's colour.
+            div()
+                .size(px(18.0))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.0))
+                .bg(tok(faustian_app::crumb::color(&s.project)))
+                .text_color(tok(T.bg_0))
+                .text_size(px(10.0))
+                .font_weight(FontWeight::BOLD)
+                .child(faustian_app::crumb::mark(&s.project))
+        });
+        let branch = self.shown.as_ref().and_then(|s| s.branch.clone());
+        // Drawn with a chat open too: each starts a new chat with its account, at the bar's
+        // right (the design's buttons there, `.btn ghost sm`).
         let buttons: Vec<_> = ids
             .into_iter()
             .zip(stops)
@@ -1714,13 +1749,18 @@ impl Render for AppWindow {
                 let test_id = format!("app.button.account-{id}");
                 drive::tag(div(), test_id, &text)
                     .track_focus(&stop)
+                    .h(px(24.0))
+                    .flex()
+                    .items_center()
                     .px_2()
-                    .py_0p5()
                     .rounded_md()
                     .border_1()
-                    .border_color(rgb(BUTTON_EDGE))
-                    .focus(move |style| style.border_color(rgb(ring(BUTTON_EDGE))))
-                    .bg(rgb(BUTTON_BG))
+                    .border_color(tok(T.line_2))
+                    .focus(move |style| style.border_color(ring(tok(T.line_2))))
+                    .bg(tok(T.bg_3))
+                    .hover(|style| style.bg(tok(T.bg_4)))
+                    .text_xs()
+                    .text_color(tok(T.tx_1))
                     .cursor_pointer()
                     .child(text)
                     .on_mouse_down(
@@ -1774,7 +1814,7 @@ impl Render for AppWindow {
                         .rounded_md()
                         .border_1()
                         .border_color(rgb(0x5a2f33))
-                        .focus(move |style| style.border_color(rgb(ring(0x5a2f33))))
+                        .focus(move |style| style.border_color(ring(rgb(0x5a2f33))))
                         .bg(rgb(0x5a2f33))
                         .text_color(rgb(0xf2f2f2))
                         .cursor_pointer()
@@ -1886,9 +1926,9 @@ impl Render for AppWindow {
                         12.0
                     }))
                     .pr_3()
-                    .bg(rgb(TOP_BAR_BG))
+                    .bg(tok(T.bg_0))
                     .border_b_1()
-                    .border_color(rgb(TOP_BAR_LINE))
+                    .border_color(tok(T.line_1))
                     // macOS: the top bar is the title bar, so it moves the window, and a double
                     // click does what the system's setting says (zoom or minimize).
                     .on_mouse_down(MouseButton::Left, |e, window, _| {
@@ -1905,33 +1945,55 @@ impl Render for AppWindow {
                             .flex()
                             .items_center()
                             .gap_2()
+                            .min_w_0()
                             .text_sm()
                             .child(
                                 // The top bar's first stop: Tab and F6 land here from the
-                                // island when no button is drawn.
-                                drive::tag(div(), "app.label.title".into(), "Faustian")
+                                // island when no button is drawn. The shown chat's project
+                                // with its mark (the design's `.proj`; no menu yet, so no
+                                // chevron), else the app's name.
+                                drive::tag(div(), "app.label.title".into(), &title_text)
                                     .track_focus(&title)
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
                                     .px_1()
                                     .rounded_md()
                                     .border_1()
-                                    .border_color(rgb(TOP_BAR_BG))
-                                    .focus(move |style| style.border_color(rgb(ring(TOP_BAR_BG))))
+                                    .border_color(tok(T.bg_0))
+                                    .focus(move |style| style.border_color(ring(tok(T.bg_0))))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Faustian"),
+                                    .text_color(tok(T.tx_1))
+                                    .children(mark)
+                                    .child(title_text.clone()),
                             )
-                            .children(buttons),
+                            .children(branch.map(|b| {
+                                // The design's `.crumb`: the branch, `--tx-2` medium.
+                                drive::tag(div(), "app.label.branch".into(), &b)
+                                    .text_xs()
+                                    .text_color(tok(T.tx_2))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(b.clone())
+                            })),
                     )
                     .child(
                         div()
                             .flex()
+                            .flex_none()
+                            .items_center()
                             .gap_3()
                             .text_xs()
-                            .text_color(rgb(TOP_BAR_DIM))
+                            .text_color(tok(T.tx_3))
+                            .children(
+                                (!self.status.is_empty()).then(|| {
+                                    div().text_color(tok(T.tx_2)).child(self.status.clone())
+                                }),
+                            )
                             .child({
                                 let text = hub::status_text(self.hub_state.as_ref());
                                 drive::tag(div(), "app.label.hub".into(), &text).child(text)
                             })
-                            .child(self.status.clone()),
+                            .child(div().flex().gap_1().children(buttons)),
                     ),
             )
             .children(failure)

@@ -76,6 +76,7 @@ fa-island-host = { path = "../fa-island-host" }
 fa-island-proto = { path = "../fa-island-proto" }
 fa-islands = { path = "../fa-islands" }
 faustian-hub-client = { path = "../faustian-hub-client" }
+faustian-tokens = { path = "../faustian-tokens" }
 faustian-hub-life = { path = "../faustian-hub-life" }
 faustian-link = { path = "../faustian-link" }
 faustian-proto = { path = "../faustian-proto" }

@@ -48,6 +48,11 @@ pub enum FromHub {
     NothingToReopen,
     /// [`ToHub::Close`] is done: the hub was asked to stop if idle, the connection closed.
     Closed,
+    /// [`ToHub::Shown`]: the chat's project and branch (none when the hub does not list it).
+    Shown {
+        chat: String,
+        shown: Option<crate::crumb::Shown>,
+    },
 }
 
 /// What the window asks of the hub thread.
@@ -91,6 +96,9 @@ pub enum ToHub {
     /// How many agents are at work (`hub.status`'s `working`), on `reply`; none is sent when
     /// the hub does not answer.
     Working(mpsc::Sender<usize>),
+    /// This chat is shown: its project and branch for the top bar (`chats.list`'s row, its
+    /// folder's git head), answered with [`FromHub::Shown`].
+    Shown(String),
 }
 
 /// Asks the hub thread how many agents are at work, from any thread (the macOS terminate
@@ -387,6 +395,17 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &WindowTx) {
                 let n = status["working"].as_u64().unwrap_or(0);
                 let _ = reply.send(usize::try_from(n).unwrap_or(usize::MAX));
             }
+        }
+        ToHub::Shown(chat) => {
+            let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+            let shown = match app.hub().call_raw("chats.list", json!({})).await {
+                Ok(chats) => chats.as_array().and_then(|rows| {
+                    let row = rows.iter().find(|r| r["key"] == chat.as_str())?;
+                    crate::crumb::shown(row, home.as_deref())
+                }),
+                Err(_) => None,
+            };
+            let _ = tx.send(FromHub::Shown { chat, shown });
         }
         // The ask loop handles them.
         ToHub::Close | ToHub::CloseStopping => {}

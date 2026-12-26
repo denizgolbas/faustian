@@ -29,6 +29,7 @@ macro_rules! errln {
 }
 
 pub mod chat;
+pub mod crumb;
 pub mod focus;
 pub mod hub;
 pub mod lang;
