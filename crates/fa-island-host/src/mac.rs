@@ -158,6 +158,9 @@ impl Island {
                     break;
                 };
                 if !locked(&waiting).waited() {
+                    if locked(&waiting).gave_up() {
+                        errln!("fa-island-host: the page still did not start; it is left empty");
+                    }
                     break;
                 }
                 let n = locked(&waiting).restarts();
@@ -188,6 +191,12 @@ impl Island {
     /// stderr.
     pub fn restarts(&self) -> u32 {
         locked(&self.watch).restarts()
+    }
+
+    /// The page was loaded again as often as the host does and still did not start: its pane
+    /// stays empty. The window should tell its user ([`StartWatch::gave_up`]).
+    pub fn gave_up(&self) -> bool {
+        locked(&self.watch).gave_up()
     }
 
     /// TEST ONLY: what the engine's drag handler does when `paths` are dropped at `x`, `y`
