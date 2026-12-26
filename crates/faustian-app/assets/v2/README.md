@@ -88,6 +88,25 @@ again. v2 itself (`main`) is not touched.
   work), "son okuma HH:MM" when the use its bars show (`usageSeen`, what the account's agents
   last said of its rate limit) was said more than 10 minutes ago. The bars cannot say how old
   they are.
+- `areas/ajanlar.js` and `.css`, the new agent dialog is design/'s (`design/app/screens/
+  yeni-ajan.js`): its head ("Yeni ajan ⌘N", "Proje" with the folders, "Ev klasörü" and "Klasör
+  seç… ⌘O" in its list, "Kapat"), "Görev", then the fields "Araç", "Hesap", "Model", "Efor", "Kip"
+  (each a button whose list picks; "otomatik" where Faustian picked: the tool of the account
+  picked, the account the hub names `best` else the first signed in and not at its limit) and
+  "Çalıştığı yer" ("Bu bilgisayarda", this computer's name in its title), v2's "Ekip", and for a
+  git folder the four worktree cards ("Otomatik": a new worktree when the folder has open
+  chats, else the folder; "Aynı klasör"; "Yeni worktree", the hub naming its branch; "Var olan
+  worktree", the hub's worktrees of the repository, one picked to work in). The foot says what
+  will be used ("Kullanılacak: …") or what stands in the way; "İptal Esc", "Başlat ⌘↵". v2's
+  account cards are the "Hesap" list's choices, with their bars. Not drawn, as nothing does them:
+  design's container, "@"/"#" in the task, naming the new branch; "Düzenlemeleri onayla" and
+  "Otomatik" as modes (the hub starts in neither); "İş olarak kaydet". `newStart` says
+  `worktree: true` (v2 sent a branch name); the folders read again as the dialog opens come as
+  `newPlaces`. A pick in a list, or Escape, puts focus back on its button.
+- `shell/chat-skin.js`, the mode button's name when the agent names no mode, its title and the
+  menu's heading: design/'s word "Kip" (v2: "Çalışma şekli").
+- `areas/ajanlar.js`, a row stopped at its limit: its line ("Limit doldu · yarın 18:00'de
+  açılır") goes on a second line rather than end in "…".
 - `chat.js`, a permission question's card says its tool's kind (`data-kind`, the hub's
   `toolKind`), and `shell/chat-skin.css` puts the "$" before its input only for a command
   (`execute`), a "›" before any other (the box's label, the button that opens it, keeps a size
