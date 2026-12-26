@@ -5,3 +5,5 @@
 {"at":"2026-12-26T21:00:00Z","item":"srgfc4","event":"pr","pr":430,"note":"outcome not_started"}
 {"at":"2026-12-26T22:00:00Z","item":"srgfc4","event":"pr","pr":438,"note":"places.list worktrees"}
 {"at":"2026-12-26T23:00:00Z","item":"srgfc4","event":"pr","pr":442,"note":"handover with a summary"}
+{"at":"2026-12-27T00:30:00Z","item":"srgfc4","event":"pr","pr":449,"note":"attachments"}
+{"at":"2026-12-27T01:30:00Z","item":"srgfc4","event":"pr","pr":453,"note":"forget removes kept images"}
