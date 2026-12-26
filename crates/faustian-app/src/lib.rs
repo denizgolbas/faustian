@@ -24,6 +24,24 @@ pub const TOP_BAR_HEIGHT: f32 = 40.0;
 /// quits after this.
 pub const HIDDEN_DEFAULT_EXIT: Duration = Duration::from_secs(30);
 
+/// How long past its quit timer a run that has not ended is ended anyway ([`exit_backstop`]).
+pub const BACKSTOP_GRACE: Duration = Duration::from_secs(5);
+
+/// The quit timer's backstop, on a thread of its own: `exit` runs `at` from now unless the
+/// process has ended by then. The app's own timer runs on GPUI's run loop, so a run whose loop
+/// never starts (AppKit's launch does not finish) or whose quit hangs would stay, hidden,
+/// without it.
+pub fn exit_backstop(at: Duration, exit: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .name("exit-backstop".into())
+        .spawn(move || {
+            std::thread::sleep(at);
+            exit();
+        })
+        .map(drop)
+        .unwrap_or_else(|e| eprintln!("exit backstop: {e}"));
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub struct Args {
     /// Never show or focus the window (checks on a desk machine: nothing comes to the front).
@@ -142,6 +160,16 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn the_exit_backstop_ends_a_run_its_loop_did_not() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let asked = std::time::Instant::now();
+        exit_backstop(Duration::from_millis(50), move || tx.send(()).unwrap());
+        rx.recv_timeout(Duration::from_secs(10))
+            .expect("the backstop did not run");
+        assert!(asked.elapsed() >= Duration::from_millis(50));
     }
 
     #[test]
