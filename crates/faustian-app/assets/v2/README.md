@@ -38,3 +38,7 @@ again. v2 itself (`main`) is not touched.
   with no "Devam et"; before it, such a chat fell through to "Hata". #444
 - `shell/shell.js`: `OUTCOME_TAG.not_started` (`['err', 'BAŞLAMADI']`), the card's tag for it;
   `isBusy` counts `not_started` like `limit`. #444
+- `shell/areas/ajanlar.js`, `openNew` and the dialog's "Ekip" row: the switch is off when the
+  dialog opens (`nw.team` false; v2 had it on), and its line says what it gives: "Bu ajan diğer
+  ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir." (without "kendi
+  klasöründe yardımcı ajan başlatabilir" when helpers may not be started). #515

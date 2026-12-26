@@ -723,15 +723,16 @@ impl ShellPane {
 
     /// `agent.start` for the app (its own buttons): nothing when one is already starting.
     pub fn start_agent(&mut self, s: Start) -> Vec<Out> {
-        self.start_from(s, false, Vec::new())
+        self.start_from(s, false, Vec::new(), false)
     }
 
-    fn start_from(&mut self, s: Start, dialog: bool, images: Vec<String>) -> Vec<Out> {
-        self.start_on(s, dialog, None, None, None, false, images)
+    fn start_from(&mut self, s: Start, dialog: bool, images: Vec<String>, team: bool) -> Vec<Out> {
+        self.start_on(s, dialog, None, None, None, false, images, team)
     }
 
     /// [`Self::start_from`] on a model, reasoning level or mode picked in the dialog, or in a new
     /// worktree of the folder's repository; `images`, the dialog's, go with the first message.
+    /// `team`: the dialog's "Ekip" was on (`agent.start {team: true}`; off by default).
     #[allow(clippy::too_many_arguments)]
     fn start_on(
         &mut self,
@@ -742,6 +743,7 @@ impl ShellPane {
         mode: Option<String>,
         worktree: bool,
         images: Vec<String>,
+        team: bool,
     ) -> Vec<Out> {
         if self.starting {
             return match dialog {
@@ -778,6 +780,9 @@ impl ShellPane {
         if worktree {
             args["worktree"] = json!(true);
         }
+        if team {
+            args["team"] = json!(true);
+        }
         let tokens: Vec<&str> = images.iter().map(String::as_str).collect();
         let files = self.attachments.get(&tokens);
         if !files.is_empty() {
@@ -813,6 +818,7 @@ impl ShellPane {
             ("shell.pageMsg", Some("v2")) => state::dialog_images(&b["msg"]),
             _ => Vec::new(),
         };
+        let team = env.t == "shell.pageMsg" && b["page"] == "v2" && state::dialog_team(&b["msg"]);
         let ask = match (env.t.as_str(), b["page"].as_str()) {
             ("shell.openChat", _) => match b["chat"].as_str() {
                 Some(chat) if !chat.is_empty() => Ask::Show(chat.to_string()),
@@ -880,14 +886,14 @@ impl ShellPane {
                 self.dialog_open = false;
                 vec![]
             }
-            Ask::Start(s) => self.start_from(s, true, images),
+            Ask::Start(s) => self.start_from(s, true, images, team),
             Ask::StartWith {
                 start,
                 model,
                 level,
                 mode,
                 worktree,
-            } => self.start_on(start, true, model, level, mode, worktree, images),
+            } => self.start_on(start, true, model, level, mode, worktree, images, team),
             Ask::Close { chat, stop } => self.close(&chat, stop),
             Ask::Forget(chat) => self.forget(&self.key_of(&chat)),
             Ask::Rename { chat, nickname } => self.rename(&self.key_of(&chat), &nickname),

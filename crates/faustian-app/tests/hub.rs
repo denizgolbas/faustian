@@ -292,3 +292,66 @@ fn an_app_closing_while_it_redials_starts_no_hub_behind_it() {
     drop(silent);
     no_hub_comes(&s, Some(old), Duration::from_secs(3));
 }
+
+/// A team chat's MCP server is this executable with `mcp` (the hub runs from it and gives it
+/// as itself). Nothing else of the app runs there: without the team token it says so on stderr
+/// and exits 2 at once, with nothing on stdout (no window waits for a close); with one, stdout
+/// carries the protocol's answers only.
+#[test]
+fn the_apps_mcp_is_the_team_server_and_nothing_else() {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    let s = Scratch::new();
+    let app = || {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_faustian-app"));
+        c.arg("mcp")
+            .env("HOME", s.dir.path())
+            .env("USERPROFILE", s.dir.path())
+            .env("FAUSTIAN_HOME", s.dir.path().join("root"))
+            .env_remove("FAUSTIAN_TEAM_ADDRESS")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        c
+    };
+    let out = app().env_remove("FAUSTIAN_TEAM_TOKEN").output().unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("no team token"),
+        "{out:?}"
+    );
+
+    let mut child = app().env("FAUSTIAN_TEAM_TOKEN", "t").spawn().unwrap();
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        writeln!(
+            stdin,
+            r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18"}}}}"#
+        )
+        .unwrap();
+        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":2,"method":"tools/list"}}"#).unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let lines: Vec<serde_json::Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("not the protocol: {l:?} {e}")))
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(
+        lines[0]["result"]["serverInfo"]["name"], "faustian",
+        "{lines:?}"
+    );
+    let tools: Vec<&str> = lines[1]["result"]["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(
+        tools,
+        ["list_chats", "read_chat", "send_message", "start_agent"],
+        "{lines:?}"
+    );
+}
