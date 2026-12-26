@@ -5,8 +5,15 @@
 //! frame and the one before it.
 //!
 //! A frame is **over** when it was late (more than 1.5 frame limits after the one before: a
-//! missed display refresh) and more than [`FRAME_LIMIT`] of that interval was island work. Both
-//! parts matter on Windows: wry pumps the message loop while WebView2 creates a view, so GPUI
+//! missed display refresh), more than [`FRAME_LIMIT`] of that interval was island work, and
+//! it would not have been late without that work: the interval less the island work is no
+//! more than a late frame's. The last part is what "from island work" means. A machine that
+//! stalls by itself stretches the wall-clock time of whatever is running: on a Windows
+//! runner one frame took 89.9 ms with a 16.6 ms message handler in it (run 51920105899, the
+//! only red check of that scene). It was 73 ms late before the handler is counted, so the
+//! machine made it late, not the islands. Such frames are counted (`frames_late_anyway`), so
+//! that they do not vanish; a 30 ms call in a frame that is otherwise on time is over as
+//! before. The first two parts matter on Windows: wry pumps the message loop while WebView2 creates a view, so GPUI
 //! may keep drawing on time in the middle of a long call; such a frame is not delayed by the
 //! call although the call covers its whole interval. Late frames with less island work than
 //! the limit are counted too (`frames_late`), as context: something else made them late.
@@ -130,8 +137,12 @@ impl Histogram {
 pub struct Report {
     pub frames: u64,
     pub limit_ms: f64,
-    /// Late frames whose island work was over the limit.
+    /// Late frames whose island work was over the limit and that would have been on time
+    /// without it.
     pub frames_over: u64,
+    /// Late frames whose island work was over the limit, but that would have been late
+    /// without it too: the machine's own delay, counted and not judged.
+    pub frames_late_anyway: u64,
     /// Late frames, whatever made them late.
     pub frames_late: u64,
     /// The frames island calls covered for more than the limit: only these can be over.
@@ -162,6 +173,7 @@ pub struct Watchdog {
     /// Calls that ended since the last frame: (name, start, end).
     done: Vec<(&'static str, Instant, Instant)>,
     frames_over: u64,
+    frames_late_anyway: u64,
     frames_late: u64,
     worst: Duration,
     worst_call: Option<(&'static str, Duration)>,
@@ -198,6 +210,7 @@ impl Watchdog {
             depth: 0,
             done: Vec::new(),
             frames_over: 0,
+            frames_late_anyway: 0,
             frames_late: 0,
             worst: Duration::ZERO,
             worst_call: None,
@@ -306,7 +319,11 @@ impl Watchdog {
                 self.otherwise.add(interval, late);
             }
         }
-        if late && work > self.limit {
+        // Late without the island work too: the machine's delay, not the islands'.
+        let anyway = interval.is_some_and(|i| i.saturating_sub(work) > self.late);
+        if late && work > self.limit && anyway {
+            self.frames_late_anyway += 1;
+        } else if late && work > self.limit {
             self.frames_over += 1;
             if self.over.len() < KEEP {
                 self.over.push(OverFrame {
@@ -328,6 +345,7 @@ impl Watchdog {
             frames: self.frames,
             limit_ms: ms(self.limit),
             frames_over: self.frames_over,
+            frames_late_anyway: self.frames_late_anyway,
             frames_late: self.frames_late,
             covered: self.covered.stats(),
             rest: self.rest.stats(),
@@ -453,6 +471,42 @@ mod tests {
             r.over.iter().map(|o| o.interval_ms).collect::<Vec<_>>(),
             [33.0, 60.0]
         );
+    }
+
+    /// A frame the machine made late is not over because island work happened to run in it:
+    /// 89.9 ms with a 16.6 ms handler (a Windows runner, run 51920105899) was 73 ms late
+    /// before the handler is counted. It is counted apart. A 30 ms call in a frame that is
+    /// otherwise on time is over as ever, and so is a call that fills a long frame.
+    #[test]
+    fn a_frame_late_without_its_island_work_is_the_machines_not_the_islands() {
+        let t0 = Instant::now();
+        let us = |micros: u64| t0 + Duration::from_micros(micros);
+        let mut w = Watchdog::default();
+        w.frame_at(t0);
+        // The runner's stall: 89.9 ms, with a 16.6 ms `ipc` in it.
+        w.begin("ipc", us(60_000));
+        w.end(us(76_600));
+        w.frame_at(us(89_900));
+        // A slow post: 30 ms of a 46 ms frame.
+        w.begin("post", us(90_000));
+        w.end(us(120_000));
+        w.frame_at(us(135_900));
+        // A creation that holds the thread: 300 ms of a 310 ms frame.
+        w.begin("create", us(136_000));
+        w.end(us(436_000));
+        w.frame_at(us(445_900));
+        let r = w.report();
+        assert_eq!(r.frames_late, 3);
+        assert_eq!(r.frames_late_anyway, 1, "{r:?}");
+        assert_eq!(r.frames_over, 2, "{r:?}");
+        let over: Vec<(f64, &str)> = r
+            .over
+            .iter()
+            .map(|o| (o.island_ms, o.calls[0].0.as_str()))
+            .collect();
+        assert_eq!(over, [(30.0, "post"), (300.0, "create")]);
+        // The stalled frame is still among the frames a call covered, and late.
+        assert_eq!((r.covered.frames, r.covered.late), (3, 3));
     }
 
     /// A wait is not island work: late frames drawn while a web view is made on another
