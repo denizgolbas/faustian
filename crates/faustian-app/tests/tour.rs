@@ -2197,6 +2197,28 @@ fn not_signed_in(w: &Words) {
             )?,
             json!([false, false, true])
         );
+
+        // The folder has been seen by Claude Code (run with it once, not signed in): the next
+        // try's notice says to type /login once it is open.
+        std::fs::write(
+            s.home().join("accounts/claude/.claude.json"),
+            r#"{"hasCompletedOnboarding": true}"#,
+        )
+        .unwrap();
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "merhaba"}),
+        )?;
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        assert_eq!(d.chat(&press("Enter", "Enter", ""))?, true);
+        d.call(
+            "island.wait_for",
+            json!({"island": "chat", "selector": "#log",
+                "until": "const n = [...document.querySelectorAll('#log > .notice.fa-failed')].pop(); \
+                  return n && n.textContent.includes('/login') ? n.textContent : null;",
+                "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("the notice of a seen folder does not say /login: {e}"))?;
         Ok(())
     });
 }
