@@ -71,9 +71,10 @@ jobs:
           key: review-ledger
       # schema.yml runs the same check, but not for a change to the reader crate alone, and
       # generated.rs lives there. Linux only: a Windows checkout may hold these files with CRLF.
-      - name: generated files match schema/ (cargo xtask schema --check)
+      # --no-golden: the golden cases need v2 checked out; schema.yml checks them.
+      - name: generated files match schema/ (cargo xtask schema --check --no-golden)
         if: runner.os == 'Linux'
-        run: cargo xtask schema --check
+        run: cargo xtask schema --check --no-golden
       - name: the fixtures are what the writer makes today
         run: node hub/review-ledger/tools/fixtures.js --check
       - name: the writer (hub/review-ledger)
