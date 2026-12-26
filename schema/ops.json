@@ -1006,7 +1006,7 @@
           },
           "nickname": {
             "type": "string",
-            "description": "The chat's name (Chat N by default).",
+            "description": "The chat's name (Chat N by default; Sohbet N in a hub started with FAUSTIAN_LANG=tr).",
             "maxLength": 200
           },
           "model": {
@@ -2072,7 +2072,7 @@
           },
           "nickname": {
             "type": "string",
-            "description": "The new chat's nickname (Chat N when not given).",
+            "description": "The new chat's nickname (Chat N when not given; Sohbet N in a hub started with FAUSTIAN_LANG=tr).",
             "maxLength": 10000
           },
           "way": {

@@ -6,7 +6,8 @@
 //!   agent is at work; else `{stopping: false, clients, working}` and the idle rule ends it later
 //! - `agent.start {account, folder, prompt?, nickname?, model?, effort?, mode?, worktree?,
 //!   team?}` → `{chat, nickname, state, folder?, branch?}`: a new chat
-//!   (named `Chat N` when no nickname is given; one another chat has is refused), in a new git
+//!   (named `Chat N` when no nickname is given, `Sohbet N` in a hub started with
+//!   `FAUSTIAN_LANG=tr`; one another chat has is refused), in a new git
 //!   worktree of the folder's repository with `worktree: true` ([`crate::worktree`]; its folder
 //!   and branch are in the answer); with `team: true` its agent gets the team tools (saved
 //!   with the chat; [`crate::team`]); the agent starts in the background (ACP
@@ -347,6 +348,8 @@ struct Entry {
 pub struct Hub {
     root: PathBuf,
     epoch: u64,
+    /// A new chat's name without a nickname, before its number ([`chat_word`]).
+    chat_word: &'static str,
     chats: Mutex<BTreeMap<String, Entry>>,
     next_chat: AtomicU64,
     next_sub: AtomicU64,
@@ -518,6 +521,20 @@ fn setup_needed(root: &Path, signed_in: bool) -> Option<Notice> {
 /// A test with the stand-in agent sets this to "1" to have the sign-in looked at all the same
 /// ([`sign_in_needed`]).
 pub const TEST_SIGN_IN_ENV: &str = "FAUSTIAN_TEST_SIGN_IN";
+
+/// The user's language, as the app that starts the hub gives it (`tr`, `en`): a new chat is named
+/// in it, once, as it is kept (a chat named before keeps its name).
+pub const LANG_ENV: &str = "FAUSTIAN_LANG";
+
+/// A new chat's name before its number in `lang` ([`LANG_ENV`]): `Sohbet` in Turkish, else
+/// `Chat`.
+fn chat_word(lang: Option<&str>) -> &'static str {
+    if lang.is_some_and(|l| l.trim().to_ascii_lowercase().starts_with("tr")) {
+        "Sohbet"
+    } else {
+        "Chat"
+    }
+}
 
 /// The accounts signed in now, by their ids.
 fn signed_in(root: &Path) -> std::collections::BTreeSet<String> {
@@ -1150,6 +1167,7 @@ impl Hub {
         Arc::new_cyclic(|me| Hub {
             root: root.to_path_buf(),
             epoch,
+            chat_word: chat_word(std::env::var(LANG_ENV).ok().as_deref()),
             chats: Mutex::new(BTreeMap::new()),
             next_chat: AtomicU64::new(0),
             next_sub: AtomicU64::new(0),
@@ -1526,7 +1544,7 @@ impl Hub {
             .as_ref()
             .map_or_else(|| folder.to_string(), |m| m.folder.to_string_lossy().into());
         let key = format!("hub:{n}");
-        let nickname = nickname.map_or_else(|| format!("Chat {n}"), str::to_string);
+        let nickname = nickname.map_or_else(|| format!("{} {n}", self.chat_word), str::to_string);
         let mut chat = Chat::new(
             key.clone(),
             nickname.clone(),
@@ -3828,6 +3846,22 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `FAUSTIAN_LANG` as the app gives it (`tr`), or as a locale names it: Turkish names a new
+    /// chat `Sohbet`, anything else or nothing `Chat`.
+    #[test]
+    fn a_new_chat_is_named_in_the_hubs_language() {
+        for (lang, word) in [
+            (Some("tr"), "Sohbet"),
+            (Some("tr_TR.UTF-8"), "Sohbet"),
+            (Some(" TR "), "Sohbet"),
+            (Some("en"), "Chat"),
+            (Some(""), "Chat"),
+            (None, "Chat"),
+        ] {
+            assert_eq!(chat_word(lang), word, "{lang:?}");
+        }
+    }
 
     /// An agent that did not start: what kind of failure, beside its raw error.
     #[test]
