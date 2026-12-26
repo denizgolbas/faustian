@@ -59,7 +59,8 @@ fn an_account_that_is_not_signed_in_says_how_to_sign_in() {
     assert_eq!(out.status.code(), Some(1), "the chat failed: {err}");
     assert!(err.contains("is not signed in"), "{err}");
     assert!(err.contains("CLAUDE_CONFIG_DIR"), "{err}");
-    assert!(err.contains("/login"), "{err}");
+    // A fresh folder: Claude Code opens on its sign-in by itself, nothing to type in it.
+    assert!(!err.contains("/login"), "{err}");
     assert!(
         !err.contains("npm install") && !err.contains("claude.ai/install"),
         "the sign-in's command alone: {err}"

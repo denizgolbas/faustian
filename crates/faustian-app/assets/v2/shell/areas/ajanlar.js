@@ -1172,6 +1172,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   function startNew() {
     if (!nw || nw.busy) { return; }
     if (!nw.account) { nw.error = 'Bir hesap seç.'; drawNew(); return; }
+    const lacks = nw.data.accounts.find((a) => a.id === nw.account);
+    if (nw.where === 'here' && lacks && lacks.setup) { nw.error = ''; drawNew(); return; }
     if (nw.where === 'here' && signedOut(nw.data.accounts.find((a) => a.id === nw.account))) { nw.error = 'Bu hesabın oturumu kapalı: önce giriş yap.'; drawNew(); return; }
     nw.busy = true;
     nw.error = '';
@@ -1391,12 +1393,14 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const name = el('span', 'faint nm');
     name.append(document.createTextNode('Ajanın adı: '), b(D.nickname));
     // A signed-out account starts nothing: the dialog offers its sign-in (the Accounts panel's) instead.
-    const out = nw.where === 'here' && signedOut(account);
-    const go = out ? btn('Giriş yap', 'primary', () => post({ op: 'newSignIn', account: account.id })) : btn('', 'primary', startNew);
-    if (!out) { go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘⏎' : 'Ctrl+⏎')])); }
+    // What this computer still lacks for it comes first (`setup`): the step, and a look again.
+    const need = nw.where === 'here' && account && account.setup ? account.setup : null;
+    const out = !need && nw.where === 'here' && signedOut(account);
+    const go = need ? btn('Yeniden denetle', 'primary', () => post({ op: 'newSetupCheck' })) : out ? btn('Giriş yap', 'primary', () => post({ op: 'newSignIn', account: account.id })) : btn('', 'primary', startNew);
+    if (!out && !need) { go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘⏎' : 'Ctrl+⏎')])); }
     go.disabled = nw.busy || !nw.account;
     foot.append(job, el('span', 'grow'));
-    if (nw.error) { foot.append(el('span', 'err', nw.error)); } else if (out) { foot.append(el('span', 'err', 'Bu hesabın oturumu kapalı.')); }
+    if (nw.error) { foot.append(el('span', 'err', nw.error)); } else if (need) { const st = el('div', 'err fa-setup-step', need.text); if (need.command) { st.append(el('pre', 'fa-cmd', need.command)); } foot.append(st); } else if (out) { foot.append(el('span', 'err', 'Bu hesabın oturumu kapalı.')); }
     foot.append(name, btn('Vazgeç', '', closeNew), go);
     modal.append(foot);
     const keep = document.activeElement && scrim.contains(document.activeElement) ? document.activeElement.className : '';

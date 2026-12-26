@@ -534,6 +534,19 @@ struct Words {
     ready: &'static str,
     /// In the notice of an account that is not signed in.
     signed_out: &'static str,
+    /// How the notices of what is still to install begin (the `claude` command, Node.js, the
+    /// adapter), and how each ends.
+    setup: [&'static str; 3],
+    again: &'static str,
+    /// How the notice of a chat another agent of the team started begins.
+    started: &'static str,
+    /// A notice's command's copy button, as a reader hears it, and what it says once it copied.
+    copy_command: &'static str,
+    copied: &'static str,
+    /// The sign-in notice of a fresh account folder: Claude Code opens on its sign-in.
+    opens_sign_in: &'static str,
+    /// How the notice of an adapter of another version (0.100.0) begins.
+    old_adapter: &'static str,
 }
 
 const TR: Words = Words {
@@ -563,9 +576,20 @@ const TR: Words = Words {
     not_kept: " saklanamadı: ",
     held: "Gönderilmedi",
     send_now: "Şimdi gönder",
-    lost: "hub: bağlantı koptu, yeniden bağlanıyor…",
-    ready: "hub: hazır",
+    lost: "hizmet: bağlantı koptu, yeniden bağlanıyor…",
+    ready: "hizmet: hazır",
     signed_out: "henüz giriş yapmamış",
+    setup: [
+        "Claude Code (`claude` komutu) kurulu değil; giriş için gerekli.",
+        "Node.js (`node`) bulunamadı; Claude Code'un bağdaştırıcısı onunla çalışıyor.",
+        "Claude Code'un ACP bağdaştırıcısı kurulu değil.",
+    ],
+    again: "Sonra mesajını yeniden gönder.",
+    started: "Bu sohbeti Chat 1 başlattı",
+    copy_command: "Komutu kopyala",
+    copied: "Kopyalandı",
+    opens_sign_in: "Claude giriş ekranını açar.",
+    old_adapter: "Claude Code'un kurulu ACP bağdaştırıcısı 0.100.0 sürümünde;",
 };
 
 const EN: Words = Words {
@@ -595,9 +619,20 @@ const EN: Words = Words {
     not_kept: " could not be kept: ",
     held: "Not sent",
     send_now: "Send now",
-    lost: "hub: the connection dropped, connecting again…",
-    ready: "hub: ready",
+    lost: "service: the connection dropped, connecting again…",
+    ready: "service: ready",
     signed_out: "is not signed in",
+    setup: [
+        "Claude Code (the `claude` command) is not installed; signing in needs it.",
+        "Node.js (`node`) was not found; Claude Code's adapter runs on it.",
+        "Claude Code's ACP adapter is not installed.",
+    ],
+    again: "Then send your message again.",
+    started: "Chat 1 started this chat",
+    copy_command: "Copy the command",
+    copied: "Copied",
+    opens_sign_in: "Claude opens on its sign-in.",
+    old_adapter: "Claude Code's ACP adapter 0.100.0 is installed;",
 };
 
 /// Waits until the hub wrote down that exactly `texts` wait in a chat (`queued` in one of
@@ -880,6 +915,17 @@ fn what_goes_wrong(w: &Words) {
         // queue still, held: it says that it was not sent, a reader is told, and its ↑ sends it
         // now (✕ would take it back). After that the next message is answered too, and a new
         // agent can be started.
+        // (The stand-in's slow answer lasts 30 s at most; on a slow machine step 5 can take
+        // longer. A message waits only behind a turn that runs: one is started again if it
+        // ended, before the message is written.)
+        if d.chat("return !!document.querySelector('#go[data-act=\"cancel\"]');")? != true {
+            d.call(
+                "island.type",
+                json!({"selector": "#input", "text": "slow please"}),
+            )?;
+            d.call("island.click", json!({"selector": "#go"}))?;
+            d.there("chat", "#go[data-act=\"cancel\"]")?;
+        }
         d.call(
             "island.type",
             json!({"selector": "#input", "text": "bekleyen"}),
@@ -1262,6 +1308,519 @@ fn handed_over_with_a_summary(w: &Words) {
     });
 }
 
+/// The owner's first hour, from a computer with nothing installed to the first answer. The
+/// first screen says what to install. They start a chat all the same and write: the chat says
+/// one thing to install at a time, in the order it is done (the `claude` command, Node.js, the
+/// adapter), each with its command alone, then how to sign in. Their message waits meanwhile,
+/// once, however often it is sent again. Signed in in a terminal, the chat starts by itself
+/// and the message is answered, once. Without a mouse on macOS, and each step said to a
+/// screen reader.
+///
+/// (The real agent's path: no stand-in is given to the hub, which looks for what an agent runs
+/// on in the test's own, empty folders. What the test "installs" as `node` is the stand-in
+/// agent's program, so the start that goes through at last has an agent that answers.)
+#[test]
+fn a_bare_computer_gets_to_its_first_answer() {
+    from_a_bare_computer(&TR);
+}
+
+#[test]
+fn an_english_users_bare_computer_gets_to_its_first_answer() {
+    from_a_bare_computer(&EN);
+}
+
+fn from_a_bare_computer(w: &Words) {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let bare = s.bare();
+    let mut env = vec![("FAUSTIAN_TEST_ACP", "")];
+    env.extend(bare.iter().map(|(k, v)| (*k, v.to_str().unwrap())));
+    let stand_in = std::path::Path::new(env!("CARGO_BIN_EXE_faustian-app-acp-stub"));
+    // The chat's state for the checks below: its notices, the one that says why it has not
+    // started, what waits, the user's messages and the agent's answers, and whether it offers
+    // to go on or to start again.
+    const CHAT_JS: &str = "const all = (q) => [...document.querySelectorAll(q)]\
+           .map((n) => n.textContent.replace(/\\s+/g, ' ').trim()); \
+         const said = (q, less) => [...document.querySelectorAll(q)].map((n) => { \
+           const c = n.cloneNode(true); \
+           for (const x of c.querySelectorAll('button, .thought' + less)) x.remove(); \
+           for (const x of c.querySelectorAll('pre')) x.before(' '); \
+           return c.textContent.replace(/\\s+/g, ' ').trim(); }); \
+         return { notices: all('#log > .notice').length, \
+           why: said('#log > .notice.fa-failed', ''), \
+           line: said('#log > .notice.fa-failed', ', pre'), waits: all('#queue .q > span'), \
+           sent: document.querySelectorAll('#log > .user').length, \
+           answers: all('#log > .step > .md'), \
+           onward: !!document.querySelector('#log > .tail.outcome, #bar .pill.restart'), \
+           alert: document.getElementById('fa-alert').textContent };";
+    // The message written (again) and sent with Enter.
+    let send = |d: &Driven| -> Result<(), String> {
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "merhaba"}),
+        )?;
+        // (Back in the message box, where Enter sends: focus may be on a notice's button.)
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        assert_eq!(
+            d.chat(&press("Enter", "Enter", ""))?,
+            true,
+            "Enter did not send"
+        );
+        Ok(())
+    };
+    driven_with(&s, &drv, Some(w.locale), &env, "quit", |d| {
+        event(d, "hub_ready", 0)?;
+        event(d, "ready", 0)?;
+
+        // 1. The first screen: what to install, each thing a step for a reader, with its
+        // command a Tab stop. (Node.js has no command on Linux, only the page that says how:
+        // no command to reach there.)
+        text_in(
+            d,
+            "shell",
+            "#root section.panel.chat > .none.fa-setup",
+            "Önce kurulum",
+        )?;
+        let needs = d.shell(
+            "return [...document.querySelectorAll('.none.fa-setup .fa-need')].map((n) => \
+               [n.dataset.what, n.getAttribute('role'), /^Adım \\d\\/3$/.test(n.getAttribute('aria-label')), \
+                !!n.querySelector('.fa-cmd[tabindex=\"0\"]')]).sort();",
+        )?;
+        assert_eq!(
+            needs,
+            json!([
+                ["adapter", "group", true, true],
+                ["claude", "group", true, true],
+                ["node", "group", true, !cfg!(target_os = "linux")]
+            ])
+        );
+        // Node.js's step says where to read how, on every system: on Linux that is all it
+        // has.
+        let node = d.shell(
+            "return document.querySelector('.none.fa-setup .fa-need[data-what=node]').textContent;",
+        )?;
+        assert!(
+            node.as_str()
+                .is_some_and(|t| t.contains("https://nodejs.org")),
+            "Node.js's step has no page to read: {node}"
+        );
+
+        // 2. A chat all the same, from the account's button in the top bar: Tab to it and
+        // Enter on macOS, where a key at a stop of the bar can be pressed in a test.
+        let t = d.last_seq()?;
+        if cfg!(target_os = "macos") {
+            assert_eq!(d.key("tab")?, true);
+            d.owner(t, "account:claude")?;
+            // The button is the window's own, in no accessibility tree: the system is asked
+            // to say it.
+            let said = event(d, "stop_said", t)?;
+            let name = if w.lang == "en" {
+                "New chat with claude, button"
+            } else {
+                "claude hesabıyla yeni sohbet, düğme"
+            };
+            assert_eq!(
+                said,
+                json!({"stop": "account:claude", "text": name, "by": "system"})
+            );
+            assert_eq!(d.key("enter")?, true);
+        } else {
+            d.call("click", json!({"test_id": "app.button.account-claude"}))?;
+        }
+        event(d, "chat_ready", t)?;
+        d.owner(t, "chat")?;
+        assert_eq!(
+            d.chat("return document.activeElement.id;")?,
+            "input",
+            "the message box does not have the keyboard"
+        );
+
+        // 3. One thing to install at a time. Each notice has its own command and none of the
+        // others', is said to a reader at once, and the row says that the chat did not start
+        // and why; nothing offers to go on with a chat that never began.
+        // What each notice must have to act on, and the others must not: a command, or for
+        // Node.js on Linux (no command there) the page that says how.
+        let node = if cfg!(target_os = "macos") {
+            "brew install node"
+        } else if cfg!(windows) {
+            "winget install"
+        } else {
+            "https://nodejs.org"
+        };
+        let marks = ["claude.ai/install", node, "npm install --prefix"];
+        for (i, what) in ["claude", "node", "adapter"].into_iter().enumerate() {
+            // (As a reader is told of it: the notice's line, and the command when it stands
+            // in a block of its own under the line; not a button beside it.)
+            text_in(d, "chat", "#log > .notice.fa-failed", w.setup[i])?;
+            let chat = d.chat(CHAT_JS)?;
+            let why = chat["why"][0].as_str().unwrap_or_default().to_string();
+            let line = chat["line"][0].as_str().unwrap_or_default();
+            // (What follows "send your message again" is the hub's to add: where it looked.)
+            assert!(
+                line.starts_with(w.setup[i]) && line.contains(w.again),
+                "{line}"
+            );
+            for (j, mark) in marks.iter().enumerate() {
+                assert!(
+                    why.contains(mark) == (i == j),
+                    "{what}'s notice and {mark}: {why}"
+                );
+            }
+            assert!(!why.contains("CLAUDE_CONFIG_DIR"), "{why}");
+            assert_eq!(chat["notices"], i + 1, "{chat}");
+            assert_eq!(chat["why"].as_array().map(Vec::len), Some(1), "{chat}");
+            assert_eq!(chat["alert"], why.as_str(), "{chat}");
+            assert_eq!(chat["onward"], false, "{chat}");
+            assert_eq!((&chat["sent"], &chat["answers"]), (&json!(0), &json!([])));
+            // The message waits from its first sending on, once.
+            let waits = if i == 0 {
+                json!([])
+            } else {
+                json!(["merhaba"])
+            };
+            assert_eq!(chat["waits"], waits, "{chat}");
+            let row = text_in(d, "shell", "#root .inbox .list > .it .l3", "Başlamadı")?;
+            assert_eq!(row, "Başlamadı · kurulum gerekli");
+            assert_eq!(
+                d.shell(
+                    "const r = document.querySelector('#root .inbox .list > .it'); \
+                     return [r.getAttribute('aria-label').includes('Başlamadı · kurulum gerekli'), \
+                       !!r.querySelector('.onward')];"
+                )?,
+                json!([true, false])
+            );
+            // The first one's command is copied from the keyboard: the button under it, named
+            // by what it copies, takes Enter (a click is the browser's Enter on a focused
+            // button), and a reader hears that it copied.
+            if i == 0 {
+                const COPY: &str = "[...document.querySelectorAll('#log > .notice.fa-failed pre.cmd button.copy')].pop()";
+                assert_eq!(
+                    d.chat(&format!(
+                        "const b = {COPY}; return b ? [b.getAttribute('aria-label'), b.tabIndex] : null;"
+                    ))?,
+                    json!([w.copy_command, 0])
+                );
+                d.chat(&format!(
+                    "const b = {COPY}; b.focus(); b.click(); return true;"
+                ))?;
+                text_in(d, "chat", "#fa-live", w.copied)?;
+
+                // The new agent dialog, opened all the same, says the same first step with its
+                // command, not how to sign in: the line is said to a reader, the command is a
+                // stop named for a reader and selected whole as it takes focus, to copy with
+                // ⌘C. Escape leaves the dialog.
+                open_dialog(d)?;
+                let step = text_in(
+                    d,
+                    "shell",
+                    ".na-modal .foot .fa-setup-step",
+                    "Claude Code kurulmalı",
+                )?;
+                let cmd = d.shell(
+                    "const f = document.querySelector('.na-modal .foot'); \
+                     const c = f.querySelector('.fa-setup-step .fa-cmd'); c.focus(); \
+                     return [c.textContent, c.tabIndex, c.getAttribute('role'), \
+                       c.getAttribute('aria-label'), String(getSelection()) === c.textContent, \
+                       [...f.querySelectorAll('button')].some((b) => b.textContent.includes('Giriş yap'))];",
+                )?;
+                assert_eq!(
+                    cmd,
+                    json!([
+                        "curl -fsSL https://claude.ai/install.sh | bash",
+                        0,
+                        "textbox",
+                        "Terminal komutu",
+                        true,
+                        false
+                    ]),
+                    "{step}"
+                );
+                text_in(d, "shell", "#fa-alert", "Claude Code kurulmalı")?;
+                assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+                d.there("shell", "body:not(:has(.na-modal:not([hidden])))")?;
+            }
+            // Installed; the message is sent (again).
+            s.install(what, stand_in);
+            send(d)?;
+        }
+
+        // 4. Everything is installed: how to sign in, with the account's command.
+        text_in(d, "chat", "#log > .notice.fa-failed", w.signed_out)?;
+        let chat = d.chat(CHAT_JS)?;
+        let why = chat["why"][0].as_str().unwrap_or_default();
+        assert!(
+            // (A fresh account folder: Claude Code opens on its sign-in by itself, nothing
+            // to type in it.)
+            why.contains("CLAUDE_CONFIG_DIR=")
+                && !why.contains("/login")
+                && why.contains(w.opens_sign_in),
+            "the notice has the command to run: {why}"
+        );
+        assert_eq!(chat["alert"], why, "{chat}");
+        assert_eq!(chat["waits"], json!(["merhaba"]), "{chat}");
+        assert_eq!(chat["onward"], false, "{chat}");
+        text_in(
+            d,
+            "shell",
+            "#root .inbox .list > .it .l3",
+            "Başlamadı · giriş gerekli",
+        )?;
+
+        // 5. Signed in, in a terminal: the chat starts by itself and the message that waited
+        // goes, once, and is answered, once. A reader hears the answer.
+        s.sign_in("claude");
+        text_in(d, "chat", "#log > .step > .md", "echo: merhaba")?;
+        text_in(d, "shell", "#root .inbox .list > .it .l3", "Bitti")?;
+        let chat = d.chat(CHAT_JS)?;
+        assert_eq!(chat["sent"], 1, "the message went more than once: {chat}");
+        assert_eq!(chat["answers"], json!(["echo: merhaba"]), "{chat}");
+        assert_eq!(chat["waits"], json!([]), "{chat}");
+        assert_eq!(chat["why"], json!([]), "{chat}");
+        let said = text_of(d, "chat", "#fa-live")?;
+        assert!(said.contains("echo: merhaba"), "{said}");
+        // The adapter installed is an older one than Faustian is tried with: the chat says so
+        // once, in the user's language, with the command that installs the one tried under
+        // it to copy (not in the line).
+        let old = d.chat(
+            "const n = [...document.querySelectorAll('#log > .notice')]\
+               .find((n) => n.textContent.includes('0.100.0')); \
+             if (!n) return null; const c = n.querySelector('pre.cmd'); \
+             const line = n.cloneNode(true); for (const x of line.querySelectorAll('pre')) x.remove(); \
+             return [line.textContent.trim(), c ? c.querySelector('code').textContent : null, \
+               !!(c && c.querySelector('button.copy'))];",
+        )?;
+        assert!(
+            old[0]
+                .as_str()
+                .is_some_and(|l| l.starts_with(w.old_adapter) && !l.contains("npm")),
+            "{old}"
+        );
+        assert!(
+            old[1]
+                .as_str()
+                .is_some_and(|c| c.starts_with("npm install --prefix")),
+            "{old}"
+        );
+        assert_eq!(old[2], true, "{old}");
+        // The first screen is gone with the chat there.
+        assert_eq!(
+            d.shell(
+                "return !!document.querySelector('#root .none.fa-setup, #root .none.fa-signin');"
+            )?,
+            false
+        );
+        no_turkish_left(d, w, "after a first start on a bare computer")?;
+        Ok(())
+    });
+}
+
+/// A team ("Ekip"), without a mouse where a key can be pressed and for a screen reader. Two
+/// chats are started with their team on, from the new agent dialog's switch ("Ekip": named so,
+/// with what it does as its description). The second one's agent writes to the first; the
+/// first shows the message named by who sent it, and its agent answers. The first one's agent
+/// starts a third chat: the list folds it under its starter ("1 alt ajan", the arrow not read),
+/// its row and its header say who started it, and its first notice too. Back at the first
+/// chat, its team is stopped from the header's "Ekip açık" with the keyboard: the chats of its
+/// chain stop and a reader is told how many.
+#[test]
+fn a_team_writes_starts_and_is_stopped() {
+    team_tour(&TR);
+}
+
+#[test]
+fn an_english_users_team_writes_starts_and_is_stopped() {
+    team_tour(&EN);
+}
+
+fn team_tour(w: &Words) {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    /// The dialog's "Ekip" switch as the page has it: shown, its role, name, description and
+    /// whether it is on.
+    const SWITCH_JS: &str = "const s = document.querySelector('.na-modal .team [role=switch]'); \
+         const by = s && document.getElementById(s.getAttribute('aria-describedby')); \
+         return s ? [s.getClientRects().length > 0, s.getAttribute('aria-label'), \
+           !!by && by.textContent.startsWith('Bu ajan diğer ekip ajanlarına yazabilir'), \
+           s.getAttribute('aria-checked')] : null;";
+    // A chat started from the dialog with its team on: the switch is focused and pressed (a
+    // click is the browser's Space on a focused button).
+    let with_team = |d: &Driven, task: &str| -> Result<Value, String> {
+        open_dialog(d)?;
+        d.there("shell", ".na-modal .team [role=switch]")?;
+        assert_eq!(
+            d.shell(SWITCH_JS)?,
+            json!([true, "Ekip", true, "false"]),
+            "the switch is not there for a user and a reader"
+        );
+        d.shell(
+            "const s = document.querySelector('.na-modal .team [role=switch]'); \
+             s.focus(); s.click(); return true;",
+        )?;
+        d.there(
+            "shell",
+            ".na-modal .team [role=switch][aria-checked=\"true\"]",
+        )?;
+        start(d, task)
+    };
+    driven_on(&s, &drv, Some(w.locale), "quit", |d| {
+        event(d, "hub_ready", 0)?;
+        event(d, "ready", 0)?;
+
+        // 1. The first chat, its team on: the header says so.
+        let first = with_team(d, "merhaba")?;
+        let first = first["chat"].as_str().unwrap_or_default().to_string();
+        text_in(d, "chat", "#log", "echo: merhaba")?;
+        text_in(d, "shell", "#root .ajan .chead .fa-team", "Ekip açık")?;
+        assert_eq!(
+            d.shell("return document.querySelector('#root .ajan .chead .fa-team').getAttribute('aria-expanded');")?,
+            "false"
+        );
+
+        // 2. The second one's agent writes to the first.
+        with_team(
+            d,
+            &format!(
+                "team-call send_message {}",
+                json!({"chat": first, "text": "selam"})
+            ),
+        )?;
+        text_in(d, "chat", "#log", "[team send_message")?;
+
+        // 3. The first, shown from its row: the message is named by who sent it, not "Sen",
+        // and its agent answered it.
+        let t = d.last_seq()?;
+        d.shell(&format!("{} row.click(); return true;", row("Chat 1")))?;
+        event(d, "chat_ready", t)?;
+        // (A wait looks at the first element a selector finds: the log as a whole.)
+        until_in(
+            d,
+            "chat",
+            "[...document.querySelectorAll('#log > .user')].some((m) => m.textContent.includes('selam'))",
+        )?;
+        let from = d.chat(
+            "const u = [...document.querySelectorAll('#log > .user')]\
+               .find((m) => m.textContent.includes('selam')); return u.getAttribute('aria-label');",
+        )?;
+        assert!(
+            from.as_str().is_some_and(|n| n.starts_with("Chat 2 · ")),
+            "the message is not named by who sent it: {from}"
+        );
+        until_in(
+            d,
+            "chat",
+            "[...document.querySelectorAll('#log > .step')].some((m) => m.textContent.includes('selam'))",
+        )?;
+
+        // 4. Its agent starts a third chat: folded under it, which a reader hears as a button
+        // that opens, without the arrow drawn before it.
+        say_team(d, "team-call start_agent {\"prompt\": \"yardım\"}")?;
+        text_in(d, "chat", "#log", "[team start_agent")?;
+        text_in(d, "shell", "#root .inbox .list > button.fold", "1 alt ajan")?;
+        let fold = d.shell(
+            "const f = document.querySelector('#root .inbox .list > button.fold'); \
+             const chev = f.querySelector('.chev'); \
+             return [f.getAttribute('aria-expanded'), !!chev && chev.getAttribute('aria-hidden')];",
+        )?;
+        assert_eq!(fold, json!(["false", "true"]), "{fold}");
+        d.shell(
+            "document.querySelector('#root .inbox .list > button.fold').click(); return true;",
+        )?;
+        text_in(d, "shell", "#root .inbox .list > .it.kid", "Chat 3")?;
+
+        // 5. The third chat, shown: its row says who started it (to a reader without the
+        // arrow), and so do its first notice and its header.
+        let t = d.last_seq()?;
+        d.shell("document.querySelector('#root .inbox .list > .it.kid').click(); return true;")?;
+        event(d, "chat_ready", t)?;
+        text_in(d, "shell", "#root .inbox .list > .it.on", "Chat 1 başlattı")?;
+        let name = d.shell(
+            "return document.querySelector('#root .inbox .list > .it.on').getAttribute('aria-label');",
+        )?;
+        assert!(
+            name.as_str().is_some_and(|n| n.starts_with("Chat 3, ")
+                && n.contains("Chat 1 başlattı")
+                && !n.contains('↳')),
+            "{name}"
+        );
+        text_in(d, "chat", "#log > .notice", w.started)?;
+        assert_eq!(
+            d.shell("return document.querySelector('#root .ajan .chead .fa-started-by').getAttribute('aria-label');")?,
+            "Chat 1 başlattı"
+        );
+        no_turkish_left(d, w, "in a chat another agent started")?;
+
+        // 6. Back to its starter from the header, then its team stopped with the keyboard:
+        // Enter on "Ekip açık" opens its menu, Down goes to "Ekibi durdur", Enter takes it.
+        let t = d.last_seq()?;
+        d.shell(
+            "document.querySelector('#root .ajan .chead .fa-started-by').click(); return true;",
+        )?;
+        event(d, "chat_ready", t)?;
+        text_in(
+            d,
+            "shell",
+            "#root .ajan .chead .row.chips > .chip",
+            "Chat 1",
+        )?;
+        d.shell(
+            "const c = document.querySelector('#root .ajan .chead .fa-team'); \
+             c.focus(); c.click(); return true;",
+        )?;
+        d.there("shell", ".fa-team-menu [role=menuitem]")?;
+        assert_eq!(d.shell(&press("ArrowDown", "ArrowDown", ""))?, true);
+        assert_eq!(
+            d.shell("return document.activeElement.textContent.startsWith('Ekibi durdur');")?,
+            true
+        );
+        d.shell("document.activeElement.click(); return true;")?;
+        text_in(d, "shell", "#fa-live", "Ekip durduruldu: 2 sohbet.")?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead",
+                "until": "return document.querySelector('#root .ajan .chead .fa-team') ? null : true;",
+                "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("the team chip is still there: {e}"))?;
+        Ok(())
+    });
+}
+
+/// How the new agent dialog says to sign in while its account is signed out: its "Giriş yap"
+/// pressed (a click is the browser's Enter on a focused button), its foot's line read (the
+/// shell page is Turkish for every user); Escape leaves the dialog.
+fn dialog_sign_in(d: &Driven) -> Result<String, String> {
+    open_dialog(d)?;
+    text_in(d, "shell", ".na-modal .foot button.primary", "Giriş yap")?;
+    d.shell(
+        "const b = document.querySelector('.na-modal .foot button.primary'); \
+         b.focus(); b.click(); return true;",
+    )?;
+    let line = text_in(d, "shell", ".na-modal .foot .err", "CLAUDE_CONFIG_DIR=")?;
+    assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+    d.there("shell", "body:not(:has(.na-modal:not([hidden])))")?;
+    Ok(line)
+}
+
+/// Waits until `cond` (an expression) holds in a page.
+fn until_in(d: &Driven, island: &str, cond: &str) -> Result<(), String> {
+    d.call(
+        "island.wait_for",
+        json!({"island": island, "selector": "body",
+            "until": format!("return ({cond}) || null;"), "timeout_ms": WAIT_MS}),
+    )
+    .map(drop)
+    .map_err(|e| format!("waiting for {cond} in the {island} page: {e}"))
+}
+
+/// A message typed into the composer and sent.
+fn say_team(d: &Driven, text: &str) -> Result<(), String> {
+    d.call("island.type", json!({"selector": "#input", "text": text}))?;
+    d.call("island.click", json!({"selector": "#go"}))?;
+    Ok(())
+}
+
 /// A guard for the tests themselves: nothing of the machine a test runs on reaches the app.
 /// The app is started as on a machine that speaks English, whose home has v2's adapter
 /// installed (`~/.faustian/adapters`) and whose program search has `node` and `claude`; the
@@ -1307,7 +1866,7 @@ fn nothing_of_the_machine_reaches_the_app_of_a_test() {
         )?;
         d.call(
             "wait_for",
-            json!({"cond": {"test_id": "app.label.hub", "text": "hub: hazır · claude"},
+            json!({"cond": {"test_id": "app.label.hub", "text": "hizmet: hazır · claude"},
                 "timeout_ms": WAIT_MS}),
         )?;
         // Nothing an agent runs on is found: not the machine's programs, not its adapter.
@@ -1315,7 +1874,7 @@ fn nothing_of_the_machine_reaches_the_app_of_a_test() {
             "return [...document.querySelectorAll('.none.fa-setup .fa-need')]\
              .map((n) => n.dataset.what);",
         )?;
-        assert_eq!(lacks, json!(["node", "adapter", "claude"]));
+        assert_eq!(lacks, json!(["claude", "node", "adapter"]));
         Ok(())
     });
 }
@@ -1642,15 +2201,24 @@ fn not_signed_in(w: &Words) {
         let t = d.last_seq()?;
         d.call("click", json!({"test_id": "app.button.account-claude"}))?;
         event(d, "chat_ready", t)?;
-        let why = text_in(d, "chat", "#log > .notice.fa-failed", w.signed_out)?;
+        text_in(d, "chat", "#log > .notice.fa-failed", w.signed_out)?;
+        // (As a reader is told of it: the notice's line and its command, not a button.)
+        let why = d.chat(
+            "const c = document.querySelector('#log > .notice.fa-failed').cloneNode(true); \
+             for (const x of c.querySelectorAll('button, .thought')) x.remove(); \
+             for (const x of c.querySelectorAll('pre')) x.before(' '); \
+             return c.textContent.replace(/\\s+/g, ' ').trim();",
+        )?;
+        let why = why.as_str().unwrap_or_default().to_string();
         assert!(
-            why.contains("CLAUDE_CONFIG_DIR=") && why.contains("/login"),
+            // (A fresh account folder: Claude Code opens on its sign-in by itself, nothing
+            // to type in it.)
+            why.contains("CLAUDE_CONFIG_DIR=")
+                && !why.contains("/login")
+                && why.contains(w.opens_sign_in),
             "the notice has the command to run: {why}"
         );
-        assert_eq!(
-            text_of(d, "chat", "#fa-alert")?,
-            why.split_whitespace().collect::<Vec<_>>().join(" ")
-        );
+        assert_eq!(text_of(d, "chat", "#fa-alert")?, why);
         // Its row says that it did not start and why, to a reader too, and offers nothing to
         // go on with (the list is v2's: Turkish for every user).
         let line = text_in(d, "shell", "#root .inbox .list > .it .l3", "Başlamadı")?;
@@ -1673,6 +2241,37 @@ fn not_signed_in(w: &Words) {
             )?,
             json!([false, false, true])
         );
+
+        // The new agent dialog says the same of a fresh folder: nothing to type.
+        let line = dialog_sign_in(d)?;
+        assert!(
+            line.contains("Claude giriş ekranını açar") && !line.contains("/login"),
+            "{line}"
+        );
+
+        // The folder has been seen by Claude Code (run with it once, not signed in): the next
+        // try's notice says to type /login once it is open, and so does the dialog.
+        std::fs::write(
+            s.home().join("accounts/claude/.claude.json"),
+            r#"{"hasCompletedOnboarding": true}"#,
+        )
+        .unwrap();
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "merhaba"}),
+        )?;
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        assert_eq!(d.chat(&press("Enter", "Enter", ""))?, true);
+        d.call(
+            "island.wait_for",
+            json!({"island": "chat", "selector": "#log",
+                "until": "const n = [...document.querySelectorAll('#log > .notice.fa-failed')].pop(); \
+                  return n && n.textContent.includes('/login') ? n.textContent : null;",
+                "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("the notice of a seen folder does not say /login: {e}"))?;
+        let line = dialog_sign_in(d)?;
+        assert!(line.contains("/login"), "{line}");
         Ok(())
     });
 }

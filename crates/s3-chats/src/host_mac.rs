@@ -197,13 +197,14 @@ impl Hosts {
         // load, the web content process ending.
         let (asked, loads, ended) = (self.ctl.clone(), self.ctl.clone(), self.ctl.clone());
         // The island host's rule (`fa_island_host::StartWatch`): a page that has not asked
-        // for a file in time, or whose web content process ended, is loaded again, counted.
+        // for a file in time is given up and its web view made anew; one whose web content
+        // process ended is loaded again, counted.
         let watch = Arc::new(Mutex::new(StartWatch::default()));
         let (watch_asked, watch_ended) = (watch.clone(), watch.clone());
 
         let slot: Slot = Rc::default();
         let ipc_slot = slot.clone();
-        let (ended_slot, ended_url, start) = (slot.clone(), url.clone(), url.clone());
+        let (ended_slot, ended_url) = (slot.clone(), url.clone());
         let again = url.clone();
         let made_note = self.ctl.clone();
         let made = self
@@ -310,45 +311,36 @@ impl Hosts {
             )
             .map_err(|e| e.to_string())??;
         let _ = slot.set(Rc::downgrade(&made));
-        // The watch: a page that has not asked for a file after a while is loaded again, a
-        // few times. The island going away ends it.
+        // The watch, as the app's window does with the island host: a page that has not asked
+        // for a file after a while is not loaded again (runs 51910885776 and 51936098781:
+        // eleven web views of eleven stayed silent when loaded again); its web view is made
+        // anew instead (`Hosts::remake_dead`), which started five times of five. The island
+        // going away ends the watch.
         let (held, ctl) = (Rc::downgrade(&made), self.ctl.clone());
         self.cx
             .spawn(async move |cx| {
-                // Loaded again once. A web view that still asks for nothing is not helped by
-                // loading (run 51910885776: three loads in vain, six islands of six): its
-                // web view is made anew instead (`Hosts::remake_dead`).
                 // When GPUI puts the web view back into the window is noted too: a web view
                 // that never starts may have been loading while it was in none.
                 let mut placed = false;
-                for attempt in 0..2 {
-                    let until = Instant::now() + StartWatch::WAIT;
-                    while Instant::now() < until {
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_millis(50))
-                            .await;
-                        let Some(webview) = held.upgrade() else {
-                            return;
-                        };
-                        if !placed && in_a_window(&webview) {
-                            placed = true;
-                            ctl.lock().unwrap().note(id, "in a window", Instant::now());
-                        }
-                    }
+                let until = Instant::now() + StartWatch::WAIT;
+                while Instant::now() < until {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(50))
+                        .await;
                     let Some(webview) = held.upgrade() else {
-                        break;
+                        return;
                     };
-                    if watch.lock().unwrap().started() {
-                        break;
+                    if !placed && in_a_window(&webview) {
+                        placed = true;
+                        ctl.lock().unwrap().note(id, "in a window", Instant::now());
                     }
+                }
+                let Some(webview) = held.upgrade() else {
+                    return;
+                };
+                if watch.lock().unwrap().waited() {
                     let state = state_of(&webview);
-                    if attempt == 0 && watch.lock().unwrap().waited() {
-                        let why = format!("it asked for no file ({state})");
-                        ctl.lock().unwrap().restarted(id, &why, Instant::now());
-                        apply(&webview, id, vec![Action::Load(start.clone())]);
-                    } else {
-                        ctl.lock().unwrap().wants_remake(id, &state, Instant::now());
-                    }
+                    ctl.lock().unwrap().wants_remake(id, &state, Instant::now());
                 }
             })
             .detach();
@@ -358,8 +350,8 @@ impl Hosts {
         Ok(())
     }
 
-    /// Makes anew the web view of every island that asked for it (a page that did not start
-    /// even when loaded again): the old web view is destroyed, a new one made in its place
+    /// Makes anew the web view of every island that asked for it (a page that did not
+    /// start): the old web view is destroyed, a new one made in its place
     /// with the same page, and the island's record says so. Returns how many. Call it from
     /// the scenario's tick, outside any GPUI update.
     pub fn remake_dead(&self) -> usize {

@@ -375,16 +375,26 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
             "{:?}",
             names(&tree, "radiogroup")
         );
+        // (The work modes are two: the hub starts in "Her şeyi sor" and "Önce plan" only.)
         assert!(
-            with_role(&tree, "radio").len() >= 6,
+            with_role(&tree, "radio").len() >= 5,
             "{:?}",
             names(&tree, "radio")
         );
-        // Nor the "Ekip" switch (v2's `team`), which nothing takes yet (app.css).
+        // The "Ekip" switch: named by its label, off at first; the sentence beside it says what
+        // it does.
+        let team = node(&tree, "switch", "Ekip");
+        assert_eq!(team["name"], "Ekip", "{team}");
+        assert_eq!(team["st"]["checked"], "false", "{team}");
+        let hint = d.shell(
+            "const s = document.querySelector('.na-modal .team [role=switch]'); \
+             const d = document.getElementById(s.getAttribute('aria-describedby')); \
+             return d ? d.textContent : null;",
+        )?;
         assert!(
-            with_role(&tree, "switch").is_empty(),
-            "{:?}",
-            names(&tree, "switch")
+            hint.as_str()
+                .is_some_and(|t| t.starts_with("Bu ajan diğer ekip ajanlarına yazabilir")),
+            "{hint}"
         );
         let start = node(&tree, "button", "Başlat");
         assert_eq!(start["name"], "Başlat", "{start}");
@@ -1051,12 +1061,12 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
                 .count();
             assert_eq!(commands, 3, "{:?}", names(&tree, "textbox"));
 
-            // What a reader goes through, in order: install (Node.js, the adapter, claude),
-            // then the sign-in.
+            // What a reader goes through, in order: install (claude, Node.js, the adapter: the
+            // order the chat's notices ask for them in), then the sign-in.
             let read = d.shell(
                 "const t = document.querySelector('.none.fa-setup').textContent; \
-                 return ['Önce kurulum', 'Node.js (node)', 'ACP bağdaştırıcısı', \
-                   'Claude Code (claude)', 'giriş komutu burada çıkacak'].map((w) => t.indexOf(w));",
+                 return ['Önce kurulum', 'Claude Code (claude)', 'Node.js (node)', \
+                   'ACP bağdaştırıcısı', 'giriş komutu burada çıkacak'].map((w) => t.indexOf(w));",
             )?;
             let at: Vec<i64> = read
                 .as_array()
@@ -1090,7 +1100,12 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
             )?;
             assert_eq!(on[0], 0, "focus is on the first command: {on}");
             assert_eq!(on[1], on[2], "the command is selected: {on}");
-            assert!(on[1].as_str().is_some_and(|c| c.contains("node")), "{on}");
+            assert!(
+                on[1]
+                    .as_str()
+                    .is_some_and(|c| c.contains("claude.ai/install")),
+                "{on}"
+            );
             assert_eq!(on[3], 3, "{on}");
             // Another command: it is the one selected.
             let next = d.shell(
@@ -1099,20 +1114,21 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
             )?;
             assert_eq!(next, json!([true, true]));
 
-            // Node.js is installed (a file the search takes for it; never run) and the window
-            // comes back: two steps are left, and a reader is told the next one.
+            // The first of them, `claude`, is installed (a file the search takes for it; never
+            // run) and the window comes back: two steps are left, and a reader is told the
+            // next one.
             {
                 use std::os::unix::fs::PermissionsExt;
-                let node = bin.join("node");
-                std::fs::write(&node, "#!/bin/sh\n").unwrap();
-                std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+                let claude = bin.join("claude");
+                std::fs::write(&claude, "#!/bin/sh\n").unwrap();
+                std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
             }
             d.call("window.activated", json!({}))?;
             d.there(
                 "shell",
-                ".none.fa-setup:not(:has(.fa-need[data-what=node]))",
+                ".none.fa-setup:not(:has(.fa-need[data-what=claude]))",
             )?;
-            let line = said(d, "shell", "ACP bağdaştırıcısı")?;
+            let line = said(d, "shell", "Node.js (node)")?;
             assert!(line.starts_with("Önce kurulum. "), "{line}");
             let tree = d.shell(AX_JS)?;
             let steps: Vec<String> = names(&tree, "group")
@@ -1129,6 +1145,119 @@ fn the_first_screen_says_what_to_install_in_order_and_its_commands_can_be_reache
 /// request for a summary at a handover) carries whose it is before its time: a reader gets it
 /// by that name, not as the user's. The stand-in makes no such message, so the test draws one
 /// as v2 draws it, beside a real one of the user's.
+/// A question of the page's (v2's own box for "are you sure": deleting a chat, closing one
+/// whose agent is at work) for a keyboard and a reader: it is an alert dialog named by its
+/// title and described by the text under it, so both are said when it opens; focus goes into
+/// it and Tab stays among its buttons; Escape answers no and focus is in the list again.
+#[test]
+fn a_question_of_the_page_is_named_described_and_left_with_escape() {
+    const ASK_JS: &str = "const q = document.querySelector('.st-dialog'); \
+         if (!q) return { open: false, inList: !!document.activeElement.closest('#root .inbox') }; \
+         const by = q.getAttribute('aria-describedby'); const text = by && document.getElementById(by); \
+         const a = document.activeElement; \
+         return { open: true, role: q.getAttribute('role'), modal: q.getAttribute('aria-modal'), \
+           name: q.getAttribute('aria-label'), says: text ? text.textContent : null, \
+           inside: q.contains(a), on: a.textContent, \
+           buttons: [...q.querySelectorAll('button')].map((b) => b.textContent) };";
+    driven(|d| {
+        d.start_chat()?;
+        // The row's menu, then "Sil": the page asks before it deletes the chat.
+        d.shell("document.querySelector('#root .inbox .list > .it').focus(); return true;")?;
+        assert_eq!(d.shell(&press("F10", "F10", "shiftKey: true,"))?, true);
+        d.there("shell", "#root .rowmenu .fa-o")?;
+        d.shell(
+            "[...document.querySelectorAll('#root .rowmenu .o')]\
+               .find((o) => o.textContent.trim() === 'Sil').click(); return true;",
+        )?;
+        d.there("shell", ".st-dialog")?;
+        let q = d.shell(ASK_JS)?;
+        assert_eq!(
+            (&q["role"], &q["modal"]),
+            (&json!("alertdialog"), &json!("true")),
+            "{q}"
+        );
+        assert!(
+            q["name"].as_str().is_some_and(|n| !n.is_empty())
+                && q["says"].as_str().is_some_and(|t| t.contains("Chat 1")),
+            "the question is not named and described: {q}"
+        );
+        assert_eq!(q["inside"], true, "focus is not in the question: {q}");
+        let buttons = q["buttons"].as_array().cloned().unwrap_or_default();
+        assert_eq!(buttons.len(), 2, "{q}");
+        // Tab goes round its buttons and no further.
+        let mut seen = vec![q["on"].clone()];
+        for _ in 0..2 {
+            assert_eq!(d.shell(&press("Tab", "Tab", ""))?, true);
+            let at = d.shell(ASK_JS)?;
+            assert_eq!(at["inside"], true, "Tab left the question: {at}");
+            seen.push(at["on"].clone());
+        }
+        assert_eq!(seen[0], seen[2], "Tab did not come round: {seen:?}");
+        assert_ne!(seen[0], seen[1], "{seen:?}");
+        // Escape: no; the chat is still there and focus is in the list.
+        d.shell(&press("Escape", "Escape", ""))?;
+        d.there("shell", "body:not(:has(.st-dialog))")?;
+        let after = d.shell(ASK_JS)?;
+        assert_eq!(after, json!({"open": false, "inList": true}));
+        d.there("shell", "#root .inbox .list > .it")?;
+        Ok(())
+    });
+}
+
+/// What v2 keeps closed under a label until it is clicked (a notice's detail, "Ayrıntı": the
+/// words of an agent that did not start; the same box holds a thought, the MCP line's reasons
+/// and a summary), without a mouse and for a reader: it is a Tab stop and a button named by
+/// its label alone, which says whether it is open; Enter and Space open and close it with
+/// focus staying on it, and what it shows is said when it opens.
+#[test]
+fn a_notices_detail_opens_from_the_keyboard_and_is_said() {
+    const MORE: &str = "#log .notice .thought[data-act=\"toggle-thought\"]";
+    let state = format!(
+        "const m = document.querySelector({}); const b = m.querySelector('.body'); \
+         return {{ role: m.getAttribute('role'), stop: m.tabIndex, name: m.getAttribute('aria-label'), \
+           open: m.getAttribute('aria-expanded'), shown: getComputedStyle(b).display !== 'none', \
+           focused: document.activeElement === m }};",
+        json!(MORE)
+    );
+    let s = common::Scratch::new();
+    s.sign_in("claude");
+    // The stand-in agent exits at its start, with a line of its own, in a folder that holds a
+    // file of this name: the test's home, where a chat started with no folder picked works.
+    std::fs::write(s.user().join("exit-at-start"), "").unwrap();
+    let drv = t01_driver::client::Scratch::new(s.dir.path()).unwrap();
+    driven_with(&s, &drv, None, &[], "quit", |d| {
+        d.start_chat()?;
+        d.there("chat", MORE)?;
+        hear(d, "chat")?;
+        assert_eq!(
+            d.chat(&state)?,
+            json!({"role": "button", "stop": 0, "name": "Ayrıntı", "open": "false",
+                "shown": false, "focused": false})
+        );
+        d.chat(&format!(
+            "document.querySelector({}).focus(); return true;",
+            json!(MORE)
+        ))?;
+        assert_eq!(d.chat(&press("Enter", "Enter", ""))?, true);
+        let open = d.chat(&state)?;
+        assert_eq!(
+            (&open["open"], &open["shown"], &open["focused"]),
+            (&json!("true"), &json!(true), &json!(true)),
+            "{open}"
+        );
+        // The agent's own words, which the line above them does not have.
+        said(d, "chat", "Cannot find module")?;
+        assert_eq!(d.chat(&press(" ", "Space", ""))?, true);
+        let closed = d.chat(&state)?;
+        assert_eq!(
+            (&closed["open"], &closed["shown"], &closed["focused"]),
+            (&json!("false"), &json!(false), &json!(true)),
+            "{closed}"
+        );
+        Ok(())
+    });
+}
+
 #[test]
 fn a_message_that_is_not_the_users_own_is_named_by_whose_it_is() {
     driven(|d| {

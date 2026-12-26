@@ -94,8 +94,9 @@ fn a_file_dropped_on_an_island_reaches_the_window_with_its_path() {
     );
 }
 
-/// A web view that never asks for its start page: the host loads the page itself after a
-/// while, the page becomes ready as ever, and the island says it was loaded again once.
+/// A web view that never asks for its start page: the host gives the page up after a while
+/// (it loaded the page itself until that was seen never to help; the test keeps its name),
+/// and the island made anew in its place, as a window does then, becomes ready as ever.
 #[test]
 fn a_page_that_does_not_start_is_loaded_by_the_host() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_fa-island-host-smoke"))
@@ -103,26 +104,25 @@ fn a_page_that_does_not_start_is_loaded_by_the_host() {
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(
-        out.status.code(),
-        Some(0),
-        "{said}\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{said}\n{err}");
+    let at = |what: &str| {
+        said.find(what)
+            .unwrap_or_else(|| panic!("no {what:?}: {said}"))
+    };
     assert!(
-        said.contains("ready") && said.contains("loaded again 1"),
+        at("gave up, loaded again 0 times") < at("made anew") && at("made anew") < at("ready"),
         "{said}"
     );
     assert!(
-        String::from_utf8_lossy(&out.stderr)
-            .contains("the page did not start; loading it again (1)"),
-        "the host says so on stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
+        err.contains("the page did not start; it is given up"),
+        "the host says so on stderr: {err}"
     );
 }
 
-/// A page that never starts, whatever the host does: the host loads it again three times,
-/// saying so each time, then says it gave the page up, and the island says the same.
+/// A page that never starts: the host says it gave the page up, and the island says the
+/// same. It is not loaded again (three times until that was seen never to help; the test
+/// keeps its name).
 #[test]
 fn a_page_that_never_starts_is_given_up_after_three_loads() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_fa-island-host-smoke"))
@@ -132,14 +132,11 @@ fn a_page_that_never_starts_is_given_up_after_three_loads() {
     let said = String::from_utf8_lossy(&out.stdout);
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{said}\n{err}");
-    assert!(said.contains("gave up after 3 loads"), "{said}");
+    assert!(said.contains("gave up, loaded again 0 times"), "{said}");
     assert!(!said.contains("ready"), "the page never started: {said}");
-    for n in 1..=3 {
-        let line = format!("the page did not start; loading it again ({n})");
-        assert!(err.contains(&line), "{err}");
-    }
     assert!(
-        err.contains("the page still did not start; it is left empty"),
+        err.contains("the page did not start; it is given up"),
         "{err}"
     );
+    assert!(!err.contains("loading"), "it is not loaded again: {err}");
 }

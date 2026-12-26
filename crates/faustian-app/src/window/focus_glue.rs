@@ -86,6 +86,8 @@ pub(super) struct FocusState {
     /// What the handover decided and the window has not carried out yet.
     pending: Vec<Effect>,
     started: bool,
+    /// A stop of the top bar took the keyboard before: the next one is said (`say_stop`).
+    entered: bool,
     reported: Option<Owner>,
 }
 
@@ -111,6 +113,7 @@ impl FocusState {
             native: None,
             pending: Vec::new(),
             started: false,
+            entered: false,
             reported,
         }
     }
@@ -148,6 +151,23 @@ impl FocusState {
     pub(super) fn focus_chat(&mut self) {
         let effects = self.focus.focus_chat();
         self.pending.extend(effects);
+    }
+
+    /// The keyboard to whoever has it by the handover's count, once more: for the window
+    /// after something outside the ring had GPUI's focus and gave it up (the close question,
+    /// left with "Vazgeç"). A stop of the top bar is focused again; a page is entered where
+    /// focus was in it last. Carried out with the next tick.
+    pub(super) fn focus_again(&mut self) {
+        let effect = match self.focus.owner().clone() {
+            Owner::Native(stop) => Effect::FocusNative { stop },
+            Owner::Island { island, part } => Effect::FocusIsland {
+                island,
+                part,
+                entry: s1_focus::msg::Entry::Restore,
+            },
+        };
+        report("focus_again", json!({"owner": self.focus.owner_name()}));
+        self.pending.push(effect);
     }
 
     /// The chat island shows another page now.
@@ -242,6 +262,7 @@ impl AppWindow {
                 Effect::FocusNative { stop } => {
                     let handle = self.focus_state.handle(&stop, cx);
                     window.focus(&handle, cx);
+                    self.say_stop(&stop);
                     self.focus_state.native = Some(stop);
                 }
                 Effect::FocusIsland {
@@ -293,6 +314,62 @@ impl AppWindow {
             self.focus_state.reported = Some(owner);
             cx.notify();
         }
+    }
+
+    /// A stop of the top bar that took the keyboard is said to a screen reader, as a reader
+    /// says a button: its name, then what it is. The window's own elements are in no
+    /// accessibility tree, so nothing reads them; macOS is asked to announce the line
+    /// (`mac::announce`), and on Linux and Windows nothing says it yet. Not the window's first
+    /// focus, as it opens: a reader says the window's title itself then.
+    fn say_stop(&mut self, stop: &str) {
+        if !std::mem::replace(&mut self.focus_state.entered, true) {
+            return;
+        }
+        let say = faustian_app::lang::say;
+        let button = say("düğme", "button");
+        let text = if stop == focus::TITLE {
+            "Faustian".to_string()
+        } else if stop == focus::RETRY {
+            format!("{}, {button}", say("Yeniden dene", "Try again"))
+        } else if let Some(id) = focus::stop_account(stop) {
+            let label = self
+                .accounts
+                .iter()
+                .find(|a| a.id == id)
+                .and_then(|a| a.label.as_deref())
+                .unwrap_or(id);
+            if faustian_app::lang::turkish() {
+                format!("{label} hesabıyla yeni sohbet, {button}")
+            } else {
+                format!("New chat with {label}, {button}")
+            }
+        } else {
+            return;
+        };
+        #[cfg(target_os = "macos")]
+        let by = if crate::mac::announce::say(&text) {
+            "system"
+        } else {
+            "nothing"
+        };
+        #[cfg(not(target_os = "macos"))]
+        let by = "nothing";
+        report("stop_said", json!({"stop": stop, "text": text, "by": by}));
+    }
+
+    /// A line of the window's own said to a screen reader (see [`AppWindow::say_stop`]): the
+    /// close question as it opens, and each of its buttons as it takes the keyboard. A
+    /// `said` event has the line and who said it.
+    pub(super) fn say_line(&self, what: &str, text: &str) {
+        #[cfg(target_os = "macos")]
+        let by = if crate::mac::announce::say(text) {
+            "system"
+        } else {
+            "nothing"
+        };
+        #[cfg(not(target_os = "macos"))]
+        let by = "nothing";
+        report("said", json!({"what": what, "text": text, "by": by}));
     }
 
     /// Runs an action of the key table that came from a menu item, not from a key: the same

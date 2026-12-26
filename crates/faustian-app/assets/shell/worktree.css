@@ -8,3 +8,21 @@
 .na-modal .fa-wts .fa-wt-br { font-family: var(--mono); color: var(--tx2); flex: none; }
 .na-modal .fa-wts .fa-wt-s { color: var(--tx3); font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .na-modal .fa-wts .fa-wt-s.dirty { color: var(--a-amber); }
+
+/* The new agent dialog's foot while this computer lacks something for the account (fa-shell-pane's
+   `setup`): the step, then its command (or the page that says how) on its own, to select or copy
+   (`.fa-cmd`, as the first screen's), broken at its spaces, a word only when it does not fit. */
+.ajanlar .na-modal .foot .fa-setup-step { flex: 1 1 260px; min-width: 0; white-space: normal; }
+.ajanlar .na-modal .foot .fa-setup-step .fa-cmd {
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line2);
+  background: var(--bg1);
+  color: var(--tx);
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}

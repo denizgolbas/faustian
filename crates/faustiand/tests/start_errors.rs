@@ -200,7 +200,8 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     );
     let command = rows[0]["signIn"]["command"].as_str().unwrap();
     assert!(command.contains("CLAUDE_CONFIG_DIR"), "{command}");
-    assert_eq!(rows[0]["signIn"]["then"], "/login");
+    // A fresh folder: Claude Code opens on its sign-in by itself, nothing to type in it.
+    assert!(rows[0]["signIn"].get("then").is_none(), "{}", rows[0]);
     assert!(root.path().join("accounts/claude").is_dir());
 
     let chat = start(&c, &dir.path().join("work")).await;
@@ -208,10 +209,14 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
     let n = &notices[0];
     assert!(n.contains("is not signed in"), "{n}");
     assert!(
-        n.contains("CLAUDE_CONFIG_DIR") && n.contains("/login"),
+        n.contains("CLAUDE_CONFIG_DIR") && !n.contains("/login"),
         "{n}"
     );
-    assert!(n.contains("send your message again"), "{n}");
+    // The command last but for "Then send…", after spaces: no period is copied with it.
+    assert!(
+        n.ends_with(&format!("{command}   Then send your message again.")),
+        "{n}"
+    );
     // Its code and args, for the window to say it in the user's language.
     let page = c
         .call_raw("chat.page", json!({"chat": chat}))
@@ -226,6 +231,7 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         .unwrap();
     assert_eq!(item["code"], "sign_in_needed");
     assert_eq!(item["args"]["account"], "claude");
+    assert_eq!(item["args"]["then"], "", "{item}");
     // No turn ran, so none was cut short: not started, saying why.
     assert_eq!(
         outcome(&c, &chat).await,
@@ -254,7 +260,28 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         "{command}"
     );
     assert!(n.contains(command), "the notice says the same command: {n}");
-    assert_eq!(sign_in["then"], "/login");
+
+    // Claude Code has been run with the folder (signed out since): `/login` is typed in it.
+    std::fs::write(
+        root.path().join("accounts/claude/.claude.json"),
+        r#"{"hasCompletedOnboarding": true}"#,
+    )
+    .unwrap();
+    let accounts = c.call_raw("accounts.list", json!({})).await.unwrap();
+    assert_eq!(
+        accounts["accounts"][0]["signIn"]["then"], "/login",
+        "{accounts}"
+    );
+    c.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
+        .await
+        .unwrap();
+    let n = &failed_notices(&c, &chat, 2).await[1];
+    assert_eq!(n["args"]["then"], "/login", "{n}");
+    let text = n["text"].as_str().unwrap();
+    assert!(
+        text.contains("then type /login") && text.ends_with("Then send your message again."),
+        "{n}"
+    );
 
     // Signed in (what /login writes, as far as faustiand reads it), the adapter gone meanwhile:
     // accounts.list says so, and the next message tries again; now the adapter is missing, and
@@ -276,8 +303,8 @@ async fn no_sign_in_then_no_adapter_each_says_what_to_do_and_the_next_message_tr
         .await
         .unwrap();
     assert_eq!(sent["status"], "sent", "a failed chat takes a message");
-    let notices = failed_with(&c, &chat, 2).await;
-    let n = &notices[1];
+    let notices = failed_with(&c, &chat, 3).await;
+    let n = &notices[2];
     assert!(n.contains("adapter is not installed"), "{n}");
     assert!(n.contains("npm install --prefix"), "{n}");
     assert!(n.ends_with("Then send your message again."), "{n}");
@@ -318,6 +345,12 @@ async fn a_bare_computer_hears_of_claude_then_node_then_the_adapter_then_the_sig
             assert_eq!(text.contains(other), other == mine, "{other}: {n}");
         }
         assert!(text.ends_with("Then send your message again."), "{n}");
+        // A command to copy is followed by spaces, not by a period that would be copied too.
+        let command = n["args"]["command"].as_str().unwrap();
+        if !command.is_empty() {
+            assert!(text.contains(&format!("{command}   ")), "{n}");
+            assert!(!text.contains(&format!("{command}.")), "{n}");
+        }
     };
 
     let chat = start(&c, &dir.path().join("work")).await;
@@ -357,6 +390,19 @@ async fn a_bare_computer_hears_of_claude_then_node_then_the_adapter_then_the_sig
     };
     assert!(n["text"].as_str().unwrap().contains(node), "{n}");
     only(n, node);
+    // Not found: it says where it was looked for, the version managers' folders too.
+    let looked = n["args"]["looked"].as_str().unwrap();
+    assert!(
+        looked.starts_with("PATH, ") && looked.contains("nvm"),
+        "{n}"
+    );
+    assert!(
+        n["text"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("Looked in: {looked}.")),
+        "{n}"
+    );
 
     program(&bin, "node");
     c.call_raw("chat.send", json!({"chat": chat, "text": "two"}))
@@ -372,6 +418,7 @@ async fn a_bare_computer_hears_of_claude_then_node_then_the_adapter_then_the_sig
         n["args"]["command"].as_str().unwrap().starts_with(npm),
         "{n}"
     );
+    assert_eq!(n["args"]["looked"], "", "not a program on PATH: {n}");
     only(n, npm);
 
     adapter(&adapters);
@@ -429,6 +476,15 @@ async fn an_agent_that_exits_or_hangs_at_start_or_in_a_turn_says_what_to_do() {
     assert_eq!(
         outcome(&c, &chat).await,
         (json!("not_started"), json!("agent_did_not_start"))
+    );
+    // The reinstall command is followed by spaces, not by a period copied with it.
+    let install = failed_notices(&c, &chat, 1).await[0]["args"]["install"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        n.ends_with(&format!("{install}   Then send your message again.")),
+        "{n}"
     );
     // What kind of failure, for a short sentence, beside the raw error.
     let n = &failed_notices(&c, &chat, 1).await[0];
@@ -770,5 +826,75 @@ async fn a_refused_start_says_a_code_for_the_users_language() {
         .await,
         taken
     );
+    stop(c, &root).await;
+}
+
+/// An adapter of another version than the one Faustian is tried with is said once in a start,
+/// with a code of its own (`adapter_version {found, tried, install}`) for the window to say it
+/// in the user's language, and the start goes on: here to the `node` that only exits. One whose
+/// `package.json` does not say its version is said with `found: null`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_adapter_of_another_version_is_said_with_its_own_code() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let empty = dir.path().join("empty");
+    let bin = dir.path().join("bin");
+    let adapters = dir.path().join("adapters");
+    std::fs::create_dir_all(&empty).unwrap();
+    program(&bin, "node");
+    program(&bin, "claude");
+    let entry = adapter(&adapters);
+    let package = entry
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("package.json");
+    std::fs::write(&package, r#"{"version": "0.200.0"}"#).unwrap();
+    let account = root.path().join("accounts").join("claude");
+    std::fs::create_dir_all(&account).unwrap();
+    std::fs::write(
+        account.join(".claude.json"),
+        r#"{"oauthAccount": {"accountUuid": "test"}}"#,
+    )
+    .unwrap();
+    let program_env = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
+        .env("FAUSTIAN_TEST_ACP", "")
+        .env("FAUSTIAN_TEST_PROGRAM_DIRS", &bin)
+        .env("FAUSTIAN_ACP_ADAPTERS", &adapters)
+        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &empty);
+    let c = HubClient::connect(opts(&root, program_env)).await.unwrap();
+    let tried = faustian_agent::ADAPTER_VERSION;
+
+    let chat = start(&c, &dir.path().join("work")).await;
+    let notices = failed_notices(&c, &chat, 2).await;
+    let codes: Vec<&Value> = notices.iter().map(|n| &n["code"]).collect();
+    assert_eq!(
+        codes,
+        [&json!("adapter_version"), &json!("agent_did_not_start")],
+        "{notices:?}"
+    );
+    let n = &notices[0];
+    assert_eq!(n["args"]["found"], "0.200.0", "{n}");
+    assert_eq!(n["args"]["tried"], tried, "{n}");
+    let install = n["args"]["install"].as_str().unwrap();
+    assert!(install.contains(&format!("@{tried}")), "{n}");
+    let text = n["text"].as_str().unwrap();
+    assert!(
+        text.contains("0.200.0") && text.contains(tried) && text.ends_with(install),
+        "{n}"
+    );
+
+    // Its package.json says no version: said all the same, as not known.
+    std::fs::write(&package, "{}").unwrap();
+    c.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
+        .await
+        .unwrap();
+    let notices = failed_notices(&c, &chat, 4).await;
+    let n = &notices[2];
+    assert_eq!(n["code"], "adapter_version", "{notices:?}");
+    assert!(n["args"]["found"].is_null(), "{n}");
+    assert_eq!(n["args"]["tried"], tried, "{n}");
     stop(c, &root).await;
 }

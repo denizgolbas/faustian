@@ -1700,6 +1700,13 @@ fn the_sign_in_text_has_the_hubs_command_on_its_own_and_makes_none_up() {
         "the command last, on its own line: {t}"
     );
     assert!(t.contains("/login yaz"), "{t}");
+    // No `then` (Claude opens its sign-in by itself): nothing said to type.
+    let t = sign_in_text(Some(&json!({"command": "CLAUDE_CONFIG_DIR='/r/a' claude"})));
+    assert!(
+        t.ends_with("\nCLAUDE_CONFIG_DIR='/r/a' claude") && !t.contains("/login"),
+        "{t}"
+    );
+    assert!(t.contains("Claude giriş ekranını açar"), "{t}");
     for none in [None, Some(json!({})), Some(json!({"command": " "}))] {
         let t = sign_in_text(none.as_ref());
         assert!(
@@ -2384,101 +2391,85 @@ fn the_dialog_says_an_account_at_its_limit_is_full_and_when_it_opens() {
 }
 
 #[test]
-fn the_dialog_and_the_handover_menu_show_the_use_an_accounts_agents_last_said() {
-    // `rateLimit`: what the account's agents last said of its rate limit (none read from the
-    // service). Its `utilization` is the bar of its window: the 5-hour one, the week's (any
-    // `seven_day…`), or another's; `rejected` is its limit, open at `resetsAt`.
-    let answer = json!({"accounts": [
-        {"id": "own", "signedIn": true},
-        {"id": "five", "signedIn": true, "rateLimit": {"status": "allowed_warning",
-            "type": "five_hour", "utilization": 0.8, "resetsAt": 1_830_297_600_000i64,
-            "seenAt": 1_800_000_000_000i64}},
-        {"id": "week", "signedIn": true, "rateLimit": {"status": "allowed",
-            "type": "seven_day_opus", "utilization": 0.426, "seenAt": 7}},
-        {"id": "other", "signedIn": true, "rateLimit": {"status": "allowed",
-            "type": "overage", "utilization": 0.1, "seenAt": 7}},
-        {"id": "said", "signedIn": true, "rateLimit": {"status": "rejected",
-            "type": "seven_day", "utilization": 1, "resetsAt": 1_830_297_600_000i64,
-            "seenAt": 7}},
-        // Its reset passed: allowed again, with nothing left of the use it measured.
-        {"id": "passed", "signedIn": true, "rateLimit": {"status": "allowed",
-            "type": "seven_day", "resetsAt": 5, "seenAt": 7}},
-        {"id": "bare", "signedIn": true, "rateLimit": {"utilization": 0.5}},
+fn the_dialog_says_what_this_computer_lacks_first_in_the_hubs_order() {
+    // The hub's `setup` (in the order to install them: Node.js, the adapter, `claude`); the
+    // dialog says the first step as the hub does: `claude` while the account is not signed in
+    // (signing in runs it), then Node.js, then the adapter.
+    let list = json!({"accounts": [
+        {"id": "out", "signedIn": false},
+        {"id": "in", "signedIn": true},
+    ], "setup": [
+        {"what": "node", "url": "https://nodejs.org"},
+        {"what": "adapter", "command": "npm install x"},
+        {"what": "claude", "command": "curl -fsSL https://claude.ai/install.sh | bash"},
     ]});
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list.clone()),
+    });
+    let out = p.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    let accounts = page_msg(&out)["msg"]["data"]["accounts"].clone();
+    let step = |i: usize| {
+        (
+            accounts[i]["setup"]["what"].clone(),
+            accounts[i]["setup"]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string(),
+            accounts[i]["setup"]["command"].clone(),
+        )
+    };
+    // The step, and its command apart (drawn on its own, to copy as it is).
+    let (what, text, command) = step(0);
+    assert_eq!(what, "claude");
+    assert_eq!(
+        text,
+        "Önce Claude Code kurulmalı: bu bilgisayarda `claude` komutu yok; giriş için gerekli. \
+         Bir terminalde şunu çalıştır, sonra buraya dön:"
+    );
+    assert_eq!(command, "curl -fsSL https://claude.ai/install.sh | bash");
+    // Signed in: the adapter has its own `claude`; Node.js is first, said by its page here.
+    let (what, text, command) = step(1);
+    assert_eq!(what, "node");
+    assert!(text.starts_with("Önce Node.js kurulmalı"), "{text}");
+    assert!(text.ends_with("Nasıl kurulacağı şurada:"), "{text}");
+    assert_eq!(command, "https://nodejs.org");
+
+    // "Yeniden denetle": the hub is asked again; with Node.js there, the adapter is next.
+    let out = p.on_page(&area(json!({"op": "newSetupCheck"})));
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "accounts.list"), "{out:?}");
+    let mut list = list;
+    list["setup"].as_array_mut().unwrap().remove(0);
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(list.clone()),
+    });
+    let again: Vec<_> = posts(&out)
+        .into_iter()
+        .filter_map(|e| e.b.clone())
+        .filter(|b| b["msg"]["msg"]["op"] == "newAccounts")
+        .collect();
+    assert_eq!(again.len(), 1, "{out:?}");
+    let accounts = &again[0]["msg"]["msg"]["accounts"];
+    assert_eq!(accounts[0]["setup"]["what"], "claude");
+    assert_eq!(accounts[1]["setup"]["what"], "adapter");
+    assert_eq!(
+        accounts[1]["setup"]["command"], "npm install x",
+        "{accounts}"
+    );
+
+    // Nothing lacking: no step, the dialog's own "Giriş yap" or "Başlat".
+    list["setup"] = json!([]);
     let shell = Shell {
-        accounts: Account::list(&answer),
+        accounts: Account::list(&list),
         ..Shell::default()
     };
-    let d = shell.dialog_accounts();
-    let bars: Vec<_> = d
-        .iter()
-        .map(|a| {
-            (
-                a["id"].as_str().unwrap(),
-                a["h5"].clone(),
-                a["week"].clone(),
-                a["windows"].clone(),
-                a["usageSeen"].clone(),
-            )
-        })
-        .collect();
-    let none = || (Value::Null, Value::Null, json!([]), Value::Null);
-    let row =
-        |id, (h5, week, windows, seen): (Value, Value, Value, Value)| (id, h5, week, windows, seen);
-    assert_eq!(
-        bars,
-        vec![
-            row("own", none()),
-            row(
-                "five",
-                (
-                    json!(80),
-                    Value::Null,
-                    json!([]),
-                    json!(1_800_000_000_000i64)
-                )
-            ),
-            row("week", (Value::Null, json!(43), json!([]), json!(7))),
-            row(
-                "other",
-                (
-                    Value::Null,
-                    Value::Null,
-                    json!([{"type": "overage", "percent": 10}]),
-                    json!(7)
-                )
-            ),
-            row("said", (Value::Null, json!(100), json!([]), json!(7))),
-            row("passed", none()),
-            row("bare", none()),
-        ]
-    );
-    // v2's card says "Limit doldu" and when it opens for the one its agents said is refused.
-    let full: Vec<_> = d.iter().map(|a| (&a["full"], &a["opens"])).collect();
-    assert_eq!(full[4], (&json!(true), &json!(1_830_297_600_000i64)));
-    for (i, f) in full.iter().enumerate().filter(|(i, _)| *i != 4) {
-        assert_eq!(*f, (&json!(false), &Value::Null), "{i}");
-    }
-
-    // The hand-over menu: the same use under each name; the refused one cannot be picked.
-    let menu = shell.handover_accounts("own");
-    let offered: Vec<_> = menu
-        .iter()
-        .map(|a| (a["id"].as_str().unwrap(), &a["off"], &a["h5"], &a["week"]))
-        .collect();
-    assert_eq!(
-        offered,
-        vec![
-            ("five", &Value::Null, &json!(80), &Value::Null),
-            ("week", &Value::Null, &Value::Null, &json!(43)),
-            ("other", &Value::Null, &Value::Null, &Value::Null),
-            ("said", &json!("limit"), &Value::Null, &json!(100)),
-            ("passed", &Value::Null, &Value::Null, &Value::Null),
-            ("bare", &Value::Null, &Value::Null, &Value::Null),
-        ]
-    );
-    assert_eq!(menu[3]["opens"], 1_830_297_600_000i64);
-    assert!(!shell.can_hand_to("own", "said") && shell.can_hand_to("own", "five"));
+    assert!(shell.dialog_accounts().iter().all(|a| a["setup"].is_null()));
+    assert_eq!(shell.setup_step(false), None);
 }
 
 #[test]
@@ -2925,4 +2916,102 @@ fn a_chat_an_agent_started_folds_under_its_starter_or_says_its_starter_is_closed
         (&json!(3), &json!(1), &json!(1))
     );
     assert_eq!(row("hub:5")["kids"], 0);
+}
+
+#[test]
+fn the_dialog_and_the_handover_menu_show_the_use_an_accounts_agents_last_said() {
+    // `rateLimit`: what the account's agents last said of its rate limit (none read from the
+    // service). Its `utilization` is the bar of its window: the 5-hour one, the week's (any
+    // `seven_day…`), or another's; `rejected` is its limit, open at `resetsAt`.
+    let answer = json!({"accounts": [
+        {"id": "own", "signedIn": true},
+        {"id": "five", "signedIn": true, "rateLimit": {"status": "allowed_warning",
+            "type": "five_hour", "utilization": 0.8, "resetsAt": 1_830_297_600_000i64,
+            "seenAt": 1_800_000_000_000i64}},
+        {"id": "week", "signedIn": true, "rateLimit": {"status": "allowed",
+            "type": "seven_day_opus", "utilization": 0.426, "seenAt": 7}},
+        {"id": "other", "signedIn": true, "rateLimit": {"status": "allowed",
+            "type": "overage", "utilization": 0.1, "seenAt": 7}},
+        {"id": "said", "signedIn": true, "rateLimit": {"status": "rejected",
+            "type": "seven_day", "utilization": 1, "resetsAt": 1_830_297_600_000i64,
+            "seenAt": 7}},
+        // Its reset passed: allowed again, with nothing left of the use it measured.
+        {"id": "passed", "signedIn": true, "rateLimit": {"status": "allowed",
+            "type": "seven_day", "resetsAt": 5, "seenAt": 7}},
+        {"id": "bare", "signedIn": true, "rateLimit": {"utilization": 0.5}},
+    ]});
+    let shell = Shell {
+        accounts: Account::list(&answer),
+        ..Shell::default()
+    };
+    let d = shell.dialog_accounts();
+    let bars: Vec<_> = d
+        .iter()
+        .map(|a| {
+            (
+                a["id"].as_str().unwrap(),
+                a["h5"].clone(),
+                a["week"].clone(),
+                a["windows"].clone(),
+                a["usageSeen"].clone(),
+            )
+        })
+        .collect();
+    let none = || (Value::Null, Value::Null, json!([]), Value::Null);
+    let row =
+        |id, (h5, week, windows, seen): (Value, Value, Value, Value)| (id, h5, week, windows, seen);
+    assert_eq!(
+        bars,
+        vec![
+            row("own", none()),
+            row(
+                "five",
+                (
+                    json!(80),
+                    Value::Null,
+                    json!([]),
+                    json!(1_800_000_000_000i64)
+                )
+            ),
+            row("week", (Value::Null, json!(43), json!([]), json!(7))),
+            row(
+                "other",
+                (
+                    Value::Null,
+                    Value::Null,
+                    json!([{"type": "overage", "percent": 10}]),
+                    json!(7)
+                )
+            ),
+            row("said", (Value::Null, json!(100), json!([]), json!(7))),
+            row("passed", none()),
+            row("bare", none()),
+        ]
+    );
+    // v2's card says "Limit doldu" and when it opens for the one its agents said is refused.
+    let full: Vec<_> = d.iter().map(|a| (&a["full"], &a["opens"])).collect();
+    assert_eq!(full[4], (&json!(true), &json!(1_830_297_600_000i64)));
+    for (i, f) in full.iter().enumerate().filter(|(i, _)| *i != 4) {
+        assert_eq!(*f, (&json!(false), &Value::Null), "{i}");
+    }
+
+    // The hand-over menu: the same use under each name; the refused one cannot be picked.
+    let menu = shell.handover_accounts("own");
+    let offered: Vec<_> = menu
+        .iter()
+        .map(|a| (a["id"].as_str().unwrap(), &a["off"], &a["h5"], &a["week"]))
+        .collect();
+    assert_eq!(
+        offered,
+        vec![
+            ("five", &Value::Null, &json!(80), &Value::Null),
+            ("week", &Value::Null, &Value::Null, &json!(43)),
+            ("other", &Value::Null, &Value::Null, &Value::Null),
+            ("said", &json!("limit"), &Value::Null, &json!(100)),
+            ("passed", &Value::Null, &Value::Null, &Value::Null),
+            ("bare", &Value::Null, &Value::Null, &Value::Null),
+        ]
+    );
+    assert_eq!(menu[3]["opens"], 1_830_297_600_000i64);
+    assert!(!shell.can_hand_to("own", "said") && shell.can_hand_to("own", "five"));
 }

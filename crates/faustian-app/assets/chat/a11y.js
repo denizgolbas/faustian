@@ -48,10 +48,14 @@
   // The page's language, for a reader's voice: v2's page does not say it.
   if (!document.documentElement.lang) document.documentElement.lang = tr ? "tr" : "en";
   const W = tr
-    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı", back: "Metni yazı kutusunda", held: "Gönderilmedi", sendNow: "Şimdi gönder", image: "Resim", file: "Dosya", sent: "Eklenen dosyalar", attached: "Eklendi", detached: "Kaldırıldı" }
-    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue", back: "Its text is in the message box", held: "Not sent", sendNow: "Send now", image: "Image", file: "File", sent: "Attached files", attached: "Attached", detached: "Removed" };
+    ? { log: "Sohbet", you: "Sen", agent: "Ajan", message: "Mesaj", details: "Adım ayrıntısı", settings: "Ayarlar", done: "tamamlandı", todo: "bekliyor", queue: "Sıradaki mesajlar", added: "eklendi", removed: "silindi", queued: "Sıraya eklendi", unqueued: "Sıradan çıkarıldı", back: "Metni yazı kutusunda", held: "Gönderilmedi", sendNow: "Şimdi gönder", image: "Resim", file: "Dosya", sent: "Eklenen dosyalar", attached: "Eklendi", detached: "Kaldırıldı", copyCommand: "Komutu kopyala" }
+    : { log: "Conversation", you: "You", agent: "Agent", message: "Message", details: "Step details", settings: "Settings", done: "done", todo: "to do", queue: "Queued messages", added: "added", removed: "removed", queued: "Queued", unqueued: "Taken out of the queue", back: "Its text is in the message box", held: "Not sent", sendNow: "Send now", image: "Image", file: "File", sent: "Attached files", attached: "Attached", detached: "Removed", copyCommand: "Copy the command" };
   const TOGGLE = '.io[data-act="toggle"] > .row:first-child > .lab';
   const SUB = '#log > .step > .sub-head[data-act="show-sub"]';
+  // What v2 keeps closed under a label until it is clicked: the agent's thoughts, the MCP
+  // line's reasons, a summary, and a notice's detail ("Ayrıntı": the words of an agent that
+  // did not start). A box with the label as its text and the hidden text in `.body` inside it.
+  const MORE = '#log .thought[data-act="toggle-thought"]';
   // The buttons of the composer's bar that open the menu.
   const OPENERS = 'button[data-act="commands"], button[data-act="subs"], button[data-act="mode"], button[data-act="settings"], button[data-act="links"], button[data-act="account"]';
   const menu = document.getElementById("menu");
@@ -101,6 +105,7 @@
     return scroll.call(this, jump ? { ...how, behavior: "auto" } : how);
   };
   const polite = region("fa-live", "status", "polite");
+  const moreOpen = new WeakSet(); // the closed boxes (`MORE`) that are open now
   const alert = region("fa-alert", "alert", "assertive");
 
   const permName = (perm) => {
@@ -136,6 +141,23 @@
       set(el, "tabindex", "0");
       set(el, "aria-label", [W.details, clean(el.textContent)].filter(Boolean).join(": "));
       set(el, "aria-expanded", el.closest(".io").classList.contains("open") ? "true" : "false");
+    }
+    // A notice's command, on its own under the line to paste as it is: its "Kopyala" says what
+    // it copies (the command is said with the notice).
+    for (const b of log.querySelectorAll(":scope > .notice > pre.cmd > button.copy")) set(b, "aria-label", W.copyCommand);
+    for (const el of document.querySelectorAll(MORE)) {
+      const body = el.querySelector(":scope > .body");
+      const open = el.classList.contains("open");
+      set(el, "role", "button");
+      set(el, "tabindex", "0");
+      set(el, "aria-expanded", open ? "true" : "false");
+      // Named by its label alone, not by the text it hides.
+      set(el, "aria-label", clean(Array.from(el.childNodes, (n) => (n === body ? "" : n.textContent)).join(" ")));
+      // What it shows is said when the one with focus opens: a button's own text is not
+      // read on from, and the text was not there to read before.
+      if (open && !moreOpen.has(el) && el === document.activeElement && body) polite.textContent = clean(body.textContent);
+      if (open) moreOpen.add(el);
+      else moreOpen.delete(el);
     }
     for (const el of document.querySelectorAll(SUB)) {
       set(el, "role", "button");
@@ -321,6 +343,15 @@
   const copied = new WeakSet(); // the copy buttons that say "copied" now
   const failed = new WeakSet();
   const noticed = new Set(); // by place and text: v2 may draw the log's lines anew
+  // A notice as it is said: its line, and the command under it when it has one (a block of its
+  // own, to copy). Not its buttons ("Kopyala"), nor what it keeps closed (`MORE`, "Ayrıntı":
+  // said when it is opened).
+  const lineOf = (el) => {
+    const copy = el.cloneNode(true);
+    for (const x of copy.querySelectorAll("button, .thought")) x.remove();
+    for (const x of copy.querySelectorAll("pre")) x.before(" ");
+    return clean(copy.textContent);
+  };
   let working = false;
   let turned = false; // a turn ran while this page was open
   let ending = ""; // the outcome line that is shown
@@ -363,6 +394,9 @@
   let answered = null; // the last answer that was said
   let saidAt = 0; // when the polite region last got lines from `announce`
   let saidLast = ""; // those lines
+  // Lines said as one message: a full stop between them, unless a line ends its own sentence
+  // (a notice does; "… gönder.. Ajan …" otherwise).
+  const together = (lines) => lines.map((line, i) => (i < lines.length - 1 && !/[.!?…]$/.test(line) ? `${line}.` : line)).join(" ");
 
   function announce() {
     const said = []; // what the polite region gets, in the order it happened
@@ -444,11 +478,11 @@
       if (el.classList.contains("fa-failed")) {
         if (failed.has(el)) return;
         failed.add(el);
-        noticed.add(`${i} ${clean(el.textContent)}`);
-        alert.textContent = clean(el.textContent);
+        noticed.add(`${i} ${lineOf(el)}`);
+        alert.textContent = lineOf(el);
         return;
       }
-      const text = clean(el.textContent);
+      const text = lineOf(el);
       if (noticed.has(`${i} ${text}`)) return;
       noticed.add(`${i} ${text}`);
       let after = el.nextElementSibling;
@@ -466,8 +500,8 @@
       // Lines that follow one another at once (a turn that failed, then the limit it ran into)
       // are one message: a reader may say only the last text a region got.
       const at = Date.now();
-      const lines = said.join(". ");
-      polite.textContent = at - saidAt < 2000 && saidLast.length < 300 ? `${saidLast}. ${lines}` : lines;
+      const lines = together(said);
+      polite.textContent = at - saidAt < 2000 && saidLast.length < 300 ? together([saidLast, lines]) : lines;
       saidAt = at;
       saidLast = lines;
     }
@@ -492,6 +526,18 @@
     if (again && !again.disabled && shown(again)) again.focus({ preventScroll: true });
   }
 
+  // The same for a closed box under a label (`MORE`), found again by its key.
+  let moreStop = null;
+  document.addEventListener("focusin", (e) => {
+    moreStop = e.target.matches && e.target.matches(MORE) ? e.target.dataset.key || null : null;
+  });
+  function keepMore() {
+    const a = document.activeElement;
+    if (!moreStop || (a && a !== document.body && a.isConnected)) return;
+    const again = Array.from(document.querySelectorAll(MORE)).find((el) => el.dataset.key === moreStop);
+    if (again) again.focus({ preventScroll: true });
+  }
+
   // The same for a sub-agent's head, found again by its item.
   let subStop = null;
   document.addEventListener("focusin", (e) => {
@@ -509,12 +555,13 @@
     menuMoved();
     dress();
     keepBar();
+    keepMore();
     keepSub();
     announce();
   }
   // The click goes up to the box, where v2 listens.
   document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || e.isComposing || !e.target.matches || !e.target.matches(`${TOGGLE}, ${SUB}`)) return;
+    if (e.defaultPrevented || e.isComposing || !e.target.matches || !e.target.matches(`${TOGGLE}, ${SUB}, ${MORE}`)) return;
     if (e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
     e.target.click();

@@ -378,10 +378,10 @@ fn needs(l: &Look) -> Result<(Vec<[String; 3]>, String), String> {
     Ok((needs, got["text"].as_str().unwrap_or("").to_string()))
 }
 
-/// Nothing installed: Node.js first, then the adapter and `claude`, each with its command; the
-/// sign-in waits for them.
+/// Nothing installed: the `claude` command, Node.js, then the adapter, each with its command
+/// and in the order the chat's notices ask for them; the sign-in waits for them.
 #[test]
-fn with_nothing_installed_the_first_screen_says_to_install_node_first() {
+fn with_nothing_installed_the_first_screen_says_what_to_install_in_order() {
     let s = Scratch::new();
     let bare = Bare::new(&s);
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -394,9 +394,9 @@ fn with_nothing_installed_the_first_screen_says_to_install_node_first() {
         )?;
         let (needs, text) = needs(&l)?;
         let what: Vec<&str> = needs.iter().map(|n| n[0].as_str()).collect();
-        assert_eq!(what, ["node", "adapter", "claude"], "{needs:?}");
-        assert_eq!(needs[0][1], "brew install node");
-        assert!(needs[0][2].contains("https://nodejs.org"), "{needs:?}");
+        assert_eq!(what, ["claude", "node", "adapter"], "{needs:?}");
+        assert_eq!(needs[1][1], "brew install node");
+        assert!(needs[1][2].contains("https://nodejs.org"), "{needs:?}");
         assert!(text.contains("Önce kurulum"), "{text}");
         assert!(
             !text.contains("Önce giriş yap"),
@@ -411,8 +411,8 @@ fn with_nothing_installed_the_first_screen_says_to_install_node_first() {
     l.end(steps);
 }
 
-/// Node.js installed: the adapter's npm command (into this root's `adapters` folder) comes
-/// first.
+/// Node.js installed: the `claude` command, then the adapter's npm command (into this root's
+/// `adapters` folder).
 #[test]
 fn with_node_installed_the_first_screen_says_to_install_the_adapter() {
     let s = Scratch::new();
@@ -425,8 +425,8 @@ fn with_node_installed_the_first_screen_says_to_install_the_adapter() {
         l.in_shell(".none.fa-setup .fa-need[data-what=adapter]", "npm install")?;
         let (needs, _) = needs(&l)?;
         let what: Vec<&str> = needs.iter().map(|n| n[0].as_str()).collect();
-        assert_eq!(what, ["adapter", "claude"], "{needs:?}");
-        let install = &needs[0][1];
+        assert_eq!(what, ["claude", "adapter"], "{needs:?}");
+        let install = &needs[1][1];
         assert!(
             install.starts_with("npm install --prefix")
                 && install.contains(&*s.home().join("adapters").to_string_lossy())

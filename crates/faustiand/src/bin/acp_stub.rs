@@ -38,6 +38,11 @@
 //! does then, with ACP's `authRequired` (-32000, "Authentication required"); the next prompt is
 //! answered as ever (the adapter starts Claude Code anew once signed in).
 //!
+//! Who it is signed in as, as Claude's adapter says it at the start of a prompt
+//! (`_auth/status_update`): a prompt containing "auth-account" says a Claude subscription
+//! ("Claude Max"), "auth-api-key" an API key, "auth-none" signed out; the prompt is answered as
+//! ever after.
+//!
 //! The usage limit: a prompt containing "hit-limit" is answered (as an ordinary end of turn)
 //! "You've hit your limit · resets 7pm (Europe/Istanbul)"; one containing "quota-error" fails its
 //! turn with "Claude AI usage limit reached|1767225600". Claude Code's rate limit events, as
@@ -259,6 +264,17 @@ fn main() {
                     .filter_map(|p| p["text"].as_str())
                     .collect();
                 let cue = cue(&text);
+                for (mark, kind, label) in [
+                    ("auth-account", "account", "Claude Max"),
+                    ("auth-api-key", "api_key", "Anthropic API key"),
+                    ("auth-none", "none", "Not logged in"),
+                ] {
+                    if cue.contains(mark) {
+                        send(
+                            &json!({"jsonrpc": "2.0", "method": "_auth/status_update", "params": {"authStatus": {"kind": kind, "label": label}}}),
+                        );
+                    }
+                }
                 if cue.contains("auth-required") {
                     send(
                         &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication required"}}),

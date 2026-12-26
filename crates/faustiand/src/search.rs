@@ -39,12 +39,21 @@ pub fn folded(text: &str) -> String {
     low
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Bytes of text [`find`] has looked through on this thread (tests: how much a search reads,
+    /// whatever the machine's speed).
+    static READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Where `needle` (already [`folded`]) is in `hay`, letters' case aside: its first and
 /// past-the-last character, counted in `hay`'s characters.
 pub fn find(hay: &str, needle: &str) -> Option<(usize, usize)> {
     if needle.is_empty() {
         return None;
     }
+    #[cfg(test)]
+    READ.with(|r| r.set(r.get() + hay.len()));
     let low = folded(hay);
     let at = low.find(needle)?;
     if hay.is_ascii() {
@@ -123,43 +132,80 @@ mod tests {
         assert_eq!(quote("one\n\ntwo  three", (0, 3)), "one two three");
     }
 
-    /// How long a search that finds nothing (every message read) takes over many chats: 1 000
-    /// chats of 100 messages, about 300 characters each (some Turkish), 30 MB of text.
+    /// A search that finds nothing reads every chat's name and messages once, and nothing more:
+    /// over 1 000 chats of 100 messages, about 300 characters each (some Turkish), 30 MB of
+    /// text, it reads just those bytes, ten times what 100 such chats take, never a message
+    /// twice. Counted in bytes, not timed: a busy machine does not change it (about 50 ms in
+    /// a release build on an M-series Mac, printed for a look).
     #[test]
     fn a_search_through_many_chats_takes_a_moment() {
         let line = "Çalışma klasöründeki dosyaları okudum ve İzin isteyen adımları sıraladım; \
                     the build passes on Linux and macOS, Windows still needs its runner. ";
         let text = line.repeat(2);
-        let chats: Vec<Chat> = (0..1000)
-            .map(|n| {
-                let mut c = Chat::new(
-                    format!("hub:{n}"),
-                    format!("Chat {n}"),
-                    "claude".into(),
-                    "/w".into(),
-                    1,
-                );
-                c.items = (0..100)
-                    .map(|i| {
-                        let kind = if i % 2 == 0 { "user" } else { "agent" };
-                        serde_json::json!({"id": format!("i-{i}"), "kind": kind, "text": text})
-                    })
-                    .collect();
-                c
-            })
-            .collect();
+        let chats = |count: usize| -> Vec<Chat> {
+            (0..count)
+                .map(|n| {
+                    let mut c = Chat::new(
+                        format!("hub:{n}"),
+                        format!("Chat {n}"),
+                        "claude".into(),
+                        "/w".into(),
+                        1,
+                    );
+                    c.items = (0..100)
+                        .map(|i| {
+                            let kind = if i % 2 == 0 { "user" } else { "agent" };
+                            serde_json::json!({"id": format!("i-{i}"), "kind": kind, "text": text})
+                        })
+                        .collect();
+                    c
+                })
+                .collect()
+        };
+        // Every name and every user or agent message, once.
+        let all = |chats: &[Chat]| -> usize {
+            chats
+                .iter()
+                .map(|c| {
+                    let names = c.nickname.len() + c.title().map_or(0, |t| t.len());
+                    names
+                        + c.items
+                            .iter()
+                            .map(|i| i["text"].as_str().unwrap().len())
+                            .sum::<usize>()
+                })
+                .sum()
+        };
         let needle = folded("nowhere to be found");
+        let search = |chats: &[Chat]| -> (usize, usize) {
+            READ.with(|r| r.set(0));
+            let found = chats
+                .iter()
+                .filter(|c| matched(c, &needle).is_some())
+                .count();
+            (found, READ.with(|r| r.get()))
+        };
+        let few = chats(100);
+        let many = chats(1000);
         let started = std::time::Instant::now();
-        let found = chats
-            .iter()
-            .filter(|c| matched(c, &needle).is_some())
-            .count();
-        let took = started.elapsed();
-        eprintln!("a search through 1 000 chats of 100 messages took {took:?}");
+        let (found, read) = search(&many);
+        eprintln!(
+            "a search through 1 000 chats of 100 messages read {read} bytes in {:?}",
+            started.elapsed()
+        );
         assert_eq!(found, 0);
-        // About 50 ms in a release build on an M-series Mac, 0.7 s in a test (debug) build.
-        assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+        assert_eq!(read, all(&many), "each name and message read once");
+        assert!(read > 30_000_000, "{read}");
+        let (_, read_few) = search(&few);
+        assert_eq!(read_few, all(&few));
+        let texts =
+            |chats: &[Chat]| all(chats) - chats.iter().map(|c| c.nickname.len()).sum::<usize>();
+        assert_eq!(
+            texts(&many),
+            10 * texts(&few),
+            "ten times the chats, ten times the reading"
+        );
         let needle = folded("WINDOWS STILL");
-        assert!(chats.iter().all(|c| matched(c, &needle).is_some()));
+        assert!(many.iter().all(|c| matched(c, &needle).is_some()));
     }
 }

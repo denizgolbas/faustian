@@ -58,7 +58,7 @@ pub struct Account {
     /// `tool` (`claude`, …).
     pub tool: Option<String>,
     /// `signIn {command, then}` for one signed out: the command to paste into a terminal, and
-    /// what to type in the tool once it opens (`/login`).
+    /// what to type in the tool once it opens (`/login`; none when it opens its sign-in by itself).
     pub sign_in: Option<Value>,
     /// `plan`: the sign-in's plan ("Claude Max"), when the hub can tell.
     pub plan: Option<String>,
@@ -670,6 +670,9 @@ impl Shell {
                     // dialog picks another account first.
                     "full": a.is_some_and(Account::full),
                     "opens": a.and_then(Account::opens),
+                    // What this computer lacks first for it ([`Shell::setup_step`]): the dialog
+                    // says it instead of "Giriş yap" or "Başlat".
+                    "setup": self.setup_step(signed == Some(true)),
                 });
                 // The bars (5 hours, week), from what its agents last said of the rate limit.
                 if let (Some(a), Some(row)) = (a, row.as_object_mut()) {
@@ -678,6 +681,52 @@ impl Shell {
                 row
             })
             .collect()
+    }
+
+    /// What this computer lacks first for an agent of an account (signed in or not) to start,
+    /// in the hub's order: the `claude` command while it is not signed in (signing in runs it;
+    /// signed in, the adapter has its own copy), Node.js, then the adapter. `text`: the step as
+    /// the dialog says it; none when nothing is
+    /// lacking (or the hub does not say). `{what, text, command}`: `command` is what to run (or,
+    /// without one, the page that says how), drawn on its own (`.fa-cmd`, to copy).
+    pub fn setup_step(&self, signed_in: bool) -> Option<Value> {
+        let need = ["claude", "node", "adapter"]
+            .into_iter()
+            .filter(|w| *w != "claude" || !signed_in)
+            .find_map(|w| self.setup.iter().find(|n| n["what"] == w))?;
+        let what = need["what"].as_str().unwrap_or("");
+        let lacks = match what {
+            "claude" => say(
+                "Önce Claude Code kurulmalı: bu bilgisayarda `claude` komutu yok; giriş için gerekli.",
+                "Claude Code comes first: this computer has no `claude` command; signing in needs it.",
+            ),
+            "node" => say(
+                "Önce Node.js kurulmalı: bu bilgisayarda `node` yok, Claude Code'un bağdaştırıcısı onunla çalışıyor.",
+                "Node.js comes first: this computer has no `node`, and Claude Code's adapter runs on it.",
+            ),
+            _ => say(
+                "Önce Claude Code'un ACP bağdaştırıcısı kurulmalı: Faustian ajanla onun üzerinden konuşuyor.",
+                "Claude Code's ACP adapter comes first: Faustian talks with the agent through it.",
+            ),
+        };
+        let (how, command) = match (need["command"].as_str(), need["url"].as_str()) {
+            (Some(c), _) => (
+                say(
+                    "Bir terminalde şunu çalıştır, sonra buraya dön:",
+                    "Run this in a terminal, then come back here:",
+                ),
+                json!(c),
+            ),
+            (None, Some(u)) => (
+                say("Nasıl kurulacağı şurada:", "How to install it:"),
+                json!(u),
+            ),
+            (None, None) => (
+                say("Kur, sonra buraya dön.", "Install it, then come back here."),
+                Value::Null,
+            ),
+        };
+        Some(json!({ "what": what, "text": format!("{lacks} {how}"), "command": command }))
     }
 
     /// The new agent dialog's data (`areaMsg {op: "newAgent", data}`): the accounts, and the
@@ -957,18 +1006,21 @@ pub fn sign_in_text(sign_in: Option<&Value>) -> String {
             .filter(|t| !t.is_empty())
     };
     match field("command") {
-        Some(command) => {
-            let then = field("then").unwrap_or("/login");
-            if language() == Lang::Tr {
-                format!(
-                    "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca {then} yaz, sonra kutuyu yeniden aç:\n{command}"
-                )
-            } else {
-                format!(
-                    "This account is signed out. Run this in a terminal, type {then} when Claude opens, then open the dialog again:\n{command}"
-                )
-            }
-        }
+        // `then` only when Claude does not open its sign-in by itself (a fresh account folder).
+        Some(command) => match (field("then"), language() == Lang::Tr) {
+            (Some(then), true) => format!(
+                "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır, Claude açılınca {then} yaz, sonra kutuyu yeniden aç:\n{command}"
+            ),
+            (Some(then), false) => format!(
+                "This account is signed out. Run this in a terminal, type {then} when Claude opens, then open the dialog again:\n{command}"
+            ),
+            (None, true) => format!(
+                "Bu hesabın oturumu kapalı. Bir terminalde şunu çalıştır; Claude giriş ekranını açar. Sonra kutuyu yeniden aç:\n{command}"
+            ),
+            (None, false) => format!(
+                "This account is signed out. Run this in a terminal; Claude opens on its sign-in. Then open the dialog again:\n{command}"
+            ),
+        },
         None => say(
             "Bu hesabın oturumu kapalı; giriş komutu alınamadı.",
             "This account is signed out; how to sign in could not be read.",
@@ -1070,6 +1122,9 @@ pub enum Ask {
     /// Sign this account in (the dialog's "Giriş yap" for a signed-out account): the dialog
     /// is told how ([`sign_in_text`]).
     SignIn(String),
+    /// Read what this computer lacks again (the dialog's "Yeniden denetle", while
+    /// [`Shell::setup_step`] says a step): the accounts are read again.
+    SetupCheck,
     /// Pick a folder for the new agent (the dialog's "Klasör seç…", ⌘O): the window's picker.
     Folder,
     /// The new agent dialog's "+ Dosya ya da görsel ekle" (v2's `newAttach`): the window's file
@@ -1172,6 +1227,7 @@ pub fn ask(m: &Value) -> Ask {
                 Some("show") => text(&a["chat"]).map_or(Ask::Nothing, Ask::Show),
                 Some("newAgent") => Ask::NewAgent,
                 Some("newSignIn") => text(&a["account"]).map_or(Ask::Nothing, Ask::SignIn),
+                Some("newSetupCheck") => Ask::SetupCheck,
                 Some("newFolder") => Ask::Folder,
                 Some("newAttach") => Ask::Files,
                 Some("newClosed") => Ask::DialogClosed,

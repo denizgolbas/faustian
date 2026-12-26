@@ -69,7 +69,8 @@ pub enum PermissionPolicy {
     Reject,
 }
 
-/// What the agent reports, in the order it said it. Every event but `Exited` names its session.
+/// What the agent reports, in the order it said it. Every event but `Auth` and `Exited` names
+/// its session.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgentEvent {
     /// A piece of the answer (`agent_message_chunk` with text).
@@ -124,6 +125,12 @@ pub enum AgentEvent {
         data: Value,
         sign_in: bool,
     },
+    /// Who the agent process itself is signed in as (Claude's adapter's `_auth/status_update`,
+    /// for the whole process, not a session): `kind` is `account`, `api_key`, `gateway`,
+    /// `external` or `none` (signed out); `label` its own words for it ("Claude Max",
+    /// "Anthropic API key"). Nothing else of the login (no e-mail) is kept. An agent that cannot
+    /// tell says nothing.
+    Auth { kind: String, label: String },
     /// The process ended. The last event: the receiver ends after it.
     Exited {
         code: Option<i32>,
@@ -244,6 +251,10 @@ impl std::error::Error for AgentError {}
 /// usage limit with it).
 pub const AUTH_REQUIRED_CODE: i64 = -32000;
 
+/// The notification Claude's adapter says who its process is signed in as with
+/// ([`AgentEvent::Auth`]).
+pub const AUTH_STATUS_METHOD: &str = "_auth/status_update";
+
 impl AgentError {
     /// Whether this is ACP's `authRequired`: its code and its words, "Authentication required"
     /// (with more after a colon at times; Claude's adapter fails a turn with it when the
@@ -352,6 +363,15 @@ impl Shared {
         match (method, id) {
             (Some(m), Some(id)) => self.agent_request(m, id, params),
             (Some("session/update"), None) => self.session_update(params),
+            (Some(AUTH_STATUS_METHOD), None) => {
+                let status = &params["authStatus"];
+                if let Some(kind) = status["kind"].as_str() {
+                    self.emit(AgentEvent::Auth {
+                        kind: kind.to_string(),
+                        label: status["label"].as_str().unwrap_or("").to_string(),
+                    });
+                }
+            }
             (Some(_), None) => {}
             (None, Some(id)) => {
                 let Some(n) = id.as_u64() else { return };

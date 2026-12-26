@@ -245,14 +245,14 @@ impl Island {
         }
     }
 
-    /// How often the host loaded the page again because it had not started (macOS watches
-    /// for that, see `StartWatch`). Not watched on Windows and Linux: always 0.
+    /// How often the host loaded the page again because its web content process had ended
+    /// (macOS watches for that, see `StartWatch`). Not watched on Windows and Linux: always 0.
     pub fn restarts(&self) -> u32 {
         0
     }
 
-    /// Whether the host gave the page up after loading it again in vain. Not watched on
-    /// Windows and Linux: always false.
+    /// Whether the host gave up a page that did not start. Not watched on Windows and
+    /// Linux: always false.
     pub fn gave_up(&self) -> bool {
         false
     }

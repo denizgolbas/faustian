@@ -130,7 +130,12 @@ async fn run(args: Args) -> i32 {
             return 1;
         }
     };
-    for note in &spec.notes {
+    for note in spec
+        .version
+        .iter()
+        .map(|v| v.text())
+        .chain(spec.notes.clone())
+    {
         eprintln!("[note] {note}");
     }
     let policy = if args.allow_tools {

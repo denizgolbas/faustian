@@ -28,11 +28,11 @@
 //! belongs to another thread than the GPUI window; this is what that must not break.
 //!
 //! `--late-start` (macOS) makes the island without its start page, as a web view that never
-//! asks for it: the host's watch must load the page after a while, the page must become
-//! ready as ever, and the island must say it was loaded again once.
+//! asks for it: the host must give the page up, and the island made anew in its place, as a
+//! window does then, must become ready as ever.
 //!
-//! `--never-start` (macOS) makes an island whose page never starts, not even when the host
-//! loads it again: the host must count its tries and then say it gave the page up.
+//! `--never-start` (macOS) makes an island whose page never starts: the host must say it
+//! gave the page up, without loading it again.
 //!
 //! `--picture` takes the engine's picture of the island that is laid out
 //! (`Island::snapshot`): it must be a PNG at least as wide as the island's 480 px slot.
@@ -238,13 +238,9 @@ fn main() {
             #[cfg(target_os = "macos")]
             let late = std::env::args().any(|a| a == "--late-start");
             #[cfg(target_os = "macos")]
-            if late {
-                fa_island_host::mac::start_nowhere_for_test();
-            }
-            #[cfg(target_os = "macos")]
             let never = std::env::args().any(|a| a == "--never-start");
             #[cfg(target_os = "macos")]
-            if never {
+            if late || never {
                 fa_island_host::mac::never_start_for_test();
             }
             for (round, kind) in KINDS.into_iter().enumerate().take(rounds) {
@@ -276,7 +272,7 @@ fn main() {
                 }
                 // An island whose page never starts says nothing: the host must give it up.
                 #[cfg(target_os = "macos")]
-                if never {
+                if (never || late) && round == 0 {
                     loop {
                         cx.background_executor()
                             .timer(Duration::from_millis(16))
@@ -290,8 +286,8 @@ fn main() {
                         });
                         match state {
                             Ok((true, n)) => {
-                                println!("gave up after {n} loads");
-                                std::process::exit(0);
+                                println!("gave up, loaded again {n} times");
+                                break;
                             }
                             Ok((false, _)) => {}
                             Err(_) => fail("the window is gone"),
@@ -299,6 +295,30 @@ fn main() {
                         if started.elapsed() > LIMIT {
                             fail("the host did not give the page up in time");
                         }
+                    }
+                    if never {
+                        std::process::exit(0);
+                    }
+                    // As a window does with an island the host gave up: a new one in its
+                    // place (the old web view goes with its island).
+                    let inbox = Inbox::default();
+                    let made = window.update(cx, |smoke, window, cx| {
+                        let island = Island::create(crate::spec(0), inbox.clone(), window, cx)?;
+                        smoke.pages[0] = Page {
+                            island,
+                            inbox,
+                            session: Session::new(
+                                Policy::new(kind, &["probe"], false),
+                                Platform::current(),
+                            ),
+                        };
+                        cx.notify();
+                        anyhow::Ok(())
+                    });
+                    match made {
+                        Ok(Ok(())) => println!("made anew"),
+                        Ok(Err(e)) => fail(format!("no island anew: {e}")),
+                        Err(_) => fail("the window is gone"),
                     }
                 }
                 if std::env::args().any(|a| a == "--close-early") {
@@ -506,14 +526,6 @@ fn main() {
                         }
                     }
                     println!("focus {word}");
-                }
-            }
-            #[cfg(target_os = "macos")]
-            if late {
-                match window.update(cx, |smoke, _, _| smoke.pages[0].island.restarts()) {
-                    Ok(1) => println!("loaded again 1"),
-                    Ok(n) => fail(format!("the island was loaded again {n} times, not once")),
-                    Err(_) => fail("the window is gone"),
                 }
             }
             if dropping {

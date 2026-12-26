@@ -488,9 +488,9 @@ pub fn status_text(msg: Option<&FromHub>) -> String {
 /// [`status_text`] in Turkish or in English.
 pub fn status_text_in(turkish: bool, msg: Option<&FromHub>) -> String {
     let say = |tr: &'static str, en: &'static str| crate::lang::pick(turkish, tr, en);
-    let ready = say("hub: hazır", "hub: ready");
+    let ready = say("hizmet: hazır", "service: ready");
     match msg {
-        None => say("hub: bağlanıyor", "hub: connecting").into(),
+        None => say("hizmet: bağlanıyor", "service: connecting").into(),
         Some(FromHub::Ready { accounts }) => match accounts.as_slice() {
             [] => format!("{ready} · {}", say("hesap yok", "no account")),
             [one] => format!("{ready} · {}", one.label.as_deref().unwrap_or(&one.id)),
@@ -498,8 +498,8 @@ pub fn status_text_in(turkish: bool, msg: Option<&FromHub>) -> String {
         },
         // Said until the connection is back, which needs nothing from the user.
         Some(FromHub::Lost { .. }) => say(
-            "hub: bağlantı koptu, yeniden bağlanıyor…",
-            "hub: the connection dropped, connecting again…",
+            "hizmet: bağlantı koptu, yeniden bağlanıyor…",
+            "service: the connection dropped, connecting again…",
         )
         .into(),
         Some(FromHub::Back { accounts }) => status_text_in(
@@ -510,7 +510,11 @@ pub fn status_text_in(turkish: bool, msg: Option<&FromHub>) -> String {
         ),
         // What happened and what to do; the detail is under the top bar.
         Some(FromHub::Failed { why, .. }) => {
-            format!("hub: {}", why.lines().next().unwrap_or(""))
+            format!(
+                "{}: {}",
+                say("hizmet", "service"),
+                why.lines().next().unwrap_or("")
+            )
         }
         Some(_) => ready.into(),
     }
@@ -532,45 +536,45 @@ mod tests {
 
     #[test]
     fn the_top_bar_says_where_the_hub_is() {
-        assert_eq!(status_text(None), "hub: bağlanıyor");
+        assert_eq!(status_text(None), "hizmet: bağlanıyor");
         // In English for a user whose language is not Turkish.
-        assert_eq!(status_text_in(false, None), "hub: connecting");
+        assert_eq!(status_text_in(false, None), "service: connecting");
         assert_eq!(
             status_text_in(false, Some(&FromHub::Ready { accounts: vec![] })),
-            "hub: ready · no account"
+            "service: ready · no account"
         );
         assert_eq!(
             status_text(Some(&FromHub::Ready { accounts: vec![] })),
-            "hub: hazır · hesap yok"
+            "hizmet: hazır · hesap yok"
         );
         assert_eq!(
             status_text(Some(&FromHub::Ready {
                 accounts: vec![account("w", Some("İş"))]
             })),
-            "hub: hazır · İş"
+            "hizmet: hazır · İş"
         );
         assert_eq!(
             status_text(Some(&FromHub::Ready {
                 accounts: vec![account("a", None), account("b", None)]
             })),
-            "hub: hazır · 2 hesap"
+            "hizmet: hazır · 2 hesap"
         );
         let lost = FromHub::Lost {
             why: "disconnected: eof".into(),
         };
         assert_eq!(
             status_text(Some(&lost)),
-            "hub: bağlantı koptu, yeniden bağlanıyor…"
+            "hizmet: bağlantı koptu, yeniden bağlanıyor…"
         );
         assert_eq!(
             status_text_in(false, Some(&lost)),
-            "hub: the connection dropped, connecting again…"
+            "service: the connection dropped, connecting again…"
         );
         assert_eq!(
             status_text(Some(&FromHub::Back {
                 accounts: vec![account("w", Some("İş"))]
             })),
-            "hub: hazır · İş",
+            "hizmet: hazır · İş",
             "back as it was"
         );
         let failed = FromHub::Failed {
@@ -579,7 +583,7 @@ mod tests {
         };
         assert_eq!(
             status_text(Some(&failed)),
-            "hub: Hizmet başlamadı.",
+            "hizmet: Hizmet başlamadı.",
             "what happened, without the detail"
         );
     }
