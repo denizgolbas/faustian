@@ -91,3 +91,10 @@
 /* A step to install or to sign in that a later one followed is done (the hub says the next one
    as each is done): only the last is shown, not one under another. */
 #log > .notice:is([data-code="setup_needed"], [data-code="sign_in_needed"]):has(~ .notice:is([data-code="setup_needed"], [data-code="sign_in_needed"])) { display: none; }
+/* One the hub says is past (`resolved: true`, chat.js's data-resolved): the agent started, or a
+   later step says what holds now; it is not left above the agent's answer. */
+#log > .notice[data-resolved] { display: none; }
+
+/* An adapter of another version is said at each start of the agent (the hub's `adapter_version`):
+   only the last is shown, not one per start piled up in a long chat. */
+#log > .notice[data-code="adapter_version"]:has(~ .notice[data-code="adapter_version"]) { display: none; }

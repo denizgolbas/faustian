@@ -172,6 +172,8 @@
         node.textContent = item.text || '';
         // Its hub code (`setup_needed`, …), for what v3's style does with a kind of notice.
         if (item.code) { node.dataset.code = item.code; }
+        // A set-up step the hub says is past (`resolved`): the agent started, or a later step says what holds now.
+        if (item.resolved) { node.dataset.resolved = ''; } else { delete node.dataset.resolved; }
         // The command it asks to run in a terminal, on its own with "Kopyala" (fa-chat-pane's notice.rs).
         if (item.command) {
           const pre = document.createElement('pre');
