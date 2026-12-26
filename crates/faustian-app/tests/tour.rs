@@ -332,6 +332,35 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
              .find((o) => o.textContent.trim() === 'Yeniden adlandır').click(); return true;",
         )?;
         d.there("shell", ".fa-rename input")?;
+        // The other chat's name first: the hub refuses it. The box stays open and says why
+        // as an alert, in the page's language and without the hub call's name; the name can
+        // be written again.
+        d.shell(
+            "const i = document.querySelector('.fa-rename input'); i.value = 'Chat 2'; \
+             i.dispatchEvent(new Event('input', { bubbles: true })); \
+             [...document.querySelectorAll('.fa-rename button')]\
+               .find((b) => b.textContent.trim() === 'Kaydet').click(); return true;",
+        )?;
+        let refused = text_in(d, "shell", ".fa-rename [role=\"alert\"]", "Chat 2")?;
+        assert_eq!(
+            refused, "\"Chat 2\" başka bir sohbetin adı. Başka bir ad seç.",
+            "the rename box says why"
+        );
+        let seen = d.call("tree", json!({}))?.to_string();
+        assert!(
+            !seen.contains("chat.rename"),
+            "the top bar shows the hub call's name: {seen}"
+        );
+        assert_eq!(
+            d.shell(
+                "const a = document.activeElement; \
+                 return [a.tagName, !!a.closest('.fa-rename'), \
+                   [...document.querySelectorAll('#root .inbox .list > .it .nm')]\
+                     .map((n) => n.textContent).sort()];"
+            )?,
+            json!(["INPUT", true, ["Chat 1", "Chat 2"]]),
+            "focus is in the box again and no name changed"
+        );
         d.shell(
             "const i = document.querySelector('.fa-rename input'); i.value = 'Ödeme akışı'; \
              i.dispatchEvent(new Event('input', { bubbles: true })); \
@@ -831,6 +860,15 @@ fn what_goes_wrong(w: &Words) {
 /// waits before it), and ✕ takes the other back into the message box: it is never sent.
 #[test]
 fn held_messages_go_or_come_back_one_by_one() {
+    held_messages(&TR);
+}
+
+#[test]
+fn an_english_users_held_messages_go_or_come_back_one_by_one() {
+    held_messages(&EN);
+}
+
+fn held_messages(w: &Words) {
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -850,7 +888,7 @@ fn held_messages_go_or_come_back_one_by_one() {
         text_in(d, "chat", "#queue .q:last-child", text)?;
         Ok(())
     };
-    driven_on(&s, &drv, Some(TR.locale), "quit", |d| {
+    driven_on(&s, &drv, Some(w.locale), "quit", |d| {
         event(d, "hub_ready", 0)?;
         event(d, "ready", 0)?;
         d.start_chat()?;
@@ -882,7 +920,15 @@ fn held_messages_go_or_come_back_one_by_one() {
             waiting(d)?,
             json!([["bir", true, both], ["iki", true, both]])
         );
-        heard(d, "Gönderilmedi: bir, iki")?;
+        heard(d, &format!("{}: bir, iki", w.held))?;
+        let named = d.chat(
+            "return [...document.querySelectorAll('#queue .q')].map((q) => \
+             [[...q.childNodes].find((n) => n.nodeType === 3).nodeValue, \
+              q.querySelector('button[data-act=\"steerQueued\"]').getAttribute('aria-label')]);",
+        )?;
+        let held = [w.held, w.send_now];
+        assert_eq!(named, json!([held, held]), "each says that it was not sent");
+        no_turkish_left(d, w, "with two held messages")?;
 
         // ↑ on the second: it alone goes, and is answered; the first still waits, held.
         d.chat(
@@ -899,7 +945,7 @@ fn held_messages_go_or_come_back_one_by_one() {
              b.focus(); b.click(); return true;",
         )?;
         d.there("chat", "#queue:not(:has(.q))")?;
-        heard(d, "Metni yazı kutusunda")?;
+        heard(d, w.back)?;
         assert_eq!(
             d.chat("return document.getElementById('input').value;")?,
             "bir"

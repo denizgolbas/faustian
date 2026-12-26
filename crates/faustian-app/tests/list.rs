@@ -483,3 +483,40 @@ fn the_top_bar_starts_a_chat_while_one_is_open() {
         Ok(())
     });
 }
+
+/// A call on a chat the hub refuses (here closing one it does not have) is said in the shell
+/// page, read out: an alert line with what did not happen, in the page's words, then the hub's;
+/// the op's name is not shown, and "Kapat" takes the line away.
+#[test]
+fn a_refused_call_is_said_in_the_page_without_the_ops_name() {
+    driven::driven_in(Some("tr_TR.UTF-8"), true, |d| {
+        d.event("ready", 0)?;
+        let after = d.last_seq()?;
+        d.shell(
+            "window.faustianShell.post({ type: 'areaMsg', area: 'ajanlar', \
+               msg: { op: 'close', chat: 'hub:999' } }); return 1;",
+        )?;
+        d.event("chat_call", after)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".fa-notice[role=alert]",
+                "text": "Sohbet kapanmadı: ", "timeout_ms": 10000}),
+        )?;
+        let text = d.shell("return document.querySelector('.fa-notice span').textContent;")?;
+        let text = text.as_str().unwrap_or("");
+        assert!(!text.contains("chat.close"), "no op name: {text}");
+        assert!(
+            text.len() > "Sohbet kapanmadı: ".len(),
+            "the hub's words follow: {text}"
+        );
+        d.shell(
+            "[...document.querySelectorAll('.fa-notice button')]\
+               .find((b) => b.textContent === 'Kapat').click(); return 1;",
+        )?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body:not(:has(.fa-notice))", "timeout_ms": 10000}),
+        )?;
+        Ok(())
+    });
+}

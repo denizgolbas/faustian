@@ -73,6 +73,9 @@ pub enum App {
     /// "Klasör seç…" was pressed in the new agent dialog: the window opens its folder picker
     /// and sends what was picked back ([`ShellPane::folder_picked`], `ShellIn::Folder`).
     PickFolder,
+    /// Show this item of the shown chat (a file row of the right panel clicked: the card of its
+    /// last change). The window asks the chat's pane (`fa_chat_live::PageIn::Reveal`).
+    Reveal { chat: String, item: String },
     /// `agent.start` made this chat (it is shown too: an [`App::Show`] follows).
     Started { chat: String, start: Start },
     /// `agent.start` failed.
@@ -524,6 +527,23 @@ impl ShellPane {
         })
     }
 
+    /// The card of `path`'s last change in the shown `chat` (the right panel's file row): the
+    /// item the panel's reading found; nothing for another chat or a file it did not list.
+    fn reveal_file(&self, chat: &str, path: &str) -> Option<Out> {
+        if self.shell.shown.as_deref() != Some(chat) || self.shell.detail["id"] != chat {
+            return None;
+        }
+        let item = self.shell.detail["changes"]
+            .as_array()?
+            .iter()
+            .find(|c| c["path"] == path)?["item"]
+            .as_str()?;
+        Some(Out::App(App::Reveal {
+            chat: chat.into(),
+            item: item.into(),
+        }))
+    }
+
     /// The account picked in the hand-over menu: `chat.handover` (a closed chat is opened again
     /// first); one the menu did not let be picked is not asked for.
     fn hand_over(&mut self, chat: &str, account: &str) -> Vec<Out> {
@@ -618,10 +638,11 @@ impl ShellPane {
     }
 
     fn start_from(&mut self, s: Start, dialog: bool) -> Vec<Out> {
-        self.start_on(s, dialog, None, None, None)
+        self.start_on(s, dialog, None, None, None, false)
     }
 
-    /// [`Self::start_from`] on a model, reasoning level or mode picked in the dialog.
+    /// [`Self::start_from`] on a model, reasoning level or mode picked in the dialog, or in a new
+    /// worktree of the folder's repository.
     fn start_on(
         &mut self,
         s: Start,
@@ -629,6 +650,7 @@ impl ShellPane {
         model: Option<String>,
         level: Option<String>,
         mode: Option<String>,
+        worktree: bool,
     ) -> Vec<Out> {
         if self.starting {
             return match dialog {
@@ -661,6 +683,9 @@ impl ShellPane {
         }
         if let Some(m) = mode {
             args["mode"] = json!(m);
+        }
+        if worktree {
+            args["worktree"] = json!(true);
         }
         vec![self.call("agent.start", args, Waiting::Start { start: s, dialog })]
     }
@@ -733,7 +758,8 @@ impl ShellPane {
                 model,
                 level,
                 mode,
-            } => self.start_on(start, true, model, level, mode),
+                worktree,
+            } => self.start_on(start, true, model, level, mode, worktree),
             Ask::Close { chat, stop } => self.close(&chat, stop),
             Ask::Forget(chat) => self.forget(&self.key_of(&chat)),
             Ask::Rename { chat, nickname } => self.rename(&self.key_of(&chat), &nickname),
@@ -756,6 +782,7 @@ impl ShellPane {
                 Waiting::HandoverMenu(self.key_of(&chat)),
             )],
             Ask::HandoverTo { chat, account } => self.hand_over(&self.key_of(&chat), &account),
+            Ask::OpenFile { chat, path } => self.reveal_file(&chat, &path).into_iter().collect(),
             Ask::Earlier { account, cwd } => {
                 vec![self.call(
                     "chats.history",
@@ -844,6 +871,7 @@ impl ShellPane {
                     (Waiting::Places, Err(_)) => vec![],
                     (Waiting::Accounts { dialog }, Ok(v)) => {
                         self.shell.accounts = Account::list(&v);
+                        self.shell.setup = state::setup_of(&v);
                         let mut out: Vec<Out> = self.state().into_iter().collect();
                         if dialog {
                             let accounts = self.shell.dialog_accounts();
@@ -1009,8 +1037,12 @@ impl ShellPane {
                         vec![called("chat.flag", &chat, Some(e))]
                     }
                     (Waiting::Continue(chat), Err(e)) => vec![called("chat.send", &chat, Some(e))],
-                    (Waiting::Start { start, dialog }, result) => {
+                    (Waiting::Start { mut start, dialog }, result) => {
                         self.starting = false;
+                        // In a new worktree the chat works in the hub's folder, not the one picked.
+                        if let Some(f) = result.as_ref().ok().and_then(|v| v["folder"].as_str()) {
+                            start.folder = Some(f.to_string());
+                        }
                         let chat = result.and_then(|v| {
                             ["chat", "key"]
                                 .iter()

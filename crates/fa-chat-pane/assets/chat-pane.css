@@ -64,3 +64,8 @@
 #log > .step.shown > .sub {
   display: block !important;
 }
+
+/* The card a file row of the shell's right panel asked for (chat-compat.js `reveal`): marked for
+   a moment, and with an outline while it has the focus. */
+#log > .fa-revealed { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 8px; transition: box-shadow 0.3s; }
+#log > [data-id]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

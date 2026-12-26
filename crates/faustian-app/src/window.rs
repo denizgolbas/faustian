@@ -694,6 +694,16 @@ impl AppWindow {
                     self.open_chat(&chat, window, cx);
                 }
             }
+            // A file row of the right panel: the shown chat shows the card of its last change, and
+            // takes the keyboard (h5mf9j's `focus_chat`, applied at the end of this tick, before
+            // the pane's answer can reach the page: the card's own focus comes after it).
+            PaneApp::Reveal { chat, item } => {
+                if let Some(c) = self.chat.as_ref().filter(|c| c.chat == chat) {
+                    let _ = c.to_pane.send(PageIn::Reveal(item.clone()));
+                    self.focus_state.focus_chat();
+                    report("chat_reveal", json!({"chat": chat, "item": item}));
+                }
+            }
             // Said when the chat gets a place or loses it (not the first "none yet").
             PaneApp::Slot(slot) => {
                 let at = slot.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h}));
@@ -734,8 +744,9 @@ impl AppWindow {
                     report("chat_hidden", json!({"ms": ms(self.started), "chat": chat}));
                 }
             }
-            // A call on a chat was answered; an error shows in the status line, but a rename's
-            // answer goes to the shell page, whose rename box says a refusal where it was typed.
+            // A call on a chat was answered. The shell page says a refusal, read out: a rename's
+            // in its rename box (which waits for the answer either way), any other in an alert
+            // line. Neither goes to the top bar's status line, nor shows the op's name.
             PaneApp::Called {
                 method,
                 chat,
@@ -745,13 +756,15 @@ impl AppWindow {
                     "chat_call",
                     json!({"method": method, "chat": chat, "error": error}),
                 );
-                if method == "chat.rename" {
-                    if let Some(shell) = &self.shell {
-                        let answer = shell::rename_answer(&chat, error.as_deref());
-                        shell.island.post(&answer.to_page_script());
-                    }
-                } else if let Some(why) = error {
-                    self.status = format!("{method}: {why}");
+                let answer = if method == "chat.rename" {
+                    Some(shell::rename_answer(&chat, error.as_deref()))
+                } else {
+                    error
+                        .as_deref()
+                        .map(|why| shell::call_refused(method, &chat, why))
+                };
+                if let (Some(answer), Some(shell)) = (answer, &self.shell) {
+                    shell.island.post(&answer.to_page_script());
                 }
             }
             // "Giriş yap": the pane shows the hub's sign-in command in the dialog, on a line to

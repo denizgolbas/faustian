@@ -320,7 +320,33 @@
       const pill = document.querySelector('[data-act="account"]');
       if (pill && !pill.disabled) pill.click();
     }
+    if (env.b && env.b.meta && typeof env.b.meta.revealItem === "string") reveal(env.b.meta.revealItem);
   });
+  // A file row of the shell's right panel: the card of the file's last change, scrolled to the
+  // middle and focused. One above those drawn comes as v2 draws earlier items on a scroll up
+  // (its "earlier" row, fetched from the computer when needed); tried for a few seconds.
+  let revealing = 0;
+  function reveal(id) {
+    const turn = ++revealing;
+    let tries = 0;
+    const step = () => {
+      if (turn !== revealing) return;
+      const card = [...document.querySelectorAll("#log > [data-id]")].find((n) => n.dataset.id === id);
+      if (card) {
+        card.scrollIntoView({ block: "center" });
+        if (!card.hasAttribute("tabindex")) card.tabIndex = -1;
+        card.focus({ preventScroll: true });
+        card.classList.add("fa-revealed");
+        setTimeout(() => card.classList.remove("fa-revealed"), 1600);
+        return;
+      }
+      const more = document.querySelector("#log > .more");
+      if (!more || ++tries > 40) return;
+      if (!more.classList.contains("loading")) more.click();
+      setTimeout(step, 100);
+    };
+    step();
+  }
   B.on("chat.insert", (env) => deliver({ type: "insert", ...env.b }));
   B.on("chat.draft", (env) => deliver({ type: "draft", ...env.b }));
   // At most 64 KB as JSON: 15 000 characters stay under it whatever they are.

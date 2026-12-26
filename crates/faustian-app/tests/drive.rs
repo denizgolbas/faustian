@@ -1382,6 +1382,23 @@ fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat(
     r.end(steps, "quit");
 }
 
+/// Waits for a `focus` event after seq `after` whose owner `want` takes; that owner.
+fn focus_owner(r: &Run, mut after: u64, want: impl Fn(&str) -> bool) -> Result<String, String> {
+    loop {
+        let e = r.call(
+            "wait_for",
+            json!({"cond": {"event": "focus", "after": after}, "timeout_ms": 20000}),
+        )?;
+        after = e["event"]["seq"]
+            .as_u64()
+            .ok_or("a focus event with no seq")?;
+        let owner = e["event"]["data"]["owner"].as_str().unwrap_or_default();
+        if want(owner) {
+            return Ok(owner.to_string());
+        }
+    }
+}
+
 /// The shell list's rows as (name, shown), in their order.
 fn list_rows(r: &Run) -> Result<Vec<(String, bool)>, String> {
     let v = r.call(
@@ -1586,6 +1603,12 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
                 return f.getBoundingClientRect().width > 0;"}),
         )?;
         assert_eq!(shown, true);
+        // Its tip says what a click does (the card of its last change), not v2's "Kodda aç".
+        let tip = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.querySelector('#root .ctxp .pane .file').title;"}),
+        )?;
+        assert_eq!(tip, "Son düzenlemesine git");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -1593,6 +1616,76 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
 
 /// The shell's right panel lists the shown chat's subagents ("Alt ajanlar"), each with its title,
 /// steps and state, the tab counting them.
+#[test]
+fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        send(&r, "run-tools")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ctxp .pane .file", "text": "notes.md",
+                "timeout_ms": 20000}),
+        )?;
+        // Later messages push the card up, out of sight.
+        let sight = "const c = [...document.querySelectorAll('#log > [data-id]')]\
+               .filter((n) => n.textContent.includes('notes.md')).pop(); if (!c) return 'none'; \
+             const l = document.getElementById('log').getBoundingClientRect(), r = c.getBoundingClientRect(); \
+             return r.bottom < l.top || r.top > l.bottom ? 'out' : 'in';";
+        for i in 0..30 {
+            if r.call("island.eval", json!({ "js": sight }))? == "out" {
+                break;
+            }
+            let text = format!("mesaj {i}\n{}", "satır\n".repeat(6));
+            send(&r, &text)?;
+            drawn(&r, &format!("mesaj {i}"))?;
+        }
+        assert_eq!(r.call("island.eval", json!({ "js": sight }))?, "out");
+        // The keyboard on the shell, as after a click there (F6 from the chat page).
+        let t = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"js": "(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', \
+                { key: 'F6', code: 'F6', bubbles: true, cancelable: true })); return true;"}),
+        )?;
+        focus_owner(&r, t, |o| {
+            o.starts_with("shell") || o == "title" || o.starts_with("account:")
+        })?;
+        let after = r.seq()?;
+        // Clicked where a person would: the row is what a click on its middle hits (the driver's
+        // click is the page's own, which no stylesheet stops).
+        let hit = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const f = document.querySelector('#root .ctxp .pane .file'); \
+                const b = f.getBoundingClientRect(); \
+                const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); \
+                if (getComputedStyle(f).pointerEvents === 'none' || !at || !f.contains(at)) return 'not hit'; \
+                f.click(); return 'hit';"}),
+        )?;
+        assert_eq!(hit, "hit", "the row takes no click");
+        let asked = r.event("chat_reveal", after)?;
+        let item = asked["item"].as_str().unwrap_or_default().to_string();
+        assert!(!item.is_empty(), "{asked}");
+        // The card has the focus, in sight in the log, and it is the edit of the file.
+        let js = format!(
+            "const a = document.activeElement; if (!a || a.dataset.id !== {item:?}) return null; \
+             const l = document.getElementById('log').getBoundingClientRect(), r = a.getBoundingClientRect(); \
+             if (r.bottom < l.top || r.top > l.bottom) return null; \
+             return a.textContent.includes('notes.md') ? 'shown' : 'another card';"
+        );
+        let shown = r
+            .call("island.wait_for", json!({"timeout_ms": 10000, "until": js}))
+            .map_err(|e| format!("the card is not shown: {e}"))?;
+        assert_eq!(shown["text"], "shown", "{shown}");
+        // The keyboard went to the chat page with it.
+        focus_owner(&r, after, |o| o == "chat")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 #[test]
 fn the_right_panel_lists_the_chats_subagents() {
     let s = Scratch::new();
@@ -2221,7 +2314,7 @@ fn the_dialog_says_an_account_at_its_limit_is_full() {
 
 /// The new agent dialog's folders are the hub's (`places.list`, #346): a folder a chat works in
 /// is offered as the hub knows it, with its branch and how many open chats work in it; a git
-/// folder is not offered a new worktree (agent.start takes no branch).
+/// folder is offered a new worktree (agent.start makes it, #426).
 #[test]
 fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
     let s = Scratch::new();
@@ -2293,7 +2386,11 @@ fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
              c.click(); const wt = document.querySelector('.na-modal .opts > .wt'); \
              return wt ? getComputedStyle(wt).display : 'not drawn';",
         )?;
-        assert_eq!(picked, "none", "no new worktree to ask for");
+        // A git folder offers a new worktree (agent.start makes it, #426).
+        assert!(
+            picked != "none" && picked != "not drawn",
+            "a git folder offers a new worktree: {picked}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
@@ -2501,6 +2598,91 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
             json!({"selector": "#log", "text": "sormadan iş yapar", "timeout_ms": 20000}),
         )
         .map_err(|e| format!("the chat does not say why it is not automatic: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The new agent dialog's "Çalışma yeri: Yeni worktree" (a git folder): the hub makes a new
+/// worktree of the folder's repository, with a branch of its own naming (so v2's field for a
+/// branch name is not shown), and the chat works there.
+#[test]
+fn the_dialogs_new_worktree_is_where_the_chat_works() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // A repository with a commit (a worktree needs one), in the test's own folder.
+    let repo = s.work().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let done = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}: {done:?}");
+        String::from_utf8_lossy(&done.stdout).to_string()
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('#root button')]\
+               .find(b => b.textContent.includes('Yeni ajan')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("new_agent_dialog", after)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "const b = [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": repo.display().to_string()}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .where .proj.on .nm",
+                "text": "repo", "timeout_ms": 10000}),
+        )?;
+        let picked = shell(
+            "const a = [...document.querySelectorAll('.na-modal .opts > .wt .seg a')]\
+               .find(a => a.textContent.trim() === 'Yeni worktree'); \
+             if (!a) return 'none'; a.click(); \
+             const name = document.querySelector('.na-modal .opts > .wt > label.in'); \
+             return name ? getComputedStyle(name).display : 'no field';",
+        )?;
+        assert_eq!(picked, "none", "v2's branch name field is not shown");
+        let after = r.seq()?;
+        let started = shell(&format!(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = {}; \
+             ta.dispatchEvent(new Event('input', {{ bubbles: true }})); go.click(); \
+             return 'started';",
+            json!("burada")
+        ))?;
+        assert_eq!(started, "started");
+        let chat = r.event("chat_started", after)?;
+        let folder = chat["folder"].as_str().unwrap_or_default().to_string();
+        assert!(
+            folder.contains("/worktrees/repo-") && folder.starts_with(&*s.home().to_string_lossy()),
+            "the chat works in the hub's new worktree: {chat}"
+        );
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: burada")?;
+        let branches = git(&["branch", "--list", "faustian/*"]);
+        assert!(branches.contains("faustian/repo-"), "{branches}");
         Ok(())
     })();
     r.end(steps, "quit");

@@ -1684,7 +1684,8 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
             },
             model: Some("opus".into()),
             level: Some("high".into()),
-            mode: None
+            mode: None,
+            worktree: false
         }
     );
     assert!(matches!(
@@ -1734,6 +1735,51 @@ fn the_dialogs_work_mode_goes_to_agent_start() {
     }
 }
 
+/// The dialog's "Çalışma yeri: Yeni worktree" (v2 sends the branch it would name) asks
+/// `agent.start` for a new worktree; the hub makes it and names its branch, so v2's name is not
+/// sent. The chat then works in the hub's folder, which the start reports.
+#[test]
+fn the_dialogs_new_worktree_goes_to_agent_start() {
+    let started = |branch: Value| {
+        let mut p = ShellPane::new("/w", "/v2/tools/");
+        p.on_page_ready();
+        let out = p.on_page(&area(
+            json!({"op": "newStart", "account": "work", "cwd": "/w/repo", "branch": branch}),
+        ));
+        calls(&out)[0].args.clone()
+    };
+    assert_eq!(
+        started(json!("feat/is")),
+        json!({"account": "work", "folder": "/w/repo", "worktree": true})
+    );
+    for none in [json!(""), Value::Null] {
+        assert!(started(none.clone()).get("worktree").is_none(), "{none}");
+    }
+    // The folder the hub answers is the started chat's.
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.on_page_ready();
+    let out = p.on_page(&area(
+        json!({"op": "newStart", "account": "work", "cwd": "/w/repo", "branch": "x"}),
+    ));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(
+            json!({"chat": "hub:1", "nickname": "Chat 1", "state": "starting",
+            "folder": "/root/worktrees/repo-1", "branch": "faustian/repo-1"}),
+        ),
+    });
+    let folder = out.iter().find_map(|o| match o {
+        Out::App(App::Started { start, .. }) => Some(start.folder.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        folder,
+        Some(Some("/root/worktrees/repo-1".into())),
+        "{out:?}"
+    );
+}
+
 #[test]
 fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn() {
     use fa_shell_pane::state::{changes, diff_lines};
@@ -1742,8 +1788,9 @@ fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn(
     assert_eq!(diff_lines("", "a\nb"), (2, 0));
     assert_eq!(diff_lines("a\nb\nc\nd", "a\nB\nx\nd"), (2, 2));
     assert_eq!(diff_lines("a\nb", "a\nb\nc"), (1, 0));
-    let edit = |n: u64, path: &str, old: &str, new: &str| json!({"kind": "tool", "n": n, "diffs": [{"path": path, "oldText": old, "newText": new}]});
-    // File by file, the one changed last first; its folder within the chat's.
+    let edit = |n: u64, path: &str, old: &str, new: &str| json!({"kind": "tool", "n": n, "id": format!("i{n}"), "diffs": [{"path": path, "oldText": old, "newText": new}]});
+    // File by file, the one changed last first; its folder within the chat's; the item that
+    // changed it last.
     assert_eq!(
         json!(changes(
             &[
@@ -1755,9 +1802,9 @@ fn the_shown_chats_changed_files_are_read_from_its_edits_and_again_after_a_turn(
             "/w/"
         )),
         json!([
-            {"path": "/etc/c", "dir": "/etc/", "name": "c", "add": 1, "del": 1},
-            {"path": "/w/src/a.rs", "dir": "src/", "name": "a.rs", "add": 3, "del": 1},
-            {"path": "/w/b.md", "dir": "", "name": "b.md", "add": 1, "del": 0},
+            {"path": "/etc/c", "dir": "/etc/", "name": "c", "add": 1, "del": 1, "item": "i9"},
+            {"path": "/w/src/a.rs", "dir": "src/", "name": "a.rs", "add": 3, "del": 1, "item": "i7"},
+            {"path": "/w/b.md", "dir": "", "name": "b.md", "add": 1, "del": 0, "item": "i4"},
         ])
     );
 
@@ -1977,4 +2024,52 @@ fn the_dialog_offers_the_hubs_folders_with_their_branches_and_agents() {
     // Read again for the next dialog.
     let out = p.background();
     assert_eq!(calls(&out)[0].op, "places.list");
+}
+
+#[test]
+fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
+    let edit = |n: u64, path: &str| json!({"kind": "tool", "n": n, "id": format!("i{n}"), "diffs": [{"path": path, "oldText": "a", "newText": "b"}]});
+    let open = |chat: &str, path: &str| area(json!({"op": "openFile", "chat": chat, "path": path}));
+    assert_eq!(
+        ask(&area_msg(
+            json!({"op": "openFile", "chat": "hub:3", "path": "/w/a"})
+        )),
+        Ask::OpenFile {
+            chat: "hub:3".into(),
+            path: "/w/a".into()
+        }
+    );
+    assert_eq!(
+        ask(&area_msg(json!({"op": "openFile", "chat": "hub:3"}))),
+        Ask::Nothing
+    );
+    let mut p = showing();
+    // Not read yet: nothing to show.
+    assert!(p.on_page(&open("hub:3", "/w/a.rs")).is_empty());
+    let tag = calls(&p.background())[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"items": [edit(2, "/w/a.rs"), edit(5, "/w/b.md"), edit(8, "/w/a.rs")]})),
+    });
+    // The item that changed it last; the hub is asked nothing.
+    let out = p.on_page(&open("hub:3", "/w/a.rs"));
+    assert!(calls(&out).is_empty());
+    assert_eq!(
+        apps(&out),
+        vec![&App::Reveal {
+            chat: "hub:3".into(),
+            item: "i8".into()
+        }]
+    );
+    let out = p.on_page(&open("hub:3", "/w/b.md"));
+    assert_eq!(
+        apps(&out),
+        vec![&App::Reveal {
+            chat: "hub:3".into(),
+            item: "i5".into()
+        }]
+    );
+    // A file the panel does not list, or another chat than the one shown: nothing.
+    assert!(p.on_page(&open("hub:3", "/w/none")).is_empty());
+    assert!(p.on_page(&open("hub:4", "/w/a.rs")).is_empty());
 }
