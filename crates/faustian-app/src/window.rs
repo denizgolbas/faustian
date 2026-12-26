@@ -1558,7 +1558,8 @@ pub fn opening_bounds(cx: &gpui::App) -> gpui::WindowBounds {
 
 /// The visible part of the display the window is on (the primary one if it is on none): what
 /// its place is [fitted](place::Place::fit) to when it opens. The test driver's `window.place`
-/// gives it as `screen`.
+/// gives it as `screen` (only it asks: a build without the driver has no use for it).
+#[cfg(feature = "automation")]
 pub(crate) fn screen_of(window: &Window, cx: &gpui::App) -> Option<place::Display> {
     let b = window
         .display(cx)
