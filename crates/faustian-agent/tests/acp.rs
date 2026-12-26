@@ -726,7 +726,12 @@ async fn an_agent_that_ignores_end_of_input_is_killed() {
         .unwrap();
     let e = agent.shutdown_with(Duration::from_millis(300)).await;
     assert!(e.killed);
-    assert_eq!(e.code, None, "ended by a signal");
+    // Ended by the kill, not by itself: no code where a signal ends it (Unix), the code the
+    // kill gives it elsewhere (Windows: 1); never its own clean end.
+    assert_ne!(e.code, Some(0), "{e:?}");
+    if cfg!(unix) {
+        assert_eq!(e.code, None, "ended by a signal");
+    }
 }
 
 /// Stopping the agent ends what it started too (its process group).

@@ -136,7 +136,16 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         .unwrap();
     let chat = r["chat"].as_str().unwrap().to_string();
     let said = answer(&c, &chat, "look").await;
-    let uri = format!("file://{}", notes.to_string_lossy().replace(' ', "%20"));
+    // file:///w/my%20notes.txt; on Windows file:///C:/w/my%20notes.txt (forward slashes).
+    let path = notes
+        .to_string_lossy()
+        .replace('\\', "/")
+        .replace(' ', "%20");
+    let uri = if path.starts_with('/') {
+        format!("file://{path}")
+    } else {
+        format!("file:///{path}")
+    };
     assert_eq!(
         said,
         format!("echo: look [link my notes.txt {uri}] [image image/png, 8 bytes]")

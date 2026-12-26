@@ -962,6 +962,43 @@ impl Hub {
 mod tests {
     use super::*;
 
+    /// The folder bound holds whichever way the two paths are written: as given, or as
+    /// `canonicalize` gives them (on Windows with `\\?\` before the drive), mixed either way.
+    #[test]
+    fn a_started_chat_stays_in_its_starters_folder_however_the_paths_are_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("w");
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir_all(work.join("sub")).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let real = |p: &Path| {
+            std::fs::canonicalize(p)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        let given = |p: &Path| p.to_string_lossy().into_owned();
+        let want = plain(std::fs::canonicalize(work.join("sub")).unwrap());
+        for base in [given(&work), real(&work)] {
+            for asked in [
+                given(&work.join("sub")),
+                real(&work.join("sub")),
+                "sub".into(),
+            ] {
+                assert_eq!(
+                    inside(&base, &asked).ok(),
+                    Some(want.clone()),
+                    "{base} {asked}"
+                );
+            }
+            for asked in [given(&elsewhere), real(&elsewhere), "../elsewhere".into()] {
+                let refused = inside(&base, &asked).err().map(|n| n.code);
+                assert_eq!(refused, Some("team_folder_outside"), "{base} {asked}");
+            }
+        }
+        assert!(!want.starts_with(r"\\?\"), "given as it is written: {want}");
+    }
+
     #[test]
     fn a_chat_read_by_the_team_gives_messages_and_tool_titles_only() {
         let items = [
