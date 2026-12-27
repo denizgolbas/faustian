@@ -13,7 +13,9 @@
 //! `island.click`, `island.type`, `island.eval` (a synchronous function body), `island.wait_for`
 //! (a selector whose text contains `text`, or `until`: a function body whose value, once it is
 //! not null, false or undefined, is the answer; a MutationObserver in the page answers through
-//! the bridge's `test.event`, nothing polls), `island.snapshot` (the web view's picture of an island,
+//! the bridge's `test.event`, and while it waits the driver asks the page to look again every
+//! 250 ms (`LOOK_AGAIN`): on macOS and Windows runners a hidden or unfocused page's observer was seen
+//! not to wake for a change a test's script made), `island.snapshot` (the web view's picture of an island,
 //! as PNG), `close` (the window, as its close button), `quit`. The island calls take
 //! `island: "shell" | "chat"`; without it they go to the chat once one is open.
 
@@ -86,6 +88,17 @@ mod on {
     /// A call's deadline when it gives none.
     const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
+    /// How often a page that waits (`island.wait_for`, a click or typing whose element is out of
+    /// view) is asked to look again, besides its MutationObserver and `resize`.
+    pub const LOOK_AGAIN: Duration = Duration::from_millis(250);
+
+    /// The page script that looks again for call `re` (a no-op where it does not wait).
+    fn look_again(re: u64) -> String {
+        format!(
+            "(() => {{ const f = window.__faAgain && window.__faAgain.get({re}); if (f) f(); }})();"
+        )
+    }
+
     enum Msg {
         Req(Request),
         Closed,
@@ -102,6 +115,9 @@ mod on {
         deadlines: HashMap<u64, Instant>,
         /// Island calls in flight (the page answers them, not the core).
         island: HashSet<u64>,
+        /// The island calls whose page waits (it answered `pending`), and when it is next asked
+        /// to look again ([`LOOK_AGAIN`]).
+        waiting: HashMap<u64, Instant>,
         answers: Answers,
         #[cfg(target_os = "macos")]
         pump: Option<Pump>,
@@ -166,6 +182,7 @@ mod on {
                 rx,
                 deadlines: HashMap::new(),
                 island: HashSet::new(),
+                waiting: HashMap::new(),
                 answers: Answers::default(),
                 #[cfg(target_os = "macos")]
                 pump: None,
@@ -305,6 +322,7 @@ mod on {
                 .collect();
             for re in due {
                 d.deadlines.remove(&re);
+                d.waiting.remove(&re);
                 if d.island.remove(&re) {
                     d.send(Response::err(
                         re,
@@ -317,6 +335,33 @@ mod on {
             }
             d.flush();
         });
+        // The pages that wait are asked to look again (each script the page runs is a task, so
+        // an observer's late callback runs then too).
+        let again: Vec<u64> = with(|d| {
+            let due: Vec<u64> = d
+                .waiting
+                .iter()
+                .filter(|(_, at)| **at <= now)
+                .map(|(re, _)| *re)
+                .collect();
+            for re in &due {
+                d.waiting.insert(*re, now + LOOK_AGAIN);
+            }
+            due
+        })
+        .unwrap_or_default();
+        if !again.is_empty() {
+            let _ = this.update(cx, |w, _| {
+                for island in ["shell", "chat"]
+                    .into_iter()
+                    .filter_map(|n| w.island_named(Some(n)))
+                {
+                    for re in &again {
+                        island.post(&look_again(*re));
+                    }
+                }
+            });
+        }
         // Outside any borrow: drawing runs the tag canvases, which borrow the driver.
         #[cfg(target_os = "macos")]
         {
@@ -772,12 +817,13 @@ mod on {
                        const hit = check(); \
                        if (hit !== null) return JSON.stringify({{done: {{text: hit, evals, waited_ms: 0}}}}); \
                        const again = () => {{ const h = check(); if (h === null) return; \
-                         o.disconnect(); window.removeEventListener('resize', again); \
+                         o.disconnect(); window.removeEventListener('resize', again); window.__faAgain.delete({re}); \
                          window.ipc.postMessage(JSON.stringify({{v: 1, t: 'test.event', \
                            b: {{wait: {re}, text: h, evals, waited_ms: performance.now() - t0}}}})); }}; \
                        const o = new MutationObserver(again); \
                        o.observe(document.documentElement, {{subtree: true, childList: true, characterData: true, attributes: true}}); \
                        window.addEventListener('resize', again); \
+                       (window.__faAgain = window.__faAgain || new Map()).set({re}, again); \
                        return JSON.stringify({{pending: true}}); }})()"
                 );
             }
@@ -806,12 +852,13 @@ mod on {
                  return !e || window.__faWhy(e) !== 'out of view'; }}; \
                if (ready()) return JSON.stringify(act()); \
                const again = () => {{ if (!ready()) return; \
-                 o.disconnect(); window.removeEventListener('resize', again); \
+                 o.disconnect(); window.removeEventListener('resize', again); window.__faAgain.delete({re}); \
                  window.ipc.postMessage(JSON.stringify({{v: 1, t: 'test.event', \
                    b: {{wait: {re}, act: act()}}}})); }}; \
                const o = new MutationObserver(again); \
                o.observe(document.documentElement, {{subtree: true, childList: true, characterData: true, attributes: true}}); \
                window.addEventListener('resize', again); \
+               (window.__faAgain = window.__faAgain || new Map()).set({re}, again); \
                return JSON.stringify({{pending: true}}); }})()"
         )
     }
@@ -891,9 +938,11 @@ mod on {
                 .or_else(|| serde_json::from_str(&text).ok())
                 .unwrap_or(Value::Null);
             if v["pending"] == true {
+                self.waiting.insert(re, Instant::now() + LOOK_AGAIN);
                 return;
             }
             self.island.remove(&re);
+            self.waiting.remove(&re);
             let r = if let Some(err) = v["err"].as_str() {
                 Response::err(re, "island", err)
             } else if let Some(done) = v.get("done") {
