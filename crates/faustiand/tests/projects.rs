@@ -115,8 +115,9 @@ fn normal(v: &Value, root: &str, sorted: bool, since: &str) -> Value {
             Value::Array(l) => l.iter_mut().for_each(|x| walk(x, sorted, since)),
             Value::Object(m) => {
                 m.values_mut().for_each(|x| walk(x, sorted, since));
-                // An item written or made in this run: when is another moment each time.
-                for k in ["updated", "created"] {
+                // An item written or made in this run, or a version kept: when is another
+                // moment each time.
+                for k in ["updated", "created", "at"] {
                     if let Some(Value::String(u)) = m.get_mut(k)
                         && u.as_str() >= since
                     {
@@ -2894,6 +2895,48 @@ async fn files_changed_by_hand_are_read_as_v2_reads_them() {
     // change by hand found, none for a read or a refused write, and for the last, the hand edit
     // found before the op and the op's own write.
     assert_eq!(seqs, [json!(2), json!(2), json!(3), json!(4), json!(6)]);
+}
+
+/// A planner's drafts as v2 takes them: accepted (todo, the next `rev`, no `draft` line),
+/// discarded with everything under them (files, logs, runtime entries), each logged once on the
+/// item; and the draft's versions kept beside the runtime file, the same one not twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_is_accepted_discarded_and_kept_as_v2_does_it() {
+    answers_as_v2(&fixture().join("plan"), 16).await;
+    // Only the app takes a plan, for now: the CLI is refused each op, and nothing is written.
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out_set(&fixture().join("plan"), &base);
+    let items = base.join("repo/.faustian/project/items");
+    let before = std::fs::read(items.join("pe0001.md")).unwrap();
+    let root = Root::from_flag(base.join("data"));
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Cli;
+    let cli = HubClient::connect(o).await.unwrap();
+    for op in [
+        "plan.accept",
+        "plan.discard",
+        "plan.versions",
+        "plan.saveVersion",
+        "plan.dropVersion",
+    ] {
+        let args = json!({"item": "pb0001", "items": [{"title": "x"}]});
+        match cli.call_raw(op, args).await {
+            Err(LinkError::Hub { code, detail, .. }) => {
+                assert_eq!(code, Some(faustian_proto::ErrorCode::Refused), "{op}");
+                let want = format!("{}_ui_only", op.replace('.', "_"));
+                assert_eq!(detail.unwrap()["code"], json!(want));
+            }
+            other => panic!("the CLI took {op}: {other:?}"),
+        }
+    }
+    stop(cli, &root).await;
+    assert_eq!(std::fs::read(items.join("pe0001.md")).unwrap(), before);
+    assert!(
+        items.join("pd0001.md").exists(),
+        "the CLI discarded nothing"
+    );
+    assert!(!base.join("home/.faustian/projects/plid01/plans").exists());
 }
 
 /// The app makes a project in a folder as v2 makes one: the same refusals and words, the same
