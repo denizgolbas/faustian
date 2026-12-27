@@ -39,7 +39,7 @@ again. v2 itself (`main`) is not touched.
 - `shell/shell.js`: `OUTCOME_TAG.not_started` (`['err', 'BAŞLAMADI']`), the card's tag for it;
   `isBusy` counts `not_started` like `limit`. #444
 - `shell/areas/ajanlar.js`, `openNew` and the dialog's "Ekip" row: the switch is off when the
-  dialog opens (`nw.team` false; v2 had it on), and its line says what it gives: "Açıkken bu ajan ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. Kapalıyken yalnız aynı klasördeki ve kendi başlattığı ajanlarla konuşur; ötekiler için Ayarlar'daki seçim geçer." Every
+  dialog opens (`nw.team` false; v2 had it on), and its line says what it gives: "Açıkken bu ajan ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. Kapalıyken yalnız aynı klasördeki ajanlarla, kendi başlattıklarıyla ve onu başlatanla konuşur; ötekiler için Ayarlar'daki seçim geçer." Every
   agent chat has the tools (#760); the switch puts it on the team's work, so no word of helpers,
   nor v2's "· yalnız … grubu hesaplarıyla". #516
 - `chat.js`, the queue above the composer: a message another agent of the team sent says who

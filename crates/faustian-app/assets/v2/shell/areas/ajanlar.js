@@ -1783,7 +1783,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       sw.disabled = !team.agents;
       sw.append(el('i'));
       sw.addEventListener('click', () => { nw.team = !nw.team; drawNew(); });
-      tg.append(sw, el('span', null, "Açıkken bu ajan ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. Kapalıyken yalnız aynı klasördeki ve kendi başlattığı ajanlarla konuşur; ötekiler için Ayarlar'daki seçim geçer."));
+      tg.append(sw, el('span', null, "Açıkken bu ajan ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. Kapalıyken yalnız aynı klasördeki ajanlarla, kendi başlattıklarıyla ve onu başlatanla konuşur; ötekiler için Ayarlar'daki seçim geçer."));
       if (!team.agents) { tg.append(el('span', 'faint', '· ajanlar arası araç ayarlarda kapalı')); }
       opts.append(el('span', 'k', 'Ekip'), tg);
       body.append(opts);
