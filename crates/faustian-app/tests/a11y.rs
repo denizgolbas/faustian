@@ -417,7 +417,7 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         )?;
         assert!(
             hint.as_str()
-                .is_some_and(|t| t.starts_with("Ekibe kat: bu ajan ekibin işinden sayılır")),
+                .is_some_and(|t| t.starts_with("Açıkken bu ajan ekipteki bütün ajanlarla")),
             "{hint}"
         );
         let start = node(&tree, "button", "Başlat");

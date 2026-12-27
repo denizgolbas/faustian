@@ -146,7 +146,7 @@
     ["Önce plan", "Plan first"],
     ["Otomatik", "Automatic"],
     ["Ekip", "Team"],
-    ["Ekibe kat: bu ajan ekibin işinden sayılır; ekip ajanları ona sormadan yazabilir.", "Join the team: this agent counts as the team's work; team agents may write to it without asking."],
+    ["Açıkken bu ajan ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. Kapalıyken yalnız aynı klasördeki ve kendi başlattığı ajanlarla konuşur; ötekiler için Ayarlar'daki seçim geçer.", "When on, this agent talks with every agent on the team without asking, as if on the same work. When off, it talks only with the agents in its folder and the ones it started; for the others, the choice in Settings applies."],
     ["· ajanlar arası araç ayarlarda kapalı", "· the tool between agents is off in the settings"],
     ["Ajana ne yapacağını yaz…", "Write what the agent should do…"],
     ["Vazgeç", "Cancel"],

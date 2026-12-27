@@ -1579,7 +1579,7 @@ pub fn dialog_images(m: &Value) -> Vec<String> {
 }
 
 /// The new agent dialog's "Ekip" was on when it started (v2's `newStart {team: true}`; off by
-/// default): the chat is on the team's work, and the team's agents write to it unasked.
+/// default): its agent talks with the team's agents unasked, as on the same work.
 pub fn dialog_team(m: &Value) -> bool {
     m["type"] == "areaMsg"
         && m["area"] == AREA
