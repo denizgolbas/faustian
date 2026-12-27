@@ -736,6 +736,62 @@ async fn a_start_that_times_out_before_the_hub_wrote_anything_quotes_its_first_l
     assert!(err.to_string().contains("last log lines"), "{err}");
 }
 
+/// A hub slow to come up (a loaded machine, the system checking a new binary) is waited for
+/// past [`Starter::late`] while its process lives: the start gives the hub, it does not fail at
+/// the late mark. (Here the late mark is 300 ms and the hub sits 1500 ms before it starts.)
+#[tokio::test]
+async fn a_hub_slow_to_come_up_is_waited_for_while_its_process_lives() {
+    let scratch = Scratch::new();
+    warm_stub();
+    let mut o = scratch.opts_with(
+        true,
+        HubProgram::new(STUB)
+            .own_home()
+            .arg("--slow-ms")
+            .arg("1500")
+            .arg("--idle-ms")
+            .arg("3000"),
+    );
+    o.starter.late = Duration::from_millis(300);
+    let began = Instant::now();
+    let link = ensure_running(&o).await;
+    assert!(link.is_ok(), "the slow hub is waited for: {:?}", link.err());
+    assert!(
+        began.elapsed() >= Duration::from_millis(1500),
+        "it did come late: {:?}",
+        began.elapsed()
+    );
+    assert_eq!(scratch.hub_state(), Some(HubState::Ready));
+}
+
+/// A hub process that ends with an error after the late mark fails the start at once: the wait
+/// past [`Starter::late`] is only while the process lives, never up to the limit for nothing.
+#[tokio::test]
+async fn a_hub_that_fails_after_the_late_mark_fails_the_start_at_once() {
+    let scratch = Scratch::new();
+    warm_stub();
+    let mut o = scratch.opts_with(
+        true,
+        HubProgram::new(STUB)
+            .own_home()
+            .arg("--slow-ms")
+            .arg("800")
+            .arg("--fail-start"),
+    );
+    o.starter.late = Duration::from_millis(200);
+    let began = Instant::now();
+    let err = fails(ensure_running(&o).await);
+    assert!(
+        matches!(&err, ConnectError::Start(StartError::Failed { .. })),
+        "{err:?}"
+    );
+    assert!(
+        began.elapsed() < Duration::from_secs(20),
+        "at once, not at the limit: {:?}",
+        began.elapsed()
+    );
+}
+
 /// A start error with nothing in the logs says so, instead of ending as if there were no log.
 #[test]
 fn a_start_error_with_empty_logs_says_the_hub_wrote_nothing() {

@@ -152,7 +152,9 @@ ensure_running(opts):                                  # in faustian-hub-client,
      ok and welcome.protocol == 3  → v2 hub: see §2.6, return Err(V2HubRunning)
   2  if !opts.may_start → Err(NotRunning)              # CLI without --launch, phone
   3  spawn faustiand --detach (setsid on Unix; DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP|CREATE_NO_WINDOW on Windows)
-  4  wait on hub.json.state == 'ready' (file watch, fallback poll 50 ms), timeout 10 s
+  4  wait on hub.json.state == 'ready' (file watch, fallback poll 50 ms). 10 s is "late", not
+     a failure: past it the wait goes on while the spawned process (or the hub hub.json names)
+     is alive, up to 60 s; the process exiting with an error fails at once (StartFailed)
   5  connect → hello → welcome → return; else Err(StartTimeout{log_tail})
 
 faustiand main:
