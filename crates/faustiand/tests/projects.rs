@@ -41,11 +41,17 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
+/// A path as it goes inside a JSON string: Windows' backslashes escaped.
+fn in_json(p: &Path) -> String {
+    let quoted = serde_json::to_string(&p.to_string_lossy()).unwrap();
+    quoted[1..quoted.len() - 1].to_string()
+}
+
 /// The fixture under `root`: `home` (the runtime files) and `repo` (the project).
 fn lay_out(root: &Path) {
     copy(&fixture().join("home"), &root.join("home"));
     copy(&fixture().join("repo"), &root.join("repo"));
-    let repo = root.join("repo").to_string_lossy().into_owned();
+    let repo = in_json(&root.join("repo"));
     let projects = root.join("home/.faustian/projects");
     for e in std::fs::read_dir(&projects).unwrap() {
         let f = e.unwrap().path().join("runtime.json");
@@ -90,19 +96,22 @@ async fn stop(c: HubClient, root: &Root) {
     .expect("the hub ends within 10 s");
 }
 
-/// As the golden file has it: the scratch folder as @ROOT@, item lists in id order (`sorted`;
-/// not a batch just made, whose ids are random).
+/// As the golden file has it: the scratch folder as @ROOT@, a path under it with `/` between its
+/// parts (Windows says `\`), item lists in id order (`sorted`; not a batch just made, whose ids
+/// are random).
 fn normal(v: &Value, root: &str, sorted: bool) -> Value {
     let text = serde_json::to_string(v).unwrap();
     let quoted = serde_json::to_string(root).unwrap();
     let text = text.replace(&quoted[1..quoted.len() - 1], "@ROOT@");
     let mut out: Value = serde_json::from_str(&text).unwrap();
-    fn sort(v: &mut Value) {
+    fn walk(v: &mut Value, sorted: bool) {
         match v {
-            Value::Array(l) => l.iter_mut().for_each(sort),
+            Value::String(s) if s.starts_with("@ROOT@") => *s = s.replace('\\', "/"),
+            Value::Array(l) => l.iter_mut().for_each(|x| walk(x, sorted)),
             Value::Object(m) => {
-                m.values_mut().for_each(sort);
-                if let Some(Value::Array(items)) = m.get_mut("items")
+                m.values_mut().for_each(|x| walk(x, sorted));
+                if sorted
+                    && let Some(Value::Array(items)) = m.get_mut("items")
                     && items.iter().all(|i| i["id"].is_string())
                 {
                     items.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
@@ -111,9 +120,7 @@ fn normal(v: &Value, root: &str, sorted: bool) -> Value {
             _ => {}
         }
     }
-    if sorted {
-        sort(&mut out);
-    }
+    walk(&mut out, sorted);
     out
 }
 
@@ -207,7 +214,7 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
     let golden: Vec<Value> =
         serde_json::from_slice(&std::fs::read(fixture().join("v2-golden.json")).unwrap()).unwrap();
     assert!(golden.len() >= 18, "the golden cases are there");
-    let repo = base.join("repo").to_string_lossy().into_owned();
+    let repo = in_json(&base.join("repo"));
     let mut wrong = Vec::new();
     // The ids batches made (random), each with its name in the golden file: @ID1@, @ID2@, ...
     let mut fresh: Vec<(String, String)> = Vec::new();
