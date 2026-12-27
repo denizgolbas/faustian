@@ -461,6 +461,7 @@ impl ShellPane {
             };
             self.shell.projects.folder = Some(path);
             self.shell.projects.create_note = None;
+            self.shell.projects.create_exists = None;
             return self.state().into_iter().collect();
         }
         let Some(path) = path.filter(|p| !p.trim().is_empty()) else {
@@ -1683,6 +1684,7 @@ impl ShellPane {
                 }
                 self.shell.projects.creating = true;
                 self.shell.projects.create_note = None;
+                self.shell.projects.create_exists = None;
                 let mut out: Vec<Out> = self.state().into_iter().collect();
                 out.push(self.call("project.create", args, Waiting::ProjectCreate));
                 out
@@ -2235,6 +2237,11 @@ impl ShellPane {
                     .waiting
                     .iter()
                     .any(|(t, w)| *t == tag && matches!(w, Waiting::ProjectCreate));
+                // A project already there: which one, so the page can offer to open it.
+                if project_made && detail["code"] == "project_exists" {
+                    self.shell.projects.create_exists =
+                        detail["args"]["id"].as_str().map(str::to_string);
+                }
                 let moved = self
                     .waiting
                     .iter()
