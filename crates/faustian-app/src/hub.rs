@@ -383,7 +383,9 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &WindowTx) {
             }
         }
         ToHub::Live { chat, page, post } => {
-            fa_chat_live::run(app.clone(), chat, page, waking(post)).await;
+            // Its draft on disk, under the data root (`fa_chat_pane::drafts`).
+            let drafts = Some(fa_chat_live::Drafts::under(root));
+            fa_chat_live::run_keeping(app.clone(), chat, page, waking(post), drafts).await;
         }
         ToHub::Reopen => {
             let found = match last::load(root) {

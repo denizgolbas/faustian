@@ -5926,6 +5926,76 @@ fn a_chat_page_loaded_again_has_its_draft_back_and_not_a_message_sent() {
     r.end(steps, "quit");
 }
 
+/// Whether a draft file under `home` (`app/drafts/*.txt`, `fa_chat_pane::drafts`) holds `text`
+/// within `limit`.
+fn draft_kept_within(home: &std::path::Path, text: &str, limit: Duration) -> bool {
+    let dir = home.join("app").join("drafts");
+    let kept = || {
+        std::fs::read_dir(&dir).ok().is_some_and(|files| {
+            files.flatten().any(|f| {
+                f.path().extension().is_some_and(|e| e == "txt")
+                    && std::fs::read_to_string(f.path()).is_ok_and(|t| t == text)
+            })
+        })
+    };
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        tokio::time::timeout(limit, async {
+            while !kept() {
+                tick.tick().await;
+            }
+        })
+        .await
+        .is_ok()
+    })
+}
+
+/// The half-written message outlives the app: the page hands it to the app, which keeps it on
+/// disk, so an app ended outright (as a crash would) and started again has it back in the
+/// chat's message box.
+#[test]
+fn a_draft_comes_back_after_the_app_was_killed() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let draft = "yarım kalan\nmesaj ğüşiöç";
+    let mut first = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&first, "merhaba")?;
+        let typed = first.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        assert_eq!(typed["value"], draft);
+        if !draft_kept_within(&s.home(), draft, Duration::from_secs(10)) {
+            return Err("the draft was not kept on disk".into());
+        }
+        Ok(())
+    })();
+    // Ended at once, as a crash would: nothing is saved on the way out.
+    let _ = first.app.kill();
+    let _ = first.app.wait();
+    steps.unwrap_or_else(|e: String| panic!("{e}"));
+
+    let again = Run::start(&s, &drv);
+    let steps = (|| {
+        again.event("chat_ready", 0)?;
+        drawn(&again, "echo: merhaba")?;
+        let until = format!("return document.getElementById('input').value === {draft:?} || null;");
+        again
+            .call(
+                "island.wait_for",
+                json!({"until": until, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let input = again.call("island.query", json!({"selector": "#input"}));
+                format!("the draft is not back: {e}; the box: {input:?}")
+            })?;
+        Ok(())
+    })();
+    again.end(steps, "quit");
+}
+
 /// A chat whose agent is at work: a slow answer (the stand-in streams it for 30 s) under way.
 fn a_working_chat(r: &Run) -> Result<String, String> {
     let key = open_chat(r)?;
