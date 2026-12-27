@@ -690,59 +690,37 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   }
 
   function contextColumn(c) {
+    // design/'s side panel (odak.js): sections, not tabs. Its subagents when it started any,
+    // then the files it changed, a line when none yet. (v2's "Önizleme" and "Terminal" tabs had
+    // nothing behind them in the app; they are not drawn.)
     const col = el('aside', 'panel ctxp');
     const d = c && data.detail && data.detail.id === c.id ? data.detail : { files: [], changes: [], subagents: [], terminal: [], select: null };
-    const tabs = el('div', 'aj-tabs');
-    for (const [key, label, n] of [['preview', 'Önizleme', d.files.length], ['changes', 'Değişiklikler', d.changes.length], ['subs', 'Alt ajanlar', d.subagents.length], ['term', 'Terminal', null]]) {
-      const a = el('a', rightTab === key ? 'on' : '', label);
-      if (n) { a.append(el('span', 'c', n)); }
-      a.addEventListener('click', () => { rightTab = key; redraw(); });
-      tabs.append(a);
-    }
-    col.append(tabs);
-    if (rightTab === 'preview') {
-      // The editor's preview is laid over this slot (placePreview): the chat's files, its browser
-      // cards and its agent's, the simulators and emulators with their screens, runs and Docker.
-      col.append(el('div', 'pvslot'));
-      if (!c) { return col; }
-      const files = el('div', 'files');
-      const hd = el('div', 'row hd');
-      hd.append(el('span', 'h-label grow', 'Değişen dosyalar'));
-      if (d.changes.length) { hd.append(btn('Hepsini incele', 'sm', () => post({ op: 'act', chat: c.id, act: 'reviewAll' }))); }
-      files.append(hd);
-      d.changes.slice(0, 6).forEach((ch, i) => files.append(fileRow(c.id, ch, i === 0)));
-      if (!d.changes.length) { files.append(el('div', 'faint nofiles', 'Henüz değişen dosya yok.')); }
-      col.append(files);
-      return col;
-    }
     const pane = el('div', 'pane');
-    if (rightTab === 'changes') {
-      d.changes.forEach((ch) => pane.append(fileRow(c.id, ch, false)));
-      if (d.changes.length) { const r = el('div', 'row'); r.style.marginTop = '8px'; r.append(btn('Hepsini incele', 'sm', () => post({ op: 'act', chat: c.id, act: 'reviewAll' }))); pane.append(r); }
-      else { pane.append(el('div', 'empty', 'Bu sohbette değişen dosya yok.')); }
-    } else if (rightTab === 'subs') {
+    const head = (label, n) => { const h = el('div', 'fa-sec'); h.append(el('h3', null, label)); if (n) { h.append(el('span', 'n', `· ${n}`)); } return h; };
+    if (c && d.subagents.length) {
+      const sec = el('section', 'fa-secs fa-subs');
+      sec.append(head('Alt ajanlar', d.subagents.length));
       d.subagents.forEach((x) => {
         const row = el('div', 'file fa-sub');
         if (x.id) { row.addEventListener('click', () => post({ op: 'openSub', chat: c.id, item: x.id })); }
         // As the chat's box says it: "A", its type ("Explore") and its tool calls in "araç".
         const a = el('div', 'av xs', 'A');
-        if (c) { a.style.setProperty('--c', c.color); }
+        a.style.setProperty('--c', c.color);
         const g = el('span', 'grow ell');
         g.append(el('b', null, 'Alt ajan'), document.createTextNode(` · ${x.title}`));
         row.append(a, g);
         if (x.type) { row.append(el('span', 'faint', x.type)); }
         row.append(el('span', 'faint', `${x.steps} araç`), el('span', `tag ${x.state === 'running' ? 'wait' : x.state === 'failed' ? 'idle' : 'run'}`, x.state === 'running' ? 'ÇALIŞIYOR' : x.state === 'failed' ? 'DURDU' : 'BİTTİ'));
-        pane.append(row);
+        sec.append(row);
       });
-      if (!d.subagents.length) { pane.append(el('div', 'empty', 'Bu sohbette alt ajan çalışmadı.')); }
-    } else {
-      d.terminal.forEach((x) => {
-        const row = el('div', 'file');
-        row.append(icon('term'), el('span', 'grow ell cmd', `$ ${x.cmd}`), el('span', `dot ${x.status === 'completed' ? 'run' : x.status === 'failed' ? 'err' : 'wait'}`));
-        pane.append(row);
-      });
-      if (!d.terminal.length) { pane.append(el('div', 'empty', 'Bu sohbette komut çalışmadı.')); }
+      pane.append(sec);
     }
+    const files = el('section', 'fa-secs fa-files');
+    files.append(head('Değişen dosyalar', d.changes.length));
+    d.changes.forEach((ch) => files.append(fileRow(c.id, ch, false)));
+    if (c && d.changes.length) { const r = el('div', 'row fa-acts'); r.append(btn('Hepsini incele', 'sm', () => post({ op: 'act', chat: c.id, act: 'reviewAll' }))); files.append(r); }
+    else { files.append(el('div', 'empty', 'Bu sohbette değişen dosya yok.')); }
+    pane.append(files);
     col.append(pane);
     return col;
   }

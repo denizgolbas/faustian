@@ -74,6 +74,10 @@ again. v2 itself (`main`) is not touched.
   (`project.list`, `project.snapshot`); Escape goes back to the chats as from the history. The
   rail's redraw key is `railKey`, the chats' page and the projects' alike. v2's projects were an
   area of their own (`areas/projeler.js`), not copied.
+- `areas/ajanlar.js`, the right panel (`contextColumn`) is design/'s sections, not v2's tabs:
+  "Alt ajanlar · N" (only when the chat started any), then "Değişen dosyalar · N" with
+  "Hepsini incele", or "Bu sohbette değişen dosya yok." as a quiet line (`app.css`). v2's
+  "Önizleme" and "Terminal" tabs had nothing behind them in the app and are not drawn.
 - `areas/ajanlar.js`, the history's search box: what it holds goes to the shell pane as well
   (`historySearch {text}`; the hub's `chats.search`, in the closed chats' names and messages).
   Once the pane has the hub's answer for that text (`history.found {text, rows}`), the list keeps

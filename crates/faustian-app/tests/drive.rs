@@ -2408,8 +2408,7 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
                 "timeout_ms": 20000}),
         )?;
         assert_eq!(devret["text"], "none", "{devret}");
-        // The panel opens on "Değişiklikler" (the app's `compat.js`; v2's "Önizleme" has
-        // nothing behind it and is hidden).
+        // The panel says that no file changed yet, under design/'s "Değişen dosyalar".
         let none = r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ctxp .pane .empty", "timeout_ms": 20000}),
@@ -2743,18 +2742,17 @@ fn the_right_panel_lists_the_chats_subagents() {
     let steps = (|| {
         chat(&r, "merhaba")?;
         send(&r, "run-subagent")?;
-        let tab = r
+        let head = r
             .call(
                 "island.wait_for",
-                json!({"island": "shell", "selector": "#root .ctxp .aj-tabs a:nth-child(3)",
-                "text": "Alt ajanlar1", "timeout_ms": 20000}),
+                json!({"island": "shell", "selector": "#root .ctxp .fa-subs .fa-sec",
+                "text": "Alt ajanlar· 1", "timeout_ms": 20000}),
             )
             .map_err(|e| format!("the subagent is not counted: {e}"))?;
-        assert_eq!(tab["text"], "Alt ajanlar1", "{tab}");
+        assert_eq!(head["text"], "Alt ajanlar· 1", "{head}");
         let rows = r.call(
             "island.eval",
-            json!({"island": "shell", "js": "document.querySelector('#root .ctxp .aj-tabs a:nth-child(3)').click(); \
-                return [...document.querySelectorAll('#root .ctxp .pane .file')].map(f => f.textContent);"}),
+            json!({"island": "shell", "js": "return [...document.querySelectorAll('#root .ctxp .fa-subs .file')].map(f => f.textContent);"}),
         )?;
         assert_eq!(
             rows,
@@ -2808,21 +2806,21 @@ fn the_right_panel_follows_the_shown_chat() {
             )
             .map_err(|e| format!("{selector} {text:?}: {e}"))
         };
-        const FILES: &str = "#root .ctxp .aj-tabs a:nth-child(2)";
-        const SUBS: &str = "#root .ctxp .aj-tabs a:nth-child(3)";
+        const FILES: &str = "#root .ctxp .fa-files";
+        const SUBS: &str = "#root .ctxp .fa-subs";
+        // A section's rows (or its line when it has none); none when the section is not drawn.
         let tab = |sel: &str| -> Result<Value, String> {
             shell(&format!(
-                "document.querySelector({}).click(); \
-                 return [...document.querySelectorAll('#root .ctxp .pane .file, #root .ctxp .pane .empty')] \
+                "return [...document.querySelectorAll({0} + ' .file, ' + {0} + ' .empty')] \
                    .map(f => f.textContent);",
                 json!(sel)
             ))
         };
         let first = chat(&r, "merhaba")?;
         send(&r, "run-tools")?;
-        shell_wait("#root .ctxp .pane .file", "notes.md")?;
+        shell_wait("#root .ctxp .fa-files .file", "notes.md")?;
         send(&r, "run-subagent")?;
-        shell_wait(SUBS, "Alt ajanlar1")?;
+        shell_wait(SUBS, "Alt ajanlar· 1")?;
         let rows = list_until(&r, "showed the chat", "rows.length === 1")?;
         let first_name = rows[0].0.clone();
 
@@ -2838,8 +2836,9 @@ fn the_right_panel_follows_the_shown_chat() {
             "the second chat's panel"
         );
         let subs = tab(SUBS)?;
-        assert!(
-            !subs.to_string().contains("Find the start"),
+        assert_eq!(
+            subs,
+            json!([]),
             "the first chat's subagent on the second's panel: {subs}"
         );
 
@@ -2853,14 +2852,14 @@ fn the_right_panel_follows_the_shown_chat() {
         assert_eq!(clicked, "clicked");
         let back = r.event("chat_ready", after)?;
         assert_eq!(back["chat"], json!(first), "{back}");
-        shell_wait(SUBS, "Alt ajanlar1")?;
+        shell_wait(SUBS, "Alt ajanlar· 1")?;
         let subs = tab(SUBS)?;
         assert_eq!(
             subs,
             json!(["AAlt ajan · Find the startExplore1 araçBİTTİ"])
         );
         tab(FILES)?;
-        let file = shell_wait("#root .ctxp .pane .file", "notes.md")?;
+        let file = shell_wait("#root .ctxp .fa-files .file", "notes.md")?;
         assert_eq!(file["text"], "/work/notes.md+1−1", "{file}");
         Ok(())
     })();

@@ -146,8 +146,8 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             assert_eq!(found.as_array().map(Vec::len), Some(1), "{id}: {found}");
         }
 
-        // The right panel, with a chat shown: only the tabs with something behind them
-        // ("Değişiklikler", "Alt ajanlar"), opened on the first, no editor preview, and file
+        // The right panel, with a chat shown: design/'s sections, here only "Değişen dosyalar"
+        // (no subagent yet) with its quiet line, no tabs, no editor preview, and file
         // rows that take no click (no editor to open them in). Where it is goes by the width,
         // as v2 drew it: beside the chat from 1120 px, a row of its own under the chat below
         // that. The window opens 1280 wide where the screen has room (a runner's 1024 × 768
@@ -156,8 +156,8 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             in_shell(
                 "const p = document.querySelector('#root .ajan .ctxp'); \
                  const shown = (e) => !!e && getComputedStyle(e).display !== 'none'; \
-                 const tabs = [...p.querySelectorAll('.aj-tabs > a')].filter(shown) \
-                   .map(a => [a.childNodes[0].textContent, a.classList.contains('on')]); \
+                 const tabs = [...p.querySelectorAll('.fa-sec h3')].filter(shown).map(h => h.textContent) \
+                   .concat([...p.querySelectorAll('.aj-tabs > a')].filter(shown).map(a => a.textContent)); \
                  const c = document.querySelector('#root .ajan .panel.chat').getBoundingClientRect(); \
                  const b = p.getBoundingClientRect(); \
                  return [getComputedStyle(p).display, tabs, shown(p.querySelector('.pvslot')), \
@@ -168,11 +168,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         };
         let placed = |side: &Value| {
             assert_ne!(side[0], "none", "the right panel: {side}");
-            assert_eq!(
-                side[1],
-                json!([["Değişiklikler", true], ["Alt ajanlar", false]]),
-                "{side}"
-            );
+            assert_eq!(side[1], json!(["Değişen dosyalar"]), "{side}");
             assert_eq!(side[2], false, "the editor preview's slot: {side}");
             assert_eq!(side[3], "Bu sohbette değişen dosya yok.", "{side}");
             let gap = |i: usize| side[i].as_i64().is_some_and(|gap| gap >= 0);

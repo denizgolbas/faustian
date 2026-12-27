@@ -49,8 +49,8 @@
   // The names this script gives, in the page's language. v2's shell page is written in Turkish
   // only (`<html lang="tr">`); the English ones are for the day it is not.
   const W = (document.documentElement.lang || "tr").toLowerCase().startsWith("tr")
-    ? { chats: "Sohbetler", open: "Açık sohbetler", chat: "Sohbet", context: "Bağlam", tabs: "Bağlam sekmeleri", menu: "Sohbet menüsü", history: "Geçmiş sohbetler", picked: "Seçili sohbet", old: "Eski sohbetler", account: "Hesap", project: "Proje", period: "Dönem", asks: "izin istiyor", step: "Adım", command: "Terminal komutu" }
-    : { chats: "Chats", open: "Open chats", chat: "Chat", context: "Context", tabs: "Context tabs", menu: "Chat menu", history: "Earlier chats", picked: "The picked chat", old: "Earlier chats", account: "Account", project: "Project", period: "Period", asks: "asks for permission", step: "Step", command: "Terminal command" };
+    ? { chats: "Sohbetler", open: "Açık sohbetler", chat: "Sohbet", context: "Bağlam", menu: "Sohbet menüsü", history: "Geçmiş sohbetler", picked: "Seçili sohbet", old: "Eski sohbetler", account: "Hesap", project: "Proje", period: "Dönem", asks: "izin istiyor", step: "Adım", command: "Terminal komutu" }
+    : { chats: "Chats", open: "Open chats", chat: "Chat", context: "Context", menu: "Chat menu", history: "Earlier chats", picked: "The picked chat", old: "Earlier chats", account: "Account", project: "Project", period: "Period", asks: "asks for permission", step: "Step", command: "Terminal command" };
 
   function region(id, role, live) {
     const el = document.createElement("div");
@@ -183,7 +183,6 @@
     for (const chev of root.querySelectorAll(".inbox .list > button.fold .chev")) set(chev, "aria-hidden", "true");
     groups(root.querySelector(".inbox .list"));
     history();
-    set(root.querySelector(".ctxp .aj-tabs"), "aria-label", W.tabs);
     set(root.querySelector(".rowmenu"), "aria-label", W.menu);
     // A team chat's header (the app's team.js): the chip says whether its menu is open; the
     // arrow before who started the chat is not read; what came of the menu is said below

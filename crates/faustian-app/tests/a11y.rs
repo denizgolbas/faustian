@@ -300,32 +300,21 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         node(&tree, "complementary", "Sohbetler");
         node(&tree, "region", "Sohbet");
         // The context panel, while the page shows it (the app may hide it): a named landmark
-        // with its tabs.
+        // with design/'s sections under their headings, no tabs.
         let panel = d.shell(
             "const p = document.querySelector('#root aside.panel.ctxp'); \
              return !!p && p.getClientRects().length > 0;",
         )? == true;
         if panel {
             node(&tree, "complementary", "Bağlam");
-            node(&tree, "tablist", "Bağlam sekmeleri");
-            // The two with something behind them; the app hides the others (app.css).
-            let tabs = with_role(&tree, "tab");
-            assert_eq!(tabs.len(), 2, "{:?}", names(&tree, "tab"));
-            assert_eq!(
-                tabs.iter()
-                    .filter(|t| t["st"]["selected"] == "true" && t["focusable"] == true)
-                    .count(),
-                1,
-                "one tab is shown, and it is the Tab stop: {tabs:?}"
-            );
-        } else {
-            assert_eq!(
-                with_role(&tree, "tab").len(),
-                0,
-                "{:?}",
-                names(&tree, "tab")
-            );
+            node(&tree, "heading", "Değişen dosyalar");
         }
+        assert_eq!(
+            with_role(&tree, "tab").len(),
+            0,
+            "{:?}",
+            names(&tree, "tab")
+        );
         node(&tree, "listbox", "Açık sohbetler");
         // The list's heading ("Bugün", or "Çalışıyor · 1" while the new chat starts) is a
         // group that owns the rows under it.
