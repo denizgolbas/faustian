@@ -86,6 +86,33 @@ fn probe() {
             park();
         }
         "hang" => park(),
+        // Hands the terminal's foreground to a child in a group of its own (as a shell does for
+        // the program it runs), says its pid, and takes the foreground back once it ends.
+        #[cfg(unix)]
+        "group" => {
+            use std::os::unix::process::CommandExt;
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(probe_args())
+                .env("FT_PROBE", "hang")
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let pid = child.id() as libc::pid_t;
+            // SAFETY: a signal disposition (a group in the background may set the foreground
+            // only so), and the terminal's foreground group, on this process's own terminal.
+            unsafe {
+                libc::signal(libc::SIGTTOU, libc::SIG_IGN);
+                libc::tcsetpgrp(0, pid);
+            }
+            println!("fg={pid}");
+            out.flush().unwrap();
+            let _ = child.wait();
+            // SAFETY: as above.
+            unsafe { libc::tcsetpgrp(0, libc::getpgrp()) };
+            println!("back");
+            out.flush().unwrap();
+            park();
+        }
         #[cfg(unix)]
         "stubborn" => {
             // SAFETY: setting a signal disposition; no handler code runs.
@@ -512,6 +539,56 @@ fn resize_reaches_the_program_and_the_screen() {
             rows: 30
         }
     );
+}
+
+/// A terminal says who is in its foreground: its own program, then the one it runs, by its
+/// name, then its own again; nothing once it has ended.
+#[cfg(unix)]
+#[test]
+fn a_terminal_says_whether_another_program_is_in_its_foreground() {
+    use faustian_term::Foreground;
+    let home = tempfile::tempdir().unwrap();
+    let t = Terminal::open(probe_spawn("echo", home.path())).unwrap();
+    let (start, v) = t.attach(Some(0));
+    read_until(&v, start, |s| s.contains("ready"));
+    assert_eq!(t.foreground(), Some(Foreground::Own), "at its prompt");
+    t.close();
+    read_exit(&v);
+    assert_eq!(t.foreground(), None, "ended");
+
+    let t = Terminal::open(probe_spawn("group", home.path())).unwrap();
+    let (start, v) = t.attach(Some(0));
+    let text = read_until(&v, start, |s| {
+        s.split("fg=")
+            .nth(1)
+            .is_some_and(|rest| rest.contains('\n'))
+    });
+    let child: u32 = text
+        .split("fg=")
+        .nth(1)
+        .unwrap()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap();
+    let Some(Foreground::Other { pid, name }) = t.foreground() else {
+        panic!("another program: {:?}", t.foreground());
+    };
+    assert_eq!(pid, child);
+    // The system's name of this test program (Linux keeps its first 15 characters).
+    let exe = std::env::current_exe().unwrap();
+    let exe = exe.file_name().unwrap().to_string_lossy();
+    let name = name.expect("its name");
+    assert!(
+        !name.is_empty() && exe.starts_with(&name),
+        "{name:?} of {exe:?}"
+    );
+    // SAFETY: ends the child this probe started.
+    unsafe { libc::kill(child as libc::pid_t, libc::SIGKILL) };
+    more(&v, |s| s.contains("back"));
+    assert_eq!(t.foreground(), Some(Foreground::Own), "its own again");
+    t.close();
 }
 
 #[cfg(unix)]

@@ -39,6 +39,31 @@ fn probe() {
         if line == "quit" {
             std::process::exit(0);
         }
+        // Hands the foreground to a child in a group of its own, as a shell running a program
+        // does, until it ends.
+        #[cfg(unix)]
+        if line == "fg" {
+            use std::os::unix::process::CommandExt;
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["probe", "--exact", "--nocapture", "--test-threads=1", "-q"])
+                .env("FT_PROBE", "stubborn")
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let pid = child.id() as libc::pid_t;
+            // SAFETY: a signal disposition, and the foreground group of this process's own
+            // terminal.
+            unsafe {
+                libc::signal(libc::SIGTTOU, libc::SIG_IGN);
+                libc::tcsetpgrp(0, pid);
+            }
+            println!("fg={pid};");
+            let _ = child.wait();
+            // SAFETY: as above.
+            unsafe { libc::tcsetpgrp(0, libc::getpgrp()) };
+            println!("back");
+            continue;
+        }
         println!("got:{line}");
     }
     std::process::exit(0);
@@ -183,6 +208,12 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     assert_eq!(row["purpose"], "user");
     assert!(row.get("exit").is_none(), "{row}");
     assert!(row["offset"].as_u64().unwrap() >= seen_up_to);
+    serde_json::from_value::<faustian_proto::generated::types::TermInfo>(row.clone()).unwrap();
+    // At its prompt, nothing else in its foreground (Windows does not say).
+    #[cfg(unix)]
+    assert_eq!(row["busy"], false, "{row}");
+    #[cfg(windows)]
+    assert!(row.get("busy").is_none(), "{row}");
 
     // A snapshot of its screen, then what comes next.
     let (again, mut events) = back.subscribe(subscription(&term, None)).await.unwrap();
@@ -198,6 +229,42 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
         .await
         .unwrap();
     output_until(&mut events, String::new(), "got:again").await;
+
+    // A program it runs in the foreground: busy, with its name, until it ends.
+    #[cfg(unix)]
+    {
+        back.call_raw("term.input", json!({"term": term, "data": "fg\r"}))
+            .await
+            .unwrap();
+        // The whole pid: it ends with ";" (the echo of the input has none).
+        let (text, _) = output_until(&mut events, String::new(), ";").await;
+        let child: i32 = text
+            .split("fg=")
+            .nth(1)
+            .unwrap()
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse()
+            .unwrap();
+        let list = back.call_raw("term.list", json!({})).await.unwrap();
+        let row = &list["terms"][0];
+        assert_eq!(row["busy"], true, "{row}");
+        let exe = std::env::current_exe().unwrap();
+        let exe = exe.file_name().unwrap().to_string_lossy().to_string();
+        let name = row["program"].as_str().expect("its name");
+        assert!(
+            !name.is_empty() && exe.starts_with(name),
+            "{name:?} of {exe:?}"
+        );
+        serde_json::from_value::<faustian_proto::generated::types::TermInfo>(row.clone()).unwrap();
+        // SAFETY: ends the child the probe started.
+        unsafe { libc::kill(child, libc::SIGKILL) };
+        output_until(&mut events, String::new(), "back").await;
+        let list = back.call_raw("term.list", json!({})).await.unwrap();
+        assert_eq!(list["terms"][0]["busy"], false, "{list}");
+        assert!(list["terms"][0].get("program").is_none(), "{list}");
+    }
 
     // Coming back from where it left: the bytes it missed, from the ring.
     let (missed, _ev) = back

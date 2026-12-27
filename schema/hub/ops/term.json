@@ -29,6 +29,15 @@
           "maxLength": 200,
           "description": "The account a sign-in terminal (purpose signin, accounts.signIn) signs in."
         },
+        "busy": {
+          "type": "boolean",
+          "description": "Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not). Not given where the system does not say it (Windows) and once the program has ended."
+        },
+        "program": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "With busy true: that program's name, when the system gives it."
+        },
         "cols": {
           "type": "integer",
           "minimum": 1

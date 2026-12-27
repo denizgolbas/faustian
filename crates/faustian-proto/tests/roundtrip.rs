@@ -1283,4 +1283,19 @@ fn term_ops_are_the_apps_alone_and_typed() {
     same::<faustian_proto::generated::types::TermExit>(&exit, "term.exit");
     let output = serde_json::json!({"term": "t1", "at": 0, "data": "aGk="});
     same::<faustian_proto::generated::types::TermOutput>(&output, "term.output");
+    // A row says whether another program is in its foreground, and its name.
+    let list = serde_json::json!({"terms": [
+        {"term": "t1", "title": "zsh", "purpose": "user", "pid": 7, "cols": 80, "rows": 24,
+            "offset": 9, "busy": true, "program": "vim"},
+        {"term": "t2", "title": "zsh", "purpose": "user", "cols": 80, "rows": 24, "offset": 0,
+            "busy": false}]});
+    same::<faustian_proto::generated::ops::TermListData>(&list, "term.list");
+    assert_eq!(check_data("term.list", Some(&list)), "");
+    let long = serde_json::json!({"terms": [{"term": "t1", "title": "", "purpose": "user",
+        "cols": 1, "rows": 1, "offset": 0, "busy": true, "program": "x".repeat(65)}]});
+    assert_ne!(
+        check_data("term.list", Some(&long)),
+        "",
+        "a name of at most 64"
+    );
 }

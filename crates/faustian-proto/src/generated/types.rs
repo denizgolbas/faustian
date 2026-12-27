@@ -2301,6 +2301,12 @@ pub struct TermInfo {
     /// The account a sign-in terminal (purpose signin, accounts.signIn) signs in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not). Not given where the system does not say it (Windows) and once the program has ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<bool>,
+    /// With busy true: that program's name, when the system gives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
     pub cols: u64,
     pub rows: u64,
     /// Bytes printed so far.
