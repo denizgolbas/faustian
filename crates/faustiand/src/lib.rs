@@ -40,6 +40,7 @@ pub mod limit;
 pub mod mcp;
 pub mod options;
 pub mod places;
+mod private_file;
 pub mod projects;
 pub mod reach;
 pub mod reach_file;

@@ -321,6 +321,30 @@ fn chat(r: &Run, text: &str) -> Result<String, String> {
     Ok(key)
 }
 
+/// The agent's words keep their lines: an answer whose lines are "1", "2", "3" is drawn on three
+/// lines, not as "1 2 3" (v2's Markdown joined a paragraph's lines with a space).
+#[test]
+fn an_answers_lines_are_drawn_as_lines() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "1\n2\n3")?;
+        // The answer's paragraph once its last line came.
+        let until = "const ps = [...document.querySelectorAll('#log .md p')]; \
+            const p = ps[ps.length - 1]; \
+            return p && p.textContent.includes('3') ? p.innerHTML : null;";
+        let p = r.call(
+            "island.wait_for",
+            json!({"until": until, "timeout_ms": 20000}),
+        )?;
+        assert_eq!(p["text"], "echo: 1<br>2<br>3", "{p}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The chat as design/ draws it (ajanlar): your message a bubble on the right, the agent's words
 /// and steps with no head over them ("Sen", the agent's name and mark), a tool call a step on a
 /// line (its verb and what it worked on, a dot on the line, how long it took at its end), not a
@@ -7361,7 +7385,7 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
         let last = r.call(
             "island.eval",
             json!({"js": "const md = [...document.querySelectorAll('#log > .step > .md')].pop(); \
-                return md ? md.textContent.trim().split(/\\s+/).slice(-3).join(' ') : null;"}),
+                return md ? md.innerText.trim().split(/\\s+/).slice(-3).join(' ') : null;"}),
         )?;
         assert!(
             last.as_str().is_some_and(|t| t.starts_with("slow line")),
@@ -8121,6 +8145,130 @@ fn a_rows_second_line_is_the_title_its_agent_gave() {
     r.end(steps, "quit");
 }
 
+/// The rail's use at its foot is design/'s button to the accounts: beside the rail, a card for
+/// each account and "Hesap ekle". A name typed there adds a Claude account of its own through
+/// the hub (`accounts.add`): its card is new, not signed in, with the command to sign it in.
+/// The same name again is refused, in the page's words, and nothing is added; "Vazgeç" closes
+/// the box, and Escape goes back to the chats. A picture goes to `FAUSTIAN_LOOK_DIR` when it is
+/// set.
+#[test]
+fn the_rails_use_opens_the_accounts_where_one_is_added_by_its_name() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let wait = |selector: &str, text: Option<&str>| {
+            let mut a = json!({"island": "shell", "selector": selector, "timeout_ms": 20000});
+            if let Some(t) = text {
+                a["text"] = json!(t);
+            }
+            r.call("island.wait_for", a).map_err(|e| {
+                let page = r
+                    .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-ac'); return f ? f.innerText : document.querySelector('#root').className;"}))
+                    .unwrap_or_default();
+                format!("{selector} {text:?}: {e}; the view: {page}")
+            })
+        };
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
+        )?;
+        wait("#root .ajan.fa-acpage .fa-ac .fa-ac-card", None)?;
+        let cards = || {
+            shell(
+                "return [...document.querySelectorAll('#root .fa-ac .fa-ac-card')].map(c => \
+                   [c.querySelector('h2').textContent, c.querySelector('.fa-tag').textContent, \
+                    c.classList.contains('fa-new'), !!c.querySelector('.cmd code')]);",
+            )
+        };
+        let before = cards()?;
+        let first = before.as_array().map_or(0, Vec::len);
+        assert!(first >= 1, "{before}");
+        let current = shell(
+            "return [document.querySelector('#root .fa-rail-foot .fa-use').getAttribute('aria-current'), \
+               [...document.querySelectorAll('#root .ajan .fa-place[aria-current]')].length];",
+        )?;
+        assert_eq!(
+            current,
+            json!(["page", 0]),
+            "the use is where the view is: {current}"
+        );
+
+        // "Hesap ekle" with a name.
+        let add = |name: &str| -> Result<(), String> {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": "#root .fa-ac button.fa-ac-add"}),
+            )?;
+            wait("#root .fa-ac .fa-ac-form #fa-ac-name", None)?;
+            r.call(
+                "island.type",
+                json!({"island": "shell", "selector": "#fa-ac-name", "text": name}),
+            )?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": "#root .fa-ac .fa-ac-form .fa-ac-go"}),
+            )?;
+            Ok(())
+        };
+        add("İş")?;
+        wait("#root .fa-ac .fa-ac-card.fa-new h2", Some("İş"))?;
+        let after = cards()?;
+        assert_eq!(after.as_array().map_or(0, Vec::len), first + 1, "{after}");
+        assert!(
+            after
+                .as_array()
+                .unwrap()
+                .contains(&json!(["İş", "Oturum kapalı", true, true])),
+            "new, not signed in, with its command: {after}"
+        );
+        assert_eq!(
+            shell("return !!document.querySelector('#root .fa-ac .fa-ac-form');")?,
+            false,
+            "the box closed"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("accounts-added.png")}),
+            )?;
+        }
+
+        // The same name: refused, said in the box, nothing added.
+        add("İş")?;
+        wait(
+            "#root .fa-ac .fa-ac-form .err",
+            Some("Bu adla bir hesap zaten var. Başka bir ad seç."),
+        )?;
+        assert_eq!(
+            cards()?.as_array().map_or(0, Vec::len),
+            first + 1,
+            "nothing added"
+        );
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .fa-ac .fa-ac-form .fa-ac-no"}),
+        )?;
+        wait("#root .fa-ac button.fa-ac-add", None)?;
+
+        // Escape: back to the chats.
+        shell(
+            "document.activeElement && document.activeElement.blur(); \
+             document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true;",
+        )?;
+        wait(
+            "#root > .ajan:not(.fa-acpage) .fa-place[data-route=\"chat\"][aria-current=\"page\"]",
+            None,
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The rail's "Projeler": the projects view beside the rail. The hub here has no project, and the
 /// view says so. A project's items as the pane gives them
 /// (`common::PROJECTS`) are drawn as design/ does: the phases and views with their counts, the
@@ -8249,8 +8397,11 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
         let subs = seen["subs"].as_array().unwrap();
         assert_eq!(subs[0], "k3x9paÖdeme akışı", "{seen}");
         assert_eq!(subs[2], "p4c7wzAtanmadı· 1 maddeyi bekliyor", "{seen}");
-        assert!(
-            subs[8].as_str().unwrap().contains("bilinmeyen durum"),
+        // One that could not be read: where (its file and line) and why, in the page's words.
+        assert_eq!(
+            subs[8],
+            "items/h9e4ld.md · satır 7Bilinmeyen durum \"review\". Olabilecekler: todo, \
+             running, done, toReview, accepted, reopened, dropped.",
             "{seen}"
         );
         assert_eq!(seen["sel"], json!(["k3x9pa"]), "{seen}");
@@ -8383,7 +8534,7 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
                groups: q('.fa-pj-grp td').map(t => t.textContent), \
                rows: q('tbody tr[data-item]').map(t => [t.dataset.item, t.querySelector('.nm').textContent, t.querySelector('.fa-st').textContent, t.children[2].textContent, t.children[3].textContent]), \
                banner: (el.querySelector('.fa-pj-banner') || {}).textContent || null, \
-               bad: q('tbody tr[data-item^=\"bad\"] .fa-pj-sub .mono').map(m => m.textContent), \
+               bad: q('tbody tr[data-item^=\"bad\"] .fa-pj-sub').map(m => [m.querySelector('.mono').textContent, m.querySelector('.err').textContent]), \
                det: det ? [det.querySelector('h2').textContent, det.querySelectorAll('.crit').length, (det.querySelector('.fa-pj-who .nm') || {}).textContent || null] : null };",
         )?;
         r.call(
@@ -8437,10 +8588,21 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
                 .is_some_and(|b| b.starts_with("2 madde okunamadı.")),
             "{seen}"
         );
-        // The file of one that could not be read, from the project's folder on.
+        // Where one that could not be read went wrong (its file from the project's folder on,
+        // the line) and why, in the page's words from the hub's code.
         assert_eq!(
             seen["bad"],
-            json!(["items/bad001.md", "items/bad002.md"]),
+            json!([
+                [
+                    "items/bad001.md · satır 5",
+                    "Bilinmeyen durum \"later\". Olabilecekler: todo, running, done, toReview, \
+                     accepted, reopened, dropped."
+                ],
+                [
+                    "items/bad002.md · satır 3",
+                    "\"title\" alanındaki liste kapanmamış: \"]\" eksik."
+                ]
+            ]),
             "{seen}"
         );
         assert_eq!(

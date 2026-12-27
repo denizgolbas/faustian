@@ -403,17 +403,25 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     return line;
   }
 
-  /** The rail's foot: each signed-in account's use (its 5-hour window, else its week) as a bar, then the hub. */
+  /** The rail's foot: each signed-in account's use (its 5-hour window, else its week) as a bar, then the hub.
+   * The use is design/'s button: it opens the accounts (with none signed in, it says "Hesaplar"). */
   function railFoot(s) {
     const foot = el('div', 'foot fa-rail-foot');
     const accs = (s.accounts || []).filter((a) => a.signedIn && a.read !== false);
-    if (accs.length) {
-      const use = el('div', 'fa-use');
-      use.setAttribute('role', 'group');
-      use.setAttribute('aria-label', 'Hesapların kullanımı');
+    const use = el('button', 'fa-use');
+    use.type = 'button';
+    use.setAttribute('aria-label', accs.length ? 'Hesaplar: hesapların kullanımı' : 'Hesaplar');
+    if (data.route === 'accounts') { use.setAttribute('aria-current', 'page'); }
+    use.addEventListener('click', () => post({ op: 'route', route: 'accounts' }));
+    if (!accs.length) {
+      const row = el('span', 'fa-u fa-none');
+      row.append(icon('user', 12), el('span', 'nm ell', 'Hesaplar'), el('span', 'pc nil', 'giriş yok'));
+      use.append(row);
+    }
+    {
       for (const a of accs.slice(0, 4)) {
         const v = a.h5 != null ? a.h5 : a.week;
-        const row = el('div', 'fa-u');
+        const row = el('span', 'fa-u');
         row.title = a.h5 != null ? '5 saatlik pencere' : a.week != null ? 'Bu hafta' : 'Kullanımı henüz söylenmedi';
         const bar = el('span', `fa-bar${v == null ? ' nil' : v >= 90 ? ' hi' : ''}`);
         const i = el('i');
@@ -455,7 +463,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
       if (!on) { p.addEventListener('click', () => post({ op: 'route', route })); }
       return p;
     };
-    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects'), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
+    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts'), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
     const list = el('div', 'list');
     const q = inboxQuery.trim().toLocaleLowerCase('tr');
     const all = (s.chats || []).slice().sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
@@ -799,6 +807,13 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     return key;
   }
 
+  /** The accounts beside the rail (the app's shell/accounts.js draws them), opened from the rail's use. */
+  function accountsPage(s) {
+    const A = window.FaustianAccounts;
+    const keys = [railKey(s), JSON.stringify([s.accounts, data.accountsView, A ? A.key() : null])];
+    return columns('accounts', 'ajan fa-acpage', [() => inbox(s), () => (A ? A.screen(s.accounts, data.accountsView, post) : el('section', 'panel'))], keys);
+  }
+
   /** The projects and their work items beside the rail (the app's shell/projects.js draws them). */
   function projectsPage(s) {
     const P = window.FaustianProjects;
@@ -1013,7 +1028,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   document.addEventListener('keydown', (e) => {
     if (!state || state.area !== 'ajanlar' || document.body.classList.contains('na-open')) { return; }
     // Esc leaves the review and the history, back to the chat (not from a box being written in, nor under a panel).
-    if (e.key === 'Escape' && (data.route === 'review' || data.route === 'history' || data.route === 'projects') && !e.defaultPrevented && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('body > .layer:not([hidden])')) {
+    if (e.key === 'Escape' && (data.route === 'review' || data.route === 'history' || data.route === 'projects' || data.route === 'accounts') && !e.defaultPrevented && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('body > .layer:not([hidden])')) {
       e.preventDefault();
       post({ op: 'route', route: 'chat' });
       return;
@@ -1807,6 +1822,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if (data.route === 'review') { page = reviewPage(); }
     else if (data.route === 'history') { page = historyPage(); }
     else if (data.route === 'projects') { page = projectsPage(s); }
+    else if (data.route === 'accounts') { page = accountsPage(s); }
     else { page = chatPage(s); }
     setTimeout(placeChat, 0);
     return page;

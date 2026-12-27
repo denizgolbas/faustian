@@ -74,6 +74,12 @@ again. v2 itself (`main`) is not touched.
   (`project.list`, `project.snapshot`); Escape goes back to the chats as from the history. The
   rail's redraw key is `railKey`, the chats' page and the projects' alike. v2's projects were an
   area of their own (`areas/projeler.js`), not copied.
+- `areas/ajanlar.js`, the rail's use at its foot is design/'s button to the accounts (`route
+  accounts`; "Hesaplar · giriş yok" when no account is signed in), and the accounts view beside
+  the rail (`accountsPage`, the page `fa-acpage`): the app's own `assets/shell/accounts.js` draws
+  a card for each account and "Hesap ekle" (`accountAdd {label}`, the hub's `accounts.add`) from
+  the page's `accounts` and the shell pane's `areaData.accountsView`; Escape goes back to the
+  chats. v2's accounts were a panel of their own (`panels/`), not copied.
 - `areas/ajanlar.js`, the right panel (`contextColumn`) is design/'s sections, not v2's tabs:
   "Alt ajanlar · N" (only when the chat started any), then "Değişen dosyalar · N" with
   "Hepsini incele", or "Bu sohbette değişen dosya yok." as a quiet line (`app.css`). v2's
@@ -172,6 +178,8 @@ again. v2 itself (`main`) is not touched.
   (`.fa-effort`, `effortWord`), still one button for its one menu; `shell/chat-skin.js` puts the
   mode after it (v2's skin: before). `chat-pane.css` draws the clip, the picks with their marks
   and the square send button. Not drawn: "@" (nothing mentions a file yet).
+- `md.js`: a line break inside a paragraph stays a line break (`<br>`); v2 joined the lines
+  with a space, so an answer of "1", "2", "3" on lines of their own was drawn as "1 2 3".
 - `shell/chat-skin.js`, a permission question waiting: the letters in its buttons answer too (Y,
   A, N, without a modifier), pressed anywhere but where text is typed (the message box, a field):
   a "y" typed there stays a letter of the message. The card takes no focus when it comes; ↵/⌘↵/esc

@@ -23,7 +23,7 @@
 //! moves as the link, never what it names.
 
 use serde_json::{Value, json};
-use std::io::{self, Write as _};
+use std::io;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -224,27 +224,7 @@ fn to_trash(root: &Path, dir: &Path, id: &str) -> io::Result<String> {
 
 /// Writes `<root>/accounts.json` as a 0600 file, through a temporary file and a rename.
 fn write(root: &Path, body: &[u8]) -> io::Result<()> {
-    faustian_hub_life::paths::ensure_private_dir(root)?;
-    let tmp = root.join(format!("{FILE}.{}.tmp", std::process::id()));
-    match std::fs::remove_file(&tmp) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    {
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            o.mode(0o600);
-        }
-        let mut f = o.open(&tmp)?;
-        f.write_all(body)?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, root.join(FILE)).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    crate::private_file::write_private(&root.join(FILE), body)
 }
 
 /// One line, spaces made one, trimmed, at most `max` characters; none when empty.

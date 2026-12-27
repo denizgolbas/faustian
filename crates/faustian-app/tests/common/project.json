@@ -34,7 +34,7 @@
       {"id": "b6n1ux", "parent": "ph0003", "order": "a", "number": "3.1", "title": "Bağımlılıkları yükselt", "status": "running",
         "criteria": [{"text": "a", "done": true}, {"text": "b", "done": false}, {"text": "c", "done": false}], "pr": "",
         "runtime": {"chats": [{"nickname": "Bağımlılık yükseltme", "role": "worker", "ended": null}]}},
-      {"id": "h9e4ld", "error": "satır 7: bilinmeyen durum \"review\"; geçerli olanlar: todo, running, toReview, done, accepted, reopened, dropped", "file": "items/h9e4ld.md"}
+      {"id": "h9e4ld", "error": "unknown status review", "file": "/w/.faustian/project/items/h9e4ld.md", "path": "items/h9e4ld.md", "line": 7, "code": "unknown_status", "args": {"status": "review", "valid": ["todo", "running", "done", "toReview", "accepted", "reopened", "dropped"]}}
     ]
   }
 }

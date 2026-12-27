@@ -165,8 +165,8 @@ struct Session {
     cost: Option<(f64, String)>,
     cost_before: Option<f64>,
     /// The chat's folder as the system has it (a link followed, /tmp on macOS), read once when
-    /// the chat is made or loaded, off the chats' lock; none when it could not be read
-    /// ([`team_ops::real_folder`]).
+    /// the chat is made or loaded, off the chats' lock ([`team_ops::real_folder`]); none for a
+    /// test op's chat.
     real_folder: Option<String>,
 }
 
@@ -1325,7 +1325,7 @@ impl Hub {
         // Before the lock: reading the disk under it would hold up every call.
         let real: Vec<Option<String>> = saved
             .iter()
-            .map(|s| team_ops::real_folder(&s.folder))
+            .map(|s| Some(team_ops::real_folder(&s.folder)))
             .collect();
         let mut chats = self.chats.lock().unwrap();
         // A file that could not be read keeps its number: no new chat is written over it.
@@ -1638,7 +1638,7 @@ impl Hub {
         }
         chat.queued = queue.iter().map(|w| w.text.clone()).collect();
         chat.queued_attachments = queue.iter().map(|w| w.attachments.clone()).collect();
-        let real_folder = team_ops::real_folder(&folder);
+        let real_folder = Some(team_ops::real_folder(&folder));
         self.chats.lock().unwrap().insert(
             key.clone(),
             Entry {
@@ -3472,15 +3472,25 @@ impl Hub {
                 ),
             )
         })?;
-        crate::reach_file::save(&self.root, reach).map_err(|e| {
-            refused(
+        crate::reach_file::save(&self.root, reach).map_err(|e| match e {
+            crate::reach_file::SaveError::Unreadable(why) => refused(
+                ErrorCode::Failed,
+                Notice::new(
+                    "reach_file_unreadable",
+                    json!({"error": why}),
+                    format!(
+                        "The setting's file (reach.json) cannot be read, so it is left as it is: {why}. Until it is fixed or removed, the user is asked before an agent reaches a chat outside its work."
+                    ),
+                ),
+            ),
+            crate::reach_file::SaveError::Io(e) => refused(
                 ErrorCode::Failed,
                 Notice::new(
                     "reach_save_failed",
                     json!({"error": e.to_string()}),
                     format!("The setting could not be saved: {e}."),
                 ),
-            )
+            ),
         })?;
         *self.reach.lock().unwrap() = reach;
         (self.say)("reach.set", json!({"reach": word}));
