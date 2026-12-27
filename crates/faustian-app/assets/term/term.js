@@ -32,6 +32,7 @@
       terminals: "Terminaller",
       newTerm: "Yeni terminal",
       tabEnded: "bitti",
+      tabFailed: "hata ile çıktı",
       closeTab: (t) => `${t} terminalini kapat`,
       ask: (t) => `${t} terminalinde program çalışıyor. Kapatılsın mı?`,
       askProgram: (t, p) => `${t} terminalinde ${p} çalışıyor. Kapatılsın mı?`,
@@ -53,6 +54,7 @@
       terminals: "Terminals",
       newTerm: "New terminal",
       tabEnded: "ended",
+      tabFailed: "exited with an error",
       closeTab: (t) => `Close the ${t} terminal`,
       ask: (t) => `A program is running in the ${t} terminal. Close it?`,
       askProgram: (t, p) => `${p} is running in the ${t} terminal. Close it?`,
@@ -114,11 +116,11 @@
         b.append(label);
         if (t.ended) {
           const dot = document.createElement("span");
-          dot.className = "dot";
+          dot.className = t.failed ? "dot err" : "dot";
           dot.setAttribute("aria-hidden", "true");
           const said = document.createElement("span");
           said.className = "sr-only";
-          said.textContent = `, ${W.tabEnded}`;
+          said.textContent = `, ${t.failed ? W.tabFailed : W.tabEnded}`;
           b.append(dot, said);
         }
         b.addEventListener("click", () => {
@@ -340,7 +342,12 @@
     shown = typeof env.b.shown === "string" ? env.b.shown : null;
     tabs = said
       .filter((t) => t && typeof t.term === "string")
-      .map((t) => ({ term: t.term, title: typeof t.title === "string" ? t.title : "", ended: t.ended === true }));
+      .map((t) => ({
+        term: t.term,
+        title: typeof t.title === "string" ? t.title : "",
+        ended: t.ended === true,
+        failed: t.failed === true,
+      }));
     if (!tabs.length) tabs = [{ term: null, title: W.terminal, ended: false }];
     drawTabs();
   });

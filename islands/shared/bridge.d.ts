@@ -326,6 +326,8 @@ export interface TermTab {
   title: string;
   /** Its program ended. */
   ended: boolean;
+  /** Its program ended with an error: a code other than 0 or a signal, not closed by the user. Absent otherwise. */
+  failed?: boolean;
 }
 export interface TermPick {
   term: string;

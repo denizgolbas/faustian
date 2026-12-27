@@ -514,7 +514,8 @@
       "b": {
         "tabs": [
           { "term": "t1", "title": "zsh", "ended": false },
-          { "term": "t2", "title": "İş", "ended": true }
+          { "term": "t2", "title": "İş", "ended": true },
+          { "term": "t3", "title": "pnpm build", "ended": true, "failed": true }
         ],
         "shown": "t2"
       }

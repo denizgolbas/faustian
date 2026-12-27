@@ -621,6 +621,18 @@ fn the_terminal_island_sends_only_its_own_messages() {
     let tab = json!({"term": "t1", "title": "zsh", "ended": false});
     assert!(check_host(&tabs(json!({"tabs": [tab], "shown": "t1"}))).is_ok());
     assert!(check_host(&tabs(json!({"tabs": []}))).is_ok(), "none shown");
+    let failed = json!({"term": "t2", "title": "make", "ended": true, "failed": true});
+    assert!(
+        check_host(&tabs(json!({"tabs": [failed]}))).is_ok(),
+        "ended with an error"
+    );
+    assert!(
+        !check_host(&tabs(
+            json!({"tabs": [{"term": "t2", "title": "make", "ended": true, "failed": 2}]})
+        ))
+        .is_ok(),
+        "failed is yes or no"
+    );
     assert!(
         !check_host(&tabs(json!({"tabs": [{"term": "t1"}]}))).is_ok(),
         "each tab with its title and whether it ended"

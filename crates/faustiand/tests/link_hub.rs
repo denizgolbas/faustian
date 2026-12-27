@@ -1,0 +1,513 @@
+//! v2's `test/link-hub.test.js`, check by check, against v3's hub. The oracle counts that file as
+//! not equivalent against the Rust hub (testing/oracle/manifest.json): its two fake windows speak
+//! v2's window protocol, and v3's hub serves no windows; it keeps the chats itself. So each of its
+//! 45 checks is here as one of these:
+//! - a v3 test that checks the same thing (its file and name, both checked to exist);
+//! - a test in this file, for what today's hub does and no other test checked;
+//! - "not in v3": why;
+//! - the work item it waits for.
+//!
+//! [`CHECKS`] is the list, in the v2 file's order, with v2's check names.
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+/// Where one v2 check stands in v3.
+enum Counterpart {
+    /// A test elsewhere in the repository: its file (from the repository root) and its name.
+    Test(&'static str, &'static str),
+    /// A test in this file.
+    Here(&'static str),
+    /// Not in v3, and why.
+    NotInV3(&'static str),
+    /// Waits for this work item (its id), and what is missing.
+    Waits(&'static str, &'static str),
+}
+use Counterpart::*;
+
+const TEAM_TOOLS: &str = "crates/faustiand/tests/team_tools.rs";
+const PAGES: &str = "a_team_agent_reads_a_chat_page_by_page_and_lists_chats_by_state_as_in_v2";
+const WIRE: &str = "crates/faustian-hub-wire/tests/wire.rs";
+const PHONE: &str =
+    "phone access (Same Wi-Fi port, on and off, its expiry) is not in faustiand yet";
+
+/// link-hub's checks, numbered as they run (3 and 4 are the same check, made twice).
+const CHECKS: &[(u32, &str, Counterpart)] = &[
+    (
+        1,
+        "hub socket is up",
+        Test(
+            "crates/faustiand/tests/closing.rs",
+            "a_hub_with_only_idle_chats_ends_when_its_last_client_leaves",
+        ),
+    ),
+    (
+        2,
+        "whoami: a local client without a token or a chat is the user's terminal",
+        Waits(
+            "ktn3hv",
+            "faustiand has no whoami, and its welcome names no grants (g19yb1 HUB-32)",
+        ),
+    ),
+    (
+        3,
+        "accounts with no window refused",
+        NotInV3("the accounts are the hub's own: there is no window to be missing"),
+    ),
+    (
+        4,
+        "accounts with no window refused",
+        NotInV3("the accounts are the hub's own: there is no window to be missing"),
+    ),
+    (
+        5,
+        "windows are told the hub protocol",
+        Test(WIRE, "faustian_link_clients_talk_to_it_in_both_framings"),
+    ),
+    (
+        6,
+        "the hub has every feature a window needs",
+        NotInV3("a window's NEEDS list: v3's hub serves no windows"),
+    ),
+    (7, "chats of both windows listed", Test(TEAM_TOOLS, PAGES)),
+    (
+        8,
+        "a chat summary has key, nickname, state",
+        Here("a_chats_row_has_its_key_nickname_and_state_and_is_read_by_its_nickname"),
+    ),
+    (
+        9,
+        "list_chats: a chat an agent started names its starter by key and nickname",
+        Test(
+            "crates/faustiand/tests/team_start.rs",
+            "a_team_agent_starts_agents_in_its_folder_and_no_further",
+        ),
+    ),
+    (
+        10,
+        "list_chats: an outside agent's start has its name and no key",
+        Waits(
+            "g19yb1 HUB-31",
+            "outside MCP clients do not start chats yet; a starter is always a chat key",
+        ),
+    ),
+    (
+        11,
+        "list_chats: the owner's chat has no starter",
+        Here("a_chats_row_has_its_key_nickname_and_state_and_is_read_by_its_nickname"),
+    ),
+    (12, "chats filtered by state", Test(TEAM_TOOLS, PAGES)),
+    (
+        13,
+        "chat.read by nickname: last page",
+        Here("a_chats_row_has_its_key_nickname_and_state_and_is_read_by_its_nickname"),
+    ),
+    (
+        14,
+        "chat.read by key, the page before",
+        Test(TEAM_TOOLS, PAGES),
+    ),
+    (
+        15,
+        "a nickname's last word finds the chat",
+        Waits(
+            "g19yb1",
+            "a chat is found by its whole key or nickname only (team target(), Hub::find)",
+        ),
+    ),
+    (
+        16,
+        "a word two chats share is an error naming both",
+        Waits("g19yb1", "comes with the last-word lookup (15)"),
+    ),
+    (
+        17,
+        "an unknown chat is an error",
+        Test(
+            "crates/faustiand/tests/team.rs",
+            "a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere",
+        ),
+    ),
+    (
+        18,
+        "arguments are checked against the table",
+        Waits(
+            "g19yb1",
+            "faustiand does not check arguments against the table yet (faustian_proto::check_args, tested in crates/faustian-proto/tests/golden.rs); read_chat clamps limit to 100",
+        ),
+    ),
+    (
+        19,
+        "unknown arguments are refused",
+        Waits("g19yb1", "as 18: unknown arguments are passed over"),
+    ),
+    (
+        20,
+        "unknown operations are refused",
+        Here("an_operation_the_table_lacks_is_refused_by_name"),
+    ),
+    (
+        21,
+        "accounts through a window",
+        Test(
+            "crates/faustiand/tests/accounts.rs",
+            "an_account_says_its_plan_its_agents_at_work_and_what_a_new_one_can_run_on",
+        ),
+    ),
+    (
+        22,
+        "projects through a window",
+        Test(
+            "crates/faustiand/tests/projects.rs",
+            "the_hub_answers_as_v2_does_on_the_same_files",
+        ),
+    ),
+    (
+        23,
+        "docker reads go to a window with the grants",
+        Waits("va2qqd", "Docker is not in faustiand yet"),
+    ),
+    (
+        24,
+        "the user's terminal may restart a container (the window decides)",
+        Waits("va2qqd", "Docker is not in faustiand yet"),
+    ),
+    (
+        25,
+        "an agent reads Docker with the read grant only",
+        Waits(
+            "va2qqd",
+            "Docker is not in faustiand yet; agents' grants with g19yb1 HUB-32",
+        ),
+    ),
+    (
+        26,
+        "docker restart needs the docker grant",
+        Waits(
+            "va2qqd",
+            "Docker is not in faustiand yet; grants with g19yb1 HUB-32",
+        ),
+    ),
+    (
+        27,
+        "the terminal has the items, projects, devices and docker grants",
+        Waits(
+            "ktn3hv",
+            "the caller's grants come with whoami (g19yb1 HUB-32)",
+        ),
+    ),
+    (
+        28,
+        "docker prune is not a Link operation",
+        Here("an_operation_the_table_lacks_is_refused_by_name"),
+    ),
+    (
+        29,
+        "a client cannot register chats",
+        Test(WIRE, "pings_get_pongs_and_odd_lines_are_counted"),
+    ),
+    (
+        30,
+        "a client cannot turn on phone access",
+        Waits("c436nc", PHONE),
+    ),
+    (
+        31,
+        "phone access on: its port listens",
+        Waits("c436nc", PHONE),
+    ),
+    (
+        32,
+        "windows are told it is on",
+        NotInV3("no windows: the app is told through the hub's events (c436nc)"),
+    ),
+    (
+        33,
+        "windows are told it is off",
+        NotInV3("no windows: the app is told through the hub's events (c436nc)"),
+    ),
+    (
+        34,
+        "phone access off: its port closes",
+        Waits("c436nc", PHONE),
+    ),
+    (
+        35,
+        "the socket stays up after phone access is off",
+        Waits("c436nc", PHONE),
+    ),
+    (36, "the hub still runs", Waits("c436nc", PHONE)),
+    (
+        37,
+        "settings alone leave phone access off",
+        Waits("c436nc", PHONE),
+    ),
+    (
+        38,
+        "a closed window's chats are gone",
+        Test(
+            "crates/faustiand/tests/close.rs",
+            "a_closed_chat_sleeps_and_its_next_message_takes_up_the_session",
+        ),
+    ),
+    (
+        39,
+        "transcript: sender kept, long text cut with a note",
+        Test(
+            "crates/faustiand/src/hub/team_ops.rs",
+            "a_chat_read_by_the_team_gives_messages_and_tool_titles_only",
+        ),
+    ),
+    (
+        40,
+        "transcript: tools give paths, no diffs, a few output lines",
+        NotInV3(
+            "on purpose: read_chat gives a tool's title only, no paths and no output (team_ops.rs)",
+        ),
+    ),
+    (
+        41,
+        "transcript: the open permission card is given",
+        NotInV3("on purpose: read_chat never gives a permission card (team_ops.rs)"),
+    ),
+    (42, "transcript: paging", Test(TEAM_TOOLS, PAGES)),
+    (
+        43,
+        "every operation in the table has a grant and a description",
+        Here("every_operation_in_the_table_has_a_grant_and_a_description"),
+    ),
+    (
+        44,
+        "the hub ends once nothing is connected",
+        Test(
+            "crates/faustiand/tests/closing.rs",
+            "a_hub_with_only_idle_chats_ends_when_its_last_client_leaves",
+        ),
+    ),
+    (
+        45,
+        "the log records clients and phone access",
+        Waits(
+            "c436nc",
+            "the phone access lines; faustiand logs no client connects either",
+        ),
+    ),
+];
+
+/// Every check is in the list once, in order, and each test it names is there.
+#[test]
+fn every_check_of_link_hub_has_its_v3_counterpart_or_a_reason() {
+    let nums: Vec<u32> = CHECKS.iter().map(|c| c.0).collect();
+    assert_eq!(nums, (1..=45).collect::<Vec<_>>());
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let here = include_str!("link_hub.rs");
+    for (n, name, counterpart) in CHECKS {
+        assert!(!name.trim().is_empty(), "check {n} has no name");
+        match counterpart {
+            Test(file, test) => {
+                let text = std::fs::read_to_string(repo.join(file))
+                    .unwrap_or_else(|e| panic!("check {n}: {file}: {e}"));
+                assert!(
+                    text.contains(&format!("fn {test}(")),
+                    "check {n}: no test {test} in {file}"
+                );
+            }
+            Here(test) => assert!(
+                here.contains(&format!("fn {test}(")),
+                "check {n}: no test {test} here"
+            ),
+            NotInV3(why) => assert!(!why.trim().is_empty(), "check {n}: no reason"),
+            Waits(item, what) => {
+                assert!(!what.trim().is_empty(), "check {n}: nothing said");
+                let id = item.split(' ').next().unwrap();
+                assert!(
+                    repo.join(".faustian/project/items")
+                        .join(format!("{id}.md"))
+                        .is_file(),
+                    "check {n}: no item {id}"
+                );
+            }
+        }
+    }
+}
+
+/// 43: every op of the table has a grant and a description (v2 checked its ops.js the same way).
+#[test]
+fn every_operation_in_the_table_has_a_grant_and_a_description() {
+    for op in faustian_proto::generated::ops::OPS {
+        assert!(!op.grant.trim().is_empty(), "{} has no grant", op.name);
+        assert!(
+            !op.description.trim().is_empty(),
+            "{} has no description",
+            op.name
+        );
+    }
+}
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fl")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+/// The chat's latest agent text starting with `start`, once the chat is idle.
+async fn answered(c: &HubClient, chat: &str, start: &str) -> String {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    let got = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+                .await
+                .unwrap();
+            let text = p["items"].as_array().unwrap().iter().rev().find_map(|i| {
+                i["text"]
+                    .as_str()
+                    .filter(|t| i["kind"] == "agent" && t.starts_with(start))
+                    .map(str::to_string)
+            });
+            if p["meta"]["state"] == "idle"
+                && let Some(t) = text
+            {
+                return t;
+            }
+            last = p;
+        }
+    })
+    .await;
+    got.unwrap_or_else(|_| panic!("not in time; the page: {last}"))
+}
+
+/// Sends `text` and waits for the echo of it.
+async fn said(c: &HubClient, chat: &str, text: &str) -> String {
+    c.call_raw("chat.send", json!({"chat": chat, "text": text}))
+        .await
+        .unwrap();
+    answered(c, chat, &format!("echo: {text}")).await
+}
+
+async fn start(c: &HubClient, folder: &Path, prompt: &str) -> String {
+    std::fs::create_dir_all(folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": prompt,
+                "team": true}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    answered(c, &chat, &format!("echo: {prompt}")).await;
+    chat
+}
+
+/// The result the stand-in's echo carries for `tool`, when its agent called it.
+async fn tool(c: &HubClient, chat: &str, tool: &str, args: Value) -> Value {
+    let echo = said(c, chat, &format!("team-call {tool} {args}")).await;
+    let at = echo
+        .find(&format!("[team {tool}: "))
+        .unwrap_or_else(|| panic!("no {tool} result: {echo}"));
+    serde_json::Deserializer::from_str(&echo[at + tool.len() + 8..])
+        .into_iter::<Value>()
+        .next()
+        .unwrap()
+        .unwrap()
+}
+
+/// 8, 11, 13: a list_chats row has the chat's key, nickname and state, and a chat the user
+/// started names no starter; read_chat finds a chat by its nickname as by its key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chats_row_has_its_key_nickname_and_state_and_is_read_by_its_nickname() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let work = dir.path().join("w");
+    let a = start(&c, &work, "hello a").await;
+    let b = start(&c, &work, "hello b").await;
+    said(&c, &b, "one").await;
+
+    let list = tool(&c, &a, "list_chats", json!({})).await;
+    let rows = list["chats"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{list}");
+    for r in rows {
+        assert!(r["chat"].as_str().is_some_and(|k| k == a || k == b), "{r}");
+        assert!(r["nickname"].as_str().is_some_and(|n| !n.is_empty()), "{r}");
+        assert!(r["state"].as_str().is_some_and(|s| !s.is_empty()), "{r}");
+        assert!(r.get("startedBy").is_none(), "the user started it: {r}");
+    }
+    let nickname = rows.iter().find(|r| r["chat"] == b.as_str()).unwrap()["nickname"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let by_key = tool(&c, &a, "read_chat", json!({"chat": b, "limit": 2})).await;
+    let by_name = tool(&c, &a, "read_chat", json!({"chat": nickname, "limit": 2})).await;
+    assert_eq!(by_name["chat"], b.as_str(), "{by_name}");
+    assert_eq!(by_name["items"], by_key["items"]);
+    assert_eq!(by_name["nextBefore"], by_key["nextBefore"]);
+    stop(c, &root).await;
+}
+
+/// 20, 28: an op the table does not have (v2's `chat.delete`, Docker's `prune`) is refused with
+/// its name, on the hub's own socket.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_operation_the_table_lacks_is_refused_by_name() {
+    for op in ["chat.delete", "docker.prune"] {
+        assert!(
+            !faustian_proto::generated::ops::OPS
+                .iter()
+                .any(|o| o.name == op),
+            "{op} is in the table"
+        );
+    }
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    for op in ["chat.delete", "docker.prune"] {
+        let e = c.call_raw(op, json!({})).await.unwrap_err();
+        let text = e.to_string();
+        assert!(
+            text.contains("unknown operation") && text.contains(op),
+            "{op}: {text}"
+        );
+    }
+    stop(c, &root).await;
+}

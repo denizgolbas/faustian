@@ -12178,7 +12178,7 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
 /// (faustiand's fixture, `crates/faustiand/tests/fixtures/projects`) has the chat in its runtime
 /// file, as `item.start` writes it. The review says the item, its status and its criteria, the
 /// rail counts the file waiting, and "Yeniden aç" needs a comment: with one, the item's file
-/// says reopened and the comment goes to the agent. Set to review again by hand, "Kabul et"
+/// says reopened and the hub sends the comment to the agent (#853). Set to review again by hand, "Kabul et"
 /// accepts it. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set (`review-decide.png`).
 #[test]
 fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
@@ -12291,7 +12291,6 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
         ))?;
         assert_eq!(added, "added");
         wait(&format!("{page} .rv-cen .thread"), "Türünü de yaz")?;
-        let after = r.seq()?;
         let reopen = shell(&format!(
             "const b = [...document.querySelectorAll('{page} .decide button')] \
                .find(b => b.textContent.startsWith('Yeniden aç')); \
@@ -12299,11 +12298,14 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
              const said = b.textContent; b.click(); return said;"
         ))?;
         assert_eq!(reopen, "Yeniden aç · 1 yorumla");
-        let call = r.event("chat_call", after)?;
-        assert_eq!(call["method"], "chat.send", "{call}");
-        assert_eq!(call["chat"], chat.as_str(), "{call}");
-        assert!(call["error"].is_null(), "{call}");
         wait(&format!("{page} .rv-cen .aj-ph .tag"), "YENİDEN AÇILDI")?;
+        // The hub sent the comment to the item's chat (#853; the pane sends nothing, its test
+        // says): its agent answered it, and the review says nothing of it.
+        drawn(&r, "echo: topla.py:1 — Türünü de yaz")?;
+        let note = shell(&format!(
+            "const n = document.querySelector('{page} .fa-rv-note'); return n ? n.textContent : null;"
+        ))?;
+        assert_eq!(note, Value::Null, "nothing said of the comment");
         assert_eq!(field("status").as_deref(), Some("reopened"));
         let log =
             std::fs::read_to_string(s.work().join(".faustian/project/items/h7j8k9.log.jsonl"))

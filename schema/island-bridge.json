@@ -610,7 +610,8 @@
       "properties": {
         "term": { "type": "string", "maxLength": 64 },
         "title": { "type": "string", "maxLength": 200 },
-        "ended": { "type": "boolean", "description": "Its program ended." }
+        "ended": { "type": "boolean", "description": "Its program ended." },
+        "failed": { "type": "boolean", "description": "Its program ended with an error: a code other than 0 or a signal, not closed by the user. Absent otherwise." }
       }
     },
     "TermPick": {
