@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "tree01",
+  "title": "Roll-up tree",
+  "root": "rt0000",
+  "baseBranch": "main",
+  "review": "always",
+  "depsNeed": "accepted",
+  "branching": "nested"
+}

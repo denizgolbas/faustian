@@ -1,0 +1,36 @@
+{
+  "folder": "@REPO@",
+  "items": {
+    "cc0000": {
+      "machine": "local",
+      "account": "example-account",
+      "worktree": "",
+      "base": "",
+      "chats": [
+        {
+          "sessionId": "s-c",
+          "account": "example-account",
+          "nickname": "Worker",
+          "role": "worker",
+          "started": "2026-12-27T11:00:00Z"
+        }
+      ],
+      "question": null,
+      "queued": false,
+      "auto": false
+    },
+    "bb0005": {
+      "machine": "local",
+      "account": "",
+      "worktree": "",
+      "base": "",
+      "chats": [],
+      "question": {
+        "text": "Which way?",
+        "at": "2026-12-27T12:00:00Z"
+      },
+      "queued": false,
+      "auto": false
+    }
+  }
+}

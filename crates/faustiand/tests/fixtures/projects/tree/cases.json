@@ -1,0 +1,23 @@
+[
+  {"op": "project.snapshot", "args": {}},
+  {"op": "project.list", "args": {}},
+  {"op": "project.overview", "args": {"depth": 1}},
+  {"op": "project.overview", "args": {"item": "2", "depth": 1}},
+  {"op": "item.get", "args": {"item": "2.3"}},
+  {"op": "item.get", "args": {"item": "6.2"}},
+  {"op": "item.get", "args": {"item": "in rev"}},
+  {"op": "item.get", "args": {"item": "Waits for the"}},
+  {"op": "item.get", "args": {"item": "first of"}},
+  {"op": "item.get", "args": {"item": "waits in a chain"}},
+  {"op": "item.setStatus", "args": {"item": "ee0001", "status": "accepted"}},
+  {"op": "item.get", "args": {"item": "ee0002"}},
+  {"op": "item.setStatus", "args": {"item": "cc0000", "status": "accepted"}},
+  {"op": "item.setStatus", "args": {"item": "bb0004", "status": "accepted"}},
+  {"op": "item.setStatus", "args": {"item": "bb0005", "status": "dropped"}},
+  {"op": "item.setStatus", "args": {"item": "dd0000", "status": "accepted"}},
+  {"op": "project.list", "args": {}},
+  {"op": "item.setStatus", "args": {"item": "ee0002", "status": "accepted"}},
+  {"op": "item.setStatus", "args": {"item": "ee0003", "status": "accepted"}},
+  {"op": "project.list", "args": {}},
+  {"op": "project.overview", "args": {"depth": 2}}
+]
