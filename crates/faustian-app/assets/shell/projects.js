@@ -1,8 +1,10 @@
 // The projects view (design/app/screens/projeler.js) beside the rail: the phases and views on the
 // left, the work items in a table, the picked one's details on the right. The data is the shell
 // pane's `areaData.projects`: `list` (the hub's `project.list`), `pick`, `snap` (its
-// `project.snapshot`: the items flat, each with its parent and order) and `error`. Read only:
-// nothing here changes an item yet. Everything is built with el()/textContent.
+// `project.snapshot`: the items flat, each with its parent and order), `error`, `writing` (the
+// item whose status is being written) and `note` (why the last one was refused). The detail's
+// buttons change the picked item's status (`itemStatus`); nothing else here changes an item.
+// Everything is built with el()/textContent.
 (function () {
   'use strict';
   const FS = window.FaustianShell;
@@ -54,6 +56,9 @@
   let view = 'all';
   let picked = null;
   let shownProject = null;
+  /** The detail's question open: `{item, to}` ("Yeniden aç" asks what must change, "Bırak" why). */
+  let asking = null;
+  let reason = '';
 
   /** The items in the tree's order: the goal's children are the phases, each followed by what is under it. */
   function shape(snap) {
@@ -157,7 +162,7 @@
     const ttl = el('td', 'ttl');
     const name = el('button', `ell nm${s === 'dropped' ? ' strike' : ''}`, it.error ? it.id : (it.title || it.id));
     name.type = 'button';
-    name.addEventListener('click', () => { picked = it.id; FS.redraw(); });
+    name.addEventListener('click', () => { if (picked !== it.id) { asking = null; } picked = it.id; FS.redraw(); });
     const sub = el('span', 'fa-pj-sub');
     sub.append(el('span', 'mono', it.error ? whereBad(it) : it.id));
     if (it.error) { sub.append(el('span', 'ell err', whyBad(it))); }
@@ -207,7 +212,7 @@
     return t;
   }
 
-  function detail(it, sh) {
+  function detail(it, sh, pj, post) {
     const a = el('aside', 'fa-pj-det');
     a.setAttribute('aria-label', 'Madde ayrıntısı');
     if (!it) { return a; }
@@ -262,8 +267,89 @@
     };
     named(waitsFor(it, sh), 'Bunu bekliyor');
     named(it.blocked || [], 'Bunu bekleyen');
+    inner.append(actions(it, sh, pj, post));
     a.append(inner);
     return a;
+  }
+
+  const button = (cls, words, go) => {
+    const b = el('button', cls, words);
+    b.type = 'button';
+    b.addEventListener('click', go);
+    return b;
+  };
+
+  /** What the item's status may become from the detail, as [to, words, kind]: design/'s
+   * "İncelemeye gönder" while it is not done; "Kabul et" and "Yeniden aç" once it is; "Bırak"
+   * for any not ended (never the project's goal); "Geri al" for a dropped one. */
+  const moves = (it, sh) => {
+    const out = [];
+    const s = it.status;
+    if (s === 'toReview' || s === 'done') { out.push(['accepted', 'Kabul et', 'primary'], ['reopened', 'Yeniden aç', '']); }
+    else if (s === 'accepted') { out.push(['reopened', 'Yeniden aç', '']); }
+    else if (s === 'dropped') { out.push(['todo', 'Geri al', '']); }
+    else { out.push(['toReview', 'İncelemeye gönder', 'ghost']); }
+    if (s !== 'dropped' && s !== 'accepted' && it.id !== sh.rootId) { out.push(['dropped', 'Bırak', 'ghost']); }
+    return out;
+  };
+
+  /** The detail's buttons; the question of "Yeniden aç" or "Bırak" in their place; the hub's
+   * refusal of the last one (the item changed meanwhile: it is read again) above them. */
+  function actions(it, sh, pj, post) {
+    const box = el('div', 'col fa-pj-acts');
+    const busy = !!pj.writing;
+    const send = (to, comment) => {
+      if (pj.writing) { return; }
+      asking = null;
+      reason = '';
+      post({ op: 'itemStatus', item: it.id, to, comment: comment || '', rev: Number.isInteger(it.rev) ? it.rev : null });
+    };
+    const note = pj.note && pj.note.item === it.id ? pj.note.text : '';
+    if (note) {
+      const n = el('p', 'fa-pj-note', note);
+      n.setAttribute('role', 'alert');
+      box.append(n);
+    }
+    if (asking && asking.item === it.id) {
+      const reopen = asking.to === 'reopened';
+      const q = el('div', 'fa-pj-ask');
+      q.setAttribute('role', 'group');
+      q.setAttribute('aria-label', reopen ? 'Maddeyi yeniden aç' : 'Maddeyi bırak');
+      const id = 'fa-pj-reason';
+      const label = el('label', null, reopen ? 'Ajana ne değişmeli?' : 'Neden bırakılıyor? (isteğe bağlı)');
+      label.htmlFor = id;
+      const text = el('textarea');
+      text.id = id;
+      text.rows = 3;
+      text.maxLength = 4000;
+      text.value = reason;
+      const go = button(`fa-pj-btn primary fa-pj-go`, reopen ? 'Yeniden aç' : 'Bırak', () => send(asking.to, reason.trim()));
+      const no = button('fa-pj-btn fa-pj-no', 'Vazgeç', () => { asking = null; reason = ''; FS.redraw(); });
+      go.disabled = busy || (reopen && !reason.trim());
+      text.addEventListener('input', () => { reason = text.value; go.disabled = !!pj.writing || (reopen && !reason.trim()); });
+      q.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); asking = null; reason = ''; FS.redraw(); }
+      });
+      const acts = el('div', 'row fa-pj-askacts');
+      acts.append(no, go);
+      q.append(label, text, acts);
+      box.append(q);
+      setTimeout(() => { if (asking && asking.item === it.id && !q.contains(document.activeElement)) { text.focus(); } }, 0);
+      return box;
+    }
+    const row = el('div', 'row wrap');
+    for (const [to, words, kind] of moves(it, sh)) {
+      const b = button(`fa-pj-btn${kind ? ` ${kind}` : ''}`, pj.writing === it.id ? `${words}…` : words, () => {
+        if (to === 'reopened' || to === 'dropped') { asking = { item: it.id, to }; reason = ''; FS.redraw(); }
+        else { send(to); }
+      });
+      b.dataset.to = to;
+      b.disabled = busy;
+      row.append(b);
+    }
+    if (pj.writing === it.id) { row.setAttribute('aria-busy', 'true'); }
+    box.append(row);
+    return box;
   }
 
   /** An empty or failed view, as the design's empty state: what is not there and why. */
@@ -304,7 +390,7 @@
     const snap = pj.snap;
     const shown = list.find((p) => p.id === pj.pick) || list[0];
     if (!snap) { meta.textContent = `${shown.title || shown.id} · maddeler okunuyor…`; col.append(empty('Maddeler okunuyor…', '', true)); return col; }
-    if (shownProject !== snap.id) { shownProject = snap.id; view = 'all'; picked = null; }
+    if (shownProject !== snap.id) { shownProject = snap.id; view = 'all'; picked = null; asking = null; }
     const sh = shape(snap);
     const all = sh.phases.flatMap((p) => p.rows).concat(sh.loose, sh.bad);
     const working = all.filter((it) => !it.error && it.status === 'running').length;
@@ -337,13 +423,13 @@
     const scroll = el('div', 'fa-pj-scroll');
     scroll.append(rows.length ? table(groups, sh, sel && sel.id) : empty('Bu görünümde madde yok', ''));
     main.append(scroll);
-    body.append(tree(sh, all), main, detail(sel, sh));
+    body.append(tree(sh, all), main, detail(sel, sh, pj, post));
     col.append(body);
     return col;
   }
 
   /** The page's own choices: the projects are drawn again when they change. */
-  const key = () => JSON.stringify([view, picked]);
+  const key = () => JSON.stringify([view, picked, asking]);
 
   window.FaustianProjects = { screen, key };
 })();

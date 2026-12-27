@@ -187,6 +187,9 @@ enum Waiting {
     AccountRemove(String),
     /// `project.snapshot` of this project for the projects view.
     Snapshot(String),
+    /// A status written for an item of this project (`item.setStatus`, `item.accept`,
+    /// `item.reopen`, `item.drop`).
+    ItemStatus(String),
     /// `usage.history` for the history's figures, for this period.
     Usage(u32),
     /// `chats.search` for the history's search box, for this text.
@@ -1179,8 +1182,52 @@ impl ShellPane {
                 }
                 self.shell.projects.pick = Some(project.clone());
                 self.shell.projects.snapshot = None;
+                self.shell.projects.note = None;
                 let mut out: Vec<Out> = self.state().into_iter().collect();
                 out.push(self.read_snapshot(project));
+                out
+            }
+            Ask::ItemStatus {
+                item,
+                to,
+                comment,
+                rev,
+            } => {
+                let pj = &self.shell.projects;
+                let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
+                    return vec![];
+                };
+                let known = pj.snapshot.as_ref().and_then(|s| s["items"].as_array());
+                if !known.is_some_and(|l| {
+                    l.iter()
+                        .any(|i| i["id"] == item.as_str() && i["error"].is_null())
+                }) {
+                    return vec![];
+                }
+                let mut args = json!({
+                    "project": project,
+                    "item": item,
+                    "folders": self.project_folders(),
+                });
+                let op = match to.as_str() {
+                    "accepted" => "item.accept",
+                    "reopened" => "item.reopen",
+                    "dropped" => "item.drop",
+                    _ => {
+                        args["status"] = json!(to);
+                        "item.setStatus"
+                    }
+                };
+                if !comment.is_empty() {
+                    args["comment"] = json!(comment);
+                }
+                if let Some(rev) = rev {
+                    args["expectRev"] = json!(rev);
+                }
+                self.shell.projects.writing = Some(item);
+                self.shell.projects.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(op, args, Waiting::ItemStatus(project)));
                 out
             }
             Ask::HistoryDays(days) => {
@@ -1287,7 +1334,22 @@ impl ShellPane {
                 }
             }
             HubIn::Refused { tag, text, detail } => {
-                let why = state::refusal(&detail).unwrap_or(text);
+                // A status written over an item that changed since the page read it (another
+                // window, an agent, the file by hand): said so; it is read again.
+                let changed = detail["code"] == "conflict"
+                    && self
+                        .waiting
+                        .iter()
+                        .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemStatus(_)));
+                let why = if changed {
+                    state::say(
+                        "Madde bu arada değişti; son hâli okundu. Ona bakıp yeniden dene.",
+                        "The item changed meanwhile; it was read again. Look at it and try again.",
+                    )
+                    .to_string()
+                } else {
+                    state::refusal(&detail).unwrap_or(text)
+                };
                 self.on_hub(HubIn::Reply {
                     tag,
                     result: Err(why),
@@ -1463,6 +1525,18 @@ impl ShellPane {
                         self.state().into_iter().collect()
                     }
                     (Waiting::Snapshot(_), _) => vec![],
+                    // Written or not, the project is read again: the item as it is now.
+                    (Waiting::ItemStatus(project), result) => {
+                        let pj = &mut self.shell.projects;
+                        let item = pj.writing.take();
+                        if pj.pick.as_deref() != Some(project.as_str()) {
+                            return vec![];
+                        }
+                        pj.note = result.err().map(|text| json!({"item": item, "text": text}));
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.push(self.read_snapshot(project));
+                        out
+                    }
                     // Only the figures of the period shown now; without them none are drawn.
                     (Waiting::Usage(days), Ok(v)) if days == self.shell.days => {
                         self.shell.usage = Some(v);

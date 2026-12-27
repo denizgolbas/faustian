@@ -9573,6 +9573,189 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
     r.end(steps, "quit");
 }
 
+/// The projects view's detail writes the picked item's status through the real hub (dvvkc0's
+/// `item.*` ops), into the item's file: "İncelemeye gönder" (toReview), "Kabul et" (accepted),
+/// "Yeniden aç" with what must change (reopened), "Bırak" (dropped) and "Geri al" (todo), each
+/// row then as the file says. A file changed meanwhile (its revision raised by hand) is not
+/// written over: "Madde bu arada değişti", the item read again, and the next "Kabul et" goes.
+/// A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_projects_detail_writes_an_items_status_into_its_file() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let field = |key: &str| -> Option<String> {
+        let text = std::fs::read_to_string(&file).ok()?;
+        text.lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}: ")).map(str::to_string))
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
+        )?;
+        let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": row, "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{row} .nm")}),
+        )?;
+        let det = "#root .ajan.fa-pjpage .fa-pj .fa-pj-det";
+        // The row's status once the hub's answer is drawn, and the detail's buttons then.
+        let status_is = |words: &str| -> Result<Value, String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{row} .fa-st"), "text": words,
+                    "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{det} h2"), "text": "Read only",
+                    "timeout_ms": 20000}),
+            )?;
+            shell(&format!(
+                "return [...document.querySelectorAll('{det} .fa-pj-acts .fa-pj-btn')].map(b => [b.dataset.to || '', b.textContent, b.disabled]);"
+            ))
+        };
+        let press = |to: &str| -> Result<(), String> {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{det} .fa-pj-acts .fa-pj-btn[data-to=\"{to}\"]")}),
+            )?;
+            Ok(())
+        };
+        assert_eq!(
+            status_is("Yapılacak")?,
+            json!([
+                ["toReview", "İncelemeye gönder", false],
+                ["dropped", "Bırak", false]
+            ])
+        );
+
+        // "İncelemeye gönder": the file says toReview, one revision on.
+        press("toReview")?;
+        assert_eq!(
+            status_is("İncelemede")?,
+            json!([
+                ["accepted", "Kabul et", false],
+                ["reopened", "Yeniden aç", false],
+                ["dropped", "Bırak", false]
+            ])
+        );
+        assert_eq!(
+            (field("status").as_deref(), field("rev").as_deref()),
+            (Some("toReview"), Some("2"))
+        );
+
+        // Someone else wrote it meanwhile: "Kabul et" is refused, said so, and the item read
+        // again; then it goes.
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("\nrev: 2\n", "\nrev: 3\n")).unwrap();
+        press("accepted")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{det} .fa-pj-note"),
+                "text": "Madde bu arada değişti", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no word of the change: {e}"))?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-changed.png")}),
+        )?;
+        assert_eq!(
+            (field("status").as_deref(), field("rev").as_deref()),
+            (Some("toReview"), Some("3"))
+        );
+        press("accepted")?;
+        status_is("Kabul edildi")?;
+        assert_eq!(
+            (field("status").as_deref(), field("rev").as_deref()),
+            (Some("accepted"), Some("4"))
+        );
+        assert!(
+            shell(&format!(
+                "return !document.querySelector('{det} .fa-pj-note');"
+            ))? == true,
+            "the word of the change went with the next one"
+        );
+
+        // "Yeniden aç" asks what must change; not without it.
+        press("reopened")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#fa-pj-reason", "timeout_ms": 10000}),
+        )?;
+        let go = format!("{det} .fa-pj-ask .fa-pj-go");
+        assert_eq!(
+            shell(&format!("return document.querySelector('{go}').disabled;"))?,
+            true
+        );
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-pj-reason", "text": "Testler eksik"}),
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-reopen.png")}),
+        )?;
+        r.call("island.click", json!({"island": "shell", "selector": go}))?;
+        status_is("Yeniden açıldı")?;
+        assert_eq!(field("status").as_deref(), Some("reopened"));
+        let log =
+            std::fs::read_to_string(s.work().join(".faustian/project/items/h7j8k9.log.jsonl"))
+                .unwrap_or_default();
+        assert!(
+            log.lines()
+                .last()
+                .is_some_and(|l| l.contains("\"to\":\"reopened\"") && l.contains("Testler eksik")),
+            "{log}"
+        );
+
+        // "Bırak", then "Geri al".
+        press("dropped")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#fa-pj-reason", "timeout_ms": 10000}),
+        )?;
+        r.call("island.click", json!({"island": "shell", "selector": go}))?;
+        assert_eq!(status_is("Bırakıldı")?, json!([["todo", "Geri al", false]]));
+        press("todo")?;
+        status_is("Yapılacak")?;
+        assert_eq!(
+            (field("status").as_deref(), field("rev").as_deref()),
+            (Some("todo"), Some("7"))
+        );
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-status.png")}),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The rail's "Projeler" against the real hub (dvvkc0): a project in the app's folder, kept as
 /// v2 keeps one (`.faustian/project` there, and its runtime file under the home's
 /// `.faustian/projects`), the files faustiand's own tests read

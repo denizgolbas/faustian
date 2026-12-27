@@ -76,6 +76,22 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-pj-det .check { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--tx3); display: inline-grid; place-items: center; flex: none; color: var(--ember-on); box-sizing: border-box; }
 .fa-pj-det .check.on { background: var(--ember); border-color: var(--ember); }
 .fa-pj-who { font-size: 13px; }
+/* The detail's buttons (design/'s btn sm: primary, plain, ghost), the question of "Yeniden aç" or
+   "Bırak", and the hub's refusal of the last one. */
+.fa-pj-acts { gap: 8px; display: flex; flex-direction: column; }
+.fa-pj-btn { height: 28px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); font: 500 12.5px var(--sans); white-space: nowrap; flex: none; cursor: default; }
+.fa-pj-btn:hover:not(:disabled) { background: var(--bg4); }
+.fa-pj-btn.primary { background: var(--ember); border-color: transparent; color: var(--ember-on); font-weight: 600; }
+.fa-pj-btn.ghost { background: transparent; border-color: transparent; color: var(--tx2); }
+.fa-pj-btn.ghost:hover:not(:disabled) { background: var(--bg3); color: var(--tx); }
+.fa-pj-btn:disabled { opacity: .5; }
+.fa-pj-btn:focus-visible, .fa-pj-ask textarea:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-pj-ask { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 9px; background: var(--bg1); border: 1px solid var(--line2); }
+.fa-pj-ask label { font-size: 12.5px; color: var(--tx); }
+.fa-pj-ask textarea { resize: vertical; min-height: 60px; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg2); color: var(--tx); font: 13px var(--sans); padding: 6px 8px; }
+.fa-pj-acts .row { flex-wrap: wrap; }
+.fa-pj-askacts { justify-content: flex-end; }
+.fa-pj-note { margin: 0; padding: 8px 12px; border-radius: 9px; font-size: 12.5px; line-height: 1.45; color: var(--tx); background: color-mix(in srgb, var(--wait) 14%, transparent); overflow-wrap: anywhere; }
 .fa-pj-who svg { color: var(--tx3); flex: none; }
 .fa-pj-who .nm { font-weight: 500; }
 .fa-pj-deps span { overflow-wrap: anywhere; }
