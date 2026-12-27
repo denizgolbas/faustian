@@ -245,3 +245,6 @@ again. v2 itself (`main`) is not touched.
   "bilinmiyor" (its title "Kullanımı bilinmiyor: ajanları henüz söylemedi") where v2 said "—",
   as the accounts' own page (the app's `assets/shell/accounts.js`) says it. The use is the hub's
   `accounts.list` `usage` list (#822), read by the shell pane; none is guessed from `rateLimit`.
+- `chat.js`, a permission card: when it has `openFrom` (fa-chat-pane sets it on a reach card, b3:
+  another chat asks to reach this one), a "Sohbeti aç" (`T('handedFromOpen')`) after its line,
+  `data-act="openFrom"`, which posts `{type: "openFrom", item}`: the chat that asks is shown.

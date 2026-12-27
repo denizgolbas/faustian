@@ -7015,6 +7015,72 @@ fn a_reach_card_left_unanswered_is_drawn_closed_with_no_buttons() {
     r.end(steps, "quit");
 }
 
+/// A real hub's reach card says who asks with v2's "Sohbeti aç": the click shows the chat that
+/// asks, so the user can look before answering; the card waits meanwhile.
+#[test]
+fn a_reach_cards_open_shows_the_chat_that_asks() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    const OPEN: &str = "#log .perm .head button[data-act=\"openFrom\"]";
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let b = open_chat(&r)?;
+        let hub = s.client(&rt);
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        let to_b = format!(
+            "team-call send_message {}",
+            json!({"chat": b, "text": "selam b"})
+        );
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": to_b})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": OPEN, "text": "Sohbeti aç", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no open button on B's card: {e}"))?;
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("reach-open.png")}),
+            )?;
+        }
+        let after = r.seq()?;
+        r.call("island.click", json!({"selector": OPEN}))?;
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"], json!(a), "{shown}");
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            r.call(
+                "island.wait_for",
+                json!({"selector": "#log", "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("reach-opened.png")}),
+            )?;
+        }
+        // The card in B still waits for its answer.
+        let p = hub_page_until(&rt, &hub, &b, |_| true)?;
+        assert!(
+            hub_items(&p)
+                .iter()
+                .any(|i| i["code"] == "reach_ask" && i["state"] == "open"),
+            "{p}"
+        );
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent is at work: a slow answer (the stand-in streams it for 30 s) under way.
 fn a_working_chat(r: &Run) -> Result<String, String> {
     let key = open_chat(r)?;

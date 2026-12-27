@@ -118,6 +118,7 @@ pub const MESSAGES: &[Message] = &[
     Message { t: "chat.restart", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
     Message { t: "chat.handover", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "ChatHandover", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
     Message { t: "chat.openHandedFrom", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "A handed-over chat's note: show the chat it took the work over from." },
+    Message { t: "chat.openFrom", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "ChatItemRef", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "A reach card's \"Sohbeti aç\": show the chat that asks to reach this one." },
     Message { t: "chat.showSubagent", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "ChatItemRef", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
     Message { t: "chat.revert", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "ChatItemRef", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
     Message { t: "chat.openAt", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "ChatItemRef", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
@@ -218,6 +219,7 @@ pub mod t {
     pub const CHAT_RESTART: &str = "chat.restart";
     pub const CHAT_HANDOVER: &str = "chat.handover";
     pub const CHAT_OPEN_HANDED_FROM: &str = "chat.openHandedFrom";
+    pub const CHAT_OPEN_FROM: &str = "chat.openFrom";
     pub const CHAT_SHOW_SUBAGENT: &str = "chat.showSubagent";
     pub const CHAT_REVERT: &str = "chat.revert";
     pub const CHAT_OPEN_AT: &str = "chat.openAt";
@@ -1222,6 +1224,8 @@ pub enum PageToHost {
     ChatHandover(body::ChatHandover),
     /// `chat.openHandedFrom`.
     ChatOpenHandedFrom(body::Empty),
+    /// `chat.openFrom`.
+    ChatOpenFrom(body::ChatItemRef),
     /// `chat.showSubagent`.
     ChatShowSubagent(body::ChatItemRef),
     /// `chat.revert`.
@@ -1310,6 +1314,7 @@ impl PageToHost {
             "chat.restart" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatRestart),
             "chat.handover" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatHandover),
             "chat.openHandedFrom" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatOpenHandedFrom),
+            "chat.openFrom" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatOpenFrom),
             "chat.showSubagent" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatShowSubagent),
             "chat.revert" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatRevert),
             "chat.openAt" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatOpenAt),
@@ -1376,6 +1381,7 @@ impl PageToHost {
             Self::ChatRestart(_) => "chat.restart",
             Self::ChatHandover(_) => "chat.handover",
             Self::ChatOpenHandedFrom(_) => "chat.openHandedFrom",
+            Self::ChatOpenFrom(_) => "chat.openFrom",
             Self::ChatShowSubagent(_) => "chat.showSubagent",
             Self::ChatRevert(_) => "chat.revert",
             Self::ChatOpenAt(_) => "chat.openAt",
@@ -1441,6 +1447,7 @@ impl PageToHost {
             Self::ChatRestart(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ChatHandover(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ChatOpenHandedFrom(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::ChatOpenFrom(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ChatShowSubagent(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ChatRevert(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ChatOpenAt(b) => serde_json::to_value(b).expect("a body serializes"),

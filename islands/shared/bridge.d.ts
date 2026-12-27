@@ -385,6 +385,7 @@ export interface PageToHost {
   "chat.restart": Empty;
   "chat.handover": ChatHandover;
   "chat.openHandedFrom": Empty;
+  "chat.openFrom": ChatItemRef;
   "chat.showSubagent": ChatItemRef;
   "chat.revert": ChatItemRef;
   "chat.openAt": ChatItemRef;

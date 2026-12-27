@@ -106,7 +106,7 @@
   /** A permission request: what it wants (the hub's title under it when it says more than what is asked), what is asked, then its buttons, or the decision once it is made. */
   function permissionHtml(item) {
     const why = item.title && !(item.detail && item.title.includes(item.detail)) ? `<div class="why">${esc(item.title)}</div>` : '';
-    return `<div class="perm" data-kind="${esc(item.toolKind || '')}"><div class="head"><b>${esc(T('permission'))}</b><span class="sum" title="${esc(item.title || '')}">${esc(permAsk(item))}</span></div>${why}${ioBox(item.id, [['IN', item.detail]])}${item.decision
+    return `<div class="perm" data-kind="${esc(item.toolKind || '')}"><div class="head"><b>${esc(T('permission'))}</b><span class="sum" title="${esc(item.title || '')}">${esc(permAsk(item))}</span>${item.openFrom ? ` <button class="btn" data-act="openFrom" data-item="${esc(item.id)}">${esc(T('handedFromOpen'))}</button>` : ''}</div>${why}${ioBox(item.id, [['IN', item.detail]])}${item.decision
       ? `<div class="dec">${esc(T('decision', said(item.decisionKey, item.decision)))}</div>`
       : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}" data-kind="${esc(o.kind || '')}">${permOption(item, o)}</button>`).join('')}</div>`}</div>`;
   }
@@ -693,6 +693,7 @@
       case 'steerQueued': vscode.postMessage({ type: 'steerQueued', index: Number(d.index) }); break;
       case 'file': if (d.path) { vscode.postMessage({ type: 'openFile', path: d.path, line: Number(d.line) || null }); } break;
       case 'diff': vscode.postMessage({ type: 'openDiff', item: d.item, index: Number(d.index) }); break;
+      case 'openFrom': vscode.postMessage({ type: 'openFrom', item: d.item }); break;
       case 'show-sub': showSubagent(d.key); break;
       case 'copy': { const item = items.get(d.key); copyText(item && item.text); t.textContent = T('copied'); setTimeout(() => { t.textContent = T('copy'); }, 1200); break; }
       case 'copyCode': { const code = t.parentElement.querySelector('code'); copyText(code ? code.textContent : t.parentElement.textContent.replace(t.textContent, '')); t.textContent = T('copied'); setTimeout(() => { t.textContent = T('copy'); }, 1200); break; }

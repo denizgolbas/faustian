@@ -451,6 +451,10 @@ pub fn page_item(item: &Value) -> Value {
         if let Some(detail) = crate::reach::detail(&item["args"]) {
             out.insert("detail".into(), json!(detail));
         }
+        // "Sohbeti aç": the chat that asks, shown (`chat.openFrom`), to see who it is first.
+        if item["args"]["from"].as_str().is_some_and(|f| !f.is_empty()) {
+            out.insert("openFrom".into(), json!(true));
+        }
     }
     let mut options: Vec<Value> = item["options"].as_array().cloned().unwrap_or_default();
     let kinds: Vec<String> = options
@@ -883,6 +887,20 @@ impl ChatPane {
                 .model
                 .as_ref()
                 .and_then(|m| m.meta["handedFrom"]["chat"].as_str())
+                .map(|chat| {
+                    let b = json!({ "chat": chat });
+                    Out::Page(Envelope::event(OPEN_CHAT, Some(b)))
+                })
+                .into_iter()
+                .collect(),
+            // A reach card's "Sohbeti aç": the chat that asks to reach this one, shown (opened
+            // again first when it is closed). Only a reach card's, by its own `from`.
+            "chat.openFrom" => self
+                .model
+                .as_ref()
+                .and_then(|m| b["item"].as_str().and_then(|id| m.by_id(id)))
+                .filter(|it| it["code"] == crate::reach::CODE)
+                .and_then(|it| it["args"]["from"].as_str().filter(|f| !f.is_empty()))
                 .map(|chat| {
                     let b = json!({ "chat": chat });
                     Out::Page(Envelope::event(OPEN_CHAT, Some(b)))

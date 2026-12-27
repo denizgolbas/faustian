@@ -12,7 +12,8 @@
 //   {type:"earlier", before, n}      chat.fetchEarlier request {before, count}; the reply comes
 //                                    back to the page as {type:"earlier", ok, items}
 //   {type:"rendered" | "view" | "decide" | "unqueue" | "steerQueued" | "showSubagent"
-//         | "handover" | "restart" | "mcpRefresh" | "openHandedFrom"}  the row of the same name
+//         | "handover" | "restart" | "mcpRefresh" | "openHandedFrom" | "openFrom"}  the row of
+//                                    the same name
 //   {type:"option", id, value}       chat.option {key: id, value}
 //   {type:"autoApprove"}             chat.autoApprove {on}, the opposite of what the page shows
 //   {type:"copy", text}              nothing: the shim writes the text to the clipboard itself
@@ -243,6 +244,7 @@
     restart: () => ({}),
     mcpRefresh: () => ({}),
     openHandedFrom: () => ({}),
+    openFrom: (m) => ({ item: String(m.item) }),
   };
   // The web view's own copy (a hidden text box selected, "copy" run within the click or key
   // that asked), the async clipboard as the fallback; the focus goes back where it was.

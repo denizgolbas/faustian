@@ -1428,6 +1428,51 @@ fn a_chat_shown_again_gets_its_page_back_where_it_was_left() {
 }
 
 #[test]
+fn a_reach_cards_open_shows_the_chat_that_asks() {
+    use fa_chat_pane::pane::OPEN_CHAT;
+    let mut pane = ChatPane::new(CHAT);
+    pane.start();
+    pane.on_page_ready();
+    let mut ask = json!({ "id": "r1", "n": 0, "rev": 0, "kind": "permission", "code": "reach_ask",
+        "title": "Chat 1 wants to send this chat a message",
+        "args": { "from": "hub:7", "fromName": "Sohbet 1", "op": "message", "text": "selam" },
+        "options": [{ "id": "reject", "name": "Deny", "kind": "reject_once" }],
+        "state": "open" });
+    let mut other = ask.clone();
+    other["id"] = json!("p2");
+    other["n"] = json!(1);
+    other["code"] = Value::Null;
+    let out = pane.on_hub(HubIn::Page(page_of(2, vec![ask.clone(), other], None)));
+    let items = &posts(&out)[0].b.as_ref().unwrap()["items"];
+    // The reach card draws "Sohbeti aç"; a tool's permission question has none.
+    assert_eq!(items[0]["openFrom"], json!(true), "{items}");
+    assert!(items[1].get("openFrom").is_none(), "{items}");
+    let open = |pane: &mut ChatPane, item: &str| {
+        pane.on_page(&Envelope::event(
+            "chat.openFrom",
+            Some(json!({ "item": item })),
+        ))
+    };
+    // Its click: the window shows the chat that asks, by the card's own `from`.
+    let out = open(&mut pane, "r1");
+    assert!(
+        matches!(&out[..], [Out::Page(e)] if e.t == OPEN_CHAT
+            && e.b == Some(json!({"chat": "hub:7"}))),
+        "{out:?}"
+    );
+    // Not for another card, nor one not there.
+    assert!(open(&mut pane, "p2").is_empty());
+    assert!(open(&mut pane, "nope").is_empty());
+    // A card with no asking chat: no button.
+    ask["args"]["from"] = json!("");
+    assert!(
+        fa_chat_pane::pane::page_item(&ask)
+            .get("openFrom")
+            .is_none()
+    );
+}
+
+#[test]
 fn a_handed_over_chats_note_opens_the_chat_it_took_the_work_over_from() {
     use fa_chat_pane::pane::OPEN_CHAT;
     let mut pane = ChatPane::new(CHAT);
