@@ -11,6 +11,11 @@
   const NONCE = document.currentScript && document.currentScript.nonce;
   const post = (msg) => FS.post('ajanlar', msg);
   const redraw = () => FS.redraw();
+  // The rail is a strip of icons under 960 px (the app's shell/rail.css): drawn again as the
+  // window crosses that width, its items' words are their names and titles there.
+  const narrowRail = window.matchMedia ? window.matchMedia('(max-width: 959.98px)') : null;
+  if (narrowRail) { narrowRail.addEventListener('change', () => redraw()); }
+  const narrow = () => !!(narrowRail && narrowRail.matches);
   const KINDS = new Set(['ready', 'send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'handover', 'openHandedFrom', 'continueTurn', 'openFile', 'openDiff', 'showSubagent', 'openLink', 'copy', 'attach', 'dropFile', 'dropFailed', 'revert', 'openAt']);
   const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
   const SHORT_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
@@ -346,7 +351,12 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     close.title = 'Sohbeti kapat';
     close.append(icon('x', 11));
     close.addEventListener('click', (e) => { e.stopPropagation(); closeChat(c); });
-    it.append(avatar(c.name, c.color, c.logo || c.tool), g, starBtn(c, 'star'), close);
+    // The narrow rail (shell/rail.css, under 960 px) keeps the avatar and this dot: the line's state.
+    const st = l3.querySelector('.dot');
+    const tone = st ? [...st.classList].filter((x) => x !== 'dot').join(' ') : l3.textContent.startsWith('✓') ? 'done' : 'idle';
+    const rdot = el('span', `fa-rdot dot ${tone || 'idle'}`);
+    rdot.setAttribute('aria-hidden', 'true');
+    it.append(avatar(c.name, c.color, c.logo || c.tool), g, starBtn(c, 'star'), close, rdot);
     if (c.starred) { it.classList.add('starred'); }
     it.addEventListener('click', () => post({ op: 'show', chat: c.id }));
     it.addEventListener('contextmenu', (e) => {
@@ -401,6 +411,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const line = el('div', `fa-hub ${st}`);
     if (!hubState) { line.hidden = true; return line; }
     line.append(el('span', 'dot'), el('span', 'ell', st === 'ready' ? 'hub hazır' : st === 'lost' ? (hubState.note || 'hub bağlantısı koptu') : 'hub bağlanıyor…'));
+    if (narrow()) { line.title = line.textContent; }
     return line;
   }
 
@@ -441,6 +452,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     // design/'s rail: "+ Yeni ajan" and the search on top, the places (Ajanlar, Geçmiş), the chats
     // by project, each account's use and the hub at the foot.
     const col = el('aside', 'panel inbox rail');
+    // The narrow rail is wide again while its search is used or a row's menu is open (rail.css).
+    if (inboxQuery || rowMenu) { col.classList.add('fa-wide'); }
     const head = el('div', 'fa-rail-top');
     const add = btn('', 'fa-new', () => post({ op: 'newAgent' }));
     add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
@@ -450,6 +463,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const input = el('input');
     input.placeholder = 'Sohbetlerde ara';
     input.value = inboxQuery;
+    input.addEventListener('focus', () => col.classList.add('fa-wide'));
+    input.addEventListener('blur', () => { if (!inboxQuery.trim() && !rowMenu) { col.classList.remove('fa-wide'); } });
     input.addEventListener('input', () => { inboxQuery = input.value; redraw(); const again = document.querySelector('#root .ajan .search input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
     search.append(icon('search'), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
     top.append(search);
@@ -521,6 +536,13 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     // No chat yet: one plain line, as design/ says it (the middle says the rest); a search that finds none says so.
     if (!chats.length && !orphans.length) { list.append(q ? el('div', 'empty', 'Aramaya uyan sohbet yok.') : el('div', 'fa-nochat', `Henüz sohbet yok. ${MAC ? '⌘N' : 'Ctrl+N'} ile ilk ajanı başlat.`)); }
     col.append(head, top, nav, list, railFoot(s));
+    // The narrow rail shows icons: the words they had are their names and titles.
+    if (narrow()) {
+      const say = (x, text) => { x.title = text; x.setAttribute('aria-label', text); };
+      col.querySelectorAll('.fa-place').forEach((p) => say(p, p.textContent.trim()));
+      col.querySelectorAll('.it').forEach((it) => say(it, ['.nm', '.l3'].map((q) => { const x = it.querySelector(q); return x ? x.textContent.trim() : ''; }).filter(Boolean).join(' · ')));
+      col.querySelectorAll('.fold').forEach((f) => say(f, [...f.children].filter((x) => !x.classList.contains('chev')).map((x) => x.textContent).join(' ')));
+    }
     // The row's right-click menu; Takipte's title in its words' own language (its capitals).
     const menuFor = rowMenu && (s.chats || []).find((c) => c.id === rowMenu.id);
     if (menuFor) { col.append(rowMenuOf(menuFor)); }
@@ -883,6 +905,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     key += JSON.stringify([(s.chats || []).map((x) => [x.starred, x.important]), rowMenu, data.words]);
     // The rail's groups and foot: each chat's project, each account's use.
     key += JSON.stringify([(s.chats || []).map((x) => [x.project, x.projectPath]), (s.accounts || []).map((a) => [a.id, a.label, a.plan, a.signedIn, a.read, a.h5, a.week])]);
+    // The narrow rail's names and titles (under 960 px).
+    key += narrow() ? '|narrow' : '';
     return key;
   }
 

@@ -80,6 +80,9 @@ pub struct Account {
     /// `utilization`, once its reset has passed). `windows {<type>: {utilization?, resetsAt?,
     /// status?}}`: each window its agents said, emptied on its own once its reset has passed.
     pub rate_limit: Option<Value>,
+    /// `defaultModel`: the model its new chats start on when they ask for none (its card's, set
+    /// in the settings' "Hesap başına varsayılan model"); none: the tool's own.
+    pub default_model: Option<String>,
 }
 
 /// A `[{value, name}]` list of choices: those with a string value (named by it when nameless).
@@ -159,6 +162,7 @@ impl Account {
                 .get("rateLimit")
                 .filter(|r| r["status"].is_string())
                 .cloned(),
+            default_model: s("defaultModel").filter(|m| !m.is_empty()),
         })
     }
 
@@ -414,20 +418,34 @@ pub struct SettingsView {
     /// The change on its way: `{reach}` (`reach.set`) or `{unlink: [a, b]}` (`reach.unlink`);
     /// the page waits for it.
     pub busy: Option<Value>,
-    /// What the last change said: `{removed: [a, b]}`, or `{error}` when it was refused, until
-    /// another is made or the settings open again.
+    /// What the last change said: `{removed: [a, b]}`, `{model: id}` (an account's default
+    /// model written), or `{error}` when it was refused, until another is made or the settings
+    /// open again.
     pub note: Option<Value>,
 }
 
 impl SettingsView {
     /// The settings as the page reads them (`areaData.settings`): `reach` null until the hub
-    /// answered.
-    pub fn data(&self) -> Value {
+    /// answered; `accounts`, for "Hesap başına varsayılan model", each Claude account's id, name,
+    /// `defaultModel` (null: the tool's own), the models its agents offered last and the one
+    /// they were on.
+    pub fn data(&self, accounts: &[Account]) -> Value {
+        let accounts: Vec<Value> = accounts
+            .iter()
+            .filter(|a| a.tool.as_deref().is_none_or(|t| t == "claude"))
+            .map(|a| {
+                json!({
+                    "id": a.id, "label": a.label.as_deref().unwrap_or(&a.id),
+                    "defaultModel": a.default_model, "models": a.models, "model": a.model,
+                })
+            })
+            .collect();
         json!({
             "reach": self.reach,
             "error": self.error,
             "busy": self.busy,
             "note": self.note,
+            "accounts": accounts,
         })
     }
 }
@@ -889,7 +907,7 @@ impl Shell {
                     _ => Value::Null,
                 },
                 "settings": match self.route {
-                    Route::Settings => self.settings.data(),
+                    Route::Settings => self.settings.data(&self.accounts),
                     _ => Value::Null,
                 },
                 // v2's review: its queue and the chat picked in it, with what it changed.
@@ -1666,6 +1684,9 @@ pub enum Ask {
     ReachSet(String),
     /// The settings' "Kaldır" on a pair allowed for good (`reachUnlink {chats: [a, b]}`).
     ReachUnlink(String, String),
+    /// The settings' "Hesap başına varsayılan model": the model an account's new chats start on
+    /// (`accountModel {id, model}`; `""`: the tool's own), its card's `defaultModel`.
+    AccountModel(String, String),
     /// The projects view's detail: the item's status to `to` (`itemStatus {item, to, comment,
     /// rev}`): "İncelemeye gönder" (toReview), "Kabul et" (accepted), "Yeniden aç" (reopened,
     /// with what must change), "Bırak" (dropped), "Geri al" (todo). `rev`: the revision the
@@ -1845,6 +1866,12 @@ pub fn ask(m: &Value) -> Ask {
                         (Some(x), Some(y)) if x != y => Ask::ReachUnlink(x, y),
                         _ => Ask::Nothing,
                     },
+                    _ => Ask::Nothing,
+                },
+                Some("accountModel") => match (text(&a["id"]), a["model"].as_str()) {
+                    (Some(id), Some(m)) if m.chars().count() <= 100 => {
+                        Ask::AccountModel(id, m.trim().to_string())
+                    }
                     _ => Ask::Nothing,
                 },
                 Some("itemStatus") => {

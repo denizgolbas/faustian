@@ -6377,7 +6377,7 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
             "const f = document.querySelector('#root .fa-sx'); \
              return {title: f.querySelector('.fa-sx-bar h1').textContent, \
                nav: [...f.querySelectorAll('.fa-sx-nav button')].map(b => [b.textContent, b.getAttribute('aria-current')]), \
-               set: f.querySelector('.fa-sx-set .nm').textContent, \
+               sets: [...f.querySelectorAll('.fa-sx-set > .nm')].map(n => n.textContent), \
                options: [...f.querySelectorAll('.fa-sx-opt')].map(o => [o.querySelector('input').value, o.querySelector('.nm').textContent, o.querySelector('input').checked]), \
                pairs: [...f.querySelectorAll('.fa-sx-pair')].map(p => [p.dataset.pair, p.querySelector('.ell').textContent, p.querySelector('button').textContent])};",
         )?;
@@ -6387,7 +6387,11 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
             json!([["Ajanlar ve hesaplar", "page"]]),
             "{seen}"
         );
-        assert_eq!(seen["set"], "Ajanlar arası erişim", "{seen}");
+        assert_eq!(
+            seen["sets"],
+            json!(["Hesap başına varsayılan model", "Ajanlar arası erişim"]),
+            "{seen}"
+        );
         let options = seen["options"].as_array().cloned().unwrap_or_default();
         let names: Vec<_> = options
             .iter()
@@ -6475,6 +6479,133 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
             (&json!(to), &json!([])),
             "{after}"
         );
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The settings' "Hesap başına varsayılan model" with a real hub (g19yb1): the account whose agent
+/// ran offers the models it said; a pick is written to the account's card (`accounts.update`),
+/// the page says so, and a new chat of that account that asks for no model starts on it. "Aracın
+/// varsayılanı" takes it away. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_settings_pick_the_model_an_accounts_new_chats_start_on() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        // A chat of the account: its agent says which models it offers.
+        open_chat(&r)?;
+        let hub = s.client(&rt);
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let wait = |selector: &str, text: Option<&str>| {
+            let mut w = json!({"island": "shell", "selector": selector, "timeout_ms": 20000});
+            if let Some(t) = text {
+                w["text"] = json!(t);
+            }
+            r.call("island.wait_for", w).map_err(|e| {
+                let page = r
+                    .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-sx'); return f ? f.innerText : document.querySelector('#root').className;"}))
+                    .unwrap_or_default();
+                format!("{selector} {text:?}: {e}; the view: {page}")
+            })
+        };
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        let row = format!("#root .fa-sx .fa-sx-models tr[data-account=\"{account}\"]");
+        wait(&format!("{row} select option[value=haiku]"), None)?;
+        let offered = shell(&format!(
+            "const s = document.querySelector('{} select'); \
+             return [...s.options].map(o => [o.value, o.textContent, o.selected]);",
+            row.replace('"', "\\\"")
+        ))?;
+        assert_eq!(
+            offered[0],
+            json!(["", "Aracın varsayılanı", true]),
+            "{offered}"
+        );
+        assert!(
+            offered
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|o| o[0] == "haiku" && o[2] == false),
+            "{offered}"
+        );
+
+        // A pick: written to the card, said on the page.
+        let pick = |value: &str| {
+            shell(&format!(
+                "const s = document.querySelector('{} select'); s.value = '{value}'; \
+                 s.dispatchEvent(new Event('change')); return true;",
+                row.replace('"', "\\\"")
+            ))
+        };
+        pick("haiku")?;
+        wait(
+            "#root .fa-sx .fa-sx-models .fa-sx-said",
+            Some("ile başlar."),
+        )?;
+        let card = || -> Result<Value, String> {
+            let list = rt
+                .block_on(hub.call_raw("accounts.list", json!({})))
+                .map_err(|e| format!("accounts.list: {e}"))?;
+            list["accounts"]
+                .as_array()
+                .and_then(|a| a.iter().find(|x| x["id"] == account.as_str()))
+                .cloned()
+                .ok_or(format!("no {account}: {list}"))
+        };
+        assert_eq!(card()?["defaultModel"], "haiku");
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("settings-models.png")}),
+            )?;
+        }
+
+        // A new chat of the account that asks for no model starts on it.
+        let folder = s.dir.path().join("models");
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        let started = rt
+            .block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": account, "folder": folder.display().to_string(),
+                    "prompt": "options?"}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))?;
+        let chat = started["chat"].as_str().unwrap_or_default().to_string();
+        let page = hub_page_until(&rt, &hub, &chat, |p| {
+            hub_items(p).iter().any(|i| i["kind"] == "agent")
+        })?;
+        let said: Vec<_> = hub_items(&page)
+            .iter()
+            .filter(|i| i["kind"] == "agent")
+            .map(|i| i["text"].clone())
+            .collect();
+        assert_eq!(
+            said,
+            [json!("echo: options? [mode=default model=haiku]")],
+            "{page}"
+        );
+
+        // "Aracın varsayılanı": taken away.
+        pick("")?;
+        wait(
+            "#root .fa-sx .fa-sx-models .fa-sx-said",
+            Some("aracın varsayılanıyla başlar."),
+        )?;
+        assert_eq!(card()?.get("defaultModel"), None);
         rt.block_on(hub.close());
         Ok(())
     })();
@@ -7906,7 +8037,8 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
 
 /// An answer that grows is drawn again only from its first block that changed (a streaming
 /// answer changes its last): the blocks before it keep their elements, a code block among them
-/// its one copy button; a change in an earlier block draws again from there.
+/// its one copy button; one that only grew at its end ("iki" → "iki üç") keeps its element too,
+/// what it got added to it; a change in an earlier block draws again from there.
 #[test]
 fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
     let s = Scratch::new();
@@ -7947,8 +8079,8 @@ fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
             .map_err(|e| format!("{e}: {seen}"))?;
         assert_eq!(
             seen["grown"]["marked"],
-            json!([true, true, false, false]),
-            "only the changed block and the new one are drawn again: {seen}"
+            json!([true, true, true, false]),
+            "only the new block is drawn; the one that grew keeps its element: {seen}"
         );
         assert_eq!(seen["grown"]["copies"], 1, "{seen}");
         assert_eq!(
@@ -7960,6 +8092,56 @@ fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
             seen["first"],
             json!([false, false, false, false]),
             "a change in the first block draws again from there: {seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A streaming answer's lines (the stand-in's "slow": a numbered line every 50 ms, one paragraph)
+/// are added to the page as they come: what the page builds over a turn grows with its lines, not
+/// with its lines times its updates. v2 built the whole paragraph again at each update (every
+/// line, every break), and the web view's memory grew by megabytes a turn.
+#[test]
+fn a_streaming_answer_adds_its_new_lines_and_builds_nothing_again() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        // Every node the log gets from now on, with all it holds.
+        r.call(
+            "island.eval",
+            json!({"js": "window.faBuilt = 0; \
+                const count = (n) => { let k = 1; const w = document.createTreeWalker(n); while (w.nextNode()) k++; return k; }; \
+                new MutationObserver((rs) => { for (const r of rs) for (const n of r.addedNodes) window.faBuilt += count(n); }) \
+                  .observe(document.getElementById('log'), { childList: true, subtree: true }); return true;"}),
+        )?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 200")?;
+        let built = r.call("island.eval", json!({"js": "return window.faBuilt;"}))?;
+        let built = built.as_u64().ok_or(format!("not a count: {built}"))?;
+        let lines = r.call(
+            "island.eval",
+            json!({"js": "return (document.querySelector('#log .md').innerText.match(/slow line/g) || []).length;"}),
+        )?;
+        let lines = lines.as_u64().ok_or(format!("not a count: {lines}"))?;
+        // What was added piece by piece is what the whole answer drawn at once is.
+        let same = r.call(
+            "island.eval",
+            json!({"js": "const md = document.querySelector('#log .md'); \
+                const c = md.cloneNode(true); c.querySelectorAll('button.copy').forEach((b) => b.remove()); \
+                const text = (c.innerText || '').trim().split('\\n'); \
+                const fresh = document.createElement('div'); fresh.innerHTML = window.FaustianMarkdown.markdown(text.join('\\n')); \
+                return c.innerHTML === fresh.innerHTML || ('drawn ' + c.innerHTML.slice(-120) + ' / fresh ' + fresh.innerHTML.slice(-120));"}),
+        )?;
+        assert_eq!(same, json!(true), "{same}");
+        r.call("island.click", json!({"selector": "#go[data-act=cancel]"}))?;
+        // A line is its text and its break; the user's message, the answer's frame, the bar and
+        // the tail a few hundred more.
+        assert!(
+            built < 4 * lines + 400,
+            "{built} nodes built for {lines} lines"
         );
         Ok(())
     })();
@@ -10946,6 +11128,105 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
                 "timeout_ms": 20000}),
         )?;
         drawn(&r, "topla.py:1 — Türünü de yaz")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A window under 960 px wide has design/'s narrow rail (`assets/shell/rail.css`): a 56 px strip
+/// with "+ Yeni ajan" as its +, the places as their icons (their words are their names), each chat
+/// as its avatar with its state's dot, and the chat beside it. A click in its search widens it
+/// again while the search has focus. At 960 px and over the rail is as wide as before, with its
+/// words, and no dot.
+#[test]
+fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "bir")?;
+        drawn(&r, "echo: bir")?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let was = r.call("window.place", json!({}))?;
+        let rail = |w: f64| -> Result<Value, String> {
+            r.call("window.resize", json!({"w": w, "h": 700.0}))?;
+            // A resize changes no element: the width is read again until it is the new one.
+            for _ in 0..500 {
+                if shell("return innerWidth;")?
+                    .as_f64()
+                    .is_some_and(|x| (x - w).abs() < 1.0)
+                {
+                    break;
+                }
+            }
+            // The page draws the rail again as the window crosses 960 px.
+            for _ in 0..500 {
+                let seen = shell(
+                    "const c = document.querySelector('#root .ajan .inbox'); \
+                     const p = [...c.querySelectorAll('.fa-place')]; const d = c.querySelector('.it .fa-rdot'); \
+                     return { w: Math.round(c.getBoundingClientRect().width), \
+                       chat: Math.round(document.querySelector('#root .ajan .panel.chat').getBoundingClientRect().left), \
+                       words: p.map((x) => getComputedStyle(x.querySelector('span')).display !== 'none'), \
+                       names: p.map((x) => x.getAttribute('aria-label')), \
+                       dot: d ? getComputedStyle(d).display + ' ' + d.className : null, \
+                       row: (c.querySelector('.it') || {}).title || null };",
+                )?;
+                let narrow = w < 960.0;
+                if seen["names"][0].is_string() == narrow {
+                    return Ok(seen);
+                }
+            }
+            Err(format!("the rail was not drawn again at {w} px"))
+        };
+        let t = r.seq()?;
+        let narrow = rail(900.0)?;
+        assert_eq!(narrow["w"], 56, "{narrow}");
+        assert!(narrow["chat"].as_i64().is_some_and(|x| x < 90), "{narrow}");
+        // The chat island goes where the page has its column now, beside the strip.
+        let mut at = t;
+        loop {
+            let got = r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 20000}),
+            )?;
+            if got["event"]["data"]["slot"]["x"]
+                .as_f64()
+                .is_some_and(|x| x < 90.0)
+            {
+                break;
+            }
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+        }
+        assert_eq!(
+            narrow["words"],
+            json!([false, false, false, false]),
+            "{narrow}"
+        );
+        assert_eq!(
+            narrow["names"],
+            json!(["Ajanlar", "Projeler", "Geçmiş"]),
+            "{narrow}"
+        );
+        assert_eq!(narrow["dot"], "block fa-rdot dot done", "{narrow}");
+        assert_eq!(narrow["row"], "Sohbet 1 · ✓ Bitti", "{narrow}");
+        // Its search widens it while it has focus.
+        let wide = shell(
+            "document.querySelector('#root .ajan .search input').focus(); \
+             return Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width);",
+        )?;
+        assert_eq!(wide, 240, "the rail with its search in use");
+        let back = shell(
+            "document.querySelector('#root .ajan .search input').blur(); \
+             return Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width);",
+        )?;
+        assert_eq!(back, 56, "the rail once its search is left");
+        let wide = rail(1000.0)?;
+        assert_eq!(wide["w"], 240, "{wide}");
+        assert_eq!(wide["words"], json!([true, true, true, true]), "{wide}");
+        assert_eq!(wide["dot"], "none fa-rdot dot done", "{wide}");
+        assert_eq!(wide["row"], Value::Null, "{wide}");
+        r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
         Ok(())
     })();
     r.end(steps, "quit");

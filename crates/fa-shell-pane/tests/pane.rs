@@ -609,6 +609,107 @@ fn the_accounts_view_adds_an_account_by_its_name_and_says_why_not() {
     assert_eq!(s["areaData"]["accountsView"], Value::Null);
 }
 
+/// The settings' "Hesap başına varsayılan model": each Claude account with its default model and
+/// the models its agents offered; a pick goes to `accounts.update {id, defaultModel}` ("" takes
+/// it away), one at a time, then the accounts are read again; a refusal says why.
+#[test]
+fn the_settings_set_the_model_an_accounts_new_chats_start_on() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    let first = pane.start();
+    let accounts = calls(&first)[1].tag.unwrap();
+    pane.on_page_ready();
+    pane.on_hub(HubIn::Reply {
+        tag: accounts,
+        result: Ok(json!({"accounts": [
+            {"id": "work", "label": "İş", "tool": "claude", "defaultModel": "opus",
+                "models": [{"value": "default", "name": "Default (recommended)"},
+                    {"value": "opus", "name": "Opus"}], "model": "default"},
+            {"id": "home", "tool": "claude"},
+            {"id": "other", "tool": "codex"}]})),
+    });
+    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    let v = state_of(&out)["areaData"]["settings"]["accounts"].clone();
+    assert_eq!(
+        v.as_array().map_or(0, Vec::len),
+        2,
+        "another tool's is not offered: {v}"
+    );
+    assert_eq!(
+        (
+            &v[0]["id"],
+            &v[0]["label"],
+            &v[0]["defaultModel"],
+            &v[0]["model"]
+        ),
+        (
+            &json!("work"),
+            &json!("İş"),
+            &json!("opus"),
+            &json!("default")
+        )
+    );
+    assert_eq!(
+        v[1],
+        json!({"id": "home", "label": "home", "defaultModel": null, "model": "", "models": []})
+    );
+    assert_eq!(v[0]["models"][1], json!({"value": "opus", "name": "Opus"}));
+
+    // A pick: accounts.update, the page waits; none other meanwhile.
+    let out = pane.on_page(&area(
+        json!({"op": "accountModel", "id": "home", "model": "haiku"}),
+    ));
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["busy"],
+        json!({"model": "home", "to": "haiku"})
+    );
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "accounts.update"));
+    assert_eq!(c[0].args, json!({"id": "home", "defaultModel": "haiku"}));
+    assert!(
+        pane.on_page(&area(
+            json!({"op": "accountModel", "id": "work", "model": ""})
+        ))
+        .is_empty()
+    );
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"id": "home", "tool": "claude", "defaultModel": "haiku"})),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(
+        (&v["busy"], &v["note"]),
+        (&Value::Null, &json!({"model": "home"}))
+    );
+    assert_eq!(v["accounts"][1]["defaultModel"], "haiku");
+    assert_eq!(calls(&out)[0].op, "accounts.list", "read again");
+
+    // Taken away ("": the tool's own); refused: why, and for which.
+    for bad in [
+        json!({"op": "accountModel", "id": "work"}),
+        json!({"op": "accountModel", "id": "", "model": "x"}),
+        json!({"op": "accountModel", "id": "work", "model": "m".repeat(101)}),
+    ] {
+        assert!(pane.on_page(&area(bad)).is_empty());
+    }
+    let out = pane.on_page(&area(
+        json!({"op": "accountModel", "id": "work", "model": ""}),
+    ));
+    let c = calls(&out);
+    assert_eq!(c[0].args, json!({"id": "work", "defaultModel": ""}));
+    let out = pane.on_hub(HubIn::Refused {
+        tag: c[0].tag.unwrap(),
+        text: "accounts.json cannot be read".into(),
+        detail: json!({"code": "nope", "args": {}}),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(
+        v["note"],
+        json!({"error": "accounts.json cannot be read", "model": "work"})
+    );
+    assert_eq!(v["busy"], Value::Null);
+    assert_eq!(v["accounts"][0]["defaultModel"], "opus", "as it was");
+}
+
 /// The settings (the rail's gear, ⌘,): they read the reach setting when they open and again
 /// on `reach.changed` while they show; a choice goes to `reach.set` and a pair's "Kaldır" to
 /// `reach.unlink`, one at a time, the page waiting (`busy`); what the last one said stays
@@ -624,7 +725,7 @@ fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
     assert_eq!(s["areaData"]["route"], "settings");
     assert_eq!(
         s["areaData"]["settings"],
-        json!({"reach": null, "error": null, "busy": null, "note": null})
+        json!({"reach": null, "error": null, "busy": null, "note": null, "accounts": []})
     );
     let c = calls(&out);
     assert_eq!((c.len(), c[0].op), (1, "reach.get"), "{out:?}");

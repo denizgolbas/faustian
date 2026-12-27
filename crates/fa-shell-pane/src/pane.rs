@@ -204,6 +204,8 @@ enum Waiting {
     ReachSet,
     /// `reach.unlink` of this pair from the settings.
     ReachUnlink([String; 2]),
+    /// `accounts.update {id, defaultModel}` from the settings, for this account.
+    AccountModel(String),
     /// `usage.history` for the history's figures, for this period.
     Usage(u32),
     /// `chats.search` for the history's search box, for this text.
@@ -1292,6 +1294,20 @@ impl ShellPane {
                 ));
                 out
             }
+            Ask::AccountModel(id, model) => {
+                if self.shell.settings.busy.is_some() {
+                    return vec![];
+                }
+                self.shell.settings.busy = Some(json!({ "model": id, "to": model }));
+                self.shell.settings.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "accounts.update",
+                    json!({ "id": id, "defaultModel": model }),
+                    Waiting::AccountModel(id),
+                ));
+                out
+            }
             Ask::HistoryPick(chat) => {
                 self.shell.pick = Some(chat);
                 self.state().into_iter().collect()
@@ -1773,6 +1789,26 @@ impl ShellPane {
                     (Waiting::ReachSet | Waiting::ReachUnlink(_), Err(e)) => {
                         self.shell.settings.busy = None;
                         self.shell.settings.note = Some(json!({ "error": e }));
+                        self.state().into_iter().collect()
+                    }
+                    // The account's row as the hub has it now: its default model; the rest of
+                    // the accounts are read again (the rail, the dialog).
+                    (Waiting::AccountModel(id), Ok(v)) => {
+                        self.shell.settings.busy = None;
+                        self.shell.settings.note = Some(json!({ "model": id }));
+                        if let Some(a) = self.shell.accounts.iter_mut().find(|a| a.id == id) {
+                            a.default_model = v["defaultModel"]
+                                .as_str()
+                                .filter(|m| !m.is_empty())
+                                .map(str::to_string);
+                        }
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(self.read_accounts_again());
+                        out
+                    }
+                    (Waiting::AccountModel(id), Err(e)) => {
+                        self.shell.settings.busy = None;
+                        self.shell.settings.note = Some(json!({ "error": e, "model": id }));
                         self.state().into_iter().collect()
                     }
                     (Waiting::Projects, Ok(v)) => {

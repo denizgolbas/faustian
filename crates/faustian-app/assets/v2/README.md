@@ -197,6 +197,11 @@ again. v2 itself (`main`) is not touched.
   `paintMd` keeps the elements of the blocks before the first that changed (a streaming answer
   changes only its last). v2 drew the whole answer at every update, and the web view's memory grew
   with every drawing.
+- `chat.js`'s `paintMd`: a block that only grew at its end (a paragraph's next line, a list's next
+  item, a code block's next line) gets what it grew by added to its element (`grewAtEnd`), the
+  rest of it kept; the log's tail is built again only when it says something else. v2 built a
+  streaming paragraph again whole at every update (tens of thousands of nodes a turn of numbered
+  lines) and the tail at every update too.
 - `chat.js`'s permission card takes its head from `item.ask` when the pane gives one: b3's reach
   question ("Sohbet 1 bu sohbete mesaj göndermek istiyor."), given by `fa_chat_pane::reach` with
   `fa_chat_pane::notice`'s words, as its answers ("1 saat izin ver", "Her zaman izin ver",
@@ -213,3 +218,7 @@ again. v2 itself (`main`) is not touched.
   column (`reviewRight`, its preview, tests and files again) is not drawn. The shell pane fills
   `areaData.queue` and `areaData.review` from the open chats' `chat.page` diffs and commands, and
   `reviewSend` goes to the agent as `chat.send`; no work item is said yet (`review.item` null).
+- `areas/ajanlar.js`, the narrow rail (the app's own `assets/shell/rail.css`, under 960 px): each
+  chat row also has a dot for its state (`.fa-rdot`, shown only in the narrow rail beside the
+  avatar), and the rail gets `fa-wide` while its search has focus or a query, or a row's menu is
+  open, so the rail is wide again then. v2's rail went to a row above the chat under 900 px.
