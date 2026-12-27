@@ -111,7 +111,8 @@ Automation builds only: `test` (plan §4.1: the test probe is injected only in a
 | `term.restart` | p2h |  | `Empty` |  | 1048576 |  | The program ended and the user asked for a new terminal. |
 | `term.tabs` | h2p |  | `TermTabs` |  | 1048576 |  | The drawer's tabs: the terminals it can show, in the hub's order, and the shown one. |
 | `term.pick` | p2h |  | `TermPick` |  | 1048576 |  | The user picked a tab: the drawer shows that terminal. |
-| `term.close` | p2h |  | `TermPick` |  | 1048576 |  | The user closed a tab (asked first while its program ran): the hub closes that terminal; when it was the shown one, the drawer shows the first tab left, or a new terminal. |
+| `term.close` | p2h |  | `TermClose` |  | 1048576 |  | The user closed a tab: the hub closes that terminal; when it was the shown one, the drawer shows the first tab left, or a new terminal. Unless sure, a terminal whose program has not ended and has another in its foreground (or the hub does not say) is not closed: term.ask asks first. |
+| `term.ask` | h2p |  | `TermAsk` |  | 1048576 |  | A tab the user closed runs a program now: the page asks whether to close it (term.close with sure), naming the program when the hub says it. |
 | `term.new` | p2h |  | `Empty` |  | 1048576 |  | The user asked for a new terminal ("+", Ctrl+Shift+`): the drawer opens one and shows it. |
 | `test.query` | h2p | yes | `TestSelector` | `Any` | 1048576 |  |  |
 | `test.click` | h2p | yes | `TestSelector` | `Any` | 1048576 |  |  |
