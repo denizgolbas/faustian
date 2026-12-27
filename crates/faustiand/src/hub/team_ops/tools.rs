@@ -47,8 +47,9 @@ use std::time::Duration;
 /// What an agent sees of an account (`list_accounts`), as v2 gave it: its name and card, its
 /// plan and models, and its usage limits (percent used, when they reset). Never its folder
 /// (the sign-in command names it), the words its sign-in says (an email, say) or what this
-/// computer lacks (`setup`, commands with paths).
-const ACCOUNT_FIELDS: [&str; 21] = [
+/// computer lacks (`setup`, commands with paths). `quotaWarn` too: the usage window past a share
+/// of its limit, from what its agents said of their use.
+const ACCOUNT_FIELDS: [&str; 22] = [
     "id",
     "label",
     "tool",
@@ -68,6 +69,7 @@ const ACCOUNT_FIELDS: [&str; 21] = [
     "resetsAt",
     "rateLimit",
     "usage",
+    "quotaWarn",
     "balanceEmpty",
     "balanceNote",
 ];
