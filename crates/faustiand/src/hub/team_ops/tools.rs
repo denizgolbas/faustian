@@ -18,6 +18,15 @@
 //!   (the caller's own among them) for the user, as the user's `chat.flag` does: `starred`
 //!   (followed) or `important`. Refused: `team_unknown_chat {chat}`, `team_closed {chat}`,
 //!   `team_bad_args {arg}` (a flag that is neither, an `on` that is no boolean).
+//! - `team.option {chat, model?, effort?, mode?}` (`set_chat_option`) → `{chat, options}`: sets a
+//!   team chat's (the caller's own among them) model, effort or mode for its next turns, each a
+//!   choice its agent offers (`list_chats` gives a chat's `options`). Refused before anything
+//!   is set: `team_bad_args {arg}` (none given), `team_unknown_chat {chat}`, `team_closed
+//!   {chat}`, `team_not_running {chat}` (its agent is not running: no settings to set),
+//!   `setting_missing {kind}`, `setting_not_offered {kind, value, choices}`, `team_auto_mode
+//!   {value}` (a mode that lets the agent act without asking: the user's choice only, with no
+//!   way for an agent to confirm it); `team_option_failed {kind, value, error}` when the agent
+//!   does not take one.
 //! - `team.accounts {}` (`list_accounts`) → `{accounts: [...]}`: the user's accounts as the
 //!   hub's `accounts.list` gives them, with only the fields of [`ACCOUNT_FIELDS`] (v2's: no
 //!   folder, email, token or sign-in command); one not signed in says so in words
@@ -27,6 +36,7 @@ use super::{Answer, Hub, closed, limits, team_chat, team_off, unknown_chat};
 use crate::chats::Notice;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// What an agent sees of an account (`list_accounts`), as v2 gave it: its name and card, its
 /// plan and models, and its usage limits (percent used, when they reset). Never its folder
@@ -224,4 +234,133 @@ impl Hub {
         let rows: Vec<Value> = self.accounts().iter().map(shown_account).collect();
         Answer::Now(json!({"accounts": rows}))
     }
+
+    /// `team.option`: checked here, set by the agent later (an ACP request).
+    pub(in crate::hub) fn team_option(
+        self: &Arc<Self>,
+        args: &Map<String, Value>,
+    ) -> Result<Answer, Notice> {
+        let given: Vec<(&'static str, String)> = ["model", "effort", "mode"]
+            .into_iter()
+            .filter_map(|k| {
+                let v = args.get(k).and_then(Value::as_str)?.trim();
+                (!v.is_empty()).then(|| (k, v.to_string()))
+            })
+            .collect();
+        if given.is_empty() {
+            return Err(Notice::new(
+                "team_bad_args",
+                json!({"arg": "model"}),
+                "Give model, effort or mode: a choice of the chat's options in list_chats.",
+            ));
+        }
+        let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
+        let (key, agent, sid, rows) = {
+            let chats = self.chats.lock().unwrap();
+            let target = team_chat(&chats, name).ok_or_else(|| unknown_chat(name))?;
+            let key = target.chat.key.clone();
+            if target.chat.closed {
+                return Err(closed(&key));
+            }
+            let (Some(agent), Some(sid)) = (&target.session.agent, &target.session.session_id)
+            else {
+                return Err(Notice::new(
+                    "team_not_running",
+                    json!({"chat": key}),
+                    format!("{key}'s agent is not running, so it has no settings to set now."),
+                ));
+            };
+            (key, agent.clone(), sid.clone(), target.chat.options.clone())
+        };
+        // Every one checked before any is set.
+        let mut picks = Vec::new();
+        for (kind, value) in &given {
+            if let Some(id) = setting(&rows, kind, value)? {
+                picks.push((*kind, id, value.clone()));
+            }
+        }
+        let me = self.clone();
+        Ok(Answer::Later(Box::pin(async move {
+            let mut now = None;
+            for (kind, id, value) in picks {
+                let failed = |error: String| {
+                    Notice::new(
+                        "team_option_failed",
+                        json!({"kind": kind, "value": value, "error": error}),
+                        format!("The {kind} could not be set to {value:?}: {error}"),
+                    )
+                };
+                match tokio::time::timeout(limit(), agent.set_config_option(&sid, &id, &value))
+                    .await
+                {
+                    Ok(Ok(v)) => now = Some(v),
+                    Ok(Err(e)) => return Err(failed(e.to_string())),
+                    Err(_) => return Err(failed("the agent did not answer in time".into())),
+                }
+            }
+            let rows = match now {
+                Some(v) => {
+                    let rows = crate::options::parse(&v);
+                    if me.is_current(&key, &agent) {
+                        me.with_chat(&key, |e| e.chat.set_options(rows.clone()));
+                    }
+                    rows
+                }
+                None => rows,
+            };
+            Ok(json!({"chat": key, "options": rows}))
+        })))
+    }
+}
+
+/// How long the agent may take to set one (as for the user's `chat.option`).
+fn limit() -> Duration {
+    super::super::start_limit()
+}
+
+/// The option id that sets `kind` to `value` in a chat whose options are `rows`; none when it
+/// is so already. Refused when the agent has no such setting, does not offer that choice, or
+/// it is a mode that acts without asking.
+fn setting(rows: &[Value], kind: &str, value: &str) -> Result<Option<String>, Notice> {
+    let row = rows.iter().find(|o| match kind {
+        "model" => super::super::is_model_option(o),
+        "effort" => !super::super::is_model_option(o) && super::super::is_level_option(o),
+        _ => crate::options::is_mode(o),
+    });
+    let Some(row) = row else {
+        return Err(Notice::new(
+            "setting_missing",
+            json!({"kind": kind}),
+            format!("The chat's agent has no {kind} setting."),
+        ));
+    };
+    let choices: Vec<&str> = row["choices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["value"].as_str())
+        .collect();
+    if !choices.contains(&value) {
+        return Err(Notice::new(
+            "setting_not_offered",
+            json!({"kind": kind, "value": value, "choices": choices}),
+            format!(
+                "{value:?} is not a {kind} the chat's agent offers; its choices: {}.",
+                choices.join(", ")
+            ),
+        ));
+    }
+    if kind == "mode" && crate::options::is_automatic(row, value) {
+        return Err(Notice::new(
+            "team_auto_mode",
+            json!({"value": value}),
+            format!(
+                "The mode {value:?} lets the agent act without asking: only the user chooses it."
+            ),
+        ));
+    }
+    if row["current"] == value {
+        return Ok(None);
+    }
+    Ok(Some(row["id"].as_str().unwrap_or("").to_string()))
 }

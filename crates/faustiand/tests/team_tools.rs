@@ -23,12 +23,18 @@ fn scratch() -> tempfile::TempDir {
 }
 
 fn opts(root: &Root) -> HubOpts {
+    opts_with(root, &[])
+}
+
+fn opts_with(root: &Root, env: &[(&str, &str)]) -> HubOpts {
     let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
-    o.starter.program = Some(
-        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
-            .own_home()
-            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
-    );
+    let mut p = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
+        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"));
+    for (k, v) in env {
+        p = p.env(k, v);
+    }
+    o.starter.program = Some(p);
     o
 }
 
@@ -457,5 +463,182 @@ async fn a_team_agent_lists_the_accounts_with_their_limits_and_nothing_private()
     ] {
         assert!(!all.contains(private), "{private:?} is in {all}");
     }
+    stop(c, &root).await;
+}
+
+/// A chat's option row `id` in a `list_chats` or page answer's options.
+fn current(options: &Value, id: &str) -> Value {
+    options
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == id)
+        .map_or(Value::Null, |o| o["current"].clone())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_agent_sets_another_chats_model_and_mode_but_never_one_that_acts_without_asking() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b-with-effort"), "hello b", true).await;
+    let outside = start(&c, &dir.path().join("o"), "hello o", false).await;
+
+    // The team's list gives each chat's settings and their choices.
+    let listed = said(&c, &a, &call("list_chats", json!({}))).await;
+    let listed = result(&listed, "list_chats");
+    let row = listed["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["chat"] == json!(b))
+        .cloned()
+        .unwrap();
+    assert_eq!(current(&row["options"], "mode"), "default", "{row}");
+    assert_eq!(current(&row["options"], "model"), "default", "{row}");
+
+    // Set: b's next turns run on them.
+    let r = said(
+        &c,
+        &a,
+        &call(
+            "set_chat_option",
+            json!({"chat": b, "model": "opus", "effort": "high", "mode": "plan"}),
+        ),
+    )
+    .await;
+    let got = result(&r, "set_chat_option");
+    assert_eq!(got["chat"], json!(b), "{got}");
+    assert_eq!(
+        (
+            current(&got["options"], "model"),
+            current(&got["options"], "effort"),
+            current(&got["options"], "mode")
+        ),
+        (json!("opus"), json!("high"), json!("plan")),
+        "{got}"
+    );
+    let echo = said(&c, &b, "options?").await;
+    assert!(echo.ends_with(" [mode=plan model=opus]"), "{echo}");
+
+    // Never a mode that lets the agent act without asking, however it is asked; nothing of
+    // the call is set then, not even what came with it.
+    for mode in ["bypassPermissions", "acceptEdits"] {
+        let r = said(
+            &c,
+            &a,
+            &call(
+                "set_chat_option",
+                json!({"chat": b, "model": "haiku", "mode": mode}),
+            ),
+        )
+        .await;
+        assert!(
+            refused(&r, "set_chat_option", "team_auto_mode"),
+            "{mode}: {r}"
+        );
+    }
+    let echo = said(&c, &b, "options?").await;
+    assert!(echo.ends_with(" [mode=plan model=opus]"), "{echo}");
+
+    // Refused, saying why: a choice it does not offer (with the ones it does), a setting it has
+    // not, none given, a chat outside the team, a closed one.
+    let r = said(
+        &c,
+        &a,
+        &call("set_chat_option", json!({"chat": b, "model": "gpt-9"})),
+    )
+    .await;
+    assert!(refused(&r, "set_chat_option", "setting_not_offered"), "{r}");
+    assert!(r.contains("default, opus, haiku"), "{r}");
+    let closed = start(&c, &dir.path().join("d"), "hello d", true).await;
+    c.call_raw("chat.close", json!({"chat": closed}))
+        .await
+        .unwrap();
+    let plain = start(&c, &dir.path().join("p"), "hello p", true).await;
+    for (args, code) in [
+        (json!({"chat": plain, "effort": "high"}), "setting_missing"),
+        (json!({"chat": b}), "team_bad_args"),
+        (
+            json!({"chat": outside, "model": "opus"}),
+            "team_unknown_chat",
+        ),
+        (json!({"chat": closed, "model": "opus"}), "team_closed"),
+    ] {
+        let r = said(&c, &a, &call("set_chat_option", args.clone())).await;
+        assert!(refused(&r, "set_chat_option", code), "{args}: {r}");
+    }
+    let echo = said(&c, &outside, "options?").await;
+    assert!(echo.ends_with(" [mode=default model=default]"), "{echo}");
+    stop(c, &root).await;
+}
+
+/// `start_agent` gives no mode, and a chat it starts whose agent opens in a mode that acts
+/// without asking is set back to one that asks, as every chat the hub starts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_a_team_agent_starts_never_works_in_a_mode_that_acts_without_asking() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    std::fs::create_dir_all(dir.path().join("a").join("auto-mode")).unwrap();
+    // Asked for an automatic mode, in a folder where the stand-in opens in one: the mode is
+    // not the agent's to give, and the hub sets the new chat back to one that asks.
+    let r = said(
+        &c,
+        &a,
+        &call(
+            "start_agent",
+            json!({"prompt": "hi", "folder": "auto-mode", "mode": "bypassPermissions"}),
+        ),
+    )
+    .await;
+    let child = result(&r, "start_agent")["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    answered(&c, &child, "echo: [A message from").await;
+    let echo = said(&c, &child, "options?").await;
+    assert!(echo.ends_with(" [mode=default model=default]"), "{echo}");
+    let p = page_until(&c, &child, |_| true).await;
+    assert!(
+        items(&p)
+            .iter()
+            .any(|i| i["kind"] == "notice" && i["code"] == "auto_mode_set_back"),
+        "{p}"
+    );
+    assert_eq!(current(&p["meta"]["options"], "mode"), "default", "{p}");
+    stop(c, &root).await;
+}
+
+/// An agent that never answers a setting holds no call: it is refused once the time a setting
+/// may take is over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_setting_its_agent_never_answers_is_refused_in_time() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts_with(&root, &[("FAUSTIAN_AGENT_START_MS", "3000")]))
+        .await
+        .unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b-deaf-settings"), "hello b", true).await;
+    let r = said(
+        &c,
+        &a,
+        &call("set_chat_option", json!({"chat": b, "model": "opus"})),
+    )
+    .await;
+    assert!(
+        refused(&r, "set_chat_option", "team_option_failed")
+            && r.contains("the agent did not answer in time"),
+        "{r}"
+    );
+    // The team's next call goes as before.
+    let listed = said(&c, &a, &call("list_chats", json!({}))).await;
+    assert!(
+        result(&listed, "list_chats")["chats"].is_array(),
+        "{listed}"
+    );
     stop(c, &root).await;
 }
