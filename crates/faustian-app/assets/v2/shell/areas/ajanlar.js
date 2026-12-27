@@ -31,6 +31,8 @@
     stop: [['rect', { x: 6, y: 6, width: 12, height: 12, rx: 2 }]],
     branch: [['line', { x1: 6, y1: 3, x2: 6, y2: 15 }], ['circle', { cx: 18, cy: 6, r: 3 }], ['circle', { cx: 6, cy: 18, r: 3 }], ['path', { d: 'M18 9a9 9 0 0 1-9 9' }]],
     file: [['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }], ['polyline', { points: '14 2 14 8 20 8' }]],
+    // design/'s `diff`: Lucide 1.96.0's `file-diff` (ISC, assets/icons/LICENSE-lucide.txt).
+    diff: [['path', { d: 'M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z' }], ['path', { d: 'M9 10h6' }], ['path', { d: 'M12 13V7' }], ['path', { d: 'M9 17h6' }]],
     term: [['polyline', { points: '4 17 10 11 4 5' }], ['line', { x1: 12, y1: 19, x2: 20, y2: 19 }]],
     clock: [['circle', { cx: 12, cy: 12, r: 9 }], ['polyline', { points: '12 7 12 12 15 14' }]],
     board: [['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ['line', { x1: 9, y1: 4, x2: 9, y2: 20 }], ['line', { x1: 15, y1: 4, x2: 15, y2: 20 }]],
@@ -470,16 +472,17 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     top.append(search);
     // The places: the chats, the projects and their work items, the closed chats with the figures.
     const nav = el('div', 'fa-places');
-    const place = (route, label, iconName, on) => {
+    const place = (route, label, iconName, on, count) => {
       const p = el('button', `fa-place${on ? ' on' : ''}`);
       p.type = 'button';
       p.dataset.route = route;
       if (on) { p.setAttribute('aria-current', 'page'); }
       p.append(icon(iconName, 15), el('span', null, label));
+      if (count) { p.append(el('span', 'fa-sr', ', '), el('span', 'fa-count', String(count))); }
       if (!on) { p.addEventListener('click', () => post({ op: 'route', route })); }
       return p;
     };
-    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts' && data.route !== 'settings' && data.route !== 'review'), place('review', 'İnceleme', 'file', data.route === 'review'), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
+    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts' && data.route !== 'settings' && data.route !== 'review'), place('review', 'İnceleme', 'diff', data.route === 'review', data.reviewFiles), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
     const list = el('div', 'list');
     const q = inboxQuery.trim().toLocaleLowerCase('tr');
     const all = (s.chats || []).slice().sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
@@ -905,7 +908,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   function railKey(s) {
     let key = JSON.stringify([(s.chats || []).map((x) => [x.id, x.name, x.title, x.state, x.ask, x.asking, x.live, x.subagents, x.color, x.tool, ago(x.last || x.since), x.under, x.orphan, x.kids, x.kidsWaiting, x.kidsRunning, x.starter, x.outcome, x.outcomeText]), data.chat, inboxQuery, s.logoBase, [...unfolded]]);
     // The owner's marks (chatflags.js) and the row's menu redraw the list as well.
-    key += JSON.stringify([(s.chats || []).map((x) => [x.starred, x.important]), rowMenu, data.words]);
+    key += JSON.stringify([(s.chats || []).map((x) => [x.starred, x.important]), rowMenu, data.words, data.reviewFiles]);
     // The rail's groups and foot: each chat's project, each account's use.
     key += JSON.stringify([(s.chats || []).map((x) => [x.project, x.projectPath]), (s.accounts || []).map((a) => [a.id, a.label, a.plan, a.signedIn, a.read, a.h5, a.week])]);
     // The narrow rail's names and titles (under 960 px).
@@ -1011,7 +1014,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const ph = el('div', 'aj-ph');
     const crumb = el('div', 'crumb', r.item ? [r.item.project, r.project].filter(Boolean).join(' › ') + ' ›' : `${r.project || 'Ev klasörü'} ›`);
     const r1 = el('div', 'row');
-    const status = r.item ? (r.item.status === 'toReview' || r.item.status === 'done' ? ['wait', 'İNCELEMEDE'] : r.item.status === 'accepted' ? ['run', 'KABUL EDİLDİ'] : ['idle', String(r.item.status).toLocaleUpperCase('tr')]) : r.state === 'permission' ? ['wait', 'SENİ BEKLİYOR'] : r.state === 'running' ? ['wait', 'ÇALIŞIYOR'] : ['run', 'BİTTİ'];
+    const status = r.item ? (r.item.status === 'toReview' || r.item.status === 'done' ? ['wait', 'İNCELEMEDE'] : r.item.status === 'accepted' ? ['run', 'KABUL EDİLDİ'] : r.item.status === 'reopened' ? ['wait', 'YENİDEN AÇILDI'] : r.item.status === 'running' ? ['wait', 'ÇALIŞIYOR'] : r.item.status === 'dropped' ? ['idle', 'BIRAKILDI'] : ['idle', 'YAPILACAK']) : r.state === 'permission' ? ['wait', 'SENİ BEKLİYOR'] : r.state === 'running' ? ['wait', 'ÇALIŞIYOR'] : ['run', 'BİTTİ'];
     r1.append(el('h1', `grow ell${r.item || r.title ? '' : ' faint'}`, r.item ? `${r.item.number ? `${r.item.number} ` : ''}${r.item.title}` : r.title || 'Henüz mesaj yok'), el('span', `tag ${status[0]}`, status[1]));
     const meta = el('div', 'meta');
     meta.append(avatar(r.name, r.color, null, 'xs'), el('span', 'who', r.name), chip(logo(r.logo || r.tool), b(r.account), ...(r.model ? [document.createTextNode(`· ${r.model}`)] : [])));
@@ -1086,9 +1089,16 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const note = () => mine.map((x) => `${x.file.split('/').pop()}${x.line ? `:${x.line}` : ''} — ${x.text}`).join('\n');
     const decide = el('div', 'decide');
     const nx = el('div', 'nx grow');
-    if (r.item && r.item.canDecide) {
-      nx.append(document.createTextNode('Kabul edilince '), b(r.item.title), document.createTextNode(' kabul edilir; ona bağlı işler başlayabilir.'), el('br'), el('span', 'faint', `Yeniden açılırsa yorumlar ${r.name}'e gider.`));
-      decide.append(nx, btn(mine.length ? `Yeniden aç · ${mine.length} yorumla` : 'Yeniden aç', '', () => post({ op: 'reviewDecide', chat: r.id, decision: 'reopen', text: note() })), btn('Kabul et', 'primary', () => post({ op: 'reviewDecide', chat: r.id, decision: 'accept' })));
+    // Why the last decision was not written (the hub's words), above the buttons.
+    if (r.note) { const why = el('div', 'fa-rv-note', `Yazılamadı: ${r.note}`); why.setAttribute('role', 'alert'); decide.append(why); }
+    if (r.item && (r.item.canDecide || r.deciding)) {
+      nx.append(document.createTextNode('Kabul edilince '), b(r.item.title), document.createTextNode(' kabul edilir; ona bağlı işler başlayabilir.'), el('br'), el('span', 'faint', mine.length ? `Yeniden açılırsa yorumlar ${r.name}'e gider.` : 'Yeniden açmak için bir satıra yorum bırak.'));
+      // A reopening says what must change: not without a comment. The comments go with it.
+      const reopen = btn(mine.length ? `Yeniden aç · ${mine.length} yorumla` : 'Yeniden aç', '', () => { post({ op: 'reviewDecide', chat: r.id, decision: 'reopen', text: note() }); comments.delete(r.id); });
+      const accept = btn(r.deciding ? 'Yazılıyor…' : 'Kabul et', 'primary', () => post({ op: 'reviewDecide', chat: r.id, decision: 'accept' }));
+      reopen.disabled = !mine.length || !!r.deciding;
+      accept.disabled = !!r.deciding;
+      decide.append(nx, reopen, accept);
     } else {
       nx.append(document.createTextNode('Bir satıra tıkla, yorum bırak. Yorumlar '), b(r.name), document.createTextNode('\'e tek mesaj olarak gider.'), el('br'), el('span', 'faint', r.item ? 'Öğe incelemeye gelince kabul edebilirsin.' : 'Bu sohbet bir işe bağlı değil: kabul yerine ajana yazarsın.'));
       const send = btn(mine.length ? `Ajana gönder · ${mine.length} yorum` : 'Ajana gönder', 'primary', () => { post({ op: 'reviewSend', chat: r.id, text: `İnceleme notlarım:\n${note()}` }); comments.delete(r.id); });
@@ -1161,7 +1171,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if ((k === 'j' || k === 'k') && queue.length) { const next = queue[Math.max(0, Math.min(queue.length - 1, i + (k === 'j' ? 1 : -1)))]; if (next) { post({ op: 'route', route: 'review', chat: next.id }); } }
     if (k === 'c' && r) { post({ op: 'show', chat: r.id }); }
     if (k === 'a' && r && r.item && r.item.canDecide) { post({ op: 'reviewDecide', chat: r.id, decision: 'accept' }); }
-    if (k === 'r' && r && r.item && r.item.canDecide) { const mine = comments.get(r.id) || []; post({ op: 'reviewDecide', chat: r.id, decision: 'reopen', text: mine.map((x) => `${x.file.split('/').pop()}${x.line ? `:${x.line}` : ''} — ${x.text}`).join('\n') }); }
+    if (k === 'r' && r && r.item && r.item.canDecide && (comments.get(r.id) || []).length) { const mine = comments.get(r.id); post({ op: 'reviewDecide', chat: r.id, decision: 'reopen', text: mine.map((x) => `${x.file.split('/').pop()}${x.line ? `:${x.line}` : ''} — ${x.text}`).join('\n') }); comments.delete(r.id); }
   });
 
   // ---------------------------------------------------------------- history (12-gecmis.html)

@@ -11225,6 +11225,172 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
     r.end(steps, "quit");
 }
 
+/// The review of a chat a work item's agent works in, against the real hub: the item's project
+/// (faustiand's fixture, `crates/faustiand/tests/fixtures/projects`) has the chat in its runtime
+/// file, as `item.start` writes it. The review says the item, its status and its criteria, the
+/// rail counts the file waiting, and "Yeniden aç" needs a comment: with one, the item's file
+/// says reopened and the comment goes to the agent. Set to review again by hand, "Kabul et"
+/// accepts it. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set (`review-decide.png`).
+#[test]
+fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    // h7j8k9 waits for review, with two criteria, one met.
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let item = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        item.replace("draft: true\n", "")
+            .replace("status: todo", "status: toReview")
+            .replace(
+                "A draft: not counted in progress.",
+                "Okur.\n\n## Acceptance\n\n- [x] Listeyi okur\n- [ ] Testi var\n",
+            ),
+    )
+    .unwrap();
+    let field = |key: &str| -> Option<String> {
+        let text = std::fs::read_to_string(&file).ok()?;
+        text.lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}: ")).map(str::to_string))
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let chat = open_chat(&r)?;
+        send(&r, "edit-here")?;
+        drawn(&r, "topla.py")?;
+        // The item's agent works in this chat (as `item.start` writes it).
+        let mut rt: Value =
+            serde_json::from_str(&std::fs::read_to_string(&runtime).unwrap()).unwrap();
+        rt["items"]["h7j8k9"] = json!({"machine": "local", "account": "", "worktree": "",
+            "base": "", "chats": [{"sessionId": "", "account": "", "nickname": "Sohbet",
+            "role": "worker", "started": 1, "ended": null, "chat": chat}],
+            "question": null, "queued": false, "auto": false});
+        std::fs::write(&runtime, rt.to_string()).unwrap();
+
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let wait = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{selector} with {text:?}: {e}"))
+        };
+        let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": place("review")}),
+        )?;
+        let page = "#root .ajan.rv.fa-rvpage";
+        wait(
+            &format!("{page} .rv-cen .aj-ph h1"),
+            "Read only: list, overview, item",
+        )
+        .map_err(|e| {
+            let seen = shell(&format!(
+                "const p = document.querySelector('{page} .rv-cen .aj-ph'); return p ? p.textContent : document.querySelector('{page}') ? 'no head' : 'no page';"
+            ));
+            format!("{e}; the head said {seen:?}")
+        })?;
+        wait(&format!("{page} .rv-cen .aj-ph .tag"), "İNCELEMEDE")?;
+        wait(&format!("{page} .rv-list .qi.on .cr"), "1/2 ölçüt")?;
+        wait(&format!("{} .fa-count", place("review")), "1")?;
+        let buttons = format!(
+            "return [...document.querySelectorAll('{page} .decide button')].map((b) => [b.textContent, b.disabled]);"
+        );
+        assert_eq!(
+            shell(&buttons)?,
+            json!([["Yeniden aç", true], ["Kabul et", false]]),
+            "no reopening without a comment"
+        );
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("review-decide.png")}),
+        )?;
+
+        // A comment on its first line, then "Yeniden aç": the file says so, the agent gets it.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{page} .rv-cen .diff .code .add")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{page} .thread.edit textarea"),
+                "timeout_ms": 20000}),
+        )?;
+        let added = shell(&format!(
+            "const t = document.querySelector('{page} .thread.edit textarea'); \
+             t.value = 'Türünü de yaz'; \
+             const b = [...document.querySelectorAll('{page} .thread.edit button')] \
+               .find(b => b.textContent === 'Yorum ekle'); \
+             if (!b) return 'none'; b.click(); return 'added';"
+        ))?;
+        assert_eq!(added, "added");
+        wait(&format!("{page} .rv-cen .thread"), "Türünü de yaz")?;
+        let after = r.seq()?;
+        let reopen = shell(&format!(
+            "const b = [...document.querySelectorAll('{page} .decide button')] \
+               .find(b => b.textContent.startsWith('Yeniden aç')); \
+             if (!b || b.disabled) return b ? 'disabled' : 'none'; \
+             const said = b.textContent; b.click(); return said;"
+        ))?;
+        assert_eq!(reopen, "Yeniden aç · 1 yorumla");
+        let call = r.event("chat_call", after)?;
+        assert_eq!(call["method"], "chat.send", "{call}");
+        assert_eq!(call["chat"], chat.as_str(), "{call}");
+        assert!(call["error"].is_null(), "{call}");
+        wait(&format!("{page} .rv-cen .aj-ph .tag"), "YENİDEN AÇILDI")?;
+        assert_eq!(field("status").as_deref(), Some("reopened"));
+        let log =
+            std::fs::read_to_string(s.work().join(".faustian/project/items/h7j8k9.log.jsonl"))
+                .unwrap_or_default();
+        assert!(log.contains("topla.py:1 — Türünü de yaz"), "the log: {log}");
+        let buttons_now = shell(&buttons)?;
+        assert!(
+            buttons_now
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|b| b[0] != "Kabul et"),
+            "no decision on an item at work: {buttons_now}"
+        );
+
+        // To review again (its agent's word, by hand here): "Kabul et" accepts it.
+        let item = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, item.replace("status: reopened", "status: toReview")).unwrap();
+        wait(&format!("{page} .rv-cen .aj-ph .tag"), "İNCELEMEDE")?;
+        let accept = shell(&format!(
+            "const b = [...document.querySelectorAll('{page} .decide button')] \
+               .find(b => b.textContent === 'Kabul et'); \
+             if (!b || b.disabled) return b ? 'disabled' : 'none'; b.click(); return 'clicked';"
+        ))?;
+        assert_eq!(accept, "clicked");
+        wait(&format!("{page} .rv-cen .aj-ph .tag"), "KABUL EDİLDİ")?;
+        assert_eq!(field("status").as_deref(), Some("accepted"));
+        let notes = shell(&format!(
+            "return document.querySelectorAll('{page} .decide .fa-rv-note').length;"
+        ))?;
+        assert_eq!(notes, 0, "nothing refused");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A window under 960 px wide has design/'s narrow rail (`assets/shell/rail.css`): a 56 px strip
 /// with "+ Yeni ajan" as its +, the places as their icons (their words are their names), each chat
 /// as its avatar with its state's dot, and the chat beside it. A click in its search widens it

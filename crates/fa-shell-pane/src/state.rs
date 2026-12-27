@@ -404,6 +404,36 @@ pub struct ReviewView {
     pub pick: Option<String>,
     /// `(chat, lastActivity, review_of)` for each open chat read.
     pub read: Vec<(String, u64, Value)>,
+    /// `project.snapshot` of the projects the review reads (the open chats' first), by id: a chat
+    /// an item's agent works in (its `runtime.chats[].chat`) is reviewed as that item.
+    pub projects: Vec<(String, Value)>,
+    /// The folders the open chats worked in when the review last asked for their projects.
+    pub asked: Vec<String>,
+    /// The chat whose item is being accepted or reopened; the page waits for it.
+    pub deciding: Option<String>,
+    /// Why the last decision was not written: `{chat, text}` (the hub's words).
+    pub note: Option<Value>,
+}
+
+impl ReviewView {
+    /// The work item a chat's agent works on, as its project's snapshot has it: the project's
+    /// id and title and the item. The one the chat started on last when it worked on more.
+    pub fn item_of(&self, chat: &str) -> Option<(&str, &str, &Value)> {
+        let mut best: Option<(u64, (&str, &str, &Value))> = None;
+        for (id, snap) in &self.projects {
+            let title = snap["title"].as_str().unwrap_or(id);
+            for item in snap["items"].as_array().into_iter().flatten() {
+                let ran = item["runtime"]["chats"].as_array().into_iter().flatten();
+                for c in ran.filter(|c| c["chat"] == chat) {
+                    let at = c["started"].as_u64().unwrap_or(0);
+                    if best.as_ref().is_none_or(|(b, _)| at >= *b) {
+                        best = Some((at, (id.as_str(), title, item)));
+                    }
+                }
+            }
+        }
+        best.map(|(_, found)| found)
+    }
 }
 
 /// The settings' own (`areaData.settings`): the hub's reach setting as `reach.get` gives it
@@ -919,6 +949,8 @@ impl Shell {
                     Route::Review => self.review_data(),
                     _ => Value::Null,
                 },
+                // The rail's count beside "İnceleme", on every page.
+                "reviewFiles": self.review_files(),
                 // The page lays the chats in panes out, each under its own head.
                 "panes": match (&self.route, &self.panes) {
                     (Route::Chat, Some(p)) => json!({"chats": p.chats, "focused": p.focused,
@@ -1142,8 +1174,9 @@ impl Shell {
     }
 
     /// The review's queue (v2's `areaData.queue`): the open chats whose agents changed files, as
-    /// their rows with `files` (how many) and no `criteria` yet, the one that did something last
-    /// first.
+    /// their rows with `files` (how many) and, for a chat a work item's agent works in, its
+    /// item's `criteria` (`{done, total}`; none when it has none), the one that did something
+    /// last first.
     pub fn review_queue(&self) -> Vec<Value> {
         let mut queue: Vec<(u64, Value)> = self
             .chats
@@ -1154,7 +1187,16 @@ impl Shell {
                 let files = r["count"].as_u64().filter(|n| *n > 0)?;
                 let mut row = self.row_of(c);
                 row["files"] = json!(files);
-                row["criteria"] = Value::Null;
+                row["criteria"] = match self.review.item_of(key) {
+                    Some((_, _, item)) => {
+                        let list = item["criteria"].as_array().filter(|l| !l.is_empty());
+                        list.map_or(Value::Null, |l| {
+                            let done = l.iter().filter(|c| c["done"] == true).count();
+                            json!({"done": done, "total": l.len()})
+                        })
+                    }
+                    None => Value::Null,
+                };
                 Some((c["lastActivity"].as_u64().unwrap_or(0), row))
             })
             .collect();
@@ -1164,7 +1206,10 @@ impl Shell {
 
     /// The chat the review shows (v2's `areaData.review`): the one picked when it is in the
     /// queue, else the queue's first; its row, its branch, and what it changed ([`review_of`]).
-    /// No work item yet (`item` null): the page offers "Ajana gönder", not accept or reopen.
+    /// A chat a work item's agent works in has its `item` (`{project, id, number, title, status,
+    /// criteria, rev, canDecide}`): it may be accepted or reopened while it waits for review
+    /// (`toReview` or `done`) and no decision is on its way (`deciding`); `note` says why the
+    /// last one was not written. Any other chat has none: the page offers "Ajana gönder".
     pub fn review_data(&self) -> Value {
         let queue = self.review_queue();
         let picked = self
@@ -1193,9 +1238,39 @@ impl Shell {
         for k in ["files", "more", "add", "del", "count", "tests"] {
             out[k] = r[k].clone();
         }
-        out["item"] = Value::Null;
+        let deciding = self.review.deciding.as_deref() == Some(key);
+        out["item"] = match self.review.item_of(key) {
+            Some((_, project, item)) => {
+                let status = item["status"].as_str().unwrap_or("");
+                json!({
+                    "project": project,
+                    "id": item["id"],
+                    "number": item["number"],
+                    "title": item["title"],
+                    "status": status,
+                    "criteria": item["criteria"].as_array().cloned().unwrap_or_default(),
+                    "rev": item["rev"],
+                    "canDecide": matches!(status, "toReview" | "done") && !deciding,
+                })
+            }
+            None => Value::Null,
+        };
+        out["deciding"] = json!(deciding);
+        out["note"] = match &self.review.note {
+            Some(n) if n["chat"] == key => n["text"].clone(),
+            _ => Value::Null,
+        };
         out["previews"] = json!(0);
         out
+    }
+
+    /// How many files the review's queue has, as last read (design/'s count beside "İnceleme"
+    /// in the rail): the open chats' changed files, read while the review is shown.
+    pub fn review_files(&self) -> u64 {
+        self.review_queue()
+            .iter()
+            .filter_map(|q| q["files"].as_u64())
+            .sum()
     }
 
     /// A chat's row ([`chat_row`]); working in a worktree the hub made, its card's chip names the
@@ -1618,6 +1693,13 @@ pub enum Ask {
     ReviewPick(Option<String>),
     /// The review's notes on a chat's lines, sent to its agent as one message (`reviewSend`).
     ReviewSend { chat: String, text: String },
+    /// The review's "Kabul et" (`accept`) or "Yeniden aç" with the notes (`text`) for the work
+    /// item a chat's agent works on (`reviewDecide {chat, decision: accept | reopen, text}`).
+    ReviewDecide {
+        chat: String,
+        accept: bool,
+        text: String,
+    },
     /// Open the new agent dialog.
     NewAgent,
     /// Start an agent.
@@ -1850,6 +1932,23 @@ pub fn ask(m: &Value) -> Ask {
                     },
                     _ => Ask::Nothing,
                 },
+                // A reopening says what must change: none without a note.
+                Some("reviewDecide") => {
+                    let t = a["text"].as_str().unwrap_or("").trim();
+                    match (text(&a["chat"]), a["decision"].as_str()) {
+                        (Some(chat), Some("accept")) => Ask::ReviewDecide {
+                            chat,
+                            accept: true,
+                            text: String::new(),
+                        },
+                        (Some(chat), Some("reopen")) if !t.is_empty() => Ask::ReviewDecide {
+                            chat,
+                            accept: false,
+                            text: t.chars().take(REVIEW_REOPEN_MAX).collect(),
+                        },
+                        _ => Ask::Nothing,
+                    }
+                }
                 Some("accountAdd") => a["label"]
                     .as_str()
                     .map(str::trim)
@@ -2310,6 +2409,8 @@ pub const REVIEW_EDITS_MAX: usize = 12;
 pub const REVIEW_LINES_MAX: usize = 400;
 /// The longest review note sent to an agent, in characters.
 pub const REVIEW_NOTE_MAX: usize = 20_000;
+/// The longest note a work item is reopened with (the hub's `item.reopen` keeps 8000).
+pub const REVIEW_REOPEN_MAX: usize = 8_000;
 
 /// What a chat's agent changed, as v2's review draws it (`areaData.review`'s own fields):
 /// `files` ([`changes`]' rows, the file changed last first, each with its `edits`: `{item,

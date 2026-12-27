@@ -1299,6 +1299,34 @@ fn the_list_and_history_asks_are_read() {
         a(json!({"op": "reviewSend", "chat": "hub:3", "text": " "})),
         Ask::Nothing
     );
+    assert_eq!(
+        a(json!({"op": "reviewDecide", "chat": "hub:3", "decision": "accept"})),
+        Ask::ReviewDecide {
+            chat: "hub:3".into(),
+            accept: true,
+            text: String::new()
+        }
+    );
+    assert_eq!(
+        a(
+            json!({"op": "reviewDecide", "chat": "hub:3", "decision": "reopen",
+            "text": " a.rs:2 — x "})
+        ),
+        Ask::ReviewDecide {
+            chat: "hub:3".into(),
+            accept: false,
+            text: "a.rs:2 — x".into()
+        }
+    );
+    // A reopening says what must change.
+    for no in [
+        json!({"op": "reviewDecide", "chat": "hub:3", "decision": "reopen", "text": " "}),
+        json!({"op": "reviewDecide", "chat": "hub:3", "decision": "reopen"}),
+        json!({"op": "reviewDecide", "chat": "hub:3", "decision": "drop"}),
+        json!({"op": "reviewDecide", "decision": "accept"}),
+    ] {
+        assert_eq!(a(no.clone()), Ask::Nothing, "{no}");
+    }
     assert_eq!(a(json!({"op": "route", "route": "nowhere"})), Ask::Nothing);
     assert_eq!(
         a(json!({"op": "historyPick", "id": "hub:3"})),
@@ -4683,6 +4711,7 @@ fn the_review_reads_the_open_chats_changes_and_sends_the_notes_to_their_agent() 
     assert_eq!(state_of(&out)["areaData"]["queue"], json!([]));
     let reads: Vec<(String, u32)> = calls(&out)
         .iter()
+        .filter(|c| c.op != "project.list")
         .map(|c| {
             assert_eq!(c.op, "chat.page");
             assert_eq!(c.args["limit"], 200);
@@ -4842,4 +4871,224 @@ fn the_review_reads_the_open_chats_changes_and_sends_the_notes_to_their_agent() 
             .all(|c| c.op != "chat.page"),
         "no review reads outside it"
     );
+}
+
+/// A chat a work item's agent works in (its project's `runtime.chats[].chat`) is reviewed as
+/// that item: its criteria in the queue, its number, title and status above its changes, and
+/// "Kabul et" / "Yeniden aç" while it waits for review, written at the revision read. A
+/// reopened item's notes go to its chat; a decision not written says why and reads the item
+/// again. The rail counts the queue's files on every page.
+#[test]
+fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
+    let edit = |n: u64, path: &str| {
+        json!({"kind": "tool", "n": n, "id": format!("i{n}"), "toolKind": "edit",
+            "diffs": [{"path": path, "oldText": "a", "newText": "b"}],
+            "locations": [{"path": path, "line": 3}]})
+    };
+    let snapshot = |status: &str, rev: u64| {
+        json!({"id": "p1", "title": "Uygulama", "folder": "/w", "items": [
+            {"id": "ab12cd", "number": "1.2", "title": "Topla", "status": status, "rev": rev,
+                "criteria": [{"text": "Toplar", "done": true}, {"text": "Test", "done": false}],
+                "runtime": {"chats": [
+                    {"chat": "hub:9", "started": 1}, {"chat": "hub:4", "started": 2}]}},
+            {"id": "ef34gh", "number": "1.3", "title": "Çarp", "status": "running", "rev": 1,
+                "criteria": [], "runtime": {"chats": [{"chat": "hub:5", "started": 3}]}},
+            {"id": "broken", "error": "no front matter"},
+        ]})
+    };
+    let mut p = showing_of_three();
+    let out = p.on_page(&area(json!({"op": "route", "route": "review"})));
+    let list = calls(&out)
+        .into_iter()
+        .find(|c| c.op == "project.list")
+        .expect("the projects the chats work in are read");
+    assert_eq!(list.args, json!({"folders": ["/w"]}));
+    let pages: Vec<(String, u32)> = calls(&out)
+        .iter()
+        .filter(|c| c.op == "chat.page")
+        .map(|c| (c.args["chat"].as_str().unwrap().to_string(), c.tag.unwrap()))
+        .collect();
+    // The project a chat works in first, then the others (an item may work elsewhere).
+    let out = p.on_hub(HubIn::Reply {
+        tag: list.tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "folder": "/other"}, {"id": "p1", "folder": "/w"}])),
+    });
+    let snap = calls(&out);
+    let read: Vec<(&str, &Value)> = snap.iter().map(|c| (c.op, &c.args)).collect();
+    assert_eq!(
+        read,
+        [
+            (
+                "project.snapshot",
+                &json!({"project": "p1", "folders": ["/w"]})
+            ),
+            (
+                "project.snapshot",
+                &json!({"project": "p2", "folders": ["/w"]})
+            )
+        ]
+    );
+    p.on_hub(HubIn::Reply {
+        tag: snap[0].tag.unwrap(),
+        result: Ok(snapshot("toReview", 4)),
+    });
+    p.on_hub(HubIn::Reply {
+        tag: snap[1].tag.unwrap(),
+        result: Ok(json!({"id": "p2", "title": "Öteki", "items": []})),
+    });
+    let mut out = vec![];
+    for (chat, tag) in pages {
+        let items = match chat.as_str() {
+            "hub:4" => json!([edit(2, "/w/a.rs"), edit(1, "/w/b.rs")]),
+            "hub:5" => json!([edit(1, "/w/c.rs")]),
+            _ => json!([]),
+        };
+        out = p.on_hub(HubIn::Reply {
+            tag,
+            result: Ok(json!({ "items": items })),
+        });
+    }
+    let data = state_of(&out)["areaData"].clone();
+    assert_eq!(data["reviewFiles"], 3, "the queue's files");
+    let queue = data["queue"].as_array().unwrap();
+    assert_eq!(queue[0]["id"], "hub:4");
+    assert_eq!(queue[0]["criteria"], json!({"done": 1, "total": 2}));
+    assert!(queue[1]["criteria"].is_null(), "an item with none");
+    let r = &data["review"];
+    assert_eq!(
+        r["item"],
+        json!({"project": "Uygulama", "id": "ab12cd", "number": "1.2", "title": "Topla",
+            "status": "toReview", "rev": 4, "canDecide": true,
+            "criteria": [{"text": "Toplar", "done": true}, {"text": "Test", "done": false}]})
+    );
+    assert_eq!(
+        (r["deciding"].clone(), r["note"].clone()),
+        (json!(false), Value::Null)
+    );
+
+    // Chat 5's item is at work: not decided on.
+    let out = p.on_page(&area(
+        json!({"op": "route", "route": "review", "chat": "hub:5"}),
+    ));
+    assert_eq!(
+        state_of(&out)["areaData"]["review"]["item"]["canDecide"],
+        false
+    );
+    assert!(
+        calls(&p.on_page(&area(
+            json!({"op": "reviewDecide", "chat": "hub:5", "decision": "accept"})
+        )))
+        .is_empty()
+    );
+
+    // Accepted at the revision read; once at a time.
+    let out = p.on_page(&area(
+        json!({"op": "reviewDecide", "chat": "hub:4", "decision": "accept"}),
+    ));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "item.accept",
+            &json!({"project": "p1", "item": "ab12cd", "folders": ["/w"], "expectRev": 4})
+        )
+    );
+    let accept = c[0].tag.unwrap();
+    p.on_page(&area(
+        json!({"op": "route", "route": "review", "chat": "hub:4"}),
+    ));
+    let r = p.shell().review_data();
+    assert_eq!(
+        (r["deciding"].clone(), r["item"]["canDecide"].clone()),
+        (json!(true), json!(false))
+    );
+    assert!(
+        calls(&p.on_page(&area(
+            json!({"op": "reviewDecide", "chat": "hub:4", "decision": "accept"})
+        )))
+        .is_empty()
+    );
+    // Changed meanwhile (the hub's CONFLICT, its code put beside it): why, in the page's
+    // words, and the item read again (not while that read is out).
+    let out = p.on_hub(HubIn::Refused {
+        tag: accept,
+        text: "changed meanwhile (revision 5, not 4)".into(),
+        detail: json!({"code": "conflict", "current": {"id": "ab12cd", "rev": 5}}),
+    });
+    let r = &state_of(&out)["areaData"]["review"];
+    assert_eq!(
+        r["note"],
+        "Madde bu arada değişti; son hâli okundu. Ona bakıp yeniden dene."
+    );
+    assert_eq!(r["item"]["canDecide"], true);
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "project.snapshot"));
+    assert!(p.on_hub(HubIn::ProjectChanged("p1".into())).is_empty());
+    p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(snapshot("toReview", 5)),
+    });
+
+    // Reopened with the notes: they go to its chat as well (the hub only logs them).
+    let out = p.on_page(&area(json!({"op": "reviewDecide", "chat": "hub:4",
+        "decision": "reopen", "text": "a.rs:3 — boş kalmasın"})));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "item.reopen",
+            &json!({"project": "p1", "item": "ab12cd", "folders": ["/w"], "expectRev": 5,
+                "comment": "a.rs:3 — boş kalmasın"})
+        )
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"project": "p1", "id": "ab12cd", "status": "reopened", "rev": 6})),
+    });
+    assert!(state_of(&out)["areaData"]["review"]["note"].is_null());
+    let c = calls(&out);
+    assert_eq!(c.len(), 2);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "chat.send",
+            &json!({"chat": "hub:4",
+                "text": "İş yeniden açıldı. İnceleme notlarım:\na.rs:3 — boş kalmasın"})
+        )
+    );
+    assert_eq!(c[1].op, "project.snapshot");
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[1].tag.unwrap(),
+        result: Ok(snapshot("reopened", 6)),
+    });
+    let item = &state_of(&out)["areaData"]["review"]["item"];
+    assert_eq!(
+        (item["status"].clone(), item["canDecide"].clone()),
+        (json!("reopened"), json!(false))
+    );
+
+    // The project changed elsewhere: read again; one the review does not read, not.
+    assert_eq!(
+        calls(&p.on_hub(HubIn::ProjectChanged("p1".into())))[0].op,
+        "project.snapshot"
+    );
+    assert!(p.on_hub(HubIn::ProjectChanged("p3".into())).is_empty());
+
+    // A chat in a folder not asked about: its projects are read again.
+    let mut list = p.shell().chats.clone();
+    let mut other = summary_of("hub:6");
+    other["folder"] = json!("/other");
+    list.push(other);
+    let out = p.on_hub(HubIn::List(list.clone()));
+    assert!(calls(&out).iter().any(|c| c.op == "project.list"));
+    assert!(
+        calls(&p.on_hub(HubIn::List(list.clone())))
+            .iter()
+            .all(|c| c.op != "project.list"),
+        "not again while out"
+    );
+
+    // The rail's count stays on the other pages.
+    let out = p.on_page(&area(json!({"op": "route", "route": "projects"})));
+    assert_eq!(state_of(&out)["areaData"]["reviewFiles"], 3);
 }

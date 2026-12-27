@@ -12,3 +12,10 @@ body .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 296px 268px minmax(0, 1
   body .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 56px 220px minmax(0, 1fr); }
   body .ajanlar.ajan.rv.fa-rvpage:has(.inbox.fa-wide) { grid-template-columns: 240px 220px minmax(0, 1fr); }
 }
+
+/* The rail's count beside "İnceleme": the files waiting in the review's queue (design/'s quiet
+   badge); said after the place's name to a screen reader. */
+body .ajanlar.ajan .fa-place .fa-count { margin-left: auto; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--bg4); color: var(--tx); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+body .ajanlar.ajan .fa-place .fa-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Why the last "Kabul et" or "Yeniden aç" was not written, on its own line above the buttons. */
+body .ajanlar.rv .decide .fa-rv-note { flex: 1 0 100%; font-size: 12px; color: var(--err); line-height: 1.45; }
