@@ -14,6 +14,7 @@
 //! - [`ask`]: `faustiand ask`, a command-line client (start the hub if needed, send, print).
 //! - [`team`]: "Ekip", the team socket a team chat's agent reaches the hub through; [`mcp`]:
 //!   `faustiand mcp`, the MCP server that agent runs.
+//! - [`term`]: the terminals (`term.*`): PTYs in the hub, watched by the app.
 
 /// `eprintln!`, but a closed stderr (the terminal or the process that started the hub gone)
 /// takes nothing and stops nothing, where `eprintln!` would panic.
@@ -43,6 +44,7 @@ pub mod signins;
 pub mod store;
 pub mod subagents;
 pub mod team;
+pub mod term;
 pub mod tools;
 pub mod usage;
 pub mod worktree;

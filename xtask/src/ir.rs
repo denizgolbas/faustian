@@ -153,7 +153,7 @@ const DEF_FILES: &[&str] = &[
 ];
 const AREAS: &[&str] = &[
     "hub", "chats", "accounts", "projects", "devices", "docker", "machines", "jobs", "browser",
-    "changes", "editor",
+    "changes", "editor", "term",
 ];
 
 pub fn load(root: &Path) -> Result<Schema, String> {
@@ -722,5 +722,29 @@ pub fn walk_refs(n: &Node, f: &mut dyn FnMut(&str)) {
             u.variants.iter().for_each(|(_, v)| f(v));
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AREAS;
+
+    /// Every op file under schema/hub/ops is an area the generator reads (term: fpbz85), and
+    /// every area has its file.
+    #[test]
+    fn every_op_file_is_a_known_area() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../schema/hub/ops");
+        let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| {
+                let name = e.unwrap().file_name().to_string_lossy().into_owned();
+                name.strip_suffix(".json").map(str::to_string)
+            })
+            .collect();
+        on_disk.sort();
+        let mut areas: Vec<String> = AREAS.iter().map(|a| a.to_string()).collect();
+        areas.sort();
+        assert_eq!(on_disk, areas);
+        assert!(AREAS.contains(&"term"));
     }
 }
