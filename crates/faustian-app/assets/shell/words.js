@@ -176,6 +176,7 @@
     ["Bugünkü token, hesaba göre", "Today's tokens, by account"],
     ["Bugünkü harcama, hesaba göre", "Today's spending, by account"],
     ["Bu dönemde kayıtlı tur yok.", "No turn logged in this period."],
+    ["Bu dönemde sohbet yok.", "No chats in this period."],
     ["Turlar token bildirmedi.", "The turns said no tokens."],
     ["Turlar harcama bildirmedi.", "The turns said no spending."],
     ["Henüz eski sohbet yok", "No earlier chat yet"],
@@ -207,6 +208,9 @@
     [/^(Pzt|Sal|Çar|Per|Cum|Cmt|Paz) (\d\d:\d\d)$/, (m) => `${DAYS[m[1]]} ${m[2]}`],
     // The history's figures: its empty state, the tiles' lines, the chart's days.
     [/^Son (\d+) günde kayıtlı tur yok$/, (m) => `No turn logged in the last ${m[1]} days`],
+    // The history search's quote of where a chat was found: the owner's words or the agent's.
+    [/^Sen: ([\s\S]+)$/, (m) => `You: ${m[1]}`],
+    [/^Ajan: ([\s\S]+)$/, (m) => `Agent: ${m[1]}`],
     [/^(\d+) sohbette$/, (m) => `in ${m[1]} chat${m[1] === "1" ? "" : "s"}`],
     [/^(\d+) turda$/, (m) => `in ${m[1]} turn${m[1] === "1" ? "" : "s"}`],
     [/^· (\$|token) · bugün (\d\d:\d\d)'e kadar$/, (m) => `· ${m[1] === "$" ? "$" : "tokens"} · today until ${m[2]}`],
