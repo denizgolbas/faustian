@@ -247,13 +247,13 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             "return [...document.querySelectorAll('.na-modal .opts > .k, .na-modal .opts > .team, \
                .na-modal .foot .nm')]\
                .filter(e => e.offsetParent !== null).map(e => e.textContent.trim())\
-               .filter(t => /Ekip|yardımcı ajan|Ajanın adı/.test(t));"
+               .filter(t => /Ekip|ekibin işinden|Ajanın adı/.test(t));"
                 .into(),
         )?;
         let unwired: Vec<String> = serde_json::from_value(unwired).map_err(|e| e.to_string())?;
         assert!(
             unwired.iter().any(|t| t == "Ekip")
-                && unwired.iter().any(|t| t.contains("yardımcı ajan")),
+                && unwired.iter().any(|t| t.contains("ekibin işinden")),
             "the Ekip switch is not shown: {unwired:?}"
         );
         assert!(

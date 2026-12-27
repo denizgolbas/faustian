@@ -1579,7 +1579,7 @@ pub fn dialog_images(m: &Value) -> Vec<String> {
 }
 
 /// The new agent dialog's "Ekip" was on when it started (v2's `newStart {team: true}`; off by
-/// default): the agent may write to the other team agents and start helpers in its folder.
+/// default): the chat is on the team's work, and the team's agents write to it unasked.
 pub fn dialog_team(m: &Value) -> bool {
     m["type"] == "areaMsg"
         && m["area"] == AREA
