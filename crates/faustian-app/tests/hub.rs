@@ -349,8 +349,16 @@ fn the_apps_mcp_is_the_team_server_and_nothing_else() {
         .flatten()
         .filter_map(|t| t["name"].as_str())
         .collect();
+    // The team server's own tools (faustiand's), the first four always among them.
+    let team: Vec<String> = faustiand::mcp::tools()
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str().map(str::to_string))
+        .collect();
+    assert_eq!(tools, team, "{lines:?}");
     assert_eq!(
-        tools,
+        tools[..4],
         ["list_chats", "read_chat", "send_message", "start_agent"],
         "{lines:?}"
     );
