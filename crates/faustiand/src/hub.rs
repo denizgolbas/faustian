@@ -1702,10 +1702,58 @@ impl Hub {
     }
 
     fn find<'a>(chats: &'a mut BTreeMap<String, Entry>, name: &str) -> Option<&'a mut Entry> {
-        if chats.contains_key(name) {
-            return chats.get_mut(name);
+        Self::chat_of(chats, name).ok()
+    }
+
+    /// The chat `name` names, as v2's hub found it (`findChat`): its key, else its whole
+    /// nickname, else its nickname's last word (as `@Name:` lines have it), the nicknames in any
+    /// case and the name trimmed. A name more than one chat answers to is AMBIGUOUS, naming each;
+    /// when some of them are open, only those count. None: NOT_FOUND, `no chat "<name>"`.
+    fn chat_of<'a>(
+        chats: &'a mut BTreeMap<String, Entry>,
+        name: &str,
+    ) -> Result<&'a mut Entry, HubError> {
+        let text = name.trim();
+        if chats.contains_key(text) {
+            return Ok(chats.get_mut(text).expect("checked"));
         }
-        chats.values_mut().find(|e| e.chat.nickname == name)
+        let low = text.to_lowercase();
+        let named = |e: &&Entry, whole: bool| {
+            let n = &e.chat.nickname;
+            let word = if whole {
+                Some(n.as_str())
+            } else {
+                n.split_whitespace().last()
+            };
+            word.is_some_and(|w| w.to_lowercase() == low)
+        };
+        let mut hits: Vec<&Entry> = chats.values().filter(|e| named(e, true)).collect();
+        if hits.is_empty() {
+            hits = chats.values().filter(|e| named(e, false)).collect();
+        }
+        if hits.len() > 1 && hits.iter().any(|e| !e.chat.closed) {
+            hits.retain(|e| !e.chat.closed);
+        }
+        let key = match hits.as_slice() {
+            [] => {
+                return Err(HubError::new(
+                    ErrorCode::NotFound,
+                    format!("no chat {name:?}"),
+                ));
+            }
+            [e] => e.chat.key.clone(),
+            many => {
+                let list: Vec<String> = many
+                    .iter()
+                    .map(|e| format!("{} ({})", e.chat.nickname, e.chat.key))
+                    .collect();
+                return Err(HubError::new(
+                    ErrorCode::Ambiguous,
+                    format!("{text} names {} chats: {}", many.len(), list.join(", ")),
+                ));
+            }
+        };
+        Ok(chats.get_mut(&key).expect("found above"))
     }
 
     fn with_chat<T>(&self, key: &str, f: impl FnOnce(&mut Entry) -> T) -> Option<T> {
@@ -2501,8 +2549,7 @@ impl Hub {
             .and_then(Value::as_str)
             .ok_or_else(|| bad("chat.restart needs chat"))?;
         let mut chats = self.chats.lock().unwrap();
-        let e = Self::find(&mut chats, name)
-            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        let e = Self::chat_of(&mut chats, name)?;
         if e.chat.state != "failed" || e.chat.closed {
             let why = if e.chat.closed {
                 "closed (chat.resume opens it)".to_string()
@@ -2895,8 +2942,7 @@ impl Hub {
                 .and_then(Value::as_str)
                 .ok_or_else(|| bad("chat.option needs value"))?;
             let mut chats = self.chats.lock().unwrap();
-            let e = Self::find(&mut chats, name)
-                .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+            let e = Self::chat_of(&mut chats, name)?;
             let row = e
                 .chat
                 .options
@@ -2995,9 +3041,7 @@ impl Hub {
             .ok_or_else(|| bad("chat.forget needs chat"))?;
         let _saving = self.saving.lock().unwrap();
         let mut chats = self.chats.lock().unwrap();
-        let key = Self::find(&mut chats, name)
-            .map(|e| e.chat.key.clone())
-            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        let key = Self::chat_of(&mut chats, name).map(|e| e.chat.key.clone())?;
         if let Some(n) = crate::store::number_of(&key) {
             self.store
                 .remove(n)
@@ -3059,8 +3103,7 @@ impl Hub {
             .get("chat")
             .and_then(Value::as_str)
             .ok_or_else(|| bad(format!("{op} needs chat")))?;
-        Self::find(chats, name)
-            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))
+        Self::chat_of(chats, name)
     }
 
     /// `chat.steer`: the waiting message at `index` goes into the running turn instead of
@@ -3199,12 +3242,7 @@ impl Hub {
             .and_then(Value::as_bool)
             .ok_or_else(|| bad("chat.flag needs on"))?;
         let mut chats = self.chats.lock().unwrap();
-        let Some(e) = Self::find(&mut chats, name) else {
-            return Err(HubError::new(
-                ErrorCode::NotFound,
-                format!("no chat {name:?}"),
-            ));
-        };
+        let e = Self::chat_of(&mut chats, name)?;
         let mark = match flag {
             "starred" => &mut e.chat.starred,
             "important" => &mut e.chat.important,
@@ -3226,9 +3264,7 @@ impl Hub {
         let nickname = nickname_arg(s("nickname"))?
             .ok_or_else(|| bad("chat.rename needs a nickname that is not empty"))?;
         let mut chats = self.chats.lock().unwrap();
-        let key = Self::find(&mut chats, name)
-            .map(|e| e.chat.key.clone())
-            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        let key = Self::chat_of(&mut chats, name).map(|e| e.chat.key.clone())?;
         if Self::name_taken(&chats, nickname, Some(&key)) {
             return Err(nickname_taken(nickname));
         }
@@ -3252,12 +3288,7 @@ impl Hub {
             .ok_or_else(|| bad("chat.close needs chat"))?;
         let stop = args.get("stop").and_then(Value::as_bool) == Some(true);
         let mut chats = self.chats.lock().unwrap();
-        let Some(e) = Self::find(&mut chats, name) else {
-            return Err(HubError::new(
-                ErrorCode::NotFound,
-                format!("no chat {name:?}"),
-            ));
-        };
+        let e = Self::chat_of(&mut chats, name)?;
         if e.chat.closed {
             return Ok(json!({"chat": e.chat.key, "closed": true}));
         }
@@ -3724,23 +3755,12 @@ impl Hub {
             .get("text")
             .and_then(Value::as_str)
             .ok_or_else(|| bad("chat.send needs text"))?;
-        if !self
-            .chats
-            .lock()
-            .unwrap()
-            .values()
-            .any(|e| e.chat.key == name || e.chat.nickname == name)
-        {
-            return Err(HubError::new(
-                ErrorCode::NotFound,
-                format!("no chat {name:?}"),
-            ));
-        }
+        // Before the attachments are taken: a name that finds no chat (or several) takes none.
+        Self::chat_of(&mut self.chats.lock().unwrap(), name)?;
         let attachments = take_attachments(&self.root, args)?;
         let key = {
             let mut chats = self.chats.lock().unwrap();
-            let e = Self::find(&mut chats, name)
-                .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+            let e = Self::chat_of(&mut chats, name)?;
             // A message to a closed chat opens it again.
             let back = self.reopen(e);
             e.chat.close_open();
@@ -3803,14 +3823,9 @@ impl Hub {
         };
         let mut chats = self.chats.lock().unwrap();
         self.test_chat(&mut chats, name);
-        let Some(e) = Self::find(&mut chats, name) else {
-            return conn.reply(
-                id,
-                Err(HubError::new(
-                    ErrorCode::NotFound,
-                    format!("no chat {name:?}"),
-                )),
-            );
+        let e = match Self::chat_of(&mut chats, name) {
+            Ok(e) => e,
+            Err(err) => return conn.reply(id, Err(err)),
         };
         let sub = format!("s{}", self.next_sub.fetch_add(1, Ordering::Relaxed) + 1);
         let replay = since.and_then(|(ep, n)| e.chat.since(ep, n));
@@ -3837,8 +3852,7 @@ impl Hub {
         let n = |k: &str| args.get(k).and_then(Value::as_u64);
         let limit = n("limit").map_or(100, |l| l.clamp(1, 200) as usize);
         let mut chats = self.chats.lock().unwrap();
-        let e = Self::find(&mut chats, name)
-            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        let e = Self::chat_of(&mut chats, name)?;
         Ok(e.chat.page_at(n("before"), n("after"), n("around"), limit))
     }
 
@@ -3851,8 +3865,7 @@ impl Hub {
             .and_then(Value::as_str)
             .ok_or_else(|| bad("chat.stop needs chat"))?;
         let mut chats = self.chats.lock().unwrap();
-        let e = Self::find(&mut chats, name)
-            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        let e = Self::chat_of(&mut chats, name)?;
         // ACP: a cancelled turn's open permission questions are answered "cancelled".
         cancel_perms(e);
         if e.session.busy
@@ -3878,8 +3891,7 @@ impl Hub {
         };
         let (name, item, option) = (s("chat")?, s("item")?, s("option")?);
         let mut chats = self.chats.lock().unwrap();
-        let e = Self::find(&mut chats, name)
-            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        let e = Self::chat_of(&mut chats, name)?;
         if !e.session.perms.contains_key(item) {
             return self.answer_reach(conn, e, item, option);
         }
@@ -3943,8 +3955,7 @@ impl Hub {
             ));
         }
         let mut chats = self.chats.lock().unwrap();
-        let e = Self::find(&mut chats, name)
-            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        let e = Self::chat_of(&mut chats, name)?;
         if e.chat.set_auto_approve(on) {
             let (code, text) = if on {
                 (
@@ -5063,12 +5074,7 @@ impl Hub {
             .and_then(Value::as_str)
             .ok_or_else(|| bad("chat.resume needs chat"))?;
         let mut chats = self.chats.lock().unwrap();
-        let Some(e) = Self::find(&mut chats, name) else {
-            return Err(HubError::new(
-                ErrorCode::NotFound,
-                format!("no chat {name:?}"),
-            ));
-        };
+        let e = Self::chat_of(&mut chats, name)?;
         let back = self.reopen(e);
         let answer = json!({
             "chat": e.chat.key,
