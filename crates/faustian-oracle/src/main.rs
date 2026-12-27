@@ -375,6 +375,7 @@ fn run_cmd(a: &Args) -> ExitCode {
     let (files, held) = faustian_oracle::local::split(
         files,
         faustian_oracle::local::in_ci(|k| std::env::var(k).ok()),
+        Some(&ext),
     );
     for (f, why) in &held {
         eprintln!("oracle: not run here: {f}: {why}");
