@@ -27,7 +27,8 @@
 //!
 //! Settings as Claude's adapter gives them (ACP `configOptions`, in the `session/new` and
 //! `session/load` answers): `mode` (default, acceptEdits, plan, bypassPermissions) and `model`
-//! (default, opus, haiku); `session/set_config_option` sets one and answers with them all. In a
+//! (default, opus, haiku); `session/set_config_option` sets one and answers with them all
+//! (never, in a folder whose name contains "deaf-settings"). In a
 //! folder whose name contains "with-effort" there is also an `effort` (thought_level: low, medium,
 //! high; settable). In a folder whose name contains "auto-mode" the session starts in bypassPermissions ("stuck-mode":
 //! and the mode cannot be set). A prompt containing "options?" adds "[mode=… model=…]" to its
@@ -264,6 +265,10 @@ fn main() {
                 );
             }
             "session/set_config_option" => {
+                // An agent that never answers a setting.
+                if here.to_string_lossy().contains("deaf-settings") {
+                    continue;
+                }
                 let p = &m["params"];
                 let value = p["value"].as_str().unwrap_or("").to_string();
                 let modes = ["default", "acceptEdits", "plan", "bypassPermissions"];
