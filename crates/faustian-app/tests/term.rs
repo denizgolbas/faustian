@@ -13,7 +13,8 @@
 //! "Giriş yap" (`term-4-before-sign-in.png`, `term-5-after-sign-in.png`), the first screen and
 //! a signed-out account's card (`term-6-first-screen.png`, `term-7-accounts-card.png`), with one
 //! tab and with three (`term-8-one-tab.png`, `term-9-three-tabs.png`), and asking before a tab
-//! whose program runs is closed (`term-10-close-asks.png`).
+//! where a program runs is closed (`term-10-close-asks.png`), and "Giriş yap" without Claude
+//! Code (`term-11-no-claude.png`).
 
 #![cfg(target_os = "macos")]
 
@@ -658,7 +659,8 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
 /// The drawer has a tab for each of the hub's terminals it can show, the shown one selected.
 /// "+" opens a new terminal and shows it, as Ctrl+Shift+` pressed in the terminal does; a click
 /// on a tab shows that terminal again, as it was. A tab's × closes its terminal in the hub,
-/// asking first while its program runs; the shown one closed, the tab left is shown.
+/// asking first while a program runs in it (the hub's `busy`), naming it; at a prompt, or once
+/// its program ended, it asks nothing. The shown one closed, the tab left is shown.
 #[test]
 fn the_drawers_tabs_open_terminals_and_switch_between_them() {
     let s = Scratch::new();
@@ -718,48 +720,80 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
         tabs(d, 3, 0)?;
         line(d, "^bir$")?;
 
-        // The third tab's ×: its program runs, so the drawer asks first; "Vazgeç" keeps it.
+        // The third tab's ×: at its prompt only the shell is in it, so it closes, no question.
         let close = |i: usize| {
             format!("document.querySelectorAll('#tabs [data-close]')[{i}].click(); return true;")
         };
         let asked = "return [document.getElementById('ask').hidden, \
              document.getElementById('ask-text').textContent, document.activeElement.id];";
+        let wait = |what: &str, until: &str| {
+            d.call(
+                "island.wait_for",
+                json!({"island": "term", "timeout_ms": WAIT_MS, "until": until}),
+            )
+            .map_err(|e| format!("waiting for {what}: {e}"))
+        };
         in_term(d, &close(2))?;
+        tabs(d, 2, 0)?;
+        assert_eq!(
+            in_term(d, asked)?[0],
+            json!(true),
+            "no question at a prompt"
+        );
+        // `cat` in the shown one: it runs once it prints back what is typed (the terminal's
+        // echo is the first line). Its × asks first, naming it; "Vazgeç" keeps it.
+        run(d, "cat")?;
+        run(d, "merhaba")?;
+        wait(
+            "cat to print it back",
+            &format!(
+                "const s = (() => {{ {TEXT_JS} }})(); \
+                 return s.split('\\n').filter((l) => l.trim() === 'merhaba').length >= 2 ? true : null;"
+            ),
+        )?;
+        let question = "return document.getElementById('ask').hidden ? null : true;";
+        in_term(d, &close(0))?;
+        wait("the question", question)?;
         assert_eq!(
             in_term(d, asked)?,
             json!([
                 false,
-                "sh terminalinde program çalışıyor. Kapatılsın mı?",
+                "sh terminalinde cat çalışıyor. Kapatılsın mı?",
                 "ask-no"
             ])
         );
         look(d, &dir, "term-10-close-asks.png", true)?;
         in_term(d, "document.getElementById('ask-no').click(); return true;")?;
         assert_eq!(in_term(d, asked)?[0], json!(true));
-        tabs(d, 3, 0)?;
-        // Again, "Kapat": the hub closes it; the shown tab stays shown.
-        in_term(d, &close(2))?;
+        tabs(d, 2, 0)?;
+        // Again, "Kapat": the hub closes it; the tab left is shown, as it was.
+        in_term(d, &close(0))?;
+        wait("the question again", question)?;
         in_term(
             d,
             "document.getElementById('ask-yes').click(); return true;",
         )?;
-        tabs(d, 2, 0)?;
+        tabs(d, 1, 0)?;
+        line(d, "^iki$")?;
         // The shown terminal's program ends: its tab says so, and its × closes it without a
-        // question; the tab left is shown, as it was.
+        // question; with no tab left, a new terminal is shown.
         run(d, "exit")?;
-        d.call(
-            "island.wait_for",
-            json!({"island": "term", "timeout_ms": WAIT_MS,
-                   "until": "return document.querySelector('#tabs [aria-selected=true] .sr-only') ? true : null;"}),
+        wait(
+            "its tab to say it ended",
+            "return document.querySelector('#tabs [aria-selected=true] .sr-only') ? true : null;",
         )?;
         in_term(d, &close(0))?;
+        wait(
+            "a new terminal in its place",
+            "const t = document.querySelectorAll('#tabs [role=tab][data-term]'); \
+             return t.length === 1 && !t[0].querySelector('.sr-only') ? true : null;",
+        )?;
         assert_eq!(
             in_term(d, asked)?[0],
             json!(true),
             "no question for an ended one"
         );
-        tabs(d, 1, 0)?;
-        line(d, "^iki$")?;
+        shows(d, "$")?;
         Ok(())
     });
 }

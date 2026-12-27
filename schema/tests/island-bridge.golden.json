@@ -529,7 +529,14 @@
     },
     "term.close": {
       "b": {
-        "term": "t2"
+        "term": "t2",
+        "sure": true
+      }
+    },
+    "term.ask": {
+      "b": {
+        "term": "t2",
+        "program": "vim"
       }
     },
     "test.query": {

@@ -19,7 +19,8 @@
 //! - Tabs ([`tabs`]): one per terminal of the hub's the drawer can show (the user's, a
 //!   sign-in's), the shown one selected; the page says `term.pick {term}` for a tab,
 //!   `term.new` for a new terminal ("+", ⌃⇧`) and `term.close {term}` for a tab's ×, which
-//!   closes the terminal in the hub (the page asks first while its program runs). The tabs are
+//!   closes the terminal in the hub; while another program than the terminal's own runs in it
+//!   (term.list `busy`, or where the hub does not say), `term.ask` asks first. The tabs are
 //!   the hub's list, so a window opened again has them back.
 
 use std::sync::OnceLock;
@@ -277,6 +278,34 @@ pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
     Envelope::event("term.tabs", Some(b))
 }
 
+/// `term.ask` for closing `term` while its program runs, from a `term.list` answer read just
+/// now: none once the program has ended or when only the terminal's own program is in its
+/// foreground (`busy` false). Where the hub does not say (`busy` absent: Windows), or the list
+/// could not be read, it asks; it names the foreground program when the hub gives it.
+fn asks(list: Option<&Value>, term: &str) -> Option<Envelope> {
+    let row = list.and_then(|l| {
+        l["terms"]
+            .as_array()?
+            .iter()
+            .find(|t| t["term"] == term)
+            .cloned()
+    });
+    if let Some(row) = &row
+        && (row.get("exit").is_some_and(|e| !e.is_null()) || row["busy"] == false)
+    {
+        return None;
+    }
+    if list.is_some() && row.is_none() {
+        // Not the hub's any more: closing it is a no-op.
+        return None;
+    }
+    let mut b = json!({ "term": term });
+    if let Some(program) = row.as_ref().and_then(|r| r["program"].as_str()) {
+        b["program"] = json!(program.chars().take(64).collect::<String>());
+    }
+    Some(Envelope::event("term.ask", Some(b)))
+}
+
 /// The first tab of a `term.list` answer ([`tabs`]) other than `but`: what the drawer shows
 /// after the shown tab was closed.
 fn first_tab(list: &Value, but: &str) -> Option<String> {
@@ -429,6 +458,16 @@ pub async fn run(
                         "term.new" => show = Some(Show::New),
                         "term.close" => {
                             if let Some(t) = b["term"].as_str() {
+                                if b["sure"] != true {
+                                    // Asked again now: a program may have started or ended since.
+                                    let list = app.hub().call_raw("term.list", json!({})).await;
+                                    if let Some(ask) = asks(list.ok().as_ref(), t) {
+                                        if !send(vec![ask]) {
+                                            break;
+                                        }
+                                        continue;
+                                    }
+                                }
                                 let _ = app.hub().call_raw("term.close", json!({ "term": t })).await;
                                 if term.as_ref().is_some_and(|(shown, _)| shown == t) {
                                     // The shown one: the first tab left, else a new terminal.
@@ -678,6 +717,40 @@ mod tests {
         assert_eq!(first_tab(&json!({"terms": []}), "t1"), None);
     }
 
+    /// Closing a tab asks only while another program than the terminal's own runs in it, as
+    /// the hub says just now, naming it when the hub does; where the hub does not say (Windows)
+    /// or could not be asked, it asks; an ended one, or one the hub no longer has, closes.
+    #[test]
+    fn closing_asks_only_while_another_program_runs() {
+        let list = json!({"terms": [
+            {"term": "t1", "purpose": "user", "busy": false},
+            {"term": "t2", "purpose": "user", "busy": true, "program": "vim"},
+            {"term": "t3", "purpose": "user", "busy": true},
+            {"term": "t4", "purpose": "user"},
+            {"term": "t5", "purpose": "user", "exit": {"code": 0}},
+            {"term": "t6", "purpose": "user", "busy": true, "program": "p".repeat(80)},
+        ]});
+        let asked = |t: &str| asks(Some(&list), t).map(|e| (e.t, e.b.unwrap()));
+        assert_eq!(asked("t1"), None, "at its prompt");
+        let ask = |b: Value| Some(("term.ask".to_string(), b));
+        assert_eq!(asked("t2"), ask(json!({"term": "t2", "program": "vim"})));
+        assert_eq!(asked("t3"), ask(json!({"term": "t3"})), "no name");
+        assert_eq!(
+            asked("t4"),
+            ask(json!({"term": "t4"})),
+            "the hub does not say"
+        );
+        assert_eq!(asked("t5"), None, "ended");
+        assert_eq!(asked("t9"), None, "not the hub's");
+        let long = asks(Some(&list), "t6").unwrap().b.unwrap();
+        assert_eq!(long["program"].as_str().unwrap().chars().count(), 64);
+        assert_eq!(
+            asks(None, "t1").map(|e| e.b.unwrap()),
+            Some(json!({"term": "t1"})),
+            "no list: it asks"
+        );
+    }
+
     /// A terminal that did not open says why when the hub's reason is one the page words: no
     /// Claude Code to sign in with, and the command that installs it. Any other error is the
     /// plain failed state.
@@ -858,6 +931,8 @@ mod tests {
             "The terminal did not open. Press Enter for a new terminal.",
             "Claude Code bu bilgisayarda kurulu değil; giriş onunla yapılıyor.",
             "Claude Code is not installed on this computer; signing in runs it.",
+            "terminalinde ${p} çalışıyor. Kapatılsın mı?",
+            "${p} is running in the ${t} terminal. Close it?",
         ] {
             assert!(js.contains(w), "{w}");
         }
