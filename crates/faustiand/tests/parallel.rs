@@ -1,5 +1,6 @@
 //! An account's agents at work at once are as many as the limit registry's
-//! `accounts.parallelPerAccount` allows (plan/18; no limit by default): a start past it is
+//! `accounts.parallelPerAccount` allows (plan/18; no limit by default, so a hub where it was
+//! never set starts agents as it did before the limit): a start past it is
 //! refused, saying the account and its limit, and nothing is made; another account's start is
 //! not; one of its agents that finishes its turn, or is closed, frees its place; the limit
 //! changes at once. Only the stand-in agent, in a scratch data root: no real `claude`.
@@ -93,6 +94,22 @@ async fn an_accounts_agents_at_work_at_once_are_as_many_as_its_limit_allows() {
     let root = Root::from_flag(dir.path().join("h"));
     let c = HubClient::connect(opts(&root)).await.unwrap();
 
+    // Never set (plan/18: no limit), starts are as they were before the limit: an account's
+    // agents start however many of them are at work.
+    let mut held = Vec::new();
+    for folder in ["no-answer-1", "no-answer-2"] {
+        held.push(start(&c, "claude", &dir.path().join(folder)).await.unwrap());
+    }
+    let free = start(&c, "claude", &dir.path().join("a"))
+        .await
+        .expect("no limit when none is set");
+    until_state(&c, &free, "idle").await;
+    for chat in held {
+        c.call_raw("chat.close", json!({"chat": chat, "stop": true}))
+            .await
+            .unwrap();
+    }
+
     // Out of its range: refused, with the range; never clipped.
     let e = c
         .call_raw(
@@ -109,6 +126,7 @@ async fn an_accounts_agents_at_work_at_once_are_as_many_as_its_limit_allows() {
     let held = start(&c, "claude", &dir.path().join("no-answer"))
         .await
         .unwrap();
+    let before = chats(&c).await.len();
     let (message, detail) = start(&c, "claude", &dir.path().join("a"))
         .await
         .expect_err("past the limit");
@@ -122,7 +140,7 @@ async fn an_accounts_agents_at_work_at_once_are_as_many_as_its_limit_allows() {
     );
     assert_eq!(
         chats(&c).await.len(),
-        1,
+        before,
         "nothing made: {:?}",
         chats(&c).await
     );
