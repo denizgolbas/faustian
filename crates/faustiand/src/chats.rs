@@ -55,6 +55,9 @@ pub struct Sub {
 /// A title's length at most, in characters.
 pub const TITLE_MAX: usize = 120;
 
+/// A permission question's detail in a chat's row (what it would run or write), in characters.
+pub const DETAIL_MAX: usize = 400;
+
 /// The longest model id kept (`usage.model`); Claude's are about 30 characters.
 const MODEL_MAX: usize = 100;
 /// A handover's transcript at most, in characters (the files changed come after).
@@ -580,8 +583,10 @@ impl Chat {
         row
     }
 
-    /// The permission question the chat waits on (its latest open one): `{title, item}`, the
-    /// title at most [`TITLE_MAX`] characters. Looked for only while the chat asks.
+    /// The permission question the chat waits on (its latest open one): `{title, item, askedAt,
+    /// detail, toolKind?, options}` (askedAt: the item's time, ms), the title at most [`TITLE_MAX`] characters and the detail at most
+    /// [`DETAIL_MAX`], so that a queue of them (the app's Bekleyenler) answers it from the row.
+    /// Looked for only while the chat asks.
     fn open_permission(&self) -> Option<Value> {
         if self.state != "permission" {
             return None;
@@ -597,7 +602,24 @@ impl Chat {
             .chars()
             .take(TITLE_MAX)
             .collect();
-        Some(json!({"title": title, "item": p["id"]}))
+        let detail: String = p["detail"]
+            .as_str()
+            .unwrap_or("")
+            .chars()
+            .take(DETAIL_MAX)
+            .collect();
+        let options: Vec<Value> = p["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|o| json!({"id": o["id"], "name": o["name"], "kind": o["kind"]}))
+            .collect();
+        let mut row = json!({"title": title, "item": p["id"], "askedAt": p["time"],
+            "detail": detail, "options": options});
+        if let Some(k) = p["toolKind"].as_str() {
+            row["toolKind"] = json!(k);
+        }
+        Some(row)
     }
 
     /// The chat's title: the first line of its first user message, at most [`TITLE_MAX`]
@@ -1298,9 +1320,10 @@ mod tests {
     fn a_row_says_the_permission_question_it_waits_on() {
         let mut c = chat();
         let obj = |v: Value| v.as_object().unwrap().clone();
-        let (_, id) = c.add_item(obj(
-            json!({"kind": "permission", "title": "Run ls", "state": "open"}),
-        ));
+        let (_, id) = c.add_item(obj(json!({"kind": "permission", "title": "Run ls",
+            "detail": "ls -la", "toolKind": "execute", "state": "open",
+            "options": [{"id": "y", "name": "Allow", "kind": "allow_once"},
+                        {"id": "n", "name": "Reject", "kind": "reject_once"}]})));
         assert!(
             c.summary().get("permission").is_none(),
             "only while it asks"
@@ -1308,11 +1331,18 @@ mod tests {
         c.state = "permission".into();
         assert_eq!(
             c.summary()["permission"],
-            json!({"title": "Run ls", "item": id})
+            json!({"title": "Run ls", "item": id, "askedAt": c.items[0]["time"],
+                "detail": "ls -la", "toolKind": "execute",
+                "options": [{"id": "y", "name": "Allow", "kind": "allow_once"},
+                            {"id": "n", "name": "Reject", "kind": "reject_once"}]})
         );
         let typed: faustian_proto::generated::types::ChatSummary =
             serde_json::from_value(c.summary()).unwrap();
-        assert_eq!(typed.permission.unwrap().title, "Run ls");
+        let typed = typed.permission.unwrap();
+        assert_eq!(
+            (typed.title.as_str(), typed.options.unwrap().len()),
+            ("Run ls", 2)
+        );
         c.items[0]["state"] = json!("decided");
         assert!(c.summary().get("permission").is_none(), "answered");
     }

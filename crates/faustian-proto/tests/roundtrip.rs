@@ -549,13 +549,23 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             "queuedFrom": [{}, {"chat": "hub:2", "name": "Chat 2"}]}),
         "a meta whose waiting message has attachments",
     );
-    // A chat waiting on a permission question says which.
+    // A chat waiting on a permission question says which, with enough to answer it from the
+    // row: when it was asked, what it would do and its options.
     let asking = serde_json::json!({"key": "hub:2", "nickname": "Docs", "state": "permission",
-        "waitingPermission": true, "permission": {"title": "Run ls", "item": "i-7"}});
+        "waitingPermission": true, "permission": {"title": "Run ls", "item": "i-7",
+            "askedAt": 1_700_000_000_000_u64, "detail": "ls -la", "toolKind": "execute",
+            "options": [{"id": "y", "name": "Allow", "kind": "allow_once"}]}});
     same::<ChatSummary>(&asking, "a row that asks");
     assert_eq!(
         check_data("chats.list", Some(&serde_json::json!([asking]))),
         ""
+    );
+    let mut bad = asking.clone();
+    bad["permission"]["options"] = serde_json::json!([{"id": "y"}]);
+    assert_ne!(
+        check_data("chats.list", Some(&serde_json::json!([bad]))),
+        "",
+        "an option says its name and kind"
     );
     let mut bad = row.clone();
     bad["subagents"] = serde_json::json!(-1);

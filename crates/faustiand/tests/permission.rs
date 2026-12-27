@@ -135,9 +135,12 @@ async fn a_permission_question_is_an_item_answered_by_permission_answer() {
             .unwrap()
     };
     let r = row(a.call_raw("chats.list", json!({})).await.unwrap());
+    // Enough to answer it from the row (the app's Bekleyenler): what it would do, its
+    // options and when it was asked.
     assert_eq!(
         r["permission"],
-        json!({"title": "touch a file", "item": item})
+        json!({"title": "touch a file", "item": item, "askedAt": q["time"],
+            "detail": "/tmp/stub-file", "toolKind": "edit", "options": q["options"]})
     );
     let wrong = a
         .call_raw(
