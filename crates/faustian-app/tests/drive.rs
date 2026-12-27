@@ -2431,6 +2431,13 @@ fn a_chat_shown_again_is_drawn_where_it_was_left() {
                    room: l.scrollHeight - l.clientHeight, \
                    open: !!document.querySelector('.thought.open')}) : null;"}),
         )?;
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("chat-shown-again.png")}),
+            )?;
+        }
         let at: Value = serde_json::from_str(at["text"].as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {at}"))?;
         assert!(
