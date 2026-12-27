@@ -19,5 +19,6 @@
   {"op": "item.setStatus", "args": {"item": "ee0002", "status": "accepted"}},
   {"op": "item.setStatus", "args": {"item": "ee0003", "status": "accepted"}},
   {"op": "project.list", "args": {}},
-  {"op": "project.overview", "args": {"depth": 2}}
+  {"op": "project.overview", "args": {"depth": 2}},
+  {"op": "project.snapshot", "args": {}}
 ]
