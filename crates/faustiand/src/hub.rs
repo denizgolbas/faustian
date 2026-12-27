@@ -92,6 +92,8 @@
 //! - `test.emit {chat, n?, text?}` → `{seq, live}`: `n` deltas, each a text op on item 0 adding
 //!   `"<text> <seq>"`; `live` = deltas handed to subscribers
 //! - `test.drop {client}` → `{dropped}`: ends that connection (`welcome.client`) with no `bye`
+//! - `test.limit {key, value?}` → `{key, value}`: sets a row of the limit registry's stand-in
+//!   ([`crate::limits`]; no `value`: back to its default); one out of its range is refused
 //! - `test.renewals` → `{accounts: {<id>: {tries, busy, renewed}}}`: each account's key renewals
 //!   since the hub started ([`renew`])
 //! - `test.wakes` → `{wakes}`: how many times the daemon's loop woke (an idle hub sleeps)
@@ -119,7 +121,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
@@ -415,6 +417,12 @@ pub struct Hub {
     rate_reset: Mutex<Option<(i64, tokio::task::AbortHandle)>>,
     /// Each account's background renewals of its sign-in key ([`renew`]), by account.
     renewals: Mutex<HashMap<String, renew::Renewal>>,
+    /// The limit registry's rows the accounts follow ([`crate::limits`]; its stand-in until the
+    /// registry exists).
+    limits: Mutex<crate::limits::MemLimits>,
+    /// Held from a start's count of its account's agents at work to its chat in the list, while
+    /// `accounts.parallelPerAccount` is set: two starts at once do not both pass the limit.
+    start_gate: Mutex<()>,
     /// Added to the wall clock where rate limits are read against it (ms): 0 but in this file's
     /// tests, whose tokio clock is paused.
     clock_skew: std::sync::atomic::AtomicI64,
@@ -1357,6 +1365,8 @@ impl Hub {
             rate_told: Mutex::new(RateTold::default()),
             rate_reset: Mutex::new(None),
             renewals: Mutex::new(HashMap::new()),
+            limits: Mutex::default(),
+            start_gate: Mutex::new(()),
             clock_skew: std::sync::atomic::AtomicI64::new(0),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
@@ -1443,6 +1453,65 @@ impl Hub {
                 session: Session::new(VecDeque::new()),
             },
         );
+    }
+
+    /// `test.limit`: sets (or, without `value`, resets) a row of the limit registry's stand-in.
+    fn test_limit(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let key = args
+            .get("key")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("test.limit needs key"))?;
+        let mut limits = self.limits.lock().unwrap();
+        let done = match args.get("value").filter(|v| !v.is_null()) {
+            Some(v) => {
+                let v = v
+                    .as_i64()
+                    .ok_or_else(|| bad("test.limit's value is a whole number"))?;
+                limits.set(key, v)
+            }
+            None => limits.reset(key),
+        };
+        done.map_err(|e| bad(e.to_string()))?;
+        Ok(json!({"key": key, "value": crate::limits::LimitSource::get(&*limits, key)}))
+    }
+
+    /// Whether another agent of `account` may start now: refused once as many of its agents are
+    /// at work (starting, in a turn, or asking) as `accounts.parallelPerAccount` allows. While
+    /// the limit is set, the gate it gives is held until the start's chat is in the list.
+    fn within_parallel(&self, account: &str) -> Result<Option<MutexGuard<'_, ()>>, HubError> {
+        let most = crate::limits::parallel_per_account(&*self.limits.lock().unwrap());
+        let most = match most {
+            Ok(Some(most)) => most,
+            Ok(None) => return Ok(None),
+            // A stored value out of its range is not run on: the default (no limit), said.
+            Err(e) => {
+                (self.say)("limits.unread", json!({"error": e.to_string()}));
+                return Ok(None);
+            }
+        };
+        let gate = self.start_gate.lock().unwrap_or_else(|e| e.into_inner());
+        let at_work = self
+            .chats
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|e| e.chat.account == account && !e.chat.closed && at_work_state(e))
+            .count();
+        if at_work >= most {
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "account_parallel_full",
+                    json!({"account": account, "most": most}),
+                    format!(
+                        "{account} has as many agents at work as its limit allows ({most}, \
+                         accounts.parallelPerAccount): start this one once one of them has \
+                         finished, or with another account"
+                    ),
+                ),
+            ));
+        }
+        Ok(Some(gate))
     }
 
     fn test_emit(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
@@ -2105,6 +2174,9 @@ impl Hub {
         })?;
         // Before anything is made: a folder picked wrong leaves nothing behind.
         check_folder(Path::new(folder)).map_err(|n| refused(ErrorCode::BadArgs, n))?;
+        // The account's agents at work, counted again only once this start's chat is in the
+        // list (the gate is held until then).
+        let _gate = self.within_parallel(account)?;
         // Made before the answer, so an accounts.list right after it lists the account
         // (claude_command makes it too, for a session opened later).
         let dir = agent::account_dir(&self.root, account);
@@ -4028,6 +4100,7 @@ impl Handler for Hub {
                 }))
             }
             "test.emit" if self.test_ops => self.test_emit(&args),
+            "test.limit" if self.test_ops => self.test_limit(&args),
             "test.renewals" if self.test_ops => {
                 let all = self.renewals.lock().unwrap();
                 let rows: Map<String, Value> =

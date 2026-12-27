@@ -30,7 +30,8 @@ fn opts(root: &Root) -> HubOpts {
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
             .own_home()
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
-            .env("FAUSTIAN_TEAM_BUSY", "4"),
+            .env("FAUSTIAN_TEAM_BUSY", "4")
+            .env("FAUSTIAN_TEST_OPS", "1"),
     );
     o
 }
@@ -666,5 +667,45 @@ async fn no_agent_starts_an_agent_while_the_user_has_it_off() {
     let r = said(&c, &a, &start_agent(json!({"prompt": "hello again"}))).await;
     started(&r);
     app.close().await;
+    stop(c, &root).await;
+}
+
+/// A team agent is told, with the code and the limit, when its start would be one more of an
+/// account's agents at work than `accounts.parallelPerAccount` allows (the starter, in its
+/// turn, is one of them); another account of its group is not held by it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_agent_is_told_when_an_account_has_as_many_agents_at_work_as_it_may() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("w");
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &work, "hello a").await;
+    std::fs::create_dir_all(root.path().join("accounts").join("claude-home")).unwrap();
+    c.call_raw(
+        "test.limit",
+        json!({"key": "accounts.parallelPerAccount", "value": 1}),
+    )
+    .await
+    .unwrap();
+
+    let r = said(&c, &a, &start_agent(json!({"prompt": "x"}))).await;
+    assert!(refused(&r, "account_parallel_full"), "{r}");
+    assert!(
+        r.contains(
+            "claude has as many agents at work as its limit allows (1, \
+                    accounts.parallelPerAccount)"
+        ),
+        "the account and its limit: {r}"
+    );
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "hello home", "account": "claude-home"})),
+    )
+    .await;
+    assert_eq!(
+        meta(&c, &started(&r)).await["account"],
+        json!("claude-home")
+    );
     stop(c, &root).await;
 }

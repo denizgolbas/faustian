@@ -979,6 +979,7 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "nickname_taken",
         "worktree_no_repo",
         "worktree_failed",
+        "account_parallel_full",
     ] {
         assert!(start.description.contains(code), "{code}");
     }
