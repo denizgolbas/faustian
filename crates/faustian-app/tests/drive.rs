@@ -11016,3 +11016,98 @@ fn the_top_bars_gear_asks_the_shell_for_its_settings_page() {
     })();
     r.end(steps, "quit");
 }
+
+/// A window under 960 px wide has design/'s narrow rail (`assets/shell/rail.css`): a 56 px strip
+/// with "+ Yeni ajan" as its +, the places as their icons (their words are their names), each chat
+/// as its avatar with its state's dot, and the chat beside it. A click in its search widens it
+/// again while the search has focus. At 960 px and over the rail is as wide as before, with its
+/// words, and no dot.
+#[test]
+fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "bir")?;
+        drawn(&r, "echo: bir")?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let was = r.call("window.place", json!({}))?;
+        let rail = |w: f64| -> Result<Value, String> {
+            r.call("window.resize", json!({"w": w, "h": 700.0}))?;
+            // A resize changes no element: the width is read again until it is the new one.
+            for _ in 0..500 {
+                if shell("return innerWidth;")?
+                    .as_f64()
+                    .is_some_and(|x| (x - w).abs() < 1.0)
+                {
+                    break;
+                }
+            }
+            // The page draws the rail again as the window crosses 960 px.
+            for _ in 0..500 {
+                let seen = shell(
+                    "const c = document.querySelector('#root .ajan .inbox'); \
+                     const p = [...c.querySelectorAll('.fa-place')]; const d = c.querySelector('.it .fa-rdot'); \
+                     return { w: Math.round(c.getBoundingClientRect().width), \
+                       chat: Math.round(document.querySelector('#root .ajan .panel.chat').getBoundingClientRect().left), \
+                       words: p.map((x) => getComputedStyle(x.querySelector('span')).display !== 'none'), \
+                       names: p.map((x) => x.getAttribute('aria-label')), \
+                       dot: d ? getComputedStyle(d).display + ' ' + d.className : null, \
+                       row: (c.querySelector('.it') || {}).title || null };",
+                )?;
+                let narrow = w < 960.0;
+                if seen["names"][0].is_string() == narrow {
+                    return Ok(seen);
+                }
+            }
+            Err(format!("the rail was not drawn again at {w} px"))
+        };
+        let t = r.seq()?;
+        let narrow = rail(900.0)?;
+        assert_eq!(narrow["w"], 56, "{narrow}");
+        assert!(narrow["chat"].as_i64().is_some_and(|x| x < 90), "{narrow}");
+        // The chat island goes where the page has its column now, beside the strip.
+        let mut at = t;
+        loop {
+            let got = r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 20000}),
+            )?;
+            if got["event"]["data"]["slot"]["x"]
+                .as_f64()
+                .is_some_and(|x| x < 90.0)
+            {
+                break;
+            }
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+        }
+        assert_eq!(narrow["words"], json!([false, false, false]), "{narrow}");
+        assert_eq!(
+            narrow["names"],
+            json!(["Ajanlar", "Projeler", "Geçmiş"]),
+            "{narrow}"
+        );
+        assert_eq!(narrow["dot"], "block fa-rdot dot done", "{narrow}");
+        assert_eq!(narrow["row"], "Sohbet 1 · ✓ Bitti", "{narrow}");
+        // Its search widens it while it has focus.
+        let wide = shell(
+            "document.querySelector('#root .ajan .search input').focus(); \
+             return Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width);",
+        )?;
+        assert_eq!(wide, 240, "the rail with its search in use");
+        let back = shell(
+            "document.querySelector('#root .ajan .search input').blur(); \
+             return Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width);",
+        )?;
+        assert_eq!(back, 56, "the rail once its search is left");
+        let wide = rail(1000.0)?;
+        assert_eq!(wide["w"], 240, "{wide}");
+        assert_eq!(wide["words"], json!([true, true, true]), "{wide}");
+        assert_eq!(wide["dot"], "none fa-rdot dot done", "{wide}");
+        assert_eq!(wide["row"], Value::Null, "{wide}");
+        r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}

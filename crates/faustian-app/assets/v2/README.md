@@ -211,3 +211,7 @@ again. v2 itself (`main`) is not touched.
   draws them from the shell pane's `areaData.settings` (the reach setting, `reachSet {reach}`,
   and the pairs always allowed, `reachUnlink {chats}`); Escape goes back to the chats, and the
   rail's "Ajanlar" is not marked while they show. v2 had no settings page in the agents area.
+- `areas/ajanlar.js`, the narrow rail (the app's own `assets/shell/rail.css`, under 960 px): each
+  chat row also has a dot for its state (`.fa-rdot`, shown only in the narrow rail beside the
+  avatar), and the rail gets `fa-wide` while its search has focus or a query, or a row's menu is
+  open, so the rail is wide again then. v2's rail went to a row above the chat under 900 px.

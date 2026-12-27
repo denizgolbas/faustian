@@ -1,0 +1,58 @@
+/* The narrow rail (design/README.md: "Pencere 960 px'ten darsa kendiliğinden dar olur"; design/ui.css
+   `.rail.mini`, `--h-rail-collapsed` 56 px; app/shell.js rail({mini})). Under 960 px the rail is a
+   56 px strip: "+ Yeni ajan" as its +, the places as their icons, each chat as its avatar with a
+   dot for its state (`.fa-rdot`, ajanlar.js `inboxItem`), the accounts' use as its icon and the hub
+   as its dot. Their words are each one's name and title then (ajanlar.js `narrowRail`), and come
+   back at 960 px and over.
+   It replaces v2's rail as a row above the rest under 900 px. While its search has focus or a
+   query, or a row's menu is open, the rail is wide again: the chat islands lie over the columns
+   beside it, so nothing of the rail can be drawn over them. */
+@media (max-width: 959.98px) {
+  body .ajanlar.ajan { grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px) 440px; height: auto; }
+  body .ajanlar.ajan.fa-panes, body .fa-nochat .ajanlar.ajan, body .ajanlar.ajan.fa-sxpage,
+  body .ajanlar.ajan.fa-acpage, body .ajanlar.ajan.fa-pjpage { grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
+  body .ajanlar.ajan:has(.inbox.fa-wide) { grid-template-columns: 240px minmax(0, 1fr); }
+  body .ajanlar.ajan .inbox { max-height: none; }
+
+  /* The words go; each one's name and title say them (ajanlar.js). */
+  body .ajanlar.ajan .inbox:not(.fa-wide) :is(.fa-place > span, .it > .grow, .fa-u > :not(svg), .fa-hub > .ell, .fold > :not(.chev)) { display: none; }
+
+  /* "+ Yeni ajan ⌘N" as design/'s + (its words stay its name). */
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fa-rail-top { margin: 8px 6px 0; justify-content: center; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fa-rail-top .fa-new { flex: none; width: 40px; height: 32px; padding: 0; justify-content: center; font-size: 0; color: transparent; position: relative; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fa-rail-top .fa-new::before { content: "+"; font-size: 18px; font-weight: 500; line-height: 1; color: var(--tx); }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fa-rail-top .fa-new .k { display: none; }
+
+  /* The search as its glass; a click in it (or ⌘⌥J) widens the rail. */
+  body .ajanlar.ajan .inbox:not(.fa-wide) .searchrow { margin: 6px 6px 4px; justify-content: center; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .search { flex: none; width: 40px; padding: 0; justify-content: center; position: relative; cursor: text; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .search input { position: absolute; inset: 0; opacity: 0; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .search .kbd { display: none; }
+
+  /* The places as their icons. */
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fa-places { padding: 0 6px 6px; align-items: center; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fa-place { width: 40px; height: 32px; padding: 0; justify-content: center; position: relative; }
+
+  /* Each chat as its avatar and its state's dot; a project's name as a thin line. */
+  body .ajanlar.ajan .inbox:not(.fa-wide) .grp { height: 1px; padding: 0; margin: 6px 12px; background: var(--line); }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .grp > * { display: none; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .it { margin: 1px 6px; padding: 5px 0; grid-template-columns: 100%; justify-items: center; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .it.kid { margin-left: 6px; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .it.on::before { left: -6px; top: 8px; bottom: 8px; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .it .av { width: 28px; height: 28px; border-radius: 8px; font-size: 11px; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .it .av .tool, body .ajanlar.ajan .inbox:not(.fa-wide) .it .star,
+  body .ajanlar.ajan .inbox:not(.fa-wide) .it .x, body .ajanlar.ajan .inbox:not(.fa-wide) .it:hover .x { display: none; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .it .fa-rdot { display: inline-block; position: absolute; right: 2px; bottom: 3px; box-shadow: 0 0 0 2px var(--bg1); }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fold, body .ajanlar.ajan .inbox:not(.fa-wide) .fold.own { margin: 0 6px 2px; width: calc(100% - 12px); padding: 3px 0; justify-content: center; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .empty, body .ajanlar.ajan .inbox:not(.fa-wide) .fa-nochat { display: none; }
+
+  /* The foot: the accounts' use as its icon (the first account's), the hub as its dot. */
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fa-rail-foot { padding: 8px 6px 10px; align-items: center; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fa-use { margin: 0; padding: 6px 12px; align-items: center; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fa-u { display: flex; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fa-u + .fa-u { display: none; }
+  body .ajanlar.ajan .inbox:not(.fa-wide) .fa-hub { justify-content: center; }
+}
+/* The row's state as a dot, shown by the narrow rail only. */
+.ajanlar.ajan .it .fa-rdot { display: none; }
+.ajanlar.ajan .it .fa-rdot.done { background: var(--ok); }
