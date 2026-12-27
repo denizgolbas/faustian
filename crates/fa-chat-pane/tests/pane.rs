@@ -486,9 +486,11 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
         // and drawn again once (macOS 15's WebKit keeps a marked notice's old style).
         "fa-failed",
         "restyle(n)",
-        // The work mode only with a mode offered; the menu's auto approval left out.
+        // The work mode only with a mode offered or the auto approval on; turning that on asks
+        // first, in a dialog of the shim's.
         "fa-no-mode",
-        "fa-left-out",
+        "fa-confirm",
+        "confirmed: \"yes\"",
     ] {
         assert!(COMPAT_JS.contains(t), "{t}");
     }
@@ -541,6 +543,66 @@ fn a_permission_decision_becomes_permission_answer() {
             args: json!({ "chat": CHAT, "item": "perm-1", "option": "allow_once" }),
             tag: None
         }]
+    );
+}
+
+/// Faustian's "İzinleri otomatik onayla" (the work mode menu): off goes as it is; on goes with
+/// `confirmed: "yes"` only as the page confirmed it with the user (the hub refuses it without).
+/// A question the hub answered by itself is drawn decided "Otomatik onaylandı" (v2's
+/// `autoApproved`), not as the user's choice.
+#[test]
+fn the_auto_approval_goes_to_the_hub_as_confirmed_and_its_answers_say_so() {
+    use fa_chat_pane::pane::page_item;
+    let mut pane = ChatPane::new(CHAT);
+    let set = |pane: &mut ChatPane, b: Value| {
+        let out = pane.on_page(&Envelope::event("chat.autoApprove", Some(b)));
+        calls(&out).into_iter().cloned().collect::<Vec<_>>()
+    };
+    let call = |args: Value| Call {
+        op: "chat.autoApprove",
+        args,
+        tag: None,
+    };
+    assert_eq!(
+        set(&mut pane, json!({ "on": true, "confirmed": "yes" })),
+        vec![call(
+            json!({ "chat": CHAT, "on": true, "confirmed": "yes" })
+        )]
+    );
+    // Not confirmed: sent so, and the hub asks for it.
+    assert_eq!(
+        set(&mut pane, json!({ "on": true, "confirmed": "sure" })),
+        vec![call(json!({ "chat": CHAT, "on": true }))]
+    );
+    assert_eq!(
+        set(&mut pane, json!({ "on": false, "confirmed": "yes" })),
+        vec![call(json!({ "chat": CHAT, "on": false }))]
+    );
+    assert!(set(&mut pane, json!({ "on": "yes" })).is_empty());
+
+    let options = json!([
+        { "id": "allow", "name": "Allow", "kind": "allow_once" },
+        { "id": "reject", "name": "Reject", "kind": "reject_once" }
+    ]);
+    let mut auto = json!({ "id": "p1", "n": 1, "rev": 1, "kind": "permission", "title": "Run ls",
+        "options": options, "state": "decided", "chosenId": "allow", "decision": "allow_once",
+        "decidedBy": "auto" });
+    let card = page_item(&auto);
+    assert_eq!(
+        (&card["decision"], &card["decisionKey"]),
+        (&json!("Otomatik onaylandı"), &json!("autoApproved"))
+    );
+    auto["decidedBy"] = json!("you");
+    assert_eq!(page_item(&auto)["decisionKey"], "allowOnce");
+    // Each change is a line in the chat, in v2's words.
+    use fa_chat_pane::{notice::words_in, outcome::Lang};
+    assert_eq!(
+        words_in(Lang::Tr, "auto_approve_on", &json!({})).as_deref(),
+        Some("Bu sohbette izin istekleri artık otomatik onaylanıyor (bir kez izin ver).")
+    );
+    assert_eq!(
+        words_in(Lang::Tr, "auto_approve_off", &json!({})).as_deref(),
+        Some("Bu sohbette izin istekleri yeniden soruluyor.")
     );
 }
 

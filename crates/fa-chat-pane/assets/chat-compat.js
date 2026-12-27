@@ -15,7 +15,9 @@
 //         | "handover" | "restart" | "mcpRefresh" | "openHandedFrom" | "openFrom"}  the row of
 //                                    the same name
 //   {type:"option", id, value}       chat.option {key: id, value}
-//   {type:"autoApprove"}             chat.autoApprove {on}, the opposite of what the page shows
+//   {type:"autoApprove"}             chat.autoApprove {on}, the opposite of what the page shows;
+//                                    on only after the page asked the user (a dialog of its own:
+//                                    "Otomatik onayla" or "Vazgeç"), then with confirmed: "yes"
 //   {type:"copy", text}              nothing: the shim writes the text to the clipboard itself
 //                                    (v2's copy buttons and Cmd+C on selected chat text)
 //   {type:"openLink", how:"copy"}    the same with the link
@@ -225,6 +227,54 @@
   const dropped = new Set();
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number.isInteger(n) ? n : hi));
   const deliver = (data) => window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin }));
+  // Faustian's automatic approval lets the agent act without asking: turning it on asks first,
+  // in a dialog over the page (Escape or "Vazgeç": no). Whether the user said yes.
+  const askAutoApprove = () => new Promise((resolve) => {
+    const W = (window.STR && window.STR.lang) === "en"
+      ? {
+          title: "Approve permissions automatically?",
+          text: "This chat's agent will run commands and change files without asking you: Faustian answers \"allow once\" to every permission question. You can turn it off from the mode menu at any time.",
+          yes: "Approve automatically",
+          no: "Cancel",
+        }
+      : {
+          title: "İzinler otomatik onaylansın mı?",
+          text: "Bu sohbetin ajanı sana sormadan komut çalıştıracak ve dosyaları değiştirecek: Faustian her izin sorusuna \"bir kez izin ver\" diyecek. Kip menüsünden istediğin an kapatabilirsin.",
+          yes: "Otomatik onayla",
+          no: "Vazgeç",
+        };
+    const d = document.createElement("dialog");
+    d.className = "fa-confirm";
+    d.setAttribute("aria-labelledby", "fa-confirm-title");
+    d.setAttribute("aria-describedby", "fa-confirm-text");
+    const h = document.createElement("h2");
+    h.id = "fa-confirm-title";
+    h.textContent = W.title;
+    const p = document.createElement("p");
+    p.id = "fa-confirm-text";
+    p.textContent = W.text;
+    const row = document.createElement("div");
+    row.className = "fa-confirm-btns";
+    const button = (text, cls, value) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = cls;
+      b.dataset.answer = value;
+      b.textContent = text;
+      b.addEventListener("click", () => d.close(value));
+      return b;
+    };
+    const no = button(W.no, "btn", "no");
+    row.append(no, button(W.yes, "btn pri", "yes"));
+    d.append(h, p, row);
+    d.addEventListener("close", () => {
+      d.remove();
+      resolve(d.returnValue === "yes");
+    });
+    document.body.append(d);
+    d.showModal();
+    no.focus();
+  });
   const same = {
     rendered: (m) => ({ items: m.items, drawn: m.drawn, ms: m.ms }),
     // Where the log is scrolled to and what is opened, for the chat's next page (the pane keeps
@@ -307,7 +357,8 @@
         B.send("chat.option", { key: String(m.id), value: m.value });
         return;
       case "autoApprove":
-        B.send("chat.autoApprove", { on: !autoApprove });
+        if (autoApprove) B.send("chat.autoApprove", { on: false });
+        else askAutoApprove().then((yes) => yes && B.send("chat.autoApprove", { on: true, confirmed: "yes" }));
         return;
       case "earlier":
         B.request("chat.fetchEarlier", { before: String(m.before), count: clamp(m.n, 1, 200) }, 30000).then(
@@ -457,20 +508,10 @@
   // Until the app has its own, the right click is the web view's (the system's menu: copy the
   // selection, look it up). Caught at the window before chat-clip's listener on the document.
   window.addEventListener("contextmenu", (e) => e.stopPropagation(), true);
-  // The work mode button only when the chat's agent offers a mode (none before it runs), the
-  // commands button only when it named commands; the mode menu's "Faustian" section (auto
-  // approval: no hub op for it yet) left out.
+  // The work mode button only when the chat's agent offers a mode (none before it runs) or
+  // Faustian's automatic approval is on (the button says so, and its menu turns it off), the
+  // commands button only when it named commands.
   document.documentElement.classList.add("fa-no-mode", "fa-no-commands");
-  const menuEl = document.getElementById("menu");
-  if (menuEl) {
-    new MutationObserver(() => {
-      let out = false;
-      for (const n of menuEl.children) {
-        if (n.tagName === "H6") out = n.textContent.trim() === "Faustian";
-        if (out && !n.classList.contains("fa-left-out")) n.classList.add("fa-left-out");
-      }
-    }).observe(menuEl, { childList: true });
-  }
   // A streaming turn sends an update for each piece of the agent's answer (tens a second), and
   // v2 paints the whole growing message again for each one (its markdown, its copy buttons) with
   // the bar, then the page's watchers run: the web view's memory grew by megabytes a turn and was
@@ -502,7 +543,7 @@
     if (b.meta) {
       autoApprove = !!b.meta.autoApprove;
       const options = Array.isArray(b.meta.options) ? b.meta.options : [];
-      document.documentElement.classList.toggle("fa-no-mode", !options.some((o) => o && o.category === "mode"));
+      document.documentElement.classList.toggle("fa-no-mode", !autoApprove && !options.some((o) => o && o.category === "mode"));
       const commands = Array.isArray(b.meta.commands) ? b.meta.commands : [];
       document.documentElement.classList.toggle("fa-no-commands", commands.length === 0);
       failed = b.meta.state === "failed";

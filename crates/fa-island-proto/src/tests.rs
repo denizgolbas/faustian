@@ -322,6 +322,16 @@ fn the_catalogue_checks_what_the_session_lets_through() {
     );
     assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_OPEN_HANDED_FROM));
     assert!(message(t::CHAT_OPEN_HANDED_FROM).is_some_and(|m| m.dir.page_sends() && !m.req));
+    // Faustian's automatic approval, on as the page confirmed it.
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"chat.autoApprove","b":{"on":true,"confirmed":"yes"}}"#,
+        now,
+    );
+    assert!(
+        matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_AUTO_APPROVE
+        && e.b.as_ref().is_some_and(|b| b["confirmed"] == "yes"))
+    );
     // A reach card's "Sohbeti aç": the card it is on.
     let r = b.receive(
         FROM_CHAT,

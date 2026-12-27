@@ -480,6 +480,14 @@ pub fn page_item(item: &Value) -> Value {
     }
     let (decision, key) = match item["state"].as_str() {
         None => (None, None),
+        // Answered by the chat's automatic approval: v2's "Otomatik onaylandı".
+        Some("decided") if item["decidedBy"] == "auto" => {
+            let said = match lang {
+                outcome::Lang::Tr => "Otomatik onaylandı",
+                outcome::Lang::En => "Approved automatically",
+            };
+            (Some(json!(said)), Some(json!("autoApproved")))
+        }
         Some("decided") => {
             let chosen = options.iter().find(|o| o["id"] == item["chosenId"]);
             let label = chosen
@@ -866,6 +874,22 @@ impl ChatPane {
                     tag: None,
                 })],
                 _ => vec![],
+            },
+            // Faustian's "İzinleri otomatik onayla" in the work mode menu (`chat.autoApprove`):
+            // on only as the page confirmed it with the user, which the hub checks again.
+            "chat.autoApprove" => match b["on"].as_bool() {
+                Some(on) => {
+                    let mut args = json!({ "chat": self.chat, "on": on });
+                    if on && b["confirmed"] == "yes" {
+                        args["confirmed"] = json!("yes");
+                    }
+                    vec![Out::Hub(Call {
+                        op: "chat.autoApprove",
+                        args,
+                        tag: None,
+                    })]
+                }
+                None => vec![],
             },
             "chat.decide" => match (b["item"].as_str(), b["option"].as_str()) {
                 (Some(item), Some(option)) => vec![Out::Hub(Call {

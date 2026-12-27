@@ -139,6 +139,11 @@ pub struct Chat {
     /// (`crate::hub`'s `reach_ask`): while one is, an idle chat's state is `permission`. Not
     /// saved: a card open when the hub ended is refused when it starts again.
     pub asking: usize,
+    /// The user turned on its automatic approval (`chat.autoApprove`, the app's only): the hub
+    /// answers its agent's permission questions "allow once" itself. Off when it starts, never
+    /// passed on to a chat it starts or hands over to, and not saved: after the hub starts again
+    /// it is off.
+    pub auto_approve: bool,
     /// Its agent's settings ([`crate::options`] rows); none while no agent runs.
     pub options: Vec<Value>,
     /// How its last turn ended: "done", "interrupted" or "limit" (none before one, or when it
@@ -224,6 +229,7 @@ impl Chat {
             starred: false,
             important: false,
             team: false,
+            auto_approve: false,
             asking: 0,
             options: Vec::new(),
             stop: None,
@@ -336,6 +342,10 @@ impl Chat {
         });
         if let Some(t) = &self.agent_title {
             m["agentTitle"] = json!(t);
+        }
+        // Said only while on: the page marks the chat ("Otomatik onay").
+        if self.auto_approve {
+            m["autoApprove"] = json!(true);
         }
         if self.queued_attachments.iter().any(|a| !a.is_empty()) {
             let counts: Vec<usize> = (0..self.queued.len())
@@ -503,6 +513,17 @@ impl Chat {
         }
     }
 
+    /// Turns its automatic approval on or off (a delta with the meta when it changed); whether
+    /// it changed.
+    pub fn set_auto_approve(&mut self, on: bool) -> bool {
+        if self.auto_approve == on {
+            return false;
+        }
+        self.auto_approve = on;
+        self.meta_changed();
+        true
+    }
+
     /// Whether its agent takes a message into the running turn now (a delta with the meta when
     /// it changed).
     pub fn set_can_steer(&mut self, can: bool) {
@@ -523,7 +544,7 @@ impl Chat {
             "folder": self.folder,
             "state": self.state,
             "waitingPermission": self.state == "permission",
-            "autoApprove": false,
+            "autoApprove": self.auto_approve,
             "sleeping": self.asleep && self.state == "idle",
             "starred": self.starred,
             "important": self.important,
