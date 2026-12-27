@@ -1696,6 +1696,9 @@ pub struct ItemsCreateArgs {
     /// Create them as drafts (always so for a planner).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<bool>,
+    /// Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
 }
 
 /// `items.update` arguments.
@@ -1974,6 +1977,9 @@ pub struct ItemDeleteArgs {
     #[serde(rename = "withChildren")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub with_children: Option<bool>,
+    /// Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
 }
 
 /// `item.accept` arguments.
@@ -4697,6 +4703,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "parent", kind: "string", required: false, cli: false, description: "The item to create them under (your own by default; the goal for the user)." },
             ArgInfo { name: "items", kind: "array", required: true, cli: false, description: "Items: { title, description?, criteria?: [text], size?: S|M|L, flags?: [word], after?: [title or id], children?: [items] }." },
             ArgInfo { name: "draft", kind: "boolean", required: false, cli: false, description: "Create them as drafts (always so for a planner)." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there." },
         ],
         has_data: false,
     },
@@ -5067,6 +5074,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
             ArgInfo { name: "withChildren", kind: "boolean", required: false, cli: false, description: "Delete the items under it too." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there." },
         ],
         has_data: false,
     },

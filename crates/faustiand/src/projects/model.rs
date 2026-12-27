@@ -322,6 +322,90 @@ pub fn blockers(items: &Items, item: &Item, deps_need: &str) -> Vec<String> {
         .collect()
 }
 
+/// v2's id alphabet: base32 without i, l, o and u.
+const ID_ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+
+/// v2's `newId`: 6 random characters of [`ID_ALPHABET`], not all digits (a number is an outline
+/// number), none of `taken`. Random from the standard library's seeded hasher keys: an id is a
+/// name, not a secret.
+pub fn new_id(taken: &HashSet<String>) -> String {
+    use std::hash::BuildHasher as _;
+    loop {
+        let bits =
+            std::collections::hash_map::RandomState::new().hash_one(std::time::SystemTime::now());
+        let id: String = (0..6)
+            .map(|i| ID_ALPHABET[((bits >> (i * 8)) & 0xff) as usize % 32] as char)
+            .collect();
+        if !id.bytes().all(|b| b.is_ascii_digit()) && !taken.contains(&id) {
+            return id;
+        }
+    }
+}
+
+/// An order key's letter as v2 reads it (`charCodeAt(i) - 'a'`), or `fallback` past its end.
+fn digit(s: &[u32], i: usize, fallback: i64) -> i64 {
+    s.get(i)
+        .map_or(fallback, |&c| i64::from(c) - i64::from(b'a'))
+}
+
+fn letter(d: i64) -> char {
+    char::from_u32((i64::from(b'a') + d) as u32).unwrap_or('a')
+}
+
+/// v2's `between`: a key that sorts strictly between `a` and `b` (either empty: no bound), or
+/// none when `b` is not above `a` or no key of 64 letters fits.
+pub fn between(a: &str, b: &str) -> Option<String> {
+    if !b.is_empty() && a >= b {
+        return None;
+    }
+    let (ca, cb): (Vec<u32>, Vec<u32>) = (
+        a.chars().map(u32::from).collect(),
+        b.chars().map(u32::from).collect(),
+    );
+    let mut out = String::new();
+    let mut upper_open = b.is_empty();
+    for i in 0..64 {
+        let lo = digit(&ca, i, 0);
+        let hi = if upper_open { 26 } else { digit(&cb, i, 0) };
+        if lo == hi {
+            out.push(letter(lo));
+            continue;
+        }
+        let mid = (lo + hi).div_euclid(2);
+        if mid > lo {
+            out.push(letter(mid));
+            return Some(out);
+        }
+        // hi is lo + 1: keep lo here, and anything after it is below b.
+        out.push(letter(lo));
+        upper_open = true;
+    }
+    None
+}
+
+/// v2's `spread`: `n` keys spread evenly, for siblings whose keys left no room.
+pub fn spread(n: usize) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    let mut prev = String::new();
+    let step = std::cmp::max(1, 26 * 26 / (n + 1));
+    for i in 0..n {
+        let v = step * (i + 1);
+        let mut key: String = [letter((v / 26) as i64), letter((v % 26) as i64)]
+            .iter()
+            .collect();
+        if key.ends_with('a') {
+            key.pop();
+            key.push('b');
+        }
+        if key <= prev {
+            key = between(&prev, "").unwrap_or_else(|| format!("{prev}n"));
+        }
+        prev = key.clone();
+        keys.push(key);
+    }
+    keys
+}
+
 /// v2's `makesCycle`: whether `id` waiting for `blocked_by` would close a loop of dependencies
 /// (a file that cannot be read is not followed).
 pub fn makes_cycle(items: &Items, id: &str, blocked_by: &[String]) -> bool {
@@ -485,6 +569,66 @@ pub fn rollup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// v2's `between` and `spread` give these (asked of v2's model.js).
+    #[test]
+    fn order_keys_are_v2s() {
+        for (a, b, want) in [
+            ("", "", Some("n")),
+            ("n", "", Some("t")),
+            ("", "n", Some("g")),
+            ("a", "b", Some("an")),
+            ("b", "c", Some("bn")),
+            ("n", "o", Some("nn")),
+            ("y", "", Some("z")),
+            ("z", "", Some("zn")),
+            ("zz", "", Some("zzn")),
+            ("t", "y", Some("v")),
+            ("an", "b", Some("at")),
+            ("n", "n", None),
+            ("o", "n", None),
+            ("abc", "abd", Some("abcn")),
+            ("az", "b", Some("azn")),
+            ("zzzz", "", Some("zzzzn")),
+        ] {
+            assert_eq!(between(a, b).as_deref(), want, "between({a:?}, {b:?})");
+        }
+        for (n, first, len) in [
+            (0, "", 0),
+            (1, "nb", 1),
+            (2, "ir,ri", 2),
+            (3, "gn,nb,tn", 3),
+            (5, "ei,iq,my,rg,vo", 5),
+            (25, "bb,cb,db,eb,fb,gb,hb,ib", 25),
+            (26, "az,by,cx,dw,ev,fu,gt,hs", 26),
+            (40, "aq,bg,bw,cm,dc,ds,ei,ey", 40),
+            (100, "ag,am,as,ay,be,bk,bq,bw", 100),
+            (700, "ab,ac,ad,ae,af,ag,ah,ai", 700),
+        ] {
+            let keys = spread(n);
+            assert_eq!(
+                (
+                    keys.iter().take(8).cloned().collect::<Vec<_>>().join(","),
+                    keys.len()
+                ),
+                (first.to_string(), len),
+                "spread({n})"
+            );
+            assert!(
+                keys.windows(2).all(|w| w[0] < w[1]),
+                "spread({n}) is sorted"
+            );
+        }
+        let mut taken = HashSet::new();
+        for _ in 0..500 {
+            let id = new_id(&taken);
+            assert!(
+                id.len() == 6 && id.bytes().all(|b| ID_ALPHABET.contains(&b)),
+                "{id}"
+            );
+            assert!(taken.insert(id), "a new id each time");
+        }
+    }
 
     fn item(id: &str, parent: Option<&str>, order: &str, status: &str) -> (String, Entry) {
         let mut text = format!("---\nid: {id}\norder: {order}\nstatus: {status}\n");

@@ -1944,5 +1944,212 @@
     "error": "the file of item bad002 cannot be read (title: list is not closed); fix it by hand",
     "file": "bad002",
     "text": "---\nid: bad002\ntitle: [nested\n---\n"
+  },
+  {
+    "op": "items.create",
+    "args": {
+      "items": [
+        {
+          "title": " First new ",
+          "description": "Words.",
+          "criteria": [
+            "One",
+            {
+              "text": "Two"
+            },
+            "  "
+          ],
+          "flags": [
+            "New One"
+          ],
+          "size": "s",
+          "children": [
+            {
+              "title": "Child a"
+            },
+            {
+              "title": "Child b",
+              "after": [
+                "Child a"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Second new",
+          "blockedBy": [
+            "d4e5f6",
+            "nothing here",
+            "Second new"
+          ],
+          "after": [
+            "first NEW"
+          ]
+        }
+      ]
+    },
+    "data": {
+      "items": [
+        {
+          "id": "@ID1@",
+          "title": "First new",
+          "children": [
+            {
+              "id": "@ID2@",
+              "title": "Child a",
+              "number": "5.1"
+            },
+            {
+              "id": "@ID3@",
+              "title": "Child b",
+              "number": "5.2"
+            }
+          ],
+          "number": "5"
+        },
+        {
+          "id": "@ID4@",
+          "title": "Second new",
+          "number": "6"
+        }
+      ],
+      "problems": [
+        "Second new: no item nothing here to wait for",
+        "Second new: no item Second new to wait for"
+      ]
+    },
+    "texts": [
+      "---\nid: @ID1@\nparent: g0al00\norder: zn\ntitle: First new\nstatus: todo\nflags: [new-one]\nowner: user\ncreatedBy: user\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\nsize: S\n---\nWords.\n\n## Acceptance\n\n- [ ] One\n- [ ] Two\n",
+      "---\nid: @ID2@\nparent: @ID1@\norder: \"n\"\ntitle: Child a\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\n",
+      "---\nid: @ID3@\nparent: @ID1@\norder: t\ntitle: Child b\nstatus: todo\nflags: []\nowner: user\nblockedBy: [@ID2@]\ncreatedBy: user\ncreated: @NOW@\nupdated: @NOW@\nrev: 2\n---\n",
+      "---\nid: @ID4@\nparent: g0al00\norder: zt\ntitle: Second new\nstatus: todo\nflags: []\nowner: user\nblockedBy: [@ID1@, d4e5f6]\ncreatedBy: user\ncreated: @NOW@\nupdated: @NOW@\nrev: 2\n---\n"
+    ]
+  },
+  {
+    "op": "items.create",
+    "args": {
+      "parent": "d4e5f6",
+      "draft": true,
+      "items": [
+        {
+          "title": "Draft child"
+        },
+        {
+          "title": "Loop a",
+          "after": [
+            "Loop b"
+          ]
+        },
+        {
+          "title": "Loop b",
+          "after": [
+            "Loop a"
+          ]
+        }
+      ]
+    },
+    "data": {
+      "items": [
+        {
+          "id": "@ID5@",
+          "title": "Draft child",
+          "number": "3.4"
+        },
+        {
+          "id": "@ID6@",
+          "title": "Loop a",
+          "number": "3.5"
+        },
+        {
+          "id": "@ID7@",
+          "title": "Loop b",
+          "number": "3.6"
+        }
+      ],
+      "problems": [
+        "Loop b: its dependencies would make a cycle"
+      ]
+    },
+    "texts": [
+      "---\nid: @ID5@\nparent: d4e5f6\norder: \"y\"\ntitle: Draft child\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\n",
+      "---\nid: @ID6@\nparent: d4e5f6\norder: z\ntitle: Loop a\nstatus: todo\nflags: []\nowner: user\nblockedBy: [@ID7@]\ncreatedBy: user\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 2\n---\n",
+      "---\nid: @ID7@\nparent: d4e5f6\norder: zn\ntitle: Loop b\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\n"
+    ]
+  },
+  {
+    "op": "items.create",
+    "args": {
+      "items": "x"
+    },
+    "error": "items must be a list"
+  },
+  {
+    "op": "items.create",
+    "args": {
+      "items": [
+        {
+          "title": "  "
+        }
+      ]
+    },
+    "error": "every item needs a title"
+  },
+  {
+    "op": "items.create",
+    "args": {
+      "parent": "nothing here",
+      "items": [
+        {
+          "title": "x"
+        }
+      ]
+    },
+    "error": "no item nothing here"
+  },
+  {
+    "op": "item.delete",
+    "args": {
+      "item": "g0al00"
+    },
+    "error": "the project's goal cannot be deleted"
+  },
+  {
+    "op": "item.delete",
+    "args": {
+      "item": "First new"
+    },
+    "error": "it has 2 items under it; give withChildren to delete them too"
+  },
+  {
+    "op": "item.delete",
+    "args": {
+      "item": "First new",
+      "withChildren": true
+    },
+    "data": {
+      "deleted": [
+        "@ID1@",
+        "@ID2@",
+        "@ID3@"
+      ]
+    }
+  },
+  {
+    "op": "item.delete",
+    "args": {
+      "item": "bad002"
+    },
+    "data": {
+      "deleted": [
+        "bad002"
+      ]
+    }
+  },
+  {
+    "op": "item.delete",
+    "args": {
+      "item": "nothing here"
+    },
+    "error": "no item nothing here"
   }
 ]
