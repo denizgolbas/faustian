@@ -253,3 +253,7 @@ again. v2 itself (`main`) is not touched.
   another chat asks to reach this one), a "Sohbeti aç" (`T('handedFromOpen')`) after its line,
   `data-act="openFrom"`, which posts `{type: "openFrom", item}`: the chat that asks is shown.
   Its `aria-label` names that chat ("Sohbeti aç: Sohbet 2", from `args.fromName`).
+- `areas/ajanlar.js`, the chats' middle column with no chat in front: "Henüz ajan yok" and its
+  line only when the list has no chat; with chats in the list, v2's own `flagNoChat` ("Önde açık
+  bir sohbet yok", without its full stop as a heading) and "Ajana iş ver". The column's key has
+  which of the two it is.
