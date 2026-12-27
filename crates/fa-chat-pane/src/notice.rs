@@ -753,6 +753,8 @@ pub fn words_at(
             "Bu sohbeti {} başlattı: ekibin bir ajanı, onun hesabıyla, onun klasöründe.",
             s("name")?
         ),
+        // An agent of the team stopped this chat's turn (its `stop` tool): who.
+        "stopped_by" => format!("Bu turu {} durdurdu: ekibin bir ajanı.", s("name")?),
         // A team's agents wrote to one another as many times in a row as they may: the chain
         // stops in this chat until its owner writes.
         "team_hops" => format!(
@@ -1029,6 +1031,17 @@ mod tests {
     }
 
     #[test]
+    fn who_stopped_a_turn_is_said_in_turkish() {
+        let args = json!({"name": "Chat 1", "chat": "hub:1"});
+        assert_eq!(
+            words_in(Lang::Tr, "stopped_by", &args).as_deref(),
+            Some("Bu turu Chat 1 durdurdu: ekibin bir ajanı.")
+        );
+        assert_eq!(words_in(Lang::En, "stopped_by", &args), None);
+        assert_eq!(words_in(Lang::Tr, "stopped_by", &json!({})), None);
+    }
+
+    #[test]
     fn who_started_a_teams_chat_is_said_in_turkish() {
         let args = json!({"name": "Chat 1", "chat": "hub:1"});
         assert_eq!(
@@ -1201,6 +1214,7 @@ mod tests {
             "handover_way",
             "team_hops",
             "started_by",
+            "stopped_by",
         ] {
             assert!(words_in(Lang::Tr, code, &args).is_some(), "{code}");
         }
