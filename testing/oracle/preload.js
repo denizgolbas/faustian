@@ -230,3 +230,72 @@ for (const name of ['exec', 'execSync']) {
     return passThrough(orig, this, argv);
   };
 }
+
+// v3's hub sends a nonce in its welcome and closes a local client that does not answer
+// `auth {mac: hex(HMAC-SHA256(cookie, nonce ‖ client.name))}` (plan/11 §6.1); v2's clients do not
+// know it. For a non-Node hub the preload answers for them, on a Unix socket only: the cookie is
+// `local.cookie` beside the socket (`<FAUSTIAN_HOME>/remote/`), read only when that folder passes
+// notScratch above. Lines the client writes after its hello wait until the welcome is in, so the
+// auth comes first. Neither the cookie nor the mac is ever logged or put in an error.
+if (HUB && KIND !== 'node') {
+  const net = require('net');
+  const crypto = require('crypto');
+  const isHubSocket = (p) => typeof p === 'string' && process.platform !== 'win32' && /[\\/]remote[\\/]hub\.sock$/.test(p);
+  const sockPath = (a) => (typeof a[0] === 'string' ? a[0] : Array.isArray(a[0]) ? sockPath(a[0]) : a[0] && typeof a[0] === 'object' ? a[0].path : undefined);
+  const origConnect = net.Socket.prototype.connect;
+  net.Socket.prototype.connect = function oracleConnect(...a) {
+    const p = sockPath(a);
+    const out = origConnect.apply(this, a);
+    // After it: connect puts the prototype's write back on the socket.
+    if (isHubSocket(p) && !this.oracleAuth) { answerFor(this, p); }
+    return out;
+  };
+
+  /** Holds the socket's writes from its hello until the hub's first line, then answers the nonce. */
+  function answerFor(sock, p) {
+    sock.oracleAuth = true;
+    const write = sock.write;
+    let state = 'before-hello';
+    let name = '';
+    const held = [];
+    sock.write = function oracleWrite(chunk, ...rest) {
+      if (state === 'open') { return write.call(this, chunk, ...rest); }
+      if (state === 'held') { held.push([chunk, ...rest]); return true; }
+      const text = typeof chunk === 'string' ? chunk : Buffer.isBuffer(chunk) ? chunk.toString('utf8') : '';
+      const line = text.split('\n').find((l) => l.includes('"hello"'));
+      if (line) {
+        try { const h = JSON.parse(line); name = (h.client && h.client.name) || ''; } catch { /* not a hello line after all */ }
+        state = 'held';
+      }
+      return write.call(this, chunk, ...rest);
+    };
+    let buf = '';
+    const onData = (d) => {
+      if (state !== 'held') { return; }
+      buf += d.toString('utf8');
+      const at = buf.indexOf('\n');
+      if (at < 0) { return; }
+      sock.removeListener('data', onData);
+      let nonce = null;
+      try { const m = JSON.parse(buf.slice(0, at)); if (m.t === 'welcome' && typeof m.nonce === 'string') { nonce = m.nonce; } } catch { /* not json */ }
+      buf = '';
+      if (nonce) {
+        const dir = path.dirname(p);
+        const why = notScratch("the hub socket's folder", dir);
+        if (why) {
+          log(`refused ${process.env.FAUSTIAN_ORACLE_TEST || '-'} cookie: ${why}`);
+        } else {
+          let cookie = null;
+          try { cookie = fs.readFileSync(path.join(dir, 'local.cookie')); } catch { /* no cookie: the hub refuses the client */ }
+          if (cookie) {
+            const mac = crypto.createHmac('sha256', cookie).update(nonce).update(name).digest('hex');
+            write.call(sock, JSON.stringify({ t: 'auth', mac }) + '\n');
+          }
+        }
+      }
+      state = 'open';
+      for (const args of held.splice(0)) { write.apply(sock, args); }
+    };
+    sock.prependListener('data', onData);
+  }
+}
