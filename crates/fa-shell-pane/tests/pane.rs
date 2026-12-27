@@ -6582,6 +6582,38 @@ fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
         p.on_page(&area(json!({"op": "planUndo", "item": "k1"})))
             .is_empty()
     );
+    // Not v2's: an item that is no draft under a draft is never deleted unasked.
+    let out = p.on_hub(HubIn::ProjectChanged("p2".into()));
+    let mut kept = snap(
+        vec![draft("n1", "One", "a"), draft("n2", "Two", "b")],
+        "w:p",
+    );
+    kept["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "k9", "title": "Kept", "parent": "n1"}));
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(kept),
+    });
+    let save = *calls(&out)
+        .iter()
+        .find(|c| c.op == "plan.saveVersion")
+        .expect("the two drafts kept");
+    let two = save.args["items"].clone();
+    p.on_hub(HubIn::Reply {
+        tag: save.tag.unwrap(),
+        result: Ok(json!({"versions": [{"at": "t1", "items": first}, {"at": "t3", "items": two}]})),
+    });
+    assert!(
+        p.on_page(&area(json!({"op": "planUndo", "item": "k1"})))
+            .is_empty(),
+        "not unasked"
+    );
+    let out = p.on_page(&area(
+        json!({"op": "planUndo", "item": "k1", "confirmed": true}),
+    ));
+    assert_eq!(calls(&out)[0].op, "plan.discard");
 }
 
 /// The detail moves an item ("Şunun altına taşı…", "Yukarı", "Aşağı": `itemMove`) with the
