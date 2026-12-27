@@ -447,3 +447,85 @@ async fn a_new_chat_starts_on_its_accounts_default_model_unless_it_asks_for_one(
     );
     stop(c.clone(), &root).await;
 }
+
+/// v2's `chat.setOption` on the hub's own socket: a chat's model, effort or mode by its key or
+/// nickname, each a choice its agent offers, all at once. Never a mode that acts without asking
+/// (that is `chat.option`, confirmed); nothing asked, a value not offered, an argument the
+/// table lacks and a closed chat are refused, and nothing is set.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_users_own_client_sets_a_chats_model_or_mode_as_v2s_set_option() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let chat = start(&c, &dir.path().join("work"), None).await;
+    page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle"
+            && p["meta"]["options"]
+                .as_array()
+                .is_some_and(|o| !o.is_empty())
+    })
+    .await;
+    c.call_raw(
+        "chat.rename",
+        json!({"chat": chat, "nickname": "Deli Recep"}),
+    )
+    .await
+    .unwrap();
+    let set = |args: Value| c.call_raw("chat.setOption", args);
+    let refused = |r: Result<Value, LinkError>| match r {
+        Err(LinkError::Hub { code, message, .. }) => (code, message),
+        other => panic!("refused, not {other:?}"),
+    };
+
+    let r = set(json!({"chat": "Recep", "model": "opus", "mode": "plan"}))
+        .await
+        .unwrap();
+    assert_eq!(r["chat"], chat.as_str());
+    assert_eq!(
+        (
+            current(&r["options"], "model"),
+            current(&r["options"], "mode")
+        ),
+        (&json!("opus"), &json!("plan"))
+    );
+    let rows = c.call_raw("chats.list", json!({})).await.unwrap();
+    assert_eq!(
+        current(&rows[0]["options"], "model"),
+        "opus",
+        "the row says so"
+    );
+
+    let (code, message) = refused(set(json!({"chat": chat, "model": "gpt-9"})).await);
+    assert_eq!(code, Some(ErrorCode::BadArgs));
+    assert!(
+        message.contains("its choices:") && message.contains("opus"),
+        "{message}"
+    );
+    let (code, message) =
+        refused(set(json!({"chat": chat, "model": "haiku", "mode": "bypassPermissions"})).await);
+    assert_eq!(code, Some(ErrorCode::Refused));
+    assert!(message.contains("without asking"), "{message}");
+    let (code, message) = refused(set(json!({"chat": chat})).await);
+    assert_eq!(code, Some(ErrorCode::BadArgs));
+    assert!(message.contains("model, effort or mode"), "{message}");
+    let (code, message) = refused(set(json!({"chat": chat, "model": "haiku", "nope": 1})).await);
+    assert_eq!(code, Some(ErrorCode::BadArgs));
+    assert!(message.contains("unknown argument nope"), "{message}");
+    let rows = c.call_raw("chats.list", json!({})).await.unwrap();
+    assert_eq!(
+        (
+            current(&rows[0]["options"], "model"),
+            current(&rows[0]["options"], "mode")
+        ),
+        (&json!("opus"), &json!("plan")),
+        "nothing refused was set"
+    );
+
+    c.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let (code, message) = refused(set(json!({"chat": chat, "model": "haiku"})).await);
+    assert_eq!(code, Some(ErrorCode::Failed));
+    assert!(message.contains("closed"), "{message}");
+    stop(c, &root).await;
+}

@@ -285,40 +285,29 @@ impl Hub {
         me: &str,
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
-        let given: Vec<(&'static str, String)> = ["model", "effort", "mode"]
-            .into_iter()
-            .filter_map(|k| {
-                let v = args.get(k).and_then(Value::as_str)?.trim();
-                (!v.is_empty()).then(|| (k, v.to_string()))
-            })
-            .collect();
-        if given.is_empty() {
-            return Err(Notice::new(
-                "team_bad_args",
-                json!({"arg": "model"}),
-                "Give model, effort or mode: a choice of the chat's options in list_chats.",
-            ));
-        }
+        let given = option_asks(args)?;
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
         let seen = self.seen();
         let (key, agent, sid, rows) = {
             let chats = self.chats.lock().unwrap();
             let target = target(&chats, me, &seen, name)?;
-            let key = target.chat.key.clone();
-            if target.chat.closed {
-                return Err(closed(&key));
-            }
-            let (Some(agent), Some(sid)) = (&target.session.agent, &target.session.session_id)
-            else {
-                return Err(Notice::new(
-                    "team_not_running",
-                    json!({"chat": key}),
-                    format!("{key}'s agent is not running, so it has no settings to set now."),
-                ));
-            };
-            (key, agent.clone(), sid.clone(), target.chat.options.clone())
+            running(target)?
         };
-        // Every one checked before any is set.
+        self.set_options(key, agent, sid, rows, given)
+            .map(Answer::Later)
+    }
+
+    /// Sets the asked settings on a chat's agent (`team.option`, and the hub's own
+    /// `chat.setOption`): every one checked before any is set; answered `{chat, options}` once
+    /// the agent has them.
+    pub(in crate::hub) fn set_options(
+        self: &Arc<Self>,
+        key: String,
+        agent: Arc<faustian_agent::Agent>,
+        sid: faustian_agent::SessionId,
+        rows: Vec<Value>,
+        given: Vec<(&'static str, String)>,
+    ) -> Result<Later, Notice> {
         let mut picks = Vec::new();
         for (kind, value) in &given {
             if let Some(id) = setting(&rows, kind, value)? {
@@ -326,7 +315,7 @@ impl Hub {
             }
         }
         let me = self.clone();
-        Ok(Answer::Later(Box::pin(async move {
+        Ok(Box::pin(async move {
             let mut now = None;
             for (kind, id, value) in picks {
                 let failed = |error: String| {
@@ -355,8 +344,60 @@ impl Hub {
                 None => rows,
             };
             Ok(json!({"chat": key, "options": rows}))
-        })))
+        }))
     }
+}
+
+/// The work `set_options` leaves for later: the agent's answers.
+pub(in crate::hub) type Later =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, Notice>> + Send>>;
+
+/// The settings asked for (`model`, `effort`, `mode`; blank ones are not asked); refused when
+/// there is none.
+pub(in crate::hub) fn option_asks(
+    args: &Map<String, Value>,
+) -> Result<Vec<(&'static str, String)>, Notice> {
+    let given: Vec<(&'static str, String)> = ["model", "effort", "mode"]
+        .into_iter()
+        .filter_map(|k| {
+            let v = args.get(k).and_then(Value::as_str)?.trim();
+            (!v.is_empty()).then(|| (k, v.to_string()))
+        })
+        .collect();
+    if given.is_empty() {
+        return Err(Notice::new(
+            "team_bad_args",
+            json!({"arg": "model"}),
+            "Give model, effort or mode: a choice of the chat's options in list_chats.",
+        ));
+    }
+    Ok(given)
+}
+
+/// A chat's key, agent, session and options, when it is open and its agent is running.
+pub(in crate::hub) fn running(
+    e: &super::Entry,
+) -> Result<
+    (
+        String,
+        Arc<faustian_agent::Agent>,
+        faustian_agent::SessionId,
+        Vec<Value>,
+    ),
+    Notice,
+> {
+    let key = e.chat.key.clone();
+    if e.chat.closed {
+        return Err(closed(&key));
+    }
+    let (Some(agent), Some(sid)) = (&e.session.agent, &e.session.session_id) else {
+        return Err(Notice::new(
+            "team_not_running",
+            json!({"chat": key}),
+            format!("{key}'s agent is not running, so it has no settings to set now."),
+        ));
+    };
+    Ok((key, agent.clone(), sid.clone(), e.chat.options.clone()))
 }
 
 /// How long the agent may take to set one (as for the user's `chat.option`).
