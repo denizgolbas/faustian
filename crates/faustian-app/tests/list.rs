@@ -4,10 +4,10 @@
 //! from the shell's "+ Yeni ajan" dialog, then
 //! - the buttons the app has nothing behind yet are there but not shown;
 //! - a click on the first one's row shows it again (its island opens anew);
-//! - the row's X closes it (`chat.close`): it leaves the list, and Chat 2, still open, is shown
+//! - the row's X closes it (`chat.close`): it leaves the list, and Sohbet 2, still open, is shown
 //!   in its place (as v2 does);
-//! - the row menu's "Yeniden adlandır" (the app's, `assets/shell/rowmenu.js`) renames Chat 2:
-//!   first to Chat 1's name, which the hub refuses (the box stays open and says why, as an
+//! - the row menu's "Yeniden adlandır" (the app's, `assets/shell/rowmenu.js`) renames Sohbet 2:
+//!   first to Sohbet 1's name, which the hub refuses (the box stays open and says why, as an
 //!   alert), then to a free one, and the box closes;
 //! - the history (the clock) has the closed chat, and a double click opens it again
 //!   (`chat.resume`);
@@ -132,14 +132,14 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
         )?;
 
-        // Chat 1 from the top bar.
+        // Sohbet 1 from the top bar.
         let before = last_seq()?;
         call("click", json!({"test_id": button}))?;
         let first = event("chat_ready", before)?["event"]["data"]["chat"]
             .as_str()
             .ok_or("chat_ready names no chat")?
             .to_string();
-        listed("Chat 1")?;
+        listed("Sohbet 1")?;
         // With a chat open the top bar keeps the app's name and the account's new chat button.
         for id in ["app.label.title", button.as_str()] {
             let found = call("query", json!({"test_id": id}))?;
@@ -199,7 +199,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         placed(&narrow);
         call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
 
-        // Chat 2 from the shell's dialog; it is shown when it starts. (Its button is waited for:
+        // Sohbet 2 from the shell's dialog; it is shown when it starts. (Its button is waited for:
         // the list's column draws it in its own time.)
         call(
             "island.wait_for",
@@ -285,7 +285,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             .ok_or("chat_ready names no chat")?
             .to_string();
         assert_ne!(second, first);
-        listed("Chat 2")?;
+        listed("Sohbet 2")?;
 
         // What has nothing behind it yet (or no other account to go to) is drawn by v2 but not
         // shown.
@@ -293,29 +293,29 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         assert!(hidden[0].as_u64().unwrap_or(0) >= 2, "{hidden}");
         assert_eq!(hidden[1], 0, "dead buttons are shown: {hidden}");
 
-        // A click on Chat 1's row shows it again.
+        // A click on Sohbet 1's row shows it again.
         let before = last_seq()?;
         let clicked = in_shell(format!(
             "const r = {}; if (!r) return 'none'; r.click(); return 'clicked';",
-            row("Chat 1")
+            row("Sohbet 1")
         ))?;
         assert_eq!(clicked, "clicked");
         let shown = event("chat_ready", before)?;
         assert_eq!(shown["event"]["data"]["chat"], first.as_str(), "{shown}");
 
-        // Its X closes it: the hub took `chat.close`, and Chat 2, the open one left, is shown in
+        // Its X closes it: the hub took `chat.close`, and Sohbet 2, the open one left, is shown in
         // its place (v2's shell shows the newest one left). Once its agent is up: X on one still
         // starting asks "Durdur ve kapat" first (v2's `atWork`).
         call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan .list .it.on:not(:has(.l3 .dot.run)) .nm",
-                "text": "Chat 1", "timeout_ms": 20000}),
+                "text": "Sohbet 1", "timeout_ms": 20000}),
         )?;
         let before = last_seq()?;
         let closed = in_shell(format!(
             "const r = {}; const x = r && r.querySelector('button.x'); \
              if (!x) return 'none'; x.click(); return 'closed';",
-            row("Chat 1")
+            row("Sohbet 1")
         ))?;
         assert_eq!(closed, "closed");
         let next = event("chat_ready", before)?;
@@ -328,7 +328,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm",
-                "text": "Chat 2", "timeout_ms": 10000}),
+                "text": "Sohbet 2", "timeout_ms": 10000}),
         )?;
 
         // The row menu, opened as a right click would; the app's options are in it.
@@ -369,8 +369,8 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             Ok(())
         };
 
-        // Rename Chat 2: Chat 1's name is refused, said in the box; a free one is taken.
-        menu("Chat 2")?;
+        // Rename Sohbet 2: Sohbet 1's name is refused, said in the box; a free one is taken.
+        menu("Sohbet 2")?;
         choose("Yeniden adlandır")?;
         look("3-rename.png")?;
         let save = |name: &str| -> Result<(), String> {
@@ -384,11 +384,11 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             assert_eq!(saved, "saved");
             Ok(())
         };
-        save("Chat 1")?;
+        save("Sohbet 1")?;
         call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".fa-rename .fa-why[role=alert]",
-                "text": "Chat 1", "timeout_ms": 10000}),
+                "text": "Sohbet 1", "timeout_ms": 10000}),
         )?;
         let why = in_shell(
             "return JSON.stringify({ why: document.querySelector('.fa-rename .fa-why').textContent, \
@@ -402,7 +402,10 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             !why["why"].as_str().unwrap_or("").starts_with("chat.rename"),
             "the hub's words, not the op's name: {why}"
         );
-        assert_eq!(why["input"], "Chat 1", "the name is there to change: {why}");
+        assert_eq!(
+            why["input"], "Sohbet 1",
+            "the name is there to change: {why}"
+        );
         assert_eq!(why["save"], false, "it can be saved again: {why}");
         look("3-rename-refused.png")?;
         save("ikinci iş")?;
@@ -412,7 +415,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             json!({"island": "shell", "selector": "body:not(:has(.fa-rename))", "timeout_ms": 10000}),
         )?;
 
-        // The history has the closed Chat 1; a double click opens it again.
+        // The history has the closed Sohbet 1; a double click opens it again.
         let opened = in_shell(
             "const b = document.querySelector('#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]'); \
              if (!b) return 'none'; b.click(); return 'opened';"
@@ -421,14 +424,14 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         assert_eq!(opened, "opened", "no history button");
         call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .hs-list .items", "text": "Chat 1",
+            json!({"island": "shell", "selector": "#root .hs-list .items", "text": "Sohbet 1",
                 "timeout_ms": 10000}),
         )?;
         // A click shows the chat's card: only its own way back is shown, not the hand-over (no
         // other account here) or "İş olarak kaydet", which has nothing behind it yet.
         let picked = in_shell(
             "const h = [...document.querySelectorAll('#root .hs-list .items .hc')]\
-               .find(h => h.textContent.includes('Chat 1')); if (!h) return 'none'; \
+               .find(h => h.textContent.includes('Sohbet 1')); if (!h) return 'none'; \
              h.click(); return 'picked';"
                 .into(),
         )?;
@@ -456,21 +459,21 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         let before = last_seq()?;
         let resumed = in_shell(
             "const h = [...document.querySelectorAll('#root .hs-list .items .hc')]\
-               .find(h => h.textContent.includes('Chat 1')); if (!h) return 'none'; \
+               .find(h => h.textContent.includes('Sohbet 1')); if (!h) return 'none'; \
              h.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return 'resumed';"
                 .into(),
         )?;
         assert_eq!(resumed, "resumed");
         let back = event("chat_ready", before)?;
         assert_eq!(back["event"]["data"]["chat"], first.as_str(), "{back}");
-        listed("Chat 1")?;
+        listed("Sohbet 1")?;
 
-        // Delete it, then Chat 1 (shown: its island goes): v2's question, then the hub forgets.
-        for name in ["ikinci iş", "Chat 1"] {
+        // Delete it, then Sohbet 1 (shown: its island goes): v2's question, then the hub forgets.
+        for name in ["ikinci iş", "Sohbet 1"] {
             menu(name)?;
             let before = last_seq()?;
             choose("Sil")?;
-            if name == "Chat 1" {
+            if name == "Sohbet 1" {
                 look("4-forget.png")?;
             }
             let yes = in_shell(
@@ -479,7 +482,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
                     .into(),
             )?;
             assert_eq!(yes, "yes", "no question before deleting {name}");
-            if name == "Chat 1" {
+            if name == "Sohbet 1" {
                 let hidden = hidden_after(before)?;
                 assert_eq!(hidden["event"]["data"]["chat"], first.as_str(), "{hidden}");
             }
@@ -586,12 +589,12 @@ fn the_top_bar_starts_a_chat_while_one_is_open() {
         d.event("chat_started", t)?;
         d.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajan .list", "text": "Chat 2",
+            json!({"island": "shell", "selector": "#root .ajan .list", "text": "Sohbet 2",
                 "timeout_ms": 20000}),
         )?;
         d.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm", "text": "Chat 2",
+            json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm", "text": "Sohbet 2",
                 "timeout_ms": 20000}),
         )?;
         Ok(())

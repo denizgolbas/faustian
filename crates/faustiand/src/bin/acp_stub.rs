@@ -32,7 +32,8 @@
 //! high; settable). In a folder whose name contains "auto-mode" the session starts in bypassPermissions ("stuck-mode":
 //! and the mode cannot be set). A prompt containing "options?" adds "[mode=… model=…]" to its
 //! echo; one containing "switch" first sends its own `config_option_update` (mode plan), then
-//! a subagent's (mode acceptEdits, to be ignored).
+//! a subagent's (mode acceptEdits, to be ignored); one containing "mode-self" says the mode
+//! Claude Code went to by itself (`current_mode_update`, default).
 //!
 //! The sign-in ended: a prompt containing "auth-required" fails its turn as Claude's adapter
 //! does then, with ACP's `authRequired` (-32000, "Authentication required"); the next prompt is
@@ -395,6 +396,13 @@ fn main() {
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
                         "update": {"sessionUpdate": "config_option_update", "configOptions": sub,
                             "_meta": {"claudeCode": {"parentToolUseId": "toolu_1"}}}}}),
+                    );
+                }
+                if cue.contains("mode-self") {
+                    mode = "default".into();
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "current_mode_update", "currentModeId": mode}}}),
                     );
                 }
                 if cue.contains("rate-warning") {

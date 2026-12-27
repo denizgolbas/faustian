@@ -114,6 +114,13 @@ again. v2 itself (`main`) is not touched.
   `toolKind`), and `shell/chat-skin.css` puts the "$" before its input only for a command
   (`execute`), a "›" before any other (the box's label, the button that opens it, keeps a size
   to be focused and pressed): v2 put the "$" before a file's path too.
+- `chat.js`, a permission question's card as design/ draws it: its head says what the agent
+  wants by its tool's kind ("Komut çalıştırmak istiyor", "Dosya düzenlemek istiyor", …; "İzin
+  istiyor" for a kind it does not know), the hub's title under it unless it only repeats the
+  input; each answer's button holds its key letter (`kbd.fa-key`, Y allow once, A always, N
+  reject; hidden from its name), its kind as `data-kind`; a command's "always" is "Bu komuta
+  hep". `chat-pane.css` draws it (icon, borders, buttons) and hides the skin's row of key hints;
+  ↵/⌘↵/esc still answer. v2's head was the hub's title. No risk badge: the hub says no risk.
 - `steps.js` and `strings.json`, the agent's tool call that starts a subagent (Claude Code's
   "Task" or "Agent", by its name or, with no name, a `think` call titled so) has its own verb,
   "Alt ajan başlattı" / "Started a subagent" (`vSubagentStart`), and its description, not the

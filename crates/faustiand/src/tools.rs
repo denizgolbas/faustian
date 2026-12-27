@@ -1,7 +1,7 @@
 //! A tool call as a chat item (`kind: "tool"`, the schema's `ToolItem`), from the agent's ACP
 //! `tool_call` and each `tool_call_update` after it, merged into the same item: v2's fields
 //! (`toolId, title, toolKind, status, name, input, note, locations, diffs, output`). Only the
-//! fields an update carries change.
+//! fields an update carries change. `endedAt`: when the agent first said it completed or failed.
 
 use serde_json::{Map, Value, json};
 
@@ -103,6 +103,11 @@ pub fn merge(item: &mut Map<String, Value>, u: &Value) {
         set("diffs", Value::Array(diffs));
         set("output", json!(cut(&output.join("\n"))));
     }
+    // When it ended, once (with the item's `time`, how long it took).
+    if matches!(u["status"].as_str(), Some("completed" | "failed")) && !item.contains_key("endedAt")
+    {
+        item.insert("endedAt".into(), json!(crate::chats::now_ms()));
+    }
 }
 
 /// A tool's output without the code fence around all of it (Claude Code's adapter sends a
@@ -170,6 +175,8 @@ mod tests {
                 &json!("Bash")
             )
         );
+        assert!(item.get("endedAt").is_none(), "not ended while pending");
+        let before = crate::chats::now_ms();
         merge(
             &mut item,
             &json!({"toolCallId": "t1", "status": "completed",
@@ -178,6 +185,13 @@ mod tests {
         assert_eq!(item["status"], "completed");
         assert_eq!(item["output"], "a\nb", "the fence is taken off");
         assert_eq!(item["title"], "`ls -la`", "what an update leaves out stays");
+        let ended = item["endedAt"].as_u64().expect("when it ended");
+        assert!(ended >= before, "{ended} {before}");
+        merge(
+            &mut item,
+            &json!({"toolCallId": "t1", "status": "completed"}),
+        );
+        assert_eq!(item["endedAt"], ended, "said once");
 
         let mut edit = fresh("t2");
         merge(

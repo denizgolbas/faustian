@@ -279,8 +279,10 @@
       // button (v2 does not draw that column anew, so focus is not lost): it goes on to them.
       landing = false;
       toRow(all[at]);
-    } else if (lost && (spot || entered)) {
+    } else if (lost && (spot || entered || (landing && shown === "hs"))) {
       // A row that is gone (its chat was closed): the list's stop, else the column's first.
+      // (The history view just opened, `landing`: its middle may come a pass after the view, as
+      // on Windows, so its "back" button is looked for again until focus is somewhere.)
       const column = document.querySelector(PARTS.inbox);
       // (An empty history: its "back" button, not its search box, where v2's Escape does
       // not leave the view.)
