@@ -4,9 +4,11 @@
 //! stops a team (`team.stop`: a chat and the chats its agents started, down the chain).
 //!
 //! - **Starting agents:** a started chat works with its starter's account, in its starter's
-//!   folder or one inside it (checked on the real paths: a link cannot lead out); it is a team
-//!   chat, says who started it (`startedBy`, a `started_by` notice), and its first message is
-//!   the starter's team message (its answer goes back). A chat starts at most
+//!   folder or one inside it, or in a known project (a folder the hub's chats work in) itself,
+//!   never Faustian's data, nor the root or the home unless it works there (checked on the real
+//!   paths: a link cannot lead out); it is a team chat, says who started it (`startedBy`, a
+//!   `started_by` notice), and its first message is the starter's team message (its answer goes
+//!   back). A chat starts at most
 //!   [`limits::CHILDREN`] open chats, a chain is at most [`limits::DEPTH`] starts deep, the hub
 //!   has at most [`limits::busy`] open started chats, and a start counts as a message for the
 //!   rate. A chat whose starter is closed or deleted stays open but starts none.
