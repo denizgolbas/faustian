@@ -22,11 +22,15 @@
 //!   (`team_stopped {chat}`, `team_closed {chat}`), what it sent that has not gone is dropped,
 //!   and no answer comes back to it; a message the user takes back says so (`team_taken_back
 //!   {chat}`).
-//! - `team.read {chat, tail?}` → `{chat, nickname, state, items: [{kind, text|title, from?}],
-//!   more}`: a chat's latest messages (user and agent texts; a message another agent or
-//!   the hub wrote says `from`) and the titles of its tool calls; never a permission question,
-//!   an attachment or a kept image's place. At most [`limits::READ_TAIL`] items and
-//!   [`limits::READ_CHARS`] characters; `more` when earlier ones were left out.
+//! - `team.read {chat, before?, limit?, maxChars?}` (v2's `chat.read` arguments) → `{chat,
+//!   nickname, state, items: [{at, kind, text|title, from?}], total, nextBefore, more}`: a page
+//!   of a chat, newest last, ending before position `before` (the end when not given; `at` is
+//!   an item's position, `total` how many the chat has): its user and agent texts (a message
+//!   another agent or the hub wrote says `from`) and the titles of its tool calls; never a
+//!   permission question, an attachment or a kept image's place. `limit` positions (20 when
+//!   not given, at most [`limits::READ_LIMIT`]), each text cut at `maxChars` characters (2000
+//!   when not given) as v2 cuts it, and at most [`limits::READ_CHARS`] in all; `nextBefore` (null
+//!   at the start) is the `before` of the page before it, and `more` says there is one.
 //!
 //! An op naming a chat the caller may not reach is refused `reach_refused {chat}` (the user lets
 //! agents reach only their own work); one the user is to be asked about waits while a card asks
@@ -472,12 +476,27 @@ pub(super) fn real_folder(folder: &str) -> String {
 }
 
 /// `seen`: the user's reach setting and what the user said on cards ([`ask`]).
-fn list(chats: &BTreeMap<String, Entry>, me: &str, seen: &ask::Seen) -> Value {
+/// `args`: v2's `chats.list` filters, `window` (a key's part before its `:`) and `state`.
+fn list(
+    chats: &BTreeMap<String, Entry>,
+    me: &str,
+    seen: &ask::Seen,
+    args: &Map<String, Value>,
+) -> Value {
+    let given = |k: &str| {
+        args.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    };
+    let (window, state) = (given("window"), given("state"));
     // The team's chats as they were (closed ones among them), and every other open chat of this
     // computer, each saying whether the caller may reach it (crate::reach).
     let mut rows: Vec<&Entry> = chats
         .values()
         .filter(|e| e.chat.team || !e.chat.closed)
+        .filter(|e| window.is_none_or(|w| e.chat.key.split(':').next() == Some(w)))
+        .filter(|e| state.is_none_or(|s| e.chat.state == s))
         .collect();
     rows.sort_by_key(|e| number(&e.chat.key));
     let views: Vec<reach::Chat> = chats.values().map(view).collect();
@@ -539,42 +558,62 @@ fn read(
 ) -> Result<Value, Notice> {
     let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
     let e = target(chats, me, seen, name)?;
-    let tail = args
-        .get("tail")
-        .and_then(Value::as_u64)
-        .map_or(limits::READ_DEFAULT, |t| t as usize)
-        .clamp(1, limits::READ_TAIL);
-    let all: Vec<Value> = e.chat.items.iter().filter_map(read_item).collect();
-    let mut more = all.len() > tail;
-    // From the newest back, within the characters allowed.
+    let number = |k: &str| {
+        args.get(k)
+            .and_then(Value::as_u64)
+            .map(|n| usize::try_from(n).unwrap_or(usize::MAX))
+    };
+    let total = e.chat.items.len();
+    let end = number("before").map_or(total, |b| b.min(total));
+    let limit = number("limit")
+        .unwrap_or(limits::READ_DEFAULT)
+        .clamp(1, limits::READ_LIMIT);
+    let max = number("maxChars")
+        .unwrap_or(limits::READ_ITEM_CHARS)
+        .clamp(limits::READ_ITEM_MIN, limits::READ_ITEM_MAX);
+    let start = end.saturating_sub(limit);
+    // From the newest back, within the characters allowed in all: the first left out is where
+    // the page before begins.
+    let mut first = start;
     let mut left = limits::READ_CHARS;
     let mut items = Vec::new();
-    for mut item in all.into_iter().rev().take(tail) {
-        let field = if item["kind"] == "tool" {
-            "title"
-        } else {
-            "text"
+    for (at, i) in e.chat.items[start..end].iter().enumerate().rev() {
+        let at = start + at;
+        let Some(mut item) = read_item(i) else {
+            continue;
         };
-        let n = item[field].as_str().map_or(0, |t| t.chars().count());
-        if n > left {
-            more = true;
-            if items.is_empty() {
-                // The newest alone is too long: its latest part.
-                let t = item[field].as_str().unwrap_or("");
-                let cut: String = t.chars().skip(n - left).collect();
-                item[field] = json!(format!("…{cut}"));
-                items.push(item);
-            }
+        let (field, most) = if item["kind"] == "tool" {
+            ("title", max.min(limits::READ_TITLE_CHARS))
+        } else {
+            ("text", max)
+        };
+        let text = cut(item[field].as_str().unwrap_or(""), most);
+        let n = text.chars().count();
+        if n > left && !items.is_empty() {
+            first = at + 1;
             break;
         }
-        left -= n;
+        left = left.saturating_sub(n);
+        item[field] = json!(text);
+        item["at"] = json!(at);
         items.push(item);
     }
     items.reverse();
+    let next = (first > 0).then_some(first);
     Ok(
         json!({"chat": e.chat.key, "nickname": e.chat.nickname, "state": e.chat.state,
-        "items": items, "more": more}),
+        "items": items, "total": total, "nextBefore": next, "more": next.is_some()}),
     )
+}
+
+/// `text` cut at `max` characters as v2 cuts a page's text: its start, and how many more.
+fn cut(text: &str, max: usize) -> String {
+    let n = text.chars().count();
+    if n <= max {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(max).collect();
+    format!("{kept}… [{} more characters]", n - max)
 }
 
 async fn write_line(w: &mut WriteHalf<BoxIo>, v: &Value) -> std::io::Result<()> {
@@ -670,9 +709,9 @@ impl Hub {
 
     /// `team.list` for `me`: the folders are read off the lock, then the rows made under it (a
     /// chat that came meanwhile is compared by its folder as written).
-    fn team_list(&self, me: &str) -> Value {
+    fn team_list(&self, me: &str, args: &Map<String, Value>) -> Value {
         let seen = self.seen();
-        list(&self.chats.lock().unwrap(), me, &seen)
+        list(&self.chats.lock().unwrap(), me, &seen, args)
     }
 
     /// A team op called with `token` (checked again at every call).
@@ -686,7 +725,7 @@ impl Hub {
         let to = args.get("chat").and_then(Value::as_str).unwrap_or("");
         (self.say)("team.call", json!({"op": op, "from": me, "to": to}));
         let called = match op {
-            "team.list" => Ok(Answer::Now(self.team_list(&me))),
+            "team.list" => Ok(Answer::Now(self.team_list(&me, args))),
             "team.read" => {
                 let seen = self.seen();
                 read(&self.chats.lock().unwrap(), &me, &seen, args).map(Answer::Now)

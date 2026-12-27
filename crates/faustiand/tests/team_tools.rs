@@ -831,6 +831,104 @@ async fn the_team_sees_every_open_chat_and_whom_it_may_reach_but_nothing_written
     stop(c, &root).await;
 }
 
+/// Faustian 2's `read_chat` and `list_chats` arguments: a page of a chat ends before `before`,
+/// holds `limit` positions, cuts each text at `maxChars` as v2 does, and says each item's
+/// position (`at`), how many the chat has (`total`) and where the page before it ends
+/// (`nextBefore`, null at the start); the chats are listed by `state` and `window`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_agent_reads_a_chat_page_by_page_and_lists_chats_by_state_as_in_v2() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let work = dir.path().join("w");
+    let a = start(&c, &work, "hello a", true).await;
+    let b = start(&c, &work, "hello b", true).await;
+    said(&c, &b, "one").await;
+    said(&c, &b, "two").await;
+    let long = "x".repeat(3000);
+    said(&c, &b, &long).await;
+
+    let read = |args: Value| {
+        let (c, a) = (&c, &a);
+        async move {
+            let r = said(c, a, &call("read_chat", args)).await;
+            result(&r, "read_chat")
+        }
+    };
+    let texts = |p: &Value| -> Vec<String> {
+        p["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["text"].as_str().unwrap_or("").to_string())
+            .collect()
+    };
+    // The last two positions: the long message and its echo, each cut at 2000 characters.
+    let last = read(json!({"chat": b, "limit": 2})).await;
+    let total = last["total"].as_u64().unwrap();
+    let at: Vec<u64> = last["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["at"].as_u64().unwrap())
+        .collect();
+    assert_eq!(at, [total - 2, total - 1], "{last}");
+    assert_eq!(last["nextBefore"], json!(total - 2));
+    assert_eq!(last["more"], true);
+    assert_eq!(
+        texts(&last),
+        [
+            format!("{}… [1000 more characters]", "x".repeat(2000)),
+            format!("echo: {}… [1006 more characters]", "x".repeat(1994)),
+        ]
+    );
+    // The page before it, where nextBefore said.
+    let before = read(json!({"chat": b, "before": last["nextBefore"], "limit": 2})).await;
+    assert_eq!(texts(&before), ["two", "echo: two"], "{before}");
+    assert!(before["items"][1]["at"].as_u64().unwrap() < total - 2);
+    // Shorter texts when asked.
+    let short = read(json!({"chat": b, "limit": 1, "maxChars": 100})).await;
+    assert_eq!(
+        texts(&short),
+        [format!("echo: {}… [2906 more characters]", "x".repeat(94))]
+    );
+    // From the start: nothing before it.
+    let first = read(json!({"chat": b, "before": 2, "limit": 100})).await;
+    assert_eq!(texts(&first)[0], "hello b", "{first}");
+    assert_eq!(first["items"][0]["at"], 0);
+    assert_eq!(
+        (&first["nextBefore"], &first["more"]),
+        (&Value::Null, &json!(false))
+    );
+
+    // By state and window.
+    let list = |args: Value| {
+        let (c, a) = (&c, &a);
+        async move {
+            let r = said(c, a, &call("list_chats", args)).await;
+            let got = result(&r, "list_chats");
+            let mut keys: Vec<String> = got["chats"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["chat"].as_str().unwrap().to_string())
+                .collect();
+            keys.sort();
+            keys
+        }
+    };
+    let mut both = vec![a.clone(), b.clone()];
+    both.sort();
+    let window = a.split(':').next().unwrap().to_string();
+    assert_eq!(list(json!({})).await, both);
+    assert_eq!(list(json!({"window": window})).await, both);
+    assert!(list(json!({"window": "nowhere"})).await.is_empty());
+    // a runs the turn that asks; b is idle.
+    assert_eq!(list(json!({"state": "idle"})).await, [b.as_str()]);
+    assert!(list(json!({"state": "failed"})).await.is_empty());
+    stop(c, &root).await;
+}
+
 /// The same folder reached through a link is one work: the folders are compared as the system
 /// has them.
 #[cfg(unix)]

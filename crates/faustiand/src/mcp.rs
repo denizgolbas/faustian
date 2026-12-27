@@ -33,25 +33,14 @@ pub fn run() -> i32 {
 /// The tools, as `tools/list` gives them.
 pub fn tools() -> Value {
     json!([
-        {
-            "name": "list_chats",
-            "description": "The chats of your team (the chats started with the team on, yours among them, marked \"you\"): each one's key, nickname, state, account and folder, and whether it is closed.",
-            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
-        },
-        {
-            "name": "read_chat",
-            "description": "The latest messages of a team chat: what the user and the agents wrote, and the titles of the agent's tool calls.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "chat": {"type": "string", "description": "The chat's key or nickname (list_chats gives them)."},
-                    "tail": {"type": "integer", "minimum": 1, "maximum": team::limits::READ_TAIL,
-                        "description": "How many of its latest items (20 when not given)."},
-                },
-                "required": ["chat"],
-                "additionalProperties": false,
-            },
-        },
+        team_words(
+            "chats.list",
+            "The chats of your team (the chats started with the team on, yours among them, marked \"you\"): each one's key, nickname, state, account and folder, and whether it is closed.",
+        ),
+        team_words(
+            "chat.read",
+            "A page of a team chat, newest last, in short text: what the user and the agents wrote, and the titles of the agent's tool calls. Each item has its position (at); nextBefore, when there are earlier ones, is the before of the page before it.",
+        ),
         {
             "name": "send_message",
             "description": "Sends a message to another chat of your team. It waits its turn there as the user's messages do; the agent there answers it, and the answer comes back to your chat as a new message. With wait, the answer comes in this call instead (when it comes within timeoutSeconds). A chain of messages between agents stops after a few in a row; the user's next message starts a new one.",
@@ -129,6 +118,14 @@ fn from_ops(name: &str) -> Value {
     }
     let description = agents_words(name).map_or_else(|| op["description"].clone(), |d| json!(d));
     json!({"name": op["tool"], "description": description, "inputSchema": schema})
+}
+
+/// The MCP tool of hub op `name` with the op table's arguments (v2's) and the team's own
+/// `words`: what the team's op does is narrower than the op's (its chats, its items).
+fn team_words(name: &str, words: &str) -> Value {
+    let mut tool = from_ops(name);
+    tool["description"] = json!(words);
+    tool
 }
 
 /// A tool's words where an agent gets less than the op's caller: `list_accounts` gives no
@@ -310,6 +307,8 @@ mod tests {
                 .find(|o| o.tool == Some(name))
                 .unwrap_or_else(|| panic!("{name} is no tool of the op table"));
             if [
+                "list_chats",
+                "read_chat",
                 "wait_reply",
                 "stop",
                 "set_chat_flag",
@@ -331,8 +330,11 @@ mod tests {
                     .collect();
                 assert_eq!(schema["required"], json!(required), "{name}");
                 assert_eq!(schema["additionalProperties"], false, "{name}");
-                let words = agents_words(op.name).unwrap_or(op.description);
-                assert_eq!(t["description"], words, "{name}");
+                // The team's own words where its op is narrower ([`team_words`]).
+                if !["list_chats", "read_chat"].contains(&name) {
+                    let words = agents_words(op.name).unwrap_or(op.description);
+                    assert_eq!(t["description"], words, "{name}");
+                }
             }
             assert!(!names.contains(&name), "{name} twice");
             names.push(name);
@@ -351,6 +353,16 @@ mod tests {
                 "list_projects",
                 "set_chat_option"
             ]
+        );
+        // A page is v2's, and the hub reads it within the same bounds.
+        let page = &tools[1]["inputSchema"]["properties"];
+        assert_eq!(page["limit"]["maximum"], json!(team::limits::READ_LIMIT));
+        assert_eq!(
+            (&page["maxChars"]["minimum"], &page["maxChars"]["maximum"]),
+            (
+                &json!(team::limits::READ_ITEM_MIN),
+                &json!(team::limits::READ_ITEM_MAX)
+            )
         );
         // The table's limits come along: the team waits as long as they say at most.
         let wait = &tools[4]["inputSchema"]["properties"]["timeoutSeconds"];
