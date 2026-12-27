@@ -10846,6 +10846,9 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
+        // At the size it opens at on a large screen: the CI's macOS opens it smaller, where
+        // the projects' columns leave the rows and the buttons out of sight.
+        opening_size(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         go_to(&r, "projects")?;
         let said = r.call(
@@ -11786,6 +11789,9 @@ fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
+        // At the size it opens at on a large screen: the CI's macOS opens it smaller, where
+        // the projects' columns leave the rows and the buttons out of sight.
+        opening_size(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let projects = || go_to(&r, "projects");
         let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
