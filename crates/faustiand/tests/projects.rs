@@ -2991,6 +2991,68 @@ async fn projects_are_made_as_v2_makes_them() {
         !base.join("repo/.faustian").exists(),
         "the CLI made nothing"
     );
+    // The app's refusals keep v2's words and carry a code, for the page to say them in its own.
+    let app = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let refused = |r: Result<Value, LinkError>| match r {
+        Err(LinkError::Hub {
+            code,
+            message,
+            detail,
+            ..
+        }) => {
+            assert_eq!(code, Some(faustian_proto::ErrorCode::BadArgs));
+            let d = Value::Object(detail.expect("a code"));
+            (message, d["code"].clone(), d["args"].clone())
+        }
+        other => panic!("not refused: {other:?}"),
+    };
+    let nope = base.join("repo/nope").to_string_lossy().into_owned();
+    assert_eq!(
+        refused(
+            app.call_raw("project.create", json!({"folder": nope, "title": "x"}))
+                .await
+        ),
+        (
+            "the folder does not exist".to_string(),
+            json!("project_folder_missing"),
+            json!({"folder": nope})
+        )
+    );
+    assert_eq!(
+        refused(
+            app.call_raw("project.create", json!({"folder": folder, "title": "  "}))
+                .await
+        ),
+        (
+            "a project needs a title".to_string(),
+            json!("project_title_needed"),
+            json!({})
+        )
+    );
+    let made = app
+        .call_raw(
+            "project.create",
+            json!({"folder": folder, "title": "First"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        refused(
+            app.call_raw(
+                "project.create",
+                json!({"folder": folder, "title": "Again"})
+            )
+            .await
+        ),
+        (
+            "this folder already has a project".to_string(),
+            json!("project_exists"),
+            json!({"folder": folder, "id": made["id"]})
+        )
+    );
+    stop(app, &root).await;
 }
 
 /// A planner's and a reviewer's first message are v2's, word for word: the goal or the item,
