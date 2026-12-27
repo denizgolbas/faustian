@@ -1114,15 +1114,12 @@ impl AppWindow {
                     page.island.post(&env.to_page_script());
                 }
                 None => {
+                    let said = lang::say("Önde açık bir sohbet yok", "No chat is open in front");
                     report(
                         "term_to_chat",
-                        json!({"ms": ms(self.started), "chat": null}),
+                        json!({"ms": ms(self.started), "chat": null, "said": said}),
                     );
-                    self.status = lang::say(
-                        "açık sohbet yok: satırlar bir sohbete gitmedi",
-                        "no chat is open: the lines went to no chat",
-                    )
-                    .into();
+                    self.status = said.into();
                     cx.notify();
                 }
             }
