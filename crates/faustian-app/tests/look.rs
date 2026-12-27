@@ -29,6 +29,8 @@
 //!   - `6-limit-handover.png`: the list's "Başka hesapla": the account menu by that button;
 //!   - `7-team.png`: a team chat whose agent started a helper, its header's "Konuşabilir: 1 ajan";
 //!   - `8-history.png`: the history after a turn that spent: the period's figures by account.
+//!   - `9-projects.png`: the rail's "Projeler" with a project's items (`common::PROJECTS`): the
+//!     phases and views, the items' table, the picked one's details.
 //!
 //! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them); only then is each
 //! look put together, which is most of a run's time in a debug build (PNGs read, laid over each
@@ -802,7 +804,27 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         l.in_shell("#root .hs-cen .tiles", "harcama")?;
         l.in_shell("#root .hs-cen .chart .bc", "")?;
         l.in_shell("#root .hs-cen .row .chip", "Bu bilgisayar")?;
-        l.look("8-history.png")
+        l.look("8-history.png")?;
+        // The rail's "Projeler" (back to the chats first: the history has no rail), with a
+        // project's items as the shell pane gives them.
+        l.shell("document.querySelector('#root .hs-cen .aj-ph .iconbtn').click(); return true;")?;
+        l.in_shell(
+            "#root .ajan .fa-places .fa-place[data-route=\"projects\"]",
+            "",
+        )?;
+        let opened = l.shell(
+            "const b = document.querySelector('#root .ajan button.fa-place[data-route=\"projects\"]'); \
+             if (!b) return 'none'; b.click(); return 'opened';",
+        )?;
+        assert_eq!(opened, "opened", "no projects button");
+        l.in_shell("#root .ajan.fa-pjpage .fa-pj .fa-pj-empty h3", "")?;
+        l.shell(&format!(
+            "const el = window.FaustianProjects.screen({}, () => {{}}); \
+             document.querySelector('#root .ajan.fa-pjpage .fa-pj').replaceWith(el); return true;",
+            common::PROJECTS
+        ))?;
+        l.in_shell("#root .fa-pj .fa-pj-det h2", "Sepet toplamı tek yuvarlama")?;
+        l.look("9-projects.png")
     })();
     l.end(steps);
 }

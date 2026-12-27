@@ -28,6 +28,7 @@
     file: [['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }], ['polyline', { points: '14 2 14 8 20 8' }]],
     term: [['polyline', { points: '4 17 10 11 4 5' }], ['line', { x1: 12, y1: 19, x2: 20, y2: 19 }]],
     clock: [['circle', { cx: 12, cy: 12, r: 9 }], ['polyline', { points: '12 7 12 12 15 14' }]],
+    board: [['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ['line', { x1: 9, y1: 4, x2: 9, y2: 20 }], ['line', { x1: 15, y1: 4, x2: 15, y2: 20 }]],
     grid: [['rect', { x: 3, y: 3, width: 7, height: 7, rx: 1.5 }], ['rect', { x: 14, y: 3, width: 7, height: 7, rx: 1.5 }], ['rect', { x: 3, y: 14, width: 7, height: 7, rx: 1.5 }], ['rect', { x: 14, y: 14, width: 7, height: 7, rx: 1.5 }]],
     user: [['circle', { cx: 12, cy: 8, r: 4 }], ['path', { d: 'M4 21c0-4 3.6-7 8-7s8 3 8 7' }]],
     clip: [['path', { d: 'M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5' }]],
@@ -442,7 +443,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     input.addEventListener('input', () => { inboxQuery = input.value; redraw(); const again = document.querySelector('#root .ajan .search input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
     search.append(icon('search'), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
     top.append(search);
-    // The places: the chats (here) and the closed ones with the figures.
+    // The places: the chats, the projects and their work items, the closed chats with the figures.
     const nav = el('div', 'fa-places');
     const place = (route, label, iconName, on) => {
       const p = el('button', `fa-place${on ? ' on' : ''}`);
@@ -453,7 +454,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
       if (!on) { p.addEventListener('click', () => post({ op: 'route', route })); }
       return p;
     };
-    nav.append(place('chat', 'Ajanlar', 'grid', true), place('history', 'Geçmiş', 'clock', false));
+    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects'), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
     const list = el('div', 'list');
     const q = inboxQuery.trim().toLocaleLowerCase('tr');
     const all = (s.chats || []).slice().sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
@@ -770,15 +771,28 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if (c) { sendSkin(c.id); }
     const d = c && data.detail && data.detail.id === c.id ? data.detail : null;
     const keys = [
-      JSON.stringify([(s.chats || []).map((x) => [x.id, x.name, x.title, x.state, x.ask, x.asking, x.live, x.subagents, x.color, x.tool, ago(x.last || x.since), x.under, x.orphan, x.kids, x.kidsWaiting, x.kidsRunning, x.starter, x.outcome, x.outcomeText]), data.chat, inboxQuery, s.logoBase, [...unfolded]]),
+      railKey(s),
       JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
       JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];
-    // The owner's marks (chatflags.js) and the row's menu redraw the list as well.
-    keys[0] += JSON.stringify([(s.chats || []).map((x) => [x.starred, x.important]), rowMenu, data.words]);
-    // The rail's groups and foot: each chat's project, each account's use.
-    keys[0] += JSON.stringify([(s.chats || []).map((x) => [x.project, x.projectPath]), (s.accounts || []).map((a) => [a.id, a.label, a.plan, a.signedIn, a.read, a.h5, a.week])]);
     return columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c), () => contextColumn(c)], keys);
+  }
+
+  /** What the rail draws from: it is drawn again when this changes. */
+  function railKey(s) {
+    let key = JSON.stringify([(s.chats || []).map((x) => [x.id, x.name, x.title, x.state, x.ask, x.asking, x.live, x.subagents, x.color, x.tool, ago(x.last || x.since), x.under, x.orphan, x.kids, x.kidsWaiting, x.kidsRunning, x.starter, x.outcome, x.outcomeText]), data.chat, inboxQuery, s.logoBase, [...unfolded]]);
+    // The owner's marks (chatflags.js) and the row's menu redraw the list as well.
+    key += JSON.stringify([(s.chats || []).map((x) => [x.starred, x.important]), rowMenu, data.words]);
+    // The rail's groups and foot: each chat's project, each account's use.
+    key += JSON.stringify([(s.chats || []).map((x) => [x.project, x.projectPath]), (s.accounts || []).map((a) => [a.id, a.label, a.plan, a.signedIn, a.read, a.h5, a.week])]);
+    return key;
+  }
+
+  /** The projects and their work items beside the rail (the app's shell/projects.js draws them). */
+  function projectsPage(s) {
+    const P = window.FaustianProjects;
+    const keys = [railKey(s), JSON.stringify([data.projects, P ? P.key() : null])];
+    return columns('projects', 'ajan fa-pjpage', [() => inbox(s), () => (P ? P.screen(data.projects, post) : el('section', 'panel'))], keys);
   }
 
   // ---------------------------------------------------------------- review (9-inceleme.html)
@@ -988,7 +1002,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   document.addEventListener('keydown', (e) => {
     if (!state || state.area !== 'ajanlar' || document.body.classList.contains('na-open')) { return; }
     // Esc leaves the review and the history, back to the chat (not from a box being written in, nor under a panel).
-    if (e.key === 'Escape' && (data.route === 'review' || data.route === 'history') && !e.defaultPrevented && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('body > .layer:not([hidden])')) {
+    if (e.key === 'Escape' && (data.route === 'review' || data.route === 'history' || data.route === 'projects') && !e.defaultPrevented && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('body > .layer:not([hidden])')) {
       e.preventDefault();
       post({ op: 'route', route: 'chat' });
       return;
@@ -1781,6 +1795,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     let page;
     if (data.route === 'review') { page = reviewPage(); }
     else if (data.route === 'history') { page = historyPage(); }
+    else if (data.route === 'projects') { page = projectsPage(s); }
     else { page = chatPage(s); }
     setTimeout(placeChat, 0);
     return page;

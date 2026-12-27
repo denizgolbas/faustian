@@ -1,0 +1,40 @@
+{
+  "list": [
+    {"id": "kumbara", "title": "kumbara", "folder": "/w/kumbara", "items": 13, "progress": "4/10"},
+    {"id": "harita", "title": "harita-servisi", "folder": "/w/harita", "items": 4, "progress": "0/3"}
+  ],
+  "pick": "kumbara",
+  "error": null,
+  "snap": {
+    "id": "kumbara", "title": "kumbara", "folder": "/w/kumbara", "rootId": "r00001", "seq": 7,
+    "config": {"depsNeed": "accepted"},
+    "items": [
+      {"id": "r00001", "parent": null, "order": "a", "number": "", "title": "Kumbara", "status": "running", "criteria": []},
+      {"id": "ph0001", "parent": "r00001", "order": "a", "number": "1", "title": "Ödeme yenileme", "status": "running", "criteria": []},
+      {"id": "k3x9pa", "parent": "ph0001", "order": "a", "number": "1.1", "title": "Sepet toplamı tek yuvarlama", "status": "running",
+        "description": "İndirim ve KDV üç yerde farklı sırayla yuvarlanıyor; toplam bazen 1 kuruş sapıyor. Yuvarlama tek yere toplanacak.",
+        "criteria": [{"text": "Yuvarlama tek fonksiyonda", "done": true}, {"text": "Sepet ve fatura ona bağlı", "done": true}, {"text": "1 kuruş sapma testi yeşil", "done": false}, {"text": "Eski üç yuvarlama silindi", "done": false}, {"text": "PR incelendi", "done": false}],
+        "pr": "https://example.com/o/kumbara/pull/212", "branch": "item/k3x9pa", "blocked": ["p4c7wz"], "blockedBy": [],
+        "runtime": {"account": "kisisel", "chats": [{"sessionId": "s1", "account": "kisisel", "nickname": "Ödeme akışı", "role": "worker", "started": 1, "ended": null}]}},
+      {"id": "v8m2qe", "parent": "ph0001", "order": "b", "number": "1.2", "title": "Ödeme testi ara sıra düşüyor", "status": "toReview",
+        "criteria": [{"text": "a", "done": true}, {"text": "b", "done": true}, {"text": "c", "done": true}], "pr": "https://example.com/o/kumbara/pull/209",
+        "runtime": {"chats": [{"nickname": "Test onarımı", "role": "worker", "ended": null}]}},
+      {"id": "p4c7wz", "parent": "ph0001", "order": "c", "number": "1.3", "title": "İndirim kodu olayları", "status": "todo",
+        "criteria": [{"text": "a", "done": false}, {"text": "b", "done": false}, {"text": "c", "done": false}, {"text": "d", "done": false}], "pr": "", "blockedBy": ["k3x9pa"], "runtime": null},
+      {"id": "g1h6tn", "parent": "ph0001", "order": "d", "number": "1.4", "title": "Fatura PDF'inde kuruş sapması", "status": "reopened",
+        "criteria": [{"text": "a", "done": true}, {"text": "b", "done": true}, {"text": "c", "done": true}, {"text": "d", "done": false}], "pr": "https://example.com/o/kumbara/pull/198", "owner": "Ödeme akışı"},
+      {"id": "ph0002", "parent": "r00001", "order": "b", "number": "2", "title": "Erişilebilirlik", "status": "running", "criteria": []},
+      {"id": "r5d2kf", "parent": "ph0002", "order": "a", "number": "2.1", "title": "Ödeme formu etiketleri", "status": "done",
+        "criteria": [{"text": "a", "done": true}, {"text": "b", "done": true}, {"text": "c", "done": true}, {"text": "d", "done": true}], "pr": "https://example.com/o/kumbara/pull/211", "owner": "Erişilebilirlik taraması"},
+      {"id": "m7q3sb", "parent": "ph0002", "order": "b", "number": "2.2", "title": "Odak sırası denetimi CI'da", "status": "accepted",
+        "criteria": [{"text": "a", "done": true}, {"text": "b", "done": true}], "pr": "https://example.com/o/kumbara/pull/204", "owner": "Erişilebilirlik taraması"},
+      {"id": "z2w8yh", "parent": "ph0002", "order": "c", "number": "2.3", "title": "Yüksek kontrast teması", "status": "dropped",
+        "criteria": [{"text": "a", "done": false}, {"text": "b", "done": false}, {"text": "c", "done": false}], "pr": ""},
+      {"id": "ph0003", "parent": "r00001", "order": "c", "number": "3", "title": "Sürüm 2.4", "status": "running", "criteria": []},
+      {"id": "b6n1ux", "parent": "ph0003", "order": "a", "number": "3.1", "title": "Bağımlılıkları yükselt", "status": "running",
+        "criteria": [{"text": "a", "done": true}, {"text": "b", "done": false}, {"text": "c", "done": false}], "pr": "",
+        "runtime": {"chats": [{"nickname": "Bağımlılık yükseltme", "role": "worker", "ended": null}]}},
+      {"id": "h9e4ld", "error": "satır 7: bilinmeyen durum \"review\"; geçerli olanlar: todo, running, toReview, done, accepted, reopened, dropped", "file": "items/h9e4ld.md"}
+    ]
+  }
+}
