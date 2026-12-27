@@ -463,6 +463,8 @@ pub struct Hub {
     /// Whether the hub still takes new connections ([`Hub::not_listening`]): `hub.stop` is
     /// answered once it does not.
     listening: watch::Sender<bool>,
+    /// Whether the answer to `hub.stop` is written out ([`Hub::stop_answered`]).
+    stop_answered: watch::Sender<bool>,
     /// The watch of the projects' files ([`crate::projects::watch`]; none: the system gave
     /// none), and the folders the app last gave to look in; locked alone.
     projects_watch: Mutex<ProjectsWatch>,
@@ -1496,6 +1498,7 @@ impl Hub {
             clock_skew: std::sync::atomic::AtomicI64::new(0),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
+            stop_answered: watch::channel(false).0,
             projects_watch: Mutex::new(ProjectsWatch::default()),
             projects_seq: crate::projects::Seqs::default(),
         })
@@ -1558,6 +1561,13 @@ impl Hub {
     /// listener is gone, and `hub.stop` is answered.
     pub fn not_listening(&self) {
         self.listening.send_replace(false);
+    }
+
+    /// Once the answer to `hub.stop` is written to the system (at most `within`): what the
+    /// hub ends after it cannot lose the answer, however slowly its writer runs.
+    pub async fn stop_answered(&self, within: Duration) {
+        let mut answered = self.stop_answered.subscribe();
+        let _ = tokio::time::timeout(within, answered.wait_for(|on| *on)).await;
     }
 
     /// Test ops only: makes the chat `name` (no agent behind it) when there is none.
@@ -4480,6 +4490,8 @@ impl Handler for Hub {
                         let closed = listening.wait_for(|on| !*on);
                         let _ = tokio::time::timeout(Duration::from_secs(2), closed).await;
                         conn.reply(id, Ok(json!({"stopping": true})));
+                        let _ = tokio::time::timeout(Duration::from_secs(2), conn.sent()).await;
+                        me.stop_answered.send_replace(true);
                     });
                     return;
                 }
