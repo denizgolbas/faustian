@@ -7185,6 +7185,54 @@ fn a_turn_the_hub_died_in_says_it_was_cut_short() {
     r.end(steps, "quit");
 }
 
+/// The shell page hears where the hub is, for its rail (`shell.pageMsg {page: "hub", msg:
+/// {type: "hubStatus", state, note?}}`, a `faustian-page` event): ready once the hub is; when
+/// the hub dies, lost with the top bar's words while the link brings a new one, then ready
+/// again.
+#[test]
+fn the_shell_page_hears_where_the_hub_is() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        // Told once the page is ready (the page may be ready before the hub, then told again).
+        let mut after = 0;
+        loop {
+            let said = r.call(
+                "wait_for",
+                json!({"cond": {"event": "hub_status_said", "after": after}, "timeout_ms": 20000}),
+            )?;
+            after = said["event"]["seq"].as_u64().ok_or("no seq")?;
+            if said["event"]["data"]["status"]["state"] == "ready" {
+                break;
+            }
+        }
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "window.__hub = []; \
+                window.addEventListener('faustian-page', (e) => { \
+                  if (e.detail.page === 'hub') window.__hub.push(e.detail.msg); }); return true;"}),
+        )?;
+        let old = s.hub_pid().ok_or("no hub runs")?;
+        assert!(Scratch::kill(old), "the hub {old} was not ended");
+        let heard = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 30000,
+                "until": "const s = window.__hub.map((m) => m.type + ':' + m.state + \
+                    (m.note ? ' (' + m.note + ')' : '')).join(' | '); \
+                    return s.endsWith('hubStatus:ready') ? s : null;"}),
+        )?;
+        assert_eq!(
+            heard["text"],
+            "hubStatus:lost (hizmet: bağlantı koptu, yeniden bağlanıyor…) | hubStatus:ready",
+            "what the page heard: {heard}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The hub dies under the open app (killed outright, as a crash would): the top bar says the
 /// connection dropped and that it is connecting again; the link starts a new hub on its own,
 /// the top bar is ready again, the list still has the chat, and the chat, read back from the
