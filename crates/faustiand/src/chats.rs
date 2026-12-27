@@ -54,6 +54,9 @@ pub struct Sub {
 
 /// A title's length at most, in characters.
 pub const TITLE_MAX: usize = 120;
+
+/// The longest model id kept (`usage.model`); Claude's are about 30 characters.
+const MODEL_MAX: usize = 100;
 /// A handover's transcript at most, in characters (the files changed come after).
 pub const HANDOVER_MAX: usize = 14000;
 /// The longest first message a history row carries (characters, "…" included when cut).
@@ -462,9 +465,25 @@ impl Chat {
         }
     }
 
-    /// The context the session uses now: `{used, size}` (a delta with the meta when it changed).
-    pub fn set_usage(&mut self, used: u64, size: u64) {
-        let usage = json!({"used": used, "size": size});
+    /// The context the session uses now: `{used, size, model?}`, model being the one Claude's
+    /// adapter says answered (`_claude/model`), which may not be the one chosen (a fallback);
+    /// a delta with the meta when it changed.
+    pub fn set_usage(&mut self, used: u64, size: u64, model: Option<&str>) {
+        let mut usage = json!({"used": used, "size": size});
+        // The model the usage belongs to (the one that answered last), kept from the last update
+        // that said it.
+        let model = model
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .map(|m| m.chars().take(MODEL_MAX).collect::<String>())
+            .or_else(|| {
+                self.usage
+                    .as_ref()
+                    .and_then(|u| u["model"].as_str().map(String::from))
+            });
+        if let Some(m) = model {
+            usage["model"] = json!(m);
+        }
         if self.usage.as_ref() != Some(&usage) {
             self.usage = Some(usage);
             self.meta_changed();
@@ -1115,7 +1134,7 @@ mod tests {
         c.set_state("idle");
         c.set_options(vec![json!({"id": "model"})]);
         c.rename("Docs");
-        c.set_usage(10, 100);
+        c.set_usage(10, 100, None);
         c.notice(&Notice::new("adapter_version", json!({}), "x"));
         let n = c.items.len() - 1;
         c.update_item(n, |i| {
@@ -1144,6 +1163,26 @@ mod tests {
             act(&mut c);
             assert!(c.last_activity > 5, "activity");
         }
+    }
+
+    #[test]
+    fn the_usage_says_the_model_that_answered() {
+        let mut c = chat();
+        c.set_usage(10, 100, None);
+        assert_eq!(c.meta()["usage"], json!({"used": 10, "size": 100}));
+        c.set_usage(20, 100, Some(" claude-sonnet-5-5 "));
+        assert_eq!(
+            c.meta()["usage"],
+            json!({"used": 20, "size": 100, "model": "claude-sonnet-5-5"})
+        );
+        let seq = c.seq;
+        c.set_usage(20, 100, None);
+        assert_eq!(c.seq, seq, "kept when an update does not say it: no delta");
+        c.set_usage(30, 100, Some(&"m".repeat(300)));
+        assert_eq!(
+            c.meta()["usage"]["model"].as_str().unwrap().len(),
+            MODEL_MAX
+        );
     }
 
     #[test]

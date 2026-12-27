@@ -284,6 +284,15 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         &serde_json::json!({"nickname": "Sohbet 3", "state": "idle", "agentTitle": "Fix it"}),
         "a meta with its agent's title",
     );
+    // The model that answered, with the context it used.
+    let used = serde_json::json!({"nickname": "Sohbet 3", "state": "idle",
+        "usage": {"used": 52000, "size": 200000, "model": "claude-opus-5-5"}});
+    same::<ChatMeta>(&used, "a meta with the model that answered");
+    let typed: ChatMeta = serde_json::from_value(used).unwrap();
+    assert_eq!(
+        typed.usage.and_then(|u| u.model).as_deref(),
+        Some("claude-opus-5-5")
+    );
     let typed: ChatSummary = serde_json::from_value(project).unwrap();
     assert_eq!(
         (typed.project_path.as_deref(), typed.branch.as_deref()),
