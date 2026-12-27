@@ -8769,6 +8769,165 @@ fn panes_over_the_live_islands_sleep_and_wake_when_shown() {
     r.end(steps, "quit");
 }
 
+/// The panes and their layout come back when the app opens again: three chats side by side in a
+/// stack, the window closed; the next start shows the first, the two others in panes beside it
+/// in their order, as a stack (the page draws two strips), each chat's answer there. Pictures
+/// after the start, as a stack and as the grid, go to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_panes_and_their_layout_come_back_when_the_app_opens_again() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+    let mac = cfg!(target_os = "macos");
+    let chord = |mac_keys: &str, other: &str| {
+        if mac {
+            mac_keys.to_string()
+        } else {
+            other.to_string()
+        }
+    };
+    let mut chats = Vec::new();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let split = || -> Result<Value, String> {
+            let after = r.seq()?;
+            r.call("key", json!({"keys": chord("cmd-\\", "ctrl-\\")}))?;
+            let side = r.event("chat_side", after)?;
+            r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_ready", "after": after}, "timeout_ms": 20000}),
+            )?;
+            Ok(side)
+        };
+        let c1 = chat(&r, "bir")?;
+        let c2 = chat(&r, "iki")?;
+        let c3 = chat(&r, "üç")?;
+        split()?;
+        let after = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const it = [...document.querySelectorAll('#root .ajan .list .it')] \
+                .find((i) => i.querySelector('.nm').textContent === 'Sohbet 1'); it.click(); return true;"}),
+        )?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: bir")?;
+        assert_eq!(split()?["panes"], json!([c1, c2, c3]));
+        let after = r.seq()?;
+        r.call("key", json!({"keys": chord("alt-cmd-2", "alt-shift-2")}))?;
+        // On disk once the stack is: the three in their order.
+        let mut at = after;
+        loop {
+            let got = r.call(
+                "wait_for",
+                json!({"cond": {"event": "panes_kept", "after": at}, "timeout_ms": 20000}),
+            )?;
+            let kept = &got["event"]["data"];
+            if kept["layout"] == "stack" {
+                assert_eq!(kept["panes"], json!([c1, c2, c3]), "{kept}");
+                break;
+            }
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+        }
+        chats = vec![c1, c2, c3];
+        Ok(())
+    })();
+    r.end(steps, "close");
+
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        // The islands' pictures, the window's and where each island is (`again-<step>-*`).
+        let shoot = |step: &str, islands: &[&str]| -> Result<(), String> {
+            let Some(l) = look.as_ref() else {
+                return Ok(());
+            };
+            std::fs::create_dir_all(l).map_err(|e| e.to_string())?;
+            let mut places = json!({});
+            for island in islands {
+                let path = l.join(format!("again-{step}-{}.png", island.replace(':', "")));
+                let got = r.call(
+                    "island.snapshot",
+                    json!({"island": island, "path": path, "timeout_ms": 20000}),
+                )?;
+                places[*island] = got["place"].clone();
+            }
+            r.call(
+                "window.render",
+                json!({"path": l.join(format!("again-{step}-window.png"))}),
+            )?;
+            std::fs::write(
+                l.join(format!("again-{step}-places.json")),
+                places.to_string(),
+            )
+            .map_err(|e| e.to_string())
+        };
+        let again = r.event("panes_reopened", 0)?;
+        assert_eq!(
+            (&again["panes"], &again["layout"]),
+            (&json!(chats), &json!("stack")),
+            "{again}"
+        );
+        // The first is shown, its answer drawn; the page draws the stack with the others as
+        // its two strips, in their order.
+        drawn(&r, "echo: bir")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".fa-pn[data-layout=\"stack\"] .fa-pn-strips .fa-strip", "text": "Sohbet 2", "timeout_ms": 20000}),
+        )?;
+        let names = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return [...document.querySelectorAll('.fa-pn-strips .fa-strip')].map((s) => s.textContent.includes('Sohbet 2') ? 2 : s.textContent.includes('Sohbet 3') ? 3 : 0);"}),
+        )?;
+        assert_eq!(names, json!([2, 3]));
+        shoot("1", &["shell", "chat"])?;
+        // ⌥⌘1: the grid again, each beside chat in its pane with its answer.
+        let after = r.seq()?;
+        r.call("key", json!({"keys": chord("alt-cmd-1", "alt-shift-1")}))?;
+        let said = r.event("pane_layout", after)?;
+        assert_eq!(said["panes"], json!(chats), "{said}");
+        // The page laid the three out as a grid: each in its cell, the shown one where it says.
+        let mut at = after;
+        let slots = loop {
+            let got = r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_slots", "after": at}, "timeout_ms": 20000}),
+            )?;
+            let slots = got["event"]["data"]["slots"].clone();
+            if slots
+                .as_array()
+                .is_some_and(|s| s.len() == 3 && s.iter().all(|x| !x.is_null()))
+            {
+                break slots;
+            }
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+        };
+        // The shown chat's island goes there (it is moved with the next frames).
+        let want = json!([slots[0]["x"], slots[0]["y"], slots[0]["w"], slots[0]["h"]]);
+        let mut place = Value::Null;
+        for _ in 0..50 {
+            let path = s.dir.path().join("chat.png");
+            place = r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": path, "timeout_ms": 20000}),
+            )?["place"]
+                .clone();
+            if place == want {
+                break;
+            }
+        }
+        assert_eq!(place, want, "the shown chat where the page laid it");
+        for (island, text) in [("side", "echo: iki"), ("side:2", "echo: üç")] {
+            r.call(
+                "island.wait_for",
+                json!({"island": island, "selector": "#log", "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{island} {text:?}: {e}"))?;
+        }
+        shoot("2", &["shell", "chat", "side", "side:2"])?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// With the window split, ⌥⌘→ (`pane.focusNext`; alt-shift-→ off the Mac) gives the keyboard to
 /// the other pane: the shell page shows it, so the two change places (the shown one is the left
 /// one, under the page's full head, its edge marked as the one at work), and its composer has

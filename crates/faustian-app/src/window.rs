@@ -393,6 +393,9 @@ pub struct AppWindow {
     /// The chats in panes as the shell pane was last told (`ShellIn::Panes`), the shown one,
     /// and the layout ([`AppWindow::tell_panes`]).
     panes_told: (Vec<String>, Option<String>, panes::Layout),
+    /// The panes (the shown chat first) and their layout as last kept on disk
+    /// ([`AppWindow::keep_panes`]).
+    kept_told: (Vec<String>, panes::Layout),
     /// Where the shell page laid the panes out (`PaneApp::Slots`), in their order: none for
     /// one it does not show (the stack's strips, focus's others); none until it said, or with
     /// one chat.
@@ -683,6 +686,7 @@ impl AppWindow {
             before: None,
             sleep: sleep::Sleep::new(),
             panes_told: (Vec::new(), None, panes::Layout::Grid),
+            kept_told: (Vec::new(), panes::Layout::Grid),
             slots: None,
             area_w: None,
             pick_for_shell: false,
@@ -818,6 +822,7 @@ impl AppWindow {
         }
         self.sleep_step(window, cx);
         self.tell_panes();
+        self.keep_panes();
         self.term_step(cx);
         self.smoke_shell_tick();
         // While the close question is asked, its buttons have the keyboard.
@@ -1232,6 +1237,34 @@ impl AppWindow {
                     "{}: {why}",
                     lang::say("sohbet başlamadı", "the chat did not start")
                 )
+            }
+            // The panes as they were when the app last ran: the first shown (the shell page
+            // shows it too), each other in a pane beside it in order, in their layout. Not when
+            // a chat was shown meanwhile.
+            FromHub::Panes { chats, layout } => {
+                report(
+                    "panes_reopened",
+                    json!({"ms": ms(self.started), "panes": chats, "layout": layout.as_str()}),
+                );
+                let mut chats = chats.into_iter();
+                if let Some(first) = chats.next().filter(|_| self.chat.is_none()) {
+                    // Shown as a started one, as the last chat is ([`FromHub::Chat`]).
+                    report("chat_started", json!({"chat": first}));
+                    self.layout = layout;
+                    let _ = self.to_shell.send(ShellIn::Show(first.clone()));
+                    self.open_chat(&first, window, cx);
+                    for chat in chats {
+                        if let Some(c) = self.chat_island(&chat, window, cx) {
+                            self.beside.push(Pane::Chat(c));
+                        }
+                    }
+                }
+            }
+            FromHub::Kept { chats, layout } => {
+                report(
+                    "panes_kept",
+                    json!({"ms": ms(self.started), "panes": chats, "layout": layout.as_str()}),
+                );
             }
             FromHub::NothingToReopen => {
                 if self
@@ -1780,6 +1813,21 @@ impl AppWindow {
             chats: now.0,
             focused: now.1,
             layout: fa_shell_pane::Layout::of(now.2.as_str()).unwrap_or_default(),
+        });
+    }
+
+    /// The panes and their layout are kept when they changed ([`ToHub::KeepPanes`]), so that
+    /// the next start lays them out again ([`FromHub::Panes`]). Not while no chat is shown: the
+    /// window closing, or the app starting before the kept ones came back.
+    fn keep_panes(&mut self) {
+        let now = (self.pane_chats(), self.layout);
+        if now.0.is_empty() || now == self.kept_told {
+            return;
+        }
+        self.kept_told = now.clone();
+        self.hub.ask(ToHub::KeepPanes {
+            chats: now.0,
+            layout: now.1,
         });
     }
 
