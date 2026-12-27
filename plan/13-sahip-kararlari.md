@@ -555,6 +555,7 @@ görünmez" maddesinin yerini alır; geri kalanı (sınırlar, kip, kapalı sohb
   yalnız ad, klasör, hesap, durum ve işaretler.
 - `start_agent`: klasör yalnız ajanın kendi klasörü (ya da içi) ya da bilinen bir proje; ev dizini, kök ve `~/.faustian*`
   asla. Hesap yalnız ajanın kendi hesap grubundan. Sormadan iş yapan kip hiçbir yoldan verilmez.
+- Ev klasörü ve kök yalnız ajanın kendi klasörüyse izinli; içlerindeki klasörlere ancak bilinen proje olarak izin var; Faustian'ın verisi (veri kökü, `~/.faustian*`; hub'ın worktree'leri hariç) hiçbir zaman (koordinatör kararı, 27 Ara; v2 ve yeni ajan penceresinin varsayılanı yüzünden; #790).
 - Katı sınırlar (8 atlama, dakikada 10 ileti, 3 çocuk, derinlik 2, 8 meşgul) kalır; "sınırı geçince kullanıcıya sor"
   sonra, ayrı PR.
 - Yalnız bu bilgisayardaki sohbetler; başka makine bu dilimde yok. Dış MCP istemcileri ve belirteçleri ayrı dilim.

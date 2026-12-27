@@ -305,6 +305,7 @@ async fn the_user_is_asked_and_only_the_app_answers_for_an_hour_never_or_for_goo
         ),
         (&json!("flag"), &json!("starred"), &json!(true))
     );
+    assert_eq!(card["title"], "Chat 1 wants to follow this chat.");
     app.call_raw("permission.answer", answer(&kept, &card, "allow_always"))
         .await
         .unwrap();
