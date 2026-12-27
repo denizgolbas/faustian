@@ -316,22 +316,8 @@ impl Hub {
         s.scheduled.clear();
         s.self_turn_at = None;
         s.self_turn_started_at = None;
-        // Its settings come back on its next agent, its model first (v2's order).
-        let mut wake_with: Vec<(bool, String, String)> = e
-            .chat
-            .options
-            .iter()
-            .filter_map(|o| {
-                let (id, current) = (o["id"].as_str()?, o["current"].as_str()?);
-                Some((
-                    o["category"] != "model",
-                    id.to_string(),
-                    current.to_string(),
-                ))
-            })
-            .collect();
-        wake_with.sort_by_key(|(later, _, _)| *later);
-        s.wake_with = wake_with.into_iter().map(|(_, id, v)| (id, v)).collect();
+        // Its settings come back on its next agent.
+        e.chat.keep_settings();
         e.chat.close_open();
         e.chat.options.clear();
         e.chat.commands.clear();

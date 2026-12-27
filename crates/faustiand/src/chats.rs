@@ -133,6 +133,10 @@ pub struct Chat {
     pub asleep: bool,
     /// Closed: in the history (`chats.history`), not the open list.
     pub closed: bool,
+    /// The settings it had when its agent last stopped (option id and value, its model first;
+    /// [`settings_of`]): set again once its next agent has its session ([`crate::hub`]), as v2's
+    /// `restoreOptions` sets them. Saved with it, so a hub that starts again has them too.
+    pub kept_settings: Vec<(String, String)>,
     /// Its marks (`chat.flag`), saved with it.
     pub starred: bool,
     pub important: bool,
@@ -209,7 +213,32 @@ pub struct Chat {
     pub agent_title: Option<String>,
 }
 
+/// A chat's settings (`options` rows) to set again on its next agent: each one's id and current
+/// value, its model first (v2's order: a model may change what the others offer).
+pub fn settings_of(options: &[Value]) -> Vec<(String, String)> {
+    let mut all: Vec<(bool, String, String)> = options
+        .iter()
+        .filter_map(|o| {
+            let (id, current) = (o["id"].as_str()?, o["current"].as_str()?);
+            Some((
+                o["category"] != "model",
+                id.to_string(),
+                current.to_string(),
+            ))
+        })
+        .collect();
+    all.sort_by_key(|(later, _, _)| *later);
+    all.into_iter().map(|(_, id, v)| (id, v)).collect()
+}
+
 impl Chat {
+    /// Its agent stops (it sleeps or is closed): its settings are kept for the next one.
+    pub fn keep_settings(&mut self) {
+        if !self.options.is_empty() {
+            self.kept_settings = settings_of(&self.options);
+        }
+    }
+
     pub fn new(key: String, nickname: String, account: String, folder: String, epoch: u64) -> Self {
         let project = crate::places::Project::of(&folder);
         Chat {
@@ -229,6 +258,7 @@ impl Chat {
             dirty: true,
             asleep: false,
             closed: false,
+            kept_settings: Vec::new(),
             starred: false,
             important: false,
             team: false,
@@ -269,6 +299,7 @@ impl Chat {
         c.dirty = false;
         c.asleep = true;
         c.closed = s.closed;
+        c.kept_settings = s.settings;
         c.starred = s.starred;
         c.important = s.important;
         c.team = s.team;
@@ -305,6 +336,12 @@ impl Chat {
             last_activity: self.last_activity,
             items: self.items.clone(),
             closed: self.closed,
+            // Its settings as they are while an agent has them, else as they were kept.
+            settings: if self.options.is_empty() {
+                self.kept_settings.clone()
+            } else {
+                settings_of(&self.options)
+            },
             starred: self.starred,
             important: self.important,
             team: self.team,

@@ -25,6 +25,9 @@ pub struct Saved {
     pub items: Vec<Value>,
     /// Closed (in the history, not the open list).
     pub closed: bool,
+    /// Its settings to set again on its next agent (`settings`: `[{id, value}]`, written when
+    /// it has any; [`crate::chats::settings_of`]).
+    pub settings: Vec<(String, String)>,
     /// Its marks (`chat.flag`).
     pub starred: bool,
     pub important: bool,
@@ -102,6 +105,14 @@ impl Saved {
         if let Some(t) = &self.agent_title {
             v["agentTitle"] = json!(t);
         }
+        if !self.settings.is_empty() {
+            v["settings"] = json!(
+                self.settings
+                    .iter()
+                    .map(|(id, value)| json!({"id": id, "value": value}))
+                    .collect::<Vec<_>>()
+            );
+        }
         v
     }
 
@@ -119,6 +130,12 @@ impl Saved {
             last_activity: v["lastActivity"].as_u64().unwrap_or(0),
             items: v["items"].as_array()?.clone(),
             closed: v["closed"].as_bool() == Some(true),
+            settings: v["settings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|o| Some((o["id"].as_str()?.into(), o["value"].as_str()?.into())))
+                .collect(),
             starred: v["starred"].as_bool() == Some(true),
             important: v["important"].as_bool() == Some(true),
             team: v["team"].as_bool() == Some(true),
@@ -305,6 +322,15 @@ mod tests {
                 json!({"kind": "user", "id": "a", "n": 0, "rev": 0, "time": 1, "text": "hi"}),
             ],
             closed: n == 2,
+            // Its settings, its model first, to set again on its next agent.
+            settings: if n == 10 {
+                vec![
+                    ("model".into(), "opus".into()),
+                    ("mode".into(), "plan".into()),
+                ]
+            } else {
+                Vec::new()
+            },
             starred: n == 1,
             important: n == 3,
             team: n == 2,

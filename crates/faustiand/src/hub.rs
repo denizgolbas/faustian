@@ -163,9 +163,6 @@ struct Session {
     /// The settings `agent.start` asked for (`model`, `effort`, `mode`: kind and value), set
     /// once its session is open, before its first message goes.
     start_with: Vec<(&'static str, String)>,
-    /// The settings a chat had when it went to sleep (id, value; its model first): set again, as
-    /// v2 sets them, once its next agent has taken its session up; one refused stays the agent's.
-    wake_with: Vec<(String, String)>,
     /// Handed over (`chat.handover`) and to close once the new chat is at work
     /// ([`handover`]).
     handover: Option<Handover>,
@@ -363,7 +360,6 @@ impl Session {
             nested: HashMap::new(),
             compactions: HashMap::new(),
             start_with: Vec::new(),
-            wake_with: Vec::new(),
             handover: None,
             team_token: None,
             turn_hops: 0,
@@ -3194,9 +3190,11 @@ impl Hub {
                 )),
             }
         }
-        // A chat woken from sleep: its settings again, said nowhere (v2's restoreOptions).
+        // A chat whose agent stopped (asleep, closed, or a hub that started again): its settings
+        // again, said nowhere (v2's restoreOptions); one the agent refuses stays the agent's. A
+        // mode that acts without asking is not set again: only the user, confirming, sets one.
         let wanted = self
-            .with_chat(key, |e| std::mem::take(&mut e.session.wake_with))
+            .with_chat(key, |e| std::mem::take(&mut e.chat.kept_settings))
             .unwrap_or_default();
         for (id, value) in wanted {
             let rows = options::parse(&agent.config_options(&sid));
@@ -3208,7 +3206,7 @@ impl Hub {
                 .into_iter()
                 .flatten()
                 .any(|c| c["value"] == value.as_str());
-            if now["current"] == value.as_str() || !offered {
+            if now["current"] == value.as_str() || !offered || options::is_automatic(now, &value) {
                 continue;
             }
             let _ = tokio::time::timeout(start_limit(), agent.set_config_option(&sid, &id, &value))
@@ -3676,6 +3674,8 @@ impl Hub {
         e.chat.close_open();
         end_tools(e);
         end_subagents(e);
+        // Its settings come back when it is opened again.
+        e.chat.keep_settings();
         e.chat.options.clear();
         e.chat.commands.clear();
         e.chat.can_steer = false;
