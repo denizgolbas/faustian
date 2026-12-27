@@ -36,4 +36,6 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
+# A paused clock in its unit tests (a reset waited for without waiting).
+tokio = { version = "1", features = ["test-util"] }
 

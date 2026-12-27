@@ -400,6 +400,12 @@ pub struct Hub {
     /// When `accounts.changed` last went for what agents said of rate limits, and whether one
     /// waits to go ([`Hub::rate_heard`]).
     rate_told: Mutex<RateTold>,
+    /// The one wake-up at the nearest reset an account's kept rate limit says, when its row
+    /// turns `allowed` ([`Hub::rate_reset_arm`]): that time (ms) and its task.
+    rate_reset: Mutex<Option<(i64, tokio::task::AbortHandle)>>,
+    /// Added to the wall clock where rate limits are read against it (ms): 0 but in this file's
+    /// tests, whose tokio clock is paused.
+    clock_skew: std::sync::atomic::AtomicI64,
     /// What each account's agents last said it is signed in as ([`AgentEvent::Auth`]), by
     /// account; locked alone, never with another lock held.
     auth: Mutex<BTreeMap<String, AuthSeen>>,
@@ -928,7 +934,7 @@ const RATE_TELL_GAP: Duration = Duration::from_secs(2);
 /// [`Hub::rate_heard`]'s clock.
 #[derive(Default)]
 struct RateTold {
-    last: Option<Instant>,
+    last: Option<tokio::time::Instant>,
     due: bool,
 }
 
@@ -1294,6 +1300,8 @@ impl Hub {
             signed_in: Mutex::new(signed_in(root)),
             accounts_told: Mutex::new(None),
             rate_told: Mutex::new(RateTold::default()),
+            rate_reset: Mutex::new(None),
+            clock_skew: std::sync::atomic::AtomicI64::new(0),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
             projects_watch: Mutex::new(ProjectsWatch::default()),
@@ -3717,7 +3725,7 @@ impl Hub {
                 .map(|e| e.chat.seen_options.clone())
         };
         let any = latest(None).unwrap_or_default();
-        let now = Timestamp::now().as_millisecond();
+        let now = self.now_ms();
         for row in &mut rows {
             let id = row["id"].as_str().unwrap_or("").to_string();
             let running = chats
@@ -4215,7 +4223,8 @@ impl Hub {
     /// rows carry `rateLimit`), at once, or, when one went less than [`RATE_TELL_GAP`] ago, once
     /// that time is up, with what was said last by then.
     fn rate_heard(self: &Arc<Self>) {
-        let now = Instant::now();
+        self.rate_reset_arm();
+        let now = tokio::time::Instant::now();
         let later = {
             let mut t = self.rate_told.lock().unwrap();
             match t.last {
@@ -4237,14 +4246,83 @@ impl Hub {
         };
         let me = Arc::clone(self);
         tokio::spawn(async move {
-            tokio::time::sleep_until(at.into()).await;
+            tokio::time::sleep_until(at).await;
             {
                 let mut t = me.rate_told.lock().unwrap();
                 t.due = false;
-                t.last = Some(Instant::now());
+                t.last = Some(tokio::time::Instant::now());
             }
             me.accounts_looked(true);
         });
+    }
+
+    /// Now, in ms, as rate limits are read against it.
+    fn now_ms(&self) -> i64 {
+        Timestamp::now().as_millisecond() + self.clock_skew.load(Ordering::Relaxed)
+    }
+
+    /// The nearest reset still to come of what each account's agents last said of its rate
+    /// limit (its own `resetsAt` or a window's): when its `accounts.list` row changes by itself
+    /// ([`limit::rate_limit_as_of`]).
+    fn next_rate_reset(&self, now: i64) -> Option<i64> {
+        let chats = self.chats.lock().unwrap();
+        let mut last: HashMap<&str, &Value> = HashMap::new();
+        for e in chats.values() {
+            if let Some(rl) = e.chat.rate_limit.as_ref() {
+                let seen = |v: &Value| v["seenAt"].as_i64().unwrap_or(0);
+                let keep = last
+                    .get(e.chat.account.as_str())
+                    .is_none_or(|o| seen(o) < seen(rl));
+                if keep {
+                    last.insert(e.chat.account.as_str(), rl);
+                }
+            }
+        }
+        last.values()
+            .flat_map(|rl| {
+                let windows = rl["windows"]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|w| w.values());
+                std::iter::once(&rl["resetsAt"]).chain(windows.map(|w| &w["resetsAt"]))
+            })
+            .filter_map(Value::as_i64)
+            .filter(|at| *at > now)
+            .min()
+    }
+
+    /// Sets the one wake-up at the nearest reset to come ([`Hub::next_rate_reset`]): then
+    /// `accounts.changed` gives the rows as they are once it has passed (`allowed` again), and the
+    /// next one is set. A nearer or later one replaces it; none is set when no reset is to come,
+    /// so an idle hub does not wake for this.
+    fn rate_reset_arm(self: &Arc<Self>) {
+        let now = self.now_ms();
+        let next = self.next_rate_reset(now);
+        let mut set = self.rate_reset.lock().unwrap();
+        if set.as_ref().map(|(at, _)| *at) == next {
+            return;
+        }
+        if let Some((_, task)) = set.take() {
+            task.abort();
+        }
+        let Some(at) = next else {
+            return;
+        };
+        let me = Arc::clone(self);
+        let wait = Duration::from_millis(u64::try_from(at - now).unwrap_or(0));
+        let task = tokio::spawn(async move {
+            tokio::time::sleep(wait).await;
+            {
+                let mut set = me.rate_reset.lock().unwrap();
+                if set.as_ref().is_some_and(|(a, _)| *a == at) {
+                    *set = None;
+                }
+            }
+            // The rows as of now; the same as told before are not told again.
+            me.accounts_looked(true);
+            me.rate_reset_arm();
+        });
+        *set = Some((at, task.abort_handle()));
     }
 
     /// A chat's agent said who it is signed in as ([`AgentEvent::Auth`]): kept for its account,
@@ -4481,6 +4559,109 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An account's rate limit that stopped it says when it opens again: at that time (and not
+    /// before) one `accounts.changed` gives its row `allowed` again, with no one asking; the
+    /// hub then sets no further wake-up. A nearer reset said later replaces the wake-up; a reset
+    /// already past, or none, sets none. On tokio's paused clock, the wall clock moved with it.
+    #[tokio::test(start_paused = true)]
+    async fn an_accounts_rate_limit_is_told_again_once_its_reset_has_passed() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("accounts/claude")).unwrap();
+        let (stop, _) = watch::channel(false);
+        let hub = Hub::new(dir.path(), 1, stop, false, Arc::new(|_: &str, _: Value| {}));
+        let start = hub.now_ms();
+        let chat = Chat::new(
+            "hub:1".into(),
+            "Chat 1".into(),
+            "claude".into(),
+            "/w".into(),
+            1,
+        );
+        hub.chats.lock().unwrap().insert(
+            "hub:1".into(),
+            Entry {
+                chat,
+                session: Session::new(VecDeque::new()),
+            },
+        );
+        let say = |rl: Value| {
+            hub.with_chat("hub:1", |e| e.chat.rate_limit = Some(rl));
+            hub.rate_heard();
+        };
+        let told = || -> Vec<Value> {
+            hub.events
+                .lock()
+                .unwrap()
+                .kept()
+                .into_iter()
+                .filter(|(e, _)| *e == "accounts.changed")
+                .map(|(_, d)| d["accounts"][0]["rateLimit"].clone())
+                .collect()
+        };
+        let wait = |ms: i64| {
+            hub.clock_skew.fetch_add(ms, Ordering::Relaxed);
+            tokio::time::advance(Duration::from_millis(ms as u64))
+        };
+
+        say(json!({"status": "rejected", "resetsAt": start + 3_600_000, "seenAt": start}));
+        assert_eq!(told().len(), 1, "said at once");
+        assert_eq!(told()[0]["status"], "rejected");
+        assert_eq!(
+            hub.rate_reset.lock().unwrap().as_ref().map(|r| r.0),
+            Some(start + 3_600_000)
+        );
+
+        // A nearer one said: the wake-up moves to it.
+        wait(2_000).await;
+        say(
+            json!({"status": "rejected", "resetsAt": start + 60_000, "seenAt": start + 2_000,
+            "windows": {"seven_day": {"status": "allowed", "resetsAt": start + 90_000}}}),
+        );
+        tokio::task::yield_now().await;
+        assert_eq!(told().len(), 2);
+        assert_eq!(
+            hub.rate_reset.lock().unwrap().as_ref().map(|r| r.0),
+            Some(start + 60_000)
+        );
+
+        wait(57_000).await;
+        tokio::task::yield_now().await;
+        assert_eq!(told().len(), 2, "nothing before the reset");
+        wait(1_000).await;
+        for _ in 0..3 {
+            tokio::task::yield_now().await;
+        }
+        let all = told();
+        assert_eq!(all.len(), 3, "once at the reset: {all:?}");
+        assert_eq!(all[2]["status"], "allowed", "{all:?}");
+        assert_eq!(all[2]["windows"]["seven_day"].get("utilization"), None);
+        // Then the window's own reset, once.
+        assert_eq!(
+            hub.rate_reset.lock().unwrap().as_ref().map(|r| r.0),
+            Some(start + 90_000)
+        );
+        wait(30_000).await;
+        for _ in 0..3 {
+            tokio::task::yield_now().await;
+        }
+        // The window had no use said, so its row is as it was: nothing more is told.
+        assert_eq!(told().len(), 3, "{:?}", told());
+        assert!(
+            hub.rate_reset.lock().unwrap().is_none(),
+            "no reset to come, no wake-up"
+        );
+        wait(3_600_000).await;
+        tokio::task::yield_now().await;
+        assert_eq!(told().len(), 3, "an idle hub is not woken again");
+
+        // A reset already past, or none: no wake-up.
+        let now = hub.now_ms();
+        say(json!({"status": "rejected", "resetsAt": now - 1, "seenAt": now}));
+        assert!(hub.rate_reset.lock().unwrap().is_none());
+        say(json!({"status": "allowed_warning", "utilization": 0.9, "seenAt": now + 1}));
+        assert!(hub.rate_reset.lock().unwrap().is_none());
+    }
 
     /// `FAUSTIAN_LANG` as the app gives it (`tr`), or as a locale names it: Turkish names a new
     /// chat `Sohbet`, anything else or nothing `Chat`.

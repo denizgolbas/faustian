@@ -2,7 +2,8 @@
 //! the chat list changes (the hub looks every 150 ms), so a client needs no polling; `chat.gone
 //! {chat}` when a chat is deleted (`chat.forget`), before the list without it; `accounts.changed
 //! {accounts}` when an account is signed in or out ([`crate::signins`]), added or removed, or
-//! when its agents say something new of its rate limit (at most once each 2 s); `projects.changed
+//! when its agents say something new of its rate limit (at most once each 2 s) and once a reset
+//! it said has passed (its row `allowed` again); `projects.changed
 //! {project, items}` when a project's files changed ([`crate::projects::watch`]): its id and the
 //! ids of its items that changed, none when its own file did (read it all), never what is in them;
 //! `reach.changed {reach, always}` when the user's reach setting or its always pairs change.
@@ -96,6 +97,12 @@ impl Events {
     /// Whether every event after `since` is kept (and `since` is one of this hub's).
     fn can_resume(&self, since: u64) -> bool {
         (self.floor..=self.seq).contains(&since)
+    }
+
+    /// The events kept, oldest first (tests).
+    #[cfg(test)]
+    pub fn kept(&self) -> Vec<(&'static str, Map<String, Value>)> {
+        self.ring.iter().map(|(_, e, d)| (*e, d.clone())).collect()
     }
 
     /// An account was signed in or out: the accounts as `accounts.list` gives them.

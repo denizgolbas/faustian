@@ -1110,6 +1110,13 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         "{}",
         events.description
     );
+    assert!(
+        events
+            .description
+            .contains("once a reset it said has passed (its row allowed again"),
+        "{}",
+        events.description
+    );
     // The card's name, colour, group and default model: at least the id, a colour as #rrggbb.
     let update = op("accounts.update").unwrap();
     assert!(
