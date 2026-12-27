@@ -30,6 +30,9 @@ faustian-hub-client = { path = "../faustian-hub-client" }
 faustian-link = { path = "../faustian-link" }
 faustian-proto = { path = "../faustian-proto" }
 faustian-term = { path = "../faustian-term" }
+# `faustiand mcp serve`: one local HTTP MCP endpoint for every team chat (mcp/serve.rs).
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 jiff = "0.2"
 regex = "1"
 # The op table read op by op, a chat's MCP server keeping only its tools' (mcp.rs).

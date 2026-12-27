@@ -3,6 +3,7 @@
 //!     faustiand [--detach] [--idle-ms N] [--home DIR]     run the hub
 //!     faustiand ask [--account ID] [--folder DIR] [--timeout-s N] [--home DIR] TEXT
 //!     faustiand mcp                                         a team chat's MCP server (stdio)
+//!     faustiand mcp serve [--home DIR]                      every team chat's (local HTTP)
 //!
 //! The data root is `--home`, else `FAUSTIAN_HOME`, else `~/.faustian-preview`.
 
@@ -16,13 +17,15 @@ fn usage(e: &str) -> ExitCode {
     faustiand::errln!(
         "       faustiand ask [--account ID] [--folder DIR] [--timeout-s N] [--home DIR] TEXT"
     );
+    faustiand::errln!("       faustiand mcp serve [--home DIR]");
     ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // Run by a team chat's agent, with only what its environment gives (no data root needed).
-    if args.first().map(String::as_str) == Some("mcp") {
+    let serve = args.get(1).map(String::as_str) == Some("serve");
+    if args.first().map(String::as_str) == Some("mcp") && !serve {
         return ExitCode::from(faustiand::mcp::run() as u8);
     }
     // --home DIR, anywhere.
@@ -41,6 +44,10 @@ fn main() -> ExitCode {
             None => return usage("no data root (FAUSTIAN_HOME or a home folder)"),
         },
     };
+    // One local HTTP MCP endpoint for every team chat of the root (mcp/serve.rs).
+    if args.first().map(String::as_str) == Some("mcp") {
+        return ExitCode::from(faustiand::mcp::serve::run(&root) as u8);
+    }
     if args.first().map(String::as_str) == Some("ask") {
         return match faustiand::ask::parse(&args[1..]) {
             Ok(o) => ExitCode::from(faustiand::ask::run(root, o) as u8),
