@@ -360,8 +360,12 @@ fn private_bytes(pid: u32) -> u64 {
 /// A chat's MCP server (`faustiand mcp`, one for each agent chat) costs at most half of what
 /// Faustian 2's Node server did (17 MB of its own, measured on macOS): at most 8 MB of memory
 /// of its own once it listed its tools and answered a call from the hub (g19yb1, CLI-1.13).
+/// A measurement, run by hand: `cargo test -p faustiand --test team -- --ignored
+/// a_chats_mcp_server_costs_at_most_half_of_v2s`. What the normal run checks is the cause, in
+/// `mcp::tests::the_tools_keep_only_their_ops_of_the_table`.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "a memory measurement, run by hand (--ignored)"]
 async fn a_chats_mcp_server_costs_at_most_half_of_v2s() {
     use std::io::{BufRead, BufReader, Write};
     let dir = scratch();
