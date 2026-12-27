@@ -535,6 +535,28 @@ impl ErrorWord for faustian_link::LinkError {
     }
 }
 
+/// Where the hub is, as the shell page's rail draws it: `{type: "hubStatus", state, note?}`,
+/// `state` being `starting` (connecting at first), `ready` (also once it is back) or `lost`
+/// (the connection dropped and it is connecting again, or the hub could not be reached), with
+/// `note` only when lost: the short words the top bar says then ([`status_text`]).
+pub fn hub_status(msg: Option<&FromHub>) -> serde_json::Value {
+    match msg {
+        Some(FromHub::Ready { .. } | FromHub::Back { .. }) => {
+            json!({"type": "hubStatus", "state": "ready"})
+        }
+        Some(FromHub::Lost { .. } | FromHub::Failed { .. }) => {
+            json!({"type": "hubStatus", "state": "lost", "note": status_text(msg)})
+        }
+        _ => json!({"type": "hubStatus", "state": "starting"}),
+    }
+}
+
+/// [`hub_status`] for the shell page: `shell.pageMsg {page: "hub", msg}`, which the page hears
+/// as a `faustian-page` event (`assets/shell/compat.js`).
+pub fn hub_status_msg(status: &serde_json::Value) -> Envelope {
+    Envelope::event("shell.pageMsg", Some(json!({"page": "hub", "msg": status})))
+}
+
 /// The top bar's hub text.
 pub fn status_text(msg: Option<&FromHub>) -> String {
     status_text_in(crate::lang::turkish(), msg)
@@ -587,6 +609,45 @@ mod tests {
             tool: None,
             raw: json!({}),
         }
+    }
+
+    /// The rail hears the hub starting, ready (also once it is back), or lost (dropped, or not
+    /// reached) with the top bar's words as its note; as a page message the shell page
+    /// dispatches.
+    #[test]
+    fn the_rail_hears_where_the_hub_is() {
+        assert_eq!(
+            hub_status(None),
+            json!({"type": "hubStatus", "state": "starting"})
+        );
+        let ready = FromHub::Ready { accounts: vec![] };
+        assert_eq!(
+            hub_status(Some(&ready)),
+            json!({"type": "hubStatus", "state": "ready"})
+        );
+        assert_eq!(
+            hub_status(Some(&FromHub::Back { accounts: vec![] })),
+            json!({"type": "hubStatus", "state": "ready"})
+        );
+        let lost = FromHub::Lost { why: "gone".into() };
+        assert_eq!(
+            hub_status(Some(&lost)),
+            json!({"type": "hubStatus", "state": "lost",
+                "note": "hizmet: bağlantı koptu, yeniden bağlanıyor…"})
+        );
+        let failed = FromHub::Failed {
+            word: "x".into(),
+            why: "y".into(),
+        };
+        let down = hub_status(Some(&failed));
+        assert_eq!(down["state"], "lost");
+        assert_eq!(down["note"], status_text(Some(&failed)));
+        let env = hub_status_msg(&hub_status(Some(&ready)));
+        assert_eq!(env.t, "shell.pageMsg");
+        assert_eq!(
+            env.b,
+            Some(json!({"page": "hub", "msg": {"type": "hubStatus", "state": "ready"}}))
+        );
     }
 
     #[test]
