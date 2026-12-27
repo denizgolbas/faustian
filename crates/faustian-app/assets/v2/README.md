@@ -112,6 +112,8 @@ again. v2 itself (`main`) is not touched.
   `newPlaces`. A pick in a list, or Escape, puts focus back on its button.
 - `shell/chat-skin.js`, the mode button's name when the agent names no mode, its title and the
   menu's heading: design/'s word "Kip" (v2: "Çalışma şekli").
+- `shell/chat-skin.js`, `MODE_NAMES`: a real agent's "manual" mode is named "Her şeyi sor", as
+  its "default" (v2 left it "Manual" on the chip).
 - `areas/ajanlar.js`, the new agent dialog's account card when its use was never said (no
   `rateLimit` from its agents; a real agent does not say it in short turns): its bars say "—"
   and its line "Boşta" or "N ajan çalışıyor", not "kullanımı okunamıyor"; `shell/shell.js`'s
@@ -154,3 +156,8 @@ again. v2 itself (`main`) is not touched.
   `endedAt` less the item's `time`): "0,3 sn", "12 sn", "2 dk 5 sn", "<0,1 sn" for less
   (`tookSec`, `tookMin`; "0.3 s" in English); nothing while it runs or for an item from before
   the hub said `endedAt`. `chat-pane.css` puts it at the line's right end, as design/ does.
+- `shell/chat-skin.js`, a permission question waiting: the letters in its buttons answer too (Y,
+  A, N, without a modifier), pressed anywhere but where text is typed (the message box, a field):
+  a "y" typed there stays a letter of the message. The card takes no focus when it comes; ↵/⌘↵/esc
+  from the empty message box answer as before. `chat/a11y.js` gives each answer its letter as
+  `aria-keyshortcuts`.
