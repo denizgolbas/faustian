@@ -1,7 +1,7 @@
 //! "Ekip"'s `wait_reply` and `stop` ([`faustiand::team`]): an agent waits, in a later call, for
 //! the answer to a team message it sent without waiting; another agent stops the turn the
-//! receiving chat is running, and the answer comes to the waiting call (and not again as a
-//! message). Refused with a code: a message that is not the caller's or not waiting, a stop of
+//! receiving chat is running (its chat says who did), and the answer comes to the waiting call
+//! (and not again as a message). Refused with a code: a message that is not the caller's or not waiting, a stop of
 //! one's own chat, of a chat outside the team, of a closed one.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -194,6 +194,17 @@ async fn an_agent_waits_for_an_answer_later_and_another_stops_the_turn_before_it
     }
     let p = page_until(&c, &b, |_| true).await;
     assert_eq!(p["meta"]["state"], "running", "b runs on: {p}");
+    let stopped_by = |p: &Value| {
+        items(p)
+            .iter()
+            .filter(|i| i["kind"] == "notice" && i["code"] == "stopped_by")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        stopped_by(&p).is_empty(),
+        "a refused stop says nothing: {p}"
+    );
 
     // a waits in a later call; the third agent stops b's turn; b then takes a's message, and
     // its answer comes to a's waiting call.
@@ -212,6 +223,22 @@ async fn an_agent_waits_for_an_answer_later_and_another_stops_the_turn_before_it
         "{got}"
     );
     assert!(got["answer"].as_str().unwrap().ends_with("\nping"), "{got}");
+
+    // b's turn was stopped, not its chat: it stays open, its agent took the next message, and
+    // its user sees who stopped the turn.
+    let p = page_until(&c, &b, |p| p["meta"]["state"] == "idle").await;
+    assert_ne!(p["meta"]["closed"], true, "{p}");
+    let notes = stopped_by(&p);
+    assert_eq!(notes.len(), 1, "{p}");
+    assert_eq!(
+        (&notes[0]["args"], &notes[0]["text"]),
+        (
+            &json!({"name": "Chat 3", "chat": third}),
+            &json!("Chat 3 stopped this turn: an agent of the team.")
+        )
+    );
+    serde_json::from_value::<faustian_proto::generated::types::NoticeItem>(notes[0].clone())
+        .unwrap();
     let p = page_until(&c, &a, |p| p["meta"]["state"] == "idle").await;
     assert!(
         !items(&p).iter().any(|i| i["from"] == json!(b)),
