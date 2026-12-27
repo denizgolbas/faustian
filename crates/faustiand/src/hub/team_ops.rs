@@ -383,6 +383,53 @@ fn unknown_chat(chat: &str) -> Notice {
     )
 }
 
+/// The chat `name` names, as v2's hub found it: its key, else its whole nickname, else its
+/// nickname's last word (as `@Name:` lines have it), the nicknames in any case. A name two chats
+/// share is refused, naming both (link-hub 15, 16); when some of them are open, only those count.
+fn find<'a>(chats: &'a BTreeMap<String, Entry>, name: &str) -> Result<&'a Entry, Notice> {
+    let text = name.trim();
+    if let Some(e) = chats.get(text) {
+        return Ok(e);
+    }
+    let low = text.to_lowercase();
+    let mut hits: Vec<&Entry> = chats
+        .values()
+        .filter(|e| e.chat.nickname.to_lowercase() == low)
+        .collect();
+    if hits.is_empty() {
+        hits = chats
+            .values()
+            .filter(|e| {
+                e.chat
+                    .nickname
+                    .split_whitespace()
+                    .last()
+                    .is_some_and(|w| w.to_lowercase() == low)
+            })
+            .collect();
+    }
+    // A closed chat of the same name does not make an open one's name ambiguous.
+    if hits.len() > 1 && hits.iter().any(|e| !e.chat.closed) {
+        hits.retain(|e| !e.chat.closed);
+    }
+    match hits.as_slice() {
+        [] => Err(unknown_chat(text)),
+        [e] => Ok(e),
+        many => Err(Notice::new(
+            "team_ambiguous_chat",
+            json!({"chat": text, "chats": many.iter().map(|e| e.chat.key.as_str()).collect::<Vec<_>>()}),
+            format!(
+                "{text:?} names {} chats: {}; give its key.",
+                many.len(),
+                many.iter()
+                    .map(|e| format!("{} ({})", e.chat.nickname, e.chat.key))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )),
+    }
+}
+
 /// The chat `token` is the token of: an open chat whose session gave it (every agent chat gets
 /// one, [`Hub::team_servers`]).
 fn caller(chats: &BTreeMap<String, Entry>, token: &str) -> Option<String> {
@@ -414,10 +461,7 @@ fn target<'a>(
     seen: &ask::Seen,
     name: &str,
 ) -> Result<&'a Entry, Notice> {
-    let e = chats
-        .get(name)
-        .or_else(|| chats.values().find(|e| e.chat.nickname == name))
-        .ok_or_else(|| unknown_chat(name))?;
+    let e = find(chats, name)?;
     let key = e.chat.key.as_str();
     if key == me {
         return Ok(e);

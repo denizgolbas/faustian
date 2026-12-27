@@ -114,15 +114,12 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         15,
         "a nickname's last word finds the chat",
-        Waits(
-            "g19yb1",
-            "a chat is found by its whole key or nickname only (team target(), Hub::find)",
-        ),
+        Here("a_chat_is_found_by_its_nicknames_last_word_and_a_shared_word_names_both"),
     ),
     (
         16,
         "a word two chats share is an error naming both",
-        Waits("g19yb1", "comes with the last-word lookup (15)"),
+        Here("a_chat_is_found_by_its_nicknames_last_word_and_a_shared_word_names_both"),
     ),
     (
         17,
@@ -509,5 +506,64 @@ async fn an_operation_the_table_lacks_is_refused_by_name() {
             "{op}: {text}"
         );
     }
+    stop(c, &root).await;
+}
+
+/// The stand-in's echo for a call of `tool` that was refused: the refusal's code and text.
+async fn refusal(c: &HubClient, chat: &str, tool: &str, args: Value) -> String {
+    let echo = said(c, chat, &format!("team-call {tool} {args}")).await;
+    let at = echo
+        .find(&format!("[team {tool} refused: "))
+        .unwrap_or_else(|| panic!("{tool} was not refused: {echo}"));
+    echo[at + tool.len() + 16..].to_string()
+}
+
+/// 15, 16: read_chat finds a chat by its whole nickname or its last word, in any case; a word
+/// two chats share is refused, naming both by nickname and key; a word no chat has is unknown.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_is_found_by_its_nicknames_last_word_and_a_shared_word_names_both() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let work = dir.path().join("w");
+    let a = start(&c, &work, "hello a").await;
+    let b = start(&c, &work, "hello b").await;
+    let d = start(&c, &work, "hello d").await;
+    for (chat, nickname) in [(&b, "Deli Recep"), (&d, "Uzun Recep")] {
+        c.call_raw("chat.rename", json!({"chat": chat, "nickname": nickname}))
+            .await
+            .unwrap();
+    }
+
+    for name in ["Deli Recep", "deli recep"] {
+        let got = tool(&c, &a, "read_chat", json!({"chat": name, "limit": 1})).await;
+        assert_eq!(got["chat"], b.as_str(), "{name}: {got}");
+    }
+    let got = tool(
+        &c,
+        &a,
+        "read_chat",
+        json!({"chat": "  Uzun Recep ", "limit": 1}),
+    )
+    .await;
+    assert_eq!(got["chat"], d.as_str(), "{got}");
+    // A last word two chats end in names both.
+    let both = refusal(&c, &a, "read_chat", json!({"chat": "recep"})).await;
+    assert!(
+        both.starts_with("team_ambiguous_chat: \"recep\" names 2 chats: "),
+        "{both}"
+    );
+    assert!(both.contains(&format!("Deli Recep ({b})")), "{both}");
+    assert!(both.contains(&format!("Uzun Recep ({d})")), "{both}");
+    // A last word only one chat has.
+    c.call_raw("chat.rename", json!({"chat": d, "nickname": "Uzun Temel"}))
+        .await
+        .unwrap();
+    let got = tool(&c, &a, "read_chat", json!({"chat": "temel", "limit": 1})).await;
+    assert_eq!(got["chat"], d.as_str(), "{got}");
+    let got = tool(&c, &a, "read_chat", json!({"chat": "Recep", "limit": 1})).await;
+    assert_eq!(got["chat"], b.as_str(), "{got}");
+    let none = refusal(&c, &a, "read_chat", json!({"chat": "Nobody"})).await;
+    assert!(none.starts_with("team_unknown_chat: "), "{none}");
     stop(c, &root).await;
 }
