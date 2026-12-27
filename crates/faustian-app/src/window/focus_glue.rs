@@ -29,6 +29,7 @@ use std::collections::HashMap;
 
 use fa_chat_live::PageIn;
 use faustian_app::focus::{self, AppAction, Focus};
+use faustian_app::term;
 use gpui::{App, Context, FocusHandle, KeyBinding, KeyDownEvent, Keystroke, Window, actions};
 use s1_bridge::{envelope::Envelope, origin::Platform};
 use s1_focus::{
@@ -462,6 +463,16 @@ impl AppWindow {
             // keyboard goes to that column, where focus was last (the box, by then).
             // The shell pane is asked for the settings page; the keyboard goes to the shell.
             Some(AppAction::Settings) => self.focus_settings(),
+            // In the terminal: its error band's "Hatayı ajana ver", when it shows one.
+            Some(AppAction::GiveToAgent) => {
+                if self.focus_state.focus.term_owns()
+                    && let Some(t) = &self.term
+                {
+                    t.page
+                        .island
+                        .post(&Envelope::event(term::GIVE, Some(json!({}))).to_page_script());
+                }
+            }
             Some(AppAction::Search) => {
                 if let Some(shell) = self.shell.as_ref().filter(|p| p.ready) {
                     shell.island.post(&focus::search_msg().to_page_script());

@@ -670,6 +670,11 @@ fn the_terminal_island_sends_only_its_own_messages() {
         Verdict::Ok,
         "sure is yes or no"
     );
+    // ⌘L (agent.give) in the terminal: the host asks the page to give its error; the page
+    // does not send it itself.
+    let give = Envelope::event("term.give", Some(json!({})));
+    assert!(check_host(&give).is_ok());
+    assert_ne!(check_page("term", false, &give), Verdict::Ok, "the host's");
     // The chat's page cannot type into a terminal.
     let typed = env("term.input", json!({"data": "rm -rf ~\r"}));
     assert_eq!(check_page("chat", false, &typed), Verdict::Denied);

@@ -513,6 +513,9 @@
     "term.rerun": {
       "b": {}
     },
+    "term.give": {
+      "b": {}
+    },
     "term.toChat": {
       "b": {
         "text": "sh terminalinin son satırları:\n```\n$ make\nmake: *** [all] Error 2\n```\n"
