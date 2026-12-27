@@ -516,6 +516,83 @@ pub fn model_name(lang: Lang, value: &str, name: &str) -> String {
     }
 }
 
+/// An account's use past a share of its limit (`quotaWarn {at, name, group?, percent,
+/// resetsAt}`, srgfc4's), in `lang`, as the accounts view's row says it; with `account` (its
+/// name), as the chat's notice says it. The higher shares (90% and over: the default warns at 80
+/// and 95) are "near the limit"; the time it resets in the user's own time ("07:00", "yarın
+/// 07:00", "2 Oca 07:00"), none when not said or past. `None` without a window or a percent.
+pub fn quota_line(lang: Lang, w: &Value, account: Option<&str>) -> Option<String> {
+    quota_line_at(lang, w, account, Timestamp::now(), &TimeZone::system())
+}
+
+/// [`quota_line`] at `now` in `tz`.
+pub fn quota_line_at(
+    lang: Lang,
+    w: &Value,
+    account: Option<&str>,
+    now: Timestamp,
+    tz: &TimeZone,
+) -> Option<String> {
+    let percent = w["percent"]
+        .as_f64()
+        .filter(|p| p.is_finite())?
+        .floor()
+        .max(0.0);
+    let hours = match w["name"].as_str()? {
+        "win5h" => true,
+        "winWeek" => false,
+        _ => return None,
+    };
+    let near = w["at"].as_i64().unwrap_or(0) >= 90;
+    let group = w["group"]
+        .as_str()
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
+        .map(|g| format!(" ({g})"))
+        .unwrap_or_default();
+    let resets = w["resetsAt"]
+        .as_i64()
+        .and_then(|ms| Timestamp::from_millisecond(ms).ok())
+        .filter(|at| *at > now)
+        .map(|at| opens_at(lang, at, now, tz));
+    Some(match lang {
+        Lang::Tr => {
+            let window = if hours { "5 saatlik" } else { "haftalık" };
+            let level = if near {
+                "Sınır dolmak üzere"
+            } else {
+                "Kullanım yüksek"
+            };
+            let head = match account {
+                Some(a) => format!("\"{a}\" hesabı, {}", level.to_lowercase()),
+                None => level.to_string(),
+            };
+            let mut line = format!("{head}: {window}{group} sınırın %{percent} kadarı kullanıldı.");
+            if let Some(at) = resets {
+                line.push_str(&format!(" Sıfırlanma: {at}."));
+            }
+            line
+        }
+        Lang::En => {
+            let window = if hours { "5-hour" } else { "weekly" };
+            let level = if near {
+                "Near the limit"
+            } else {
+                "Usage is high"
+            };
+            let head = match account {
+                Some(a) => format!("The \"{a}\" account, {}", level.to_lowercase()),
+                None => level.to_string(),
+            };
+            let mut line = format!("{head}: {percent}% of the {window}{group} limit is used.");
+            if let Some(at) = resets {
+                line.push_str(&format!(" Resets {at}."));
+            }
+            line
+        }
+    })
+}
+
 /// The line for `code` with `args` in `lang`, if this pane has one of its own.
 pub fn words_in(lang: Lang, code: &str, args: &Value) -> Option<String> {
     words_at(lang, code, args, Timestamp::now(), &TimeZone::system())
@@ -574,6 +651,17 @@ pub fn words_at(
             }
             (Lang::En, None) => "The account's usage limit is reached.".to_string(),
         });
+    }
+    // An account's use past a share of its limit (srgfc4's `quota_warn {account, label?, at,
+    // name, group?, percent, resetsAt}`), in both languages: its name, the window, how much is
+    // used and when it resets, as the account's row says it ([`quota_line_at`]).
+    if code == "quota_warn" {
+        let account = args["label"]
+            .as_str()
+            .or(args["account"].as_str())
+            .map(str::trim)
+            .filter(|a| !a.is_empty())?;
+        return quota_line_at(lang, args, Some(account), now, tz);
     }
     if matches!(
         code,
@@ -1075,6 +1163,67 @@ mod tests {
             )
             .as_deref(),
             Some("Chat 1 (is) sohbetinden devralındı: —")
+        );
+    }
+
+    #[test]
+    fn a_quota_warning_says_the_window_the_use_and_when_it_resets() {
+        let tz = TimeZone::get("Europe/Istanbul").unwrap();
+        let now: Timestamp = "2026-01-01T09:00:00+03:00".parse().unwrap();
+        let at = |when: &str| when.parse::<Timestamp>().unwrap().as_millisecond();
+        let notice = |lang, args: Value| words_at(lang, "quota_warn", &args, now, &tz);
+        let w = json!({"account": "is", "at": 80, "name": "win5h", "percent": 82.7,
+            "resetsAt": at("2026-01-01T14:00:00+03:00")});
+        assert_eq!(
+            notice(Lang::Tr, w.clone()).as_deref(),
+            Some(
+                "\"is\" hesabı, kullanım yüksek: 5 saatlik sınırın %82 kadarı kullanıldı. Sıfırlanma: 14:00."
+            )
+        );
+        assert_eq!(
+            notice(Lang::En, w.clone()).as_deref(),
+            Some(
+                "The \"is\" account, usage is high: 82% of the 5-hour limit is used. Resets 14:00."
+            )
+        );
+        // Its name when the hub gives it; the higher share; a model's week, tomorrow.
+        let w = json!({"account": "is", "label": "İş", "at": 95, "name": "winWeek",
+            "group": "Opus", "percent": 96, "resetsAt": at("2026-01-02T07:00:00+03:00")});
+        assert_eq!(
+            notice(Lang::Tr, w.clone()).as_deref(),
+            Some(
+                "\"İş\" hesabı, sınır dolmak üzere: haftalık (Opus) sınırın %96 kadarı kullanıldı. Sıfırlanma: yarın 07:00."
+            )
+        );
+        assert_eq!(
+            notice(Lang::En, w).as_deref(),
+            Some(
+                "The \"İş\" account, near the limit: 96% of the weekly (Opus) limit is used. Resets tomorrow 07:00."
+            )
+        );
+        // The account's row: no name; no reset said (or one past), no time.
+        let row = |lang, w: Value| quota_line_at(lang, &w, None, now, &tz);
+        assert_eq!(
+            row(
+                Lang::Tr,
+                json!({"at": 80, "name": "winWeek", "percent": 80})
+            )
+            .as_deref(),
+            Some("Kullanım yüksek: haftalık sınırın %80 kadarı kullanıldı.")
+        );
+        assert_eq!(
+            row(
+                Lang::En,
+                json!({"at": 95, "name": "win5h", "percent": 99.9,
+                "resetsAt": at("2025-12-31T09:00:00+03:00")})
+            )
+            .as_deref(),
+            Some("Near the limit: 99% of the 5-hour limit is used.")
+        );
+        assert_eq!(row(Lang::Tr, json!({"at": 80, "name": "win5h"})), None);
+        assert_eq!(
+            notice(Lang::Tr, json!({"at": 80, "name": "win5h", "percent": 81})),
+            None
         );
     }
 

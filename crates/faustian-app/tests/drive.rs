@@ -10956,6 +10956,49 @@ fn the_accounts_bars_say_the_use_the_hub_lists_and_not_known_before() {
     r.end(steps, "quit");
 }
 
+/// An account past a share of its limit (srgfc4's `quotaWarn`, `quota_warn`): once a turn of
+/// the stand-in agent said the 5-hour window at 80% ("rate-warning"), the chat says so in its
+/// notice ("\"claude\" hesabı, kullanım yüksek: …") and the account's card under its bars.
+/// A picture goes to `FAUSTIAN_LOOK_DIR` when it is set (`accounts-quota.png`).
+#[test]
+fn a_use_past_a_share_of_the_limit_is_said_in_the_chat_and_on_the_card() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        send(&r, "rate-warning")?;
+        drawn(&r, "echo: rate-warning")?;
+        drawn(
+            &r,
+            "\"claude\" hesabı, kullanım yüksek: 5 saatlik sınırın %80 kadarı kullanıldı.",
+        )?;
+        let card = "#root .ajan .fa-ac-card[data-account=\"claude\"]";
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .inbox .fa-use"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{card} .fa-ac-warn"),
+                "text": "Kullanım yüksek: 5 saatlik sınırın %80 kadarı kullanıldı.",
+                "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("accounts-quota.png")}),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The rail (design/'s `rail()`): "+ Yeni ajan" and the search on top, the places "Ajanlar"
 /// (here), "İnceleme", "Projeler" and "Geçmiş", the chats under their project's name with its count, each signed-in
 /// account's use at the foot ("bilinmiyor" before its agents said it), and the hub's line once the

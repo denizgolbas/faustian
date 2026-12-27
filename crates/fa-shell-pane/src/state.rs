@@ -88,6 +88,9 @@ pub struct Account {
     /// `defaultModel`: the model its new chats start on when they ask for none (its card's, set
     /// in the settings' "Hesap başına varsayılan model"); none: the tool's own.
     pub default_model: Option<String>,
+    /// `quotaWarn {at, name, group?, percent, resetsAt}` (srgfc4's): the window past the
+    /// highest share of `accounts.quotaWarn` it passed; none while no use past one was said.
+    pub quota_warn: Option<Value>,
 }
 
 /// A `[{value, name}]` list of choices: those with a string value (named by it when nameless).
@@ -175,6 +178,10 @@ impl Account {
                 .cloned()
                 .collect(),
             default_model: s("defaultModel").filter(|m| !m.is_empty()),
+            quota_warn: row
+                .get("quotaWarn")
+                .filter(|w| w["percent"].as_f64().is_some_and(f64::is_finite))
+                .cloned(),
         })
     }
 
@@ -910,16 +917,19 @@ impl Shell {
             .into_iter()
             .map(|(id, label, signed, tool)| {
                 // Its use as its agents last said it ([`Account::usage`]): the rail's bars.
-                let usage = self
-                    .accounts
-                    .iter()
-                    .find(|a| a.id == id)
-                    .map_or_else(|| json!({}), Account::usage);
+                let account = self.accounts.iter().find(|a| a.id == id);
+                let usage = account.map_or_else(|| json!({}), Account::usage);
+                // Past a share of its limit: the accounts view's line under its bars.
+                let warn = account.and_then(|a| a.quota_warn.as_ref());
+                let quota = warn
+                    .and_then(|w| fa_chat_pane::notice::quota_line(language(), w, None))
+                    .map_or(Value::Null, Value::String);
+                let near = warn.is_some_and(|w| w["at"].as_i64().unwrap_or(0) >= 90);
                 json!({
                     "signIn": sign_in_of(&self.accounts, &id),
                     "id": id, "tool": tool, "label": label, "plan": "", "used": 0,
                     "color": CLAUDE_COLOR, "h5": usage["h5"], "week": usage["week"],
-                    "windows": usage["windows"],
+                    "windows": usage["windows"], "quotaWarn": quota, "quotaNear": near,
                     "opens": [], "signedIn": signed.unwrap_or(true), "read": signed.is_some(),
                     "expired": false, "noCredit": false, "group": "", "groupKey": "",
                 })

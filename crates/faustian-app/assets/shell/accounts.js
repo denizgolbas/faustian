@@ -131,6 +131,8 @@
       // A model's own limit (the hub's `usage` with its `group`: "Opus · haftalık").
       for (const w of a.windows || []) { body.append(meter(`${w.group} · ${w.name === 'win5h' ? '5 saatlik' : 'haftalık'}`, w.percent)); }
       if (a.h5 == null && a.week == null && !(a.windows || []).length) { body.append(el('p', 'quiet', 'Kullanımı henüz söylenmedi: bu hesapla bir tur bitince görünür.')); }
+      // Past a share of its limit (srgfc4's `quotaWarn`, said by the pane): under its bars.
+      if (a.quotaWarn) { const w = el('p', `fa-ac-warn${a.quotaNear ? ' hi' : ''}`, a.quotaWarn); w.setAttribute('role', 'status'); body.append(w); }
     }
     c.append(body, removeFoot(a, name, view, post));
     return c;

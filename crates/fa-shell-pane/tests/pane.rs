@@ -138,6 +138,53 @@ fn a_rows_second_line_is_the_title_its_agent_gave_once_it_gave_one() {
     assert_eq!(chat_row(&c)["title"], "fix the login page please, it 500s");
 }
 
+/// An account past a share of its limit (srgfc4's `quotaWarn`): the accounts view's line
+/// under its bars, in the user's language, "near" for the higher share; none without one (a
+/// use not said is no warning).
+#[test]
+fn the_pages_accounts_say_a_use_past_a_share_of_the_limit() {
+    let answer = json!({"accounts": [
+        {"id": "own", "signedIn": true, "usage": [{"name": "win5h", "percent": 82}],
+            "quotaWarn": {"at": 80, "name": "win5h", "percent": 82.4, "resetsAt": null}},
+        {"id": "near", "signedIn": true,
+            "quotaWarn": {"at": 95, "name": "winWeek", "group": "Opus", "percent": 96}},
+        {"id": "quiet", "signedIn": true},
+        {"id": "odd", "signedIn": true, "quotaWarn": {"at": 80, "name": "win5h"}},
+    ]});
+    let shell = Shell {
+        accounts: Account::list(&answer),
+        ..Shell::default()
+    };
+    let st = shell.state();
+    let got: Vec<_> = st["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["quotaWarn"].clone(), a["quotaNear"].clone()))
+        .collect();
+    let tr = fa_shell_pane::state::language() == fa_shell_pane::state::Lang::Tr;
+    let (high, near) = if tr {
+        (
+            "Kullanım yüksek: 5 saatlik sınırın %82 kadarı kullanıldı.",
+            "Sınır dolmak üzere: haftalık (Opus) sınırın %96 kadarı kullanıldı.",
+        )
+    } else {
+        (
+            "Usage is high: 82% of the 5-hour limit is used.",
+            "Near the limit: 96% of the weekly (Opus) limit is used.",
+        )
+    };
+    assert_eq!(
+        got,
+        vec![
+            (json!(high), json!(false)),
+            (json!(near), json!(true)),
+            (Value::Null, json!(false)),
+            (Value::Null, json!(false)),
+        ]
+    );
+}
+
 #[test]
 fn the_pages_accounts_carry_the_use_their_agents_said_for_the_rail() {
     let answer = json!({"accounts": [
