@@ -1,6 +1,7 @@
 //! "Ekip"'s `start_agent` and the user's hold on a team ([`faustiand::team`]): a team chat's
-//! agent starts a new team chat with its own account, in its folder or one inside it (never one
-//! outside, a link leading out neither); the new chat says who started it and its first message
+//! agent starts a new team chat with its own account, in its folder or one inside it, or in a
+//! known project itself (never one outside, a link leading out neither, never Faustian's data, nor
+//! the home unless it works there); the new chat says who started it and its first message
 //! is the starter's. A chat starts only a few, a chain is short, the hub keeps only so many
 //! open, and a chat whose starter is closed starts none. The user turns a chat's team off, and
 //! stops a team down its chain.
@@ -250,6 +251,35 @@ async fn a_team_agent_starts_agents_in_its_folder_and_no_further() {
     )
     .await;
     assert!(refused(&r, "folder_missing"), "{r}");
+
+    // A known project (a folder the user's chats work in) itself: taken, not one inside it.
+    // Never the home or Faustian's data, even where a chat works.
+    let known = dir.path().join("known");
+    std::fs::create_dir_all(known.join("inner")).unwrap();
+    let home = root.path().join("home");
+    start(&c, &known, "hello k").await;
+    start(&c, &home, "hello h").await;
+    let r = said(
+        &c,
+        &a,
+        &start_agent(
+            json!({"prompt": "hello known", "folder": known.to_string_lossy(), "wait": true}),
+        ),
+    )
+    .await;
+    let in_known = started(&r);
+    assert_eq!(
+        folder(&meta(&c, &in_known).await),
+        std::fs::canonicalize(&known).unwrap()
+    );
+    c.call_raw("chat.close", json!({"chat": in_known, "stop": true}))
+        .await
+        .unwrap();
+    for f in [known.join("inner"), home, root.path().to_path_buf()] {
+        let f = f.to_string_lossy().into_owned();
+        let r = said(&c, &a, &start_agent(json!({"prompt": "x", "folder": f}))).await;
+        assert!(refused(&r, "team_folder_outside"), "{f}: {r}");
+    }
 
     // At most 3 open chats a chat started; a chain at most 2 deep; at most 4 (this hub's
     // setting) open started chats in all.

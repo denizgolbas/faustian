@@ -36,9 +36,10 @@
 //!
 //! - `team.start {prompt, folder?, wait?, timeoutSeconds?}` → `{messageId, chat, nickname,
 //!   status}` as `team.send`: a new chat with the caller's account (on the team when the caller
-//!   is), in its folder or one
-//!   inside it (`folder`: a full path, or one inside the caller's folder; checked on the real
-//!   paths), started by it (`startedBy {chat, name}`, a `started_by {name, chat}` notice);
+//!   is), in its folder or one inside it, or in a known project (a folder the hub's chats work
+//!   in) itself (`folder`: a full path, or one inside the caller's folder; checked on the real
+//!   paths), never in Faustian's data, nor in the computer's root or the home unless it works
+//!   there itself ([`Never`]), started by it (`startedBy {chat, name}`, a `started_by {name, chat}` notice);
 //!   `prompt` goes to it as the caller's team message. Refused as `team.send` (`team_empty`,
 //!   `team_too_long`, `team_hops`, `team_rate`), and `team_folder_outside {folder}`, the folder
 //!   refusals of `agent.start` (`folder_missing {folder}`, …), `team_children {max}`,
@@ -244,9 +245,52 @@ fn starter(e: &Entry) -> Option<&str> {
     e.chat.started_by.as_ref().and_then(|b| b["chat"].as_str())
 }
 
+/// The places an agent's start is held back from: Faustian's own data (the data root,
+/// `~/.faustian*`: the accounts' sign-ins are there; but for the worktrees the hub made for
+/// chats, `worktrees/<one>` in the data root), never; and the broad places (the computer's
+/// root, the user's home itself), only as the agent's own folder, not what is inside them.
+pub(super) struct Never {
+    home: Option<PathBuf>,
+    data: PathBuf,
+}
+
+impl Never {
+    /// With the real paths of `home` and the data root `data`.
+    pub(super) fn new(home: Option<&Path>, data: &Path) -> Self {
+        Never {
+            home: home.and_then(|h| std::fs::canonicalize(h).ok()),
+            data: std::fs::canonicalize(data).unwrap_or_else(|_| data.to_path_buf()),
+        }
+    }
+
+    /// Whether the real path `real` is Faustian's own data.
+    fn data(&self, real: &Path) -> bool {
+        let worktrees = self.data.join("worktrees");
+        if real.starts_with(&worktrees) && real != worktrees {
+            return false;
+        }
+        if real.starts_with(&self.data) {
+            return true;
+        }
+        self.home
+            .as_ref()
+            .and_then(|h| real.strip_prefix(h).ok())
+            .and_then(|rest| rest.components().next())
+            .is_some_and(|c| c.as_os_str().to_string_lossy().starts_with(".faustian"))
+    }
+
+    /// Whether the real path `real` is the computer's root or the home itself.
+    fn broad(&self, real: &Path) -> bool {
+        real.parent().is_none() || self.home.as_deref() == Some(real)
+    }
+}
+
 /// The folder a started chat works in: `asked` (a full path, or one inside `base`; `base`
-/// itself when empty), as its real path, which must be `base`'s or inside it.
-fn inside(base: &str, asked: &str) -> Result<String, Notice> {
+/// itself when empty), as its real path: `base` itself, one inside it (when `base` is not the
+/// root or the home), or one of the `known` folders (those the hub's chats work in: the
+/// projects the user works in) itself; never Faustian's own data, nor the root or the home
+/// unless that is `base` ([`Never`]).
+fn inside(base: &str, asked: &str, known: &[String], never: &Never) -> Result<String, Notice> {
     let base = Path::new(base);
     let want = if asked.is_empty() {
         base.to_path_buf()
@@ -261,21 +305,39 @@ fn inside(base: &str, asked: &str) -> Result<String, Notice> {
     } else {
         asked.to_string()
     };
-    let outside = || {
+    let outside = |why: &str| {
         Notice::new(
             "team_folder_outside",
             json!({"folder": shown}),
-            format!(
-                "\"{shown}\" is not inside your folder; a chat you start works in yours or one inside it."
-            ),
+            format!("\"{shown}\" {why}"),
         )
     };
-    let (Ok(real_base), Ok(real)) = (std::fs::canonicalize(base), std::fs::canonicalize(&want))
-    else {
-        return Err(outside());
+    let elsewhere = "is neither inside your folder nor a known project; a chat you start works in your folder, one inside it, or a folder the user's chats work in (a known project).";
+    let Ok(real) = std::fs::canonicalize(&want) else {
+        return Err(outside(elsewhere));
     };
-    if !real.starts_with(&real_base) {
-        return Err(outside());
+    if never.data(&real) {
+        return Err(outside(
+            "is Faustian's own data (the accounts' sign-ins are there): an agent starts no agents there.",
+        ));
+    }
+    let real_base = std::fs::canonicalize(base).ok();
+    if real_base.as_deref() == Some(real.as_path()) {
+        return Ok(plain(real));
+    }
+    if never.broad(&real) {
+        return Err(outside(
+            "is the computer's root or the home folder: an agent starts agents there only when it works there itself.",
+        ));
+    }
+    let in_base = real_base.is_some_and(|b| !never.broad(&b) && real.starts_with(b));
+    let known = || {
+        known
+            .iter()
+            .any(|k| std::fs::canonicalize(k).is_ok_and(|k| k == real))
+    };
+    if !in_base && !known() {
+        return Err(outside(elsewhere));
     }
     Ok(plain(real))
 }
@@ -734,7 +796,7 @@ impl Hub {
         let text = args.get("prompt").and_then(Value::as_str).unwrap_or("");
         check_text(text)?;
         let asked = args.get("folder").and_then(Value::as_str).unwrap_or("");
-        let (account, base, name, depth, hops, team) = {
+        let (account, base, name, depth, hops, team, known) = {
             let mut chats = self.chats.lock().unwrap();
             let e = chats.get(me).ok_or_else(team_off)?;
             if let Some(by) = starter(e)
@@ -782,16 +844,19 @@ impl Hub {
                 return Err(chain_stopped(e));
             }
             let c = &e.chat;
-            (
+            let (account, base, name, team) = (
                 c.account.clone(),
                 c.folder.clone(),
                 c.nickname.clone(),
-                depth,
-                hops,
                 c.team,
-            )
+            );
+            let known: std::collections::BTreeSet<String> =
+                chats.values().map(|e| e.chat.folder.clone()).collect();
+            let known: Vec<String> = known.into_iter().collect();
+            (account, base, name, depth, hops, team, known)
         };
-        let folder = inside(&base, asked)?;
+        let never = Never::new(crate::places::home().as_deref(), &self.root);
+        let folder = inside(&base, asked, &known, &never)?;
         count_sent(
             self.chats
                 .lock()
@@ -1110,6 +1175,7 @@ mod tests {
         };
         let given = |p: &Path| p.to_string_lossy().into_owned();
         let want = plain(std::fs::canonicalize(work.join("sub")).unwrap());
+        let never = Never::new(None, &dir.path().join("data"));
         for base in [given(&work), real(&work)] {
             for asked in [
                 given(&work.join("sub")),
@@ -1117,17 +1183,69 @@ mod tests {
                 "sub".into(),
             ] {
                 assert_eq!(
-                    inside(&base, &asked).ok(),
+                    inside(&base, &asked, &[], &never).ok(),
                     Some(want.clone()),
                     "{base} {asked}"
                 );
             }
             for asked in [given(&elsewhere), real(&elsewhere), "../elsewhere".into()] {
-                let refused = inside(&base, &asked).err().map(|n| n.code);
+                let refused = inside(&base, &asked, &[], &never).err().map(|n| n.code);
                 assert_eq!(refused, Some("team_folder_outside"), "{base} {asked}");
             }
         }
         assert!(!want.starts_with(r"\\?\"), "given as it is written: {want}");
+    }
+
+    /// Besides its own folder and those inside it, an agent starts agents in a known project
+    /// itself (not one inside it); never in Faustian's data (`~/.faustian*`, the data root), even
+    /// as its own folder or where a chat works; the root and the home only as its own folder, and
+    /// what is inside them only as a known project. A worktree the hub made is a work folder.
+    #[test]
+    fn an_agent_starts_agents_in_a_known_project_and_never_in_faustians_own_places() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let data = dir.path().join("data");
+        let work = home.join("w");
+        let known = home.join("known");
+        let tree = data.join("worktrees").join("w-1");
+        for d in [
+            &work,
+            &known.join("inner"),
+            &home.join(".faustian-preview").join("accounts"),
+            &tree,
+        ] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        // The computer's root (on Windows, the drive's).
+        let top = dir.path().ancestors().last().unwrap().to_path_buf();
+        let never = Never::new(Some(&home), &data);
+        let all = [s(&known), s(&home), s(&data), s(&tree), s(&top)];
+        let code = |base: &Path, asked: &Path| {
+            inside(&s(base), &s(asked), &all, &never)
+                .err()
+                .map(|n| n.code)
+        };
+        let refused = Some("team_folder_outside");
+        assert_eq!(code(&work, &known), None, "a known project");
+        assert_eq!(code(&work, &known.join("inner")), refused, "inside one: no");
+        for data in [
+            home.join(".faustian-preview"),
+            home.join(".faustian-preview").join("accounts"),
+            data.clone(),
+            data.join("worktrees"),
+        ] {
+            assert_eq!(code(&work, &data), refused, "{}", data.display());
+            assert_eq!(code(&data, &data), refused, "{}", data.display());
+        }
+        for broad in [&home, &top] {
+            assert_eq!(code(&work, broad), refused, "{}", broad.display());
+            assert_eq!(code(broad, broad), None, "its own: {}", broad.display());
+        }
+        assert_eq!(code(&home, &home.join("w")), refused, "inside the home: no");
+        assert_eq!(code(&home, &known), None, "but a known project");
+        assert_eq!(code(&work, &tree), None, "a worktree the hub made");
+        assert_eq!(code(&tree, &tree), None);
     }
 
     #[test]

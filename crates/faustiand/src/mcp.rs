@@ -70,12 +70,12 @@ pub fn tools() -> Value {
         },
         {
             "name": "start_agent",
-            "description": "Starts a new agent in a new chat of your team, with your account, in your folder or a folder inside it. prompt is its first message, from you: its answer comes back to your chat as a new message (with wait, in this call). The new chat says you started it; the user sees it and may stop it. Only a few may be open at a time, and a chain of agents starting agents is short.",
+            "description": "Starts a new agent in a new chat of your team, with your account, in your folder or a folder inside it, or in a known project (a folder the user's chats work in), never in Faustian's own data, nor in your home folder unless you work there. prompt is its first message, from you: its answer comes back to your chat as a new message (with wait, in this call). The new chat says you started it; the user sees it and may stop it. Only a few may be open at a time, and a chain of agents starting agents is short.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "prompt": {"type": "string", "maxLength": team::limits::TEXT_MAX, "description": "Its first message."},
-                    "folder": {"type": "string", "description": "Where it works: your folder (when not given), or a folder inside it (a full path, or one relative to your folder)."},
+                    "folder": {"type": "string", "description": "Where it works: your folder (when not given), a folder inside it (a full path, or one relative to your folder), or a known project's folder (a full path)."},
                     "wait": {"type": "boolean", "description": "Wait for its answer to the first message in this call (false by default)."},
                     "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": team::limits::WAIT_MAX,
                         "description": "With wait, how long to wait (45 when not given)."},
