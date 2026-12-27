@@ -1,7 +1,8 @@
 //! Hub-wide events (`events.subscribe {kinds?, since?}`, plan/11 §7.3): `chat.list {list}` when
 //! the chat list changes (the hub looks every 150 ms), so a client needs no polling; `chat.gone
 //! {chat}` when a chat is deleted (`chat.forget`), before the list without it; `accounts.changed
-//! {accounts}` when an account is signed in or out ([`crate::signins`]).
+//! {accounts}` when an account is signed in or out ([`crate::signins`]), added or removed, or
+//! when its agents say something new of its rate limit (at most once each 2 s).
 //!
 //! The answer is `{sub, seq, list}`: the list now and the last seq. Seqs start at the hub's epoch
 //! (ms), so a `since` from an earlier hub is older than any seq here. With a `since` whose

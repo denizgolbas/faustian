@@ -1,7 +1,8 @@
 //! A chat's outcome after its turn: `limit` when the account's usage limit stopped it (said as
 //! an ordinary answer, or in the turn's error), with `resetsAt` when the agent said when it
 //! opens again; `interrupted` when the turn was stopped; `done` when it finished. The chat's
-//! meta (what its page reads) says the same.
+//! meta (what its page reads) says the same. What an agent says of its account's rate limit is
+//! told to the page as it is said (`accounts.changed`).
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -322,5 +323,71 @@ async fn an_account_says_what_its_agent_last_said_of_its_rate_limit() {
         rl["windows"]["seven_day"]["resetsAt"], 1_830_297_600_000i64,
         "{row}"
     );
+    stop(c, &root).await;
+}
+
+/// What its agent says of an account's rate limit goes to the page as it is said
+/// (`accounts.changed`, its rows' `rateLimit`), not at the next `accounts.list`: once for each
+/// new thing said, and not again for the same said again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_accounts_new_rate_limit_is_told_without_asking() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let (_, mut events) = c
+        .subscribe(faustian_link::Subscription::events(serde_json::Map::new()))
+        .await
+        .unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "rate-warning"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    row_until(&c, &chat, |r| r["outcome"] == "done").await;
+    // The same said again, then something new.
+    send(&c, &chat, "rate-warning").await;
+    row_until(&c, &chat, |r| r["outcome"] == "done").await;
+    send(&c, &chat, "rate-windows").await;
+
+    let mut told: Vec<Value> = Vec::new();
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        loop {
+            if let faustian_link::StreamItem::Event(ev) =
+                events.next().await.expect("the stream goes on")
+                && ev.event == "accounts.changed"
+            {
+                let rl = ev.data["accounts"][0]["rateLimit"].clone();
+                let windows = rl["type"] == "seven_day";
+                if !rl.is_null() {
+                    told.push(rl);
+                }
+                if windows {
+                    return;
+                }
+            }
+        }
+    })
+    .await
+    .expect("the new rate limit told in time");
+    let warnings = told
+        .iter()
+        .filter(|rl| rl["status"] == "allowed_warning")
+        .count();
+    assert_eq!(
+        warnings, 1,
+        "the same said again is not told again: {told:?}"
+    );
+    assert_eq!(
+        (&told[0]["type"], &told[0]["utilization"]),
+        (&json!("five_hour"), &json!(0.8)),
+        "{told:?}"
+    );
+    let last = told.last().unwrap();
+    assert_eq!(last["windows"]["five_hour"]["utilization"], 0.5, "{told:?}");
     stop(c, &root).await;
 }

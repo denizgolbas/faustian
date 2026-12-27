@@ -1032,6 +1032,15 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         ),
         ""
     );
+    // accounts.changed also says a rate limit as its agents say it, not at the next list.
+    let events = op("events.subscribe").unwrap();
+    assert!(
+        events
+            .description
+            .contains("when its agents say something new of its rate limit"),
+        "{}",
+        events.description
+    );
     // "Hesap ekle": a Claude account of its own; its row back.
     let add = op("accounts.add").unwrap();
     assert!(add.description.contains("account_exists {id}"));
