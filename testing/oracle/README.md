@@ -93,8 +93,8 @@ Yani manifest'ten bir girdiyi silmek, ya da manifest'e girdi eklemek de kırmız
 Bir dosyanın node ya da rust için yeşil sayılması için testlerinin geçmesi yetmez. Şunların hepsi tutmalı (`crates/faustian-oracle/src/run.rs`, `Evidence::verdict`):
 
 1. **Her başlatma yönlendirilmiş olmalı.** Preload şu çağrıları sarar: `spawn`, `execFile`, `fork`, `spawnSync`, `execFileSync`, `exec`, `execSync`. Hub'ı komut satırıyla başlatan bir çağrı yeniden yazılmaz; `unredirected` olarak yazılır ve dosyayı kırmızı yapar. Bu çağrılar: `exec` ya da `execSync`, `shell: true`, ve hub'ı argv[0] dışında anan çağrılar. Preload, testin sıfırdan kurduğu env'e de geri konur. Böylece v2'nin hub'ı Node altında yine de başlarsa kendini `unredirected … v2-hub-process` diye ele verir.
-2. **Cevap veren hub seçilen hub olmalı.** Her yönlendirilmiş başlatmadan sonra o başlatmanın HOME'undaki `~/.faustian/run/hub.json` okunur. Okunan `state: ready` kaydında iki şart aranır:
-   - `build` beklenen değer olmalı. node için `node-sea`, rust için `rust`; `--expect-build` ile değiştirilebilir.
+2. **Cevap veren hub seçilen hub olmalı.** Her yönlendirilmiş başlatmadan sonra o başlatmanın HOME'undaki `~/.faustian/run/hub.json` okunur. v3'ün hub'ı verisini `FAUSTIAN_HOME` yoksa `~/.faustian-preview`'da tutar; preload Node olmayan bir hub'a `FAUSTIAN_HOME=<testin HOME'u>/.faustian` verir (test kendisi vermediyse), v2'nin testleri hub'ı aradıkları yerde bulsun. Bu ev bir karalama klasörü olmalı: kâhinin sandbox kökünün (`FAUSTIAN_ORACLE_ROOT`) ya da geçici klasörün içinde, gerçek ev ya da onun üstündeki bir klasör değil, gerçek evin `.faustian`'ı ya da `.faustian-preview`'ı da değil. Değilse preload başlatmayı reddeder (`refused`), çağrı hata atar ve dosya kırmızı olur. Okunan `state: ready` kaydında iki şart aranır:
+   - `build` beklenen değer olmalı. node için `node-sea`, rust için `dev` (faustiand bunu yazar); `--expect-build` ile değiştirilebilir.
    - `pid` kâhinin bu dosyada başlattığı hub'lardan birinin olmalı.
 
    v2'nin hub'ı `hub.json` yazmaz, yani onun cevabı hiçbir zaman kanıt sayılmaz.
