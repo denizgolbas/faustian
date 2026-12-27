@@ -21,8 +21,9 @@ pub const PROTOCOL_VERSION: u64 = 1;
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 /// How much of the agent's stderr is kept (its end), for the exit report.
 const STDERR_TAIL: usize = 2000;
-/// After the process ends, how long its stdout may still be drained (a grandchild that kept a
-/// copy of it must not hold the exit report back).
+/// After the process ends, how long its stdout and stderr may still be drained: what it wrote
+/// last may not have been read yet (a slow machine), but a grandchild that kept a copy of
+/// either must not hold the exit report back.
 const DRAIN: Duration = Duration::from_millis(500);
 
 /// An ACP session id.
@@ -307,6 +308,25 @@ struct Shared {
 }
 
 impl Shared {
+    fn new(
+        out: mpsc::UnboundedSender<Out>,
+        events: mpsc::UnboundedSender<AgentEvent>,
+        policy: PermissionPolicy,
+    ) -> Self {
+        Shared {
+            out,
+            state: Mutex::new(State::default()),
+            next_id: AtomicU64::new(1),
+            perms: Mutex::new(HashMap::new()),
+            next_perm: AtomicU64::new(1),
+            stderr: Mutex::new(String::new()),
+            events: Mutex::new(Some(events)),
+            policy,
+            loading: Mutex::new(std::collections::HashSet::new()),
+            options: Mutex::new(HashMap::new()),
+        }
+    }
+
     /// Keeps `result`'s `configOptions` (a session/new, session/load or set answer) for `session`.
     /// The session's mode setting (category `mode`) is `mode` now, as the agent said.
     fn mode_now(&self, session: &str, mode: &str) {
@@ -564,6 +584,43 @@ impl Shared {
     }
 }
 
+/// The agent's stderr, read into `shared`'s tail (its last [`STDERR_TAIL`] bytes), for the exit
+/// report: why an agent that did not start did not.
+async fn keep_stderr(mut stderr: impl tokio::io::AsyncRead + Unpin, shared: Arc<Shared>) {
+    let mut buf = [0u8; 4096];
+    while let Ok(n) = stderr.read(&mut buf).await {
+        if n == 0 {
+            break;
+        }
+        let mut tail = shared.stderr.lock().unwrap();
+        tail.push_str(&String::from_utf8_lossy(&buf[..n]));
+        if tail.len() > STDERR_TAIL {
+            let mut cut = tail.len() - STDERR_TAIL;
+            while !tail.is_char_boundary(cut) {
+                cut += 1;
+            }
+            tail.drain(..cut);
+        }
+    }
+}
+
+/// The process ended with `code`: its stdout and stderr readers get until [`DRAIN`] from now to
+/// read what it wrote last (on a slow machine its last words on stderr, why it did not start,
+/// may not have been read yet), then are cut; then the exit is reported, with the stderr tail.
+async fn report_exit(
+    shared: &Shared,
+    code: Option<i32>,
+    readers: [tokio::task::JoinHandle<()>; 2],
+) {
+    let until = tokio::time::Instant::now() + DRAIN;
+    for mut r in readers {
+        if tokio::time::timeout_at(until, &mut r).await.is_err() {
+            r.abort();
+        }
+    }
+    shared.finish(code);
+}
+
 /// What a `session/prompt` answer says the turn spent: its `usage`, and its `_meta` as `meta`
 /// when there is one; null when it has no `usage`.
 fn turn_usage(result: &Value) -> Value {
@@ -646,44 +703,14 @@ impl Agent {
         let pid = child.id();
         let stdin = child.stdin.take().expect("piped stdin");
         let stdout = child.stdout.take().expect("piped stdout");
-        let mut stderr = child.stderr.take().expect("piped stderr");
+        let stderr = child.stderr.take().expect("piped stderr");
 
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let (ev_tx, ev_rx) = mpsc::unbounded_channel();
-        let shared = Arc::new(Shared {
-            out: out_tx,
-            state: Mutex::new(State::default()),
-            next_id: AtomicU64::new(1),
-            perms: Mutex::new(HashMap::new()),
-            next_perm: AtomicU64::new(1),
-            stderr: Mutex::new(String::new()),
-            events: Mutex::new(Some(ev_tx)),
-            policy,
-            loading: Mutex::new(std::collections::HashSet::new()),
-            options: Mutex::new(HashMap::new()),
-        });
+        let shared = Arc::new(Shared::new(out_tx, ev_tx, policy));
 
         tokio::spawn(write_lines(stdin, out_rx));
-        {
-            let shared = shared.clone();
-            tokio::spawn(async move {
-                let mut buf = [0u8; 4096];
-                while let Ok(n) = stderr.read(&mut buf).await {
-                    if n == 0 {
-                        break;
-                    }
-                    let mut tail = shared.stderr.lock().unwrap();
-                    tail.push_str(&String::from_utf8_lossy(&buf[..n]));
-                    if tail.len() > STDERR_TAIL {
-                        let mut cut = tail.len() - STDERR_TAIL;
-                        while !tail.is_char_boundary(cut) {
-                            cut += 1;
-                        }
-                        tail.drain(..cut);
-                    }
-                }
-            });
-        }
+        let stderr_reader = tokio::spawn(keep_stderr(stderr, shared.clone()));
         let reader = {
             let shared = shared.clone();
             tokio::spawn(async move {
@@ -701,11 +728,7 @@ impl Agent {
             let shared = shared.clone();
             tokio::spawn(async move {
                 let code = child.wait().await.ok().and_then(|s| s.code());
-                let mut reader = reader;
-                if tokio::time::timeout(DRAIN, &mut reader).await.is_err() {
-                    reader.abort();
-                }
-                shared.finish(code);
+                report_exit(&shared, code, [reader, stderr_reader]).await;
                 let _ = exit_tx.send(Some(code));
             });
         }
@@ -1016,6 +1039,47 @@ mod tests {
         assert!(!rpc(-32000, "Claude AI usage limit reached|1767225600").is_auth_required());
         assert!(!rpc(-32603, "Authentication required").is_auth_required());
         assert!(!AgentError::Protocol("Authentication required".into()).is_auth_required());
+    }
+
+    /// The exit report waits for the agent's last words on stderr: on a slow machine its reader
+    /// may read them only after the process ended (CI's Linux: "Ajan başlamadı" came with no
+    /// words under "Ayrıntı"). One that never ends (a grandchild holds the pipe) is cut at
+    /// [`DRAIN`].
+    #[tokio::test(start_paused = true)]
+    async fn the_exit_report_waits_for_the_agents_last_words_on_stderr() {
+        let run = |late: bool| async move {
+            let (out, _out) = mpsc::unbounded_channel();
+            let (ev, mut events) = mpsc::unbounded_channel();
+            let shared = Arc::new(Shared::new(out, ev, PermissionPolicy::Ask));
+            let (mut agent, pipe) = tokio::io::duplex(64);
+            let stderr = tokio::spawn(keep_stderr(pipe, shared.clone()));
+            let stdout = tokio::spawn(async {});
+            tokio::spawn(async move {
+                // sleep-ok: the stderr reader is late on purpose, as on a slow machine
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let _ = agent.write_all(b"Error: Cannot find module 'x'\n").await;
+                if late {
+                    // The pipe stays open (a grandchild kept it).
+                    std::future::pending::<()>().await;
+                }
+            });
+            let started = tokio::time::Instant::now();
+            report_exit(&shared, Some(1), [stdout, stderr]).await;
+            let took = started.elapsed();
+            match events.recv().await {
+                Some(AgentEvent::Exited { stderr_tail, .. }) => (stderr_tail, took),
+                other => panic!("{other:?}"),
+            }
+        };
+        let (tail, took) = run(false).await;
+        assert!(tail.contains("Cannot find module"), "{tail:?}");
+        assert!(took < DRAIN, "{took:?}");
+        let (tail, took) = run(true).await;
+        assert!(tail.contains("Cannot find module"), "{tail:?}");
+        assert_eq!(
+            took, DRAIN,
+            "a pipe held open does not hold the report back"
+        );
     }
 
     #[test]
