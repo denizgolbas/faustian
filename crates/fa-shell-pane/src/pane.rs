@@ -1750,7 +1750,16 @@ impl ShellPane {
                     .waiting
                     .iter()
                     .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemStart(_)));
-                let why = if changed {
+                // A chat opened again (a handed-over chat's "Sohbeti aç", the history's) that the
+                // hub no longer has: deleted meanwhile.
+                let gone = detail["code"] == "not_found"
+                    && self
+                        .waiting
+                        .iter()
+                        .any(|(t, w)| *t == tag && matches!(w, Waiting::Resume(..)));
+                let why = if gone {
+                    state::say("o sohbet silinmiş.", "it was deleted.").to_string()
+                } else if changed {
                     state::say(
                         "Madde bu arada değişti; son hâli okundu. Ona bakıp yeniden dene.",
                         "The item changed meanwhile; it was read again. Look at it and try again.",

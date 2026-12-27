@@ -23,6 +23,7 @@
 use fa_shell_pane::{App, Call, Flag, HubIn, Out, ShellPane, Start};
 use faustian_hub_client::AppHub;
 use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
+use faustian_proto::ErrorCode;
 use s1_bridge::envelope::Envelope;
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
@@ -280,6 +281,18 @@ async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
                     LinkError::Hub { detail, .. } if e.word() == "conflict" => {
                         let mut detail = detail.unwrap_or_default();
                         detail.insert("code".into(), Value::from("conflict"));
+                        HubIn::Refused {
+                            tag,
+                            text,
+                            detail: Value::Object(detail),
+                        }
+                    }
+                    // What was asked for is not there (a chat deleted meanwhile): the pane knows
+                    // it by the code, and says it where it means something (opening a chat
+                    // again); elsewhere the hub's words stay.
+                    LinkError::Hub { detail, .. } if e.code() == Some(ErrorCode::NotFound) => {
+                        let mut detail = detail.unwrap_or_default();
+                        detail.insert("code".into(), Value::from("not_found"));
                         HubIn::Refused {
                             tag,
                             text,

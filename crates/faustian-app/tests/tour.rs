@@ -582,7 +582,8 @@ struct Words {
     unqueued: &'static str,
     /// Said when a message taken back is in the message box again.
     back: &'static str,
-    /// The notices of a chat that took another over: from whom (after the old chat's name),
+    /// The notices of a chat that took another over: from whom (after the old chat's name, and
+    /// ending in its "Sohbeti aç" button, which shows that chat again),
     /// that the old chat's agent wrote the summary, and that it could not (both after the old
     /// chat's name too).
     taken: [&'static str; 2],
@@ -639,7 +640,7 @@ const TR: Words = Words {
     queued: "Sıraya eklendi",
     unqueued: "Sıradan çıkarıldı",
     back: "Metni yazı kutusunda",
-    taken: ["", " (claude) sohbetinden devralındı: merhaba"],
+    taken: ["", " (claude) sohbetinden devralındı: merhaba Sohbeti aç"],
     summary: ["Devir, ", " sohbetinin yazdığı özetle yapıldı."],
     no_summary: " özet yazamadı. Dökümü bu sohbet kendisi özetliyor.",
     tray: "Eklenen dosyalar",
@@ -684,7 +685,7 @@ const EN: Words = Words {
     queued: "Queued",
     unqueued: "Taken out of the queue",
     back: "Its text is in the message box",
-    taken: ["Taken over from ", " (claude): merhaba"],
+    taken: ["Taken over from ", " (claude): merhaba Open Chat"],
     summary: ["The handover is a summary ", " wrote."],
     no_summary: " could not write a summary. This chat summarizes the transcript itself.",
     tray: "Attached files",

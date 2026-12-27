@@ -346,6 +346,9 @@
     "chat.restart": {
       "b": {}
     },
+    "chat.openHandedFrom": {
+      "b": {}
+    },
     "chat.handover": {
       "b": {
         "account": "a2"

@@ -952,6 +952,15 @@ impl AppWindow {
                 }
                 continue;
             }
+            // A chat the page asked to see (a handed-over chat's "Sohbeti aç"): shown, opened
+            // again first when it is closed.
+            if env.t == fa_chat_pane::pane::OPEN_CHAT {
+                if let Some(chat) = env.b.as_ref().and_then(|b| b["chat"].as_str()) {
+                    report("chat_open_asked", json!({"chat": chat}));
+                    let _ = self.to_shell.send(ShellIn::Resume(chat.to_string()));
+                }
+                continue;
+            }
             c.seen.on_post(&env);
             if let Some(page) = &c.page {
                 page.island.post(&env.to_page_script());

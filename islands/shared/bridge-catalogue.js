@@ -56,6 +56,7 @@ const MESSAGES = {
   "chat.mcpRefresh": {"dir":"p2h","req":false,"body":"Empty","objectBody":true,"maxBytes":1048576},
   "chat.restart": {"dir":"p2h","req":false,"body":"Empty","objectBody":true,"maxBytes":1048576},
   "chat.handover": {"dir":"p2h","req":false,"body":"ChatHandover","objectBody":true,"maxBytes":1048576},
+  "chat.openHandedFrom": {"dir":"p2h","req":false,"body":"Empty","objectBody":true,"maxBytes":1048576},
   "chat.showSubagent": {"dir":"p2h","req":false,"body":"ChatItemRef","objectBody":true,"maxBytes":1048576},
   "chat.revert": {"dir":"p2h","req":false,"body":"ChatItemRef","objectBody":true,"maxBytes":1048576},
   "chat.openAt": {"dir":"p2h","req":false,"body":"ChatItemRef","objectBody":true,"maxBytes":1048576},

@@ -82,6 +82,7 @@ Automation builds only: `test` (plan §4.1: the test probe is injected only in a
 | `chat.mcpRefresh` | p2h |  | `Empty` |  | 1048576 |  |  |
 | `chat.restart` | p2h |  | `Empty` |  | 1048576 |  |  |
 | `chat.handover` | p2h |  | `ChatHandover` |  | 1048576 |  |  |
+| `chat.openHandedFrom` | p2h |  | `Empty` |  | 1048576 |  | A handed-over chat's note: show the chat it took the work over from. |
 | `chat.showSubagent` | p2h |  | `ChatItemRef` |  | 1048576 |  |  |
 | `chat.revert` | p2h |  | `ChatItemRef` |  | 1048576 |  |  |
 | `chat.openAt` | p2h |  | `ChatItemRef` |  | 1048576 |  |  |

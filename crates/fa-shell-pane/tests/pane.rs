@@ -1698,6 +1698,22 @@ fn the_history_is_fetched_when_opened_and_a_closed_chat_is_picked_and_opened_aga
     assert_eq!(s["areaData"]["chat"], "hub:3");
     assert!(p.shell().history.is_empty());
     assert_eq!(p.shell().pick, None);
+    // One the hub no longer has (deleted meanwhile, its NOT_FOUND by code): said so, not shown.
+    let out = p.on_page(&area(json!({"op": "resume", "id": "hub:4"})));
+    let c = calls(&out);
+    let out = p.on_hub(HubIn::Refused {
+        tag: c[0].tag.unwrap(),
+        text: "no chat \"hub:4\"".into(),
+        detail: json!({"code": "not_found"}),
+    });
+    assert_eq!(
+        apps(&out),
+        vec![&App::Called {
+            method: "chat.resume",
+            chat: "hub:4".into(),
+            error: Some("o sohbet silinmiş.".into()),
+        }]
+    );
 }
 
 #[test]

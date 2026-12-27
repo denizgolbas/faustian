@@ -1932,6 +1932,7 @@ dependencies = [
  "faustian-hub-client",
  "faustian-hub-life",
  "faustian-link",
+ "faustian-proto",
  "faustiand",
  "gethostname",
  "s1-bridge",

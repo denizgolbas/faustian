@@ -488,6 +488,20 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         state_until(&mut out_rx, &mut seen, |s| rows(s, "chats").is_empty()).await;
         let history = app.hub().call_raw("chats.history", json!({})).await.unwrap();
         assert_eq!(history, json!([]), "a deleted chat is not in the history");
+        // Asked to open again once deleted (a handed-over chat's "Sohbeti aç"): the hub's
+        // NOT_FOUND reaches the pane by its code, which says why in the page's words.
+        to_shell.send(ShellIn::Resume(chat.clone())).unwrap();
+        let why = loop {
+            match next(&mut out_rx).await {
+                ToWindow::App(App::Called { method: "chat.resume", error, .. }) => break error,
+                ToWindow::App(App::Show(c)) => panic!("a deleted chat was shown: {c}"),
+                other => seen.push(other),
+            }
+        };
+        assert!(
+            matches!(why.as_deref(), Some("o sohbet silinmiş." | "it was deleted.")),
+            "{why:?}"
+        );
 
         // The settings (⌘,): they read the reach setting; changed elsewhere (`reach.changed`),
         // they read it again.

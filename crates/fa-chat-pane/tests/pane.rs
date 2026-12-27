@@ -1372,6 +1372,41 @@ fn the_chat_is_handed_only_to_another_signed_in_account_the_user_picked() {
 }
 
 #[test]
+fn a_handed_over_chats_note_opens_the_chat_it_took_the_work_over_from() {
+    use fa_chat_pane::pane::OPEN_CHAT;
+    let mut pane = ChatPane::new(CHAT);
+    pane.start();
+    pane.on_page_ready();
+    let mut note = item(0, "notice", "");
+    note["code"] = json!("handed_from");
+    note["args"] = json!({"name": "Sohbet 1", "account": "claude", "title": "Bir iş"});
+    let mut page = page_of(2, vec![note, item(1, "user", "hi")], None);
+    page["meta"]["handedFrom"] = json!({"chat": "hub:1", "name": "Sohbet 1", "title": "Bir iş"});
+    let out = pane.on_hub(HubIn::Page(page));
+    let items = &posts(&out)[0].b.as_ref().unwrap()["items"];
+    // The note draws v2's "Sohbeti aç"; the user's message has none.
+    assert_eq!(items[0]["handedFrom"], json!(true), "{items}");
+    assert!(items[1].get("handedFrom").is_none(), "{items}");
+    // Its click: the window shows the old chat (opened again, it is closed by then).
+    let out = pane.on_page(&Envelope::event("chat.openHandedFrom", Some(json!({}))));
+    assert!(
+        matches!(&out[..], [Out::Page(e)] if e.t == OPEN_CHAT
+            && e.b == Some(json!({"chat": "hub:1"}))),
+        "{out:?}"
+    );
+    // A chat not handed over to: nothing.
+    let mut other = ChatPane::new(CHAT);
+    other.start();
+    other.on_page_ready();
+    other.on_hub(HubIn::Page(page_of(1, vec![item(0, "user", "hi")], None)));
+    assert!(
+        other
+            .on_page(&Envelope::event("chat.openHandedFrom", Some(json!({}))))
+            .is_empty()
+    );
+}
+
+#[test]
 fn the_shells_handover_opens_the_pages_account_menu_once_it_can_offer_them() {
     let pick = |out: &[Out]| -> Vec<bool> {
         posts(out)
