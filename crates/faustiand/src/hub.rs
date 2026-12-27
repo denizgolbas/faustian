@@ -1342,6 +1342,21 @@ fn nickname_arg(v: Option<&str>) -> Result<Option<&str>, HubError> {
     Ok(n)
 }
 
+/// A team refusal said on the hub's own socket: its text, its code and arguments in `detail`.
+fn notice_error(n: Notice) -> HubError {
+    let code = match n.code {
+        "team_auto_mode" => ErrorCode::Refused,
+        "team_option_failed" | "team_not_running" | "team_closed" => ErrorCode::Failed,
+        _ => ErrorCode::BadArgs,
+    };
+    let mut e = HubError::new(code, n.text);
+    let mut detail = Map::new();
+    detail.insert("notice".into(), json!(n.code));
+    detail.insert("args".into(), n.args);
+    e.detail = Some(detail);
+    e
+}
+
 fn bad(msg: impl Into<String>) -> HubError {
     HubError::new(ErrorCode::BadArgs, msg)
 }
@@ -3140,6 +3155,37 @@ impl Hub {
         self.next_turn(key);
     }
 
+    /// `chat.setOption`, as v2's: a chat's model, reasoning effort or mode for its next turns,
+    /// each a choice its agent offers, by its key or nickname; never a mode that acts without
+    /// asking (that is `chat.option` with `confirmed`). The same rules as the team's
+    /// `set_chat_option` ([`team_ops::option_asks`], `set_options`); answered once the agent has
+    /// them.
+    fn chat_set_option(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let go = (|| {
+            let why =
+                faustian_proto::check_args("chat.setOption", Some(&Value::Object(args.clone())));
+            if !why.is_empty() {
+                return Err(bad(why));
+            }
+            let given = team_ops::option_asks(args).map_err(notice_error)?;
+            let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
+            let (key, agent, sid, rows) = {
+                let mut chats = self.chats.lock().unwrap();
+                let e = Self::chat_of(&mut chats, name)?;
+                team_ops::running(e).map_err(notice_error)?
+            };
+            self.set_options(key, agent, sid, rows, given)
+                .map_err(notice_error)
+        })();
+        match go {
+            Err(e) => conn.reply(id, Err(e)),
+            Ok(later) => {
+                let conn = conn.clone();
+                tokio::spawn(async move { conn.reply(id, later.await.map_err(notice_error)) });
+            }
+        }
+    }
+
     /// `chat.option`: sets one of the chat's settings on its agent (answered once the agent
     /// has). A mode that acts without asking needs `confirmed` ("yes" or its value).
     fn set_option(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
@@ -4385,6 +4431,7 @@ impl Handler for Hub {
             "chat.restart" => me.restart_chat(&args),
             "chat.handover" => me.handover_chat(&args),
             "chat.option" => return me.set_option(conn, call.id, &args),
+            "chat.setOption" => return me.chat_set_option(conn, call.id, &args),
             "chat.steer" => return me.steer_queued(conn, call.id, &args),
             "chat.forget" => self.forget_chat(&args),
             "chat.team" => self.set_team(&args),

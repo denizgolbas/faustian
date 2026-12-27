@@ -138,6 +138,46 @@ fn a_rows_second_line_is_the_title_its_agent_gave_once_it_gave_one() {
     assert_eq!(chat_row(&c)["title"], "fix the login page please, it 500s");
 }
 
+/// Each account's tool as the hub names it (`tool`, `toolName`): the accounts view's card says
+/// it; one whose folder does not say its sign-in (no `signedIn`, as OpenCode's) is not read,
+/// with the hub's command to sign it in; one with no tool is Claude Code's, with no name given.
+#[test]
+fn the_pages_accounts_carry_their_tools_name() {
+    let answer = json!({"accounts": [
+        {"id": "claude", "tool": "claude", "toolName": "Claude Code", "signedIn": true},
+        {"id": "oc", "tool": "opencode", "toolName": "OpenCode",
+            "signIn": {"command": "opencode auth login"}},
+        {"id": "old"},
+    ]});
+    let shell = Shell {
+        accounts: Account::list(&answer),
+        ..Shell::default()
+    };
+    let st = shell.state();
+    let got: Vec<_> = st["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            json!([
+                a["id"],
+                a["tool"],
+                a["toolName"],
+                a["read"],
+                a["signIn"]["command"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            json!(["claude", "claude", "Claude Code", true, null]),
+            json!(["oc", "opencode", "OpenCode", false, "opencode auth login"]),
+            json!(["old", "claude", null, false, null]),
+        ]
+    );
+}
+
 /// An account past a share of its limit (srgfc4's `quotaWarn`): the accounts view's line
 /// under its bars, in the user's language, "near" for the higher share; none without one (a
 /// use not said is no warning).
