@@ -2683,3 +2683,102 @@ fn a_workers_context_is_what_v2_gives_it() {
         assert!(p.contains(part), "cut from the middle: {part}");
     }
 }
+
+/// v2's watcher checks, through the hub: a title edited by hand is told and read without a
+/// reload; a file broken by hand is told and read as an error, and a write to it is refused with
+/// the file left as it is; a file deleted by hand is told and leaves the tree; an op applies to
+/// what is on disk now, a hand edit made just before it kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_changed_by_hand_are_read_as_v2_reads_them() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let file = |id: &str| items.join(format!("{id}.md"));
+    let read = |id: &str| std::fs::read_to_string(file(id)).unwrap();
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    c.call_raw("project.list", json!({"folders": [base.join("repo")]}))
+        .await
+        .unwrap();
+    let wait = Duration::from_secs(10);
+    let snapshot = async || {
+        c.call_raw("project.snapshot", json!({"project": "fixt01"}))
+            .await
+            .unwrap()
+    };
+    let in_snapshot = |s: &Value, id: &str| -> Option<Value> {
+        s["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .cloned()
+    };
+
+    // A hand edit.
+    std::fs::write(
+        file("r9s8t7"),
+        read("r9s8t7").replace("title: \"Accepted leaf\"", "title: \"Accepted by hand\""),
+    )
+    .unwrap();
+    let edited = told(&mut events, wait).await;
+    let edited_now = in_snapshot(&snapshot().await, "r9s8t7").unwrap();
+
+    // A broken file.
+    let broken = "---\ntitle: [broken\n---\n";
+    std::fs::write(file("h7j8k9"), broken).unwrap();
+    let broke = told(&mut events, wait).await;
+    let broken_now = in_snapshot(&snapshot().await, "h7j8k9").unwrap();
+    let write = c
+        .call_raw(
+            "item.setStatus",
+            json!({"item": "h7j8k9", "status": "running"}),
+        )
+        .await;
+
+    // A deleted file.
+    std::fs::remove_file(file("q3r4s5")).unwrap();
+    let deleted = told(&mut events, wait).await;
+    let deleted_now = in_snapshot(&snapshot().await, "q3r4s5");
+
+    // An op right after a hand edit.
+    std::fs::write(
+        file("m0n1p2"),
+        read("m0n1p2").replace("title: \"Write the status\"", "title: \"Written by hand\""),
+    )
+    .unwrap();
+    c.call_raw("item.edit", json!({"item": "m0n1p2", "flags": ["risky"]}))
+        .await
+        .unwrap();
+    let after_op = read("m0n1p2");
+    stop(c, &root).await;
+
+    assert_eq!(
+        edited,
+        Some(json!({"project": "fixt01", "items": ["r9s8t7"]}))
+    );
+    assert_eq!(edited_now["title"], "Accepted by hand");
+    assert_eq!(
+        broke,
+        Some(json!({"project": "fixt01", "items": ["h7j8k9"]}))
+    );
+    assert!(broken_now["error"].is_string(), "{broken_now}");
+    assert!(write.is_err(), "a broken file is not written: {write:?}");
+    assert_eq!(read("h7j8k9"), broken, "a broken file is never overwritten");
+    assert_eq!(
+        deleted,
+        Some(json!({"project": "fixt01", "items": ["q3r4s5"]}))
+    );
+    assert_eq!(deleted_now, None, "a deleted file leaves the tree");
+    assert!(
+        after_op.contains("\ntitle: \"Written by hand\"\n")
+            && after_op.contains("\nflags: [risky]\n"),
+        "{after_op}"
+    );
+}
