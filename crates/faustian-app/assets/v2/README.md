@@ -172,6 +172,8 @@ again. v2 itself (`main`) is not touched.
   (`.fa-effort`, `effortWord`), still one button for its one menu; `shell/chat-skin.js` puts the
   mode after it (v2's skin: before). `chat-pane.css` draws the clip, the picks with their marks
   and the square send button. Not drawn: "@" (nothing mentions a file yet).
+- `md.js`: a line break inside a paragraph stays a line break (`<br>`); v2 joined the lines
+  with a space, so an answer of "1", "2", "3" on lines of their own was drawn as "1 2 3".
 - `shell/chat-skin.js`, a permission question waiting: the letters in its buttons answer too (Y,
   A, N, without a modifier), pressed anywhere but where text is typed (the message box, a field):
   a "y" typed there stays a letter of the message. The card takes no focus when it comes; ↵/⌘↵/esc

@@ -321,6 +321,30 @@ fn chat(r: &Run, text: &str) -> Result<String, String> {
     Ok(key)
 }
 
+/// The agent's words keep their lines: an answer whose lines are "1", "2", "3" is drawn on three
+/// lines, not as "1 2 3" (v2's Markdown joined a paragraph's lines with a space).
+#[test]
+fn an_answers_lines_are_drawn_as_lines() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "1\n2\n3")?;
+        // The answer's paragraph once its last line came.
+        let until = "const ps = [...document.querySelectorAll('#log .md p')]; \
+            const p = ps[ps.length - 1]; \
+            return p && p.textContent.includes('3') ? p.innerHTML : null;";
+        let p = r.call(
+            "island.wait_for",
+            json!({"until": until, "timeout_ms": 20000}),
+        )?;
+        assert_eq!(p["text"], "echo: 1<br>2<br>3", "{p}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The chat as design/ draws it (ajanlar): your message a bubble on the right, the agent's words
 /// and steps with no head over them ("Sen", the agent's name and mark), a tool call a step on a
 /// line (its verb and what it worked on, a dot on the line, how long it took at its end), not a
@@ -7361,7 +7385,7 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
         let last = r.call(
             "island.eval",
             json!({"js": "const md = [...document.querySelectorAll('#log > .step > .md')].pop(); \
-                return md ? md.textContent.trim().split(/\\s+/).slice(-3).join(' ') : null;"}),
+                return md ? md.innerText.trim().split(/\\s+/).slice(-3).join(' ') : null;"}),
         )?;
         assert!(
             last.as_str().is_some_and(|t| t.starts_with("slow line")),
