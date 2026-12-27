@@ -5776,6 +5776,22 @@ fn the_projects_view_adds_and_deletes_items() {
         "Altında 2 madde var; onlarla birlikte silinmeli."
     };
     assert_eq!(pj["note"], json!({"item": "k1", "text": text}));
+    // Gone since the page read the project: the hub's `item_unknown {ref}`, and read again.
+    let out = p.on_page(&area(json!({"op": "itemDelete", "item": "k1"})));
+    let c = calls(&out)[0];
+    let out = p.on_hub(HubIn::Refused {
+        tag: c.tag.unwrap(),
+        text: "no item k1".into(),
+        detail: json!({"code": "item_unknown", "args": {"ref": "k1"}}),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    let text = if fa_shell_pane::state::language() == fa_shell_pane::state::Lang::En {
+        "no item k1"
+    } else {
+        "\"k1\" diye bir madde bu projede yok; bu arada silinmiş olabilir."
+    };
+    assert_eq!(pj["note"], json!({"item": "k1", "text": text}));
+    assert_eq!(calls(&out)[0].op, "project.snapshot");
     assert_eq!(
         fa_shell_pane::state::item_add_refusal_in(
             fa_shell_pane::state::Lang::Tr,

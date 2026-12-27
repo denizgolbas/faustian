@@ -2322,6 +2322,15 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
             args["account"].as_str()?,
             args["most"].as_u64()?
         ),
+        // A project's item the hub has not (dvvkc0's code: an item, a parent or one beside it
+        // named by an id or a title): gone since the page read the project.
+        "item_unknown" => format!(
+            "\"{}\" diye bir madde bu projede yok; bu arada silinmiş olabilir.",
+            args["ref"]
+                .as_str()
+                .map(str::trim)
+                .filter(|r| !r.is_empty())?
+        ),
         // The settings' reach file (`reach.set`, `reach.unlink`): Uşak 93's words.
         "reach_file_unreadable" => format!(
             "Erişim ayarı dosyası okunamıyor ({}); üstüne yazılmadı. Dosyayı düzelt ya da sil.",
@@ -3012,6 +3021,11 @@ mod tests {
             say("account_parallel_full", json!({"account": "claude"})),
             None
         );
+        assert_eq!(
+            say("item_unknown", json!({"ref": "k9x8y7"})).as_deref(),
+            Some("\"k9x8y7\" diye bir madde bu projede yok; bu arada silinmiş olabilir.")
+        );
+        assert_eq!(say("item_unknown", json!({"ref": " "})), None);
         assert_eq!(
             say("nickname_too_long", json!({"max": 200})).as_deref(),
             Some("Ad çok uzun: en çok 200 karakter olabilir.")
