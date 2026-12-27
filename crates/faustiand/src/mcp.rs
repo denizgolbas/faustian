@@ -3,6 +3,8 @@
 //! socket with the chat's token ([`crate::team::TOKEN_ENV`]); the hub applies every rule. Its
 //! errors never carry the token.
 
+pub mod serve;
+
 use crate::team::{self, LINE_MAX};
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -302,7 +304,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
     }
 }
 
-struct Conn {
+pub(crate) struct Conn {
     reader: BufReader<ReadHalf<faustian_link::transport::BoxIo>>,
     writer: WriteHalf<faustian_link::transport::BoxIo>,
     next: u64,
@@ -316,31 +318,8 @@ async fn serve(token: String, address: String) {
         let Ok(m) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        // A notification (`notifications/initialized`, a cancel): nothing to answer.
-        let Some(id) = m.get("id").cloned() else {
+        let Some((answer, _)) = answer(&m, &mut hub, &token, &address).await else {
             continue;
-        };
-        let answer = match m["method"].as_str().unwrap_or("") {
-            "initialize" => {
-                let asked = m["params"]["protocolVersion"].as_str().unwrap_or("");
-                let version = VERSIONS
-                    .into_iter()
-                    .find(|v| *v == asked)
-                    .unwrap_or(VERSIONS[0]);
-                json!({"jsonrpc": "2.0", "id": id, "result": {
-                    "protocolVersion": version,
-                    "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "faustian", "version": env!("CARGO_PKG_VERSION")},
-                }})
-            }
-            "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
-            "tools/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tools()}}),
-            "tools/call" => {
-                let result = call(&mut hub, &token, &address, &m["params"]).await;
-                json!({"jsonrpc": "2.0", "id": id, "result": result})
-            }
-            _ => json!({"jsonrpc": "2.0", "id": id,
-                "error": {"code": -32601, "message": "method not found"}}),
         };
         let mut out = answer.to_string();
         out.push('\n');
@@ -350,11 +329,48 @@ async fn serve(token: String, address: String) {
     }
 }
 
-/// A tool call's MCP result: the hub's answer as text (and structured), or its refusal.
-async fn call(hub: &mut Option<Conn>, token: &str, address: &str, params: &Value) -> Value {
+/// The answer to one JSON-RPC message (none for a notification: `notifications/initialized`, a
+/// cancel), and whether the hub said the token no longer opens anything (`team_off`).
+pub(crate) async fn answer(
+    m: &Value,
+    hub: &mut Option<Conn>,
+    token: &str,
+    address: &str,
+) -> Option<(Value, bool)> {
+    let id = m.get("id").cloned()?;
+    let mut off = false;
+    let answer = match m["method"].as_str().unwrap_or("") {
+        "initialize" => {
+            let asked = m["params"]["protocolVersion"].as_str().unwrap_or("");
+            let version = VERSIONS
+                .into_iter()
+                .find(|v| *v == asked)
+                .unwrap_or(VERSIONS[0]);
+            json!({"jsonrpc": "2.0", "id": id, "result": {
+                "protocolVersion": version,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "faustian", "version": env!("CARGO_PKG_VERSION")},
+            }})
+        }
+        "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
+        "tools/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tools()}}),
+        "tools/call" => {
+            let (result, gone) = call(hub, token, address, &m["params"]).await;
+            off = gone;
+            json!({"jsonrpc": "2.0", "id": id, "result": result})
+        }
+        _ => json!({"jsonrpc": "2.0", "id": id,
+            "error": {"code": -32601, "message": "method not found"}}),
+    };
+    Some((answer, off))
+}
+
+/// A tool call's MCP result: the hub's answer as text (and structured), or its refusal; and
+/// whether that refusal was `team_off`.
+async fn call(hub: &mut Option<Conn>, token: &str, address: &str, params: &Value) -> (Value, bool) {
     let name = params["name"].as_str().unwrap_or("");
     let Some(op) = op_of(name) else {
-        return failed(&format!("There is no tool named {name:?}."));
+        return (failed(&format!("There is no tool named {name:?}.")), false);
     };
     let args = match &params["arguments"] {
         Value::Null => json!({}),
@@ -363,7 +379,8 @@ async fn call(hub: &mut Option<Conn>, token: &str, address: &str, params: &Value
     if hub.is_none() {
         match connect(token, address).await {
             Ok(c) => *hub = Some(c),
-            Err(message) => return failed(&message),
+            Err(Dial::Refused(e)) => return (failed(&refusal(&e)), is_off(&e)),
+            Err(Dial::Down) => return (failed(NOT_RUNNING), false),
         }
     }
     let conn = hub.as_mut().expect("connected above");
@@ -372,17 +389,25 @@ async fn call(hub: &mut Option<Conn>, token: &str, address: &str, params: &Value
     match ask(conn, &json!({"id": id, "op": op, "args": args})).await {
         Some(r) if r.get("result").is_some() => {
             let result = r["result"].clone();
-            json!({
-                "content": [{"type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default()}],
-                "structuredContent": result,
-            })
+            (
+                json!({
+                    "content": [{"type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default()}],
+                    "structuredContent": result,
+                }),
+                false,
+            )
         }
-        Some(r) => failed(&refusal(&r["error"])),
+        Some(r) => (failed(&refusal(&r["error"])), is_off(&r["error"])),
         None => {
             *hub = None;
-            failed(NOT_RUNNING)
+            (failed(NOT_RUNNING), false)
         }
     }
+}
+
+/// The hub's refusal of a token that opens nothing (a chat closed, a session ended).
+fn is_off(e: &Value) -> bool {
+    e["code"] == "team_off"
 }
 
 fn failed(message: &str) -> Value {
@@ -398,12 +423,20 @@ fn refusal(e: &Value) -> String {
     }
 }
 
-async fn connect(token: &str, address: &str) -> Result<Conn, String> {
+/// Why the team socket was not opened: the hub refused the token (its error), or it is not
+/// reachable.
+pub(crate) enum Dial {
+    Refused(Value),
+    Down,
+}
+
+/// The team socket at `address`, opened with `token` (the hub checks it).
+pub(crate) async fn connect(token: &str, address: &str) -> Result<Conn, Dial> {
     if token.is_empty() || address.is_empty() {
-        return Err(NOT_RUNNING.into());
+        return Err(Dial::Down);
     }
     let target = faustian_link::Target::from(team::address_from(address));
-    let dialed = target.dial().await.map_err(|_| NOT_RUNNING.to_string())?;
+    let dialed = target.dial().await.map_err(|_| Dial::Down)?;
     let (r, w) = tokio::io::split(dialed.io);
     let mut conn = Conn {
         reader: BufReader::new(r),
@@ -412,8 +445,8 @@ async fn connect(token: &str, address: &str) -> Result<Conn, String> {
     };
     match ask(&mut conn, &json!({"token": token})).await {
         Some(r) if r["ok"] == true => Ok(conn),
-        Some(r) => Err(refusal(&r["error"])),
-        None => Err(NOT_RUNNING.into()),
+        Some(r) => Err(Dial::Refused(r["error"].clone())),
+        None => Err(Dial::Down),
     }
 }
 
