@@ -1803,13 +1803,15 @@ pub enum Ask {
         account: Option<String>,
         rev: Option<u64>,
     },
-    /// The projects view's detail: an item's title, description or acceptance criteria written
-    /// (`itemEdit {item, fields, rev}`): the hub's `item.edit` with those fields. `fields` holds
-    /// only what the page may change, as the hub keeps it: a title (not empty, at most
-    /// [`ITEM_TITLE_MAX`] characters), a description (at most [`ITEM_TEXT_MAX`]), the criteria
-    /// (`{text, done}`, the empty ones left out, at most [`ITEM_CRITERIA_MAX`] of at most
-    /// [`ITEM_CRITERION_MAX`] characters). `rev`: the revision the page showed; another one is
-    /// refused by the hub.
+    /// The projects view's detail: an item's title, description, acceptance criteria, flags or
+    /// what it waits for written (`itemEdit {item, fields, rev}`): the hub's `item.edit` with
+    /// those fields. `fields` holds only what the page may change, as the hub keeps it: a title
+    /// (not empty, at most [`ITEM_TITLE_MAX`] characters), a description (at most
+    /// [`ITEM_TEXT_MAX`]), the criteria (`{text, done}`, the empty ones left out, at most
+    /// [`ITEM_CRITERIA_MAX`] of at most [`ITEM_CRITERION_MAX`] characters), the flags (words
+    /// with a letter or a digit, at most [`ITEM_FLAGS_MAX`]; the hub writes them its way) and
+    /// `blockedBy` (the ids of the items it waits for, each once). `rev`: the revision the page
+    /// showed; another one is refused by the hub.
     ItemEdit {
         item: String,
         fields: Map<String, Value>,
@@ -2372,11 +2374,14 @@ pub const ITEM_TEXT_MAX: usize = 50_000;
 pub const ITEM_CRITERIA_MAX: usize = 50;
 /// The most characters of one acceptance criterion, as the hub keeps it.
 pub const ITEM_CRITERION_MAX: usize = 1000;
+/// The most flags of an item, as the hub keeps them.
+pub const ITEM_FLAGS_MAX: usize = 20;
 
 /// The fields of an item the page writes (`itemEdit`'s `fields`), as `item.edit` takes them:
 /// the title trimmed (none when empty: the hub refuses it), the description as written, the
-/// criteria trimmed with the empty ones left out; each cut where the hub cuts it. `None` when
-/// it holds none of them.
+/// criteria trimmed with the empty ones left out; each cut where the hub cuts it. The flags: the
+/// words the hub makes a flag of (one with a letter or a digit), as many as it keeps; the ids it
+/// waits for, trimmed, each once. `None` when it holds none of them.
 fn item_fields(f: &Value) -> Option<Map<String, Value>> {
     let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
     let mut out = Map::new();
@@ -2400,6 +2405,26 @@ fn item_fields(f: &Value) -> Option<Map<String, Value>> {
             .take(ITEM_CRITERIA_MAX)
             .collect();
         out.insert("criteria".into(), json!(c));
+    }
+    if let Some(list) = f["flags"].as_array() {
+        let flags: Vec<Value> = list
+            .iter()
+            .filter_map(|w| {
+                let w = w.as_str()?.trim();
+                w.chars().any(char::is_alphanumeric).then(|| json!(w))
+            })
+            .take(ITEM_FLAGS_MAX)
+            .collect();
+        out.insert("flags".into(), json!(flags));
+    }
+    if let Some(list) = f["blockedBy"].as_array() {
+        let mut ids: Vec<Value> = Vec::new();
+        for id in list.iter().filter_map(|i| i.as_str()).map(str::trim) {
+            if !id.is_empty() && !ids.iter().any(|x| x == id) {
+                ids.push(json!(id));
+            }
+        }
+        out.insert("blockedBy".into(), json!(ids));
     }
     (!out.is_empty()).then_some(out)
 }

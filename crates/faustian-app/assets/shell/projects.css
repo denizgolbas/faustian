@@ -135,5 +135,16 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-pj-pen:focus-visible, .fa-pj-none:focus-visible, .fa-pj-editor input:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .fa-pj-none { text-align: left; padding: 6px 0; border: 0; background: transparent; color: var(--tx3); font: 13px var(--sans); }
 .fa-pj-none:hover:not(:disabled) { color: var(--tx2); }
-.fa-pj-editor input { height: 30px; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg2); color: var(--tx); font: 14px var(--sans); padding: 0 8px; }
+.fa-pj-editor input:not([type="checkbox"]) { height: 30px; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg2); color: var(--tx); font: 14px var(--sans); padding: 0 8px; }
 .fa-pj-editor textarea:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-pj-flags { gap: 4px; }
+.fa-pj-flag { padding: 1px 7px; border-radius: 999px; background: var(--bg2); border: 1px solid var(--line2); color: var(--tx2); font: 12px var(--mono); }
+.fa-pj-waits { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.fa-pj-waits legend { padding: 0; margin-bottom: 6px; font-size: 12.5px; color: var(--tx); }
+.fa-pj-waitlist { display: flex; flex-direction: column; max-height: 240px; overflow: auto; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg2); }
+.fa-pj-wait { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 8px; font-size: 13px; color: var(--tx); cursor: pointer; }
+.fa-pj-wait + .fa-pj-wait { border-top: 1px solid var(--line); }
+.fa-pj-wait.off { cursor: default; color: var(--tx3); }
+.fa-pj-wait input { flex: none; margin: 0; accent-color: var(--ember); }
+.fa-pj-wait input:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-pj-wait .grow { flex: 1; min-width: 0; }

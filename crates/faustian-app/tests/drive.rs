@@ -11189,6 +11189,10 @@ fn the_projects_detail_writes_an_items_title_description_and_criteria_into_its_f
             Ok(())
         };
         let save = || -> Result<(), String> {
+            // Where a user scrolls to: the detail is taller than the window here.
+            shell(&format!(
+                "document.querySelector('{det} .fa-pj-editor .fa-pj-save').scrollIntoView({{block: 'nearest'}}); return true;"
+            ))?;
             r.call(
                 "island.click",
                 json!({"island": "shell", "selector": format!("{det} .fa-pj-editor .fa-pj-save")}),
@@ -11309,6 +11313,187 @@ fn the_projects_detail_writes_an_items_title_description_and_criteria_into_its_f
             "island.snapshot",
             json!({"island": "shell", "path": look.join("projects-item-edited.png")}),
         )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The projects view's detail writes the picked item's flags and what it waits for through the
+/// real hub (`item.edit`), into the item's file, with v2's words: "Etiketler" written with
+/// commas (the hub keeps them its way: "Risky" is "risky"), and "Neyi Bekliyor…" ticked among
+/// the project's other items, the one that waits for it already not to be ticked (the two would
+/// wait for each other). Untick one and Enter: the rest is written; all of them done, the
+/// detail says what it waited for. An id the project has not is said and left out. Pictures
+/// go to `FAUSTIAN_LOOK_DIR` when it is set (`projects-item-waits-pick.png`,
+/// `projects-item-flags.png`).
+#[test]
+fn the_projects_detail_writes_an_items_flags_and_what_it_waits_for_into_its_file() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let field = |key: &str| -> Option<String> {
+        std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .replace("\r\n", "\n")
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}: ")).map(str::to_string))
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
+        let det = "#root .ajan.fa-pjpage .fa-pj .fa-pj-det";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": row, "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{row} .nm")}),
+        )?;
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+        };
+        // A click where a user scrolls to first: the detail is taller than the window here.
+        let click = |sel: String| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        let closed = || -> Result<(), String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector('{det} .fa-pj-editor') ? null : true;")}),
+            )
+            .map_err(|e| {
+                let note = shell(&format!(
+                    "const n = document.querySelector('{det} .fa-pj-note'); return n ? n.textContent : null;"
+                ))
+                .unwrap_or_default();
+                format!("the editor did not close: {e}; it said {note}")
+            })?;
+            Ok(())
+        };
+        wait(format!("{det} .fa-pj-ed-flags"), "#p1#hub")?;
+
+        // The flags, with commas, as v2 asks for them.
+        click(format!("{det} .fa-pj-ed-flags > :first-child"))?;
+        let value = shell(&format!(
+            "return document.querySelector('{det} .fa-pj-editor input').value;"
+        ))?;
+        assert_eq!(value, "p1, hub");
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": format!("{det} .fa-pj-editor input"),
+                "text": "p1, needs-design, Risky"}),
+        )?;
+        click(format!("{det} .fa-pj-editor .fa-pj-save"))?;
+        closed()?;
+        wait(format!("{det} .fa-pj-ed-flags"), "#p1#needs-design#risky")?;
+        assert_eq!(field("flags").as_deref(), Some("[p1, needs-design, risky]"));
+
+        // What it waits for: nothing yet; d4e5f6 waits for it, so it cannot be ticked.
+        wait(
+            format!("{det} .fa-pj-ed-blockedBy .fa-pj-none"),
+            "Neyi Bekliyor…",
+        )?;
+        click(format!("{det} .fa-pj-ed-blockedBy .fa-pj-none"))?;
+        wait(
+            format!("{det} .fa-pj-editor legend"),
+            "Read only: list, overview, item öncesinde hangi işler bitmeli?",
+        )?;
+        let picks = shell(&format!(
+            "return [...document.querySelectorAll('{det} .fa-pj-wait input')].map(i => [i.value, i.checked, i.disabled]);"
+        ))?;
+        let picks = picks.as_array().cloned().unwrap_or_default();
+        assert!(picks.contains(&json!(["d4e5f6", false, true])), "{picks:?}");
+        assert!(
+            !picks.iter().any(|p| p[0] == "h7j8k9" || p[0] == "g0al00"),
+            "neither itself nor the goal: {picks:?}"
+        );
+        click(format!("{det} .fa-pj-wait input[value=\"m0n1p2\"]"))?;
+        click(format!("{det} .fa-pj-wait input[value=\"r9s8t7\"]"))?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-waits-pick.png")}),
+        )?;
+        click(format!("{det} .fa-pj-editor .fa-pj-save"))?;
+        closed()?;
+        // m0n1p2 is done, not accepted: it is still waited for.
+        wait(
+            format!("{det} .fa-pj-ed-blockedBy"),
+            "Bunu bekliyor: m0n1p2 Write the status",
+        )?;
+        assert_eq!(field("blockedBy").as_deref(), Some("[m0n1p2, r9s8t7]"));
+
+        // Unticked and Enter: the rest is written; all of it accepted, what it waited for.
+        click(format!("{det} .fa-pj-ed-blockedBy > :first-child"))?;
+        click(format!("{det} .fa-pj-wait input[value=\"m0n1p2\"]"))?;
+        shell(&format!(
+            "document.querySelector('{det} .fa-pj-wait input[value=\"r9s8t7\"]').dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', bubbles: true}})); return true;"
+        ))?;
+        closed()?;
+        wait(
+            format!("{det} .fa-pj-ed-blockedBy"),
+            "Bekledikleri: r9s8t7 Accepted leaf",
+        )?;
+        assert_eq!(field("blockedBy").as_deref(), Some("[r9s8t7]"));
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-flags.png")}),
+        )?;
+
+        // An id the project has not (written in by hand): said, not ticked; saved, it is left
+        // out, as the hub would refuse it.
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(
+            &file,
+            text.replace("blockedBy: [r9s8t7]", "blockedBy: [r9s8t7, gone00]"),
+        )
+        .unwrap();
+        wait(
+            format!("{det} .fa-pj-ed-blockedBy"),
+            "Bunu bekliyor: gone00",
+        )?;
+        click(format!("{det} .fa-pj-ed-blockedBy > :first-child"))?;
+        wait(format!("{det} .fa-pj-editor legend"), "öncesinde")?;
+        let picks = shell(&format!(
+            "return [...document.querySelectorAll('{det} .fa-pj-wait')].filter(l => ['r9s8t7', 'gone00'].includes(l.querySelector('input').value)).map(l => [l.querySelector('input').value, l.querySelector('input').checked, l.querySelector('input').disabled, l.lastChild.textContent]);"
+        ))?;
+        assert_eq!(
+            picks,
+            json!([
+                ["r9s8t7", true, false, "Kabul edildi"],
+                ["gone00", false, true, "Projede yok"]
+            ])
+        );
+        click(format!("{det} .fa-pj-editor .fa-pj-save"))?;
+        closed()?;
+        assert_eq!(field("blockedBy").as_deref(), Some("[r9s8t7]"));
         Ok(())
     })();
     r.end(steps, "quit");
