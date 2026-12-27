@@ -440,6 +440,11 @@ async fn a_team_agent_lists_the_accounts_with_their_limits_and_nothing_private()
         (&json!(0.8), &json!(1_830_297_600_000_i64)),
         "how much is used, and when it resets: {work}"
     );
+    assert_eq!(
+        work["usage"],
+        json!([{"name": "win5h", "percent": 80.0, "resetsAt": 1_830_297_600_000_i64}]),
+        "as v2's usage bars: {work}"
+    );
     let spare = rows.iter().find(|r| r["id"] == "spare").expect("{got}");
     assert_eq!(spare["signedIn"], false);
     assert!(

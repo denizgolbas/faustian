@@ -42,7 +42,7 @@ use std::time::Duration;
 /// plan and models, and its usage limits (percent used, when they reset). Never its folder
 /// (the sign-in command names it), the words its sign-in says (an email, say) or what this
 /// computer lacks (`setup`, commands with paths).
-const ACCOUNT_FIELDS: [&str; 20] = [
+const ACCOUNT_FIELDS: [&str; 21] = [
     "id",
     "label",
     "tool",
@@ -61,6 +61,7 @@ const ACCOUNT_FIELDS: [&str; 20] = [
     "limit",
     "resetsAt",
     "rateLimit",
+    "usage",
     "balanceEmpty",
     "balanceNote",
 ];
