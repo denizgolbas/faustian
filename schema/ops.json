@@ -3381,6 +3381,16 @@
           "draft": {
             "type": "boolean",
             "description": "Create them as drafts (always so for a planner)."
+          },
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "x-maxJson": 200000
           }
         },
         "required": [
@@ -4063,6 +4073,16 @@
           "withChildren": {
             "type": "boolean",
             "description": "Delete the items under it too."
+          },
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "x-maxJson": 200000
           }
         },
         "required": [

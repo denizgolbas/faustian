@@ -90,8 +90,9 @@ async fn stop(c: HubClient, root: &Root) {
     .expect("the hub ends within 10 s");
 }
 
-/// As the golden file has it: the scratch folder as @ROOT@, item lists in id order.
-fn normal(v: &Value, root: &str) -> Value {
+/// As the golden file has it: the scratch folder as @ROOT@, item lists in id order (`sorted`;
+/// not a batch just made, whose ids are random).
+fn normal(v: &Value, root: &str, sorted: bool) -> Value {
     let text = serde_json::to_string(v).unwrap();
     let quoted = serde_json::to_string(root).unwrap();
     let text = text.replace(&quoted[1..quoted.len() - 1], "@ROOT@");
@@ -110,8 +111,44 @@ fn normal(v: &Value, root: &str) -> Value {
             _ => {}
         }
     }
-    sort(&mut out);
+    if sorted {
+        sort(&mut out);
+    }
     out
+}
+
+/// The items a batch made, as its answer gives them (each before its children).
+fn made_ids(list: &Value, out: &mut Vec<String>) {
+    for x in list.as_array().into_iter().flatten() {
+        out.push(x["id"].as_str().unwrap_or_default().to_string());
+        made_ids(&x["children"], out);
+    }
+}
+
+/// An item's file as the golden file has it: the first line of each of `keys` as `<key>: @NOW@`
+/// (v2's moment is another), and each id a batch made as the name it was given.
+fn golden_text(file: &Path, keys: &[&str], fresh: &[(String, String)]) -> String {
+    let text = std::fs::read_to_string(file).unwrap();
+    let mut seen = Vec::new();
+    let text: Vec<String> = text
+        .split('\n')
+        .map(
+            |l| match keys.iter().find(|k| l.starts_with(&format!("{k}: "))) {
+                Some(k) if !seen.contains(k) => {
+                    seen.push(*k);
+                    format!("{k}: @NOW@")
+                }
+                _ => l.to_string(),
+            },
+        )
+        .collect();
+    hide_ids(text.join("\n"), fresh)
+}
+
+fn hide_ids(text: String, fresh: &[(String, String)]) -> String {
+    fresh
+        .iter()
+        .fold(text, |t, (id, name)| t.replace(id.as_str(), name))
 }
 
 /// What v3 adds to v2's snapshot, on purpose: an unreadable item's `path`, `line`, `code` and
@@ -172,6 +209,8 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
     assert!(golden.len() >= 18, "the golden cases are there");
     let repo = base.join("repo").to_string_lossy().into_owned();
     let mut wrong = Vec::new();
+    // The ids batches made (random), each with its name in the golden file: @ID1@, @ID2@, ...
+    let mut fresh: Vec<(String, String)> = Vec::new();
     for case in &golden {
         let op = case["op"].as_str().unwrap();
         let args_text = serde_json::to_string(&case["args"])
@@ -180,9 +219,20 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
         let args: Value = serde_json::from_str(&args_text).unwrap();
         let got = c.call_raw(op, args).await;
         let said = format!("{op} {}", case["args"]);
+        let mut made = Vec::new();
+        if let (Ok(v), "items.create") = (&got, op) {
+            made_ids(&v["items"], &mut made);
+        }
+        for id in &made {
+            if !fresh.iter().any(|(f, _)| f == id) {
+                let name = format!("@ID{}@", fresh.len() + 1);
+                fresh.push((id.clone(), name));
+            }
+        }
         match (got, case.get("data"), case.get("error")) {
             (Ok(v), Some(want), None) => {
-                let mut v = normal(&v, &base.to_string_lossy());
+                let v = normal(&v, &base.to_string_lossy(), op != "items.create");
+                let mut v: Value = serde_json::from_str(&hide_ids(v.to_string(), &fresh)).unwrap();
                 if op == "project.snapshot" {
                     v3_adds_off(&mut v);
                 }
@@ -220,19 +270,30 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
             (got, _, _) => wrong.push(format!("{said}: v3 {got:?}, v2 {case}")),
         }
         // An item's file after the call, as v2 writes it (v2's `updated` is another moment).
+        let item_file = |id: &str| base.join(format!("repo/.faustian/project/items/{id}.md"));
         if let (Some(id), Some(want)) = (case["file"].as_str(), case["text"].as_str()) {
-            let file = base.join(format!("repo/.faustian/project/items/{id}.md"));
-            let text = std::fs::read_to_string(&file).unwrap();
-            let text: Vec<String> = text
-                .split('\n')
-                .map(|l| match l.starts_with("updated: ") {
-                    true => "updated: @NOW@".to_string(),
-                    false => l.to_string(),
-                })
-                .collect();
-            let text = text.join("\n");
+            let text = golden_text(&item_file(id), &["updated"], &fresh);
             if text != want {
                 wrong.push(format!("{said}: the file is\n{text}\nv2 wrote\n{want}"));
+            }
+        }
+        // The files a batch made, as v2 writes new items.
+        if let Some(Value::Array(want)) = case.get("texts") {
+            let texts: Vec<String> = made
+                .iter()
+                .map(|id| golden_text(&item_file(id), &["updated", "created"], &fresh))
+                .collect();
+            if texts.len() != want.len() {
+                wrong.push(format!(
+                    "{said}: {} files made, v2 made {}",
+                    texts.len(),
+                    want.len()
+                ));
+            }
+            for (text, want) in texts.iter().zip(want) {
+                if text != want.as_str().unwrap() {
+                    wrong.push(format!("{said}: a new file is\n{text}\nv2 wrote\n{want}"));
+                }
             }
         }
     }
@@ -1826,6 +1887,19 @@ async fn a_refused_edit_writes_nothing() {
         (&current["id"], &current["rev"]),
         (&json!("d4e5f6"), &json!(5))
     );
+    // A code for the page to say each in its own words.
+    let page_codes: Vec<&Value> = said[1..4]
+        .iter()
+        .map(|s| &s.2.as_ref().unwrap()["code"])
+        .collect();
+    assert_eq!(
+        page_codes,
+        [
+            &json!("item_title_needed"),
+            &json!("item_waits_for_itself"),
+            &json!("item_dependency_cycle")
+        ]
+    );
     match not_app {
         Err(LinkError::Hub { code, detail, .. }) => {
             assert_eq!(code, Some(Refused));
@@ -1950,4 +2024,148 @@ fn a_file_broken_after_it_was_read_is_never_written_over() {
     .unwrap_err();
     assert_eq!(e.code, faustian_proto::ErrorCode::Conflict);
     assert_eq!(e.detail.unwrap()["current"]["rev"], 6);
+}
+
+/// Making and deleting through the app: a new item's log says it was made (and a draft), the
+/// snapshot has it where it was put; a delete takes the items under it only when asked, their
+/// files and logs and runtime entries with them (the others' kept); any connection but the app's
+/// is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn items_are_made_and_deleted_with_their_logs_and_runtime() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let runtime =
+        || -> Value { serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap() };
+    assert!(
+        runtime()["items"]["m0n1p2"].is_object(),
+        "the fixture has its entry"
+    );
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let made = c
+        .call_raw(
+            "items.create",
+            json!({"parent": "d4e5f6", "draft": true,
+                "items": [{"title": "New one", "children": [{"title": "Under it"}]}]}),
+        )
+        .await
+        .unwrap();
+    let (id, under) = (
+        made["items"][0]["id"].as_str().unwrap().to_string(),
+        made["items"][0]["children"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+    );
+    let log: Value = serde_json::from_str(
+        std::fs::read_to_string(items.join(format!("{id}.log.jsonl")))
+            .unwrap()
+            .trim_end(),
+    )
+    .unwrap();
+    let snap = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    let kept = c.call_raw("item.delete", json!({"item": "New one"})).await;
+    let deleted = c
+        .call_raw(
+            "item.delete",
+            json!({"item": "New one", "withChildren": true}),
+        )
+        .await
+        .unwrap();
+    let asked = c
+        .call_raw("item.delete", json!({"item": "m0n1p2"}))
+        .await
+        .unwrap();
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Cli;
+    let cli = HubClient::connect(o).await.unwrap();
+    let cli_create = cli
+        .call_raw(
+            "items.create",
+            json!({"items": [{"title": "from the CLI"}]}),
+        )
+        .await;
+    let cli_delete = cli.call_raw("item.delete", json!({"item": "t6v7w8"})).await;
+    cli.close().await;
+    stop(c, &root).await;
+
+    assert_eq!(
+        (
+            &log["by"],
+            &log["kind"],
+            &log["draft"],
+            log["at"].is_string()
+        ),
+        (&json!("user"), &json!("created"), &json!(true), true)
+    );
+    let in_snap = |x: &str| {
+        snap["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == x)
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(
+        (
+            &in_snap(&id)["parent"],
+            &in_snap(&id)["draft"],
+            &in_snap(&under)["parent"]
+        ),
+        (&json!("d4e5f6"), &json!(true), &json!(id))
+    );
+    match kept {
+        Err(LinkError::Hub {
+            message, detail, ..
+        }) => {
+            assert_eq!(
+                message,
+                "it has 1 items under it; give withChildren to delete them too"
+            );
+            assert_eq!(
+                detail.unwrap(),
+                *json!({"code": "item_has_children", "args": {"count": 1}})
+                    .as_object()
+                    .unwrap()
+            );
+        }
+        other => panic!("deleted with its children unasked: {other:?}"),
+    }
+    assert_eq!(deleted, json!({"deleted": [id, under]}));
+    assert_eq!(asked, json!({"deleted": ["m0n1p2"]}));
+    for x in [&id, &under, &"m0n1p2".to_string()] {
+        for f in [format!("{x}.md"), format!("{x}.log.jsonl")] {
+            assert!(!items.join(&f).exists(), "{f} is deleted");
+        }
+    }
+    let r = runtime();
+    assert!(r["items"].get("m0n1p2").is_none(), "its runtime entry goes");
+    assert_eq!(
+        r["items"]["d4e5f6"]["chats"][0]["nickname"], "Worker",
+        "the others stay"
+    );
+    for (got, code) in [
+        (cli_create, "items_create_ui_only"),
+        (cli_delete, "item_delete_ui_only"),
+    ] {
+        match got {
+            Err(LinkError::Hub {
+                code: c, detail, ..
+            }) => {
+                assert_eq!(c, Some(faustian_proto::ErrorCode::Refused));
+                assert_eq!(detail.unwrap()["code"], code);
+            }
+            other => panic!("{code}: {other:?}"),
+        }
+    }
+    assert!(items.join("t6v7w8.md").exists(), "the CLI deleted nothing");
 }
