@@ -12299,7 +12299,17 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
+        // The window as it opens for a user: a small one puts the buttons under the page.
+        opening_size(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        // A click where a user scrolls to first.
+        let click = |sel: &str| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
         go_to(&r, "projects")?;
         let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
         r.call(
@@ -12328,10 +12338,7 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
             ))
         };
         let press = |to: &str| -> Result<(), String> {
-            r.call(
-                "island.click",
-                json!({"island": "shell", "selector": format!("{det} .fa-pj-acts .fa-pj-btn[data-to=\"{to}\"]")}),
-            )?;
+            click(&format!("{det} .fa-pj-acts .fa-pj-btn[data-to=\"{to}\"]"))?;
             Ok(())
         };
         assert_eq!(
@@ -12408,7 +12415,7 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
             "island.snapshot",
             json!({"island": "shell", "path": look.join("projects-item-reopen.png")}),
         )?;
-        r.call("island.click", json!({"island": "shell", "selector": go}))?;
+        click(&go)?;
         status_is("Yeniden açıldı")?;
         assert_eq!(field("status").as_deref(), Some("reopened"));
         let log =
@@ -12427,7 +12434,7 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
             "island.wait_for",
             json!({"island": "shell", "selector": "#fa-pj-reason", "timeout_ms": 10000}),
         )?;
-        r.call("island.click", json!({"island": "shell", "selector": go}))?;
+        click(&go)?;
         assert_eq!(status_is("Bırakıldı")?, json!([["todo", "Geri al", false]]));
         press("todo")?;
         status_is("Yapılacak")?;
