@@ -1,7 +1,7 @@
 //! `accounts.list` for the new agent dialog: each account's plan (from its sign-in), how many of
 //! its chats are at work, and the model and effort choices a new agent of it can start on, from
 //! the settings its agents offered last (kept when they end; another account's when it has none);
-//! and the name, colour and group Faustian 2's card of it gives it.
+//! and the name, colour and group Faustian 2's card of it gives it, and `accounts.update` changes.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -343,6 +343,119 @@ async fn an_account_is_added_with_its_card_and_says_how_to_sign_in() {
         std::fs::read_to_string(root.path().join("accounts.json")).unwrap(),
         "{not a list",
         "not written over"
+    );
+    stop(c, &root).await;
+}
+
+/// A card changed (`accounts.update`): its name, colour, group and default model as v2's accounts
+/// page changes them, the answer and `accounts.changed` with its new row; an account with a
+/// folder and no card gets one; a bad change is refused and writes nothing.
+#[tokio::test]
+async fn an_accounts_card_is_changed_as_v2_changes_it() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    std::fs::create_dir_all(root.path().join("accounts/claude-plain")).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    c.call_raw("accounts.add", json!({"label": "Work"}))
+        .await
+        .unwrap();
+    let (_, mut events) = c
+        .subscribe(faustian_link::Subscription::events(serde_json::Map::new()))
+        .await
+        .unwrap();
+    let r = c
+        .call_raw(
+            "accounts.update",
+            json!({"id": "claude-work", "label": " Day job ", "color": "#ABCDEF",
+                "group": "Client A", "defaultModel": "opus"}),
+        )
+        .await
+        .unwrap();
+    let a = &r["account"];
+    assert_eq!(
+        (&a["label"], &a["color"], &a["group"], &a["defaultModel"]),
+        (
+            &json!("Day job"),
+            &json!("#abcdef"),
+            &json!("Client A"),
+            &json!("opus")
+        ),
+        "{r}"
+    );
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let faustian_link::StreamItem::Event(ev) =
+                events.next().await.expect("the stream goes on")
+                && ev.event == "accounts.changed"
+                && ev.data["accounts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|a| a["id"] == "claude-work" && a["label"] == "Day job")
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("accounts.changed with its new name in time");
+
+    // The folder with no card: its card is written, in the group in use as it is written.
+    let r = c
+        .call_raw(
+            "accounts.update",
+            json!({"id": "claude-plain", "group": "client a"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (&r["account"]["label"], &r["account"]["group"]),
+        (&json!("claude-plain"), &json!("Client A")),
+        "{r}"
+    );
+    let r = c
+        .call_raw(
+            "accounts.update",
+            json!({"id": "claude-work", "group": "", "defaultModel": ""}),
+        )
+        .await
+        .unwrap();
+    assert!(
+        r["account"].get("group").is_none() && r["account"].get("defaultModel").is_none(),
+        "{r}"
+    );
+
+    let before = std::fs::read(root.path().join("accounts.json")).unwrap();
+    let refused = |args: Value| {
+        let c = &c;
+        async move {
+            match c.call_raw("accounts.update", args).await {
+                Err(faustian_link::LinkError::Hub {
+                    code: Some(code), ..
+                }) => code,
+                other => panic!("refused, not {other:?}"),
+            }
+        }
+    };
+    use faustian_proto::ErrorCode::{BadArgs, NotFound};
+    assert_eq!(
+        refused(json!({"id": "claude-work", "label": " ", "group": "x"})).await,
+        BadArgs
+    );
+    assert_eq!(
+        refused(json!({"id": "claude-work", "color": "red"})).await,
+        BadArgs
+    );
+    assert_eq!(refused(json!({"id": "claude-work"})).await, BadArgs);
+    assert_eq!(refused(json!({"id": "..", "label": "x"})).await, BadArgs);
+    assert_eq!(
+        refused(json!({"id": "claude-none", "label": "x"})).await,
+        NotFound
+    );
+    assert_eq!(
+        std::fs::read(root.path().join("accounts.json")).unwrap(),
+        before,
+        "nothing written"
     );
     stop(c, &root).await;
 }

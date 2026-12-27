@@ -1065,6 +1065,39 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         "{}",
         events.description
     );
+    // The card's name, colour, group and default model: at least the id, a colour as #rrggbb.
+    let update = op("accounts.update").unwrap();
+    assert!(
+        update
+            .description
+            .contains("is that group, as Faustian 2 has it")
+    );
+    assert_eq!(
+        check_args(
+            "accounts.update",
+            Some(&serde_json::json!({"id": "claude-work", "label": "Day job",
+                "color": "#abcdef", "group": "", "defaultModel": "opus"}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args("accounts.update", Some(&serde_json::json!({"label": "x"}))),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "accounts.update",
+            Some(&serde_json::json!({"id": "claude-work", "defaultEffort": "high"}))
+        ),
+        ""
+    );
+    assert_eq!(
+        check_data(
+            "accounts.update",
+            Some(&serde_json::json!({"account": {"id": "claude-work", "label": "Day job"}}))
+        ),
+        ""
+    );
     // "Hesap ekle": a Claude account of its own; its row back.
     let add = op("accounts.add").unwrap();
     assert!(add.description.contains("account_exists {id}"));
