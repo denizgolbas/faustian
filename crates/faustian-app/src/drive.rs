@@ -874,7 +874,9 @@ mod on {
             "island.eval" => p["js"].as_str().unwrap_or_default().to_string(),
             _ => {
                 // island.wait_for: answered now, or through the bridge when the page changes or
-                // is resized (a window laid out anew changes no element).
+                // is resized (a window laid out anew changes no element). The document itself is
+                // watched: a page that has no element yet (a web view early in its load, as
+                // WebView2's can be) has a null `documentElement`, and observing that throws.
                 let text = json!(p["text"].as_str());
                 let until = match p["until"].as_str() {
                     Some(body) => format!(
@@ -898,7 +900,7 @@ mod on {
                          window.ipc.postMessage(JSON.stringify({{v: 1, t: 'test.event', \
                            b: {{wait: {re}, text: h, evals, waited_ms: performance.now() - t0}}}})); }}; \
                        const o = new MutationObserver(again); \
-                       o.observe(document.documentElement, {{subtree: true, childList: true, characterData: true, attributes: true}}); \
+                       o.observe(document, {{subtree: true, childList: true, characterData: true, attributes: true}}); \
                        window.addEventListener('resize', again); \
                        (window.__faAgain = window.__faAgain || new Map()).set({re}, again); \
                        return JSON.stringify({{pending: true}}); \
@@ -934,7 +936,7 @@ mod on {
                  window.ipc.postMessage(JSON.stringify({{v: 1, t: 'test.event', \
                    b: {{wait: {re}, act: act()}}}})); }}; \
                const o = new MutationObserver(again); \
-               o.observe(document.documentElement, {{subtree: true, childList: true, characterData: true, attributes: true}}); \
+               o.observe(document, {{subtree: true, childList: true, characterData: true, attributes: true}}); \
                window.addEventListener('resize', again); \
                (window.__faAgain = window.__faAgain || new Map()).set({re}, again); \
                return JSON.stringify({{pending: true}}); }})()"
