@@ -810,7 +810,9 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
    * stays as it is; the others go in their places. One row's change puts one row in the page to
    * be styled and laid out, not the fifty (v2's new rail took longer than a frame then, under
    * load), and the list keeps its scroll. False when more than the list changed: the new rail
-   * goes in instead, and while a row's menu is open (the app's rowmenu.js adds to the one drawn).
+   * goes in instead, and while a row's menu is open (the app's rowmenu.js adds to the one drawn)
+   * or focus is in the list: a row kept would keep it, where focus-start.js puts it back by the
+   * row's name (on the shown chat's row when another one was shown meanwhile).
    */
   function railRows(old, fresh) {
     if (rowMenu || old.children.length !== fresh.children.length) { return false; }
@@ -818,7 +820,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const next = fresh.querySelector(':scope > .list');
     const drawnAs = (x) => (x.faRow !== undefined ? x.faRow : x.faHtml);
     const same = (a, b) => drawnAs(a) !== undefined && drawnAs(a) === drawnAs(b);
-    if (!list || !next || [...old.children].some((a, i) => a !== list && !same(a, fresh.children[i]))) { return false; }
+    if (!list || !next || list.contains(document.activeElement) || [...old.children].some((a, i) => a !== list && !same(a, fresh.children[i]))) { return false; }
     const free = [...list.children];
     const want = [...next.children].map((b) => {
       const at = free.findIndex((a) => a && same(a, b));

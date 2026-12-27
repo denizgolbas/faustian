@@ -248,7 +248,8 @@ again. v2 itself (`main`) is not touched.
   stays (`railRows`): each row and line drawn as before (a row's `faRow`, a line's `faHtml`, what
   it was drawn as before a11y.js added to it) stays as it is, and the others go in their places;
   one row's change is one row put in, not the fifty drawn and laid out again (which, under load,
-  took longer than a frame after the hub's word came).
+  took longer than a frame after the hub's word came). Not while focus is in the list: a kept row
+  would keep it, where the app's focus-start.js puts it back by the row's name.
 - `areas/ajanlar.js`, `chatPage`: the chat's column (and a pane in focus) is drawn again when what
   it draws changes, its time as said (`ago`), not the hub's `lastActivity`, which is new with each
   part of a streamed answer: v2 drew the column again every 150 ms then (726 nodes for 60 lines).
