@@ -26,7 +26,13 @@
 <button type="button" id="rerun" class="btn"></button>
 <button type="button" id="toagent" class="btn"></button>
 </div>
-<div id="term"></div>
+<div id="term"><div id="find" class="find" role="search" hidden>
+<input id="find-q" type="text" spellcheck="false" autocomplete="off">
+<span id="find-n" class="st" aria-live="polite"></span>
+<button type="button" id="find-up" class="ib"><span aria-hidden="true">↑</span></button>
+<button type="button" id="find-down" class="ib"><span aria-hidden="true">↓</span></button>
+<button type="button" id="find-x" class="ib"><span aria-hidden="true">✕</span></button>
+</div></div>
 </section>
 <div id="menu" role="menu" aria-labelledby="menu-title" hidden></div>
 <script src="/bridge.js"></script>

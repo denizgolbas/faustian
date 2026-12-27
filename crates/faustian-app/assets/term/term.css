@@ -218,6 +218,7 @@ html, body {
   flex: 1;
   min-height: 0;
   padding: 4px 0 0 10px;
+  position: relative;
 }
 #term .xterm {
   height: 100%;
@@ -261,4 +262,40 @@ html, body {
 #menu .it:focus-visible {
   outline: 2px solid #6ea8fe;
   outline-offset: -2px;
+}
+/* The search over the terminal, at its top right (as an editor's find box). */
+.find {
+  position: absolute;
+  top: 6px;
+  right: 14px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.7);
+}
+.find[hidden] {
+  display: none;
+}
+.find input {
+  width: 240px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg-1);
+  color: var(--tx-1);
+  font: 12px var(--sans);
+}
+.find input:focus-visible {
+  outline: 2px solid #6ea8fe;
+  outline-offset: -1px;
+}
+.find .st {
+  min-width: 64px;
+  white-space: nowrap;
 }
