@@ -177,6 +177,8 @@ pub enum AppAction {
     /// Give something to an agent (⌘L; Ctrl+L, Ctrl+Shift+L in the terminal on Windows/Linux):
     /// today the terminal drawer's error, while the terminal has the keyboard.
     GiveToAgent,
+    /// Bekleyenler (⌘I, `pending.open`): the decisions the agents wait on, in the shell page.
+    Pending,
 }
 
 /// The app's answer to an action id of the key table; `None` for the actions it has nothing
@@ -203,6 +205,7 @@ pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
         "drawer.toggle" => Some(AppAction::ToggleDrawer),
         "settings.open" => Some(AppAction::Settings),
         "agent.give" => Some(AppAction::GiveToAgent),
+        "pending.open" => Some(AppAction::Pending),
         "pane.focusNext" => Some(AppAction::OtherPane { back: false }),
         "pane.focusPrev" => Some(AppAction::OtherPane { back: true }),
         "layout.set" => args
@@ -242,11 +245,22 @@ pub fn search_msg() -> Envelope {
 /// "settings"}}`), so the window and a click there do the same. A pane with no such place yet
 /// reads nothing from it.
 pub fn settings_msg() -> Envelope {
+    route_msg("settings")
+}
+
+/// What asks the shell pane for Bekleyenler ([`AppAction::Pending`]): the page's message for
+/// that place of the rail, as [`settings_msg`] is for the settings.
+pub fn pending_msg() -> Envelope {
+    route_msg("pending")
+}
+
+/// The shell page's message for a place of the rail (`route`).
+fn route_msg(route: &str) -> Envelope {
     Envelope::event(
         "shell.pageMsg",
         Some(
             json!({"page": "v2", "msg": {"type": "areaMsg", "area": "ajanlar",
-            "msg": {"op": "route", "route": "settings"}}}),
+            "msg": {"op": "route", "route": route}}}),
         ),
     )
 }
@@ -683,13 +697,31 @@ impl Focus {
     /// Search`]: the page put focus in the column's search box just before). Nothing while the
     /// page has no such column.
     pub fn focus_list(&mut self) -> Vec<Effect> {
-        let list = self
+        self.focus_part("inbox")
+    }
+
+    /// The keyboard to Bekleyenler ([`AppAction::Pending`]): the shell page's `head` part,
+    /// which is Bekleyenler's column once the page drew it (the page puts focus on its queue
+    /// itself; entering the list column instead would take it back to a row there). The shell
+    /// page where it has no such part.
+    pub fn focus_pending(&mut self) -> Vec<Effect> {
+        let effects = self.focus_part("head");
+        if effects.is_empty() {
+            return self.focus_shell();
+        }
+        effects
+    }
+
+    /// The keyboard to this part of the shell page, where it was there last; nothing while the
+    /// page has no such part.
+    fn focus_part(&mut self, part: &str) -> Vec<Effect> {
+        let stop = self
             .handover
             .ring()
             .on_island(SHELL)
-            .find(|s| matches!(s, Stop::Island { part: Some(p), .. } if p == "inbox"))
+            .find(|s| matches!(s, Stop::Island { part: Some(p), .. } if p == part))
             .cloned();
-        match list {
+        match stop {
             Some(stop) => self.handover.focus_stop(&stop, Entry::Restore),
             None => vec![],
         }
@@ -766,6 +798,13 @@ mod tests {
         assert_eq!(
             fa_shell_pane::state::ask(&projects),
             fa_shell_pane::Ask::Route(fa_shell_pane::Route::Projects)
+        );
+        // ⌘I: Bekleyenler, the same way.
+        assert_eq!(app_action("pending.open", None), Some(AppAction::Pending));
+        let pending = pending_msg().b.unwrap_or_default();
+        assert_eq!(
+            fa_shell_pane::state::ask(&pending["msg"]),
+            fa_shell_pane::Ask::Route(fa_shell_pane::Route::Pending)
         );
     }
 

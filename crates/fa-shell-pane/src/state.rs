@@ -300,6 +300,9 @@ pub struct Shell {
     pub settings: SettingsView,
     /// The review's ([`Route::Review`]).
     pub review: ReviewView,
+    /// Bekleyenler's ([`Route::Pending`]): the decisions being written, and why the last one
+    /// was refused.
+    pub pending: PendingView,
     /// Chats in panes (the window's ⌘\\, two to [`MAX_PANES`]): in their order, the one at work
     /// and how they are laid out (`areaData.panes`); none with one chat.
     pub panes: Option<Panes>,
@@ -341,6 +344,7 @@ impl Default for Shell {
             projects: Projects::default(),
             settings: SettingsView::default(),
             review: ReviewView::default(),
+            pending: PendingView::default(),
             panes: None,
             git_picked: Vec::new(),
             real_paths: Vec::new(),
@@ -411,6 +415,57 @@ pub enum Route {
     /// The review (v2's `review`): the open chats whose agents changed files, one of them with
     /// its changes line by line, its test commands and the notes left on its lines.
     Review,
+    /// Bekleyenler (design/'s `bekleyenler`, ⌘I), beside the rail: the permission questions the
+    /// open chats wait on, oldest first, each answered there as on its card in the chat.
+    Pending,
+}
+
+/// Bekleyenler's own ([`Route::Pending`]). Its list is the chats' rows ([`pending_of`]); here
+/// only what the page cannot read from them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PendingView {
+    /// The questions (their item ids) whose answer is on its way: each one's row says so and
+    /// waits, until the hub's chats list no longer has it open.
+    pub writing: Vec<String>,
+    /// The last refused answer: `{item, error}`.
+    pub note: Option<Value>,
+}
+
+/// The permission questions the open chats wait on, as Bekleyenler lists them, oldest first:
+/// each one's chat (`chat`, `name`, `project`), the question (`item`, `title`, `detail`,
+/// `toolKind`, `askedAt`, `options`), whether its answer is on its way (`writing`) and why the
+/// last answer to it was refused (`error`). A row whose question has no option to answer with
+/// is not listed.
+pub fn pending_of(rows: &[Value], view: &PendingView) -> Vec<Value> {
+    let mut list: Vec<Value> = rows
+        .iter()
+        .filter_map(|c| {
+            let p = &c["permission"];
+            let item = p["item"].as_str().filter(|i| !i.is_empty())?;
+            let options: Vec<Value> = p["options"]
+                .as_array()?
+                .iter()
+                .filter(|o| o["id"].is_string() && o["kind"].is_string())
+                .map(|o| json!({"id": o["id"], "name": o["name"], "kind": o["kind"]}))
+                .collect();
+            if options.is_empty() {
+                return None;
+            }
+            let error = view
+                .note
+                .as_ref()
+                .filter(|n| n["item"] == item)
+                .map_or(Value::Null, |n| n["error"].clone());
+            Some(json!({
+                "chat": c["key"], "name": c["nickname"], "project": c["project"],
+                "item": item, "title": p["title"], "detail": p["detail"],
+                "toolKind": p["toolKind"], "askedAt": p["askedAt"], "options": options,
+                "writing": view.writing.iter().any(|w| w == item), "error": error,
+            }))
+        })
+        .collect();
+    list.sort_by_key(|q| q["askedAt"].as_u64().unwrap_or(u64::MAX));
+    list
 }
 
 /// The review's own ([`Route::Review`]): the chat picked in its queue, and what each open chat
@@ -947,6 +1002,7 @@ impl Shell {
                     Route::Accounts => "accounts",
                     Route::Settings => "settings",
                     Route::Review => "review",
+                    Route::Pending => "pending",
                 },
                 "chat": self.shown,
                 "held": [],
@@ -995,6 +1051,13 @@ impl Shell {
                 },
                 // The rail's count beside "İnceleme", on every page.
                 "reviewFiles": self.review_files(),
+                // Bekleyenler's list while it is shown; its count beside it in the rail, on
+                // every page.
+                "pending": match self.route {
+                    Route::Pending => Value::Array(pending_of(&self.chats, &self.pending)),
+                    _ => Value::Null,
+                },
+                "pendingCount": pending_of(&self.chats, &self.pending).len(),
                 // The page lays the chats in panes out, each under its own head.
                 "panes": match (&self.route, &self.panes) {
                     (Route::Chat, Some(p)) => json!({"chats": p.chats, "focused": p.focused,
@@ -1746,6 +1809,13 @@ pub enum PaneOp {
 pub enum Ask {
     /// Show this chat (a row clicked; the pano's "go to chat").
     Show(String),
+    /// Answer a chat's permission question with one of its options (Bekleyenler's
+    /// `pendingDecide {chat, item, option}`; the hub's `permission.answer`).
+    Decide {
+        chat: String,
+        item: String,
+        option: String,
+    },
     /// The review, with this chat picked in its queue (`route: "review", chat?`).
     ReviewPick(Option<String>),
     /// The review's notes on a chat's lines, sent to its agent as one message (`reviewSend`).
@@ -2029,8 +2099,18 @@ pub fn ask(m: &Value) -> Ask {
                     Some("accounts") => Ask::Route(Route::Accounts),
                     Some("settings") => Ask::Route(Route::Settings),
                     Some("review") => Ask::ReviewPick(text(&a["chat"])),
+                    Some("pending") => Ask::Route(Route::Pending),
                     _ => Ask::Nothing,
                 },
+                // An answer given in Bekleyenler: the option's id, as `permission.answer` takes it.
+                Some("pendingDecide") => {
+                    match (text(&a["chat"]), text(&a["item"]), text(&a["option"])) {
+                        (Some(chat), Some(item), Some(option)) => {
+                            Ask::Decide { chat, item, option }
+                        }
+                        _ => Ask::Nothing,
+                    }
+                }
                 Some("reviewSend") => match (text(&a["chat"]), a["text"].as_str()) {
                     (Some(chat), Some(t)) if !t.trim().is_empty() => Ask::ReviewSend {
                         chat,

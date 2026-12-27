@@ -1,0 +1,55 @@
+/* Bekleyenler (pending.js), as design/app/screens/bekleyenler.js draws it: beside the rail, a bar
+   with its title and how many wait, then the queue (400 px, `.wq-list`) and the picked one
+   (`.wq-det`) with its card (design/'s `.perm`). v2's tokens (--bg1, --line, --tx2 …). */
+body .ajanlar.ajan.fa-wqpage { grid-template-columns: 296px minmax(0, 1fr); }
+.fa-wq { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
+.fa-wq .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fa-wq-bar { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-bottom: 1px solid var(--line); flex: none; }
+.fa-wq-bar h1 { font-size: 13px; font-weight: 600; margin: 0; color: var(--tx); }
+.fa-wq-bar h1:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-wq-meta { font-size: 12px; color: var(--tx2); }
+.fa-wq-none { padding: 32px; display: flex; flex-direction: column; gap: 4px; }
+.fa-wq-none .nm { margin: 0; font-size: 13px; font-weight: 500; color: var(--tx); }
+.fa-wq-none .hl { margin: 0 0 10px; font-size: 12px; color: var(--tx2); max-width: 560px; line-height: 1.45; }
+.fa-wq-none .fa-wq-btn { align-self: flex-start; padding: 0 12px; }
+.fa-wq-grp { display: flex; flex-direction: column; gap: 2px; }
+.fa-wq-gh { padding: 10px 10px 4px; font-size: 12px; font-weight: 600; color: var(--tx2); }
+.fa-wq-why { font-size: 12px; color: var(--tx2); margin-top: -6px; }
+.fa-wq-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 400px) minmax(0, 1fr); }
+.fa-wq-list { border-right: 1px solid var(--line); background: var(--bg1); display: flex; flex-direction: column; min-height: 0; }
+.fa-wq-lb { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; outline: none; }
+.fa-wq-lb:focus-visible .fa-wq-it.on { outline: 2px solid var(--ember); outline-offset: -2px; }
+.fa-wq-it { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 2px 10px; padding: 8px 10px; border-radius: 8px; border: 1px solid transparent; position: relative; cursor: default; }
+.fa-wq-it:hover { background: var(--bg2); }
+.fa-wq-it.on { background: var(--bg2); border-color: var(--line2); }
+.fa-wq-it.on::before { content: ""; position: absolute; left: -6px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--ember); }
+.fa-wq-it.writing { opacity: .7; }
+.fa-wq-av { grid-row: 1 / 3; width: 22px; height: 22px; border-radius: 6px; background: var(--bg3); color: var(--tx2); font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+.fa-wq-it .tt { font-size: 13px; font-weight: 500; color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fa-wq-it .when { font-size: 12px; color: var(--tx3); white-space: nowrap; }
+.fa-wq-it .sub { grid-column: 2 / 4; font-size: 12px; color: var(--tx2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fa-wq-foot { border-top: 1px solid var(--line); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--tx2); }
+.fa-wq-foot span { display: inline-flex; gap: 4px; align-items: center; }
+.fa-wq-k { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line2); background: var(--bg2); color: var(--tx2); font: 500 11px var(--sans); }
+.fa-wq-det { min-height: 0; overflow-y: auto; padding: 20px 28px; display: flex; flex-direction: column; gap: 16px; max-width: 880px; }
+.fa-wq-head { display: flex; align-items: flex-start; gap: 12px; }
+.fa-wq-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fa-wq-who h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--tx); }
+.fa-wq-path { font-size: 12px; color: var(--tx2); }
+.fa-wq-card { border: 1px solid var(--ember); border-radius: 10px; background: var(--bg2); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.fa-wq-what { font-size: 13px; font-weight: 500; color: var(--tx); }
+.fa-wq-cmd { margin: 0; padding: 10px 12px; border-radius: 7px; background: var(--bg1); border: 1px solid var(--line); color: var(--tx); font: 12.5px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; }
+.fa-wq-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.fa-wq-btn { height: 28px; padding: 0 8px 0 12px; display: inline-flex; align-items: center; gap: 8px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); font: 500 12.5px var(--sans); white-space: nowrap; flex: none; cursor: default; }
+.fa-wq-btn:hover:not(:disabled) { background: var(--bg4); }
+.fa-wq-btn.primary { background: var(--ember); border-color: transparent; color: var(--ember-on); font-weight: 600; }
+.fa-wq-btn.primary .fa-wq-k { background: transparent; border-color: currentColor; color: inherit; }
+.fa-wq-btn.ghost { background: transparent; border-color: transparent; color: var(--tx2); }
+.fa-wq-btn.ghost:hover:not(:disabled) { background: var(--bg3); color: var(--tx); }
+.fa-wq-btn:disabled { opacity: .5; }
+.fa-wq-btn:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-wq-note { margin: 0; font-size: 12px; color: var(--tx2); min-height: 1em; }
+.fa-wq-note:empty { display: none; }
+.fa-wq-note.err { color: var(--err); }
+.fa-wq-also { margin: 0; font-size: 12px; color: var(--tx2); }
+@media (prefers-reduced-motion: reduce) { .fa-wq * { transition: none !important; } }

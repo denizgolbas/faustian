@@ -846,6 +846,118 @@ fn the_settings_turn_agents_starting_agents_off_and_on() {
 /// on `reach.changed` while they show; a choice goes to `reach.set` and a pair's "Kaldır" to
 /// `reach.unlink`, one at a time, the page waiting (`busy`); what the last one said stays
 /// (`note`) until another goes or the settings open again.
+/// A chat waiting on a permission question asked at `at` (ms), as the hub's row has it.
+fn asking(key: &str, item: &str, at: u64) -> Value {
+    let mut c = summary();
+    c["key"] = json!(key);
+    c["nickname"] = json!(format!("Chat {key}"));
+    c["state"] = json!("permission");
+    c["waitingPermission"] = json!(true);
+    c["outcome"] = json!("waiting");
+    c["permission"] = json!({"title": "touch a file", "item": item, "askedAt": at,
+        "detail": "/tmp/f", "toolKind": "edit", "options": [
+            {"id": "allow", "name": "Allow", "kind": "allow_once"},
+            {"id": "reject", "name": "Reject", "kind": "reject_once"}]});
+    c
+}
+
+#[test]
+fn bekleyenler_lists_the_open_questions_oldest_first_and_answers_one_there() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    let rows = vec![
+        summary(),
+        asking("hub:5", "q-new", 2_000),
+        asking("hub:4", "q-old", 1_000),
+    ];
+    // Its count beside it in the rail, on every page; the list only while it is shown.
+    let s = state_of(&pane.on_hub(HubIn::List(rows.clone())));
+    assert_eq!(
+        (&s["areaData"]["pendingCount"], &s["areaData"]["pending"]),
+        (&json!(2), &Value::Null)
+    );
+    let out = pane.on_page(&area(json!({"op": "route", "route": "pending"})));
+    assert!(calls(&out).is_empty(), "nothing to read: the rows have it");
+    let s = state_of(&out);
+    assert_eq!(s["areaData"]["route"], "pending");
+    let list = s["areaData"]["pending"].as_array().unwrap().clone();
+    assert_eq!(
+        list.iter()
+            .map(|q| q["item"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["q-old", "q-new"],
+        "oldest first"
+    );
+    assert_eq!(
+        list[0],
+        json!({"chat": "hub:4", "name": "Chat hub:4", "project": null, "item": "q-old",
+            "title": "touch a file", "detail": "/tmp/f", "toolKind": "edit", "askedAt": 1_000,
+            "options": [{"id": "allow", "name": "Allow", "kind": "allow_once"},
+                {"id": "reject", "name": "Reject", "kind": "reject_once"}],
+            "writing": false, "error": null})
+    );
+
+    // "Bir kez izin ver": permission.answer; the row waits, saying so; pressed again, nothing.
+    let decide =
+        json!({"op": "pendingDecide", "chat": "hub:4", "item": "q-old", "option": "allow"});
+    let out = pane.on_page(&area(decide.clone()));
+    assert_eq!(state_of(&out)["areaData"]["pending"][0]["writing"], true);
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "permission.answer"));
+    assert_eq!(
+        c[0].args,
+        json!({"chat": "hub:4", "item": "q-old", "option": "allow"})
+    );
+    let answer = c[0].tag.unwrap();
+    assert!(pane.on_page(&area(decide)).is_empty(), "not sent twice");
+    let out = pane.on_hub(HubIn::Reply {
+        tag: answer,
+        result: Ok(json!({"chat": "hub:4", "decision": "allow_once", "decidedBy": "you"})),
+    });
+    assert_eq!(apps(&out), [&done("permission.answer", "hub:4")]);
+    // The row goes with the hub's list, where the question is no longer open.
+    let mut answered = rows[2].clone();
+    answered["state"] = json!("running");
+    answered.as_object_mut().unwrap().remove("permission");
+    let s = state_of(&pane.on_hub(HubIn::List(vec![
+        rows[0].clone(),
+        rows[1].clone(),
+        answered,
+    ])));
+    let list = s["areaData"]["pending"].as_array().unwrap().clone();
+    assert_eq!((list.len(), &list[0]["item"]), (1, &json!("q-new")));
+    assert_eq!(s["areaData"]["pendingCount"], 1);
+
+    // Refused: the row can be answered again, with why under it; not said when opened again.
+    let out = pane.on_page(&area(
+        json!({"op": "pendingDecide", "chat": "hub:5", "item": "q-new", "option": "reject"}),
+    ));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = pane.on_hub(HubIn::Reply {
+        tag,
+        result: Err("no open permission question".into()),
+    });
+    let q = state_of(&out)["areaData"]["pending"][0].clone();
+    assert_eq!(
+        (&q["writing"], &q["error"]),
+        (&json!(false), &json!("no open permission question"))
+    );
+    pane.on_page(&area(json!({"op": "route", "route": "chat"})));
+    let s = state_of(&pane.on_page(&area(json!({"op": "route", "route": "pending"}))));
+    assert_eq!(s["areaData"]["pending"][0]["error"], Value::Null);
+
+    // An answer without its chat, item or option is not one.
+    for bad in [
+        json!({"chat": "hub:5", "item": "q-new"}),
+        json!({"item": "q-new", "option": "allow"}),
+        json!({"chat": "hub:5", "option": "allow"}),
+    ] {
+        let mut m = bad.clone();
+        m["op"] = json!("pendingDecide");
+        assert!(pane.on_page(&area(m)).is_empty(), "{bad}");
+    }
+}
+
 #[test]
 fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
     let mut pane = ShellPane::new("/w", "/v2/tools/");

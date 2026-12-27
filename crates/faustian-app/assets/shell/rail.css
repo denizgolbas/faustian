@@ -12,7 +12,7 @@
 @media (max-width: 959.98px) {
   body .ajanlar.ajan { grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px) 440px; height: auto; }
   body .ajanlar.ajan.fa-panes, body .fa-nochat .ajanlar.ajan, body .ajanlar.ajan.fa-sxpage,
-  body .ajanlar.ajan.fa-acpage, body .ajanlar.ajan.fa-pjpage { grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
+  body .ajanlar.ajan.fa-acpage, body .ajanlar.ajan.fa-pjpage, body .ajanlar.ajan.fa-wqpage { grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
   html body.fa-railwide .ajanlar.ajan { grid-template-columns: 240px minmax(0, 1fr); }
   body .ajanlar.ajan .inbox { max-height: none; }
 

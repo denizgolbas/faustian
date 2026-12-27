@@ -473,6 +473,16 @@ impl AppWindow {
                         .post(&Envelope::event(term::GIVE, Some(json!({}))).to_page_script());
                 }
             }
+            // Bekleyenler: the shell pane is asked for it; the keyboard goes to the shell
+            // page's column beside the list, where the page puts it on the queue.
+            Some(AppAction::Pending) => {
+                report("pending_asked", json!({}));
+                let _ = self
+                    .to_shell
+                    .send(fa_shell_live::ShellIn::App(focus::pending_msg()));
+                let effects = self.focus_state.focus.focus_pending();
+                self.focus_state.pending.extend(effects);
+            }
             Some(AppAction::Search) => {
                 if let Some(shell) = self.shell.as_ref().filter(|p| p.ready) {
                     shell.island.post(&focus::search_msg().to_page_script());

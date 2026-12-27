@@ -11174,6 +11174,7 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
         assert_eq!(
             rail["places"],
             json!([
+                ["Bekleyenler", null],
                 ["Ajanlar", "page"],
                 ["İnceleme", null],
                 ["Projeler", null],
@@ -11553,6 +11554,7 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
         assert_eq!(
             places,
             json!([
+                ["Bekleyenler", null],
                 ["Ajanlar", null],
                 ["İnceleme", null],
                 ["Projeler", "page"],
@@ -13843,12 +13845,12 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
         }
         assert_eq!(
             narrow["words"],
-            json!([false, false, false, false]),
+            json!([false, false, false, false, false]),
             "{narrow}"
         );
         assert_eq!(
             narrow["names"],
-            json!(["Ajanlar", "İnceleme", "Projeler", "Geçmiş"]),
+            json!(["Bekleyenler", "Ajanlar", "İnceleme", "Projeler", "Geçmiş"]),
             "{narrow}"
         );
         assert_eq!(narrow["dot"], "block fa-rdot dot done", "{narrow}");
@@ -13870,7 +13872,11 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
         assert_eq!(back, 56, "the rail once its search is left");
         let wide = rail(1000.0)?;
         assert_eq!(wide["w"], 240, "{wide}");
-        assert_eq!(wide["words"], json!([true, true, true, true]), "{wide}");
+        assert_eq!(
+            wide["words"],
+            json!([true, true, true, true, true]),
+            "{wide}"
+        );
         assert_eq!(wide["dot"], "none fa-rdot dot done", "{wide}");
         assert_eq!(wide["row"], Value::Null, "{wide}");
         r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
@@ -14311,6 +14317,175 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
             st["kept"], true,
             "a row that did not change was drawn again: {st}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// F-PERM (UI-1.21): a permission question is in its chat as a card and in Bekleyenler (⌘I) at
+/// once, and answering it in either one closes the other. ⌘I opens Bekleyenler with the keyboard
+/// on its list, the question there in design/'s words ("Dosya yazmak istiyor") with its chat,
+/// what it would do and its answers; Y answers it (allow once): the row goes, and back in the
+/// chat its card is answered and the agent goes on. Then a second question, answered on its
+/// card in the chat: the rail's count beside "Bekleyenler" goes, and Bekleyenler says nothing
+/// waits ("Her şey yolunda").
+///
+/// With `FAUSTIAN_LOOK_DIR` set, the shell page with the question in Bekleyenler and after it
+/// was answered are saved there (`pending-0-before.png`, `pending-1-after.png`).
+#[test]
+fn an_answer_in_bekleyenler_closes_the_chats_card_and_one_on_the_card_takes_its_row_away() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+    let open = if cfg!(target_os = "macos") {
+        "cmd-i"
+    } else {
+        "ctrl-i"
+    };
+    let shell = |js: &str| -> Result<Value, String> {
+        let v = r.call("island.eval", json!({"island": "shell", "js": js}))?;
+        serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
+    };
+    let picture = |name: &str| -> Result<(), String> {
+        if let Some(l) = look.as_ref() {
+            std::fs::create_dir_all(l).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": l.join(name), "timeout_ms": 20000}),
+            )?;
+        }
+        Ok(())
+    };
+    const ALLOW: &str = "button[data-act=\"decide\"].pri";
+    const ROW: &str = "#root .ajan.fa-wqpage .fa-wq-lb .fa-wq-it";
+    let steps = (|| {
+        let chat = open_chat(&r)?;
+        send(&r, "permission one")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": ALLOW, "timeout_ms": 20000}),
+        )?;
+        // The rail counts it beside "Bekleyenler".
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"pending\"] .fa-count",
+                "text": "1", "timeout_ms": 20000}),
+        )?;
+
+        // ⌘I: Bekleyenler, its list with the keyboard, the question in it.
+        let after = r.seq()?;
+        r.call("key", json!({"keys": open}))?;
+        r.event("pending_asked", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ROW, "text": "Dosya yazmak istiyor", "timeout_ms": 20000}),
+        )?;
+        let mut seen = Value::Null;
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::time::Instant::now() < until {
+            seen = shell(
+                "const lb = document.querySelector('#root .fa-wq .fa-wq-lb'); \
+                 const row = lb.querySelector('[role=option]'); \
+                 const btn = (k) => { const b = document.querySelector(`#root .fa-wq [data-k=\"${k}\"]`); return b ? [b.textContent, b.disabled, b.title] : null; }; \
+                 return JSON.stringify({ focus: document.activeElement === lb, rows: lb.querySelectorAll('[role=option]').length, \
+                   active: lb.getAttribute('aria-activedescendant') === row.id, selected: row.getAttribute('aria-selected'), \
+                   sub: row.querySelector('.sub').textContent, who: document.querySelector('#root .fa-wq-who h2').textContent, \
+                   cmd: (document.querySelector('#root .fa-wq-cmd') || {}).textContent || null, \
+                   y: btn('y'), a: btn('a'), n: btn('n'), s: btn('s'), \
+                   place: document.querySelector('#root .ajan .fa-place[data-route=\"pending\"]').getAttribute('aria-current') });",
+            )?;
+            if seen["focus"] == true {
+                break;
+            }
+        }
+        assert_eq!(
+            (
+                &seen["focus"],
+                &seen["rows"],
+                &seen["active"],
+                &seen["selected"]
+            ),
+            (&json!(true), &json!(1), &json!(true), &json!("true")),
+            "{seen}"
+        );
+        assert_eq!(seen["place"], "page", "{seen}");
+        assert_eq!(seen["cmd"], "/tmp/stub-file", "{seen}");
+        assert!(
+            seen["sub"]
+                .as_str()
+                .is_some_and(|t| t.ends_with(" · /tmp/stub-file"))
+                && seen["who"].as_str().is_some_and(|t| !t.is_empty()),
+            "{seen}"
+        );
+        assert_eq!(seen["y"], json!(["Bir kez izin verY", false, ""]), "{seen}");
+        assert_eq!(seen["n"], json!(["ReddetN", false, ""]), "{seen}");
+        for off in ["a", "s"] {
+            assert_eq!(seen[off][1], true, "the hub takes it not yet: {seen}");
+            assert!(
+                seen[off][2].as_str().is_some_and(|t| !t.is_empty()),
+                "{seen}"
+            );
+        }
+        picture("pending-0-before.png")?;
+
+        // Y on the list: allowed once. The row goes; nothing waits.
+        let after = r.seq()?;
+        shell(
+            "const lb = document.querySelector('#root .fa-wq .fa-wq-lb'); \
+             lb.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true, cancelable: true })); \
+             return 'true';",
+        )?;
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (&call["method"], &call["chat"], &call["error"]),
+            (&json!("permission.answer"), &json!(chat), &Value::Null),
+            "{call}"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .fa-wq .fa-wq-none", "timeout_ms": 20000}),
+        )?;
+        picture("pending-1-after.png")?;
+        // Back in the chat (Escape, as from the other places): its card is answered, the agent
+        // went on.
+        shell(
+            "document.querySelector('#root .fa-wq').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); \
+             return 'true';",
+        )?;
+        drawn(&r, "echo: permission one (allowed)")?;
+        let left = r.call("island.query", json!({"selector": ALLOW}))?;
+        assert_eq!(
+            left.as_array().map(Vec::len),
+            Some(0),
+            "the card is answered: {left}"
+        );
+
+        // A second question, answered on its card: the rail's count goes, and Bekleyenler is
+        // empty.
+        send(&r, "permission two")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": ALLOW, "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"pending\"] .fa-count",
+                "text": "1", "timeout_ms": 20000}),
+        )?;
+        r.call("island.click", json!({"selector": ALLOW}))?;
+        drawn(&r, "echo: permission two (allowed)")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"pending\"]:not(:has(.fa-count))",
+                "timeout_ms": 20000}),
+        )?;
+        r.call("key", json!({"keys": open}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .fa-wq .fa-wq-none", "text": "Her şey yolunda",
+                "timeout_ms": 20000}),
+        )?;
         Ok(())
     })();
     r.end(steps, "quit");

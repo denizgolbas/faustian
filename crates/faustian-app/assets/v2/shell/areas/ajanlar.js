@@ -48,6 +48,8 @@
     spark: [['path', { d: 'M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8z' }]],
     flag: [['path', { d: 'M5 21V4' }], ['path', { d: 'M5 4h11l-2 4 2 4H5' }]],
     shield: [['path', { d: 'M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z' }]],
+    // design/'s `inbox` (Bekleyenler): Lucide's `inbox` (ISC, assets/icons/LICENSE-lucide.txt).
+    inbox: [['polyline', { points: '22 12 16 12 14 15 10 15 8 12 2 12' }], ['path', { d: 'M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z' }]],
   };
   const icon = (name, size) => svg('svg', { width: size || 14, height: size || 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ICONS[name].map(([t, a]) => svg(t, a)));
   const btn = (text, cls, onClick) => { const b = el('button', `btn ${cls || ''}`.trim()); b.type = 'button'; if (text) { b.append(document.createTextNode(text)); } if (onClick) { b.addEventListener('click', onClick); } return b; };
@@ -491,7 +493,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
       if (!on) { p.addEventListener('click', () => post({ op: 'route', route })); }
       return p;
     };
-    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts' && data.route !== 'settings' && data.route !== 'review'), place('review', 'İnceleme', 'diff', data.route === 'review', data.reviewFiles), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
+    nav.append(place('pending', 'Bekleyenler', 'inbox', data.route === 'pending', data.pendingCount), place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts' && data.route !== 'settings' && data.route !== 'review' && data.route !== 'pending'), place('review', 'İnceleme', 'diff', data.route === 'review', data.reviewFiles), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
     const list = el('div', 'list');
     const q = inboxQuery.trim().toLocaleLowerCase('tr');
     const all = (s.chats || []).slice().sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
@@ -992,7 +994,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   function railKey(s) {
     let key = JSON.stringify([(s.chats || []).map((x) => [x.id, x.name, x.title, x.state, x.ask, x.asking, x.live, x.subagents, x.color, x.tool, ago(x.last || x.since), x.under, x.orphan, x.kids, x.kidsWaiting, x.kidsRunning, x.starter, x.outcome, x.outcomeText]), data.chat, inboxQuery, s.logoBase, [...unfolded]]);
     // The owner's marks (chatflags.js) and the row's menu redraw the list as well.
-    key += JSON.stringify([(s.chats || []).map((x) => [x.starred, x.important]), rowMenu, data.words, data.reviewFiles]);
+    key += JSON.stringify([(s.chats || []).map((x) => [x.starred, x.important]), rowMenu, data.words, data.reviewFiles, data.pendingCount]);
     // The rail's groups and foot: each chat's project, each account's use.
     key += JSON.stringify([(s.chats || []).map((x) => [x.project, x.projectPath]), (s.accounts || []).map((a) => [a.id, a.label, a.plan, a.signedIn, a.read, a.h5, a.week])]);
     // The narrow rail's names and titles (under 960 px).
@@ -1013,6 +1015,17 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const S = window.FaustianSettings;
     const keys = [railKey(s), JSON.stringify([data.settings, S ? S.key() : null])];
     return columns('settings', 'ajan fa-sxpage', [() => inbox(s), () => (S ? S.screen(data.settings, post) : el('section', 'panel'))], keys);
+  }
+
+  /** Bekleyenler beside the rail (the app's shell/pending.js draws it), opened with ⌘I; the
+   * keyboard goes to its list when it opens. */
+  let pendingShown = false;
+  function pendingPage(s) {
+    const B = window.FaustianPending;
+    const keys = [railKey(s), JSON.stringify([data.pending, B ? B.key() : null])];
+    const page = columns('pending', 'ajan fa-wqpage', [() => inbox(s), () => (B ? B.screen(data.pending || [], post) : el('section', 'panel'))], keys);
+    if (!pendingShown && B) { setTimeout(B.focus, 0); }
+    return page;
   }
 
   /** The projects and their work items beside the rail (the app's shell/projects.js draws them). */
@@ -1236,7 +1249,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   document.addEventListener('keydown', (e) => {
     if (!state || state.area !== 'ajanlar' || document.body.classList.contains('na-open')) { return; }
     // Esc leaves the review and the history, back to the chat (not from a box being written in, nor under a panel).
-    if (e.key === 'Escape' && (data.route === 'review' || data.route === 'history' || data.route === 'projects' || data.route === 'accounts' || data.route === 'settings') && !e.defaultPrevented && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('body > .layer:not([hidden])')) {
+    if (e.key === 'Escape' && (data.route === 'review' || data.route === 'history' || data.route === 'projects' || data.route === 'accounts' || data.route === 'settings' || data.route === 'pending') && !e.defaultPrevented && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('body > .layer:not([hidden])')) {
       e.preventDefault();
       post({ op: 'route', route: 'chat' });
       return;
@@ -2031,7 +2044,9 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     else if (data.route === 'projects') { page = projectsPage(s); }
     else if (data.route === 'accounts') { page = accountsPage(s); }
     else if (data.route === 'settings') { page = settingsPage(s); }
+    else if (data.route === 'pending') { page = pendingPage(s); }
     else { page = chatPage(s); }
+    pendingShown = data.route === 'pending';
     setTimeout(placeChat, 0);
     return page;
   });
