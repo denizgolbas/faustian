@@ -2604,23 +2604,22 @@ fn a_handed_over_chats_note_opens_the_chat_it_took_the_work_over_from() {
             (&json!("idle"), &json!(true)),
             "the old chat's agent is not started: {row}"
         );
-        // Deleted meanwhile: the click says why nothing opened.
+        // Deleted meanwhile: the click says why nothing opened. The shown chat deleted, the
+        // app shows the new one by itself; its page is the one clicked.
+        let after = r.seq()?;
         let forgot = rt.block_on(hub.call_raw("chat.forget", json!({"chat": old})));
         rt.block_on(hub.close());
         forgot.map_err(|e| e.to_string())?;
-        r.call(
-            "island.eval",
-            json!({"island": "shell", "js": format!(
-                "[...document.querySelectorAll('#root .ajan .list .it')]\
-                   .find((r) => r.querySelector('.nm').textContent === {}).click(); return true;",
-                json!(new_name)
-            )}),
-        )?;
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"], json!(new), "{shown} ({new_name})");
         r.call(
             "island.wait_for",
             json!({"selector": OPEN, "timeout_ms": 20000}),
         )?;
+        let after = r.seq()?;
         r.call("island.click", json!({"selector": OPEN}))?;
+        let asked = r.event("chat_open_asked", after)?;
+        assert_eq!(asked["chat"], json!(old), "{asked}");
         let said = r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".fa-notice[role=alert]", "timeout_ms": 20000}),
@@ -6153,7 +6152,8 @@ fn the_chat_pages_right_click_is_the_systems_and_its_mcp_refresh_is_left_out() {
 
 /// A frozen chat island keeps the half-written message: the page saves it when told it
 /// freezes, its web view goes, and the island made again has the draft back in the composer
-/// and the chat drawn again (from the same pane, which kept following the chat).
+/// and the chat drawn again (from the same pane, which kept following the chat). A page too
+/// busy to answer in time (a loaded machine) still has it back: what it saved as it was typed.
 #[test]
 fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
     let s = Scratch::new();
@@ -6169,7 +6169,7 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
         let frozen = r.event("chat_frozen", after)?;
         assert_eq!(
             frozen["saved"], true,
-            "the page saved before its web view went"
+            "the page saved before its web view went: {frozen}"
         );
         // No web view while frozen.
         assert!(
@@ -6182,6 +6182,34 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
         drawn(&r, "echo: merhaba")?;
         let input = r.call("island.query", json!({"selector": "#input"}))?;
         assert_eq!(input[0]["value"], draft, "the draft is back: {input}");
+
+        // Too busy to answer the freeze (its script runs 3 s): kept as it was typed.
+        let typed = format!("{draft} ve başka bir yarım mesaj");
+        let got = r.call("island.type", json!({"selector": "#input", "text": typed}))?;
+        assert_eq!(got["value"], typed.as_str());
+        r.call(
+            "island.eval",
+            json!({"js": "setTimeout(() => { const t = Date.now(); while (Date.now() - t < 3000) {} }, 0); \
+                return true;"}),
+        )?;
+        let after = r.seq()?;
+        r.call("chat.freeze", json!({}))?;
+        let frozen = r.event("chat_frozen", after)?;
+        assert_eq!(
+            (&frozen["saved"], &frozen["answered"]),
+            (&json!(true), &json!(false)),
+            "{frozen}"
+        );
+        let after = r.seq()?;
+        r.call("chat.thaw", json!({}))?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: merhaba")?;
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        assert_eq!(
+            input[0]["value"],
+            typed.as_str(),
+            "the draft is back: {input}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
