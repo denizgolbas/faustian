@@ -302,6 +302,10 @@ struct TermIsland {
     posts: tmpsc::UnboundedReceiver<Envelope>,
 }
 
+/// What tells a page it was resized ([`AppWindow::nudge_islands`]): the event its engine would
+/// give it.
+const RESIZED_JS: &str = "dispatchEvent(new Event('resize'))";
+
 /// The terminal drawer's height (logical px; the design's drawer under the editor).
 const DRAWER_H: f32 = 280.0;
 
@@ -404,6 +408,10 @@ pub struct AppWindow {
     /// The island area's width as last drawn (logical px): split, the panes reach its right
     /// edge ([`AppWindow::halves`]).
     area_w: Option<f64>,
+    /// Where the islands were last drawn (the window's size, the chat's slot, the panes'), and
+    /// whether they moved since the last tick ([`AppWindow::nudge_islands`]).
+    drawn_at: String,
+    moved: bool,
     /// The file picker last opened was for the shell's new agent dialog ("+ Dosya ya da görsel
     /// ekle"), not the chat page's "+": what it gives goes there ([`AppWindow::files_picked`]).
     pick_for_shell: bool,
@@ -690,6 +698,8 @@ impl AppWindow {
             kept_told: (Vec::new(), panes::Layout::Grid, None),
             slots: None,
             area_w: None,
+            drawn_at: String::new(),
+            moved: false,
             pick_for_shell: false,
             pick_for: None,
             page_failed: None,
@@ -752,6 +762,7 @@ impl AppWindow {
         if self.keeps_place {
             self.place = Some(place_of(window));
         }
+        self.nudge_islands();
         while let Some(msg) = self.hub.try_recv() {
             self.on_hub(msg, window, cx);
             // After each: a drop and the return in one tick are both told.
@@ -1313,6 +1324,27 @@ impl AppWindow {
             (Some(c), _) => c.page.as_ref().map(|p| &p.island),
             (None, Some(page)) => Some(&page.island),
             (None, None) => None,
+        }
+    }
+
+    /// After the islands were drawn at a new size or place (the frame before this tick): each
+    /// page is told it was resized. A page in a window that is not on screen (hidden, or
+    /// covered) has its new size, but gets its `resize` event only with its next rendering
+    /// update, and such a page gets none until something else comes to it: the shell page said
+    /// no new place for the chat after a resize, and the chat stayed where it was, until the
+    /// next driver call or hub message reached the page (seen for as long as 20 s).
+    fn nudge_islands(&mut self) {
+        if !std::mem::take(&mut self.moved) {
+            return;
+        }
+        let pages = self
+            .shell
+            .iter()
+            .chain(self.chat.as_ref().and_then(|c| c.page.as_ref()))
+            .chain(self.beside.iter().filter_map(Pane::page))
+            .chain(self.term.as_ref().filter(|t| t.open).map(|t| &t.page));
+        for page in pages {
+            page.island.post(RESIZED_JS);
         }
     }
 
@@ -2466,6 +2498,21 @@ pub fn ms(since: Instant) -> f64 {
 impl Render for AppWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.area_w = Some(f64::from(window.viewport_size().width));
+        let drawn_at = format!(
+            "{:?}",
+            (
+                window.viewport_size(),
+                self.slot,
+                &self.slots,
+                self.beside.len(),
+                self.layout,
+                self.term.as_ref().map(|t| t.open)
+            )
+        );
+        if drawn_at != self.drawn_at {
+            self.drawn_at = drawn_at;
+            self.moved = true;
+        }
         let title = self.focus_state.handle(faustian_app::focus::TITLE, cx);
         let gear = self.focus_state.handle(faustian_app::focus::GEAR, cx);
         // The ring on a stop of the top bar once the keyboard moved focus, not before (the

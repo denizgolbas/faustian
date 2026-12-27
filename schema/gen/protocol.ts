@@ -5,7 +5,7 @@
 export const PROTOCOL = 4;
 export const MIN_PROTOCOL = 3;
 export const ITEMS_UI = 2;
-export const SCHEMA_HASH = 'ec0bff9404326bc2cc5a49ab72af83a905bc019707a1bbd2973c242d419c1177';
+export const SCHEMA_HASH = '863afbce22c1a44d10574929e4526e392d864eb8f3c80a931e40f6069daae154';
 export const ERROR_CODES: Record<ErrorCode, { word: string; exit: number }> = {"BAD_ARGS":{"word":"usage","exit":2},"UNKNOWN_OP":{"word":"unknown-op","exit":1},"NOT_FOUND":{"word":"no-{what}","exit":4},"AMBIGUOUS":{"word":"ambiguous","exit":4},"REFUSED":{"word":"not-allowed","exit":5},"NOT_CONNECTED":{"word":"unauthenticated","exit":5},"UNAUTHENTICATED":{"word":"unauthenticated","exit":5},"NEEDS_CONFIRM":{"word":"needs-confirmation","exit":5},"MANAGED":{"word":"managed","exit":5},"PERMISSION_WAITING":{"word":"permission","exit":6},"SKIPPED":{"word":"skipped","exit":7},"OFFLINE":{"word":"offline","exit":8},"NO_WINDOW":{"word":"no-window","exit":9},"PROTOCOL":{"word":"protocol","exit":10},"CONFLICT":{"word":"conflict","exit":11},"LIMIT":{"word":"limit","exit":12},"AUTH":{"word":"auth","exit":13},"TIMEOUT":{"word":"timeout","exit":124},"RATE_LIMITED":{"word":"rate-limited","exit":1},"DRAINING":{"word":"draining","exit":3},"TOO_LARGE":{"word":"too-large","exit":1},"TOO_SLOW":{"word":"disconnected","exit":3},"INTERNAL":{"word":"internal","exit":1},"FAILED":{"word":"failed","exit":1}};
 
 export const CLIENT_CODES: Record<string, { exit: number }> = {"not-running":{"exit":3},"disconnected":{"exit":3},"wrong-owner":{"exit":5},"interrupted":{"exit":130}};
@@ -1098,9 +1098,9 @@ export type AgentStartArgs = {
   prompt?: string;
   /** The chat's name (Chat N by default; Sohbet N in a hub started with FAUSTIAN_LANG=tr). */
   nickname?: string;
-  /** The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value). None: the account's defaultModel (accounts.update) when its card has one, else the tool's own. */
+  /** The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value). */
   model?: string;
-  /** The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option. None: the account card's defaultEffort when it has one, else the tool's own. */
+  /** The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option. */
   effort?: string;
   /** The mode to start in (such as plan): a choice value of its mode option; not one that acts without asking. */
   mode?: string;

@@ -93,6 +93,7 @@ pub fn tools() -> Value {
         from_ops("chat.stop"),
         from_ops("chat.flag"),
         from_ops("accounts.list"),
+        from_ops("projects.list"),
         from_ops("chat.setOption"),
     ])
 }
@@ -160,6 +161,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "stop" => Some("team.stopTurn"),
         "set_chat_flag" => Some("team.flag"),
         "list_accounts" => Some("team.accounts"),
+        "list_projects" => Some("team.projects"),
         "set_chat_option" => Some("team.option"),
         _ => None,
     }
@@ -312,6 +314,7 @@ mod tests {
                 "stop",
                 "set_chat_flag",
                 "list_accounts",
+                "list_projects",
                 "set_chat_option",
             ]
             .contains(&name)
@@ -345,6 +348,7 @@ mod tests {
                 "stop",
                 "set_chat_flag",
                 "list_accounts",
+                "list_projects",
                 "set_chat_option"
             ]
         );

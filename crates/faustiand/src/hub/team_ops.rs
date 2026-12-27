@@ -697,6 +697,7 @@ impl Hub {
             "team.stopTurn" => self.team_stop_turn(&me, args),
             "team.flag" => self.team_flag(&me, args),
             "team.accounts" => Ok(self.team_accounts()),
+            "team.projects" => Ok(self.team_projects(&me)),
             "team.option" => self.team_option(&me, args),
             _ => Err(Notice::new(
                 "team_unknown_op",

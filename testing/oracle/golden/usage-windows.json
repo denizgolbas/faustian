@@ -1,0 +1,406 @@
+{
+  "about": "Usage windows as Faustian 2 lists them (usage.js claudeWindows) and as the hub lists them (limit::usage_windows). Each case is one state of an account's use, written twice: 'said' is what Claude Code says of it (its rate limit event, the hub's only source), 'service' what Anthropic's usage answer (v2's source, read with the sign-in token) would be. 'v2' is v2's list for 'service', filled by testing/oracle/usage-windows.js; the hub's list for 'said' is the same, but for cases with 'diverges', whose 'hub' it is. The answers are written from v2's code's fields, not recorded from the service (that needs a token). 'now' is the time (ms) the hub reads them at.",
+  "now": 1830000000000,
+  "cases": [
+    {
+      "name": "the five hours and the week, from the service's list",
+      "said": {
+        "status": "allowed",
+        "rateLimitType": "five_hour",
+        "unifiedWindows": {
+          "five_hour": {
+            "utilization": 0.3,
+            "resetsAt": 1830003600,
+            "status": "allowed"
+          },
+          "seven_day": {
+            "utilization": 0.55,
+            "resetsAt": 1830259200,
+            "status": "allowed"
+          }
+        }
+      },
+      "service": {
+        "limits": [
+          {
+            "kind": "five_hour",
+            "percent": 30,
+            "resets_at": "2027-12-28T14:20:00.000Z"
+          },
+          {
+            "kind": "seven_day",
+            "percent": 55,
+            "resets_at": "2027-12-31T13:20:00.000Z"
+          }
+        ]
+      },
+      "v2": [
+        {
+          "name": "win5h",
+          "percent": 30,
+          "resetsAt": 1830003600000
+        },
+        {
+          "name": "winWeek",
+          "percent": 55,
+          "resetsAt": 1830259200000
+        }
+      ]
+    },
+    {
+      "name": "a model's week (Opus) beside them",
+      "said": {
+        "status": "allowed_warning",
+        "rateLimitType": "seven_day_opus",
+        "unifiedWindows": {
+          "five_hour": {
+            "utilization": 0.1,
+            "resetsAt": 1830003600
+          },
+          "seven_day": {
+            "utilization": 0.4,
+            "resetsAt": 1830259200
+          },
+          "seven_day_opus": {
+            "utilization": 0.9,
+            "resetsAt": 1830432000,
+            "status": "allowed_warning"
+          }
+        }
+      },
+      "service": {
+        "limits": [
+          {
+            "kind": "five_hour",
+            "percent": 10,
+            "resets_at": "2027-12-28T14:20:00.000Z"
+          },
+          {
+            "kind": "seven_day",
+            "percent": 40,
+            "resets_at": "2027-12-31T13:20:00.000Z"
+          },
+          {
+            "kind": "seven_day",
+            "scope": {
+              "model": {
+                "display_name": "Opus"
+              }
+            },
+            "percent": 90,
+            "resets_at": "2028-01-02T13:20:00.000Z"
+          }
+        ]
+      },
+      "v2": [
+        {
+          "name": "win5h",
+          "percent": 10,
+          "resetsAt": 1830003600000
+        },
+        {
+          "name": "winWeek",
+          "percent": 40,
+          "resetsAt": 1830259200000
+        },
+        {
+          "name": "winWeek",
+          "group": "Opus",
+          "percent": 90,
+          "resetsAt": 1830432000000
+        }
+      ]
+    },
+    {
+      "name": "the service's old fixed fields",
+      "said": {
+        "status": "allowed",
+        "rateLimitType": "five_hour",
+        "unifiedWindows": {
+          "five_hour": {
+            "utilization": 0.3,
+            "resetsAt": 1830003600
+          },
+          "seven_day": {
+            "utilization": 0.55,
+            "resetsAt": 1830259200
+          }
+        }
+      },
+      "service": {
+        "five_hour": {
+          "utilization": 30,
+          "resets_at": "2027-12-28T14:20:00.000Z"
+        },
+        "seven_day": {
+          "utilization": 55,
+          "resets_at": "2027-12-31T13:20:00.000Z"
+        }
+      },
+      "v2": [
+        {
+          "name": "win5h",
+          "percent": 30,
+          "resetsAt": 1830003600000
+        },
+        {
+          "name": "winWeek",
+          "percent": 55,
+          "resetsAt": 1830259200000
+        }
+      ]
+    },
+    {
+      "name": "only the top limit said, no windows",
+      "said": {
+        "status": "allowed_warning",
+        "rateLimitType": "seven_day",
+        "utilization": 0.8,
+        "resetsAt": 1830259200
+      },
+      "service": {
+        "limits": [
+          {
+            "kind": "seven_day",
+            "percent": 80,
+            "resets_at": "2027-12-31T13:20:00.000Z"
+          }
+        ]
+      },
+      "v2": [
+        {
+          "name": "winWeek",
+          "percent": 80,
+          "resetsAt": 1830259200000
+        }
+      ]
+    },
+    {
+      "name": "a window without a use is not listed; one without a reset has none",
+      "said": {
+        "status": "allowed",
+        "rateLimitType": "five_hour",
+        "unifiedWindows": {
+          "five_hour": {
+            "status": "allowed"
+          },
+          "seven_day": {
+            "utilization": 0.2
+          }
+        }
+      },
+      "service": {
+        "limits": [
+          {
+            "kind": "seven_day",
+            "percent": 20
+          }
+        ]
+      },
+      "v2": [
+        {
+          "name": "winWeek",
+          "percent": 20,
+          "resetsAt": null
+        }
+      ]
+    },
+    {
+      "name": "a precise percent",
+      "said": {
+        "status": "allowed",
+        "rateLimitType": "five_hour",
+        "unifiedWindows": {
+          "five_hour": {
+            "utilization": 0.2347,
+            "resetsAt": 1830003600
+          }
+        }
+      },
+      "service": {
+        "limits": [
+          {
+            "kind": "five_hour",
+            "percent": 23,
+            "percent_precise": 23.47,
+            "resets_at": "2027-12-28T14:20:00.000Z"
+          }
+        ]
+      },
+      "v2": [
+        {
+          "name": "win5h",
+          "percent": 23.47,
+          "resetsAt": 1830003600000
+        }
+      ]
+    },
+    {
+      "name": "no use said",
+      "said": {
+        "status": "allowed"
+      },
+      "service": {},
+      "v2": []
+    },
+    {
+      "name": "a model's limit only the token's reading has (Fable)",
+      "said": {
+        "status": "allowed",
+        "rateLimitType": "five_hour",
+        "unifiedWindows": {
+          "five_hour": {
+            "utilization": 0.3,
+            "resetsAt": 1830003600
+          },
+          "seven_day": {
+            "utilization": 0.55,
+            "resetsAt": 1830259200
+          }
+        }
+      },
+      "service": {
+        "limits": [
+          {
+            "kind": "five_hour",
+            "percent": 30,
+            "resets_at": "2027-12-28T14:20:00.000Z"
+          },
+          {
+            "kind": "seven_day",
+            "percent": 55,
+            "resets_at": "2027-12-31T13:20:00.000Z"
+          },
+          {
+            "kind": "seven_day",
+            "scope": {
+              "model": {
+                "display_name": "Fable"
+              }
+            },
+            "percent": 70,
+            "resets_at": "2028-01-02T13:20:00.000Z"
+          }
+        ]
+      },
+      "hub": [
+        {
+          "name": "win5h",
+          "percent": 30,
+          "resetsAt": 1830003600000
+        },
+        {
+          "name": "winWeek",
+          "percent": 55,
+          "resetsAt": 1830259200000
+        }
+      ],
+      "diverges": "A model's limit the agent does not say comes only with the service's reading, which needs the account's sign-in token; the hub reads no token, so it lists only what the agent said.",
+      "v2": [
+        {
+          "name": "win5h",
+          "percent": 30,
+          "resetsAt": 1830003600000
+        },
+        {
+          "name": "winWeek",
+          "percent": 55,
+          "resetsAt": 1830259200000
+        },
+        {
+          "name": "winWeek",
+          "group": "Fable",
+          "percent": 70,
+          "resetsAt": 1830432000000
+        }
+      ]
+    },
+    {
+      "name": "a model's week in the old fixed fields",
+      "said": {
+        "status": "allowed",
+        "rateLimitType": "seven_day_opus",
+        "unifiedWindows": {
+          "seven_day_opus": {
+            "utilization": 0.9,
+            "resetsAt": 1830432000
+          }
+        }
+      },
+      "service": {
+        "seven_day_opus": {
+          "utilization": 90,
+          "resets_at": "2028-01-02T13:20:00.000Z"
+        }
+      },
+      "hub": [
+        {
+          "name": "winWeek",
+          "group": "Opus",
+          "percent": 90,
+          "resetsAt": 1830432000000
+        }
+      ],
+      "diverges": "v2 names the old field's Opus week winWeekOpus; the hub names a model's week as v2 does from the service's list (winWeek, group Opus), one way for every model.",
+      "v2": [
+        {
+          "name": "winWeekOpus",
+          "percent": 90,
+          "resetsAt": 1830432000000
+        }
+      ]
+    },
+    {
+      "name": "a reset that has passed",
+      "said": {
+        "status": "rejected",
+        "rateLimitType": "five_hour",
+        "utilization": 1,
+        "resetsAt": 1829999940
+      },
+      "service": {
+        "limits": [
+          {
+            "kind": "five_hour",
+            "percent": 100,
+            "resets_at": "2027-12-28T13:19:00.000Z"
+          }
+        ]
+      },
+      "hub": [],
+      "diverges": "v2 shows its last reading until it reads the service again; the hub says no use the agent has not said since the reset (unknown, not guessed).",
+      "v2": [
+        {
+          "name": "win5h",
+          "percent": 100,
+          "resetsAt": 1829999940000
+        }
+      ]
+    },
+    {
+      "name": "use past the plan (overage)",
+      "said": {
+        "status": "allowed",
+        "rateLimitType": "overage",
+        "utilization": 0.5
+      },
+      "service": {
+        "limits": [
+          {
+            "kind": "overage",
+            "percent": 50
+          }
+        ]
+      },
+      "hub": [],
+      "diverges": "Extra use past the plan is no window of the plan: the hub does not list it as a week, as v2's list would.",
+      "v2": [
+        {
+          "name": "winWeek",
+          "percent": 50,
+          "resetsAt": null
+        }
+      ]
+    }
+  ]
+}
