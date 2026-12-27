@@ -219,6 +219,17 @@ async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
                         text,
                         detail: Value::Object(detail),
                     },
+                    // A CONFLICT with no code of its own (an item written over a newer one, its
+                    // `current` beside): the pane knows it by the word.
+                    LinkError::Hub { detail, .. } if e.word() == "conflict" => {
+                        let mut detail = detail.unwrap_or_default();
+                        detail.insert("code".into(), Value::from("conflict"));
+                        HubIn::Refused {
+                            tag,
+                            text,
+                            detail: Value::Object(detail),
+                        }
+                    }
                     _ => HubIn::Reply {
                         tag,
                         result: Err(text),
