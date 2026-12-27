@@ -10,7 +10,7 @@
 //! the page being typed in (the composer, a dialog's field). The table has no chords for them
 //! or for the window's; those are the system's.
 
-use faustian_app::focus::Focus;
+use faustian_app::focus::{Focus, menu_context};
 use faustian_app::lang;
 use gpui::{
     App, Context, KeyBinding, Menu, MenuItem, OsAction, OwnedMenuItem, PromptLevel, SharedString,
@@ -49,7 +49,8 @@ const DRAWER: &str = "drawer.toggle";
 /// Sets the menu bar, its chords and what its items do (once, before the window opens).
 pub fn install(cx: &mut App) {
     // The window's handover reads the same table; this one only names the chords.
-    let shortcuts = Focus::new(Platform::current()).shortcuts();
+    let platform = Platform::current();
+    let shortcuts = Focus::new(platform).shortcuts();
     // `KeyBinding::new` wants a 'static str; the table is read once per process.
     let chord = |action: &str| -> Option<&'static str> {
         shortcuts
@@ -60,16 +61,16 @@ pub fn install(cx: &mut App) {
     };
     let mut bindings = Vec::new();
     if let Some(c) = chord(QUIT) {
-        bindings.push(KeyBinding::new(c, Quit, None));
+        bindings.push(KeyBinding::new(c, Quit, menu_context(c, platform)));
     }
     if let Some(c) = chord(NEW_AGENT) {
-        bindings.push(KeyBinding::new(c, NewAgent, None));
+        bindings.push(KeyBinding::new(c, NewAgent, menu_context(c, platform)));
     }
     if let Some(c) = chord(CLOSE) {
-        bindings.push(KeyBinding::new(c, CloseWindow, None));
+        bindings.push(KeyBinding::new(c, CloseWindow, menu_context(c, platform)));
     }
     if let Some(c) = chord(SPLIT) {
-        bindings.push(KeyBinding::new(c, Split, None));
+        bindings.push(KeyBinding::new(c, Split, menu_context(c, platform)));
     }
     if let Some(c) = chord(DRAWER) {
         bindings.push(KeyBinding::new(c, Drawer, None));

@@ -2703,6 +2703,11 @@ impl Render for AppWindow {
             .bg(window_bg())
             .text_color(tok(T.tx_1))
             .track_focus(&self.focus_state.root)
+            // Windows/Linux, the terminal reading the keys: the menu's Ctrl+N/W/Q/\ are not
+            // bound here (`focus::menu_context`), so they reach `focus_key` as the program's.
+            .key_context(faustian_app::focus::window_context(
+                self.focus_state.in_term(),
+            ))
             .on_key_down(cx.listener(Self::focus_key))
             .on_mouse_down(
                 MouseButton::Left,
