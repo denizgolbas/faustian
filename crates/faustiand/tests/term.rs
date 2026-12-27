@@ -125,6 +125,19 @@ fn unb64(v: &Value) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+/// The lines of a `term.subscribe` answer's snapshot (none when it replays), as one text.
+fn screen(first: &Value) -> String {
+    first["snapshot"]["lines"]
+        .as_array()
+        .map(|l| {
+            l.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+}
+
 /// Reads `term.output` until the text so far has `want`; the text and the last seq.
 async fn output_until(events: &mut EventStream, mut text: String, want: &str) -> (String, u64) {
     let mut seq = 0;
@@ -307,6 +320,7 @@ async fn only_the_app_reaches_terminals() {
             ("term.open", open_args(&home)),
             ("term.list", json!({})),
             ("term.input", json!({"term": "t1", "data": "x"})),
+            ("term.rerun", json!({"term": "t1"})),
         ] {
             match c.call_raw(op, args).await {
                 Err(LinkError::Hub { code, .. }) => {
@@ -470,6 +484,107 @@ async fn a_running_terminal_keeps_the_hub_until_it_ends() {
     })
     .await
     .expect("the hub stops when idle once its terminal ended");
+}
+
+/// A terminal whose program ended starts it again (`term.rerun`): the same program in the
+/// same place, under the same id, with no exit; one whose program runs is refused, an unknown one
+/// is not found. Started again, it keeps the hub as any running terminal does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_terminal_whose_program_ended_runs_it_again_in_its_place() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
+    let term = opened["term"].as_str().unwrap().to_string();
+    let other = app.call_raw("term.open", open_args(&home)).await.unwrap()["term"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (first, mut events) = app.subscribe(subscription(&term, None)).await.unwrap();
+    output_until(&mut events, screen(&first), "ready").await;
+    let refused = |r: Result<Value, LinkError>| match r {
+        Err(LinkError::Hub { code, .. }) => code,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        refused(app.call_raw("term.rerun", json!({"term": term})).await),
+        Some(ErrorCode::Refused),
+        "its program runs"
+    );
+    assert_eq!(
+        refused(app.call_raw("term.rerun", json!({"term": "t99"})).await),
+        Some(ErrorCode::NotFound)
+    );
+
+    // Its program ends: the stream says so, the list too.
+    app.call_raw("term.input", json!({"term": term, "data": "quit\r"}))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            match events.next().await.expect("the stream goes on") {
+                StreamItem::Event(ev) if ev.event == "term.exit" => return ev,
+                StreamItem::Event(ev) if ev.event == "term.output" => {}
+                other => panic!("{other:?}"),
+            }
+        }
+    })
+    .await
+    .expect("term.exit in time");
+    let list = app.call_raw("term.list", json!({})).await.unwrap();
+    assert_eq!(list["terms"][0]["exit"]["code"], 0, "{list}");
+
+    // Again: the same id, first in the list still, no exit, at the size asked; a new program.
+    let again = app
+        .call_raw("term.rerun", json!({"term": term, "cols": 100, "rows": 30}))
+        .await
+        .unwrap();
+    assert_eq!(again["term"], term.as_str(), "{again}");
+    assert!(again.get("again").is_none(), "{again}");
+    let list = app.call_raw("term.list", json!({})).await.unwrap();
+    let ids: Vec<&str> = list["terms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["term"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [term.as_str(), other.as_str()]);
+    let row = &list["terms"][0];
+    assert!(row.get("exit").is_none(), "{row}");
+    assert_eq!(
+        (row["cols"].as_u64(), row["rows"].as_u64()),
+        (Some(100), Some(30))
+    );
+    assert_eq!(row["title"], "probe");
+    // What it was opened with is not said: no environment, no folder, no command.
+    let said = list.to_string();
+    assert!(
+        !said.contains("FT_PROBE") && !said.contains("\"cwd\""),
+        "{said}"
+    );
+    let (first, mut events) = app.subscribe(subscription(&term, None)).await.unwrap();
+    output_until(&mut events, screen(&first), "ready").await;
+    app.call_raw("term.input", json!({"term": term, "data": "hello\r"}))
+        .await
+        .unwrap();
+    output_until(&mut events, String::new(), "got:hello").await;
+
+    // Running again, it keeps the hub.
+    app.call_raw("term.close", json!({"term": other}))
+        .await
+        .unwrap();
+    let r = app
+        .call_raw("hub.stop", json!({"ifIdle": true}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (r["stopping"].as_bool(), r["terminals"].as_u64()),
+        (Some(false), Some(1)),
+        "{r}"
+    );
+    stop(app, &root).await;
 }
 
 /// The hub stops with terminals open: their programs end with it, even one that ignores the

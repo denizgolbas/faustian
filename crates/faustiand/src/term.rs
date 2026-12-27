@@ -23,12 +23,14 @@
 //!   own (`busy`: a shell running `vim` is, one at its prompt is not) and that program's name
 //!   (`program`), read when it is asked ([`Terminal::foreground`]); without `busy` where the
 //!   system does not say it (Windows) and once the program has ended.
+//! - `term.rerun` starts a terminal whose program ended again as it was opened ([`Terms::rerun`]),
+//!   under the same id; what it was opened with is kept in memory only.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use base64::Engine;
@@ -60,9 +62,13 @@ struct Entry {
     purpose: String,
     /// The account a sign-in terminal signs in ([`Terms::open_sign_in`]).
     account: Option<String>,
+    /// What it was opened with, for `term.rerun`: in memory only (a sign-in's environment has
+    /// the account's folder), never in a list, an answer or the log.
+    opening: Opening,
 }
 
 /// What a terminal is opened with.
+#[derive(Clone)]
 struct Opening {
     program: Option<String>,
     args: Vec<String>,
@@ -78,6 +84,8 @@ struct Opening {
 struct Watch {
     conn: u64,
     closer: Closer,
+    /// The terminal it watches: `term.rerun` puts another under the same id.
+    terminal: Weak<Terminal>,
 }
 
 #[derive(Default)]
@@ -144,6 +152,7 @@ impl Terms {
             "term.input" => self.input(args),
             "term.resize" => self.resize(args),
             "term.close" => self.close(args),
+            "term.rerun" => self.rerun(args),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
                 format!("unknown operation: {other}"),
@@ -261,20 +270,8 @@ impl Terms {
         size: Size,
         title: String,
     ) -> Result<Value, HubError> {
-        {
-            let inner = self.lock();
-            let open = inner.terms.iter().find(|(_, e)| {
-                e.purpose == "signin"
-                    && e.account.as_deref() == Some(account)
-                    && e.terminal.exit().is_none()
-            });
-            if let Some((term, e)) = open {
-                let mut data = json!({"term": term, "again": true});
-                if let Some(pid) = e.terminal.pid() {
-                    data["pid"] = json!(pid);
-                }
-                return Ok(data);
-            }
+        if let Some(data) = self.signing_in(account) {
+            return Ok(data);
         }
         let mut all = Vec::new();
         if let Some(path) = &self.path {
@@ -293,12 +290,28 @@ impl Terms {
         })
     }
 
-    fn start(&self, o: Opening) -> Result<Value, HubError> {
+    /// The account's sign-in terminal whose program still runs, as `{term, again, pid?}`.
+    fn signing_in(&self, account: &str) -> Option<Value> {
+        let inner = self.lock();
+        let (term, e) = inner.terms.iter().find(|(_, e)| {
+            e.purpose == "signin"
+                && e.account.as_deref() == Some(account)
+                && e.terminal.exit().is_none()
+        })?;
+        let mut data = json!({"term": term, "again": true});
+        if let Some(pid) = e.terminal.pid() {
+            data["pid"] = json!(pid);
+        }
+        Some(data)
+    }
+
+    /// The program of `o` on a new PTY; its end tells the hub to look whether it may stop.
+    fn spawn(&self, o: &Opening) -> Result<Terminal, HubError> {
         let spawn = Spawn {
-            program: o.program,
-            args: o.args,
-            cwd: o.cwd,
-            env: o.env,
+            program: o.program.clone(),
+            args: o.args.clone(),
+            cwd: o.cwd.clone(),
+            env: o.env.clone(),
             size: o.size,
             ..Spawn::shell()
         };
@@ -308,9 +321,14 @@ impl Terms {
                 format!("the terminal did not start: {e}"),
             )
         })?;
-        let pid = terminal.pid();
         let ended = self.ended.clone();
         terminal.on_exit(move || ended());
+        Ok(terminal)
+    }
+
+    fn start(&self, o: Opening) -> Result<Value, HubError> {
+        let terminal = self.spawn(&o)?;
+        let pid = terminal.pid();
         let mut inner = self.lock();
         inner.next_term += 1;
         let term = format!("t{}", inner.next_term);
@@ -318,11 +336,69 @@ impl Terms {
             term.clone(),
             Entry {
                 terminal: Arc::new(terminal),
-                title: o.title,
-                purpose: o.purpose,
-                account: o.account,
+                title: o.title.clone(),
+                purpose: o.purpose.clone(),
+                account: o.account.clone(),
+                opening: o,
             },
         );
+        let mut data = json!({ "term": term });
+        if let Some(pid) = pid {
+            data["pid"] = json!(pid);
+        }
+        Ok(data)
+    }
+
+    /// `term.rerun`: a terminal whose program ended starts it again as it was opened, under the
+    /// same id (so in the same place in `term.list`), at the size asked or its last one. Its old
+    /// watchers are let go; a sign-in whose account has another sign-in running gives that one.
+    fn rerun(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let (term, old) = self.terminal(args)?;
+        if old.exit().is_none() {
+            return Err(HubError::new(
+                ErrorCode::Refused,
+                format!("term.rerun: the program in {term} still runs"),
+            ));
+        }
+        let size = match (args.get("cols"), args.get("rows")) {
+            (None | Some(Value::Null), None | Some(Value::Null)) => old.size(),
+            _ => size_arg(args)?,
+        };
+        let gone = || HubError::new(ErrorCode::NotFound, format!("no terminal {term}"));
+        let mut o = {
+            let inner = self.lock();
+            match inner.terms.get(&term) {
+                Some(e) if Arc::ptr_eq(&e.terminal, &old) => e.opening.clone(),
+                _ => return Err(gone()),
+            }
+        };
+        o.size = size;
+        if o.purpose == "signin"
+            && let Some(account) = &o.account
+            && let Some(data) = self.signing_in(account)
+        {
+            return Ok(data);
+        }
+        let terminal = Arc::new(self.spawn(&o)?);
+        let pid = terminal.pid();
+        let mut inner = self.lock();
+        match inner.terms.get_mut(&term) {
+            // Closed (or started again) meanwhile: the new one goes.
+            Some(e) if Arc::ptr_eq(&e.terminal, &old) => e.terminal = terminal,
+            _ => {
+                drop(inner);
+                terminal.close();
+                return Err(gone());
+            }
+        }
+        // The old program's watchers: their stream has ended; the app subscribes again.
+        inner.subs.retain(|_, w| {
+            let old_one = w.terminal.upgrade().is_none_or(|t| Arc::ptr_eq(&t, &old));
+            if old_one {
+                w.closer.close();
+            }
+            !old_one
+        });
         let mut data = json!({ "term": term });
         if let Some(pid) = pid {
             data["pid"] = json!(pid);
@@ -393,6 +469,7 @@ impl Terms {
                 Watch {
                     conn: conn.id(),
                     closer: viewer.closer(),
+                    terminal: Arc::downgrade(&t),
                 },
             );
             sub
@@ -473,7 +550,17 @@ impl Terms {
 
     fn close(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let (term, t) = self.terminal(args)?;
-        self.lock().terms.remove(&term);
+        {
+            // Only the terminal looked up: one `term.rerun` put there meanwhile stays.
+            let mut inner = self.lock();
+            if inner
+                .terms
+                .get(&term)
+                .is_some_and(|e| Arc::ptr_eq(&e.terminal, &t))
+            {
+                inner.terms.remove(&term);
+            }
+        }
         // Its watchers keep their end of it until the exit reaches them.
         t.close();
         Ok(json!({ "term": term }))

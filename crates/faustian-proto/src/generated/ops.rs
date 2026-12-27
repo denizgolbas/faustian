@@ -3531,6 +3531,29 @@ pub struct TermCloseData {
     pub term: String,
 }
 
+/// `term.rerun` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermRerunArgs {
+    /// The terminal, as term.open gave it.
+    pub term: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cols: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u64>,
+}
+
+/// `term.rerun` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermRerunData {
+    /// The terminal started again, or (again true) the account's sign-in terminal that runs.
+    pub term: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u64>,
+    /// true: the account's other sign-in terminal, which still runs, was given instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<bool>,
+}
+
 /// How the CLI reaches an op (plan/12 §6 `cli` block).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cli {
@@ -7443,6 +7466,29 @@ pub const OPS: &[OpInfo] = &[
         description: "End a terminal: its program and everything it started in its process group get a hang-up, then a kill after 3 s (Windows: the console closes, then its job object ends). Its watchers get term.exit with closed true. The terminal leaves term.list.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "term.rerun",
+        area: "term",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's terminal panel (its Run again); the CLI's term commands come with HUB-36"),
+        description: "Start a terminal whose program ended again, as it was opened: the same program, arguments, folder, environment, title and purpose, at cols/rows (its last size when absent). It keeps its id and its place in term.list, its exit is gone, and its watchers' streams have ended (term.exit): the app subscribes again and gets the new program's screen. What it was opened with stays in the hub's memory only, never in a list, an answer or the log. A sign-in terminal whose account has another sign-in terminal running is not started: that one is given (again true). A terminal whose program still runs is REFUSED; an unknown one is NOT_FOUND.",
+        args: &[
+            ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
+            ArgInfo { name: "cols", kind: "integer", required: false, cli: false, description: "" },
+            ArgInfo { name: "rows", kind: "integer", required: false, cli: false, description: "" },
         ],
         has_data: true,
     },
