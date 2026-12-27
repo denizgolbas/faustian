@@ -2401,8 +2401,8 @@ pub fn diff_lines(old_text: &str, new_text: &str) -> (u64, u64) {
 
 /// What a chat's edits changed, file by file (v2's `detail.changes`, the right panel's
 /// "Değişiklikler"): `{path, dir, name, add, del, item}` from the tool items' diffs, the file
-/// changed last first; `dir` is the folder within the chat's (with its "/", empty at its top) or
-/// the whole one outside it; `item` the id of the item that changed it last (the app's own
+/// changed last first; `dir` is the folder within the chat's (with its "/", empty at its top;
+/// a Windows path's too) or the whole one outside it; `item` the id of the item that changed it last (the app's own
 /// field: a click on the row shows that card in the chat). `cwds` are the chat's folder as
 /// said, then as its agent may say it (its real path: macOS's `/tmp` is `/private/tmp`); the
 /// first one a path is in is its top.
@@ -2436,14 +2436,19 @@ pub fn changes(items: &[Value], cwds: &[&str]) -> Vec<Value> {
     files
         .into_iter()
         .map(|(path, add, del, _, item)| {
+            // Windows' paths too: `\` or `/` between the names, `\\?\` before the drive (a
+            // canonical path). The part inside the folder is said with `/`, as git says it.
+            let plain = |p: &str| p.strip_prefix(r"\\?\").unwrap_or(p).replace('\\', "/");
+            let said = plain(&path);
             let inside = cwds.iter().find_map(|cwd| {
-                let top = cwd.trim_end_matches('/');
-                path.strip_prefix(top)
+                let top = plain(cwd);
+                let top = top.trim_end_matches('/');
+                said.strip_prefix(top)
                     .filter(|r| !top.is_empty() && r.starts_with('/'))
-                    .map(|r| &r[1..])
+                    .map(|r| r[1..].to_string())
             });
-            let shown = inside.unwrap_or(&path);
-            let (dir, name) = match shown.rfind('/') {
+            let shown = inside.as_deref().unwrap_or(&path);
+            let (dir, name) = match shown.rfind(['/', '\\']) {
                 Some(i) => (&shown[..=i], &shown[i + 1..]),
                 None => ("", shown),
             };
@@ -2804,6 +2809,40 @@ mod tests {
         assert_eq!(say("a_new_code", json!({"folder": "/w/x"})), None);
         let known = json!({"code": "folder_none", "args": {}});
         assert_eq!(super::refusal_in(super::Lang::En, &known), None);
+    }
+
+    /// A chat's changed files on Windows: a path inside its folder (said with `\`, or `/`, or
+    /// from its canonical `\\?\` path) is shown from that folder on with `/`, as on the other
+    /// systems; one outside it is shown as it was said.
+    #[test]
+    fn a_windows_paths_file_is_shown_from_the_chats_folder() {
+        let edit = |path: &str| json!({"n": 1, "id": "e", "diffs": [{"path": path, "oldText": "", "newText": "x"}]});
+        let shown = |path: &str| {
+            let rows = super::changes(&[edit(path)], &[r"C:\w\app", r"\\?\C:\w\app"]);
+            (
+                rows[0]["dir"].as_str().unwrap().to_string(),
+                rows[0]["name"].as_str().unwrap().to_string(),
+            )
+        };
+        let src = ("src/".to_string(), "topla.py".to_string());
+        assert_eq!(shown(r"C:\w\app\src\topla.py"), src);
+        assert_eq!(shown("C:/w/app/src/topla.py"), src);
+        assert_eq!(shown(r"\\?\C:\w\app\src\topla.py"), src);
+        assert_eq!(
+            shown(r"C:\w\app\topla.py"),
+            (String::new(), "topla.py".to_string())
+        );
+        // Not in it: as said; a folder named as it begins is not it.
+        assert_eq!(
+            shown(r"C:\w\apps\topla.py"),
+            (r"C:\w\apps\".to_string(), "topla.py".to_string())
+        );
+        // As before on the other systems.
+        let rows = super::changes(&[edit("/w/app/src/topla.py")], &["/w/app/", ""]);
+        assert_eq!(
+            (&rows[0]["dir"], &rows[0]["name"]),
+            (&json!("src/"), &json!("topla.py"))
+        );
     }
 
     /// "Ajan başlat"'s refusals (`item.start`, dvvkc0): the hub's code and args in the page's

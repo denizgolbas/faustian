@@ -12037,6 +12037,12 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
         open_chat(&r)?;
         send(&r, "bir")?;
         drawn(&r, "echo: bir")?;
+        // The turn's end reached the list too (the chat's page draws its answer first).
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l3", "text": "Bitti",
+                "timeout_ms": 20000}),
+        )?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let was = r.call("window.place", json!({}))?;
         let rail = |w: f64| -> Result<Value, String> {
