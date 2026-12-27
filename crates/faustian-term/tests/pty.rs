@@ -72,17 +72,26 @@ fn probe() {
             println!("inner {seen}");
             std::process::exit(0);
         }
-        // Starts a grandchild in the same process group, says its pid, then waits for input.
+        // Starts a child at once, which starts one of its own at once (both in `$HOME/pids`),
+        // says the child's pid, then waits for input.
         "tree" => {
-            // Never waited on: the test ends it with this probe's process group.
-            #[allow(clippy::zombie_processes)]
-            let child = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(probe_args())
-                .env("FT_PROBE", "hang")
-                .spawn()
-                .unwrap();
-            println!("child={}", child.id());
+            let child = hold(2);
+            println!("child={child}");
             for _ in lines() {}
+            park();
+        }
+        // A process the terminal cannot end on its own: it ignores the hang-up (Unix) and has no
+        // console to be closed with (Windows). Starts `FT_DEPTH` more below it, then waits.
+        "hold" => {
+            // SAFETY: setting a signal disposition; no handler code runs.
+            #[cfg(unix)]
+            unsafe {
+                libc::signal(libc::SIGHUP, libc::SIG_IGN)
+            };
+            let depth: u32 = std::env::var("FT_DEPTH").map_or(0, |d| d.parse().unwrap());
+            if depth > 0 {
+                hold(depth);
+            }
             park();
         }
         "hang" => park(),
@@ -141,6 +150,36 @@ fn probe() {
         other => panic!("unknown probe mode {other}"),
     }
     std::process::exit(0);
+}
+
+/// Starts a `hold` probe at once with `depth - 1` more below it, notes its pid in `$HOME/pids`
+/// and gives it.
+fn hold(depth: u32) -> u32 {
+    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+    cmd.args(probe_args())
+        .env("FT_PROBE", "hold")
+        .env("FT_DEPTH", (depth - 1).to_string())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        cmd.creation_flags(DETACHED_PROCESS);
+    }
+    let mut child = cmd.spawn().unwrap();
+    let pid = child.id();
+    let home = std::env::var("HOME").unwrap();
+    let mut pids = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(Path::new(&home).join("pids"))
+        .unwrap();
+    pids.write_all(format!("{pid}\n").as_bytes()).unwrap();
+    // Reaped should it end while its parent runs.
+    std::thread::spawn(move || child.wait());
+    pid
 }
 
 fn park() -> ! {
@@ -433,6 +472,10 @@ fn faustian_variables_are_not_inherited() {
     assert!(text.contains("inner faustian=none"), "{text:?}");
 }
 
+/// Closing ends the program and all it started, even what it started at once and what cannot
+/// be ended on its own: a child that ignores the hang-up (Unix) and has no console (Windows), and
+/// that child's own child. Only the process group or the job ends them; on Windows the program
+/// is in its job before its first instruction, so a child started at once is in it too.
 #[test]
 fn close_ends_the_program_and_what_it_started() {
     let home = tempfile::tempdir().unwrap();
@@ -455,13 +498,36 @@ fn close_ends_the_program_and_what_it_started() {
         .unwrap()
         .parse()
         .unwrap();
-    assert!(alive(child));
+    // The child and its own child, once both are noted.
+    let deadline = Instant::now() + WAIT;
+    let tree: Vec<u32> = loop {
+        let noted = std::fs::read_to_string(home.path().join("pids")).unwrap_or_default();
+        let pids: Vec<u32> = noted.lines().filter_map(|l| l.parse().ok()).collect();
+        if pids.len() == 2 {
+            break pids;
+        }
+        assert!(Instant::now() < deadline, "noted so far: {noted:?}");
+        // sleep-ok: polling another process's file, there is no event to wait on
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(tree[0], child);
+    let pid = t.pid().unwrap();
+    assert!(tree.iter().all(|p| alive(*p)) && alive(pid));
     t.close();
     let (_, exit) = read_exit(&v);
     assert!(exit.closed, "{exit:?}");
     let deadline = Instant::now() + WAIT;
-    while alive(child) {
-        assert!(Instant::now() < deadline, "the grandchild {child} lives on");
+    while alive(pid) || tree.iter().any(|p| alive(*p)) {
+        if Instant::now() > deadline {
+            let left: Vec<u32> = tree.iter().copied().filter(|p| alive(*p)).collect();
+            // Not left running when the test fails.
+            #[cfg(unix)]
+            for p in &left {
+                // SAFETY: ends a process this test's probe started.
+                unsafe { libc::kill(*p as libc::pid_t, libc::SIGKILL) };
+            }
+            panic!("left running after the close: {left:?} of {tree:?}");
+        }
         // sleep-ok: polling another process's end, there is no event to wait on
         std::thread::sleep(Duration::from_millis(20));
     }

@@ -12,11 +12,13 @@
 //!
 //! [`Terminal::close`] hangs up the program's whole process group (Unix: `SIGHUP`, then `SIGKILL`
 //! after a grace of 3 s; Windows: the pseudo console is closed, then the job object the program
-//! runs in is terminated). Faustian's own variables (`FAUSTIAN_*`) never reach a terminal.
+//! runs in is terminated; the program starts inside it, so nothing it starts is outside). Faustian's own variables (`FAUSTIAN_*`) never reach a terminal.
 //! Output is never logged here.
 
 pub mod ring;
 pub mod screen;
+#[cfg(windows)]
+mod win;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -27,7 +29,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+#[cfg(unix)]
+use portable_pty::native_pty_system;
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
 
 pub use screen::Snapshot;
 
@@ -376,14 +380,19 @@ impl Terminal {
     /// Starts `spawn` on a new PTY.
     pub fn open(spawn: Spawn) -> io::Result<Terminal> {
         let size = spawn.size.at_least_one();
-        let pair = native_pty_system().openpty(size.pty()).map_err(err)?;
-        let mut child = pair.slave.spawn_command(spawn.command()).map_err(err)?;
-        drop(pair.slave);
-        let pid = child.process_id();
+        #[cfg(unix)]
+        let (master, mut child) = {
+            let pair = native_pty_system().openpty(size.pty()).map_err(err)?;
+            let child = pair.slave.spawn_command(spawn.command()).map_err(err)?;
+            drop(pair.slave);
+            (pair.master, child)
+        };
+        // Started inside its job object, so all it starts is in the job too (win.rs).
         #[cfg(windows)]
-        let job = pid.and_then(win::Job::with);
-        let reader = pair.master.try_clone_reader().map_err(err)?;
-        let writer = pair.master.take_writer().map_err(err)?;
+        let (master, mut child, job) = win::spawn(spawn.command(), size.pty())?;
+        let pid = child.process_id();
+        let reader = master.try_clone_reader().map_err(err)?;
+        let writer = master.take_writer().map_err(err)?;
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 screen: screen::Screen::new(size, spawn.history_lines),
@@ -396,7 +405,7 @@ impl Terminal {
             }),
             exited: Condvar::new(),
             writer: Mutex::new(Some(writer)),
-            master: Mutex::new(Some(pair.master)),
+            master: Mutex::new(Some(master)),
             killer: Mutex::new(child.clone_killer()),
             pid,
             grace: spawn.close_grace,
@@ -721,70 +730,4 @@ impl Closer {
 /// portable-pty's errors are `anyhow::Error`s; only their text is kept.
 fn err(e: impl std::fmt::Display) -> io::Error {
     io::Error::other(e.to_string())
-}
-
-#[cfg(windows)]
-mod win {
-    //! The job object a terminal's program runs in: `TerminateJobObject` ends the program and
-    //! everything it started, and `KILL_ON_JOB_CLOSE` does so when the hub goes away.
-
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject, TerminateJobObject,
-    };
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
-    };
-
-    pub struct Job(HANDLE);
-
-    // SAFETY: a job handle may be used from any thread.
-    unsafe impl Send for Job {}
-    unsafe impl Sync for Job {}
-
-    impl Job {
-        /// A new job holding process `pid`; `None` when the system refuses.
-        pub fn with(pid: u32) -> Option<Job> {
-            // SAFETY: plain Win32 calls on handles this function owns; each is checked.
-            unsafe {
-                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-                if job.is_null() {
-                    return None;
-                }
-                let job = Job(job);
-                let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                let set = SetInformationJobObject(
-                    job.0,
-                    JobObjectExtendedLimitInformation,
-                    &info as *const _ as *const _,
-                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-                );
-                if set == 0 {
-                    return None;
-                }
-                let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
-                if process.is_null() {
-                    return None;
-                }
-                let assigned = AssignProcessToJobObject(job.0, process);
-                CloseHandle(process);
-                (assigned != 0).then_some(job)
-            }
-        }
-
-        pub fn terminate(&self) {
-            // SAFETY: the handle is open while self lives.
-            unsafe { TerminateJobObject(self.0, 1) };
-        }
-    }
-
-    impl Drop for Job {
-        fn drop(&mut self) {
-            // SAFETY: closed once, here.
-            unsafe { CloseHandle(self.0) };
-        }
-    }
 }
