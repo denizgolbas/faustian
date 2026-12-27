@@ -1090,8 +1090,42 @@ impl AppWindow {
                 _ => {}
             }
         }
+        let mut to_chat = Vec::new();
         while let Ok(env) = t.posts.try_recv() {
+            // "Hatayı ajana ver": lines for the chat in front's message box, not the drawer's.
+            if env.t == term::TO_CHAT {
+                to_chat.push(env);
+                continue;
+            }
             t.page.island.post(&env.to_page_script());
+        }
+        for env in to_chat {
+            // The chat's page adds it to its message box; nothing is sent by itself.
+            match self
+                .chat
+                .as_ref()
+                .and_then(|c| c.page.as_ref().map(|p| (c, p)))
+            {
+                Some((c, page)) => {
+                    report(
+                        "term_to_chat",
+                        json!({"ms": ms(self.started), "chat": c.chat}),
+                    );
+                    page.island.post(&env.to_page_script());
+                }
+                None => {
+                    report(
+                        "term_to_chat",
+                        json!({"ms": ms(self.started), "chat": null}),
+                    );
+                    self.status = lang::say(
+                        "açık sohbet yok: satırlar bir sohbete gitmedi",
+                        "no chat is open: the lines went to no chat",
+                    )
+                    .into();
+                    cx.notify();
+                }
+            }
         }
     }
 

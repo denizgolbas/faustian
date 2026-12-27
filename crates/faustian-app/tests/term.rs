@@ -14,8 +14,8 @@
 //! a signed-out account's card (`term-6-first-screen.png`, `term-7-accounts-card.png`), with one
 //! tab and with three (`term-8-one-tab.png`, `term-9-three-tabs.png`), and asking before a tab
 //! where a program runs is closed (`term-10-close-asks.png`), and "Giriş yap" without Claude
-//! Code (`term-11-no-claude.png`), and a tab whose program ended with an error
-//! (`term-12-tab-failed.png`).
+//! Code (`term-11-no-claude.png`), a tab whose program ended with an error
+//! (`term-12-tab-failed.png`), and its lines in a chat's message box (`term-13-to-agent.png`).
 
 #![cfg(target_os = "macos")]
 
@@ -189,6 +189,21 @@ fn plain_prompt(d: &Driven) -> Result<(), String> {
 /// it and the drawer (when open) at the bottom; saved as `name` when `FAUSTIAN_LOOK_DIR` is set.
 /// Checks that the drawer drew something.
 fn look(d: &Driven, dir: &std::path::Path, name: &str, drawer: bool) -> Result<(), String> {
+    look_in(d, dir, name, drawer, false)
+}
+
+/// [`look`] with the shown chat's island laid over the shell page, where the window put it.
+fn look_with_chat(d: &Driven, dir: &std::path::Path, name: &str) -> Result<(), String> {
+    look_in(d, dir, name, true, true)
+}
+
+fn look_in(
+    d: &Driven,
+    dir: &std::path::Path,
+    name: &str,
+    drawer: bool,
+    chat: bool,
+) -> Result<(), String> {
     let stem = name.trim_end_matches(".png");
     let pic = |island: Option<&str>, file: String| -> Result<RgbaImage, String> {
         let path = dir.join(file);
@@ -203,7 +218,32 @@ fn look(d: &Driven, dir: &std::path::Path, name: &str, drawer: bool) -> Result<(
             .map_err(|e| format!("{path:?}: {e}"))?
             .to_rgba8())
     };
-    let shell = pic(Some("shell"), format!("{stem}-shell.png"))?;
+    let mut shell = pic(Some("shell"), format!("{stem}-shell.png"))?;
+    if chat {
+        let path = dir.join(format!("{stem}-chat.png"));
+        let got = d.call(
+            "island.snapshot",
+            json!({"island": "chat", "path": path, "timeout_ms": WAIT_MS}),
+        )?;
+        let place: Vec<f64> = got["place"]
+            .as_array()
+            .and_then(|p| p.iter().map(Value::as_f64).collect())
+            .ok_or_else(|| format!("the chat has no place: {got}"))?;
+        let css = d.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return window.innerWidth;"}),
+        )?;
+        let scale = f64::from(shell.width()) / css.as_f64().ok_or("the shell has no width")?;
+        let c = image::open(&path)
+            .map_err(|e| format!("{path:?}: {e}"))?
+            .to_rgba8();
+        imageops::overlay(
+            &mut shell,
+            &c,
+            (place[0] * scale) as i64,
+            (place[1] * scale) as i64,
+        );
+    }
     let term = if drawer {
         // A hidden page gets no animation frames, and xterm.js draws in one (the frame it
         // asked for first never comes): for its picture the test runs xterm.js's drawing step
@@ -446,6 +486,91 @@ fn the_drawer_lies_under_two_chats_side_by_side() {
             (place("chat")?, place("side")?, size("shell")?),
             (left, right, area),
             "closed, the chats are where they were"
+        );
+        Ok(())
+    });
+}
+
+/// "Hatayı ajana ver" in the band of a program that ended with an error: its last lines go, as
+/// a fenced block under a heading, into the message box of the chat in front, and nothing is
+/// sent: the user reads it and sends it. The home folder is said as `~`, and a secret-looking
+/// environment variable's value as its name.
+#[test]
+fn giving_the_error_to_an_agent_fills_the_chats_message_box_and_sends_nothing() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let mut env = quiet_shell(&s);
+    let token = "zz-not-a-real-token-4711";
+    env.push(("DEMO_API_TOKEN", token.into()));
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        new_chat(d)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        plain_prompt(d)?;
+        run(
+            d,
+            "echo \"at $HOME/proj with $DEMO_API_TOKEN\"; printf 'make: *** Error 2\\n'; exit 3",
+        )?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "term", "timeout_ms": WAIT_MS,
+                   "until": "return document.getElementById('err').hidden ? null : true;"}),
+        )?;
+        assert_eq!(
+            in_term(d, "return document.getElementById('toagent').textContent;")?,
+            json!("Hatayı ajana ver")
+        );
+        let chat = |js: &str| d.call("island.eval", json!({"island": "chat", "js": js}));
+        let sent = "return document.querySelectorAll('.user').length;";
+        assert_eq!(chat(sent)?, json!(0));
+        let t = d.last_seq()?;
+        in_term(
+            d,
+            "document.getElementById('toagent').click(); return true;",
+        )?;
+        let to = d.call(
+            "wait_for",
+            json!({"cond": {"event": "term_to_chat", "after": t}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert!(
+            to["event"]["data"]["chat"].is_string(),
+            "to the chat in front: {to}"
+        );
+        let got = d.call(
+            "island.wait_for",
+            json!({"island": "chat", "timeout_ms": WAIT_MS,
+                   "until": "const v = document.getElementById('input').value; \
+                             return v.includes('make: *** Error 2') ? v : null;"}),
+        )?;
+        let text = got["text"].as_str().unwrap_or_default().to_string();
+        assert!(
+            text.contains("sh terminalinin son satırları:\n```\n"),
+            "{text}"
+        );
+        assert!(text.contains("at ~/proj with $DEMO_API_TOKEN"), "{text}");
+        assert!(text.trim_end().ends_with("```"), "{text}");
+        assert!(
+            !text.contains("Enter'a bas"),
+            "the page's own line is not given: {text}"
+        );
+        let real_home = s.dir.path().to_string_lossy().to_string();
+        assert!(
+            !text.contains(token) && !text.contains(&real_home),
+            "{text}"
+        );
+        look_with_chat(d, &dir, "term-13-to-agent.png")?;
+        // In the message box, not sent: the user sends it.
+        assert_eq!(chat(sent)?, json!(0), "nothing is sent by itself");
+        assert_eq!(
+            chat("return document.getElementById('input').value.includes('Error 2');")?,
+            json!(true)
         );
         Ok(())
     });

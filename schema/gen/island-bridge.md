@@ -109,6 +109,7 @@ Automation builds only: `test` (plan §4.1: the test probe is injected only in a
 | `term.input` | p2h |  | `TermInput` |  | 1048576 |  | What the user typed or pasted, as the terminal's program reads it. Never an answer to a terminal query: only the hub answers those. |
 | `term.resize` | p2h |  | `TermSize` |  | 1048576 |  | The page's emulator fits a new size (cells). |
 | `term.restart` | p2h |  | `Empty` |  | 1048576 |  | The program ended and the user asked for a new terminal. |
+| `term.toChat` | p2h |  | `TermText` |  | 1048576 |  | Give the error to an agent: the selected lines, or the last 100, as a fenced block with a heading. The host puts it in the message box of the chat in front (chat.insert), with no full home path and no secret-looking environment value; nothing is sent by itself. |
 | `term.rerun` | p2h |  | `Empty` |  | 1048576 |  | The shown terminal's program ended with an error and the user asked to run it again (Run again): the hub's term.rerun starts it in the same tab. |
 | `term.tabs` | h2p |  | `TermTabs` |  | 1048576 |  | The drawer's tabs: the terminals it can show, in the hub's order, and the shown one. |
 | `term.pick` | p2h |  | `TermPick` |  | 1048576 |  | The user picked a tab: the drawer shows that terminal. |

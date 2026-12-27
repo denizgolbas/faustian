@@ -121,6 +121,7 @@
     { "t": "term.input", "dir": "p2h", "body": "TermInput", "description": "What the user typed or pasted, as the terminal's program reads it. Never an answer to a terminal query: only the hub answers those." },
     { "t": "term.resize", "dir": "p2h", "body": "TermSize", "description": "The page's emulator fits a new size (cells)." },
     { "t": "term.restart", "dir": "p2h", "body": "Empty", "description": "The program ended and the user asked for a new terminal." },
+    { "t": "term.toChat", "dir": "p2h", "body": "TermText", "description": "Give the error to an agent: the selected lines, or the last 100, as a fenced block with a heading. The host puts it in the message box of the chat in front (chat.insert), with no full home path and no secret-looking environment value; nothing is sent by itself." },
     { "t": "term.rerun", "dir": "p2h", "body": "Empty", "description": "The shown terminal's program ended with an error and the user asked to run it again (Run again): the hub's term.rerun starts it in the same tab." },
     { "t": "term.tabs", "dir": "h2p", "body": "TermTabs", "description": "The drawer's tabs: the terminals it can show, in the hub's order, and the shown one." },
     { "t": "term.pick", "dir": "p2h", "body": "TermPick", "description": "The user picked a tab: the drawer shows that terminal." },
@@ -615,6 +616,11 @@
         "ended": { "type": "boolean", "description": "Its program ended." },
         "failed": { "type": "boolean", "description": "Its program ended with an error: a code other than 0 or a signal, not closed by the user. Absent otherwise." }
       }
+    },
+    "TermText": {
+      "type": "object",
+      "required": ["text"],
+      "properties": { "text": { "type": "string", "maxLength": 131072 } }
     },
     "TermPick": {
       "type": "object",

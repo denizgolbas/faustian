@@ -575,6 +575,10 @@ fn the_terminal_island_sends_only_its_own_messages() {
         env("term.resize", json!({"cols": 120, "rows": 30})),
         env("term.restart", json!({})),
         env("term.rerun", json!({})),
+        env(
+            "term.toChat",
+            json!({"text": "sh terminalinin son satırları:\n```\nx\n```\n"}),
+        ),
         env("term.pick", json!({"term": "t2"})),
         env("term.new", json!({})),
         env("term.close", json!({"term": "t2"})),
@@ -601,6 +605,12 @@ fn the_terminal_island_sends_only_its_own_messages() {
         );
     }
     let big = env("term.input", json!({"data": "x".repeat(65_537)}));
+    let long = env("term.toChat", json!({"text": "x".repeat(131_073)}));
+    assert_ne!(
+        check_page("term", false, &long),
+        Verdict::Ok,
+        "at most 128 KiB to a chat"
+    );
     assert_ne!(check_page("term", false, &big), Verdict::Ok);
     assert_ne!(
         check_page("term", false, &env("term.pick", json!({}))),

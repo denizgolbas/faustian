@@ -321,6 +321,58 @@ fn ended_badly(exit: &Value) -> bool {
         && (exit["code"].as_i64().is_some_and(|c| c != 0) || exit["signal"].is_string())
 }
 
+/// What the window gets for the message box of the chat in front ("Hatayı ajana ver"): v2's
+/// `chat.insert`, which the chat's page adds to its message box and never sends. Not the drawer's.
+pub const TO_CHAT: &str = "chat.insert";
+
+/// A terminal's lines as they may go to a chat: the home folder's full path said as `~`, and
+/// the value of each environment variable whose name looks secret (a token, key, secret,
+/// password, credential) said as its name, `$NAME`.
+fn for_a_chat(text: &str, home: &str, env: impl Iterator<Item = (String, String)>) -> String {
+    let mut text = text.to_string();
+    let secret = |name: &str| {
+        let n = name.to_ascii_uppercase();
+        [
+            "TOKEN",
+            "KEY",
+            "SECRET",
+            "PASSWORD",
+            "PASSWD",
+            "CREDENTIAL",
+            "AUTH",
+        ]
+        .iter()
+        .any(|w| n.contains(w))
+    };
+    let mut values: Vec<(String, String)> = env
+        .filter(|(name, value)| secret(name) && value.chars().count() >= 8)
+        .collect();
+    // The longest first: a value inside another is not said half.
+    values.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
+    for (name, value) in values {
+        text = text.replace(&value, &format!("${name}"));
+    }
+    let home = home.trim_end_matches(['/', '\\']);
+    if home.len() <= 1 {
+        return text;
+    }
+    // Only the folder itself: `/home/ad` in `/home/ad/x` and `/home/ad`, not in `/home/adam`.
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find(home) {
+        let after = &rest[at + home.len()..];
+        let whole = after
+            .chars()
+            .next()
+            .is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.')));
+        out.push_str(&rest[..at]);
+        out.push_str(if whole { "~" } else { home });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The first tab of a `term.list` answer ([`tabs`]) other than `but`: what the drawer shows
 /// after the shown tab was closed.
 fn first_tab(list: &Value, but: &str) -> Option<String> {
@@ -462,6 +514,17 @@ pub async fn run(
                                 let _ = app.hub().call_raw("term.close", json!({ "term": t })).await;
                             }
                             show = Some(Show::Again);
+                        }
+                        "term.toChat" => {
+                            if let Some(text) = b["text"].as_str() {
+                                let home = std::env::var("HOME")
+                                    .or_else(|_| std::env::var("USERPROFILE"))
+                                    .unwrap_or_default();
+                                let text = for_a_chat(text, &home, std::env::vars());
+                                if !send(vec![Envelope::event(TO_CHAT, Some(json!({ "text": text })))]) {
+                                    break;
+                                }
+                            }
                         }
                         "term.rerun" => {
                             if let Some((t, _)) = &term {
@@ -754,6 +817,35 @@ mod tests {
         assert_eq!(first_tab(&json!({"terms": []}), "t1"), None);
     }
 
+    /// A terminal's lines on their way to a chat: the home folder's full path is said as `~`
+    /// (only the folder itself, not a longer name that begins with it), and a secret-looking
+    /// variable's value as its name, the longest value first; a short or plain one stays.
+    #[test]
+    fn lines_for_a_chat_say_no_home_and_no_secret() {
+        let env = || {
+            [
+                ("DEMO_API_TOKEN", "zz-not-a-real-token-4711"),
+                ("GH_TOKEN_PART", "zz-not-a"),
+                ("PASSWORD", "short"),
+                ("EDITOR", "zz-not-a-real-token-4711-editor"),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+        };
+        let text = "at /home/ad/proj and /home/ad, not /home/adam\n\
+                    token zz-not-a-real-token-4711 password short";
+        assert_eq!(
+            for_a_chat(text, "/home/ad/", env()),
+            "at ~/proj and ~, not /home/adam\ntoken $DEMO_API_TOKEN password short"
+        );
+        assert_eq!(for_a_chat("a / b", "/", env()), "a / b", "no home to say");
+        assert_eq!(
+            for_a_chat(r"C:\Users\ad\x", r"C:\Users\ad", env()),
+            r"~\x",
+            "Windows"
+        );
+    }
+
     /// Closing a tab asks only while another program than the terminal's own runs in it, as
     /// the hub says just now, naming it when the hub does; where the hub does not say (Windows)
     /// or could not be asked, it asks; an ended one, or one the hub no longer has, closes.
@@ -976,6 +1068,10 @@ mod tests {
             "The process exited with code ${c}.",
             "rerun: \"Yeniden çalıştır\"",
             "rerun: \"Run again\"",
+            "toAgent: \"Hatayı ajana ver\"",
+            "toAgent: \"Give the error to an agent\"",
+            "terminalinin son satırları:",
+            "Last lines of the ${t} terminal:",
         ] {
             assert!(js.contains(w), "{w}");
         }
