@@ -1,6 +1,7 @@
 //! `oracle run` on a developer's machine never runs the v2 files the rules keep to CI
-//! (`cli.test.js`, `device-shims.test.js`, `mac-update.test.js`), even when one is named: it is
-//! in transit, says why, and its test never starts. In CI it runs.
+//! (`cli.test.js`, `device-shims.test.js`, `mac-update.test.js`), even when one is named, and
+//! however it is named: it is in transit, says why, and its test never starts. Only GitHub
+//! Actions (`GITHUB_ACTIONS=true`) runs it; `CI=true` alone does not.
 
 #[cfg(unix)]
 mod common;
@@ -35,23 +36,30 @@ mod on_unix {
         let src = marking(&mark);
         let extra = [("cli.test.js", src.as_str())];
 
-        let here = [("CI", ""), ("GITHUB_ACTIONS", "")];
-        let (_, r, all) =
-            run_with_output("cionly-here", "node", "cli.test.js", None, &extra, &here);
-        let f = &r.files[0];
-        assert_eq!(
-            (f.status, f.passed, f.hub_spawns),
-            (Status::Transit, 0, 0),
-            "{f:?}"
-        );
-        assert!(
-            f.note
-                .as_deref()
-                .is_some_and(|n| n.contains("not run outside CI")),
-            "{f:?}"
-        );
-        assert!(all.contains("not run here: test/cli.test.js"), "{all}");
-        assert!(!mark.exists(), "the file was run outside CI");
+        // `CI` alone is not CI (other tools set it on a developer's machine), and the file is
+        // held by its name however it is written.
+        let here = [("CI", "true"), ("GITHUB_ACTIONS", "")];
+        for (n, named) in ["cli.test.js", "./test/cli.test.js", "test//cli.test.js"]
+            .into_iter()
+            .enumerate()
+        {
+            let tag = format!("cionly-here{n}");
+            let (_, r, all) = run_with_output(&tag, "node", named, None, &extra, &here);
+            let f = &r.files[0];
+            assert_eq!(
+                (f.status, f.passed, f.hub_spawns),
+                (Status::Transit, 0, 0),
+                "{named}: {f:?}"
+            );
+            assert!(
+                f.note
+                    .as_deref()
+                    .is_some_and(|n| n.contains("not run outside CI")),
+                "{named}: {f:?}"
+            );
+            assert!(all.contains("oracle: not run here: "), "{named}: {all}");
+            assert!(!mark.exists(), "{named} was run outside CI");
+        }
 
         let (_, r) = run_with(
             "cionly-ci",
@@ -59,7 +67,7 @@ mod on_unix {
             "cli.test.js",
             None,
             &extra,
-            &[("CI", "true")],
+            &[("GITHUB_ACTIONS", "true")],
         );
         assert_eq!(r.files[0].passed, 1, "{:?}", r.files[0]);
         assert!(mark.exists(), "CI runs it");
