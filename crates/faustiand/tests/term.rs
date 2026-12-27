@@ -329,3 +329,67 @@ async fn on_a_framed_connection_the_output_comes_as_binary_frames() {
         .unwrap();
     stop(app, &root).await;
 }
+
+/// The window closes with a shell open in the drawer: the hub stays (past its idle time, and
+/// `hub.stop {ifIdle}` says no), so the shell lives on. Once the terminal ends, the hub stops
+/// when idle as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_running_terminal_keeps_the_hub_until_it_ends() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut o = HubOpts::new(root.clone(), "faustian-app").may_start(true);
+    o.link.role = Role::Ui;
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .arg("--idle-ms")
+            .arg("300")
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    let app = HubClient::connect(o).await.unwrap();
+    let hub_pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
+    let term = opened["term"].as_str().unwrap().to_string();
+    let r = app
+        .call_raw("hub.stop", json!({"ifIdle": true}))
+        .await
+        .unwrap();
+    assert_eq!(r["stopping"], false, "{r}");
+    assert_eq!(r["terminals"], 1, "{r}");
+    app.close().await;
+    drop(app);
+
+    // sleep-ok: negative check: the hub must outlive its 300 ms idle time with no client
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(
+        pid_alive(hub_pid),
+        "the hub stopped with a terminal running"
+    );
+
+    // The app comes back (without starting a hub) and closes the terminal, then goes.
+    let mut o = HubOpts::new(root.clone(), "faustian-app");
+    o.link.role = Role::Ui;
+    let back = HubClient::connect(o).await.unwrap();
+    assert_eq!(
+        back.call_raw("term.list", json!({})).await.unwrap()["terms"][0]["term"],
+        term.as_str()
+    );
+    back.call_raw("term.close", json!({"term": term}))
+        .await
+        .unwrap();
+    back.close().await;
+    drop(back);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(hub_pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub stops when idle once its terminal ended");
+}

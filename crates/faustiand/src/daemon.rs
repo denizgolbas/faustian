@@ -1,6 +1,6 @@
 //! The hub's life: begin (lock, `hub.json` starting), cookie, listen, `ready`, serve until
-//! `hub.stop`, a signal, or idle (no client connected and no agent at work for the idle time:
-//! idle chats do not keep it), then stop: every agent is shut down (stdin closed, then killed
+//! `hub.stop`, a signal, or idle (no client connected, no agent at work and no terminal running
+//! for the idle time: idle chats do not keep it), then stop: every agent is shut down (stdin closed, then killed
 //! with what it started).
 
 use crate::hub::{Hub, Say};
@@ -238,7 +238,8 @@ async fn wait_for_stop(
         {
             setup_due = Some(now + every);
         }
-        let quiet = server.conns().is_empty() && ops.working_count() == 0;
+        let quiet =
+            server.conns().is_empty() && ops.working_count() == 0 && ops.terminals_running() == 0;
         if !quiet {
             quiet_since = None;
         } else if quiet_since.is_none() {
@@ -269,7 +270,10 @@ async fn wait_for_stop(
                 ops.setup_seen();
             }
             _ = sleep_until(idle_due.unwrap_or_else(far)), if idle_due.is_some() => {
-                if server.conns().is_empty() && ops.working_count() == 0 {
+                if server.conns().is_empty()
+                    && ops.working_count() == 0
+                    && ops.terminals_running() == 0
+                {
                     ops.save_dirty();
                     return "idle";
                 }
