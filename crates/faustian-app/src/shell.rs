@@ -84,6 +84,9 @@ pub fn asset(path: &str) -> Option<Asset> {
         // The projects and their work items beside the rail.
         "/shell/projects.js" => (JS, include_bytes!("../assets/shell/projects.js")),
         "/shell/projects.css" => (CSS, include_bytes!("../assets/shell/projects.css")),
+        // Bekleyenler beside the rail (⌘I): the permission questions the chats wait on.
+        "/shell/pending.js" => (JS, include_bytes!("../assets/shell/pending.js")),
+        "/shell/pending.css" => (CSS, include_bytes!("../assets/shell/pending.css")),
         // The accounts beside the rail, and "Hesap ekle".
         "/shell/accounts.js" => (JS, include_bytes!("../assets/shell/accounts.js")),
         "/shell/accounts.css" => (CSS, include_bytes!("../assets/shell/accounts.css")),

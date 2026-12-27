@@ -33,6 +33,8 @@
 //   while it is there: its command lines are Tab stops, and one that has focus is selected, to
 //   be copied.
 // - An alert line at the page's foot (a refused call) is closed with Escape.
+// - Bekleyenler (the app's pending.js, ⌘I) is the `head` part beside the list: the window enters
+//   that part for ⌘I, where the page has put focus on its queue.
 // - ⌘⌥J (the key table's `chat.search`) comes the same way, as msg: {search: true}: focus goes
 //   to the search box that is shown.
 // - ⌘1…⌘9 (the key table's `agent.goto`) come from the host as shell.pageMsg {page: "focus",
@@ -43,7 +45,7 @@
   // The agents view's columns, and the history view's.
   const PARTS = {
     inbox: "#root aside.panel.inbox, #root aside.panel.hs-list",
-    head: "#root section.panel.chat .chead, #root section.panel.chat > .none.fa-signin, #root section.panel.hs-cen",
+    head: "#root section.panel.chat .chead, #root section.panel.chat > .none.fa-signin, #root section.panel.hs-cen, #root section.panel.fa-wq",
     ctx: "#root aside.panel.ctxp, #root aside.panel.hs-rp",
   };
   F.start({ reserved: [] }, { escape: false, parts: PARTS });

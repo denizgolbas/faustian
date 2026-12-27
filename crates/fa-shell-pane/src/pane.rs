@@ -167,6 +167,11 @@ enum Waiting {
         dialog: bool,
     },
     Close(String),
+    /// An answer given in Bekleyenler: its chat and its question's item.
+    Decide {
+        chat: String,
+        item: String,
+    },
     Forget(String),
     Rename {
         chat: String,
@@ -923,6 +928,12 @@ impl ShellPane {
             out.extend(self.read_reach());
             out.extend(self.read_accounts_again());
         }
+        // Bekleyenler opens without what its last refused answer said; its list is the chats'
+        // rows, nothing to read.
+        if route == Route::Pending && opened {
+            self.shell.pending.note = None;
+            out = self.state().into_iter().collect();
+        }
         // The review reads what each open chat changed, the ones that did something since.
         if route == Route::Review {
             out.extend(self.read_reviews());
@@ -1364,6 +1375,29 @@ impl ShellPane {
                 json!({ "chat": chat }),
                 Waiting::Stop(chat.clone()),
             )],
+            // Bekleyenler's answer: its row says it is on its way and waits (pressed again, it is
+            // not sent twice) until the hub's chats list no longer has the question open.
+            Ask::Decide { chat, item, option } => {
+                let view = &mut self.shell.pending;
+                if view.writing.contains(&item) {
+                    return vec![];
+                }
+                view.writing.push(item.clone());
+                if view
+                    .note
+                    .as_ref()
+                    .is_some_and(|n| n["item"] == item.as_str())
+                {
+                    view.note = None;
+                }
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "permission.answer",
+                    json!({ "chat": chat, "item": item, "option": option }),
+                    Waiting::Decide { chat, item },
+                ));
+                out
+            }
             Ask::Flag { chat, flag, on } => self.flag(&chat, flag, on),
             Ask::TeamOff(chat) => vec![self.call(
                 "chat.team",
@@ -2683,6 +2717,20 @@ impl ShellPane {
                         vec![called("chat.stop", &key_in(&v, &chat), None)]
                     }
                     (Waiting::Stop(chat), Err(e)) => vec![called("chat.stop", &chat, Some(e))],
+                    // Answered: the row goes with the hub's next chats list (the question is no
+                    // longer open in it), not before.
+                    (Waiting::Decide { chat, .. }, Ok(v)) => {
+                        vec![called("permission.answer", &key_in(&v, &chat), None)]
+                    }
+                    // Refused: the row can be answered again, with why under it.
+                    (Waiting::Decide { chat, item }, Err(e)) => {
+                        let view = &mut self.shell.pending;
+                        view.writing.retain(|w| *w != item);
+                        view.note = Some(json!({ "item": item, "error": e }));
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.push(called("permission.answer", &chat, Some(e)));
+                        out
+                    }
                     (Waiting::Start { mut start, dialog }, result) => {
                         self.starting = false;
                         // In a new worktree the chat works in the hub's folder, not the one picked.
