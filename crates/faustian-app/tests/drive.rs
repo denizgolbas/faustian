@@ -4701,8 +4701,8 @@ fn a_sign_in_in_a_terminal_turns_the_open_dialogs_sign_in_into_start() {
     r.end(steps, "quit");
 }
 
-/// The new agent dialog's "Ekip" is off when it opens, and says what it gives: "Ekibe kat: bu
-/// ajan ekibin işinden sayılır; ekip ajanları ona sormadan yazabilir." Turned on, the agent
+/// The new agent dialog's "Ekip" is off when it opens, and says what it gives: "Açıkken bu ajan
+/// ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. …" Turned on, the agent
 /// starts with its team (`agent.start {team: true}`): it has the team's tools (the stand-in's
 /// "team-tools" lists them). A picture of the dialog goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
@@ -4730,7 +4730,7 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
         assert_eq!(team["on"], "false", "{team}");
         assert!(
             team["text"].as_str().unwrap_or_default().contains(
-                "Ekibe kat: bu ajan ekibin işinden sayılır; ekip ajanları ona sormadan yazabilir."
+                "Açıkken bu ajan ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. Kapalıyken yalnız aynı klasördeki ve kendi başlattığı ajanlarla konuşur; ötekiler için Ayarlar'daki seçim geçer."
             ),
             "{team}"
         );
@@ -6025,6 +6025,324 @@ fn a_draft_comes_back_after_the_app_was_killed() {
         Ok(())
     })();
     again.end(steps, "quit");
+}
+
+/// b3's reach question as the page draws it (the pane gives it its words: fa_chat_pane::reach):
+/// what the other agent wants is the card's head, a message's words in its box, its three
+/// answers with their letters; once closed with no answer, why, and no buttons.
+#[test]
+fn a_reach_question_is_drawn_with_its_own_head_and_answers() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        r.call(
+            "island.eval",
+            json!({"js": "window.addEventListener('message', (e) => { \
+                if (e.data && e.data.type === 'update') window.faLast = e.data; }); return true;"}),
+        )?;
+        send(&r, "merhaba")?;
+        drawn(&r, "echo: merhaba")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 20000}),
+        )?;
+        let card = |state: &str, decision: &str| {
+            json!({"id": "reach-1", "n": 99, "rev": 0, "kind": "permission", "code": "reach_ask",
+                "ask": "Sohbet 1 bu sohbete mesaj göndermek istiyor.", "title": "",
+                "detail": "Testleri koştur…", "state": state, "decision": decision,
+                "options": [
+                    {"id": "allow_hour", "kind": "allow_once", "label": "1 saat izin ver"},
+                    {"id": "allow_always", "kind": "allow_always", "label": "Her zaman izin ver"},
+                    {"id": "reject", "kind": "reject_once", "label": "Reddet"}]})
+        };
+        let show = |item: Value| -> Result<Value, String> {
+            let js = format!(
+                "const u = window.faLast, item = {item}; \
+                 const order = u.order.includes(item.id) ? u.order : [...u.order, item.id]; \
+                 window.dispatchEvent(new MessageEvent('message', \
+                   {{ data: {{ ...u, full: false, order, items: [item] }} }})); \
+                 const c = document.querySelector('#log > [data-id=\"reach-1\"] .perm'); \
+                 return JSON.stringify(c ? {{ head: c.querySelector('.head .sum').textContent, \
+                   why: !!c.querySelector('.why'), io: c.querySelector('.io') ? c.querySelector('.io').textContent : '', \
+                   buttons: [...c.querySelectorAll('.btns button')].map((b) => b.textContent), \
+                   dec: (c.querySelector('.dec') || {{}}).textContent || '' }} : null);"
+            );
+            let got = r.call("island.eval", json!({ "js": js }))?;
+            serde_json::from_str(got.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {got}"))
+        };
+        let open = show(card("open", ""))?;
+        assert_eq!(
+            open["head"], "Sohbet 1 bu sohbete mesaj göndermek istiyor.",
+            "{open}"
+        );
+        assert_eq!(open["why"], false, "{open}");
+        assert!(
+            open["io"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Testleri koştur…"),
+            "{open}"
+        );
+        assert_eq!(
+            open["buttons"],
+            json!(["1 saat izin verY", "Her zaman izin verA", "ReddetN"]),
+            "{open}"
+        );
+        let closed = show(card("expired", "Reddedildi (cevap gelmedi)"))?;
+        assert_eq!(closed["buttons"], json!([]), "{closed}");
+        assert_eq!(
+            closed["dec"], "Karar: Reddedildi (cevap gelmedi)",
+            "{closed}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The hub's page of `chat` (its last 200 items) once `want` holds for it, within 20 s.
+fn hub_page_until(
+    rt: &tokio::runtime::Runtime,
+    hub: &faustian_hub_client::HubClient,
+    chat: &str,
+    want: impl Fn(&Value) -> bool,
+) -> Result<Value, String> {
+    rt.block_on(async {
+        let mut check = tokio::time::interval(Duration::from_millis(100));
+        let mut last = Value::Null;
+        let got = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                check.tick().await;
+                let p = hub
+                    .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+                    .await
+                    .map_err(|e| format!("chat.page: {e}"))?;
+                if want(&p) {
+                    return Ok(p);
+                }
+                last = p;
+            }
+        })
+        .await;
+        got.unwrap_or_else(|_| Err(format!("not in time; {chat}'s page: {last}")))
+    })
+}
+
+fn hub_items(p: &Value) -> Vec<Value> {
+    p["items"].as_array().cloned().unwrap_or_default()
+}
+
+/// Waits for the answer of the stand-in in `chat` to `prompt`, sent to it (the chat idle again,
+/// its echo there); that answer.
+fn hub_turn_answer(
+    rt: &tokio::runtime::Runtime,
+    hub: &faustian_hub_client::HubClient,
+    chat: &str,
+    prompt: &str,
+) -> Result<String, String> {
+    let echo = format!("echo: {prompt}");
+    let is =
+        |i: &Value| i["kind"] == "agent" && i["text"].as_str().unwrap_or("").starts_with(&echo);
+    let p = hub_page_until(rt, hub, chat, |p| {
+        p["meta"]["state"] == "idle" && hub_items(p).iter().any(is)
+    })?;
+    Ok(hub_items(&p).iter().rev().find(|i| is(i)).unwrap()["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string())
+}
+
+/// An agent on a work of its own (`team`, in its own folder), started through the hub and not
+/// shown; its chat's key once it has answered its first prompt.
+fn team_agent(
+    s: &Scratch,
+    rt: &tokio::runtime::Runtime,
+    hub: &faustian_hub_client::HubClient,
+    account: &str,
+) -> Result<String, String> {
+    let folder = s.dir.path().join("team");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let started = rt
+        .block_on(hub.call_raw(
+            "agent.start",
+            json!({"account": account, "folder": folder.display().to_string(),
+                "prompt": "merhaba", "team": true}),
+        ))
+        .map_err(|e| format!("agent.start: {e}"))?;
+    let a = started["chat"].as_str().unwrap_or_default().to_string();
+    hub_page_until(rt, hub, &a, |p| {
+        p["meta"]["state"] == "idle"
+            && hub_items(p)
+                .iter()
+                .any(|i| i["kind"] == "agent" && i["text"] == "echo: merhaba")
+    })?;
+    Ok(a)
+}
+
+/// The reach card in the chat in front as it is drawn: its head, its buttons (their options)
+/// and its decision line; null while there is none.
+const REACH_CARD_JS: &str = "const c = document.querySelector('#log .perm'); \
+    return JSON.stringify(c ? { head: c.querySelector('.head .sum').textContent, \
+      options: [...c.querySelectorAll('.btns button')].map((b) => b.dataset.option), \
+      dec: (c.querySelector('.dec') || {}).textContent || '' } : null);";
+
+fn reach_card(r: &Run) -> Result<Value, String> {
+    let got = r.call("island.eval", json!({ "js": REACH_CARD_JS }))?;
+    serde_json::from_str(got.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {got}"))
+}
+
+/// The reach card in the chat in front once it is answered (its buttons gone, a decision
+/// line under it), as [`reach_card`] gives it.
+fn reach_card_decided(r: &Run) -> Result<Value, String> {
+    let until = "const c = document.querySelector('#log .perm'); \
+        return c && c.querySelector('.dec') && !c.querySelector('.btns button') || null;";
+    if let Err(e) = r.call(
+        "island.wait_for",
+        json!({"selector": "#log", "until": until, "timeout_ms": 20000}),
+    ) {
+        return Err(format!("the card is not answered: {e}; {}", reach_card(r)?));
+    }
+    reach_card(r)
+}
+
+/// A real hub's reach card (g19yb1): an agent on its own work that would send a message to a
+/// chat not on it asks there, on the chat's page. "1 saat izin ver" lets the message go; "Reddet"
+/// in another chat keeps it from going, and the agent is told no.
+#[test]
+fn an_agent_reaching_a_chat_outside_its_work_is_let_or_refused_on_that_chats_card() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let b = open_chat(&r)?;
+        let hub = s.client(&rt);
+        let a = team_agent(&s, &rt, &hub, &account)?;
+
+        // A would send B a message: B, in front, asks with its card.
+        let to_b = format!(
+            "team-call send_message {}",
+            json!({"chat": b, "text": "selam b"})
+        );
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": to_b})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm .btns button[data-option=allow_hour]",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no card in B: {e}"))?;
+        let card = reach_card(&r)?;
+        assert!(
+            card["head"]
+                .as_str()
+                .unwrap_or("")
+                .ends_with(" bu sohbete mesaj göndermek istiyor."),
+            "{card}"
+        );
+        assert_eq!(
+            card["options"],
+            json!(["allow_hour", "allow_always", "reject"]),
+            "{card}"
+        );
+        r.call(
+            "island.click",
+            json!({"selector": "#log .perm .btns button[data-option=allow_hour]"}),
+        )?;
+        // The message goes: B has it, from A.
+        hub_page_until(&rt, &hub, &b, |p| {
+            hub_items(p)
+                .iter()
+                .any(|i| i["kind"] == "user" && i["text"] == "selam b")
+        })?;
+        let answer = hub_turn_answer(&rt, &hub, &a, &to_b)?;
+        assert!(!answer.contains("refused"), "{answer}");
+        let card = reach_card_decided(&r)?;
+        assert_eq!(card["dec"], "Karar: 1 saat izin ver", "{card}");
+
+        // A would send C a message: "Reddet" keeps it from going.
+        let c = open_chat(&r)?;
+        let to_c = format!(
+            "team-call send_message {}",
+            json!({"chat": c, "text": "selam c"})
+        );
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": to_c})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm .btns button[data-option=reject]",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no card in C: {e}"))?;
+        r.call(
+            "island.click",
+            json!({"selector": "#log .perm .btns button[data-option=reject]"}),
+        )?;
+        let answer = hub_turn_answer(&rt, &hub, &a, &to_c)?;
+        assert!(answer.contains("refused: reach_denied: "), "{answer}");
+        let p = hub_page_until(&rt, &hub, &c, |_| true)?;
+        assert!(
+            !hub_items(&p)
+                .iter()
+                .any(|i| i["kind"] == "user" && i["text"] == "selam c"),
+            "nothing went to C: {p}"
+        );
+        let card = reach_card_decided(&r)?;
+        assert_eq!(card["dec"], "Karar: Reddet", "{card}");
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A real hub's reach card left unanswered closes on the chat's page with no buttons, saying
+/// why; the agent is told no.
+#[test]
+fn a_reach_card_left_unanswered_is_drawn_closed_with_no_buttons() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "1")]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let b = open_chat(&r)?;
+        let hub = s.client(&rt);
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        let to_b = format!(
+            "team-call send_message {}",
+            json!({"chat": b, "text": "selam b"})
+        );
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": to_b})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        let answer = hub_turn_answer(&rt, &hub, &a, &to_b)?;
+        assert!(answer.contains("refused: reach_no_answer: "), "{answer}");
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm .dec", "text": "Reddedildi (cevap gelmedi)",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no closed card in B: {e}"))?;
+        let card = reach_card(&r)?;
+        assert_eq!(card["options"], json!([]), "{card}");
+        assert_eq!(card["dec"], "Karar: Reddedildi (cevap gelmedi)", "{card}");
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
 }
 
 /// A chat whose agent is at work: a slow answer (the stand-in streams it for 30 s) under way.
@@ -7888,36 +8206,60 @@ fn two_chats_are_shown_side_by_side() {
                 "timeout_ms": 10000}),
         )?;
 
-        // And again: its "Odakta aç" shows it alone, in the shown one's place.
+        // And again: its "Odakta aç" shows it alone (focus): the two change places, the layout
+        // is focus and the other is not drawn; ⌥⌘1 the grid again, and the other's "Yan sohbeti
+        // kapat" leaves the shown one alone.
         let after = r.seq()?;
         r.call("key", json!({"keys": chord}))?;
         assert_eq!(r.event("chat_side", after)?["chat"], first.as_str());
         let after = r.seq()?;
         head("paneExpand")?;
-        r.event("chat_side", after)?;
-        // Both in one tick: the two change places, then the one beside goes.
-        let sides: Vec<Value> = r
-            .call("events", json!({}))?
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|e| e["seq"].as_u64().unwrap_or(0) > after && e["name"] == "chat_side")
-            .map(|e| e["data"].clone())
-            .collect();
-        assert_eq!(sides.len(), 2, "{sides:?}");
-        assert_eq!(sides[0]["swapped"], true, "{sides:?}");
-        assert!(sides[1]["chat"].is_null(), "{sides:?}");
+        let swapped = r.event("chat_side", after)?;
+        assert_eq!(swapped["swapped"], true, "{swapped}");
+        assert_eq!(r.event("pane_layout", after)?["layout"], "focus");
         drawn(&r, "echo: yandaki")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-panes .fa-pn[data-layout=\"focus\"]",
+                "timeout_ms": 10000}),
+        )?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm", "text": "Sohbet 1",
                 "timeout_ms": 10000}),
         )?;
+        let mut at = after;
+        loop {
+            let got = r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_slots", "after": at}, "timeout_ms": 20000}),
+            )?;
+            let slots = &got["event"]["data"]["slots"];
+            if !slots[0].is_null() && slots[1].is_null() {
+                break;
+            }
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+        }
+        assert!(place("side", "f").is_err(), "focus: the other not drawn");
+        let after = r.seq()?;
+        r.call(
+            "key",
+            json!({"keys": if cfg!(target_os = "macos") { "alt-cmd-1" } else { "alt-shift-1" }}),
+        )?;
+        assert_eq!(r.event("pane_layout", after)?["layout"], "grid");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-pane:not(.fa-focus) .pane-head .fa-paneClose",
+                "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        head("paneClose")?;
+        assert!(r.event("chat_side", after)?["chat"].is_null());
         whole_again(after)?;
         assert_eq!(place("chat", "4")?, alone);
 
         // Split again (Sohbet 1 shown, Sohbet 2 beside it): the bar's "Yığın" is the window's,
-        // which lays the stack out; the page shows the shown one alone, until ⌥⌘1.
+        // which tells the page: it draws the shown one large, the other as a strip, until ⌥⌘1.
         let after = r.seq()?;
         r.call("key", json!({"keys": chord}))?;
         assert_eq!(r.event("chat_side", after)?["chat"], second.as_str());
@@ -7937,8 +8279,8 @@ fn two_chats_are_shown_side_by_side() {
         assert_eq!(r.event("pane_layout", after)?["layout"], "stack");
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajanlar.ajan:not(.fa-panes) > .ctxp",
-                "timeout_ms": 10000}),
+            json!({"island": "shell", "selector": "#root .ajan.fa-panes .fa-pn[data-layout=\"stack\"] .fa-pn-strips .fa-strip",
+                "text": "Sohbet 2", "timeout_ms": 10000}),
         )?;
         let grid = if cfg!(target_os = "macos") {
             "alt-cmd-1"
@@ -8050,6 +8392,27 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
             }
             Ok(side)
         };
+        // The page's places for the panes after event `after`, once they are `n` and drawn
+        // (`Some`) or not as `shown` says, in order.
+        let laid = |after: u64, shown: &[bool]| -> Result<Vec<Value>, String> {
+            let mut at = after;
+            loop {
+                let got = r.call(
+                    "wait_for",
+                    json!({"cond": {"event": "chat_slots", "after": at}, "timeout_ms": 20000}),
+                )?;
+                let slots = got["event"]["data"]["slots"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                if slots.len() == shown.len()
+                    && slots.iter().zip(shown).all(|(s, on)| s.is_null() != *on)
+                {
+                    return Ok(slots);
+                }
+                at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+            }
+        };
         let c1 = chat(&r, "bir")?;
         let c2 = chat(&r, "iki")?;
         let c3 = chat(&r, "üç")?;
@@ -8063,7 +8426,15 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
         )?;
         r.event("chat_ready", after)?;
         drawn(&r, "echo: bir")?;
+        let after = r.seq()?;
         assert_eq!(split()?["panes"], json!([c1, c2, c3]));
+        // The page lays the three out, each under its head.
+        laid(after, &[true, true, true])?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-panes .fa-pn[data-layout=\"grid\"] .fa-pane:nth-child(3) .pane-head h2",
+                "text": "Sohbet 3", "timeout_ms": 20000}),
+        )?;
         let (a, b, c) = (
             place("chat", "1")?.ok_or("the shown one has no place")?,
             place("side", "1")?.ok_or("the second has no place")?,
@@ -8081,9 +8452,10 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
             )
             .map_err(|e| e.to_string())?;
         }
+        // The first two rows tall: its top the second's, its bottom the third's.
         assert_eq!(
-            a[3],
-            b[3] + c[3] + 8.0,
+            (a[1], a[1] + a[3]),
+            (b[1], c[1] + c[3]),
             "the shown one as tall as the two: {a:?} {b:?} {c:?}"
         );
         assert!(a[0] + a[2] <= b[0], "side by side: {a:?} {b:?}");
@@ -8129,22 +8501,22 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
         );
         drawn(&r, "echo: bir")?;
 
-        // ⌥⌘2, ⌥⌘3: the shown one alone at the slot; ⌥⌘1: the grid again.
-        let slot = r
-            .call("events", json!({}))?
-            .as_array()
-            .and_then(|e| {
-                e.iter()
-                    .rev()
-                    .find(|e| e["name"] == "chat_slot" && !e["data"]["slot"].is_null())
-                    .cloned()
-            })
-            .ok_or("no slot said")?;
-        let at = |k: &str| slot["data"]["slot"][k].as_f64().unwrap_or(-1.0);
-        let alone = [at("x"), at("y"), at("w"), at("h")];
-        for (keys, layout, step) in [
-            (chord("alt-cmd-2", "alt-shift-2"), "stack", "3"),
-            (chord("alt-cmd-3", "alt-shift-3"), "focus", "4"),
+        // ⌥⌘2, ⌥⌘3: the page draws the stack (the shown one large, the others as strips) and
+        // focus (the shown one alone): the shown one where it laid it, the others not drawn;
+        // ⌥⌘1: the grid again.
+        for (keys, layout, step, page) in [
+            (
+                chord("alt-cmd-2", "alt-shift-2"),
+                "stack",
+                "3",
+                ".fa-pn-strips .fa-strip",
+            ),
+            (
+                chord("alt-cmd-3", "alt-shift-3"),
+                "focus",
+                "4",
+                ".fa-pn-grid > .panel.chat",
+            ),
         ] {
             let after = r.seq()?;
             r.call("key", json!({"keys": keys}))?;
@@ -8154,16 +8526,33 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
                 (&json!(layout), &json!([c1, c2, c3])),
                 "{said}"
             );
+            let slots = laid(after, &[true, false, false])?;
+            let at = |k: &str| slots[0][k].as_f64().unwrap_or(-1.0);
+            let page_at = [at("x"), at("y"), at("w"), at("h")];
+            let drawn_in = r.call(
+                "island.eval",
+                json!({"island": "shell", "js": format!("return document.querySelectorAll('#root .ajan.fa-panes .fa-pn[data-layout=\"{layout}\"] {page}').length;")}),
+            )?;
+            assert_eq!(
+                drawn_in,
+                json!(if layout == "stack" { 2 } else { 1 }),
+                "{layout}: the page's own"
+            );
             assert_eq!(
                 place("chat", step)?,
-                Some(alone),
-                "{layout}: the shown one at the slot"
+                Some(page_at),
+                "{layout}: the shown one where the page laid it"
+            );
+            assert!(
+                page_at[2] > a[2],
+                "{layout}: larger than a cell: {page_at:?} {a:?}"
             );
             assert_eq!(place("side", step)?, None, "{layout}: the others not drawn");
         }
         let after = r.seq()?;
         r.call("key", json!({"keys": chord("alt-cmd-1", "alt-shift-1")}))?;
         assert_eq!(r.event("pane_layout", after)?["layout"], "grid");
+        laid(after, &[true, true, true])?;
         assert_eq!(place("chat", "5")?, Some(a));
 
         // Up to six panes; a seventh makes it a stack, no pane is added.
@@ -8177,6 +8566,7 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
             );
         }
         chat(&r, "yedi")?;
+        let after = r.seq()?;
         let limit = split()?;
         assert_eq!(
             (
@@ -8187,6 +8577,7 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
             (&json!("limit"), &json!("stack"), Some(6)),
             "{limit}"
         );
+        laid(after, &[true, false, false, false, false, false])?;
         assert_eq!(place("side", "6")?, None, "a stack: the others not drawn");
         Ok(())
     })();

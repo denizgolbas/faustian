@@ -546,6 +546,18 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "always is said"
     );
+    // Taking a pair away is the app's only too; reach.changed says what reach.get gives.
+    let row = op("reach.unlink").unwrap();
+    assert_eq!((row.tool, row.grant, row.agents), (None, "ui", false));
+    let unlink = serde_json::json!({"chats": ["hub:3", "hub:1"]});
+    assert_eq!(check_args("reach.unlink", Some(&unlink)), "");
+    assert_eq!(check_data("reach.unlink", Some(&saved)), "");
+    assert_ne!(
+        check_args("reach.unlink", Some(&serde_json::json!({"chats": "hub:1"}))),
+        "",
+        "a list of keys"
+    );
+    same::<faustian_proto::generated::types::ReachChanged>(&saved, "reach.changed");
     assert_ne!(
         check_args(
             "reach.set",
@@ -1135,6 +1147,41 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         check_data(
             "accounts.update",
             Some(&serde_json::json!({"account": {"id": "claude-work", "label": "Day job"}}))
+        ),
+        ""
+    );
+    // "Giriş yap": a terminal of the hub, given with its size; only the app's.
+    let sign_in = op("accounts.signIn").unwrap();
+    assert!(sign_in.description.contains("sign_in_no_claude {command}"));
+    assert_eq!(
+        check_args(
+            "accounts.signIn",
+            Some(&serde_json::json!({"id": "claude-work", "cols": 80, "rows": 24}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "accounts.signIn",
+            Some(&serde_json::json!({"id": "claude-work"}))
+        ),
+        ""
+    );
+    assert_eq!(
+        check_data(
+            "accounts.signIn",
+            Some(&serde_json::json!({"term": "t1", "pid": 7, "again": true, "then": "/login"}))
+        ),
+        ""
+    );
+    assert_eq!(
+        check_data(
+            "term.list",
+            Some(
+                &serde_json::json!({"terms": [{"term": "t1", "title": "Work",
+                "purpose": "signin", "account": "claude-work", "cols": 80, "rows": 24,
+                "offset": 0}]})
+            )
         ),
         ""
     );

@@ -5,7 +5,8 @@
 //! when its agents say something new of its rate limit (at most once each 2 s) and once a reset
 //! it said has passed (its row `allowed` again); `projects.changed
 //! {project, items}` when a project's files changed ([`crate::projects::watch`]): its id and the
-//! ids of its items that changed, none when its own file did (read it all), never what is in them.
+//! ids of its items that changed, none when its own file did (read it all), never what is in them;
+//! `reach.changed {reach, always}` when the user's reach setting or its always pairs change.
 //!
 //! The answer is `{sub, seq, list}`: the list now and the last seq. Seqs start at the hub's epoch
 //! (ms), so a `since` from an earlier hub is older than any seq here. With a `since` whose
@@ -117,6 +118,11 @@ impl Events {
         data.insert("project".into(), json!(project));
         data.insert("items".into(), json!(items));
         self.push("projects.changed", data);
+    }
+
+    /// The user's reach setting or its always pairs changed: what `reach.get` gives now.
+    pub fn reach(&mut self, now: Map<String, Value>) {
+        self.push("reach.changed", now);
     }
 
     /// Chat `key` was deleted.

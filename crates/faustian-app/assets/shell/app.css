@@ -23,6 +23,13 @@
 /* The new agent dialog's foot note keeps its line breaks: "Giriş yap" puts the sign-in command on
    a line of its own. */
 .ajanlar .na-modal .foot .err { white-space: pre-line; }
+/* The dialog's "Ekip" row says what the switch gives in two sentences (#760): the switch stays at
+   the start of the line, the words wrap beside it, and "Ekip" stands at their first line. */
+.ajanlar .na-modal .opts:has(> .team) { align-items: start; }
+.ajanlar .na-modal .opts:has(> .team) > .k { line-height: 20px; }
+.ajanlar .na-modal .team { flex-wrap: nowrap; align-items: flex-start; line-height: 20px; }
+.ajanlar .na-modal .team > [role=switch] { flex: none; }
+.ajanlar .na-modal .team > span { min-width: 0; }
 
 /* The rename dialog (rowmenu.js), in v2's dialog look. */
 .fa-rename input {

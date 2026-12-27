@@ -914,6 +914,48 @@ impl ReachSetDataReach {
     }
 }
 
+/// `reach.unlink` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReachUnlinkArgs {
+    /// The pair's two chats' keys, in either order.
+    pub chats: Vec<String>,
+}
+
+/// `reach.unlink` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReachUnlinkData {
+    /// ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking.
+    pub reach: ReachUnlinkDataReach,
+    /// Two chats' keys each, the smaller first.
+    pub always: Vec<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ReachUnlinkDataReach {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "linked")]
+    Linked,
+    #[serde(rename = "all")]
+    All,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ReachUnlinkDataReach {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ReachUnlinkDataReach::Ask => "ask",
+            ReachUnlinkDataReach::Linked => "linked",
+            ReachUnlinkDataReach::All => "all",
+            ReachUnlinkDataReach::Unknown => "",
+        }
+    }
+}
+
 /// `chat.unqueue` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatUnqueueArgs {
@@ -1170,6 +1212,30 @@ pub struct AccountsUpdateArgs {
 pub struct AccountsUpdateData {
     /// Its accounts.list row.
     pub account: serde_json::Map<String, serde_json::Value>,
+}
+
+/// `accounts.signIn` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountsSignInArgs {
+    /// The account's id (accounts.list id).
+    pub id: String,
+    pub cols: u64,
+    pub rows: u64,
+}
+
+/// `accounts.signIn` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountsSignInData {
+    /// The terminal (term.list term).
+    pub term: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u64>,
+    /// true: the account's sign-in terminal that was already open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<bool>,
+    /// What to type in it to sign in (/login); absent when Claude Code opens on its sign-in by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
 }
 
 /// `accounts.remove` arguments.
@@ -3538,7 +3604,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::Path(&["events"]),
-        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up) and once a reset it said has passed (its row allowed again; the hub wakes only at that time), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up) and once a reset it said has passed (its row allowed again; the hub wakes only at that time), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over), reach.changed {reach, always} (reach.get's answer) when the user's reach setting or its always pairs change. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
         args: &[
             ArgInfo { name: "kinds", kind: "array", required: false, cli: false, description: "Only these events (all by default)." },
             ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume after this seq." },
@@ -4160,6 +4226,27 @@ pub const OPS: &[OpInfo] = &[
         has_data: true,
     },
     OpInfo {
+        name: "reach.unlink",
+        area: "chats",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's settings: only the user takes a pair away, refused to any connection but the app's own (reach_ui_only)"),
+        description: "Takes away a pair of chats the user let reach each other for good (reach.get's always, a card's \"Always allow\"), saved at once: from now on an agent of one reaching the other is asked again, as the reach setting says. A pair that is not there is no change. Then reach.changed {reach, always}. Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only. chats that is not two different keys is BAD_ARGS; a file that cannot be read is refused reach_file_unreadable {error} and is left as it is.",
+        args: &[
+            ArgInfo { name: "chats", kind: "array", required: true, cli: false, description: "The pair's two chats' keys, in either order." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
         name: "chat.unqueue",
         area: "chats",
         grant: "message",
@@ -4377,6 +4464,29 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "color", kind: "string", required: false, cli: false, description: "Its colour, #rrggbb (kept in lower case)." },
             ArgInfo { name: "group", kind: "string", required: false, cli: false, description: "Its group (trimmed, one line, at most 40 characters); empty: none." },
             ArgInfo { name: "defaultModel", kind: "string", required: false, cli: false, description: "The model its new chats start on (at most 100 characters); empty: the tool's own." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "accounts.signIn",
+        area: "accounts",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the account card's Giriş yap only, in the app"),
+        description: "The account card's Giriş yap: opens Claude Code with the account's folder (CLAUDE_CONFIG_DIR accounts/<id> in the data root) in a terminal of the hub (term.*, purpose signin, its account in term.list; title the account's name), in the home, and answers its term, which the app shows in the card (term.subscribe, term.input). In a folder Claude Code has been run with, the sign-in is typed: then is /login; in a fresh one it opens on its sign-in by itself. The account's folder is watched: once Claude Code has signed in, accounts.changed says the account signedIn. The terminal is not closed by the hub (term.close does it). An account's sign-in terminal whose program still runs is given again (again true), not a second one. Only the app's own connection (role ui) opens one; any other is REFUSED. An id that is not a plain folder name is BAD_ARGS; an account with no folder is NOT_FOUND. A refusal carries detail {code, args}: sign_in_no_claude {command} (REFUSED: Claude Code is not installed; command installs it).",
+        args: &[
+            ArgInfo { name: "id", kind: "string", required: true, cli: false, description: "The account's id (accounts.list id)." },
+            ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
+            ArgInfo { name: "rows", kind: "integer", required: true, cli: false, description: "" },
         ],
         has_data: true,
     },

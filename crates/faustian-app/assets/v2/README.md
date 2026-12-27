@@ -39,9 +39,9 @@ again. v2 itself (`main`) is not touched.
 - `shell/shell.js`: `OUTCOME_TAG.not_started` (`['err', 'BAŞLAMADI']`), the card's tag for it;
   `isBusy` counts `not_started` like `limit`. #444
 - `shell/areas/ajanlar.js`, `openNew` and the dialog's "Ekip" row: the switch is off when the
-  dialog opens (`nw.team` false; v2 had it on), and its line says what it gives: "Ekibe kat: bu ajan ekibin işinden sayılır; ekip ajanları ona sormadan yazabilir." Every agent
-  chat has the tools (#760); the switch puts it on the team's work, so no word of helpers, nor
-  v2's "· yalnız … grubu hesaplarıyla". #516
+  dialog opens (`nw.team` false; v2 had it on), and its line says what it gives: "Açıkken bu ajan ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. Kapalıyken yalnız aynı klasördeki ve kendi başlattığı ajanlarla konuşur; ötekiler için Ayarlar'daki seçim geçer." Every
+  agent chat has the tools (#760); the switch puts it on the team's work, so no word of helpers,
+  nor v2's "· yalnız … grubu hesaplarıyla". #516
 - `chat.js`, the queue above the composer: a message another agent of the team sent says who
   sent it after "Sırada" ("Sırada · Chat 2", `meta.queuedFrom[i].name`, in a `b.from`). #549
 - `chat.js`, a notice: when it has a `detail` (an agent that did not start: the agent's own
@@ -197,3 +197,7 @@ again. v2 itself (`main`) is not touched.
   `paintMd` keeps the elements of the blocks before the first that changed (a streaming answer
   changes only its last). v2 drew the whole answer at every update, and the web view's memory grew
   with every drawing.
+- `chat.js`'s permission card takes its head from `item.ask` when the pane gives one: b3's reach
+  question ("Sohbet 1 bu sohbete mesaj göndermek istiyor."), its words from
+  `fa_chat_pane::reach`, as its answers ("1 saat izin ver", "Her zaman izin ver", "Reddet") and
+  why a question no one answered closed.
