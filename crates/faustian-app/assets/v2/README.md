@@ -154,3 +154,8 @@ again. v2 itself (`main`) is not touched.
   `endedAt` less the item's `time`): "0,3 sn", "12 sn", "2 dk 5 sn", "<0,1 sn" for less
   (`tookSec`, `tookMin`; "0.3 s" in English); nothing while it runs or for an item from before
   the hub said `endedAt`. `chat-pane.css` puts it at the line's right end, as design/ does.
+- `shell/chat-skin.js`, a permission question waiting: the letters in its buttons answer too (Y,
+  A, N, without a modifier), pressed anywhere but where text is typed (the message box, a field):
+  a "y" typed there stays a letter of the message. The card takes no focus when it comes; ↵/⌘↵/esc
+  from the empty message box answer as before. `chat/a11y.js` gives each answer its letter as
+  `aria-keyshortcuts`.
