@@ -13,7 +13,11 @@
 //!      spawned, and waits for the lock in hub-life
 //!    the child exits 0 → another hub held the lock ("already running"): the same rule says
 //!      whether to wait for that hub or to spawn again
-//! 5  the probe answers → done; the deadline (10 s) passes → StartTimeout, with the log tail
+//! 5  the probe answers → done. 10 s ([`Starter::late`]) is only "late": after it the start
+//!    waits on while the process it spawned (or the hub hub.json names) is alive, as a hub the
+//!    system is slow to run (a loaded machine, the first run of a new binary) comes up all the
+//!    same; with none alive → StartTimeout. The limit (60 s, [`Starter::timeout`]) passes →
+//!    StartTimeout, with the log tail; the process exiting with an error ends it at once
 //! ```
 //!
 //! The hub's own lock (faustian-hub-life) decides who the hub is; `start.lock` only keeps many
@@ -171,6 +175,10 @@ pub struct Starter {
     pub root: Root,
     /// `None`: [`HubProgram::from_env`] at the time of the start.
     pub program: Option<HubProgram>,
+    /// After this a start waits only while a hub process is alive: the one it spawned, or the
+    /// one `hub.json` names. 10 s.
+    pub late: Duration,
+    /// The most a start waits, whatever is alive. 60 s.
     pub timeout: Duration,
     /// Every process this starter (and its clones) spawned, and whether it was closed.
     spawned: Arc<Mutex<Spawns>>,
@@ -190,7 +198,8 @@ impl Starter {
         Starter {
             root,
             program: None,
-            timeout: Duration::from_secs(10),
+            late: Duration::from_secs(10),
+            timeout: Duration::from_secs(60),
             spawned: Arc::default(),
         }
     }
@@ -291,7 +300,10 @@ impl Starter {
                     spawns += 1;
                 }
             }
-            if Instant::now() >= deadline {
+            // Late, with nothing alive to wait for: no hub is coming.
+            let ours_alive = child.as_ref().is_some_and(|c| c.exited().is_none());
+            let late = Instant::now() >= begun + self.late;
+            if Instant::now() >= deadline || (late && !ours_alive && !hub_alive(&self.root)) {
                 let waited = begun.elapsed();
                 return Err(StartError::Timeout {
                     waited,

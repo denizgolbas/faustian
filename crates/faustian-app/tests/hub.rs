@@ -46,6 +46,44 @@ fn the_app_starts_its_own_hub_and_lists_the_accounts() {
     assert_eq!(s.hub_pid(), Some(pid), "a second run uses the running hub");
 }
 
+/// A hub that takes more than 10 s to start (the machine loaded, the system checking a new
+/// binary) is waited for while its process lives: the app gets the hub, and does not give up at
+/// 10 s with "Faustian's service did not start" (the limit is 60 s). The hub here is the app's
+/// own, run by a script (`FAUSTIAN_HUBD`) that first waits 11 s.
+#[cfg(unix)]
+#[test]
+fn a_hub_that_starts_after_ten_seconds_is_waited_for() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new();
+    let script = s.dir.path().join("late-hubd");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n# sleep-ok: a hub that is slow to start is what this test is about\nsleep 11\nexec '{}' --hubd \"$@\"\n",
+            env!("CARGO_BIN_EXE_faustian-app")
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let began = std::time::Instant::now();
+    let out = s.app_with(
+        &["--hub-check"],
+        &[("FAUSTIAN_HUBD", script.to_str().unwrap())],
+    );
+    let ev = events(&out);
+    assert!(
+        out.status.success(),
+        "{ev:?} stderr {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(ev[0]["event"], "hub_ready", "{ev:?}");
+    assert!(
+        began.elapsed() >= std::time::Duration::from_secs(11),
+        "the hub did come late: {:?}",
+        began.elapsed()
+    );
+}
+
 #[test]
 fn v2s_folder_is_refused_as_the_root() {
     let s = Scratch::new();

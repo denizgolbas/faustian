@@ -28,7 +28,7 @@ Bu, `05-agents-terminal-hub-deep.md` belgesinin kısa özetidir. Yalnız plan; h
 
 ### faustiand nasıl çalışır
 - **Tek kopya:** `R/run/faustiand.lock` kilidini kim tutuyorsa hub odur. Soket yalnız buluşma noktasıdır.
-- **Açılış:** önce sokete bağlanmayı dener (< 5 ms). Olmazsa `faustiand --detach` başlatır ve `hub.json` dosyası `ready` diyene kadar en çok 10 sn bekler.
+- **Açılış:** önce sokete bağlanmayı dener (< 5 ms). Olmazsa `faustiand --detach` başlatır ve `hub.json` dosyası `ready` diyene kadar bekler. 10 sn yalnız "geç başlıyor" eşiğidir: başlatılan süreç yaşadıkça bekleme en çok 60 sn'ye dek sürer; süreç hatayla çıkarsa hemen hata verir.
 - **Klasör:** P1–P3'te `R = ~/.faustian-preview`, P4'ten sonra `~/.faustian`. `FAUSTIAN_HOME` bunu ezer.
 - **Boşta kapanma:** UI bağlıysa, uyanık sohbet, sıradaki mesaj, iş (10 dk içinde başlayacaksa), telefon/eş erişimi ya da terminal varsa açık kalır. Yoksa `hub.idleMinutes` (varsayılan 10) sonra kapanır. Uyuyan sohbetler hub'ı açık tutmaz.
 - **Girişte açılma:** `faustian hub autostart on|off`. Varsayılan kapalı.
