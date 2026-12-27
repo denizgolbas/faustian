@@ -16,7 +16,9 @@
 //! redraw the page; `chat.gone` takes a shown chat that closed away (the open chat that did
 //! something last is shown instead, [`App::Show`]; [`App::Hide`] when none is left).
 
-use crate::state::{self, Account, Ask, Flag, PaneOp, Panes, Route, Shell, Start};
+use crate::state::{
+    self, Account, Ask, Flag, Layout, MAX_PANES, PaneOp, Panes, Route, Shell, Start,
+};
 use fa_chat_pane::attach::Attachments;
 use s1_bridge::envelope::Envelope;
 use serde_json::{Value, json};
@@ -66,11 +68,16 @@ pub enum App {
     /// The chat's place changed: there, or none (said once per change, not for the first
     /// "none yet").
     Slot(Option<Slot>),
-    /// Two chats side by side: their places, as the page laid them out (the shown one's, then
-    /// the one beside it), or none (no longer two); said once per change.
-    Slots(Option<[Slot; 2]>),
-    /// A side by side pane's head asked this of the window, for this chat (one of the two).
+    /// Chats in panes: their places as the page laid them out, in the panes' order (none for
+    /// one it does not show: a stack's strip, the others in "Odak"), or none (fewer than two
+    /// again); said once per change.
+    Slots(Option<Vec<Option<Slot>>>),
+    /// A pane's head asked this of the window, for this chat (one in a pane).
     Pane { op: PaneOp, chat: String },
+    /// The layout bar's "Izgara", "Yığın" or "Odak".
+    Layout(Layout),
+    /// The layout bar's "Böl": what ⌘\\ does.
+    Split,
     /// The new agent dialog opened.
     Dialog,
     /// "Giriş yap" was pressed for this account: the dialog shows how to sign it in (the hub's
@@ -225,8 +232,8 @@ pub struct ShellPane {
     page_ready: bool,
     /// The slot last said ([`App::Slot`]); none before the page said one.
     slot: Option<Option<Slot>>,
-    /// The two panes' places last said ([`App::Slots`]): none before the page said them.
-    slots: Option<Option<[Slot; 2]>>,
+    /// The panes' places last said ([`App::Slots`]): none before the page said them.
+    slots: Option<Option<Vec<Option<Slot>>>>,
     /// An `agent.start` is out.
     starting: bool,
     waiting: Vec<(u32, Waiting)>,
@@ -294,15 +301,22 @@ impl ShellPane {
         }
     }
 
-    /// Two chats side by side, as the window has them (`chats`: the shown one, then the one
-    /// beside it; `focused`: the one at work, else the shown one), or one (fewer than two):
-    /// the page lays them out, each under its own head, and says where ([`App::Slots`]).
-    pub fn panes(&mut self, chats: Vec<String>, focused: Option<String>) -> Vec<Out> {
-        let panes = (chats.len() == 2).then(|| Panes {
+    /// Chats in panes as the window has them (`chats`: in the panes' order, at most
+    /// [`MAX_PANES`]; `focused`: the one at work, else the first; `layout`), or one (fewer than
+    /// two): the page lays them out, each under its own head, and says where ([`App::Slots`]).
+    pub fn panes(
+        &mut self,
+        mut chats: Vec<String>,
+        focused: Option<String>,
+        layout: Layout,
+    ) -> Vec<Out> {
+        chats.truncate(MAX_PANES);
+        let panes = (chats.len() >= 2).then(|| Panes {
             focused: focused
                 .filter(|f| chats.contains(f))
                 .unwrap_or_else(|| chats[0].clone()),
             chats,
+            layout,
         });
         if self.shell.panes == panes {
             return vec![];
@@ -993,16 +1007,18 @@ impl ShellPane {
                     }
                     self.slot = Some(slot);
                 }
-                // Two side by side: both places, or none; the same, said once.
-                let two = b["msg"]["slots"].as_array().and_then(|s| match &s[..] {
-                    [a, b] => Some([Slot::of(a)?, Slot::of(b)?]),
-                    _ => None,
-                });
-                if self.slots != Some(two) {
-                    if two.is_some() || matches!(self.slots, Some(Some(_))) {
-                        out.push(Out::App(App::Slots(two)));
+                // Chats in panes: each one's place (none for one not shown), or none; the
+                // same, said once.
+                let all = b["msg"]["slots"]
+                    .as_array()
+                    .filter(|s| (2..=MAX_PANES).contains(&s.len()))
+                    .map(|s| s.iter().map(Slot::of).collect::<Vec<_>>())
+                    .filter(|s| s.iter().any(Option::is_some));
+                if self.slots.as_ref() != Some(&all) {
+                    if all.is_some() || matches!(self.slots, Some(Some(_))) {
+                        out.push(Out::App(App::Slots(all.clone())));
                     }
-                    self.slots = Some(two);
+                    self.slots = Some(all);
                 }
                 return out;
             }
@@ -1129,8 +1145,8 @@ impl ShellPane {
                 self.shell.pick = Some(chat);
                 self.state().into_iter().collect()
             }
-            // Only for one of the two chats side by side. "Odakta aç" shows it (as its row
-            // would: the two change places), then the window lets the other go.
+            // Only for a chat in a pane. "Odakta aç" shows it (as its row would), then the
+            // window has it alone.
             Ask::Pane { op, chat } => {
                 let key = self.key_of(&chat);
                 if !self
@@ -1141,13 +1157,35 @@ impl ShellPane {
                 {
                     return vec![];
                 }
+                // Two (as the window has them): closing the shown one is the other one alone.
+                let other = self.shell.panes.as_ref().and_then(|p| match &p.chats[..] {
+                    [a, b] if *a == key => Some(b.clone()),
+                    [a, b] if *b == key => Some(a.clone()),
+                    _ => None,
+                });
+                if let (PaneOp::Close, Some(other)) = (op, other)
+                    && self.shell.shown.as_deref() == Some(key.as_str())
+                {
+                    let mut out = self.show(&other);
+                    out.push(Out::App(App::Pane {
+                        op: PaneOp::Expand,
+                        chat: other,
+                    }));
+                    return out;
+                }
                 let mut out = match op {
                     PaneOp::Expand => self.show(&key),
-                    PaneOp::Close => vec![],
+                    PaneOp::Close | PaneOp::Focus => vec![],
                 };
                 out.push(Out::App(App::Pane { op, chat: key }));
                 out
             }
+            // The layout bar: only with chats in panes ("Böl" also with one).
+            Ask::PaneLayout(layout) => match &self.shell.panes {
+                Some(p) if p.layout != layout => vec![Out::App(App::Layout(layout))],
+                _ => vec![],
+            },
+            Ask::PaneSplit => vec![Out::App(App::Split)],
             Ask::ProjectPick(project) => {
                 let known = self.shell.projects.list.iter().flatten();
                 if !known.clone().any(|p| p["id"] == project.as_str()) {
