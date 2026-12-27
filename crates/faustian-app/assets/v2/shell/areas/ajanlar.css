@@ -66,10 +66,28 @@
 .ajanlar.ajan .inbox .foot .btn { width: 100%; justify-content: center; height: 34px; }
 
 .ajanlar.ajan .chat { display: flex; flex-direction: column; position: relative; overflow: hidden; }
-.ajanlar.ajan .chead { display: block; padding: 14px 20px 12px; border-bottom: 1px solid var(--line); flex: none; }
-.ajanlar.ajan .chead h1 { font-size: 17px; font-weight: 650; letter-spacing: -.015em; }
-.ajanlar.ajan .chead h1.faint { color: var(--tx3); font-weight: 500; }
-.ajanlar.ajan .chead .chips { margin-top: 9px; flex-wrap: wrap; row-gap: 6px; }
+/* design/'s pane head: one line, the agent's mark and name, "tool · account · model", where it
+   works, its state as a badge, then its buttons; the chips under it only when there are some. */
+.ajanlar.ajan .chead { display: block; padding: 0 10px 0 14px; border-bottom: 1px solid var(--line); flex: none; }
+.ajanlar.ajan .chead > .row:first-child { min-height: 44px; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.ajanlar.ajan .chead .av { width: 22px; height: 22px; border-radius: 6px; font-size: 9.5px; flex: none; }
+.ajanlar.ajan .chead .av .tool { display: none; }
+.ajanlar.ajan .chead h1 { font-size: 13px; font-weight: 600; letter-spacing: 0; flex: 0 1 auto; min-width: 0; }
+.ajanlar.ajan .chead .fa-meta { color: var(--tx3); font-size: 11.5px; flex: 0 1 auto; min-width: 0; }
+.ajanlar.ajan .chead .fa-wt { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; font: 500 10.5px/1 var(--mono); color: var(--tx2); background: var(--bg3); border: 1px solid var(--line); flex: 0 1 auto; min-width: 0; max-width: 220px; }
+.ajanlar.ajan .chead .fa-wt svg { width: 11px; height: 11px; flex: none; }
+.ajanlar.ajan .chead .st { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 500; color: var(--tx2); background: var(--bg3); flex: none; }
+.ajanlar.ajan .chead .st.run { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, transparent); }
+.ajanlar.ajan .chead .st.wait { color: var(--ember); background: color-mix(in srgb, var(--ember) 12%, transparent); }
+.ajanlar.ajan .chead .st.done { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.ajanlar.ajan .chead .st.err { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
+.ajanlar.ajan .chead .st.sub, .ajanlar.ajan .chead .st.limit { color: var(--syn-function); background: color-mix(in srgb, var(--syn-function) 12%, transparent); }
+.ajanlar.ajan .chead .st.halt { color: var(--wait); background: color-mix(in srgb, var(--wait) 12%, transparent); }
+.ajanlar.ajan .chead .fa-stop { height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg2); color: var(--tx); font: 500 12px var(--sans); cursor: pointer; flex: none; }
+.ajanlar.ajan .chead .fa-stop:hover { background: var(--bg3); }
+.ajanlar.ajan .chead .fa-stop .k { color: var(--tx3); font-size: 11px; }
+.ajanlar.ajan .chead .chips { margin: 0 0 10px; flex-wrap: wrap; row-gap: 6px; }
+.ajanlar.ajan .chead .chips:empty { display: none; }
 .ajanlar.ajan .chead .btn svg { width: 14px; height: 14px; }
 .ajanlar.ajan .chead .chip svg { width: 12px; height: 12px; }
 .ajanlar.ajan .slot { flex: 1; min-height: 0; display: grid; place-items: center; }

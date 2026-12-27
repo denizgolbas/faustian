@@ -262,6 +262,26 @@ fn fake_agent() {
                         );
                         done(&mut out, "end_turn");
                     }
+                    // Claude Code goes to another mode by itself (said only as the current
+                    // mode); then a subagent's.
+                    "mode-self" => {
+                        send(
+                            &mut out,
+                            update(
+                                &sid,
+                                json!({"sessionUpdate": "current_mode_update", "currentModeId": "plan"}),
+                            ),
+                        );
+                        send(
+                            &mut out,
+                            update(
+                                &sid,
+                                json!({"sessionUpdate": "current_mode_update", "currentModeId": "default",
+                                    "_meta": {"claudeCode": {"parentToolUseId": "toolu_1"}}}),
+                            ),
+                        );
+                        done(&mut out, "end_turn");
+                    }
                     "error" => send(
                         &mut out,
                         json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "nope", "data": {"why": "a test"}}}),
@@ -420,6 +440,9 @@ async fn the_sessions_settings_are_kept_and_set() {
         .filter(|e| matches!(e, AgentEvent::Other { update, .. } if update["sessionUpdate"] == "config_option_update"))
         .count();
     assert_eq!(updates, 2);
+    // The mode Claude Code went to by itself is kept too, a subagent's is not.
+    agent.prompt(&s, "mode-self").await.unwrap();
+    assert_eq!(mode(&agent, &s), "plan");
 
     let loaded = SessionId("s9".into());
     agent

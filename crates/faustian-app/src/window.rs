@@ -1882,9 +1882,12 @@ impl Render for AppWindow {
                 .border_b_1()
                 .border_color(tok(T.line_2))
                 .on_key_down(cx.listener(Self::leave_key))
+                // The words give way (they wrap), not the answers: in a narrow window the
+                // buttons stay in it.
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .gap_1()

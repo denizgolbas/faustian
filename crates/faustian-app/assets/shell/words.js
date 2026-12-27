@@ -105,7 +105,6 @@
     ["varsayılan", "default"],
     ["Aynı klasör", "Same folder"],
     ["Var olan worktree", "Existing worktree"],
-    ["henüz yok", "none yet"],
     ["→ aynı klasör (bu klasörde açık sohbet yok)", "→ same folder (no open chat in this folder)"],
     ["kaydedilmemiş iş var", "uncommitted work"],
     ["kaydedilmemiş iş yok", "no uncommitted work"],

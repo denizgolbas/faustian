@@ -96,7 +96,8 @@ again. v2 itself (`main`) is not touched.
   "Çalıştığı yer" ("Bu bilgisayarda", this computer's name in its title), v2's "Ekip", and for a
   git folder the four worktree cards ("Otomatik": a new worktree when the folder has open
   chats, else the folder; "Aynı klasör"; "Yeni worktree", the hub naming its branch; "Var olan
-  worktree", the hub's worktrees of the repository, one picked to work in). The foot says what
+  worktree", the hub's worktrees of the repository, one picked to work in, drawn only when one
+  stands). The foot says what
   will be used ("Kullanılacak: …") or what stands in the way; "İptal Esc", "Başlat ⌘↵". v2's
   account cards are the "Hesap" list's choices, with their bars. Not drawn, as nothing does them:
   design's container, "@"/"#" in the task, naming the new branch; "Düzenlemeleri onayla" and
@@ -114,6 +115,12 @@ again. v2 itself (`main`) is not touched.
   `toolKind`), and `shell/chat-skin.css` puts the "$" before its input only for a command
   (`execute`), a "›" before any other (the box's label, the button that opens it, keeps a size
   to be focused and pressed): v2 put the "$" before a file's path too.
+- `areas/ajanlar.js` and `areas/ajanlar.css`, the chat's head as design/ draws a pane's: one line,
+  the agent's mark and name (its first message only as the name's title), "tool · account ·
+  model", where it works (`.fa-wt`), its state as a badge (`.st`, the list's words), and
+  "Durdur ⌘." while it works (`.fa-stop`, `act: "stop"`, the hub's `chat.stop`), then its marks
+  and buttons. The chips row holds only what is added there (the team, who started it, the
+  context) and is not drawn empty. v2's head was the first message as a title over chips.
 - `chat.js`, a permission question's card as design/ draws it: its head says what the agent
   wants by its tool's kind ("Komut çalıştırmak istiyor", "Dosya düzenlemek istiyor", …; "İzin
   istiyor" for a kind it does not know), the hub's title under it unless it only repeats the
@@ -121,3 +128,7 @@ again. v2 itself (`main`) is not touched.
   reject; hidden from its name), its kind as `data-kind`; a command's "always" is "Bu komuta
   hep". `chat-pane.css` draws it (icon, borders, buttons) and hides the skin's row of key hints;
   ↵/⌘↵/esc still answer. v2's head was the hub's title. No risk badge: the hub says no risk.
+- `steps.js` and `strings.json`, the agent's tool call that starts a subagent (Claude Code's
+  "Task" or "Agent", by its name or, with no name, a `think` call titled so) has its own verb,
+  "Alt ajan başlattı" / "Started a subagent" (`vSubagentStart`), and its description, not the
+  tool's name: v2 drew it as "Düşündü Task".

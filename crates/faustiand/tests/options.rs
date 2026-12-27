@@ -216,6 +216,15 @@ async fn a_chat_lists_its_agents_settings_and_sets_them() {
     })
     .await;
     assert_eq!(current(&page["meta"]["options"], "mode"), "plan");
+    // The mode Claude Code goes to by itself (said only as the current mode) shows too.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "mode-self"}))
+        .await
+        .unwrap();
+    let page = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle" && texts(p, "agent").iter().any(|t| t == "echo: mode-self")
+    })
+    .await;
+    assert_eq!(current(&page["meta"]["options"], "mode"), "default");
 
     // No agent, no settings.
     c.call_raw("chat.close", json!({"chat": chat}))

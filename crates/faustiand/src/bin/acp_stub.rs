@@ -32,7 +32,8 @@
 //! high; settable). In a folder whose name contains "auto-mode" the session starts in bypassPermissions ("stuck-mode":
 //! and the mode cannot be set). A prompt containing "options?" adds "[mode=… model=…]" to its
 //! echo; one containing "switch" first sends its own `config_option_update` (mode plan), then
-//! a subagent's (mode acceptEdits, to be ignored).
+//! a subagent's (mode acceptEdits, to be ignored); one containing "mode-self" says the mode
+//! Claude Code went to by itself (`current_mode_update`, default).
 //!
 //! A prompt containing "say-notice" first says a notice of the adapter's ("Model fallback"): as
 //! a notice when the client said it takes them (`session.notices`), else as a quoted line of
@@ -417,6 +418,13 @@ fn main() {
                     };
                     send(
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": update}}),
+                    );
+                }
+                if cue.contains("mode-self") {
+                    mode = "default".into();
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "current_mode_update", "currentModeId": mode}}}),
                     );
                 }
                 if cue.contains("rate-warning") {

@@ -530,7 +530,6 @@ fn sh(lang: &str, tr: &'static str) -> &'static str {
         "Başka bir klasör seç" => "Pick another one",
         "Otomatik" => "Automatic",
         "Aynı klasör" => "Same folder",
-        "Var olan worktree" => "Existing worktree",
         "Yeni worktree" => "New worktree",
         "Sohbet çalışırken yazılamaz" => "Not while the chat is at work",
         "Terminal komutu" => "Terminal command",
@@ -1201,8 +1200,7 @@ fn in_a_new_worktree(w: &Words) {
                 [
                     [sh(w.lang, "Otomatik"), "false"],
                     [sh(w.lang, "Aynı klasör"), "false"],
-                    [sh(w.lang, "Yeni worktree"), "true"],
-                    [sh(w.lang, "Var olan worktree"), "false"]
+                    [sh(w.lang, "Yeni worktree"), "true"]
                 ]
             ])
         );
@@ -1940,7 +1938,7 @@ fn team_tour(w: &Words) {
             "document.querySelector('#root .ajan .chead .fa-started-by').click(); return true;",
         )?;
         event(d, "chat_ready", t)?;
-        text_in(d, "shell", "#root .ajan .chead .row.chips > .chip", &c1)?;
+        text_in(d, "shell", "#root .ajan .chead h1", &c1)?;
         // With other team chats open, the chip says whom it may write to: "Konuşabilir: N ajan".
         d.call(
             "island.wait_for",

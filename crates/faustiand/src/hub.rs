@@ -2968,9 +2968,11 @@ impl Hub {
                         false
                     }
                     AgentEvent::Other { update, .. }
-                        if update["sessionUpdate"] == "config_option_update" =>
+                        if update["sessionUpdate"] == "config_option_update"
+                            || update["sessionUpdate"] == "current_mode_update" =>
                     {
-                        // The agent keeps what it sent (unless a subagent's tool call sent it).
+                        // The agent keeps what it sent (unless a subagent's tool call sent it),
+                        // and the mode Claude Code went to by itself.
                         if let (Some(a), Some(sid)) = (&e.session.agent, &e.session.session_id) {
                             e.chat.set_options(options::parse(&a.config_options(sid)));
                         }

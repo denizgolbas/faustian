@@ -160,6 +160,8 @@ enum Waiting {
         on: bool,
     },
     Continue(String),
+    /// `chat.stop` for this chat.
+    Stop(String),
     /// `chat.team {on: false}` for this chat.
     TeamOff(String),
     /// `team.stop` for this chat.
@@ -967,6 +969,11 @@ impl ShellPane {
             Ask::Forget(chat) => self.forget(&self.key_of(&chat)),
             Ask::Rename { chat, nickname } => self.rename(&self.key_of(&chat), &nickname),
             Ask::Continue(chat) => self.go_on(&chat),
+            Ask::Stop(chat) => vec![self.call(
+                "chat.stop",
+                json!({ "chat": chat }),
+                Waiting::Stop(chat.clone()),
+            )],
             Ask::Flag { chat, flag, on } => self.flag(&chat, flag, on),
             Ask::TeamOff(chat) => vec![self.call(
                 "chat.team",
@@ -1384,6 +1391,10 @@ impl ShellPane {
                         vec![called("chat.flag", &chat, Some(e))]
                     }
                     (Waiting::Continue(chat), Err(e)) => vec![called("chat.send", &chat, Some(e))],
+                    (Waiting::Stop(chat), Ok(v)) => {
+                        vec![called("chat.stop", &key_in(&v, &chat), None)]
+                    }
+                    (Waiting::Stop(chat), Err(e)) => vec![called("chat.stop", &chat, Some(e))],
                     (Waiting::Start { mut start, dialog }, result) => {
                         self.starting = false;
                         // In a new worktree the chat works in the hub's folder, not the one picked.

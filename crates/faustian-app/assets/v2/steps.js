@@ -62,11 +62,17 @@
       return parts.length > 3 ? '…/' + parts.slice(-2).join('/') : p;
     }
 
+    /** Claude Code's tool that starts a subagent ("Task", "Agent"): its own verb, not "Thought". */
+    const SUB_TOOLS = ['Task', 'Agent'];
+    const startsSub = (item) => SUB_TOOLS.includes(item.name) || (item.toolKind === 'think' && SUB_TOOLS.includes(item.title));
+
     function toolHtml(item) {
-      const verb = T(VERBS[item.toolKind] || 'vOther');
+      const sub = startsSub(item);
+      const verb = T(sub ? 'vSubagentStart' : VERBS[item.toolKind] || 'vOther');
       const isFile = FILE_KINDS.includes(item.toolKind);
       const loc = item.locations[0];
-      const target = isFile ? (item.input || (loc && loc.path) || item.title) : item.toolKind === 'execute' ? (item.note || item.title) : (item.input || item.title);
+      const target = sub ? (item.note || (SUB_TOOLS.includes(item.title) ? '' : item.title))
+        : isFile ? (item.input || (loc && loc.path) || item.title) : item.toolKind === 'execute' ? (item.note || item.title) : (item.input || item.title);
       const sum = isFile
         ? `<span class="path" data-act="file" data-path="${esc(item.input || (loc && loc.path) || '')}" data-line="${loc && loc.line || ''}">${esc(shortPath(target))}</span>`
         : `<span class="sum">${esc(target)}</span>`;

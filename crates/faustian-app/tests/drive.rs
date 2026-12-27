@@ -342,7 +342,7 @@ fn the_chat_draws_your_message_on_the_right_and_the_agents_steps_on_a_line() {
         assert_eq!(seen["head"], json!(["none", "none", "none"]), "{seen}");
         // A step: a line across, with its dot.
         assert_eq!(seen["step"], json!(["flex", "1px", true, "\"\""]), "{seen}");
-        assert_eq!(seen["verb"], "Düşündü", "{seen}");
+        assert_eq!(seen["verb"], "Alt ajan başlattı", "{seen}");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -1202,6 +1202,19 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
         assert_eq!(boxes[0]["open"], false, "{page}");
         // Its own tool call is inside it, not a card of the chat's.
         assert!(!page["reads"].to_string().contains("main.rs"), "{page}");
+        // The agent's tool call that started it ("Task", of the kind `think`) says so in its own
+        // verb, not "Düşündü Task".
+        let starts = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify([...document.querySelectorAll('#log > .step > .head')] \
+                .filter((h) => !h.classList.contains('sub-head')).map((h) => h.textContent));"}),
+        )?;
+        let starts = starts.as_str().unwrap_or("");
+        assert!(starts.contains("Alt ajan başlattı"), "{starts}");
+        assert!(
+            !starts.contains("Düşündü") && !starts.contains("Task"),
+            "{starts}"
+        );
         let pill = page["pill"].as_str().unwrap_or("");
         assert!(
             pill.contains("1 alt ajan") && pill.contains("bitti"),
@@ -4148,16 +4161,14 @@ fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
              return wt ? [...wt.querySelectorAll('.opt')].map(o => o.textContent).join(' | ') : 'not drawn';",
         )?;
         // A git folder offers a new worktree (agent.start makes it, #426); with a chat open
-        // in it, "Otomatik" makes one.
+        // in it, "Otomatik" makes one. No worktree of it stands yet: no "Var olan worktree".
         // ("Aynı klasör" shows the folder's path.)
         let picked = picked.as_str().unwrap_or_default();
         assert!(
             picked.starts_with(
                 "Otomatikvarsayılan→ yeni worktree (bu klasörde 1 açık sohbet var) | Aynı klasör"
-            ) && picked.ends_with(
-                "placed | Yeni worktreefeat/x'den yeni dal; adını Faustian verir \
-                 | Var olan worktreehenüz yok"
-            ),
+            ) && picked
+                .ends_with("placed | Yeni worktreefeat/x'den yeni dal; adını Faustian verir"),
             "a git folder offers a new worktree: {picked}"
         );
         Ok(())
@@ -4796,7 +4807,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         };
         let shown = || -> Result<String, String> {
             let v = shell(
-                "const b = document.querySelector('#root .ajan .chead .row.chips .chip b'); \
+                "const b = document.querySelector('#root .ajan .chead h1'); \
                 return b ? b.textContent : '';",
             )?;
             Ok(v.as_str().unwrap_or("").to_string())
@@ -4841,7 +4852,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan .chead",
-                "until": format!("const b = document.querySelector('#root .ajan .chead .row.chips .chip b'); \
+                "until": format!("const b = document.querySelector('#root .ajan .chead h1'); \
                     return b && b.textContent === {} || null;", json!(starter)),
                 "timeout_ms": 20000}),
         )
@@ -4983,12 +4994,12 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         drawn(&r, "echo: burada")?;
         let branches = git(&["branch", "--list", "faustian/*"]);
         assert!(branches.contains("faustian/repo-"), "{branches}");
-        // Its card names the repository and the worktree's branch.
+        // Its head names the repository and the worktree's branch.
         let chip = r
             .call(
                 "island.wait_for",
-                json!({"island": "shell", "selector": "#root .ajan .chead .chips",
-                    "until": "const c = [...document.querySelectorAll('#root .ajan .chead .chips .chip')]\
+                json!({"island": "shell", "selector": "#root .ajan .chead",
+                    "until": "const c = [...document.querySelectorAll('#root .ajan .chead .fa-wt')]\
                        .map(c => c.textContent).find(t => t.includes('faustian/repo-')); return c || null;",
                     "timeout_ms": 20000}),
             )
@@ -5879,13 +5890,22 @@ fn leave_question(r: &Run, after: u64) -> Result<Value, String> {
 
 /// Closing the window (its ✕, the menu's "Pencereyi kapat") while an agent works asks first, in
 /// the window: "1 ajan çalışıyor." with "Arka planda bitsin", "Durdur ve çık" and "Vazgeç", in
-/// a band under the top bar. The pages stay in sight under it, a little shorter. "Vazgeç"
-/// (Escape) leaves everything as it was: the window stays, its chat goes on, the pages are as
-/// tall as before.
+/// a band under the top bar. The pages stay in sight under it, a little shorter. In a narrow
+/// window its words wrap and its answers stay in the window. "Vazgeç" (Escape) leaves
+/// everything as it was: the window stays, its chat goes on, the pages are as tall as before.
 #[test]
 fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
     let s = Scratch::new();
     s.sign_in("claude");
+    // A narrow window (it fits a runner's 1024 x 768 screen): the band's words give way, its
+    // answers stay in the window.
+    let file = s.home().join("app").join("window.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        r#"{"x": 0, "y": 40, "w": 900, "h": 640, "maximized": false}"#,
+    )
+    .unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let steps = (|| {
@@ -5936,6 +5956,18 @@ fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
         let after = r.seq()?;
         r.call("menu.run", json!({"name": "Pencereyi kapat"}))?;
         leave_question(&r, after)?;
+        let wide = r.call("window.place", json!({}))?["w"]
+            .as_f64()
+            .ok_or("no width")?;
+        for b in ["finish", "stop", "cancel"] {
+            let at = r.call("query", json!({"test_id": format!("app.button.leave-{b}")}))?;
+            let bounds = &at[0]["bounds"];
+            let right = bounds[0].as_f64().unwrap_or(f64::MAX) + bounds[2].as_f64().unwrap_or(0.0);
+            assert!(
+                right <= wide,
+                "the {b} answer is out of the {wide} px window: {at}"
+            );
+        }
         let after = r.seq()?;
         r.call("click", json!({"test_id": "app.button.leave-cancel"}))?;
         assert_eq!(r.event("leave_chosen", after)?["choice"], "cancel");
@@ -6357,6 +6389,74 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         );
         r.call("island.click", json!({"selector": ALLOW}))?;
         drawn(&r, "echo: permission please (allowed)")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The chat's head as design/ draws it: the agent's mark and name (not the first message),
+/// "tool · account", its state as a badge; while the agent works, "Durdur" (with ⌘.) in it,
+/// which ends the turn (`chat.stop`) as the composer's stop button does.
+#[test]
+fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let head = |r: &Run| -> Result<Value, String> {
+        let v = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const h = document.querySelector('#root .ajan .chead'); \
+                const t = (s) => { const e = h && h.querySelector(s); return e ? e.textContent : null; }; \
+                return JSON.stringify({ name: t('h1'), meta: t('.fa-meta'), state: t('.st'), \
+                  av: !!(h && h.querySelector('.av')), stop: t('.fa-stop') });"}),
+        )?;
+        serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
+    };
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "slow please")?;
+        drawn(&r, "slow line 3")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-stop",
+                "text": "Durdur", "timeout_ms": 10000}),
+        )?;
+        let working = head(&r)?;
+        assert_eq!(
+            working["name"], "Sohbet 1",
+            "the agent's name, not its message: {working}"
+        );
+        assert_eq!(working["av"], true, "{working}");
+        assert!(
+            working["meta"]
+                .as_str()
+                .is_some_and(|m| m.contains("claude")),
+            "{working}"
+        );
+        assert_eq!(working["state"], "Çalışıyor", "{working}");
+        assert!(
+            working["stop"]
+                .as_str()
+                .is_some_and(|t| t.starts_with("Durdur") && t.contains('.')),
+            "{working}"
+        );
+        // "Durdur" ends the turn: the composer takes a message again, the badge and the button go.
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "document.querySelector('#root .ajan .chead .fa-stop').click(); return true;"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead",
+                "until": "return document.querySelector('#root .ajan .chead .fa-stop') ? null : true;",
+                "timeout_ms": 10000}),
+        )?;
+        let stopped = head(&r)?;
+        assert_ne!(stopped["state"], "Çalışıyor", "{stopped}");
         Ok(())
     })();
     r.end(steps, "quit");
