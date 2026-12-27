@@ -278,7 +278,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         "the log records clients and phone access",
         Waits(
             "c436nc",
-            "the phone access lines; faustiand logs no client connects either",
+            "the phone access lines; the client lines are here (the_hubs_log_says_each_client_that_connects_and_nothing_private)",
         ),
     ),
 ];
@@ -698,4 +698,42 @@ async fn the_users_own_client_reads_a_chat_a_page_at_a_time_with_v2s_arguments()
     assert_eq!(code, Some(ErrorCode::BadArgs));
     assert!(message.contains("unknown argument nope"), "{message}");
     stop(c, &root).await;
+}
+
+/// 45, its client half: the hub's log says each client that connects, by its label, name and
+/// role, as v2's says `client connected`; no cookie and no folder in it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_hubs_log_says_each_client_that_connects_and_nothing_private() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let mut o = opts(&root);
+    o.link.role = faustian_proto::Role::Ui;
+    let app = HubClient::connect(o).await.unwrap();
+    let cookie = std::fs::read(root.remote_dir().join("local.cookie")).unwrap();
+    app.close().await;
+    stop(c, &root).await;
+
+    let log = std::fs::read_to_string(root.log_file()).unwrap();
+    let lines: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("client connected"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{log}");
+    assert!(
+        lines[0].contains(r#""name":"faustian-cli""#) && lines[0].contains(r#""role":"client""#),
+        "{log}"
+    );
+    assert!(lines[1].contains(r#""role":"ui""#), "{log}");
+    let hex: String = cookie.iter().map(|b| format!("{b:02x}")).collect();
+    assert!(
+        !log.contains(&hex) && !log.as_bytes().windows(cookie.len()).any(|w| w == cookie),
+        "no cookie in the log"
+    );
+    for l in &lines {
+        assert!(
+            !l.contains(&*dir.path().to_string_lossy()),
+            "no folder: {l}"
+        );
+    }
 }
