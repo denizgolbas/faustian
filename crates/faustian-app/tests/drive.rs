@@ -6391,7 +6391,7 @@ fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
         )?;
         let working = head(&r)?;
         assert_eq!(
-            working["name"], "Chat 1",
+            working["name"], "Sohbet 1",
             "the agent's name, not its message: {working}"
         );
         assert_eq!(working["av"], true, "{working}");
