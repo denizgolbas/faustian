@@ -1452,7 +1452,7 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
             Ok(())
         };
 
-        // Chat 1 writes a long answer; Chat 2 asks a permission; Chat 3 answers and is done.
+        // Sohbet 1 writes a long answer; Sohbet 2 asks a permission; Sohbet 3 answers and is done.
         let first = open_chat(&r)?;
         send(&r, "slow")?;
         drawn(&r, "slow line 2")?;
@@ -1466,29 +1466,32 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
         shell_wait("#root .ajan .list .it.on .l3", Some("Bitti"))?;
         let list = rows()?;
         assert!(
-            list["Chat 1"]["dot"].as_str().unwrap_or("").contains("run"),
+            list["Sohbet 1"]["dot"]
+                .as_str()
+                .unwrap_or("")
+                .contains("run"),
             "{list}"
         );
         assert!(
-            list["Chat 2"]["dot"]
+            list["Sohbet 2"]["dot"]
                 .as_str()
                 .unwrap_or("")
                 .contains("wait"),
             "{list}"
         );
         assert!(
-            list["Chat 2"]["line"]
+            list["Sohbet 2"]["line"]
                 .as_str()
                 .unwrap_or("")
                 .starts_with("İzin: touch a file"),
             "{list}"
         );
-        assert_eq!(list["Chat 3"]["line"], "✓ Bitti", "{list}");
-        assert_eq!(list["Chat 3"]["on"], true, "{list}");
+        assert_eq!(list["Sohbet 3"]["line"], "✓ Bitti", "{list}");
+        assert_eq!(list["Sohbet 3"]["on"], true, "{list}");
 
-        // Chat 1, shown again, is stopped: "Yarım kaldı" with its "Devam et".
+        // Sohbet 1, shown again, is stopped: "Yarım kaldı" with its "Devam et".
         let after = r.seq()?;
-        click_row("Chat 1", "r")?;
+        click_row("Sohbet 1", "r")?;
         let shown = r.event("chat_ready", after)?;
         assert_eq!(shown["chat"].as_str(), Some(first.as_str()), "{shown}");
         const STOP: &str = "#go[data-act=\"cancel\"]";
@@ -1500,20 +1503,20 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
         shell_wait("#root .ajan .list .it .onward", Some("Devam et"))?;
         let list = rows()?;
         assert!(
-            list["Chat 1"]["line"]
+            list["Sohbet 1"]["line"]
                 .as_str()
                 .unwrap_or("")
                 .starts_with("Yarım kaldı"),
             "{list}"
         );
 
-        // Chat 3 shown; Chat 1's row sends it on, and its row follows it to the end.
+        // Sohbet 3 shown; Sohbet 1's row sends it on, and its row follows it to the end.
         let after = r.seq()?;
-        click_row("Chat 3", "r")?;
+        click_row("Sohbet 3", "r")?;
         let shown = r.event("chat_ready", after)?;
         assert_eq!(shown["chat"].as_str(), Some(third.as_str()), "{shown}");
         let after = r.seq()?;
-        click_row("Chat 1", "r.querySelector('.onward')")?;
+        click_row("Sohbet 1", "r.querySelector('.onward')")?;
         let call = r.event("chat_call", after)?;
         assert_eq!(
             (
@@ -1527,17 +1530,17 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
         shell_wait("#root .ajan .list:not(:has(.onward))", None)?;
         shell_wait("#root .ajan .list:not(:has(.dot.run))", None)?;
         let list = rows()?;
-        assert_eq!(list["Chat 1"]["line"], "✓ Bitti", "{list}");
-        assert_eq!(list["Chat 1"]["on"], false, "{list}");
-        assert_eq!(list["Chat 3"]["on"], true, "{list}");
+        assert_eq!(list["Sohbet 1"]["line"], "✓ Bitti", "{list}");
+        assert_eq!(list["Sohbet 1"]["on"], false, "{list}");
+        assert_eq!(list["Sohbet 3"]["on"], true, "{list}");
         assert!(
-            list["Chat 2"]["line"]
+            list["Sohbet 2"]["line"]
                 .as_str()
                 .unwrap_or("")
                 .starts_with("İzin: touch a file"),
             "{list}"
         );
-        // The shown chat stayed Chat 3.
+        // The shown chat stayed Sohbet 3.
         drawn(&r, "echo: merhaba")?;
         Ok(())
     })();
@@ -1906,7 +1909,7 @@ fn the_historys_search_finds_a_closed_chat_by_what_its_agent_said() {
         };
         chat(&r, "merhaba")?;
         drawn(&r, "echo: merhaba")?;
-        in_shell("#root .ajan .list .it", "Chat 1")?;
+        in_shell("#root .ajan .list .it", "Sohbet 1")?;
         // Its turn over first: a chat at work is asked about before it closes.
         r.call(
             "island.wait_for",
@@ -2085,7 +2088,7 @@ fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat(
         // closed chats).
         let closed = shell(
             "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
-               .find(r => r.textContent.includes('Chat 1')); \
+               .find(r => r.textContent.includes('Sohbet 1')); \
              const x = r && r.querySelector('button.x'); if (!x) return 'none'; \
              x.click(); return 'closed';",
         )?;
@@ -2095,10 +2098,10 @@ fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat(
              if (!b) return 'none'; b.click(); return 'opened';",
         )?;
         assert_eq!(opened, "opened", "no history button");
-        in_shell("#root .hs-list .items", "Chat 1")?;
+        in_shell("#root .hs-list .items", "Sohbet 1")?;
         shell(
             "[...document.querySelectorAll('#root .hs-list .items .hc')]\
-               .find(h => h.textContent.includes('Chat 1')).click(); return 'ok';",
+               .find(h => h.textContent.includes('Sohbet 1')).click(); return 'ok';",
         )?;
         in_shell("#root .hs .acts", "devam et")?;
         let acts = shown("#root .hs .acts > button")?;
@@ -2819,7 +2822,7 @@ fn the_panes_wiring_works_in_the_window() {
         };
         // A chat from the top bar: its account's folder is made, with no sign-in in it.
         chat(&r, "merhaba")?;
-        in_shell("#root .ajan .list", "Chat 1")?;
+        in_shell("#root .ajan .list", "Sohbet 1")?;
 
         // "Giriş yap": the dialog's foot says how, the command on its own line, selectable.
         new_agent(&r)?;
@@ -5334,7 +5337,7 @@ fn the_dialog_goes_on_with_an_earlier_chat_picked_there() {
         let after = r.seq()?;
         let closed = shell(
             "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
-               .find(r => (r.querySelector('.nm') || {}).textContent === 'Chat 1'); \
+               .find(r => (r.querySelector('.nm') || {}).textContent === 'Sohbet 1'); \
              const x = r && r.querySelector('button.x'); if (!x) return 'none'; x.click(); \
              return 'closed';",
         )?;
