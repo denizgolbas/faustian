@@ -596,6 +596,17 @@ fn tool_detail(tool_call: &Value) -> String {
         .to_string()
 }
 
+/// Whether the chat's state says its agent is at work: starting, in a turn, or asking a question
+/// of its own. A chat that only shows a card asking the user whether another agent may reach it
+/// ([`team_ops::ask`]) is not: its agent is idle.
+fn at_work_state(e: &Entry) -> bool {
+    match e.chat.state.as_str() {
+        "starting" | "running" => true,
+        "permission" => e.session.busy || !e.session.perms.is_empty(),
+        _ => false,
+    }
+}
+
 /// Answers the open permission questions "cancelled" (the turn stopped or ended) and marks
 /// their items so.
 fn cancel_perms(e: &mut Entry) {
@@ -1688,8 +1699,7 @@ impl Hub {
             if transcript.is_empty() {
                 return Err(bad("the chat has nothing to hand over yet"));
             }
-            let busy = matches!(e.chat.state.as_str(), "running" | "permission" | "starting")
-                || !e.session.queue.is_empty();
+            let busy = at_work_state(e) || !e.session.queue.is_empty();
             if summary && busy {
                 return Err(refused(
                     ErrorCode::BadArgs,
@@ -1827,10 +1837,7 @@ impl Hub {
                     .as_ref()
                     .and_then(|h| h.summary)
                     .unwrap_or(0);
-                let waiting =
-                    matches!(e.chat.state.as_str(), "running" | "permission" | "starting")
-                        || e.session.busy
-                        || !e.session.queue.is_empty();
+                let waiting = at_work_state(e) || e.session.busy || !e.session.queue.is_empty();
                 if waiting {
                     continue;
                 }
@@ -2382,6 +2389,7 @@ impl Hub {
                 .remove(n)
                 .map_err(|e| HubError::new(ErrorCode::Failed, format!("the chat's file: {e}")))?;
         }
+        self.cancel_cards(&mut chats, &key);
         let mut e = chats.remove(&key).expect("found above");
         self.team_cut(&mut chats, &key, true);
         team_ops::starter_closed(&mut chats, &key, true);
@@ -2638,10 +2646,7 @@ impl Hub {
         if e.chat.closed {
             return Ok(json!({"chat": e.chat.key, "closed": true}));
         }
-        let s = &e.session;
-        let at_work = s.busy
-            || has_waiting(s)
-            || matches!(e.chat.state.as_str(), "starting" | "running" | "permission");
+        let at_work = e.session.busy || has_waiting(&e.session) || at_work_state(e);
         if at_work && !stop {
             return Err(HubError::new(
                 ErrorCode::NeedsConfirm,
@@ -2650,6 +2655,7 @@ impl Hub {
         }
         let key = e.chat.key.clone();
         self.team_cut(&mut chats, &key, true);
+        self.cancel_cards(&mut chats, &key);
         let e = chats.get_mut(&key).expect("found above");
         cancel_perms(e);
         let agent = e.session.agent.take();
@@ -3592,7 +3598,7 @@ impl Hub {
             let running = chats
                 .values()
                 .filter(|e| e.chat.account == id && !e.chat.closed)
-                .filter(|e| matches!(e.chat.state.as_str(), "starting" | "running" | "permission"))
+                .filter(|e| at_work_state(e))
                 .count();
             let seen = latest(Some(&id)).unwrap_or_else(|| any.clone());
             let model = seen.iter().find(|o| is_model_option(o));
