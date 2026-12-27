@@ -1,8 +1,10 @@
 // The accounts view (design/app/screens/hesaplar.js) beside the rail, opened from the rail's
-// use at its foot: a card for each account (its name and tool, signed in or not; when not,
-// "Giriş yap" and the command to sign it in; its use as its agents last said it) and "Hesap
-// ekle", which asks a name and adds a Claude account of its own (the hub's `accounts.add`; the
-// card then says how to sign it in).
+// use at its foot: a card for each account (its name and tool, as the hub names it: `tool`,
+// `toolName`; signed in or not, or "Giriş bilinmiyor" where its folder does not say it, as
+// OpenCode's, DeepSeek's and Antigravity's; when not, "Giriş yap", which runs that tool's own
+// sign-in in the drawer, and the command; its use as its agents last said it) and "Hesap ekle",
+// which asks a name and adds a Claude account of its own (the hub's `accounts.add`; the card
+// then says how to sign it in). The words are Turkish; words.js makes them English.
 // A card's "Kaldır" asks first, then removes it (`accounts.remove`: its folder goes to the data
 // root's trash, from where it can be put back). The data is the page's `accounts` (the shell
 // pane's, from `accounts.list`) and the pane's `areaData.accountsView` ({adding, added, error,
@@ -41,6 +43,16 @@
   let sent = null;
   let lastRemoved = null;
 
+  /** A tool's mark on its card (v2's short names), by the hub's `tool`; one Faustian does not
+   * know has its name's first two letters. */
+  const MARKS = { claude: 'CC', codex: 'CX', gemini: 'GM', grok: 'GR', opencode: 'OC', deepseek: 'DS', antigravity: 'AG' };
+  const toolOf = (a) => a.tool || 'claude';
+  const toolName = (a) => a.toolName || (toolOf(a) === 'claude' ? 'Claude Code' : toolOf(a));
+  const markOf = (a) => MARKS[toolOf(a)] || toolName(a).replace(/[^\p{L}\p{N}]/gu, '').slice(0, 2).toUpperCase() || '?';
+  /** One sign-in for the whole computer, kept in its keyring (Antigravity): no folder of its own
+   * to remove (the hub's `accounts.remove` takes a folder). */
+  const SINGLE = new Set(['antigravity']);
+
   /** One use window: its name, its percent and a meter, or "—" when its agents did not say. */
   function meter(label, v) {
     const row = el('div', 'fa-ac-m');
@@ -58,6 +70,7 @@
 
   /** A card's foot: "Kaldır", or the question it asks before the account goes. */
   function removeFoot(a, name, view, post) {
+    if (SINGLE.has(toolOf(a))) { return null; }
     const busy = !!view.adding || !!view.removing;
     if (asking !== a.id) {
       const foot = el('div', 'fa-ac-f');
@@ -98,24 +111,33 @@
     c.dataset.account = a.id;
     c.setAttribute('aria-label', name);
     const head = el('div', 'fa-ac-h');
-    const mk = el('span', 'mk', 'CC');
+    const claude = toolOf(a) === 'claude';
+    const tool = toolName(a);
+    const mk = el('span', 'mk', markOf(a));
     mk.setAttribute('aria-hidden', 'true');
     const who = el('div', 'who');
-    who.append(el('h2', 'ell', name), el('span', 'tool', 'Claude Code'));
+    who.append(el('h2', 'ell', name), el('span', 'tool', tool));
     const signed = a.signedIn !== false;
-    const tag = el('span', `fa-tag ${!a.read ? 'idle' : signed ? 'ok' : 'wait'}`, !a.read ? 'Okunmadı' : signed ? 'Giriş yapılmış' : 'Oturum kapalı');
+    // Not read: Claude's before the hub lists it; another tool's where its folder does not say
+    // it (the hub gives no `signedIn`), which is not "signed out".
+    const unread = claude ? 'Okunmadı' : 'Giriş bilinmiyor';
+    const tag = el('span', `fa-tag ${!a.read ? 'idle' : signed ? 'ok' : 'wait'}`, !a.read ? unread : signed ? 'Giriş yapılmış' : 'Oturum kapalı');
     head.append(mk, who, tag);
     c.append(head);
     const body = el('div', 'fa-ac-b');
     if (added) { body.append(el('p', 'fa-ac-said', 'Hesap eklendi.')); }
-    if (a.read && !signed) {
-      const sign = a.signIn && typeof a.signIn.command === 'string' ? a.signIn : null;
+    const sign = a.signIn && typeof a.signIn.command === 'string' ? a.signIn : null;
+    if ((a.read && !signed) || (!a.read && !claude && sign)) {
+      if (!a.read) { body.append(el('p', 'how', `Girişi ${tool} kendi tutar; Faustian göremez. Giriş yapmadıysan:`)); }
       if (sign) {
         // "Giriş yap": as the new agent dialog's (`newSignIn`), the drawer opens on a terminal
-        // of its own that runs the command; the command stays, for a terminal of the owner's.
-        body.append(el('p', 'how', sign.then
-          ? `"Giriş yap" altta bir terminal açar ve giriş komutunu orada çalıştırır; Claude açılınca ${sign.then} yaz.`
-          : '"Giriş yap" altta bir terminal açar ve giriş komutunu orada çalıştırır; Claude giriş ekranını açar.'));
+        // of its own that runs the tool's own command (it says so when the tool is not
+        // installed); the command stays, for a terminal of the owner's.
+        body.append(el('p', 'how', !claude
+          ? `"Giriş yap" altta bir terminal açar ve ${tool} giriş komutunu orada çalıştırır.`
+          : sign.then
+            ? `"Giriş yap" altta bir terminal açar ve giriş komutunu orada çalıştırır; Claude açılınca ${sign.then} yaz.`
+            : '"Giriş yap" altta bir terminal açar ve giriş komutunu orada çalıştırır; Claude giriş ekranını açar.'));
         const go = button('btn primary sm fa-ac-sign', 'Giriş yap', () => post({ op: 'newSignIn', account: a.id }));
         const acts = el('div', 'acts');
         acts.append(go);
@@ -126,6 +148,9 @@
       } else {
         body.append(el('p', 'how', 'Oturumu kapalı; giriş komutu alınamadı.'));
       }
+    } else if (!claude) {
+      // Only Claude Code's agents run in v3 so far: no other tool's use is said.
+      body.append(el('p', 'quiet', `${tool} hesaplarının kullanımı henüz okunmuyor.`));
     } else {
       body.append(meter('5 saatlik', a.h5), meter('Haftalık', a.week));
       // A model's own limit (the hub's `usage` with its `group`: "Opus · haftalık").
@@ -134,7 +159,9 @@
       // Past a share of its limit (srgfc4's `quotaWarn`, said by the pane): under its bars.
       if (a.quotaWarn) { const w = el('p', `fa-ac-warn${a.quotaNear ? ' hi' : ''}`, a.quotaWarn); w.setAttribute('role', 'status'); body.append(w); }
     }
-    c.append(body, removeFoot(a, name, view, post));
+    const foot = removeFoot(a, name, view, post);
+    c.append(body);
+    if (foot) { c.append(foot); }
     return c;
   }
 
