@@ -84,7 +84,35 @@ pub fn tools() -> Value {
                 "additionalProperties": false,
             },
         },
+        from_ops("reply.wait"),
+        from_ops("chat.stop"),
     ])
+}
+
+/// The MCP tool of hub op `name` as the op table (`schema/ops.json`) has it, so its name,
+/// arguments and words are v2's: the arguments for the user's terminal only are left out, and
+/// the team's limits are put on the ones that have them.
+fn from_ops(name: &str) -> Value {
+    let op = faustian_proto::generated::ops::op(name).expect("an op of the table");
+    let mut properties = serde_json::Map::new();
+    let mut required = Vec::new();
+    for a in op.args.iter().filter(|a| !a.cli) {
+        let mut p = json!({"type": a.kind, "description": a.description});
+        if a.name == "timeoutSeconds" {
+            p["minimum"] = json!(1);
+            p["maximum"] = json!(team::limits::WAIT_MAX);
+        }
+        properties.insert(a.name.into(), p);
+        if a.required {
+            required.push(a.name);
+        }
+    }
+    json!({
+        "name": op.tool.expect("an op with a tool"),
+        "description": op.description,
+        "inputSchema": {"type": "object", "properties": properties, "required": required,
+            "additionalProperties": false},
+    })
 }
 
 /// The hub op behind a tool.
@@ -94,6 +122,8 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "read_chat" => Some("team.read"),
         "send_message" => Some("team.send"),
         "start_agent" => Some("team.start"),
+        "wait_reply" => Some("team.wait"),
+        "stop" => Some("team.stopTurn"),
         _ => None,
     }
 }
@@ -221,4 +251,55 @@ async fn ask(conn: &mut Conn, msg: &Value) -> Option<Value> {
     conn.writer.flush().await.ok()?;
     let answer = team::read_line(&mut conn.reader, LINE_MAX).await.ok()??;
     serde_json::from_str(&answer).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each tool is a tool of the op table (v2's name) and reaches a hub op; the ones made from
+    /// the table take what it says, as v2's tools did.
+    #[test]
+    fn the_tools_are_v2s_tools_and_each_reaches_the_hub() {
+        let tools = tools();
+        let mut names = Vec::new();
+        for t in tools.as_array().unwrap() {
+            let name = t["name"].as_str().unwrap();
+            assert!(op_of(name).is_some(), "{name} reaches no hub op");
+            let op = faustian_proto::generated::ops::OPS
+                .iter()
+                .find(|o| o.tool == Some(name))
+                .unwrap_or_else(|| panic!("{name} is no tool of the op table"));
+            if ["wait_reply", "stop"].contains(&name) {
+                let props = t["inputSchema"]["properties"].as_object().unwrap();
+                let args: Vec<&str> = op.args.iter().filter(|a| !a.cli).map(|a| a.name).collect();
+                assert_eq!(props.keys().map(String::as_str).collect::<Vec<_>>(), {
+                    let mut a = args.clone();
+                    a.sort_unstable();
+                    a
+                });
+                let required: Vec<&str> = op
+                    .args
+                    .iter()
+                    .filter(|a| a.required)
+                    .map(|a| a.name)
+                    .collect();
+                assert_eq!(t["inputSchema"]["required"], json!(required), "{name}");
+                assert_eq!(t["description"], op.description, "{name}");
+            }
+            assert!(!names.contains(&name), "{name} twice");
+            names.push(name);
+        }
+        assert_eq!(
+            names,
+            [
+                "list_chats",
+                "read_chat",
+                "send_message",
+                "start_agent",
+                "wait_reply",
+                "stop"
+            ]
+        );
+    }
 }

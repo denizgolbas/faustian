@@ -1,0 +1,225 @@
+//! "Ekip"'s `wait_reply` and `stop` ([`faustiand::team`]): an agent waits, in a later call, for
+//! the answer to a team message it sent without waiting; another agent stops the turn the
+//! receiving chat is running, and the answer comes to the waiting call (and not again as a
+//! message). Refused with a code: a message that is not the caller's or not waiting, a stop of
+//! one's own chat, of a chat outside the team, of a closed one.
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fl")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+/// Reads the chat's page until `want` holds for it; that page.
+async fn page_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    let got = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+                .await
+                .unwrap();
+            if want(&p) {
+                return p;
+            }
+            last = p;
+        }
+    })
+    .await;
+    got.unwrap_or_else(|_| panic!("not in time; the page: {last}"))
+}
+
+fn items(p: &Value) -> &Vec<Value> {
+    p["items"].as_array().unwrap()
+}
+
+/// The chat's latest agent text starting with `start`, once the chat is idle.
+async fn answered(c: &HubClient, chat: &str, start: &str) -> String {
+    let p = page_until(c, chat, |p| {
+        p["meta"]["state"] == "idle"
+            && items(p).iter().any(|i| {
+                i["kind"] == "agent" && i["text"].as_str().unwrap_or("").starts_with(start)
+            })
+    })
+    .await;
+    items(&p)
+        .iter()
+        .rev()
+        .find_map(|i| {
+            i["text"]
+                .as_str()
+                .filter(|t| i["kind"] == "agent" && t.starts_with(start))
+                .map(str::to_string)
+        })
+        .unwrap()
+}
+
+/// Sends `text` and waits for the echo of it.
+async fn said(c: &HubClient, chat: &str, text: &str) -> String {
+    c.call_raw("chat.send", json!({"chat": chat, "text": text}))
+        .await
+        .unwrap();
+    answered(c, chat, &format!("echo: {text}")).await
+}
+
+async fn start(c: &HubClient, folder: &Path, prompt: &str, team: bool) -> String {
+    std::fs::create_dir_all(folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": prompt,
+                "team": team}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    answered(c, &chat, &format!("echo: {prompt}")).await;
+    chat
+}
+
+/// A prompt that has the stand-in call `tool` with `args`.
+fn call(tool: &str, args: Value) -> String {
+    format!("team-call {tool} {args}")
+}
+
+/// The result the stand-in's echo carries for `tool` (refusals are not results).
+fn result(echo: &str, tool: &str) -> Value {
+    let at = echo
+        .find(&format!("[team {tool}: "))
+        .unwrap_or_else(|| panic!("no {tool} result: {echo}"));
+    let text = &echo[at + tool.len() + 8..];
+    serde_json::Deserializer::from_str(text)
+        .into_iter::<Value>()
+        .next()
+        .unwrap()
+        .unwrap()
+}
+
+fn refused(echo: &str, tool: &str, code: &str) -> bool {
+    echo.contains(&format!("[team {tool} refused: {code}: "))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_waits_for_an_answer_later_and_another_stops_the_turn_before_it() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b"), "hello b", true).await;
+    let third = start(&c, &dir.path().join("c"), "hello c", true).await;
+    let outside = start(&c, &dir.path().join("o"), "hello o", false).await;
+
+    // b is busy: a's message waits there; a does not wait for it now.
+    c.call_raw("chat.send", json!({"chat": b, "text": "slow"}))
+        .await
+        .unwrap();
+    page_until(&c, &b, |p| p["meta"]["state"] == "running").await;
+    let sent = said(
+        &c,
+        &a,
+        &call("send_message", json!({"chat": b, "text": "ping"})),
+    )
+    .await;
+    let sent = result(&sent, "send_message");
+    assert_eq!(sent["status"], "queued", "{sent}");
+    assert!(
+        sent["note"].as_str().unwrap().contains("wait_reply"),
+        "{sent}"
+    );
+    let id = sent["messageId"]
+        .as_str()
+        .expect("a string, as v2's")
+        .to_string();
+
+    // Only its sender waits for its answer; an id that waits for nothing is refused the same.
+    let r = said(&c, &third, &call("wait_reply", json!({"messageId": id}))).await;
+    assert!(refused(&r, "wait_reply", "team_unknown_message"), "{r}");
+    let r = said(&c, &a, &call("wait_reply", json!({"messageId": "999"}))).await;
+    assert!(refused(&r, "wait_reply", "team_unknown_message"), "{r}");
+
+    // Stopping: never one's own chat, a chat outside the team or a closed one.
+    let closed = start(&c, &dir.path().join("d"), "hello d", true).await;
+    c.call_raw("chat.close", json!({"chat": closed}))
+        .await
+        .unwrap();
+    for (to, code) in [
+        (third.as_str(), "team_own_chat"),
+        (outside.as_str(), "team_unknown_chat"),
+        (closed.as_str(), "team_closed"),
+    ] {
+        let r = said(&c, &third, &call("stop", json!({"chat": to}))).await;
+        assert!(refused(&r, "stop", code), "{to}: {r}");
+    }
+    let p = page_until(&c, &b, |_| true).await;
+    assert_eq!(p["meta"]["state"], "running", "b runs on: {p}");
+
+    // a waits in a later call; the third agent stops b's turn; b then takes a's message, and
+    // its answer comes to a's waiting call.
+    let waiting = call("wait_reply", json!({"messageId": id, "timeoutSeconds": 60}));
+    c.call_raw("chat.send", json!({"chat": a, "text": waiting}))
+        .await
+        .unwrap();
+    page_until(&c, &a, |p| p["meta"]["state"] == "running").await;
+    let r = said(&c, &third, &call("stop", json!({"chat": b}))).await;
+    assert_eq!(result(&r, "stop")["chat"], json!(b), "{r}");
+    let got = answered(&c, &a, &format!("echo: {waiting}")).await;
+    let got = result(&got, "wait_reply");
+    assert_eq!(
+        (&got["status"], &got["chat"], &got["messageId"]),
+        (&json!("answered"), &json!(b), &json!(id)),
+        "{got}"
+    );
+    assert!(got["answer"].as_str().unwrap().ends_with("\nping"), "{got}");
+    let p = page_until(&c, &a, |p| p["meta"]["state"] == "idle").await;
+    assert!(
+        !items(&p).iter().any(|i| i["from"] == json!(b)),
+        "the answer did not come again as a message: {p}"
+    );
+
+    // Answered: nothing waits for it any more.
+    let r = said(&c, &a, &call("wait_reply", json!({"messageId": id}))).await;
+    assert!(refused(&r, "wait_reply", "team_unknown_message"), "{r}");
+    stop(c, &root).await;
+}
