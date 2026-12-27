@@ -1,0 +1,12 @@
+/* The review beside the rail (v2's review page, `areas/ajanlar.js` `reviewPage`): the rail, the
+   queue and the picked chat's changes, as design/'s "İnceleme" lays them out (no right column). */
+body .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 296px 268px minmax(0, 1fr); }
+@media (max-width: 1360px) {
+  body .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 260px 240px minmax(0, 1fr); }
+}
+@media (max-width: 1120px) {
+  body .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 240px 220px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
+}
+@media (max-width: 900px) {
+  body .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto calc(100vh - 20px); height: auto; }
+}
