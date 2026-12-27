@@ -395,6 +395,9 @@ pub struct Hub {
     wakes: AtomicU64,
     /// The accounts signed in when last looked ([`Hub::accounts_seen`]).
     signed_in: Mutex<std::collections::BTreeSet<String>>,
+    /// The chats working on an item (`item.start`, `item.continue`), by key: where their
+    /// session id is written once known ([`crate::projects::start::session_known`]).
+    item_chats: Mutex<HashMap<String, crate::projects::start::Bound>>,
     /// The accounts `accounts.changed` last said ([`Hub::accounts_seen`]): the same again is not
     /// said again.
     accounts_told: Mutex<Option<Vec<Value>>>,
@@ -1299,6 +1302,7 @@ impl Hub {
             changed: tokio::sync::Notify::new(),
             wakes: AtomicU64::new(0),
             signed_in: Mutex::new(signed_in(root)),
+            item_chats: Mutex::new(HashMap::new()),
             accounts_told: Mutex::new(None),
             rate_told: Mutex::new(RateTold::default()),
             rate_reset: Mutex::new(None),
@@ -1703,21 +1707,7 @@ impl Hub {
         };
         // The account as a chat's start asks it, before anything is made: its name, the
         // `claude` command and what the adapter needs, then its sign-in.
-        let account_ok = |account: &str| -> Result<(), HubError> {
-            agent::check_account(account).map_err(|why| {
-                refused(
-                    ErrorCode::BadArgs,
-                    Notice::new("account_invalid", json!({"account": account}), why),
-                )
-            })?;
-            let signed_in = self.may_start_as(account);
-            match setup_needed(&self.root, signed_in)
-                .or_else(|| sign_in_needed(&self.root, account, signed_in))
-            {
-                Some(why) => Err(refused(ErrorCode::Refused, why)),
-                None => Ok(()),
-            }
-        };
+        let account_ok = |account: &str| self.item_account_ok(account);
         // 1. Checked, nothing made. 2. Its worktree and branch, then its chat. 3. Its files.
         // A step that fails takes back the ones before it.
         let plan = tokio::task::block_in_place(|| start::check(&all, args, account_ok))?;
@@ -1753,7 +1743,125 @@ impl Hub {
             undo();
             return Err(e);
         }
+        self.bind_item_chat(&chat, plan.bound());
         Ok(started.answer(&chat, &nickname))
+    }
+
+    /// Whether an item's agent may start with `account`, as a chat's start asks it, before
+    /// anything is made: its name, the `claude` command and what the adapter needs, then its
+    /// sign-in.
+    fn item_account_ok(&self, account: &str) -> Result<(), HubError> {
+        agent::check_account(account).map_err(|why| {
+            refused(
+                ErrorCode::BadArgs,
+                Notice::new("account_invalid", json!({"account": account}), why),
+            )
+        })?;
+        let signed_in = self.may_start_as(account);
+        match setup_needed(&self.root, signed_in)
+            .or_else(|| sign_in_needed(&self.root, account, signed_in))
+        {
+            Some(why) => Err(refused(ErrorCode::Refused, why)),
+            None => Ok(()),
+        }
+    }
+
+    /// `item.continue` ([`crate::projects::start::last_worker`]), the app's only: the item's
+    /// last worker chat, to open. The hub's chat that worked on it when it has it (opened again
+    /// when closed), else a new chat in the item's worktree taking its session up (one v2
+    /// started, or one forgotten); its row names the new chat from then on.
+    fn item_continue(
+        self: &Arc<Self>,
+        conn: &Conn,
+        args: &Map<String, Value>,
+    ) -> Result<Value, HubError> {
+        use crate::projects::start;
+        if conn.role() != Role::Ui {
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "item_continue_ui_only",
+                    json!({}),
+                    "Only the Faustian app continues an item's agent.",
+                ),
+            ));
+        }
+        let home = places::home();
+        let all = tokio::task::block_in_place(|| {
+            crate::projects::Projects::discover(home.as_deref(), &crate::projects::folders_of(args))
+        });
+        let last = tokio::task::block_in_place(|| start::last_worker(&all, args))?;
+        // The hub's chat, as it is: opened again when closed.
+        if let Some(key) = &last.chat {
+            let found = {
+                let mut chats = self.chats.lock().unwrap();
+                Self::find(&mut chats, key).map(|e| (e.chat.nickname.clone(), e.chat.closed))
+            };
+            if let Some((nickname, closed)) = found {
+                if closed {
+                    self.resume_chat(json!({"chat": key}).as_object().expect("an object"))?;
+                }
+                self.bind_item_chat(key, last.bound.clone());
+                let resumed = if closed { "reopened" } else { "open" };
+                return Ok(last.answer(key, &nickname, resumed));
+            }
+        }
+        if last.session_id.is_empty() {
+            return Err(refused(
+                ErrorCode::NotFound,
+                Notice::new(
+                    "item_chat_gone",
+                    json!({}),
+                    "the item's chat is gone and has no session to take up; start it again",
+                ),
+            ));
+        }
+        if last.account.is_empty() {
+            let mut e = HubError::new(ErrorCode::BadArgs, "which account? give account");
+            e.detail = json!({"code": "account_missing", "args": {}})
+                .as_object()
+                .cloned();
+            return Err(e);
+        }
+        self.item_account_ok(&last.account)?;
+        // Its name again, when no other chat has it.
+        let nickname = Some(last.nickname.as_str())
+            .filter(|n| !n.is_empty() && !Self::name_taken(&self.chats.lock().unwrap(), n, None));
+        let (chat, nickname, _) = self.new_chat_with(
+            &last.account,
+            &last.cwd.to_string_lossy(),
+            false,
+            nickname,
+            None,
+            Vec::new(),
+            Vec::new(),
+            Some(last.session_id.clone()),
+            |_| {},
+        )?;
+        if let Err(e) = tokio::task::block_in_place(|| start::rebind(&last, &chat)) {
+            let _ = self.forget_chat(json!({"chat": chat}).as_object().expect("an object"));
+            return Err(e);
+        }
+        self.bind_item_chat(&chat, last.bound.clone());
+        Ok(last.answer(&chat, &nickname, "new"))
+    }
+
+    /// Chat `chat` works on the item `b` keeps: its session id goes in its runtime row once
+    /// known, here when the agent opened its session already, else when it does
+    /// ([`Hub::session_opened`], which reads this after the chat has its id).
+    fn bind_item_chat(&self, chat: &str, b: crate::projects::start::Bound) {
+        self.item_chats
+            .lock()
+            .unwrap()
+            .insert(chat.to_string(), b.clone());
+        let known = self
+            .with_chat(chat, |e| e.session.session_id.as_ref().map(|s| s.0.clone()))
+            .flatten();
+        if let Some(sid) = known {
+            let _ = tokio::task::block_in_place(|| {
+                crate::projects::start::session_known(&b, chat, &sid)
+            });
+        }
     }
 
     /// A new chat with its agent starting in the background (ACP `initialize`, `session/new`),
@@ -1770,6 +1878,34 @@ impl Hub {
         prompt: Option<&str>,
         attachments: Vec<Value>,
         start_with: Vec<(&'static str, String)>,
+        prepare: impl FnOnce(&mut Chat),
+    ) -> Result<(String, String, Option<crate::worktree::Made>), HubError> {
+        self.new_chat_with(
+            account,
+            folder,
+            worktree,
+            nickname,
+            prompt,
+            attachments,
+            start_with,
+            None,
+            prepare,
+        )
+    }
+
+    /// [`Hub::new_chat`], its agent taking up the session `resume` (ACP `session/load`) when
+    /// one is given, as a chat loaded from disk does.
+    #[allow(clippy::too_many_arguments)]
+    fn new_chat_with(
+        self: &Arc<Self>,
+        account: &str,
+        folder: &str,
+        worktree: bool,
+        nickname: Option<&str>,
+        prompt: Option<&str>,
+        attachments: Vec<Value>,
+        start_with: Vec<(&'static str, String)>,
+        resume: Option<String>,
         prepare: impl FnOnce(&mut Chat),
     ) -> Result<(String, String, Option<crate::worktree::Made>), HubError> {
         agent::check_account(account).map_err(|why| {
@@ -1858,6 +1994,7 @@ impl Hub {
                 session: Session {
                     start_with,
                     real_folder,
+                    saved_session: resume,
                     ..Session::new(queue)
                 },
             },
@@ -2456,10 +2593,18 @@ impl Hub {
             }
             e.chat.set_options(rows);
             e.chat.set_can_steer(agent.can_steer());
-            e.session.session_id = Some(sid);
+            e.session.session_id = Some(sid.clone());
             e.session.saved_session = None;
             e.chat.set_state("idle");
         });
+        // An item's chat: its runtime row gets the session id (v2 takes the chat up by it).
+        // After the chat has it: one bound meanwhile writes it itself ([`Hub::bind_item_chat`]).
+        let bound = self.item_chats.lock().unwrap().get(key).cloned();
+        if let Some(b) = bound {
+            let _ = tokio::task::block_in_place(|| {
+                crate::projects::start::session_known(&b, key, &sid.0)
+            });
+        }
         self.next_turn(key);
     }
 
@@ -3591,6 +3736,7 @@ impl Handler for Hub {
             "chats.search" => self.search(&args),
             "places.list" => Ok(self.places(&args)),
             "item.start" => me.item_start(conn, &args),
+            "item.continue" => me.item_continue(conn, &args),
             op if crate::projects::OPS.contains(&op) => tokio::task::block_in_place(|| {
                 let ui = conn.role() == Role::Ui;
                 let r = crate::projects::call(op, &args, places::home().as_deref(), ui);

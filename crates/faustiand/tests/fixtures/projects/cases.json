@@ -22,5 +22,7 @@
   {"op": "item.start", "args": {"item": "d4e5f6", "account": "claude"}},
   {"op": "item.start", "args": {"item": "t6v7w8"}},
   {"op": "item.start", "args": {"item": "m0n1p2", "account": "claude"}},
-  {"op": "item.start", "args": {"item": "t6v7w8", "account": "claude", "folder": "main"}}
+  {"op": "item.start", "args": {"item": "t6v7w8", "account": "claude", "folder": "main"}},
+  {"op": "item.continue", "args": {"item": "d4e5f6"}},
+  {"op": "item.continue", "args": {"item": "a1b2c3"}}
 ]
