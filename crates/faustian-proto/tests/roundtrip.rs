@@ -1339,6 +1339,7 @@ fn term_ops_are_the_apps_alone_and_typed() {
         "term.input",
         "term.resize",
         "term.close",
+        "term.rerun",
     ] {
         let o = op(name).unwrap_or_else(|| panic!("{name} in the table"));
         assert_eq!((o.area, o.grant, o.since), ("term", "ui", "v3"), "{name}");
@@ -1370,6 +1371,21 @@ fn term_ops_are_the_apps_alone_and_typed() {
     same::<faustian_proto::generated::types::TermExit>(&exit, "term.exit");
     let output = serde_json::json!({"term": "t1", "at": 0, "data": "aGk="});
     same::<faustian_proto::generated::types::TermOutput>(&output, "term.output");
+    // Started again: the terminal, at a size or its last; the sign-in that runs is given again.
+    let rerun = serde_json::json!({"term": "t1", "cols": 100, "rows": 30});
+    same::<faustian_proto::generated::ops::TermRerunArgs>(&rerun, "term.rerun args");
+    assert_eq!(check_args("term.rerun", Some(&rerun)), "");
+    assert_ne!(
+        check_args(
+            "term.rerun",
+            Some(&serde_json::json!({"term": "t1", "cmd": "/bin/sh"}))
+        ),
+        "",
+        "it starts what the terminal was opened with, nothing else"
+    );
+    let again = serde_json::json!({"term": "t2", "pid": 7, "again": true});
+    same::<faustian_proto::generated::ops::TermRerunData>(&again, "term.rerun data");
+    assert_eq!(check_data("term.rerun", Some(&again)), "");
     // A row says whether another program is in its foreground, and its name.
     let list = serde_json::json!({"terms": [
         {"term": "t1", "title": "zsh", "purpose": "user", "pid": 7, "cols": 80, "rows": 24,

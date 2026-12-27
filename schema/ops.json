@@ -7990,6 +7990,61 @@
           "term"
         ]
       }
+    },
+    {
+      "area": "term",
+      "name": "term.rerun",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's terminal panel (its Run again); the CLI's term commands come with HUB-36"
+      },
+      "description": "Start a terminal whose program ended again, as it was opened: the same program, arguments, folder, environment, title and purpose, at cols/rows (its last size when absent). It keeps its id and its place in term.list, its exit is gone, and its watchers' streams have ended (term.exit): the app subscribes again and gets the new program's screen. What it was opened with stays in the hub's memory only, never in a list, an answer or the log. A sign-in terminal whose account has another sign-in terminal running is not started: that one is given (again true). A terminal whose program still runs is REFUSED; an unknown one is NOT_FOUND.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The terminal, as term.open gave it."
+          },
+          "cols": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "term"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "description": "The terminal started again, or (again true) the account's sign-in terminal that runs."
+          },
+          "pid": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "again": {
+            "type": "boolean",
+            "description": "true: the account's other sign-in terminal, which still runs, was given instead."
+          }
+        },
+        "required": [
+          "term"
+        ]
+      }
     }
   ]
 }

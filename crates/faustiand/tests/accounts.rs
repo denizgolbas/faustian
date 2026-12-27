@@ -596,8 +596,9 @@ async fn an_account_is_removed_once_its_chats_are_closed() {
 
 /// "Giriş yap" (`accounts.signIn`): Claude Code with the account's folder in a terminal of the
 /// hub, which the card shows; once it has signed in, `accounts.changed` says so. The same
-/// account's terminal is given again while it runs; only the app opens one; no Claude Code is
-/// said with how to install it. Claude Code here is a script that signs in as `/login` would and
+/// account's terminal is given again while it runs, also to `term.rerun` of an ended one, which
+/// otherwise starts it again in its place; only the app opens one; no Claude Code is said with
+/// how to install it. Claude Code here is a script that signs in as `/login` would and
 /// waits.
 #[cfg(unix)]
 #[tokio::test]
@@ -686,6 +687,61 @@ async fn an_account_is_signed_in_in_a_terminal_of_the_hub() {
         (&json!(term), &json!(true)),
         "{again}"
     );
+
+    // Its program ends (end of input for the script's cat); "Giriş yap" again opens another.
+    // Started again (term.rerun), the ended one gives that one while it runs, and once that has
+    // ended too, it starts in its own place.
+    let ends = |c: HubClient, t: String| async move {
+        let mut args = serde_json::Map::new();
+        args.insert("term".into(), json!(t));
+        let (_, mut watch) = c
+            .subscribe(faustian_link::Subscription {
+                op: "term.subscribe".into(),
+                args,
+                resume: faustian_link::Resume::Seq,
+            })
+            .await
+            .unwrap();
+        c.call_raw("term.input", json!({"term": t, "data": "\u{4}"}))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                if let faustian_link::StreamItem::Event(ev) =
+                    watch.next().await.expect("the stream goes on")
+                    && ev.event == "term.exit"
+                {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("term.exit in time");
+        c
+    };
+    let c = ends(c, term.clone()).await;
+    let second = c.call_raw("accounts.signIn", size.clone()).await.unwrap();
+    let second = second["term"].as_str().expect("another").to_string();
+    assert_ne!(second, term);
+    let given = c
+        .call_raw("term.rerun", json!({"term": term}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&given["term"], &given["again"]),
+        (&json!(second), &json!(true)),
+        "{given}"
+    );
+    let c = ends(c, second.clone()).await;
+    let rerun = c
+        .call_raw("term.rerun", json!({"term": term}))
+        .await
+        .unwrap();
+    assert_eq!(rerun["term"], term.as_str(), "{rerun}");
+    assert!(rerun.get("again").is_none(), "{rerun}");
+    c.call_raw("term.close", json!({"term": second}))
+        .await
+        .unwrap();
 
     let refused = |c: HubClient, args: Value| async move {
         let r = match c.call_raw("accounts.signIn", args).await {
