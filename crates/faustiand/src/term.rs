@@ -128,6 +128,25 @@ impl Terms {
         conn.reply(id, r);
     }
 
+    /// The hub is stopping: every terminal is hung up, gets at most `grace` to end, then what is
+    /// left of each process group is killed, so no shell outlives the hub.
+    pub fn close_all(&self, grace: Duration) {
+        let terms: Vec<Arc<Terminal>> = std::mem::take(&mut self.lock().terms)
+            .into_values()
+            .map(|e| e.terminal)
+            .collect();
+        for t in &terms {
+            t.close();
+        }
+        let deadline = std::time::Instant::now() + grace;
+        for t in &terms {
+            t.wait_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
+        }
+        for t in &terms {
+            t.kill();
+        }
+    }
+
     /// A connection ended: its watchers stop; the terminals go on.
     pub fn closed(&self, conn: &Conn) {
         let mut inner = self.lock();

@@ -539,6 +539,16 @@ impl Terminal {
     }
 }
 
+impl Terminal {
+    /// Kills what is left of the program's process group at once (the hub is stopping, after
+    /// [`Terminal::close`] had its short wait): also members that ignored the hang-up and
+    /// outlived the program itself. The exit, if it comes now, says `closed: true`.
+    pub fn kill(&self) {
+        self.shared.state().closing = true;
+        self.shared.kill_tree();
+    }
+}
+
 impl Drop for Terminal {
     fn drop(&mut self) {
         if self.shared.state().exit.is_none() {

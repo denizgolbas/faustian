@@ -19,8 +19,19 @@ use std::time::Duration;
 /// The probe program. Not a test of its own: without `FT_PROBE` it returns at once.
 #[test]
 fn probe() {
-    if std::env::var("FT_PROBE").as_deref() != Ok("echo") {
-        return;
+    match std::env::var("FT_PROBE").as_deref() {
+        Ok("echo") => {}
+        // Ignores the hang-up a closed terminal sends, then waits.
+        #[cfg(unix)]
+        Ok("stubborn") => {
+            // SAFETY: setting a signal disposition; no handler code runs.
+            unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
+            println!("ready");
+            loop {
+                std::thread::park();
+            }
+        }
+        _ => return,
     }
     println!("ready");
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -392,4 +403,35 @@ async fn a_running_terminal_keeps_the_hub_until_it_ends() {
     })
     .await
     .expect("the hub stops when idle once its terminal ended");
+}
+
+/// The hub stops with terminals open: their programs end with it, even one that ignores the
+/// hang-up (Unix; on Windows the plain probe, ended by the terminal's job object).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_terminal_outlives_the_hub() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let mut args = open_args(&home);
+    if cfg!(unix) {
+        args["env"]["FT_PROBE"] = json!("stubborn");
+    }
+    let opened = app.call_raw("term.open", args).await.unwrap();
+    let term = opened["term"].as_str().unwrap().to_string();
+    let pid = opened["pid"].as_u64().expect("a pid") as u32;
+    let (first, mut events) = app.subscribe(subscription(&term, Some(0))).await.unwrap();
+    output_until(&mut events, unb64(&first["replay"]), "ready").await;
+    assert!(pid_alive(pid));
+    drop(events);
+    stop(app, &root).await;
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the terminal's program {pid} outlived the hub"));
 }
