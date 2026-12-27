@@ -4701,8 +4701,8 @@ fn a_sign_in_in_a_terminal_turns_the_open_dialogs_sign_in_into_start() {
     r.end(steps, "quit");
 }
 
-/// The new agent dialog's "Ekip" is off when it opens, and says what it gives: "Ekibe kat: bu
-/// ajan ekibin işinden sayılır; ekip ajanları ona sormadan yazabilir." Turned on, the agent
+/// The new agent dialog's "Ekip" is off when it opens, and says what it gives: "Açıkken bu ajan
+/// ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. …" Turned on, the agent
 /// starts with its team (`agent.start {team: true}`): it has the team's tools (the stand-in's
 /// "team-tools" lists them). A picture of the dialog goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
@@ -4730,7 +4730,7 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
         assert_eq!(team["on"], "false", "{team}");
         assert!(
             team["text"].as_str().unwrap_or_default().contains(
-                "Ekibe kat: bu ajan ekibin işinden sayılır; ekip ajanları ona sormadan yazabilir."
+                "Açıkken bu ajan ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. Kapalıyken yalnız aynı klasördeki ve kendi başlattığı ajanlarla konuşur; ötekiler için Ayarlar'daki seçim geçer."
             ),
             "{team}"
         );
