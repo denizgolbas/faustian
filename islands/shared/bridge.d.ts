@@ -223,6 +223,8 @@ export interface ChatIndex {
 }
 export interface ChatOn {
   on: boolean;
+  /** For on: "yes" once the page asked the user and they said yes. */
+  confirmed?: string;
 }
 export interface ChatHandover {
   account?: string;

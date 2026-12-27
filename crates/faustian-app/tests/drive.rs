@@ -1065,8 +1065,8 @@ fn a_chat_whose_agent_cannot_start_shows_why_as_an_error() {
 }
 
 /// The work mode ("Kip") on the chat page: shown once the agent offers its modes,
-/// its menu holds the ones that ask (not those that act without asking, nor Faustian's auto
-/// approval, which no hub op answers yet), and a pick reaches the agent (`chat.option`).
+/// its menu holds the ones that ask (not those that act without asking), then Faustian's auto
+/// approval in a section of its own, and a pick reaches the agent (`chat.option`).
 #[test]
 fn the_work_mode_is_picked_on_the_chat_page_and_reaches_the_agent() {
     let s = Scratch::new();
@@ -1093,7 +1093,7 @@ fn the_work_mode_is_picked_on_the_chat_page_and_reaches_the_agent() {
         let menu: Value = serde_json::from_str(menu.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {menu}"))?;
         assert_eq!(menu["open"], true, "{menu}");
-        assert_eq!(menu["heads"], json!(["Kip"]), "no Faustian section: {menu}");
+        assert_eq!(menu["heads"], json!(["Kip", "Faustian"]), "{menu}");
         let items: Vec<String> = menu["items"]
             .as_array()
             .into_iter()
@@ -1102,7 +1102,15 @@ fn the_work_mode_is_picked_on_the_chat_page_and_reaches_the_agent() {
             .collect();
         assert!(items.iter().any(|i| i.contains("Her şeyi sor")), "{menu}");
         assert!(items.iter().any(|i| i.contains("Önce plan")), "{menu}");
-        assert_eq!(items.len(), 2, "only the modes that ask: {menu}");
+        assert!(
+            items.iter().any(|i| i.contains("İzinleri otomatik onayla")),
+            "{menu}"
+        );
+        assert_eq!(
+            items.len(),
+            3,
+            "only the modes that ask, and the auto approval: {menu}"
+        );
 
         r.call(
             "island.eval",
@@ -7656,6 +7664,141 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         );
         r.call("island.click", json!({"selector": ALLOW}))?;
         drawn(&r, "echo: permission please (allowed)")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Faustian's automatic approval on the chat page ("Kip" menu, "İzinleri otomatik onayla"):
+/// turning it on asks first in a dialog ("Vazgeç" leaves it off); on, the mode button says
+/// "Otomatik onay", a line in the chat says it, and a permission question is answered by itself,
+/// its card staying with "Karar: Otomatik onaylandı". Turned off from the same menu (no
+/// question), a line says so and the next question is the user's again. Pictures go to
+/// `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_auto_approval_is_turned_on_after_asking_and_each_answer_stays_in_the_chat() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    const MODE: &str = "#bar [data-act=\"mode\"]";
+    const DIALOG: &str = "dialog.fa-confirm[open]";
+    // On, the mode button says so (the skin draws it "⚡ Otomatik", v2's `auto`).
+    const TAG: &str = "#bar [data-act=\"mode\"].auto";
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+    let snap = |name: &str| -> Result<(), String> {
+        if let Some(dir) = &look {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join(name)}),
+            )?;
+        }
+        Ok(())
+    };
+    let pick = || -> Result<Value, String> {
+        r.call("island.click", json!({ "selector": MODE }))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#menu", "text": "İzinleri otomatik onayla", "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.eval",
+            json!({"js": "const it = [...document.querySelectorAll('#menu .it')] \
+                .find((e) => e.textContent.includes('İzinleri otomatik onayla')); it.click(); return 'ok';"}),
+        )
+    };
+    let there = |sel: &str| -> Result<bool, String> {
+        let got = r.call(
+            "island.eval",
+            json!({"js": format!("return !!document.querySelector({});", json!(sel))}),
+        )?;
+        Ok(got == json!(true))
+    };
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": format!("html:not(.fa-no-mode) {MODE}"), "timeout_ms": 20000}),
+        )?;
+        // Asked first; "Vazgeç" leaves it off.
+        pick()?;
+        let asked = r.call(
+            "island.wait_for",
+            json!({"selector": DIALOG, "text": "İzinler otomatik onaylansın mı?", "timeout_ms": 20000}),
+        )?;
+        snap("auto-approve-ask.png")?;
+        r.call(
+            "island.click",
+            json!({"selector": format!("{DIALOG} button[data-answer=no]")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "body", "until": format!(
+                "return !document.querySelector({}) || null;", json!(DIALOG)),
+                "timeout_ms": 20000}),
+        )?;
+        assert!(!there(TAG)?, "still off after Vazgeç: {asked}");
+        let log = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('log').textContent;"}),
+        )?;
+        assert!(
+            !log.as_str().unwrap_or("").contains("otomatik onaylanıyor"),
+            "{log}"
+        );
+
+        // "Otomatik onayla": on, said in the chat and on the mode button.
+        pick()?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": DIALOG, "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"selector": format!("{DIALOG} button[data-answer=yes]")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": TAG, "text": "Otomatik", "timeout_ms": 20000}),
+        )?;
+        drawn(
+            &r,
+            "Bu sohbette izin istekleri artık otomatik onaylanıyor (bir kez izin ver).",
+        )?;
+
+        // A question: answered by itself, its card left in the chat saying so.
+        send(&r, "permission please")?;
+        drawn(&r, "echo: permission please (allowed)")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm .dec", "text": "Karar: Otomatik onaylandı",
+                "timeout_ms": 20000}),
+        )?;
+        assert!(
+            !there("#log .perm button[data-act=\"decide\"]")?,
+            "no buttons: nothing was asked"
+        );
+        snap("auto-approve-on.png")?;
+
+        // Off from the same menu, no question: the next one is the user's.
+        pick()?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "body", "until": format!(
+                "return !document.querySelector({}) || null;", json!(TAG)),
+                "timeout_ms": 20000}),
+        )?;
+        assert!(!there(DIALOG)?, "turning it off asks nothing");
+        drawn(&r, "Bu sohbette izin istekleri yeniden soruluyor.")?;
+        send(&r, "permission again")?;
+        const ALLOW: &str = "button[data-act=\"decide\"].pri";
+        r.call(
+            "island.wait_for",
+            json!({"selector": ALLOW, "timeout_ms": 20000}),
+        )?;
+        snap("auto-approve-off.png")?;
+        r.call("island.click", json!({ "selector": ALLOW }))?;
+        drawn(&r, "echo: permission again (allowed)")?;
         Ok(())
     })();
     r.end(steps, "quit");

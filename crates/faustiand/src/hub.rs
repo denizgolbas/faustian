@@ -655,6 +655,48 @@ fn cancel_perms(e: &mut Entry) {
     }
 }
 
+/// Answers the chat's open permission question `item` with its `option` (of `kind`), decided by
+/// `by`: "you" (`permission.answer`) or "auto" (the chat's automatic approval). The question
+/// stays as a decided card in the chat, with who decided it.
+fn decide_permission(e: &mut Entry, item: &str, option: &str, kind: &str, by: &str) {
+    let Some((perm, n)) = e.session.perms.remove(item) else {
+        return;
+    };
+    if let Some(agent) = &e.session.agent {
+        agent.answer_permission(perm, PermAnswer::Selected(option.to_string()));
+    }
+    e.chat.update_item(n, |it| {
+        it.insert("state".into(), json!("decided"));
+        it.insert("chosenId".into(), json!(option));
+        it.insert("decision".into(), json!(kind));
+        it.insert("decidedBy".into(), json!(by));
+    });
+    if e.session.perms.is_empty() && e.chat.state == "permission" {
+        e.chat.set_state("running");
+    }
+}
+
+/// The chat's automatic approval (`chat.autoApprove`) for its open question `item`: answered with
+/// its "allow once" option (`decidedBy: "auto"`). One with no such option is left for the user;
+/// whether it was answered.
+fn auto_allow(e: &mut Entry, item: &str) -> bool {
+    let Some(&(_, n)) = e.session.perms.get(item) else {
+        return false;
+    };
+    let once = e.chat.items[n]["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|o| o["kind"] == "allow_once")
+        .and_then(|o| o["id"].as_str())
+        .map(str::to_string);
+    let Some(option) = once else {
+        return false;
+    };
+    decide_permission(e, item, &option, "allow_once", "auto");
+    true
+}
+
 /// An ACP `plan` update's entries as the plan item's: `{text, done}`.
 fn plan_entries(update: &Value) -> Value {
     let entries: Vec<Value> = update["entries"]
@@ -3218,8 +3260,11 @@ impl Hub {
                         item.insert("options".into(), Value::Array(options));
                         item.insert("state".into(), json!("open"));
                         let (n, item_id) = e.chat.add_item(item);
-                        e.session.perms.insert(item_id, (id, n));
-                        e.chat.set_state("permission");
+                        e.session.perms.insert(item_id.clone(), (id, n));
+                        // Approved by itself while the user has it on; else the user is asked.
+                        if !(e.chat.auto_approve && auto_allow(e, &item_id)) {
+                            e.chat.set_state("permission");
+                        }
                         false
                     }
                     AgentEvent::TurnEnded { stop, usage, .. } => {
@@ -3619,7 +3664,7 @@ impl Hub {
         if !e.session.perms.contains_key(item) {
             return self.answer_reach(conn, e, item, option);
         }
-        let &(perm, n) = e.session.perms.get(item).ok_or_else(|| {
+        let &(_, n) = e.session.perms.get(item).ok_or_else(|| {
             HubError::new(
                 ErrorCode::NotFound,
                 format!("no open permission question {item:?} in chat {name:?}"),
@@ -3642,20 +3687,73 @@ impl Hub {
                 "option {option:?} is {kind:?}; answer with an \"allow once\" or \"reject\" option"
             )));
         }
-        e.session.perms.remove(item);
-        if let Some(agent) = &e.session.agent {
-            agent.answer_permission(perm, PermAnswer::Selected(option.to_string()));
-        }
-        e.chat.update_item(n, |it| {
-            it.insert("state".into(), json!("decided"));
-            it.insert("chosenId".into(), json!(option));
-            it.insert("decision".into(), json!(kind));
-            it.insert("decidedBy".into(), json!("you"));
-        });
-        if e.session.perms.is_empty() && e.chat.state == "permission" {
-            e.chat.set_state("running");
-        }
+        decide_permission(e, item, option, &kind, "you");
         Ok(json!({"chat": e.chat.key, "decision": kind, "decidedBy": "you"}))
+    }
+
+    /// `chat.autoApprove`: the user turns a chat's automatic approval on or off. Only the app's
+    /// own connection (role `ui`) may, and on only when confirmed (`confirmed: "yes"`): an
+    /// agent, the CLI or another client is refused `auto_approve_ui_only`, for any chat. On, the
+    /// questions open in it and each one that comes are answered "allow once" by the hub, each
+    /// staying as a card decided by `auto`; off, the next ones are asked again. Each change is a
+    /// notice in the chat (`auto_approve_on`, `auto_approve_off`).
+    fn set_auto_approve(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        if conn.role() != Role::Ui {
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "auto_approve_ui_only",
+                    json!({}),
+                    "Only the Faustian app turns a chat's automatic approval on or off.",
+                ),
+            ));
+        }
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.autoApprove needs chat"))?;
+        let on = args
+            .get("on")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| bad("chat.autoApprove needs on (true or false)"))?;
+        if on && args.get("confirmed").and_then(Value::as_str) != Some("yes") {
+            return Err(HubError::new(
+                ErrorCode::NeedsConfirm,
+                "approving every permission question by itself lets the agent act without \
+                 asking; send confirmed: \"yes\" to turn it on",
+            ));
+        }
+        let mut chats = self.chats.lock().unwrap();
+        let e = Self::find(&mut chats, name)
+            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        if e.chat.set_auto_approve(on) {
+            let (code, text) = if on {
+                (
+                    "auto_approve_on",
+                    "Permission requests in this chat are now approved automatically (allow \
+                     once).",
+                )
+            } else {
+                (
+                    "auto_approve_off",
+                    "Permission requests in this chat are asked again.",
+                )
+            };
+            e.chat.notice(&Notice::new(code, json!({}), text));
+            if on {
+                let mut open: Vec<(usize, String)> = e
+                    .session
+                    .perms
+                    .iter()
+                    .map(|(item, &(_, n))| (n, item.clone()))
+                    .collect();
+                open.sort();
+                for (_, item) in open {
+                    auto_allow(e, &item);
+                }
+            }
+        }
+        Ok(json!({"chat": e.chat.key, "on": on}))
     }
 
     fn unsubscribe(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
@@ -3770,6 +3868,7 @@ impl Handler for Hub {
             "chat.team" => self.set_team(&args),
             "team.stop" => self.team_stop(&args),
             "permission.answer" => self.answer_permission(conn, &args),
+            "chat.autoApprove" => self.set_auto_approve(conn, &args),
             "usage.history" => Ok(tokio::task::block_in_place(|| {
                 crate::usage::history(
                     &self.root,

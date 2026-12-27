@@ -449,7 +449,10 @@
     "ChatOn": {
       "type": "object",
       "required": ["on"],
-      "properties": { "on": { "type": "boolean" } }
+      "properties": {
+        "on": { "type": "boolean" },
+        "confirmed": { "type": "string", "maxLength": 8, "description": "For on: \"yes\" once the page asked the user and they said yes." }
+      }
     },
     "ChatHandover": {
       "type": "object",

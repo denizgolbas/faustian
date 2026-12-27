@@ -13,12 +13,39 @@
   display: none !important;
 }
 
-/* The work mode ("Kip", chat.option): only when the chat's agent offers a mode (the
-   shim marks the page otherwise); the menu's "Faustian" section (auto approval, no hub op) is
-   left out by the shim. */
-.fa-no-mode #bar [data-act="mode"],
-#menu .fa-left-out {
+/* The work mode ("Kip", chat.option): only when the chat's agent offers a mode or Faustian's
+   automatic approval is on (the shim marks the page otherwise). */
+.fa-no-mode #bar [data-act="mode"] {
   display: none !important;
+}
+
+/* The shim's question before Faustian's automatic approval is turned on. */
+dialog.fa-confirm {
+  max-width: min(440px, calc(100vw - 48px));
+  padding: 18px 20px 16px;
+  border: 1px solid var(--line2, rgba(255, 255, 255, 0.14));
+  border-radius: 12px;
+  background: var(--vscode-editor-background, #1e1e1e);
+  color: var(--vscode-foreground, #ccc);
+  box-shadow: 0 16px 48px -12px rgba(0, 0, 0, 0.6);
+}
+dialog.fa-confirm::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+dialog.fa-confirm h2 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+dialog.fa-confirm p {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.fa-confirm-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* A failed chat's reason (its last notice, marked by the shim): read as an error, with what to

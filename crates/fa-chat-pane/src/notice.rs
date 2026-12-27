@@ -758,6 +758,12 @@ pub fn words_at(
             )
         }
         "handover_failed" => format!("{} işe koyulamadı; bu sohbet açık kalıyor.", s("name")?),
+        // The chat's automatic approval turned on or off (`chat.autoApprove`), in v2's words
+        // (`autoApproveOn`, `autoApproveOff`); the hub's English is v2's too.
+        "auto_approve_on" => {
+            "Bu sohbette izin istekleri artık otomatik onaylanıyor (bir kez izin ver).".to_string()
+        }
+        "auto_approve_off" => "Bu sohbette izin istekleri yeniden soruluyor.".to_string(),
         // A chat an agent of the team started says so at its head: who, and that it runs with
         // that chat's account in that chat's folder.
         "started_by" => format!(
