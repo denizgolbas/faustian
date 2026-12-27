@@ -204,6 +204,31 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
     let typed: ProjectSnapshotData = serde_json::from_value(snap.clone()).unwrap();
     assert_eq!(typed.items.len(), snap["items"].as_array().unwrap().len());
     let unreadable = typed.items.iter().find(|i| i.error.is_some()).unwrap();
+    // v3 adds where and why it is unreadable; a code this build does not know is still read.
+    let mut said = snap.clone();
+    let at = said["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|i| i.get("error").is_some())
+        .unwrap();
+    said["items"][at]["path"] = serde_json::json!("items/bad001.md");
+    said["items"][at]["line"] = serde_json::json!(5);
+    said["items"][at]["code"] = serde_json::json!("unknown_status");
+    said["items"][at]["args"] = serde_json::json!({"status": "later"});
+    assert_eq!(check_data("project.snapshot", Some(&said)), "");
+    said["items"][at]["code"] = serde_json::json!("a_newer_reason");
+    assert_eq!(
+        check_data("project.snapshot", Some(&said)),
+        "",
+        "an open code"
+    );
+    said["items"][at]["line"] = serde_json::json!(0);
+    assert_ne!(
+        check_data("project.snapshot", Some(&said)),
+        "",
+        "lines start at 1"
+    );
     assert!(
         unreadable.status.is_none(),
         "an unreadable item has only its id, error and file"
@@ -219,6 +244,14 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
         check_args("project.snapshot", Some(&serde_json::json!({"item": "x"}))),
         "",
         "a whole project, not an item"
+    );
+    assert_eq!(
+        check_args(
+            "project.snapshot",
+            Some(&serde_json::json!({"project": "fixt01", "folders": ["/w/app"]}))
+        ),
+        "",
+        "the folders to look in, as project.list's"
     );
 }
 
@@ -938,9 +971,18 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         "color": "#c96442", "group": "Client A", "defaultModel": "opus"}]});
     same::<AccountsListData>(&card, "accounts.list with v2's card");
     assert_eq!(check_data("accounts.list", Some(&card)), "");
+    // After v2's own words, which v3 only goes on from (ops-parity's V3_ADDS).
     assert!(
         list.description
             .contains("Faustian 2 card's (accounts.json")
+            && list
+                .description
+                .starts_with("The agent accounts set up in Faustian")
+            && list
+                .description
+                .ends_with("are its card's, when it says them."),
+        "{}",
+        list.description
     );
     // Kaldır: only a plain id; the refusals say why.
     let remove = op("accounts.remove").unwrap();

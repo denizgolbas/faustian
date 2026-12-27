@@ -113,5 +113,10 @@
   .fa-nochat .ajanlar.ajan { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
 }
 @media (max-width: 900px) {
+  /* The rail is a row above the chat here. v2 held it to 260 px, room for its search and list;
+     v3's rail has "Yeni ajan", the search and the places above the list and the use at its foot,
+     which left the list a sliver under the foot. It is held to 520 px instead, at most 80% of
+     the window, which leaves the list room for a few rows. */
+  .ajanlar.ajan .inbox { max-height: min(520px, 80vh); }
   .fa-nochat .ajanlar.ajan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(100vh - 20px); height: auto; }
 }

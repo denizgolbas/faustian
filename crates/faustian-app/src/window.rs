@@ -263,6 +263,60 @@ struct ChatIsland {
     seen: Seen,
 }
 
+/// What a pane beside the shown chat holds: a chat now; a terminal later (fpbz85's, in an
+/// island too).
+enum Pane {
+    Chat(ChatIsland),
+}
+
+impl Pane {
+    /// The chat it holds.
+    fn chat(&self) -> Option<&ChatIsland> {
+        match self {
+            Pane::Chat(c) => Some(c),
+        }
+    }
+
+    /// Its page, while it has one (a frozen chat has none).
+    fn page(&self) -> Option<&Page> {
+        match self {
+            Pane::Chat(c) => c.page.as_ref(),
+        }
+    }
+}
+
+/// The narrowest a chat pane is drawn (design/'s `.panes`: each pane ≥ 360 px).
+const MIN_PANE: f64 = 360.0;
+/// Between two panes side by side: the shell page shows through.
+const PANE_GAP: f64 = 8.0;
+/// Split, between the panes and the island area's right edge (the shell page's own margin).
+const PANE_EDGE: f64 = 10.0;
+
+/// The slot `[x, y, w, h]` as two panes side by side, the left one first, with
+/// [`PANE_GAP`] between them; none when it has no room for two of [`MIN_PANE`].
+fn split_slot(r: [f64; 4]) -> Option<([f64; 4], [f64; 4])> {
+    let [x, y, w, h] = r;
+    if w < 2.0 * MIN_PANE + PANE_GAP {
+        return None;
+    }
+    let left = ((w - PANE_GAP) / 2.0).floor();
+    Some((
+        [x, y, left, h],
+        [x + left + PANE_GAP, y, w - left - PANE_GAP, h],
+    ))
+}
+
+/// Files by their path, each looked at ([`fa_chat_pane::attach::found`]).
+fn found_files(paths: Vec<String>) -> Vec<(String, fa_chat_pane::attach::Found)> {
+    paths
+        .into_iter()
+        .map(|p| {
+            let found = fa_chat_pane::attach::found(&p);
+            (p, found)
+        })
+        .collect()
+}
+
 impl ChatIsland {
     /// A freezing page that saved (or ran out of [`FREEZE_GRACE`]): its web view goes, what it
     /// saved is kept, the pane is told the page is gone.
@@ -320,9 +374,19 @@ pub struct AppWindow {
     /// said: `None` before it said anything (the chat then takes the whole island area),
     /// `Some(None)` when no chat goes there now.
     slot: Option<Option<Slot>>,
+    /// The chat beside the shown one when the window is split (⌘\, `pane.split`): its own
+    /// island and pane, drawn right of the shown one ([`AppWindow::halves`]).
+    side: Option<Pane>,
+    /// The chat shown before the one shown now: the one ⌘\ puts beside it.
+    before: Option<String>,
+    /// The island area's width as last drawn (logical px): split, the panes reach its right
+    /// edge ([`AppWindow::halves`]).
+    area_w: Option<f64>,
     /// The file picker last opened was for the shell's new agent dialog ("+ Dosya ya da görsel
     /// ekle"), not the chat page's "+": what it gives goes there ([`AppWindow::files_picked`]).
     pick_for_shell: bool,
+    /// The file picker last opened was for the chat beside the shown one.
+    pick_for_side: bool,
     /// The island whose page the host gave up twice, as the window opened it and as the
     /// window made it anew (`shell` or `chat`): the window says so under the top bar, with
     /// "Yeniden dene" ([`AppWindow::retry_page`]).
@@ -336,6 +400,8 @@ pub struct AppWindow {
     leave_stops: [gpui::FocusHandle; 3],
     /// A close asked from a menu or a chord (it has no `Context`): carried out with the next tick.
     close_wanted: bool,
+    /// ⌘\ pressed (or its menu item): the split, with the next tick ([`AppWindow::split`]).
+    split_wanted: bool,
     /// "Durdur ve çık" was picked: the close stops the hub now ([`ToHub::CloseStopping`]).
     stop_all: bool,
 }
@@ -575,12 +641,17 @@ impl AppWindow {
             to_shell,
             from_shell,
             slot: None,
+            side: None,
+            before: None,
+            area_w: None,
             pick_for_shell: false,
+            pick_for_side: false,
             page_failed: None,
             remade: [0; 2],
             leaving: None,
             leave_stops: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
             close_wanted: false,
+            split_wanted: false,
             stop_all: false,
             focus_state: focus_glue::FocusState::new(cx),
             smoke_shell: args.smoke_shell.clone().map(|task| SmokeShell {
@@ -639,6 +710,9 @@ impl AppWindow {
         }
         self.watch_pages(window, cx);
         self.leave_tick(window, cx);
+        if std::mem::take(&mut self.split_wanted) {
+            self.split(window, cx);
+        }
         let said = self.shell.as_mut().map(Page::take).unwrap_or_default();
         for inbound in said {
             match inbound {
@@ -691,109 +765,132 @@ impl AppWindow {
                 ToWindow::App(a) => self.on_shell_pane(a, window, cx),
             }
         }
-        // Files dropped on the chat page, in its composer or anywhere else on it: the next
-        // message's, by their path.
-        let dropped = self.chat.as_ref().and_then(|c| c.page.as_ref());
-        for paths in dropped.map(Page::dropped).unwrap_or_default() {
-            report(
-                "files_dropped",
-                json!({"island": "chat", "count": paths.len()}),
-            );
-            self.files_given("chat", paths);
-        }
-        if let Some(c) = self.chat.as_mut() {
-            let inbound = c.page.as_mut().map(Page::take).unwrap_or_default();
-            for inbound in inbound {
-                match inbound {
-                    Inbound::Ready(_) => {
-                        report(
-                            "chat_ready",
-                            json!({"ms": ms(self.started), "chat": c.chat}),
-                        );
-                        let _ = c.to_pane.send(PageIn::Ready);
-                        // The app's chords, and the keyboard: a chat opens with its composer
-                        // focused.
-                        let reserved = self.focus_state.page_ready(true);
-                        if let Some(page) = &c.page {
-                            page.island.post(&reserved.to_page_script());
-                        }
-                    }
-                    Inbound::App(env) if drive::on_page(&env) => {}
-                    // A web link from the page: the default browser opens it (http and https
-                    // only, `link_to_open`); under the test driver it is only reported.
-                    Inbound::App(env) if env.t == "link.open" => {
-                        match fa_chat_pane::pane::link_to_open(&env) {
-                            Some(url) => {
-                                let opened = !drive::active();
-                                if opened {
-                                    cx.open_url(&url);
-                                }
-                                report("open_link", json!({"url": url, "opened": opened}));
-                            }
-                            None => report("open_link_refused", json!({})),
-                        }
-                    }
-                    // The page's "+": the system's file picker (several files); what it gives
-                    // goes to the pane by path ([`Self::files_picked`]). Under the test driver
-                    // no panel opens: the driver's `files.pick` gives the paths instead.
-                    Inbound::App(env) if env.t == "attach.pick" => {
-                        report("pick_files", json!({"ms": ms(self.started), "for": "chat"}));
-                        self.pick_for_shell = false;
-                        open_file_picker(cx);
-                    }
-                    // `focus.*` and `key.*` are the window's, not the pane's.
-                    Inbound::App(env)
-                        if self.focus_state.on_page(faustian_app::focus::CHAT, &env) => {}
-                    Inbound::App(env) => {
-                        let _ = c.to_pane.send(PageIn::App(env));
-                    }
-                    Inbound::Dropped(why) => report("dropped", json!({"why": format!("{why:?}")})),
-                    _ => {}
-                }
-            }
-            while let Ok(env) = c.posts.try_recv() {
-                // Handed to another account (the user's pick on the page): the new chat is
-                // shown; a refused one is said in the status line. Not the page's.
-                if env.t == fa_chat_pane::pane::HANDED_OVER {
-                    let b = env.b.unwrap_or_default();
-                    match b["chat"].as_str() {
-                        Some(chat) => {
-                            report("chat_handed_over", json!({"chat": chat, "from": b["from"]}));
-                            let _ = self.to_shell.send(ShellIn::Show(chat.to_string()));
-                        }
-                        None => {
-                            let why = b["error"].as_str().unwrap_or("").to_string();
-                            report("chat_handover_failed", json!({"why": why}));
-                            self.status =
-                                format!("{}: {why}", lang::say("devredilemedi", "not handed over"));
-                        }
-                    }
-                    continue;
-                }
-                c.seen.on_post(&env);
-                if let Some(page) = &c.page {
-                    page.island.post(&env.to_page_script());
-                }
-            }
-            c.freeze_step(self.started);
-            // Once the page has the chat: the smoke's message, as the page's composer sends it.
-            if let Some(sc) = self.smoke_chat.as_mut()
-                && !sc.sent
-                && c.seen.full > 0
-            {
-                sc.sent = true;
-                if let Some(text) = &sc.text {
-                    let send = Envelope::event("chat.send", Some(json!({ "text": text })));
-                    let _ = c.to_pane.send(PageIn::App(send));
-                }
-            }
-        }
+        self.chat_step(false, cx);
+        self.chat_step(true, cx);
         self.smoke_shell_tick();
         // While the close question is asked, its buttons have the keyboard.
         if self.leaving.is_none() {
             self.focus_tick(window, cx);
         }
         self.smoke_chat_tick(window);
+    }
+
+    /// One tick of a chat island (the shown one, or the one `side` of it): files dropped on
+    /// its page, what its page said, what its pane posts, its freeze.
+    fn chat_step(&mut self, side: bool, cx: &mut Context<Self>) {
+        let taken = match side {
+            true => self.side.take().map(|Pane::Chat(c)| c),
+            false => self.chat.take(),
+        };
+        let Some(mut c) = taken else {
+            return;
+        };
+        // Files dropped on the chat page, in its composer or anywhere else on it: the next
+        // message's, by their path.
+        let to = if side { "side" } else { "chat" };
+        let dropped = c.page.as_ref().map(Page::dropped).unwrap_or_default();
+        for paths in dropped {
+            report("files_dropped", json!({"island": to, "count": paths.len()}));
+            Self::files_given_to(&c, paths);
+        }
+        let inbound = c.page.as_mut().map(Page::take).unwrap_or_default();
+        for inbound in inbound {
+            match inbound {
+                Inbound::Ready(_) => {
+                    report(
+                        "chat_ready",
+                        json!({"ms": ms(self.started), "chat": c.chat, "side": side}),
+                    );
+                    let _ = c.to_pane.send(PageIn::Ready);
+                    // The app's chords, and the keyboard: a chat opens with its composer
+                    // focused. The chat beside it gets the chords only: the keyboard stays
+                    // where it was.
+                    let reserved = self.focus_state.page_ready(!side);
+                    if let Some(page) = &c.page {
+                        page.island.post(&reserved.to_page_script());
+                    }
+                }
+                Inbound::App(env) if drive::on_page(&env) => {}
+                // A web link from the page: the default browser opens it (http and https
+                // only, `link_to_open`); under the test driver it is only reported.
+                Inbound::App(env) if env.t == "link.open" => {
+                    match fa_chat_pane::pane::link_to_open(&env) {
+                        Some(url) => {
+                            let opened = !drive::active();
+                            if opened {
+                                cx.open_url(&url);
+                            }
+                            report("open_link", json!({"url": url, "opened": opened}));
+                        }
+                        None => report("open_link_refused", json!({})),
+                    }
+                }
+                // The page's "+": the system's file picker (several files); what it gives
+                // goes to the pane by path ([`Self::files_picked`]). Under the test driver
+                // no panel opens: the driver's `files.pick` gives the paths instead.
+                Inbound::App(env) if env.t == "attach.pick" => {
+                    report("pick_files", json!({"ms": ms(self.started), "for": "chat"}));
+                    self.pick_for_shell = false;
+                    self.pick_for_side = side;
+                    open_file_picker(cx);
+                }
+                // `focus.*` and `key.*` are the window's, not the pane's. Of the chat
+                // beside the shown one only its chords count (the handover knows one chat
+                // island).
+                Inbound::App(env)
+                    if side
+                        && (env.t.starts_with("focus.") || env.t.starts_with("key."))
+                        && env.t != s1_focus::msg::CHORD => {}
+                Inbound::App(env) if self.focus_state.on_page(faustian_app::focus::CHAT, &env) => {}
+                Inbound::App(env) => {
+                    let _ = c.to_pane.send(PageIn::App(env));
+                }
+                Inbound::Dropped(why) => report("dropped", json!({"why": format!("{why:?}")})),
+                _ => {}
+            }
+        }
+        while let Ok(env) = c.posts.try_recv() {
+            // Handed to another account (the user's pick on the page): the new chat is
+            // shown; a refused one is said in the status line. Not the page's.
+            if env.t == fa_chat_pane::pane::HANDED_OVER {
+                let b = env.b.unwrap_or_default();
+                match b["chat"].as_str() {
+                    Some(chat) => {
+                        report("chat_handed_over", json!({"chat": chat, "from": b["from"]}));
+                        let _ = self.to_shell.send(ShellIn::Show(chat.to_string()));
+                    }
+                    None => {
+                        let why = b["error"].as_str().unwrap_or("").to_string();
+                        report("chat_handover_failed", json!({"why": why}));
+                        self.status =
+                            format!("{}: {why}", lang::say("devredilemedi", "not handed over"));
+                    }
+                }
+                continue;
+            }
+            c.seen.on_post(&env);
+            if let Some(page) = &c.page {
+                page.island.post(&env.to_page_script());
+            }
+        }
+        c.freeze_step(self.started);
+        // Once the page has the chat: the smoke's message, as the page's composer sends it.
+        if let Some(sc) = self.smoke_chat.as_mut().filter(|_| !side)
+            && !sc.sent
+            && c.seen.full > 0
+        {
+            sc.sent = true;
+            if let Some(text) = &sc.text {
+                let send = Envelope::event("chat.send", Some(json!({ "text": text })));
+                let _ = c.to_pane.send(PageIn::App(send));
+            }
+        }
+        // Back in its place, unless another took it meanwhile.
+        match side {
+            true if self.side.is_none() => self.side = Some(Pane::Chat(c)),
+            false if self.chat.is_none() => self.chat = Some(c),
+            _ => {}
+        }
     }
 
     /// `--smoke-shell`: every quarter second, the next step a person would take in the shell:
@@ -1006,8 +1103,30 @@ impl AppWindow {
         Some(match self.slot {
             None => None,
             Some(None) => return None,
-            Some(Some(r)) => Some([r.x, r.y, r.w, r.h]),
+            Some(Some(r)) => Some(self.halves().map_or([r.x, r.y, r.w, r.h], |h| h.0)),
         })
+    }
+
+    /// Where the chat beside the shown one is drawn (logical px: x, y, w, h): `None` when it
+    /// is not ([`Self::halves`]).
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn side_place(&self) -> Option<[f64; 4]> {
+        self.halves().map(|h| h.1)
+    }
+
+    /// The two panes while the chat beside the shown one is drawn: the shown chat's, then
+    /// its. They take the slot and what is right of it, up to [`PANE_EDGE`] from the island
+    /// area's edge: design/'s grid has no right panel (the shell page's goes under them, until
+    /// the page lays the panes out itself). None without both pages, or with no room for two
+    /// ([`split_slot`]).
+    fn halves(&self) -> Option<([f64; 4], [f64; 4])> {
+        let r = self.slot.flatten()?;
+        self.chat.as_ref()?.page.as_ref()?;
+        self.side.as_ref()?.page()?;
+        let right = self
+            .area_w
+            .map_or(r.x + r.w, |w| (w - PANE_EDGE).max(r.x + r.w));
+        split_slot([r.x, r.y, right - r.x, r.h])
     }
 
     /// A top bar account button: the pane starts an agent in the app's folder.
@@ -1036,10 +1155,29 @@ impl AppWindow {
     fn on_shell_pane(&mut self, a: PaneApp, window: &mut Window, cx: &mut Context<Self>) {
         match a {
             // Over the middle column: a new island when another chat was shown (closing the
-            // old one's channels ends its pane).
+            // old one's channels ends its pane). The chat beside it, shown: the two change
+            // places, no island is made.
             PaneApp::Show(chat) => {
-                if self.chat.as_ref().is_none_or(|c| c.chat != chat) {
-                    self.chat = None;
+                if let Some(Pane::Chat(beside)) = self
+                    .side
+                    .take_if(|p| p.chat().is_some_and(|c| c.chat == chat))
+                {
+                    self.side = self.chat.replace(beside).map(Pane::Chat);
+                    self.before = self
+                        .side
+                        .as_ref()
+                        .and_then(Pane::chat)
+                        .map(|c| c.chat.clone());
+                    self.shown = None;
+                    self.hub.ask(ToHub::Shown(chat.clone()));
+                    report(
+                        "chat_side",
+                        json!({"ms": ms(self.started), "chat": self.before, "swapped": true}),
+                    );
+                } else if self.chat.as_ref().is_none_or(|c| c.chat != chat) {
+                    if let Some(old) = self.chat.take() {
+                        self.before = Some(old.chat);
+                    }
                     self.open_chat(&chat, window, cx);
                 }
             }
@@ -1092,6 +1230,19 @@ impl AppWindow {
                     self.chat = None;
                     self.shown = None;
                     report("chat_hidden", json!({"ms": ms(self.started), "chat": chat}));
+                }
+                // Beside it, or the one ⌘\ would put there: gone with it.
+                if self
+                    .side
+                    .as_ref()
+                    .and_then(Pane::chat)
+                    .is_some_and(|c| c.chat == chat)
+                {
+                    self.side = None;
+                    report("chat_side", json!({"ms": ms(self.started), "chat": null}));
+                }
+                if self.before.as_deref() == Some(chat.as_str()) {
+                    self.before = None;
                 }
             }
             // A call on a chat was answered. The shell page says a refusal, read out: a rename's
@@ -1183,30 +1334,42 @@ impl AppWindow {
     /// for the next message (the dialog's: its first) and tells the page; a folder, or a path
     /// with nothing there, is refused.
     pub(crate) fn files_picked(&mut self, paths: Vec<String>) {
-        let to = if self.pick_for_shell { "shell" } else { "chat" };
+        let to = match (self.pick_for_shell, self.pick_for_side) {
+            (true, _) => "shell",
+            (false, true) => "side",
+            (false, false) => "chat",
+        };
         report("files_picked", json!({"count": paths.len()}));
         if !paths.is_empty() {
             self.files_given(to, paths);
         }
     }
 
-    /// Files picked or dropped for the shell page's new agent dialog (`to` "shell") or the
-    /// chat page (`to` "chat"), by their path: each is looked at here
-    /// ([`fa_chat_pane::attach::found`]: a folder, or nothing there, is refused) and that pane
-    /// keeps them and tells its page (`attach.added`).
+    /// Files picked or dropped for the shell page's new agent dialog (`to` "shell"), the
+    /// chat page (`to` "chat") or the chat page beside it (`to` "side"), by their path: each
+    /// is looked at here ([`fa_chat_pane::attach::found`]: a folder, or nothing there, is
+    /// refused) and that pane keeps them and tells its page (`attach.added`).
     fn files_given(&mut self, to: &str, paths: Vec<String>) {
-        let files: Vec<(String, fa_chat_pane::attach::Found)> = paths
-            .into_iter()
-            .map(|p| {
-                let found = fa_chat_pane::attach::found(&p);
-                (p, found)
-            })
-            .collect();
-        if to == "shell" {
-            let _ = self.to_shell.send(ShellIn::Files(files));
-        } else if let Some(c) = &self.chat {
-            let _ = c.to_pane.send(PageIn::Picked(files));
+        match to {
+            "shell" => {
+                let _ = self.to_shell.send(ShellIn::Files(found_files(paths)));
+            }
+            "side" => {
+                if let Some(c) = self.side.as_ref().and_then(Pane::chat) {
+                    Self::files_given_to(c, paths);
+                }
+            }
+            _ => {
+                if let Some(c) = &self.chat {
+                    Self::files_given_to(c, paths);
+                }
+            }
         }
+    }
+
+    /// [`Self::files_given`] for this chat island's pane.
+    fn files_given_to(c: &ChatIsland, paths: Vec<String>) {
+        let _ = c.to_pane.send(PageIn::Picked(found_files(paths)));
     }
 
     /// A chat island's page, bound to `chat_key`, its `sys.init.state` `saved`.
@@ -1234,27 +1397,72 @@ impl AppWindow {
         }
     }
 
+    /// A chat island for `chat_key`: its page, and its pane on the hub thread.
+    fn chat_island(
+        &mut self,
+        chat_key: &str,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> Option<ChatIsland> {
+        let page = Self::chat_page(chat_key, None, window, cx)?;
+        let (to_pane, page_rx) = tmpsc::unbounded_channel();
+        let (post, posts) = tmpsc::unbounded_channel();
+        self.hub.ask(ToHub::Live {
+            chat: chat_key.to_string(),
+            page: page_rx,
+            post,
+        });
+        Some(ChatIsland {
+            page: Some(page),
+            saved: None,
+            freezing: None,
+            chat: chat_key.to_string(),
+            to_pane,
+            posts,
+            seen: Seen::default(),
+        })
+    }
+
+    /// ⌘\ (`pane.split`, carried out with the tick after it): the chat shown before the one
+    /// shown now goes beside it, in the slot's right half; pressed again, it goes. Nothing
+    /// without a chat shown, or with no other chat shown before (said in the status line).
+    fn split(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.side.take().is_some() {
+            report("chat_side", json!({"ms": ms(self.started), "chat": null}));
+        } else {
+            let other = self
+                .before
+                .clone()
+                .filter(|b| self.chat.as_ref().is_some_and(|c| &c.chat != b));
+            match other {
+                Some(chat) => {
+                    self.side = self.chat_island(&chat, window, cx).map(Pane::Chat);
+                    if self.side.is_some() {
+                        report("chat_side", json!({"ms": ms(self.started), "chat": chat}));
+                    }
+                }
+                None => {
+                    report(
+                        "chat_side",
+                        json!({"ms": ms(self.started), "chat": null, "why": "nothing"}),
+                    );
+                    self.status = lang::say(
+                        "yanına açılacak başka sohbet yok",
+                        "no other chat to open beside it",
+                    )
+                    .into();
+                }
+            }
+        }
+        cx.notify();
+    }
+
     fn open_chat(&mut self, chat_key: &str, window: &mut Window, cx: &mut Context<Self>) {
         // The top bar's crumb: the hub thread reads the chat's project and branch.
         self.shown = None;
         self.hub.ask(ToHub::Shown(chat_key.to_string()));
-        if let Some(page) = Self::chat_page(chat_key, None, window, cx) {
-            let (to_pane, page_rx) = tmpsc::unbounded_channel();
-            let (post, posts) = tmpsc::unbounded_channel();
-            self.hub.ask(ToHub::Live {
-                chat: chat_key.to_string(),
-                page: page_rx,
-                post,
-            });
-            self.chat = Some(ChatIsland {
-                page: Some(page),
-                saved: None,
-                freezing: None,
-                chat: chat_key.to_string(),
-                to_pane,
-                posts,
-                seen: Seen::default(),
-            });
+        if let Some(island) = self.chat_island(chat_key, window, cx) {
+            self.chat = Some(island);
             self.status.clear();
             // The island shows another page: what the old one said about focus is gone.
             self.focus_state.page_changed();
@@ -1735,7 +1943,8 @@ pub fn ms(since: Instant) -> f64 {
 }
 
 impl Render for AppWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.area_w = Some(f64::from(window.viewport_size().width));
         // One button per account (a new root has none: `claude`, the folder
         // agent.start makes; sign it in with `CLAUDE_CONFIG_DIR=<root>/accounts/claude claude`).
         let mut ids: Vec<(String, String)> = self
@@ -1944,21 +2153,28 @@ impl Render for AppWindow {
         // The chat over the shell's middle column; over the whole area until the shell said
         // where; not shown while the shell has no room for it (the new agent dialog is open).
         // A frozen chat has no page, so nothing is drawn for it.
+        // Split (⌘\): the shown chat on the left, the one beside it on the right.
+        let halves = self.halves();
+        let at = |r: [f64; 4], view| {
+            div()
+                .absolute()
+                .left(px(r[0] as f32))
+                .top(px(r[1] as f32))
+                .w(px(r[2] as f32))
+                .h(px(r[3] as f32))
+                .child(view)
+        };
         let chat_view = self.chat.as_ref().and_then(|c| {
             let view = c.page.as_ref()?.island.view.clone();
             match self.slot {
                 None => Some(div().absolute().size_full().child(view)),
-                Some(Some(r)) => Some(
-                    div()
-                        .absolute()
-                        .left(px(r.x as f32))
-                        .top(px(r.y as f32))
-                        .w(px(r.w as f32))
-                        .h(px(r.h as f32))
-                        .child(view),
-                ),
+                Some(Some(r)) => Some(at(halves.map_or([r.x, r.y, r.w, r.h], |h| h.0), view)),
                 Some(None) => None,
             }
+        });
+        let side_view = halves.and_then(|h| {
+            let view = self.side.as_ref()?.page()?.island.view.clone();
+            Some(at(h.1, view))
         });
         div()
             .size_full()
@@ -2060,7 +2276,8 @@ impl Render for AppWindow {
                     .relative()
                     .bg(island_bg())
                     .children(shell_view)
-                    .children(chat_view),
+                    .children(chat_view)
+                    .children(side_view),
             )
             .children(drive::frame_end())
     }
@@ -2071,6 +2288,23 @@ mod tests {
     use s1_bridge::origin;
 
     use super::*;
+
+    /// Split, the slot holds two panes side by side with a gap between them, each at least
+    /// 360 px wide; a slot narrower than that holds the shown chat alone.
+    #[test]
+    fn two_chats_share_the_slot_side_by_side() {
+        let (l, r) = split_slot([281.0, 56.0, 1000.0, 693.0]).unwrap();
+        assert_eq!(l, [281.0, 56.0, 496.0, 693.0]);
+        assert_eq!(r, [785.0, 56.0, 496.0, 693.0]);
+        assert_eq!(
+            r[0] + r[2],
+            281.0 + 1000.0,
+            "the right one ends where the slot does"
+        );
+        let (l, r) = split_slot([0.0, 0.0, 729.0, 10.0]).unwrap();
+        assert_eq!((l[2], r[2]), (360.0, 361.0));
+        assert_eq!(split_slot([0.0, 0.0, 727.0, 10.0]), None);
+    }
 
     /// The tick is at TICK while the window ticks often or lingers after a wake; idle, it slows
     /// to IDLE_TICK on macOS only, and stays at TICK on Windows and Linux, where nothing wakes

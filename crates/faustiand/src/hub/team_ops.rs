@@ -359,7 +359,7 @@ fn number(key: &str) -> u64 {
 }
 
 /// What the reach rules read of a chat, its folder as `real` gives it.
-fn view<'a>(e: &'a Entry, real: &'a BTreeMap<&str, String>) -> reach::Chat<'a> {
+fn view<'a>(e: &'a Entry, real: &'a BTreeMap<String, String>) -> reach::Chat<'a> {
     let folder = real
         .get(e.chat.key.as_str())
         .map_or(e.chat.folder.as_str(), String::as_str);
@@ -371,7 +371,17 @@ fn view<'a>(e: &'a Entry, real: &'a BTreeMap<&str, String>) -> reach::Chat<'a> {
     }
 }
 
-fn list(chats: &BTreeMap<String, Entry>, me: &str) -> Value {
+/// Each chat's folder as the system has it (a link, /tmp on macOS), so the same folder written two
+/// ways is one work: read from the disk with the chats' lock not held ([`Hub::team_list`]).
+fn real_folders(folders: Vec<(String, String)>) -> BTreeMap<String, String> {
+    folders
+        .into_iter()
+        .filter_map(|(key, folder)| Some((key, plain(std::fs::canonicalize(folder).ok()?))))
+        .collect()
+}
+
+/// `real`: [`real_folders`].
+fn list(chats: &BTreeMap<String, Entry>, me: &str, real: &BTreeMap<String, String>) -> Value {
     // The team's chats as they were (closed ones among them), and every other open chat of this
     // computer, each saying whether the caller may reach it (crate::reach).
     let mut rows: Vec<&Entry> = chats
@@ -379,17 +389,8 @@ fn list(chats: &BTreeMap<String, Entry>, me: &str) -> Value {
         .filter(|e| e.chat.team || !e.chat.closed)
         .collect();
     rows.sort_by_key(|e| number(&e.chat.key));
-    // Each folder as the system has it (a link, /tmp on macOS), once: the same folder written two
-    // ways is one work.
-    let real: BTreeMap<&str, String> = chats
-        .values()
-        .filter_map(|e| {
-            let p = std::fs::canonicalize(&e.chat.folder).ok()?;
-            Some((e.chat.key.as_str(), plain(p)))
-        })
-        .collect();
-    let views: Vec<reach::Chat> = chats.values().map(|e| view(e, &real)).collect();
-    let mine = chats.get(me).map(|e| view(e, &real));
+    let views: Vec<reach::Chat> = chats.values().map(|e| view(e, real)).collect();
+    let mine = chats.get(me).map(|e| view(e, real));
     let rows: Vec<Value> = rows
         .into_iter()
         .map(|e| {
@@ -406,7 +407,7 @@ fn list(chats: &BTreeMap<String, Entry>, me: &str) -> Value {
                 }
             }
             if let Some(mine) = &mine {
-                let to = view(e, &real);
+                let to = view(e, real);
                 row["canMessage"] = reach::can_message(reach::Reach::default(), &views, mine, &to);
                 if let Some(why) = reach::same_work(&views, mine, &to) {
                     row["sameWork"] = json!(why);
@@ -575,6 +576,20 @@ impl Hub {
         }
     }
 
+    /// `team.list` for `me`: the folders are read off the lock, then the rows made under it (a
+    /// chat that came meanwhile is compared by its folder as written).
+    fn team_list(&self, me: &str) -> Value {
+        let folders: Vec<(String, String)> = self
+            .chats
+            .lock()
+            .unwrap()
+            .values()
+            .map(|e| (e.chat.key.clone(), e.chat.folder.clone()))
+            .collect();
+        let real = real_folders(folders);
+        list(&self.chats.lock().unwrap(), me, &real)
+    }
+
     /// A team op called with `token` (checked again at every call).
     fn team_call(
         self: &Arc<Self>,
@@ -586,7 +601,7 @@ impl Hub {
         let to = args.get("chat").and_then(Value::as_str).unwrap_or("");
         (self.say)("team.call", json!({"op": op, "from": me, "to": to}));
         match op {
-            "team.list" => Ok(Answer::Now(list(&self.chats.lock().unwrap(), &me))),
+            "team.list" => Ok(Answer::Now(self.team_list(&me))),
             "team.read" => read(&self.chats.lock().unwrap(), args).map(Answer::Now),
             "team.send" => self.team_send(&me, args),
             "team.start" => self.team_start(&me, args),

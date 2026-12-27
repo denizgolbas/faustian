@@ -56,7 +56,16 @@ pub struct Item {
 #[derive(Clone, Debug)]
 pub enum Entry {
     Item(Box<Item>),
-    Error { error: String, file: String },
+    /// `error` and `file` (a full path) as v2 says them; `path` (from the project's folder),
+    /// `line`, `code` and `args` for a page to say it in the user's language.
+    Error {
+        error: String,
+        file: String,
+        path: String,
+        line: Option<usize>,
+        code: &'static str,
+        args: Value,
+    },
 }
 
 impl Entry {
@@ -78,29 +87,45 @@ fn list(v: Option<&Scalar>) -> Vec<String> {
     }
 }
 
-/// An item from its file's text (v2's `readItem`).
-pub fn read_item(text: &str, id: &str, file: &str) -> Entry {
+/// An item from its file's text (v2's `readItem`). `file`: its full path; `path`: from the
+/// project's folder (`items/<id>.md`).
+pub fn read_item(text: &str, id: &str, file: &str, path: &str) -> Entry {
     match read_item_inner(text, id) {
         Ok(item) => Entry::Item(Box::new(item)),
-        Err(error) => Entry::Error {
-            error,
+        Err(e) => Entry::Error {
+            error: e.msg,
             file: file.to_string(),
+            path: path.to_string(),
+            line: e.line,
+            code: e.code,
+            args: *e.args,
         },
     }
 }
 
-fn read_item_inner(text: &str, id: &str) -> Result<Item, String> {
-    let (data, body) = frontmatter::parse(text).map_err(|e| e.0)?;
-    let get = |k: &str| data.iter().find(|(x, _)| x == k).map(|(_, v)| v);
-    if let Some(v) = get("id")
+fn read_item_inner(text: &str, id: &str) -> Result<Item, frontmatter::FrontMatterError> {
+    let (data, body) = frontmatter::parse(text)?;
+    let field = |k: &str| data.iter().find(|(x, _, _)| x == k);
+    let get = |k: &str| field(k).map(|(_, v, _)| v);
+    if let Some((_, v, at)) = field("id")
         && v.js_string() != id
     {
-        return Err(format!("its id {} is not its file name", v.js_string()));
+        return Err(frontmatter::FrontMatterError::new(
+            "id_not_file_name",
+            json!({"id": v.js_string()}),
+            format!("its id {} is not its file name", v.js_string()),
+        )
+        .at(*at));
     }
-    if let Some(v) = get("status")
+    if let Some((_, v, at)) = field("status")
         && !matches!(v, Scalar::Str(s) if STATUSES.contains(&s.as_str()))
     {
-        return Err(format!("unknown status {}", v.js_string()));
+        return Err(frontmatter::FrontMatterError::new(
+            "unknown_status",
+            json!({"status": v.js_string(), "valid": STATUSES}),
+            format!("unknown status {}", v.js_string()),
+        )
+        .at(*at));
     }
     let text_or = |k: &str, default: &str| match get(k) {
         None | Some(Scalar::Null) => default.to_string(),
@@ -448,7 +473,7 @@ mod tests {
             text.push_str(&format!("parent: {p}\n"));
         }
         text.push_str("---\n");
-        (id.to_string(), read_item(&text, id, ""))
+        (id.to_string(), read_item(&text, id, "", ""))
     }
 
     #[test]
@@ -485,14 +510,23 @@ mod tests {
 
     #[test]
     fn an_unreadable_item_says_why() {
-        let Entry::Error { error, .. } = read_item("---\nid: other\n---\n", "mine00", "f") else {
+        let Entry::Error {
+            error, line, code, ..
+        } = read_item("---\nid: other\n---\n", "mine00", "f", "items/mine00.md")
+        else {
             panic!("read")
         };
         assert_eq!(error, "its id other is not its file name");
-        let Entry::Error { error, .. } = read_item("---\nstatus: later\n---\n", "mine00", "f")
+        assert_eq!((code, line), ("id_not_file_name", Some(2)));
+        let Entry::Error {
+            error, line, args, ..
+        } = read_item("---\nid: mine00\nstatus: later\n---\n", "mine00", "f", "p")
         else {
             panic!("read")
         };
         assert_eq!(error, "unknown status later");
+        assert_eq!(line, Some(3));
+        assert_eq!(args["status"], "later");
+        assert_eq!(args["valid"].as_array().unwrap().len(), 7);
     }
 }

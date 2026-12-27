@@ -149,6 +149,10 @@ fn files(dir: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     out
 }
 
+/// A team chat's agent gets the server and a token of its own; a chat outside the team gets
+/// neither. The team lists that chat (with nothing written in it) but every op on it is refused
+/// `reach_not_yet`, apart from a chat that does not exist (`team_unknown_chat`); only the right
+/// token opens the team socket, and a later hub's session gets a new one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     let dir = scratch();

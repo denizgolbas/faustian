@@ -764,16 +764,36 @@ impl ShellPane {
         }
         // The projects are read again each time the view opens (the hub says no change yet).
         if route == Route::Projects {
-            out.push(self.call("project.list", json!({}), Waiting::Projects));
+            let folders = self.project_folders();
+            out.push(self.call(
+                "project.list",
+                json!({ "folders": folders }),
+                Waiting::Projects,
+            ));
+        }
+        out
+    }
+
+    /// Where the hub looks for projects besides the ones this computer has worked on (its
+    /// `~/.faustian/projects`): the app's folder, and the open chats' projects and folders.
+    fn project_folders(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let chats = self.shell.chats.iter();
+        let theirs = chats.flat_map(|c| [&c["projectPath"], &c["folder"]]);
+        for f in std::iter::once(self.folder.as_str()).chain(theirs.filter_map(Value::as_str)) {
+            if !f.is_empty() && !out.iter().any(|o| o == f) && out.len() < 50 {
+                out.push(f.to_string());
+            }
         }
         out
     }
 
     /// The work items of this project, for the projects view.
     fn read_snapshot(&mut self, project: String) -> Out {
+        let folders = self.project_folders();
         self.call(
             "project.snapshot",
-            json!({ "project": project }),
+            json!({ "project": project, "folders": folders }),
             Waiting::Snapshot(project),
         )
     }
@@ -1073,9 +1093,35 @@ impl ShellPane {
                     .iter()
                     .any(|c| !self.shell.chats.iter().any(|o| o["key"] == c["key"]));
                 self.places_due |= new_chat;
+                // A turn that ended: what its agent said of its account's use came in it (the
+                // hub says no `accounts.changed` for that), so the rail's use is read again.
+                let busy = |c: &Value| {
+                    matches!(
+                        c["state"].as_str(),
+                        Some("starting" | "running" | "permission")
+                    )
+                };
+                let ended = self
+                    .shell
+                    .chats
+                    .iter()
+                    .filter(|o| busy(o))
+                    .any(|o| !list.iter().any(|c| c["key"] == o["key"] && busy(c)));
+                let reading = self
+                    .waiting
+                    .iter()
+                    .any(|(_, w)| matches!(w, Waiting::Accounts { .. }));
                 self.shell.chats = list;
                 self.changes_due = Some(self.changes_due == Some(true));
-                self.state().into_iter().collect()
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                if ended && !reading {
+                    out.push(self.call(
+                        "accounts.list",
+                        json!({}),
+                        Waiting::Accounts { dialog: false },
+                    ));
+                }
+                out
             }
             HubIn::Gone(chat) => self.hide(&chat),
             HubIn::NeedsConfirm { tag, text } => {

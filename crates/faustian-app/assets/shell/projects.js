@@ -91,6 +91,8 @@
   };
   const waitsFor = (it, sh) => (it.blockedBy || []).filter((id) => { const d = sh.byId.get(id); return !d || !(d.status === 'accepted' || (sh.need === 'done' && d.status === 'done')); });
   const criteria = (it) => { const c = Array.isArray(it.criteria) ? it.criteria : []; return [c.filter((x) => x && x.done).length, c.length]; };
+  // An unreadable item's file, from the project's folder on (the hub gives its whole path).
+  const shortFile = (f) => { const s = String(f || '').replace(/\\/g, '/'); const i = s.lastIndexOf('/.faustian/project/'); return i >= 0 ? s.slice(i + '/.faustian/project/'.length) : s; };
   const prNumber = (url) => { const m = /\/pull\/(\d+)/.exec(url || '') || /\/merge_requests\/(\d+)/.exec(url || ''); return m ? `#${m[1]}` : url ? 'PR' : ''; };
   const VIEWS = [
     ['review', 'diff', 'İncelemem gereken', (it) => it.status === 'toReview'],
@@ -131,7 +133,7 @@
     name.type = 'button';
     name.addEventListener('click', () => { picked = it.id; FS.redraw(); });
     const sub = el('span', 'fa-pj-sub');
-    sub.append(el('span', 'mono', it.error ? (it.file || it.id) : it.id));
+    sub.append(el('span', 'mono', it.error ? (shortFile(it.file) || it.id) : it.id));
     if (it.error) { sub.append(el('span', 'ell err', it.error)); }
     else {
       const w = worker(it);
@@ -190,7 +192,7 @@
     if (it.error) {
       const box = el('div', 'fa-pj-err');
       box.setAttribute('role', 'alert');
-      box.append(el('b', null, it.file || it.id), el('span', null, it.error));
+      box.append(el('b', null, shortFile(it.file) || it.id), el('span', null, it.error));
       inner.append(box);
       a.append(inner);
       return a;

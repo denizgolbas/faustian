@@ -173,6 +173,65 @@ fn the_pages_accounts_carry_the_use_their_agents_said_for_the_rail() {
 }
 
 #[test]
+fn a_week_said_alone_is_the_rails_use() {
+    // What Claude Code 2 says with no 5-hour window: the week alone, as a fraction.
+    let answer = json!({"accounts": [{"id": "own", "signedIn": true, "rateLimit": {
+        "status": "allowed", "seenAt": 9,
+        "windows": {"seven_day": {"utilization": 0.42, "resetsAt": 1798000000000_i64}}}}]});
+    let shell = Shell {
+        accounts: Account::list(&answer),
+        ..Shell::default()
+    };
+    let a = &shell.state()["accounts"][0];
+    assert_eq!((&a["h5"], &a["week"]), (&Value::Null, &json!(42)), "{a}");
+}
+
+#[test]
+fn the_accounts_are_read_again_when_a_turn_ends_for_the_use_its_agent_said() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    let tag = calls(&pane.start())[1].tag.unwrap();
+    pane.on_page_ready();
+    let mut row = summary();
+    row["state"] = json!("running");
+    let reads = |out: &[Out]| {
+        calls(out)
+            .iter()
+            .filter(|c| c.op == "accounts.list")
+            .count()
+    };
+    // The first read is still waited for: not asked twice.
+    pane.on_hub(HubIn::List(vec![row.clone()]));
+    row["state"] = json!("idle");
+    assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row.clone()]))), 0);
+    pane.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"accounts": []})),
+    });
+    // A turn at work, then another list while it works: nothing read.
+    row["state"] = json!("running");
+    assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row.clone()]))), 0);
+    assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row.clone()]))), 0);
+    // It ended: the accounts are read again, and the use they say is drawn.
+    row["state"] = json!("idle");
+    let out = pane.on_hub(HubIn::List(vec![row.clone()]));
+    let c = calls(&out);
+    let read = c
+        .iter()
+        .find(|c| c.op == "accounts.list")
+        .expect("read again");
+    let s = state_of(&pane.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(
+            json!({"accounts": [{"id": "own", "signedIn": true, "rateLimit": {
+            "status": "allowed", "seenAt": 9, "windows": {"seven_day": {"utilization": 0.1}}}}]}),
+        ),
+    }));
+    assert_eq!(s["accounts"][0]["week"], 10, "{s}");
+    // An idle list again: nothing more.
+    assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row]))), 0);
+}
+
+#[test]
 fn a_chat_a_limit_stopped_says_when_it_opens_in_v2s_words() {
     use jiff::{
         Timestamp,
@@ -3403,7 +3462,11 @@ fn the_projects_view_reads_the_projects_and_the_shown_ones_items() {
     assert_eq!(state_of(&out)["areaData"]["route"], "projects");
     assert!(state_of(&out)["areaData"]["projects"]["list"].is_null());
     let list = calls(&out)[0];
-    assert_eq!((list.op, &list.args), ("project.list", &json!({})));
+    // The hub looks in the app's folder and the open chats' as well.
+    assert_eq!(
+        (list.op, &list.args),
+        ("project.list", &json!({"folders": ["/w"]}))
+    );
     let projects = json!([
         {"id": "p1", "title": "other", "folder": "/elsewhere", "items": 3, "progress": "1/3"},
         {"id": "p2", "title": "w", "folder": "/w", "items": 9, "progress": "2/5"},
@@ -3418,7 +3481,10 @@ fn the_projects_view_reads_the_projects_and_the_shown_ones_items() {
     let snap = calls(&out)[0];
     assert_eq!(
         (snap.op, &snap.args),
-        ("project.snapshot", &json!({"project": "p2"}))
+        (
+            "project.snapshot",
+            &json!({"project": "p2", "folders": ["/w"]})
+        )
     );
     let items = json!({"id": "p2", "title": "w", "folder": "/w", "rootId": "r",
         "items": [{"id": "r", "parent": null, "title": "goal", "status": "running"}]});
@@ -3433,7 +3499,7 @@ fn the_projects_view_reads_the_projects_and_the_shown_ones_items() {
     let pj = state_of(&out)["areaData"]["projects"].clone();
     assert_eq!((&pj["pick"], &pj["snap"]), (&json!("p1"), &Value::Null));
     let again = calls(&out)[0];
-    assert_eq!(again.args, json!({"project": "p1"}));
+    assert_eq!(again.args["project"], "p1");
     assert!(
         p.on_hub(HubIn::Reply {
             tag: snap.tag.unwrap(),
@@ -3452,7 +3518,7 @@ fn the_projects_view_reads_the_projects_and_the_shown_ones_items() {
         tag: calls(&out)[0].tag.unwrap(),
         result: Ok(projects),
     });
-    assert_eq!(calls(&out)[0].args, json!({"project": "p1"}));
+    assert_eq!(calls(&out)[0].args["project"], "p1");
 
     // A hub without the service: its words, no list.
     let mut p = showing();

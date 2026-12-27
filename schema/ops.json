@@ -2261,7 +2261,7 @@
           "accounts"
         ]
       },
-      "description": "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. Its label is its name: its Faustian 2 card's (accounts.json in the data root, read as it is) or else its folder's; color (#rrggbb), group, defaultModel and defaultEffort are its card's, when it says them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models. An account's rateLimit {status: allowed, allowed_warning or rejected; type: five_hour, seven_day…; utilization: its type's window's; resetsAt (ms); windows: each window by its type, {utilization?, resetsAt? (ms), status?}; seenAt (ms)} is what its agents last said of its rate limit since Faustian started (Claude Code's own rate limit events; nothing is read from the service), allowed again without utilization once its resetsAt has passed, and each window on its own; limit and resetsAt say an account whose last turn stopped at its limit. signedIn is what its agents last said (auth {kind: account, api_key, gateway, external or none; label: their own words, such as Claude Max}: Claude Code's own `_auth/status_update`, no keychain read) while its folder's .claude.json is unchanged since, else what that file says; one not signed in has signIn {command, then?}. `setup` lists what this computer still lacks to run an agent (Node.js, Claude Code's ACP adapter, the claude command), in the order to install it, each with the command to paste in a terminal or the page that says how; empty when nothing is missing.",
+      "description": "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models. An account's rateLimit {status: allowed, allowed_warning or rejected; type: five_hour, seven_day…; utilization: its type's window's; resetsAt (ms); windows: each window by its type, {utilization?, resetsAt? (ms), status?}; seenAt (ms)} is what its agents last said of its rate limit since Faustian started (Claude Code's own rate limit events; nothing is read from the service), allowed again without utilization once its resetsAt has passed, and each window on its own; limit and resetsAt say an account whose last turn stopped at its limit. signedIn is what its agents last said (auth {kind: account, api_key, gateway, external or none; label: their own words, such as Claude Max}: Claude Code's own `_auth/status_update`, no keychain read) while its folder's .claude.json is unchanged since, else what that file says; one not signed in has signIn {command, then?}. `setup` lists what this computer still lacks to run an agent (Node.js, Claude Code's ACP adapter, the claude command), in the order to install it, each with the command to paste in a terminal or the page that says how; empty when nothing is missing. Its label is its name: its Faustian 2 card's (accounts.json in the data root, read as it is) or else its folder's; color (#rrggbb), group, defaultModel and defaultEffort are its card's, when it says them.",
       "args": {
         "type": "object",
         "properties": {},
@@ -2613,6 +2613,16 @@
             "type": "string",
             "description": "The project: its id, folder or title (the only one when left out).",
             "maxLength": 10000
+          },
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths), as project.list's: a project found only there (no runtime file under the home yet) is found by its id too.",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "x-maxJson": 200000
           }
         },
         "required": [],
@@ -2658,7 +2668,7 @@
             "type": "array",
             "items": {
               "type": "object",
-              "description": "An item as its file has it (v2's fields), with what the tree says of it. An item whose file cannot be read has only id, error and file.",
+              "description": "An item as its file has it (v2's fields), with what the tree says of it. An item whose file cannot be read has only id, error and file (as v2), and path, line, code and args (v3).",
               "properties": {
                 "id": {
                   "type": "string",
@@ -2671,6 +2681,38 @@
                 "file": {
                   "type": "string",
                   "description": "Its file, a full path (only on an item that cannot be read)."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Its file from the project's folder (items/<id>.md); only on an item that cannot be read."
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The line to blame (1 is the first), when one is; only on an item that cannot be read."
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "no_front_matter",
+                    "not_closed",
+                    "nested",
+                    "bad_line",
+                    "given_twice",
+                    "yaml_not_read",
+                    "list_not_closed",
+                    "unexpected_text",
+                    "unclosed_quote",
+                    "bad_quote",
+                    "id_not_file_name",
+                    "unknown_status"
+                  ],
+                  "x-open-enum": true,
+                  "description": "Why it cannot be read, for a page to say in the user's language (error is v2's English): no_front_matter, not_closed, nested, bad_line {text}, given_twice {key}, yaml_not_read {text}, list_not_closed {key}, unexpected_text {text}, unclosed_quote, bad_quote, id_not_file_name {id}, unknown_status {status, valid}. Only on an item that cannot be read."
+                },
+                "args": {
+                  "type": "object",
+                  "description": "The code's args (see code)."
                 },
                 "parent": {
                   "type": "string",

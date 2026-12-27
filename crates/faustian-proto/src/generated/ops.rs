@@ -1138,6 +1138,9 @@ pub struct ProjectSnapshotArgs {
     /// The project: its id, folder or title (the only one when left out).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// Folders to look in as well (paths), as project.list's: a project found only there (no runtime file under the home yet) is found by its id too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
 }
 
 /// `project.snapshot` data.
@@ -1163,6 +1166,59 @@ pub struct ProjectSnapshotData {
     /// Grows when the project changes; 1 until the hub watches the files.
     pub seq: u64,
     pub items: Vec<ProjectSnapshotDataItems>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ProjectSnapshotDataItemsCode {
+    #[serde(rename = "no_front_matter")]
+    NoFrontMatter,
+    #[serde(rename = "not_closed")]
+    NotClosed,
+    #[serde(rename = "nested")]
+    Nested,
+    #[serde(rename = "bad_line")]
+    BadLine,
+    #[serde(rename = "given_twice")]
+    GivenTwice,
+    #[serde(rename = "yaml_not_read")]
+    YamlNotRead,
+    #[serde(rename = "list_not_closed")]
+    ListNotClosed,
+    #[serde(rename = "unexpected_text")]
+    UnexpectedText,
+    #[serde(rename = "unclosed_quote")]
+    UnclosedQuote,
+    #[serde(rename = "bad_quote")]
+    BadQuote,
+    #[serde(rename = "id_not_file_name")]
+    IdNotFileName,
+    #[serde(rename = "unknown_status")]
+    UnknownStatus,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ProjectSnapshotDataItemsCode {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ProjectSnapshotDataItemsCode::NoFrontMatter => "no_front_matter",
+            ProjectSnapshotDataItemsCode::NotClosed => "not_closed",
+            ProjectSnapshotDataItemsCode::Nested => "nested",
+            ProjectSnapshotDataItemsCode::BadLine => "bad_line",
+            ProjectSnapshotDataItemsCode::GivenTwice => "given_twice",
+            ProjectSnapshotDataItemsCode::YamlNotRead => "yaml_not_read",
+            ProjectSnapshotDataItemsCode::ListNotClosed => "list_not_closed",
+            ProjectSnapshotDataItemsCode::UnexpectedText => "unexpected_text",
+            ProjectSnapshotDataItemsCode::UnclosedQuote => "unclosed_quote",
+            ProjectSnapshotDataItemsCode::BadQuote => "bad_quote",
+            ProjectSnapshotDataItemsCode::IdNotFileName => "id_not_file_name",
+            ProjectSnapshotDataItemsCode::UnknownStatus => "unknown_status",
+            ProjectSnapshotDataItemsCode::Unknown => "",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1302,6 +1358,18 @@ pub struct ProjectSnapshotDataItems {
     /// Its file, a full path (only on an item that cannot be read).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// Its file from the project's folder (items/<id>.md); only on an item that cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The line to blame (1 is the first), when one is; only on an item that cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u64>,
+    /// Why it cannot be read, for a page to say in the user's language (error is v2's English): no_front_matter, not_closed, nested, bad_line {text}, given_twice {key}, yaml_not_read {text}, list_not_closed {key}, unexpected_text {text}, unclosed_quote, bad_quote, id_not_file_name {id}, unknown_status {status, valid}. Only on an item that cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<ProjectSnapshotDataItemsCode>,
+    /// The code's args (see code).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<serde_json::Map<String, serde_json::Value>>,
     /// Its parent's id; null for the goal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
@@ -4070,7 +4138,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["accounts"]),
-        description: "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. Its label is its name: its Faustian 2 card's (accounts.json in the data root, read as it is) or else its folder's; color (#rrggbb), group, defaultModel and defaultEffort are its card's, when it says them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models. An account's rateLimit {status: allowed, allowed_warning or rejected; type: five_hour, seven_day…; utilization: its type's window's; resetsAt (ms); windows: each window by its type, {utilization?, resetsAt? (ms), status?}; seenAt (ms)} is what its agents last said of its rate limit since Faustian started (Claude Code's own rate limit events; nothing is read from the service), allowed again without utilization once its resetsAt has passed, and each window on its own; limit and resetsAt say an account whose last turn stopped at its limit. signedIn is what its agents last said (auth {kind: account, api_key, gateway, external or none; label: their own words, such as Claude Max}: Claude Code's own `_auth/status_update`, no keychain read) while its folder's .claude.json is unchanged since, else what that file says; one not signed in has signIn {command, then?}. `setup` lists what this computer still lacks to run an agent (Node.js, Claude Code's ACP adapter, the claude command), in the order to install it, each with the command to paste in a terminal or the page that says how; empty when nothing is missing.",
+        description: "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models. An account's rateLimit {status: allowed, allowed_warning or rejected; type: five_hour, seven_day…; utilization: its type's window's; resetsAt (ms); windows: each window by its type, {utilization?, resetsAt? (ms), status?}; seenAt (ms)} is what its agents last said of its rate limit since Faustian started (Claude Code's own rate limit events; nothing is read from the service), allowed again without utilization once its resetsAt has passed, and each window on its own; limit and resetsAt say an account whose last turn stopped at its limit. signedIn is what its agents last said (auth {kind: account, api_key, gateway, external or none; label: their own words, such as Claude Max}: Claude Code's own `_auth/status_update`, no keychain read) while its folder's .claude.json is unchanged since, else what that file says; one not signed in has signIn {command, then?}. `setup` lists what this computer still lacks to run an agent (Node.js, Claude Code's ACP adapter, the claude command), in the order to install it, each with the command to paste in a terminal or the page that says how; empty when nothing is missing. Its label is its name: its Faustian 2 card's (accounts.json in the data root, read as it is) or else its folder's; color (#rrggbb), group, defaultModel and defaultEffort are its card's, when it says them.",
         args: &[],
         has_data: true,
     },
@@ -4219,6 +4287,7 @@ pub const OPS: &[OpInfo] = &[
         description: "A whole project for a window, as v2 sent it to its windows: every item with its fields, outline number, progress, blockers and what this computer keeps of it (its chats, account, worktree). Read from the files v2 keeps; nothing is written.",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its id, folder or title (the only one when left out)." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.list's: a project found only there (no runtime file under the home yet) is found by its id too." },
         ],
         has_data: true,
     },

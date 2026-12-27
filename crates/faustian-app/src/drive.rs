@@ -504,8 +504,9 @@ mod on {
                 }
                 Some(())
             }
-            // A picture of one island (`shell` or `chat`) as its web view draws it, written as PNG
-            // to `path`; the answer has its pixel size and, for the chat, where it is drawn.
+            // A picture of one island (`shell`, `chat` or `side`) as its web view draws it,
+            // written as PNG to `path`; the answer has its pixel size and, for a chat, where it
+            // is drawn.
             "island.snapshot" => {
                 let Some(answers) = with(|d| {
                     d.island.insert(re);
@@ -517,7 +518,10 @@ mod on {
                 let name = p["island"].as_str().unwrap_or("shell").to_string();
                 let path = PathBuf::from(p["path"].as_str().unwrap_or_default());
                 let sent = this.update(cx, |w, _| {
-                    let place = w.chat_place();
+                    let place = match name.as_str() {
+                        "side" => w.side_place().map(Some),
+                        _ => w.chat_place(),
+                    };
                     let Some(island) = w.island_named(Some(&name)) else {
                         return false;
                     };

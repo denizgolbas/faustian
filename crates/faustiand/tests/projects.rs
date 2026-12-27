@@ -106,6 +106,24 @@ fn normal(v: &Value, root: &str) -> Value {
     out
 }
 
+/// What v3 adds to v2's snapshot, on purpose: an unreadable item's `path`, `line`, `code` and
+/// `args` (a page says why in the user's language); each must be there, then is left out.
+const V3_ADDS: [&str; 4] = ["path", "line", "code", "args"];
+
+fn v3_adds_off(snapshot: &mut Value) {
+    for it in snapshot["items"].as_array_mut().unwrap() {
+        if it.get("error").is_some() {
+            let m = it.as_object_mut().unwrap();
+            for k in ["path", "code", "args"] {
+                assert!(m.contains_key(k), "an unreadable item has its {k}: {m:?}");
+            }
+            for k in V3_ADDS {
+                m.remove(k);
+            }
+        }
+    }
+}
+
 /// The first place two values differ, for a readable failure.
 fn first_difference(path: &str, a: &Value, b: &Value) -> Option<String> {
     match (a, b) {
@@ -156,7 +174,10 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
         let said = format!("{op} {}", case["args"]);
         match (got, case.get("data"), case.get("error")) {
             (Ok(v), Some(want), None) => {
-                let v = normal(&v, &base.to_string_lossy());
+                let mut v = normal(&v, &base.to_string_lossy());
+                if op == "project.snapshot" {
+                    v3_adds_off(&mut v);
+                }
                 if let Some(d) = first_difference("", &v, want) {
                     wrong.push(format!("{said}: {d}"));
                 }
@@ -216,4 +237,90 @@ async fn reading_writes_nothing() {
     stop(c, &root).await;
     let after = (snapshot(&base.join("home")), snapshot(&base.join("repo")));
     assert!(before == after, "the files are as they were");
+}
+
+/// An unreadable item says where and why, for a page to say it in the user's language: its file
+/// from the project's folder, the line to blame, and a code with its args (v2's English
+/// `error` and full `file` stay as they were).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreadable_item_says_its_file_line_and_why() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(opts(&root, &base.join("home")))
+        .await
+        .unwrap();
+    let snap = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    stop(c, &root).await;
+    let item = |id: &str| {
+        snap["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    let bad = item("bad001");
+    assert_eq!(bad["error"], "unknown status later");
+    assert!(bad["file"].as_str().unwrap().ends_with("bad001.md"));
+    assert_eq!(bad["path"], "items/bad001.md");
+    assert_eq!(bad["line"], 5, "status: is on the fifth line");
+    assert_eq!(bad["code"], "unknown_status");
+    assert_eq!(bad["args"]["status"], "later");
+    assert_eq!(
+        bad["args"]["valid"],
+        json!([
+            "todo", "running", "done", "toReview", "accepted", "reopened", "dropped"
+        ])
+    );
+    let nested = item("bad002");
+    assert_eq!(nested["path"], "items/bad002.md");
+    assert_eq!(
+        (&nested["code"], &nested["line"], &nested["args"]),
+        (
+            &json!("list_not_closed"),
+            &json!(3),
+            &json!({"key": "title"})
+        )
+    );
+    // A readable item has none of them.
+    assert!(item("a1b2c3").get("code").is_none());
+}
+
+/// A project found only in a folder (no runtime file under the home): `project.snapshot` finds
+/// it by its id when given the same `folders` as `project.list` (the Projeler page gives the
+/// app's folder and its chats'); without them it is not known.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_snapshot_finds_a_project_in_the_folders_it_is_given() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    copy(&fixture().join("repo"), &base.join("repo"));
+    std::fs::create_dir_all(base.join("home")).unwrap();
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(opts(&root, &base.join("home")))
+        .await
+        .unwrap();
+    let repo = base.join("repo").to_string_lossy().into_owned();
+    let unknown = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await;
+    let snap = c
+        .call_raw(
+            "project.snapshot",
+            json!({"project": "fixt01", "folders": [repo]}),
+        )
+        .await;
+    stop(c, &root).await;
+    assert!(
+        matches!(&unknown, Err(LinkError::Hub { message, .. }) if message == "no project fixt01"),
+        "{unknown:?}"
+    );
+    let snap = snap.unwrap();
+    assert_eq!(snap["id"], "fixt01");
+    assert_eq!(snap["items"].as_array().unwrap().len(), 10);
 }
