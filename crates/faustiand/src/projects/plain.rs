@@ -38,14 +38,13 @@ pub fn open(file: &Path, o: &mut OpenOptions) -> io::Result<File> {
     if std::fs::symlink_metadata(file).is_ok_and(|m| !m.is_file()) {
         return Err(not_plain(file));
     }
-    let f = o.open(file).map_err(|e| {
+    let f = match o.open(file) {
+        Ok(f) => f,
         // O_NOFOLLOW's answer to a link.
         #[cfg(unix)]
-        if e.raw_os_error() == Some(libc::ELOOP) {
-            return not_plain(file);
-        }
-        e
-    })?;
+        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return Err(not_plain(file)),
+        Err(e) => return Err(e),
+    };
     if !f.metadata()?.is_file() {
         return Err(not_plain(file));
     }
@@ -80,6 +79,14 @@ mod tests {
             assert!(e.to_string().contains("not a plain file"), "{name}: {e}");
         }
         assert!(is_dir(d) && !is_dir(&d.join("up")));
+        // A link to nothing is a link too, not a file that is not there.
+        std::os::unix::fs::symlink(d.join("gone.md"), d.join("dangling.md")).unwrap();
+        let e = read(&d.join("dangling.md")).unwrap_err();
+        assert!(e.to_string().contains("not a plain file"), "{e}");
+        assert_eq!(
+            read(&d.join("none.md")).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
         // A link is not written through either.
         let e = open(
             &d.join("link.md"),
