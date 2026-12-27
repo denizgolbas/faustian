@@ -186,7 +186,9 @@ async fn an_ended_sign_in_the_agent_says_is_shown_and_does_not_hold_back_a_start
         json!({"kind": "account", "label": "Claude Max"})
     );
     assert!(row.get("signIn").is_none(), "{row}");
-    // The same again is no news.
+    // The same again is no news, even with the folder written again meanwhile as it was (what
+    // the agent said is kept anew, but the accounts read the same).
+    sign_in(&folder);
     send(&c, &chat, "auth-account").await;
     answered(&c, &chat, 4).await;
 

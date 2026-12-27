@@ -206,7 +206,6 @@
     const modal = document.querySelector(".na-modal");
     if (!modal) return;
     for (const el of modal.querySelectorAll(".ember, .fi")) set(el, "aria-hidden", "true");
-    set(modal.querySelector("textarea.txt"), "aria-label", textOf(modal, ".na-task .lbl").replace(/^✦\s*/, ""));
     for (const el of modal.querySelectorAll("button.switch")) {
       const hint = el.nextElementSibling;
       // A switch with a label of its own in the grid's cell before it ("Ekip"): that is its
@@ -221,9 +220,9 @@
         set(el, "aria-label", clean((hint || {}).textContent));
       }
     }
-    // An account's card is one choice (a radio, whose parts a reader does not go into): its
-    // name says what the card shows, its bars with what they are of ("5 saat %80", "hafta
-    // %40", v2's header says "çubuklar: 5 saat · hafta" only once), not two bare numbers.
+    // An account in the "Hesap" list is one choice (whose parts a reader does not go into): its
+    // name says what it shows, its bars with what they are of ("5 saat %80", "hafta %40"), not
+    // two bare numbers.
     for (const card of modal.querySelectorAll(".nacc")) {
       const bars = Array.from(card.querySelectorAll(":scope > .b > .bw")).map((w, i) => {
         const pc = w.querySelector(".pc");
@@ -232,22 +231,18 @@
       const name = [textOf(card, ".t .ell"), textOf(card, ".t .pl"), ...bars, textOf(card, ".m"), card.querySelector(".best") ? "en boş" : ""];
       set(card, "aria-label", name.filter(Boolean).join(", "));
     }
-    for (const el of modal.querySelectorAll(".accs, .where")) {
-      const section = el.closest(".nsec");
-      set(el, "role", "radiogroup");
-      set(el, "aria-label", section ? textOf(section, ".hd .h-label") : "");
-    }
     for (const el of modal.querySelectorAll(".seg")) {
-      // The grid's cell before this one holds the group's label.
-      const cell = el.closest(".opts > *");
-      const label = cell && cell.previousElementSibling;
+      // Its field's label ("Çalıştığı yer").
+      const field = el.closest(".fld");
       set(el, "role", "radiogroup");
-      set(el, "aria-label", label ? clean(label.textContent) : "");
+      set(el, "aria-label", field ? textOf(field, ".lbl") : "");
     }
     for (const el of modal.querySelectorAll(".menuwrap > .menu")) {
+      // A field's list is named by the field ("Hesap"); "Şuradan devam" by its button.
       const opener = el.parentElement.querySelector(":scope > button");
+      const field = el.closest(".fld");
       set(el, "role", "listbox");
-      set(el, "aria-label", opener ? clean(opener.textContent).replace(/\s*▾$/, "") : "");
+      set(el, "aria-label", field ? textOf(field, ".lbl") : el.closest(".na-proj") ? "Proje" : opener ? clean(opener.textContent).replace(/\s*▾$/, "") : "");
       set(opener, "aria-expanded", "true");
     }
   }

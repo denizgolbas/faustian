@@ -184,13 +184,14 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         open_dialog(d)?;
         let t = d.last_seq()?;
         d.shell(
-            "const b = [...document.querySelectorAll('.na-modal button')]\
+            "const p = document.querySelector('.na-modal .na-proj > button'); p.focus(); p.click(); \
+         const b = [...document.querySelectorAll('.na-modal button')]\
              .find((x) => /Klasör seç|Choose a folder/.test(x.textContent)); b.focus(); b.click(); return true;",
         )?;
         event(d, "pick_folder", t)?;
         d.call("folder.pick", json!({"path": project}))?;
         event(d, "folder_picked", t)?;
-        text_in(d, "shell", ".na-modal .where .proj.on .nm", "with-effort")?;
+        text_in(d, "shell", ".na-modal .na-proj > button .nm", "with-effort")?;
         let chat = start(d, "merhaba")?;
         assert_eq!(chat["folder"], project.as_str(), "{chat}");
         let first_key = chat["chat"].as_str().unwrap_or_default().to_string();
@@ -212,40 +213,29 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
             sh(w.lang, "orta"),
         )?;
         open_dialog(d)?;
-        d.there(
-            "shell",
-            ".na-modal :not(.att) > .menuwrap > button.chip:not(.still)",
-        )?;
-        let picked = d.shell(
-            "const chip = [...document.querySelectorAll('.na-modal .menuwrap > button.chip')]\
-               .find((b) => !b.closest('.att')); chip.focus(); chip.click(); \
-             const o = [...document.querySelectorAll('.na-modal .menu .o')]\
-               .find((x) => x.querySelector('.grow').textContent === 'Opus'); \
-             if (!o) return 'no Opus'; o.click(); return 'picked';",
-        )?;
-        assert_eq!(picked, "picked");
+        d.there("shell", ".na-modal .fld-model button.sel:not(.still)")?;
+        // A field's list: its button opens it, a choice in it is picked. (Just drawn, its words
+        // may be the Turkish ones still: the English is put in a moment later.)
+        let pick = |field: &str, tr: &str, name: &str| {
+            d.shell(&format!(
+                "const b = document.querySelector('.na-modal .fld-{field} button.sel'); b.focus(); b.click(); \
+                 const o = [...document.querySelectorAll('.na-modal .fld-{field} .menu .o')]\
+                   .find((x) => ['{tr}', '{name}'].includes(x.querySelector('.grow').textContent)); \
+                 if (!o) return 'no {name}'; o.click(); return 'picked';"
+            ))
+        };
+        assert_eq!(pick("model", "Opus", "Opus")?, "picked");
+        text_in(d, "shell", ".na-modal .fld-model button.sel", "Opus")?;
+        // And another mode ("Kip"): plan first.
+        assert_eq!(
+            pick("mode", "Önce plan", sh(w.lang, "Önce plan"))?,
+            "picked"
+        );
         text_in(
             d,
             "shell",
-            ".na-modal :not(.att) > .menuwrap > button.chip",
-            "Opus",
-        )?;
-        // And another way of working ("Çalışma şekli"): plan first.
-        let picked = d.shell(&format!(
-            "const a = [...document.querySelectorAll('.na-modal .seg a')]\
-               .find((x) => x.textContent.trim() === '{plan}'); \
-             if (!a) return 'no {plan}'; a.focus(); a.click(); return 'picked';",
-            plan = sh(w.lang, "Önce plan")
-        ))?;
-        assert_eq!(picked, "picked");
-        until_in(
-            d,
-            "shell",
-            &format!(
-                "[...document.querySelectorAll('.na-modal .seg a.on')]\
-                   .some((x) => x.textContent.trim() === '{}')",
-                sh(w.lang, "Önce plan")
-            ),
+            ".na-modal .fld-mode .v",
+            sh(w.lang, "Önce plan"),
         )?;
         let chat = start(d, "ikinci")?;
         *second.borrow_mut() = chat["chat"].as_str().unwrap_or_default().to_string();
@@ -531,14 +521,15 @@ fn sh(lang: &str, tr: &'static str) -> &'static str {
         "Sohbet kapanmadı: " => "The chat did not close: ",
         "Kaldığı yerden devam et" => "Go on where it left off",
         "Yeniden başlat" => "Start again",
-        "Çalışma yeri" => "Workplace",
         "Kopyalandı" => "Copied",
         "Chat 1 başlattı" => "started by Chat 1",
         "orta" => "Medium",
         "Claude Code kurulmalı" => "Claude Code comes first",
         "klasörü yok" => "does not exist",
         "Başka bir klasör seç" => "Pick another one",
-        "Ana klasör" => "Main folder",
+        "Otomatik" => "Automatic",
+        "Aynı klasör" => "Same folder",
+        "Var olan worktree" => "Existing worktree",
         "Yeni worktree" => "New worktree",
         "Sohbet çalışırken yazılamaz" => "Not while the chat is at work",
         "Terminal komutu" => "Terminal command",
@@ -636,7 +627,7 @@ const TR: Words = Words {
     interrupted: "Yarım kaldı",
     restart: "Yeniden başlat",
     mode: "Her şeyi sor",
-    mode_name: "Çalışma şekli: Her şeyi sor",
+    mode_name: "Kip: Her şeyi sor",
     plan_mode: "Önce plan",
     limit: ["Limit doldu", "açılır"],
     refused: ["Hesabın kullanım limiti doldu; ", "'de açılır."],
@@ -681,7 +672,7 @@ const EN: Words = Words {
     interrupted: "Interrupted",
     restart: "Start again",
     mode: "Ask every time",
-    mode_name: "Work mode: Ask every time",
+    mode_name: "Mode: Ask every time",
     plan_mode: "Plan first",
     limit: ["Limit reached", "opens"],
     refused: ["The account's usage limit is reached; it opens at ", "."],
@@ -837,13 +828,14 @@ fn what_goes_wrong(w: &Words) {
     let pick = |d: &Driven, folder: &std::path::Path, name: &str| -> Result<(), String> {
         let t = d.last_seq()?;
         d.shell(
-            "const b = [...document.querySelectorAll('.na-modal button')]\
+            "const p = document.querySelector('.na-modal .na-proj > button'); p.focus(); p.click(); \
+         const b = [...document.querySelectorAll('.na-modal button')]\
              .find((x) => /Klasör seç|Choose a folder/.test(x.textContent)); b.focus(); b.click(); return true;",
         )?;
         event(d, "pick_folder", t)?;
         d.call("folder.pick", json!({"path": folder.display().to_string()}))?;
         event(d, "folder_picked", t)?;
-        text_in(d, "shell", ".na-modal .where .proj.on .nm", name)?;
+        text_in(d, "shell", ".na-modal .na-proj > button .nm", name)?;
         Ok(())
     };
 
@@ -1116,21 +1108,22 @@ fn what_goes_wrong(w: &Words) {
 fn pick_folder(d: &Driven, folder: &std::path::Path, name: &str) -> Result<(), String> {
     let t = d.last_seq()?;
     d.shell(
-        "const b = [...document.querySelectorAll('.na-modal button')]\
+        "const p = document.querySelector('.na-modal .na-proj > button'); p.focus(); p.click(); \
+         const b = [...document.querySelectorAll('.na-modal button')]\
          .find((x) => /Klasör seç|Choose a folder/.test(x.textContent)); b.focus(); b.click(); return true;",
     )?;
     event(d, "pick_folder", t)?;
     d.call("folder.pick", json!({"path": folder.display().to_string()}))?;
     event(d, "folder_picked", t)?;
-    text_in(d, "shell", ".na-modal .where .proj.on .nm", name)?;
+    text_in(d, "shell", ".na-modal .na-proj > button .nm", name)?;
     Ok(())
 }
 
-/// The dialog's "Çalışma yeri: Yeni worktree". A picked folder that is no git repository says
-/// so on its card and is offered no new worktree. In a folder of a repository the choice is a
-/// named group of two; the new chat works in a worktree the hub makes, on a branch of its own,
-/// its card names the repository and that branch, and the dialog's cards then show the worktree
-/// with its branch.
+/// The dialog's "Worktree: Yeni worktree". A picked folder that is no git repository says so on
+/// its card in "Proje" and is offered no worktree cards. In a folder of a repository they are a
+/// named group of four; the new chat works in a worktree the hub makes, on a branch of its own,
+/// its card names the repository and that branch, and "Proje" then lists the worktree with its
+/// branch.
 #[test]
 fn a_new_agent_works_in_a_new_worktree_of_a_repository() {
     in_a_new_worktree(&TR);
@@ -1153,22 +1146,26 @@ fn in_a_new_worktree(w: &Words) {
     s.git(&repo, &["init", "-q"]);
     s.git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    // "Çalışma yeri" as a reader gets it: the group's name, and its choices with the one on.
+    // "Worktree" as a reader gets it: the group's name, and its choices (their titles) with
+    // the one on.
     let place = |d: &Driven| {
         d.shell(
-            "const g = document.querySelector('.na-modal .opts > .wt [role=\"radiogroup\"], \
-               .na-modal .opts > .wt[role=\"radiogroup\"]'); \
-             return g ? [g.getAttribute('aria-label'), \
+            "const g = document.querySelector('.na-modal .na-wt[role=\"radiogroup\"]'); \
+             return g ? [document.getElementById(g.getAttribute('aria-labelledby')).textContent, \
                [...g.querySelectorAll('[role=\"radio\"]')].map((r) => \
-                 [r.textContent.trim(), r.getAttribute('aria-checked')])] : null;",
+                 [r.querySelector('b').firstChild.textContent, r.getAttribute('aria-checked')])] : null;",
         )
     };
     let new_worktree = |d: &Driven| {
         d.shell(
-            "const a = [...document.querySelectorAll('.na-modal .opts > .wt .seg a')]\
-               .find((x) => /^(Yeni worktree|New worktree)$/.test(x.textContent.trim())); \
+            "const a = [...document.querySelectorAll('.na-modal .na-wt .opt')]\
+               .find((x) => /^(Yeni worktree|New worktree)$/.test(x.querySelector('b').textContent)); \
              if (!a) return 'none'; a.focus(); a.click(); return 'picked';",
         )
+    };
+    // "Proje"'s list, opened or closed.
+    let projects = |d: &Driven| {
+        d.shell("document.querySelector('.na-modal .na-proj > button').click(); return true;")
     };
 
     driven_on(&s, &drv, Some(w.locale), "quit", |d| {
@@ -1178,10 +1175,12 @@ fn in_a_new_worktree(w: &Words) {
         // A folder that is no repository: its card says so, and no new worktree is offered.
         open_dialog(d)?;
         pick_folder(d, &plain, "duz")?;
+        projects(d)?;
         let plain_card = text_of(d, "shell", ".na-modal .where .proj.on")?;
         assert!(plain_card.contains("git yok"), "{plain_card}");
+        projects(d)?;
         let offered = d.shell(
-            "const wt = document.querySelector('.na-modal .opts > .wt'); \
+            "const wt = document.querySelector('.na-modal .na-wt'); \
              return !!wt && wt.getClientRects().length > 0;",
         )?;
         assert_eq!(
@@ -1195,10 +1194,12 @@ fn in_a_new_worktree(w: &Words) {
         assert_eq!(
             place(d)?,
             json!([
-                sh(w.lang, "Çalışma yeri"),
+                "Worktree",
                 [
-                    [sh(w.lang, "Ana klasör"), "false"],
-                    [sh(w.lang, "Yeni worktree"), "true"]
+                    [sh(w.lang, "Otomatik"), "false"],
+                    [sh(w.lang, "Aynı klasör"), "false"],
+                    [sh(w.lang, "Yeni worktree"), "true"],
+                    [sh(w.lang, "Var olan worktree"), "false"]
                 ]
             ])
         );
@@ -1224,8 +1225,9 @@ fn in_a_new_worktree(w: &Words) {
             "the chat's card: {head}"
         );
 
-        // The dialog's cards have that worktree now, with its branch and its agent.
+        // "Proje" lists that worktree now, with its branch and its agent.
         open_dialog(d)?;
+        projects(d)?;
         text_in(d, "shell", ".na-modal .where", "faustian/repo-")?;
         let card = d.shell(
             "const c = [...document.querySelectorAll('.na-modal .where .proj')]\
@@ -1236,6 +1238,8 @@ fn in_a_new_worktree(w: &Words) {
             card.as_str().is_some_and(|c| c.contains("1 ajan")),
             "the worktree's card: {card}"
         );
+        // Escape closes the list, then the dialog.
+        d.shell(&press("Escape", "Escape", ""))?;
         d.shell(&press("Escape", "Escape", ""))?;
         Ok(())
     });

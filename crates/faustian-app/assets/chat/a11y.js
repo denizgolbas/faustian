@@ -233,7 +233,7 @@
     Sormadan: "Without asking",
     "Salt okuma": "Reading only",
     Otomatik: "Automatic",
-    "Çalışma şekli": "Work mode",
+    Kip: "Mode",
     'Faustian her izin sorusuna "bir kez izin ver" diyor': 'Faustian answers every permission question with "allow once"',
   };
   function modeWords() {

@@ -234,7 +234,15 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             !shown.iter().any(|b| b.contains("İş olarak kaydet")),
             "İş olarak kaydet is shown: {shown:?}"
         );
-        assert!(shown.iter().any(|b| b.contains("Klasör seç")), "{shown:?}");
+        // The folder picker is in "Proje"'s list.
+        let picker = in_shell(
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             const b = [...document.querySelectorAll('.na-modal .na-proj .menu button')]\
+               .some(b => b.textContent.includes('Klasör seç')); \
+             document.querySelector('.na-modal .na-proj > button').click(); return b;"
+                .into(),
+        )?;
+        assert_eq!(picker, true, "{shown:?}");
         assert!(
             shown.iter().any(|b| b.contains("Dosya ya da görsel ekle")),
             "{shown:?}"

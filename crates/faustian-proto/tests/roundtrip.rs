@@ -249,6 +249,16 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "outcome": "limit", "resetsAt": 1767225600000u64, "subagents": 2,
         "first": "Plan the move:\nthen ship it"});
     same::<ChatSummary>(&row, "a limit row");
+    // A row says its project (a repository's name and folder) and the branch it works on.
+    let project = serde_json::json!({"key": "hub:2", "nickname": "Fix", "state": "idle",
+        "folder": "/w/app-2/src", "project": "app", "projectPath": "/code/app",
+        "branch": "faustian/app-2"});
+    same::<ChatSummary>(&project, "a row with its project");
+    let typed: ChatSummary = serde_json::from_value(project).unwrap();
+    assert_eq!(
+        (typed.project_path.as_deref(), typed.branch.as_deref()),
+        (Some("/code/app"), Some("faustian/app-2"))
+    );
     // A chat whose agent did not start says why, not that a turn was cut short.
     let never = serde_json::json!({"key": "hub:3", "nickname": "New", "state": "failed",
         "outcome": "not_started", "notStarted": "sign_in_needed"});

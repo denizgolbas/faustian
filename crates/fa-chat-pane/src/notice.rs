@@ -20,9 +20,10 @@ pub fn for_page(item: &Value) -> Value {
     // The command a notice asks to run in a terminal, on its own under the line with a
     // "Kopyala" (the page's `copyCode`): to install, to sign in, to reinstall the adapter.
     let command = match item["code"].as_str() {
-        Some("setup_needed" | "sign_in_needed" | "sign_in_again" | "session_failed") => {
-            &item["args"]["command"]
-        }
+        Some(
+            "setup_needed" | "sign_in_needed" | "sign_in_again" | "session_failed"
+            | "adapter_from_v2",
+        ) => &item["args"]["command"],
         Some("agent_did_not_start" | "agent_too_slow" | "adapter_version") => {
             &item["args"]["install"]
         }
@@ -57,10 +58,11 @@ pub fn for_page(item: &Value) -> Value {
         .and_then(|code| words_in(language(), code, &item["args"]));
     if let Some(text) = said {
         out["text"] = Value::String(text);
-        // The pane's line leaves the agent's words of a refused sign-in out: they are its detail.
+        // The pane's line leaves the agent's words of a refused sign-in out, and the system's of
+        // a chat not saved: they are its detail.
         if matches!(
             item["code"].as_str(),
-            Some("sign_in_needed" | "sign_in_again")
+            Some("sign_in_needed" | "sign_in_again" | "not_saved")
         ) && let Some(words) = item["args"]["error"].as_str()
         {
             detail(&mut out, words);
@@ -375,6 +377,23 @@ fn command_words(lang: Lang, code: &str, args: &Value) -> Option<String> {
                 ),
             }
         }
+        // The adapter is v2's install (`path`, read only, never written): said once a start, with
+        // the command that installs v3's own. Not an error; the agent starts.
+        "adapter_from_v2" => {
+            command()?;
+            let path = s("path").filter(|p| !p.trim().is_empty())?;
+            if tr {
+                format!(
+                    "Bağdaştırıcı v2'nin kurulumundan kullanılıyor ({path}, yalnız okunuyor). \
+                     v3'e kendi bağdaştırıcısını kurmak için aşağıdaki komutu çalıştır."
+                )
+            } else {
+                format!(
+                    "Using v2's adapter install at {path} (read only). To install one for v3, \
+                     run the command below."
+                )
+            }
+        }
         "agent_too_slow" => {
             install()?;
             let seconds = args["seconds"].as_f64()?;
@@ -490,6 +509,24 @@ pub fn words_at(
     // The account's limit (instead of a failed or refused turn that was one), in both
     // languages: when it opens, if the agent said so (`resetsAt`, ms; null when not), in the
     // user's own time.
+    // The chat's file could not be written (a data folder that is read only): it goes on in
+    // memory and is saved once it can be. The system's words (`error`) are the detail; the
+    // notice is `resolved` (hidden) once it is saved again.
+    if code == "not_saved" {
+        return Some(
+            match lang {
+                Lang::Tr => {
+                    "Bu sohbet kaydedilemedi. Hub çalıştıkça bellekte duruyor; veri klasörü \
+                     yazılabilir olunca kaydedilecek."
+                }
+                Lang::En => {
+                    "This chat could not be saved. It is kept while the hub runs and saved once \
+                     its data folder can be written again."
+                }
+            }
+            .to_string(),
+        );
+    }
     if code == "usage_limit" {
         let opens = args["resetsAt"]
             .as_i64()
@@ -513,6 +550,7 @@ pub fn words_at(
             | "agent_did_not_start"
             | "agent_too_slow"
             | "adapter_version"
+            | "adapter_from_v2"
     ) {
         return command_words(lang, code, args);
     }
@@ -1104,12 +1142,15 @@ mod tests {
             "during": "starting", "from": "f", "to": "t", "kind": "mode", "value": "v",
             "current": "cur", "reason": "r", "code": 1, "name": "n", "title": "ti", "note": "no",
             "way": "summary", "max": 3, "what": "node", "url": "u", "tried": "0.116.0",
+            "path": "p",
         });
         for code in [
             "sign_in_needed",
             "sign_in_again",
             "setup_needed",
             "adapter_version",
+            "adapter_from_v2",
+            "not_saved",
             "start_failed",
             "agent_did_not_start",
             "agent_too_slow",
@@ -1440,6 +1481,53 @@ mod tests {
         // Not the command in the line: it is drawn under it, to copy as it is.
         for line in [&none, &en] {
             assert!(!line.contains("npm i"), "{line}");
+        }
+    }
+
+    /// A chat not saved is said in the user's language; the system's words are its detail,
+    /// not in the line.
+    #[test]
+    fn a_chat_not_saved_says_so_with_the_systems_words_as_its_detail() {
+        let it = json!({"kind": "notice", "id": "n1", "code": "not_saved",
+            "text": "This chat could not be saved (Permission denied (os error 13)). It is kept while the hub runs and saved once its data folder can be written again.",
+            "args": {"error": "Permission denied (os error 13)"}});
+        assert_eq!(
+            words_in(Lang::Tr, "not_saved", &it["args"]).as_deref(),
+            Some(
+                "Bu sohbet kaydedilemedi. Hub çalıştıkça bellekte duruyor; veri klasörü \
+                 yazılabilir olunca kaydedilecek."
+            )
+        );
+        let en = words_in(Lang::En, "not_saved", &it["args"]).unwrap();
+        assert!(!en.contains("os error"), "{en}");
+        let page = for_page(&it);
+        assert_eq!(page["detail"], "Permission denied (os error 13)", "{page}");
+        assert!(page.get("command").is_none(), "{page}");
+    }
+
+    #[test]
+    fn an_adapter_from_v2s_install_is_said_with_the_command_below() {
+        let it = json!({"kind": "notice", "id": "n1", "text": "the hub's line", "code": "adapter_from_v2",
+            "args": {"path": "/v2/adapters", "command": " npm i x "}});
+        let tr = words_in(Lang::Tr, "adapter_from_v2", &it["args"]).unwrap();
+        assert_eq!(
+            tr,
+            "Bağdaştırıcı v2'nin kurulumundan kullanılıyor (/v2/adapters, yalnız okunuyor). \
+             v3'e kendi bağdaştırıcısını kurmak için aşağıdaki komutu çalıştır."
+        );
+        let en = words_in(Lang::En, "adapter_from_v2", &it["args"]).unwrap();
+        assert!(en.ends_with("run the command below."), "{en}");
+        // Not the command in the line: it is drawn under it, to copy as it is.
+        for line in [&tr, &en] {
+            assert!(!line.contains("npm i"), "{line}");
+        }
+        assert_eq!(for_page(&it)["command"], "npm i x");
+        // Without the command or the path, the hub's line stays.
+        for args in [
+            json!({"path": "/v2/adapters"}),
+            json!({"command": "c", "path": ""}),
+        ] {
+            assert_eq!(words_in(Lang::Tr, "adapter_from_v2", &args), None);
         }
     }
 

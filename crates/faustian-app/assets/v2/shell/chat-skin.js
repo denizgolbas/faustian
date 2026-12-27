@@ -208,9 +208,9 @@ ${logo ? `<rect x="15.5" y="15.5" width="15" height="15" rx="5" fill="${under}"/
     if (mode && !mode.dataset.skinned) {
       mode.dataset.skinned = '1';
       const opt = (meta.options || []).find((o) => o.category === 'mode');
-      const label = meta.autoApprove ? 'Otomatik' : opt ? modeTr(opt.currentName) : 'Çalışma şekli';
+      const label = meta.autoApprove ? 'Otomatik' : opt ? modeTr(opt.currentName) : 'Kip';
       mode.replaceChildren(make('span', 'bolt', '⚡'), document.createTextNode(label));
-      mode.title = meta.autoApprove ? 'Faustian her izin sorusuna "bir kez izin ver" diyor' : 'Çalışma şekli';
+      mode.title = meta.autoApprove ? 'Faustian her izin sorusuna "bir kez izin ver" diyor' : 'Kip';
       const model = left.querySelector('[data-act="settings"]');
       if (model) { left.insertBefore(mode, model); } else { left.append(mode); }
     }
@@ -224,7 +224,7 @@ ${logo ? `<rect x="15.5" y="15.5" width="15" height="15" rx="5" fill="${under}"/
   document.addEventListener('click', (e) => { modeMenu = !!(e.target.closest && e.target.closest('[data-act="mode"]')); }, true);
   function skinMenu() {
     if (!menu || menu.hidden || !modeMenu) { return; }
-    for (const h of menu.querySelectorAll('h6')) { if (/^mode$/i.test(h.textContent)) { h.textContent = 'Çalışma şekli'; } }
+    for (const h of menu.querySelectorAll('h6')) { if (/^mode$/i.test(h.textContent)) { h.textContent = 'Kip'; } }
     for (const span of menu.querySelectorAll('.it > span:nth-child(2)')) { const tr = modeTr(span.textContent); if (tr !== span.textContent) { span.textContent = tr; } }
   }
 

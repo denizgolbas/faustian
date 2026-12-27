@@ -361,23 +361,46 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         sound(&tree, "the new agent dialog");
         let dialog = node(&tree, "dialog", "Yeni ajan");
         assert_eq!(dialog["st"]["modal"], "true", "{dialog}");
-        node(&tree, "textbox", "Yeni ajan · ne yapılsın?");
-        for group in ["Hangi hesapla", "Nerede", "Çalışma şekli"] {
-            node(&tree, "radiogroup", group);
+        node(&tree, "textbox", "Görev");
+        // The project and the fields that open a list: each named by its label and what it
+        // uses (and "otomatik" where Faustian picked it), and saying it opens a list.
+        for name in [
+            "Proje Ev klasörü",
+            "Araç Claude Code otomatik",
+            "Hesap claude otomatik",
+            "Kip Her şeyi sor",
+        ] {
+            let b = node(&tree, "button", name);
+            assert!(
+                b["st"]["haspopup"] == "listbox" && b["st"]["expanded"] == "false",
+                "{b}"
+            );
         }
-        // The folder is no git repository's, so no new worktree can be made in it: its choice
-        // ("Çalışma yeri") is not drawn, so a screen reader does not offer it either.
+        node(&tree, "radiogroup", "Çalıştığı yer");
+        node(&tree, "radio", "Bu bilgisayarda");
+        // The folder is no git repository's, so no new worktree can be made in it: its cards
+        // ("Worktree") are not drawn, so a screen reader does not offer them either.
         assert!(
-            !names(&tree, "radiogroup").contains(&"Çalışma yeri".to_string()),
+            !names(&tree, "radiogroup").contains(&"Worktree".to_string()),
             "{:?}",
             names(&tree, "radiogroup")
         );
-        // (The work modes are two: the hub starts in "Her şeyi sor" and "Önce plan" only.)
-        assert!(
-            with_role(&tree, "radio").len() >= 5,
-            "{:?}",
-            names(&tree, "radio")
-        );
+        // A list open: a listbox named by its field, its choices options.
+        d.shell("document.querySelector('.na-modal .fld-mode button.sel').click(); return true;")?;
+        let open = d.shell(AX_JS)?;
+        node(&open, "listbox", "Kip");
+        // (The modes are two: the hub starts in "Her şeyi sor" and "Önce plan" only.)
+        let modes: Vec<String> = names(&open, "option")
+            .into_iter()
+            .filter(|n| !n.starts_with("Chat "))
+            .collect();
+        assert_eq!(modes, ["Her şeyi sor", "Önce plan"]);
+        let picked = with_role(&open, "option")
+            .into_iter()
+            .find(|n| n["name"] == "Her şeyi sor")
+            .unwrap();
+        assert_eq!(picked["st"]["selected"], "true", "{picked}");
+        d.shell("document.querySelector('.na-modal .fld-mode button.sel').click(); return true;")?;
         // The "Ekip" switch: named by its label, off at first; the sentence beside it says what
         // it does.
         let team = node(&tree, "switch", "Ekip");
@@ -573,7 +596,7 @@ fn the_chat_pages_newer_parts_say_what_a_screen_reader_needs() {
         // (The work mode's words are the skin's, Turkish in both languages.)
         for name in [
             word("Komutlar", "Commands"),
-            "Çalışma şekli",
+            "Kip",
             word("Ayarlar: ", "Settings: "),
         ] {
             let b = node(&tree, "button", name);
@@ -1163,6 +1186,10 @@ fn an_account_cards_bars_are_said_with_what_they_are_of() {
             json!({"selector": "#log", "text": "echo: rate-warning", "timeout_ms": WAIT_MS}),
         )?;
         d.new_agent()?;
+        d.there("shell", ".na-modal .fld-account button.sel")?;
+        d.shell(
+            "document.querySelector('.na-modal .fld-account button.sel').click(); return true;",
+        )?;
         d.call(
             "island.wait_for",
             json!({"island": "shell", "selector": ".na-modal .nacc .b", "text": "%80",
@@ -1176,6 +1203,8 @@ fn an_account_cards_bars_are_said_with_what_they_are_of() {
             name.contains("5 saat %80") && !name.contains("hafta") && name.contains("Boşta"),
             "{name}"
         );
+        // Escape closes the list, then the dialog.
+        d.shell(&press("Escape", "Escape", ""))?;
         d.shell(&press("Escape", "Escape", ""))?;
         Ok(())
     });
