@@ -4173,6 +4173,212 @@ fn the_projects_view_writes_an_items_status_with_the_revision_it_showed() {
     assert!(state_of(&out)["areaData"]["projects"]["note"].is_null());
 }
 
+/// The projects view's "Ajan başlat" (`itemStart`): `item.start` with the project's folders,
+/// the revision the page showed and the account picked (none: the one the item used last). One
+/// at a time, with the item's buttons waiting. Started: its chat is shown in the chats' view, and
+/// the project is read again. Refused: why, by the item, in Turkish where the pane has words for
+/// it (the item changed meanwhile, the account's sign-in, what this computer lacks, the
+/// worktree git could not make), else the hub's.
+#[test]
+fn the_projects_view_starts_an_items_agent_and_shows_its_chat() {
+    let a = |m: Value| ask(&area_msg(m));
+    assert_eq!(
+        a(json!({"op": "itemStart", "item": "k1", "account": "is", "rev": 4})),
+        Ask::ItemStart {
+            item: "k1".into(),
+            account: Some("is".into()),
+            rev: Some(4)
+        }
+    );
+    assert_eq!(
+        a(json!({"op": "itemStart", "item": "k1", "account": " "})),
+        Ask::ItemStart {
+            item: "k1".into(),
+            account: None,
+            rev: None
+        }
+    );
+    assert_eq!(a(json!({"op": "itemStart"})), Ask::Nothing);
+
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    let read = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    p.on_hub(HubIn::List(vec![summary()]));
+    p.on_hub(HubIn::Reply {
+        tag: read,
+        result: Ok(json!({"accounts": [
+            {"id": "is", "label": "İş", "signedIn": true},
+            {"id": "ev", "signedIn": false}]})),
+    });
+    p.show("hub:3");
+    let out = p.route(Route::Projects);
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!(
+        pj["accounts"],
+        json!([{"id": "is", "label": "İş", "signedIn": true},
+            {"id": "ev", "label": null, "signedIn": false}]),
+        "the accounts it may start with: {pj}"
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    let snap = calls(&out)[0].tag.unwrap();
+    // Before its items came: nothing starts.
+    assert!(
+        p.on_page(&area(json!({"op": "itemStart", "item": "k1"})))
+            .is_empty()
+    );
+    let items = json!({"id": "p2", "rootId": "r", "items": [
+        {"id": "r", "status": "running", "rev": 1},
+        {"id": "k1", "parent": "r", "status": "todo", "rev": 4}]});
+    p.on_hub(HubIn::Reply {
+        tag: snap,
+        result: Ok(items.clone()),
+    });
+    assert!(
+        p.on_page(&area(json!({"op": "itemStart", "item": "nope"})))
+            .is_empty()
+    );
+
+    let out = p.on_page(&area(
+        json!({"op": "itemStart", "item": "k1", "account": "is", "rev": 4}),
+    ));
+    assert_eq!(state_of(&out)["areaData"]["projects"]["writing"], "k1");
+    let start = calls(&out)[0];
+    assert_eq!(
+        (start.op, &start.args),
+        (
+            "item.start",
+            &json!({"project": "p2", "item": "k1", "account": "is", "expectRev": 4,
+                "folders": ["/w"]})
+        )
+    );
+    // While it starts, neither another start nor a status.
+    assert!(
+        p.on_page(&area(json!({"op": "itemStart", "item": "k1"})))
+            .is_empty()
+    );
+    assert!(
+        p.on_page(&area(
+            json!({"op": "itemStatus", "item": "k1", "to": "dropped"})
+        ))
+        .is_empty()
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: start.tag.unwrap(),
+        result: Ok(
+            json!({"project": "p2", "item": "k1", "chat": "w:c9", "nickname": "İş 1",
+            "role": "worker", "again": false}),
+        ),
+    });
+    assert!(
+        apps(&out).contains(&&App::Show("w:c9".into())),
+        "its chat is shown: {out:?}"
+    );
+    let st = state_of(&out);
+    assert_eq!(st["areaData"]["route"], "chat", "{st}");
+    assert!(st["areaData"]["projects"].is_null());
+    let read = calls(&out)[0];
+    assert_eq!(
+        (read.op, &read.args["project"]),
+        ("project.snapshot", &json!("p2"))
+    );
+    p.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(items.clone()),
+    });
+
+    // Back in the projects view, refused: why, by the item, and read again.
+    let out = p.route(Route::Projects);
+    for c in calls(&out) {
+        let result = match c.op {
+            "project.list" => json!([{"id": "p2", "title": "w", "folder": "/w"}]),
+            _ => items.clone(),
+        };
+        let out = p.on_hub(HubIn::Reply {
+            tag: c.tag.unwrap(),
+            result: Ok(result),
+        });
+        for c in calls(&out) {
+            p.on_hub(HubIn::Reply {
+                tag: c.tag.unwrap(),
+                result: Ok(items.clone()),
+            });
+        }
+    }
+    let refused = |p: &mut ShellPane, text: &str, detail: Value| -> Value {
+        let out = p.on_page(&area(json!({"op": "itemStart", "item": "k1", "rev": 4})));
+        let c = calls(&out)[0];
+        assert!(c.args.get("account").is_none(), "{:?}", c.args);
+        let out = p.on_hub(HubIn::Refused {
+            tag: c.tag.unwrap(),
+            text: text.into(),
+            detail,
+        });
+        assert!(calls(&out).iter().any(|c| c.op == "project.snapshot"));
+        let pj = state_of(&out)["areaData"]["projects"].clone();
+        assert_eq!(
+            (&pj["writing"], &pj["note"]["item"]),
+            (&Value::Null, &json!("k1")),
+            "{pj}"
+        );
+        pj["note"]["text"].clone()
+    };
+    assert_eq!(
+        refused(
+            &mut p,
+            "changed meanwhile (revision 5, not 4)",
+            json!({"code": "conflict", "current": {"id": "k1", "rev": 5}})
+        ),
+        "Madde bu arada değişti; son hâli okundu. Ona bakıp yeniden dene."
+    );
+    assert_eq!(
+        refused(
+            &mut p,
+            "not signed in",
+            json!({"code": "sign_in_needed", "args": {"account": "is", "command": "c", "then": "/login"}})
+        ),
+        "\"is\" hesabı Claude Code'a giriş yapmamış. Hesaplar'da \"Giriş yap\"a bas; giriş bitince \
+         ajanı yeniden başlat."
+    );
+    assert_eq!(
+        refused(
+            &mut p,
+            "no claude",
+            json!({"code": "setup_needed", "args": {"what": "claude", "command": "npm i -g x"}})
+        ),
+        "Claude Code (`claude` komutu) bu bilgisayarda kurulu değil. Bir terminalde şunu \
+         çalıştır, sonra ajanı yeniden başlat: npm i -g x"
+    );
+    assert_eq!(
+        refused(
+            &mut p,
+            "fatal: a branch named 'faustian/x' already exists",
+            json!({"code": "item_worktree_failed"})
+        ),
+        "Maddenin worktree'si ve dalı açılamadı; hiçbir şey değişmedi. Git: fatal: a branch \
+         named 'faustian/x' already exists"
+    );
+    assert_eq!(
+        refused(
+            &mut p,
+            "which account? give account",
+            json!({"code": "account_missing"})
+        ),
+        "Hangi hesapla çalışacağı verilmedi. Bir hesap seç."
+    );
+    // No code: the hub's words.
+    assert_eq!(
+        refused(
+            &mut p,
+            "a draft cannot be started; accept the plan first",
+            json!({})
+        ),
+        "a draft cannot be started; accept the plan first"
+    );
+}
+
 /// A project's files changed (`projects.changed`): the one shown in the projects view is read
 /// again, once; not while a read of it or a status written to it waits, not another project, not
 /// in another view.
