@@ -199,14 +199,27 @@ fn the_accounts_are_read_again_when_a_turn_ends_for_the_use_its_agent_said() {
             .filter(|c| c.op == "accounts.list")
             .count()
     };
-    // The first read is still waited for: not asked twice.
+    // The first read is still waited for: not asked twice at a time, but once it is answered
+    // (it went before the turn's use was said).
     pane.on_hub(HubIn::List(vec![row.clone()]));
     row["state"] = json!("idle");
     assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row.clone()]))), 0);
-    pane.on_hub(HubIn::Reply {
+    let out = pane.on_hub(HubIn::Reply {
         tag,
         result: Ok(json!({"accounts": []})),
     });
+    assert_eq!(reads(&out), 1, "read again once answered");
+    let again = calls(&out)
+        .iter()
+        .find(|c| c.op == "accounts.list")
+        .unwrap()
+        .tag
+        .unwrap();
+    let out = pane.on_hub(HubIn::Reply {
+        tag: again,
+        result: Ok(json!({"accounts": []})),
+    });
+    assert_eq!(reads(&out), 0, "and no more");
     // A turn at work, then another list while it works: nothing read.
     row["state"] = json!("running");
     assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row.clone()]))), 0);
@@ -619,12 +632,17 @@ fn the_settings_set_the_model_an_accounts_new_chats_start_on() {
     let first = pane.start();
     let accounts = calls(&first)[1].tag.unwrap();
     pane.on_page_ready();
-    // Read before any agent said its models.
-    pane.on_hub(HubIn::Reply {
+    // The settings open while the first read is out: it went before any agent said its
+    // models, so the accounts are read again once it is answered (not twice at a time).
+    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    assert!(
+        !calls(&out).iter().any(|c| c.op == "accounts.list"),
+        "one read at a time"
+    );
+    let out = pane.on_hub(HubIn::Reply {
         tag: accounts,
         result: Ok(json!({"accounts": [{"id": "work", "label": "İş", "tool": "claude"}]})),
     });
-    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
     let again = calls(&out)
         .into_iter()
         .find(|c| c.op == "accounts.list")
@@ -4375,7 +4393,7 @@ fn the_projects_view_writes_an_items_status_with_the_revision_it_showed() {
     let out = p.on_hub(HubIn::Refused {
         tag: c.tag.unwrap(),
         text: "changed meanwhile (revision 6, not 5)".into(),
-        detail: json!({"code": "conflict", "current": {"id": "k1", "rev": 6}}),
+        detail: json!({"code": "conflict", "current": {"id": "k1", "rev": 6, "log": []}}),
     });
     let pj = state_of(&out)["areaData"]["projects"].clone();
     assert_eq!(
@@ -4387,6 +4405,19 @@ fn the_projects_view_writes_an_items_status_with_the_revision_it_showed() {
         said.starts_with("Madde bu arada değişti") || said.starts_with("The item changed"),
         "{pj}"
     );
+    // With the words, the item as it is now (the refusal's `current`; not `item.get`'s own
+    // fields): the next try, before the project is read again, goes at its new revision.
+    let k1 = |pj: &Value| {
+        pj["snap"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == "k1")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(k1(&pj)["rev"], 6);
+    assert!(k1(&pj).get("log").is_none(), "{}", k1(&pj));
     assert_eq!(calls(&out)[0].op, "project.snapshot");
     // Another refusal: the hub's words; the next one written clears it.
     let out = p.on_page(&area(
@@ -5037,9 +5068,24 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
         "Madde bu arada değişti; son hâli okundu. Ona bakıp yeniden dene."
     );
     assert_eq!(r["item"]["canDecide"], true);
+    // The item as it is now came with it: tried again before the project is read again, it
+    // goes at the new revision.
+    assert_eq!(r["item"]["rev"], 5);
     let c = calls(&out);
     assert_eq!((c.len(), c[0].op), (1, "project.snapshot"));
     assert!(p.on_hub(HubIn::ProjectChanged("p1".into())).is_empty());
+    let out = p.on_page(&area(
+        json!({"op": "reviewDecide", "chat": "hub:4", "decision": "accept"}),
+    ));
+    let again = calls(&out);
+    assert_eq!(
+        (again[0].op, &again[0].args["expectRev"]),
+        ("item.accept", &json!(5))
+    );
+    p.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Err("the hub is gone".into()),
+    });
     p.on_hub(HubIn::Reply {
         tag: c[0].tag.unwrap(),
         result: Ok(snapshot("toReview", 5)),

@@ -21,6 +21,11 @@
 //!
 //! A step that fails takes back what came before it: the hub forgets the chat and
 //! [`git::undo`] takes the worktree and the branch away; a file written is put back as it was.
+//!
+//! Once the chat's agent opened its session, [`session_known`] writes its id in the chat's
+//! runtime row (v2 takes a chat up by it). Continuing an item (`item.continue`): its last
+//! worker chat ([`last_worker`], v2's `lastChat`), to open; one the hub no longer has is taken
+//! up by a new chat with its session id, and [`rebind`] has the row name the new chat.
 
 use super::write::{self, bad, failed};
 use super::{Project, Projects, git, model, plain, prompt};
@@ -47,6 +52,192 @@ impl Plan<'_> {
     pub fn home(&self) -> &Path {
         &self.p.folder
     }
+
+    /// Where the item's chats are kept.
+    pub fn bound(&self) -> Bound {
+        Bound {
+            runtime_file: self.runtime_file.clone(),
+            folder: self.p.folder.clone(),
+            item: self.now.id.clone(),
+        }
+    }
+}
+
+/// An item's runtime entry, where its chats are kept (v2's `item.bind`).
+#[derive(Clone, Debug)]
+pub struct Bound {
+    runtime_file: PathBuf,
+    folder: PathBuf,
+    item: String,
+}
+
+/// The session id of chat `chat` is known (its agent opened or took up a session): its row in
+/// the item's runtime says it, as v2's window writes it, so v2 can take the chat up too.
+/// Nothing is written when the row says it already, or is gone.
+pub fn session_known(b: &Bound, chat: &str, session_id: &str) -> Result<(), HubError> {
+    let _one = write::WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let (old, mut runtime) = read_runtime(&b.runtime_file, &b.folder);
+    if old.is_none() {
+        return Ok(());
+    }
+    let r = item_entry(&mut runtime, &b.item);
+    let Some(row) = r
+        .get_mut("chats")
+        .and_then(Value::as_array_mut)
+        .and_then(|l| l.iter_mut().find(|c| c["chat"] == chat))
+        .and_then(Value::as_object_mut)
+    else {
+        return Ok(());
+    };
+    if row.get("sessionId").and_then(Value::as_str) == Some(session_id) {
+        return Ok(());
+    }
+    row.insert("sessionId".into(), json!(session_id));
+    save_runtime(&b.runtime_file, old.as_deref(), &runtime).map(|_| ())
+}
+
+/// An item's last worker chat (`item.continue`): v2's `lastChat`, with v3's `chat`.
+#[derive(Debug)]
+pub struct Last {
+    pub project: String,
+    pub item: String,
+    pub account: String,
+    pub session_id: String,
+    pub nickname: String,
+    pub cwd: PathBuf,
+    /// The hub's chat that worked on it, when the row names one.
+    pub chat: Option<String>,
+    pub bound: Bound,
+}
+
+impl Last {
+    /// v2's answer, with v3's `chat` (the one to open) and `resumed`: `open` (it was open),
+    /// `reopened` (it was closed) or `new` (a new chat took its session up).
+    pub fn answer(&self, chat: &str, nickname: &str, resumed: &str) -> Value {
+        json!({
+            "project": self.project,
+            "item": self.item,
+            "account": self.account,
+            "sessionId": self.session_id,
+            "nickname": nickname,
+            "cwd": self.cwd.to_string_lossy(),
+            "chat": chat,
+            "resumed": resumed,
+        })
+    }
+}
+
+/// JavaScript's `a >= b` for two `started` values (v2 compares them so): numbers as numbers,
+/// strings as strings, a missing one as 0, anything else false.
+fn js_ge(a: &Value, b: &Value) -> bool {
+    let num = |v: &Value| match v {
+        Value::Null => Some(0.0),
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .or_else(|| s.trim().is_empty().then_some(0.0)),
+        Value::Bool(b) => Some(f64::from(u8::from(*b))),
+        _ => None,
+    };
+    match (a, b) {
+        (Value::String(x), Value::String(y)) => x >= y,
+        _ => matches!((num(a), num(b)), (Some(x), Some(y)) if x >= y),
+    }
+}
+
+/// The item's last worker chat (v2's `item.continue`), or why there is none.
+pub fn last_worker(all: &Projects, args: &Map<String, Value>) -> Result<Last, HubError> {
+    let p = all.project_for_item(args)?;
+    let it = p.item_of(args.get("item").and_then(Value::as_str))?;
+    let runtime_file = all.base.join(&p.id).join("runtime.json");
+    let (_, runtime) = read_runtime(&runtime_file, &p.folder);
+    let r = runtime
+        .get("items")
+        .and_then(|i| i.get(&it.id))
+        .and_then(Value::as_object);
+    let workers: Vec<&Map<String, Value>> = r
+        .and_then(|r| r.get("chats"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+        .filter(|c| c.get("role").and_then(Value::as_str) == Some("worker"))
+        .collect();
+    let Some(first) = workers.first() else {
+        return Err(coded(
+            bad("this item has no chat yet; start it"),
+            "item_no_chat",
+            json!({}),
+        ));
+    };
+    let null = Value::Null;
+    let started = |c: &Map<String, Value>| c.get("started").unwrap_or(&null).clone();
+    let c = workers.iter().skip(1).fold(*first, |a, b| {
+        if js_ge(&started(b), &started(a)) {
+            b
+        } else {
+            a
+        }
+    });
+    let said = |m: Option<&Map<String, Value>>, k: &str| {
+        m.and_then(|m| m.get(k))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let account = match said(Some(c), "account") {
+        a if a.is_empty() => said(r, "account"),
+        a => a,
+    };
+    let worktree = said(r, "worktree");
+    let cwd = if !worktree.is_empty() && Path::new(&worktree).exists() {
+        PathBuf::from(worktree)
+    } else {
+        p.folder.clone()
+    };
+    Ok(Last {
+        project: p.id.clone(),
+        item: it.id.clone(),
+        account,
+        session_id: said(Some(c), "sessionId"),
+        nickname: said(Some(c), "nickname"),
+        cwd,
+        chat: c
+            .get("chat")
+            .and_then(Value::as_str)
+            .filter(|k| !k.is_empty())
+            .map(str::to_string),
+        bound: Bound {
+            runtime_file,
+            folder: p.folder.clone(),
+            item: it.id.clone(),
+        },
+    })
+}
+
+/// The last worker chat is taken up by the hub's chat `chat`: its row (the one with the session
+/// id `last` named) says so from now on.
+pub fn rebind(last: &Last, chat: &str) -> Result<(), HubError> {
+    let b = &last.bound;
+    let _one = write::WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let (old, mut runtime) = read_runtime(&b.runtime_file, &b.folder);
+    let r = item_entry(&mut runtime, &b.item);
+    let Some(row) = r
+        .get_mut("chats")
+        .and_then(Value::as_array_mut)
+        .and_then(|l| {
+            l.iter_mut().rev().find(|c| {
+                c["role"] == "worker" && c["sessionId"].as_str() == Some(&last.session_id)
+            })
+        })
+        .and_then(Value::as_object_mut)
+    else {
+        return Err(write::conflict("the item's chat changed meanwhile"));
+    };
+    row.insert("chat".into(), json!(chat));
+    save_runtime(&b.runtime_file, old.as_deref(), &runtime).map(|_| ())
 }
 
 /// An item started (step 2): where its agent works and what it is told.

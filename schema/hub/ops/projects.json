@@ -950,6 +950,16 @@
             "type": "string",
             "description": "The item.",
             "maxLength": 10000
+          },
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "x-maxJson": 200000
           }
         },
         "required": [
