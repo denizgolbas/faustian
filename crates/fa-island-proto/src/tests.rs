@@ -621,6 +621,19 @@ fn the_terminal_island_sends_only_its_own_messages() {
     let no_claude = json!({"state": "failed", "why": "sign_in_no_claude",
                            "command": "curl -fsSL https://claude.ai/install.sh | bash"});
     assert!(check_host(&state(no_claude)).is_ok(), "why it did not open");
+    let no_program = json!({"state": "failed", "why": "sign_in_no_program",
+                            "tool": "DeepSeek", "via": "OpenCode"});
+    assert!(
+        check_host(&state(no_program)).is_ok(),
+        "another tool's program"
+    );
+    assert!(
+        !check_host(&state(
+            json!({"state": "failed", "why": "sign_in_no_program", "tool": "x".repeat(65)})
+        ))
+        .is_ok(),
+        "a name no longer than the hub's"
+    );
     let stopped = json!({"state": "exited", "title": "make", "signal": "Terminated"});
     assert!(
         check_host(&state(stopped)).is_ok(),

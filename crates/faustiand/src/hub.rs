@@ -4788,11 +4788,19 @@ impl Hub {
         }
         let Some(found) = agent::which(tool.program) else {
             if tool.id != agent::CLAUDE.id {
+                let mut args = json!({"tool": tool.id, "name": tool.name, "program": tool.program});
+                // A tool that runs on another one's program (DeepSeek on OpenCode's) names that.
+                if let Some(on) = agent::TOOLS
+                    .iter()
+                    .find(|t| t.id == tool.program && t.id != tool.id)
+                {
+                    args["via"] = json!(on.name);
+                }
                 return Err(refused(
                     ErrorCode::Refused,
                     Notice::new(
                         "sign_in_no_program",
-                        json!({"tool": tool.id, "name": tool.name, "program": tool.program}),
+                        args,
                         format!(
                             "{} is not installed: no {} program",
                             tool.name, tool.program

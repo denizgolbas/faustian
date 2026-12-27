@@ -169,19 +169,36 @@ fn reset(snapshot: &Value) -> Option<Envelope> {
 }
 
 /// `term.state` for a terminal that did not open, with why when the hub said a reason the page
-/// words: `sign_in_no_claude` (no Claude Code to sign in with) and the command that installs it.
+/// words: `sign_in_no_claude` (no Claude Code to sign in with) and the command that installs it;
+/// `sign_in_no_program` (no program of another tool) and the tool's name, and the one whose
+/// program it runs on.
 fn failed(e: &LinkError) -> Envelope {
     let mut b = json!({ "state": "failed" });
-    if let LinkError::Hub {
+    let LinkError::Hub {
         detail: Some(detail),
         ..
     } = e
-        && detail.get("code").and_then(Value::as_str) == Some("sign_in_no_claude")
-    {
-        b["why"] = json!("sign_in_no_claude");
-        if let Some(command) = detail["args"]["command"].as_str() {
-            b["command"] = json!(command.chars().take(1000).collect::<String>());
+    else {
+        return Envelope::event("term.state", Some(b));
+    };
+    let cut = |v: &Value, n: usize| v.as_str().map(|s| s.chars().take(n).collect::<String>());
+    match detail.get("code").and_then(Value::as_str) {
+        Some("sign_in_no_claude") => {
+            b["why"] = json!("sign_in_no_claude");
+            if let Some(command) = cut(&detail["args"]["command"], 1000) {
+                b["command"] = json!(command);
+            }
         }
+        Some("sign_in_no_program") => {
+            if let Some(tool) = cut(&detail["args"]["name"], 64) {
+                b["why"] = json!("sign_in_no_program");
+                b["tool"] = json!(tool);
+                if let Some(via) = cut(&detail["args"]["via"], 64) {
+                    b["via"] = json!(via);
+                }
+            }
+        }
+        _ => {}
     }
     Envelope::event("term.state", Some(b))
 }
@@ -905,6 +922,19 @@ mod tests {
         assert_eq!(
             failed(&refused("account_unknown", json!({}))).b.unwrap(),
             json!({"state": "failed"})
+        );
+        // Another tool's program: its name, and the one it runs on.
+        let codex = json!({"tool": "codex", "name": "Codex", "program": "codex"});
+        assert_eq!(
+            failed(&refused("sign_in_no_program", codex)).b.unwrap(),
+            json!({"state": "failed", "why": "sign_in_no_program", "tool": "Codex"})
+        );
+        let deepseek = json!({"tool": "deepseek", "name": "DeepSeek", "program": "opencode",
+                              "via": "OpenCode"});
+        assert_eq!(
+            failed(&refused("sign_in_no_program", deepseek)).b.unwrap(),
+            json!({"state": "failed", "why": "sign_in_no_program", "tool": "DeepSeek",
+                   "via": "OpenCode"})
         );
         assert_eq!(
             failed(&LinkError::Timeout("slow".into())).b.unwrap(),

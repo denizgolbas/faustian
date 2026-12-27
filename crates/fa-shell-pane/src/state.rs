@@ -1610,25 +1610,38 @@ pub fn sign_in_text(sign_in: Option<&Value>) -> String {
 /// The hub's sign-in command with the user's home folder said as `$HOME`, so the line on screen
 /// does not spell it out and still runs as it is: `CLAUDE_CONFIG_DIR='<home>/x' claude` becomes
 /// `CLAUDE_CONFIG_DIR="$HOME/x" claude`, PowerShell's `$env:CLAUDE_CONFIG_DIR='<home>\x'; claude`
-/// becomes `$env:CLAUDE_CONFIG_DIR="$HOME\x"; claude` (the rest escaped for double quotes). A
-/// command of another shape, or a folder outside `home`, is left as it is.
+/// becomes `$env:CLAUDE_CONFIG_DIR="$HOME\x"; claude` (the rest escaped for double quotes), and
+/// so for every tool's variable and sign-in (`CODEX_HOME='<home>/x' codex login`). A command of
+/// another shape (Antigravity's, with no folder), or a folder outside `home`, is left as it is.
 pub fn from_home(command: &str, home: &str) -> String {
     let home = home.trim_end_matches(['/', '\\']);
     if home.is_empty() {
         return command.to_string();
     }
-    // (start, end, how the hub escapes a quote, how a double-quoted string escapes, folder case)
+    // (before the variable, after the folder's quote, how the hub escapes a quote, how a
+    // double-quoted string escapes, folder case)
     let forms: [(&str, &str, &str, char, bool); 2] = [
-        ("CLAUDE_CONFIG_DIR='", "' claude", r"'\''", '\\', false),
-        ("$env:CLAUDE_CONFIG_DIR='", "'; claude", "''", '`', true),
+        ("", "' ", r"'\''", '\\', false),
+        ("$env:", "'; ", "''", '`', true),
     ];
-    for (start, end, quote, esc, any_case) in forms {
-        let Some(inner) = command
-            .strip_prefix(start)
-            .and_then(|c| c.strip_suffix(end))
+    for (pre, close, quote, esc, any_case) in forms {
+        let Some((var, after)) = command.strip_prefix(pre).and_then(|c| c.split_once("='")) else {
+            continue;
+        };
+        let named = !var.is_empty()
+            && var
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        // The sign-in after the folder: a program and its words, with no quote of its own.
+        let Some((inner, run)) = after
+            .rsplit_once(close)
+            .filter(|(_, r)| !r.is_empty() && !r.contains('\''))
         else {
             continue;
         };
+        if !named {
+            continue;
+        }
         let dir = inner.replace(quote, "'");
         let head = dir.get(..home.len());
         let same = head.is_some_and(|h| {
@@ -1654,8 +1667,7 @@ pub fn from_home(command: &str, home: &str) -> String {
                 e.into_iter().chain(std::iter::once(c))
             })
             .collect();
-        let var = &start[..start.len() - 1];
-        return format!("{var}\"$HOME{rest}\"{}", &end[1..]);
+        return format!("{pre}{var}=\"$HOME{rest}\"{}{run}", &close[1..]);
     }
     command.to_string()
 }

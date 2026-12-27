@@ -1311,7 +1311,11 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
     assert!(
         sign_in
             .description
-            .contains("sign_in_no_program {tool, name, program}")
+            .contains("sign_in_no_program {tool, name, program, via?}")
+    );
+    assert!(
+        sign_in.description.contains("as DeepSeek on OpenCode's"),
+        "the tool whose program another runs on"
     );
     assert!(sign_in.description.contains("agy acp --login alone"));
     assert_eq!(

@@ -1195,6 +1195,100 @@ fn the_terminal_outlives_the_window() {
     assert_eq!(s.hub_pid(), Some(hub), "the same hub, the same terminal");
 }
 
+/// "Giriş yap" on the card of another tool's account (Codex, from its Faustian 2 card) opens the
+/// drawer on the hub's sign-in terminal running that tool's own sign-in (`codex login
+/// --device-auth`) with its variable set to the account's own folder (`CODEX_HOME`). Without the
+/// program the drawer says the tool is not installed, in its name, and Enter gives the user's
+/// terminal. `codex` here is the test's own file in the test's own folder of programs: it fails
+/// on any other folder, says what it got, and leaves a sign-in file as Codex would (empty), so
+/// the hub says the account signed in and the card has no button left.
+#[test]
+fn another_tools_card_signs_in_with_its_own_command_in_the_drawer() {
+    let s = Scratch::new();
+    let account = s.home().join("accounts").join("codex-work");
+    std::fs::create_dir_all(&account).unwrap();
+    s.sign_in("claude");
+    std::fs::write(
+        s.home().join("accounts.json"),
+        json!([{"id": "codex-work", "tool": "codex", "label": "İş · Codex"}]).to_string(),
+    )
+    .unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let mut env = quiet_shell(&s);
+    for (k, v) in s.tools() {
+        env.push((k, v.to_string_lossy().into_owned()));
+    }
+    let codex = s.dir.path().join("bin").join("codex");
+    let shell_quote = |t: &str| format!("'{}'", t.replace('\'', r"'\''"));
+    let stand_in = format!(
+        "#!/bin/sh\n\
+         case \"$CODEX_HOME\" in {}) ;; *) echo \"not its folder: $CODEX_HOME\"; exit 3 ;; esac\n\
+         : > \"$CODEX_HOME/auth.json\"\n\
+         echo \"giriş: $CODEX_HOME $*\"\n",
+        shell_quote(&account.display().to_string())
+    );
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        let card = "#root .fa-ac .fa-ac-card[data-account=\"codex-work\"]";
+        let sign = format!("{card} button.fa-ac-sign");
+        d.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
+        )?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": sign, "text": "Giriş yap",
+                   "timeout_ms": WAIT_MS}),
+        )?;
+        let shown = d.shell(&format!(
+            "return document.querySelector('{card} .cmd code').textContent;"
+        ))?;
+        // (Its folder is not in the test's home: no `$HOME` to say; the pane's test says it.)
+        assert!(
+            shown.as_str().is_some_and(|c| c.starts_with("CODEX_HOME=")
+                && c.contains("codex-work")
+                && c.ends_with(" codex login --device-auth")),
+            "its tool's own command: {shown}"
+        );
+        // No codex: the hub refuses, and the drawer says so in the tool's name.
+        let t = d.last_seq()?;
+        d.call("island.click", json!({"island": "shell", "selector": sign}))?;
+        d.event("drawer", t)?;
+        d.event("term_ready", t)?;
+        d.owner(t, "term")?;
+        in_term(d, WATCH_JS)?;
+        let text = shows(d, "Codex kurulu değil.")?;
+        assert!(!text.contains("Claude Code"), "{text}");
+        in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
+        shows(d, "$")?;
+        // With it: its own sign-in, in the account's folder.
+        std::fs::write(&codex, &stand_in).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let t = d.last_seq()?;
+        d.call("island.click", json!({"island": "shell", "selector": sign}))?;
+        let text = shows(
+            d,
+            &format!("giriş: {} login --device-auth", account.display()),
+        )?;
+        assert!(!text.contains("not its folder"), "{text}");
+        // Its sign-in file is there: the hub says it, and the card has no button left.
+        d.event("accounts_changed", t)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .fa-ac",
+                   "until": format!("return document.querySelector('{sign}') ? null : true;"),
+                   "timeout_ms": WAIT_MS}),
+        )?;
+        Ok(())
+    });
+}
+
 /// "Claude ile giriş yap" on the first screen and "Giriş yap" on the accounts view's card of an
 /// account that is not signed in: each asks the window for the account's sign-in (`sign_in`, as
 /// the new agent dialog's "Giriş yap"), and the drawer opens with the keyboard on the hub's
