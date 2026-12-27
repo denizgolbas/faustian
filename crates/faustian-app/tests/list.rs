@@ -289,6 +289,40 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         assert!(hidden[0].as_u64().unwrap_or(0) >= 2, "{hidden}");
         assert_eq!(hidden[1], 0, "dead buttons are shown: {hidden}");
 
+        // 900 × 640: the rail is a row above the chat; its list still has room for its rows
+        // under "Yeni ajan", the search and the places, and the use at its foot is under them:
+        // each row is seen whole and a click at its middle lands on it.
+        let was = call("window.place", json!({}))?;
+        call("window.resize", json!({"w": 900.0, "h": 640.0}))?;
+        for _ in 0..500 {
+            let w = in_shell("return innerWidth;".into())?;
+            if w.as_f64().is_some_and(|w| w <= 900.0) {
+                break;
+            }
+        }
+        let rail = in_shell(
+            "const l = document.querySelector('#root .ajan .inbox .list').getBoundingClientRect(); \
+             const f = document.querySelector('#root .ajan .inbox .fa-rail-foot').getBoundingClientRect(); \
+             return [innerWidth, Math.round(f.top - l.bottom), \
+               [...document.querySelectorAll('#root .ajan .inbox .list .it')].map(r => { \
+                 const b = r.getBoundingClientRect(); \
+                 const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); \
+                 return [r.querySelector('.nm').textContent, b.top >= l.top && b.bottom <= l.bottom, \
+                   !!at && at.closest('.it') === r]; })];"
+                .into(),
+        )?;
+        assert!(rail[0].as_f64().is_some_and(|w| w <= 900.0), "{rail}");
+        assert!(
+            rail[1].as_i64().is_some_and(|gap| gap >= 0),
+            "the foot is over the list: {rail}"
+        );
+        assert_eq!(
+            rail[2],
+            json!([["Sohbet 2", true, true], ["Sohbet 1", true, true]]),
+            "{rail}"
+        );
+        call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
+
         // A click on Sohbet 1's row shows it again.
         let before = last_seq()?;
         let clicked = in_shell(format!(

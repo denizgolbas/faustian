@@ -1093,9 +1093,35 @@ impl ShellPane {
                     .iter()
                     .any(|c| !self.shell.chats.iter().any(|o| o["key"] == c["key"]));
                 self.places_due |= new_chat;
+                // A turn that ended: what its agent said of its account's use came in it (the
+                // hub says no `accounts.changed` for that), so the rail's use is read again.
+                let busy = |c: &Value| {
+                    matches!(
+                        c["state"].as_str(),
+                        Some("starting" | "running" | "permission")
+                    )
+                };
+                let ended = self
+                    .shell
+                    .chats
+                    .iter()
+                    .filter(|o| busy(o))
+                    .any(|o| !list.iter().any(|c| c["key"] == o["key"] && busy(c)));
+                let reading = self
+                    .waiting
+                    .iter()
+                    .any(|(_, w)| matches!(w, Waiting::Accounts { .. }));
                 self.shell.chats = list;
                 self.changes_due = Some(self.changes_due == Some(true));
-                self.state().into_iter().collect()
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                if ended && !reading {
+                    out.push(self.call(
+                        "accounts.list",
+                        json!({}),
+                        Waiting::Accounts { dialog: false },
+                    ));
+                }
+                out
             }
             HubIn::Gone(chat) => self.hide(&chat),
             HubIn::NeedsConfirm { tag, text } => {
