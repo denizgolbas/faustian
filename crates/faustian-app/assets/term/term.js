@@ -22,6 +22,7 @@
       exited: "bitti",
       exitedCode: (c) => `bitti, çıkış kodu ${c}`,
       again: "İşlem bitti. Yeni terminal için Enter'a bas.",
+      againFailed: "Terminal açılamadı. Yeni terminal için Enter'a bas.",
     },
     en: {
       terminal: "Terminal",
@@ -32,6 +33,7 @@
       exited: "ended",
       exitedCode: (c) => `ended, exit code ${c}`,
       again: "The process ended. Press Enter for a new terminal.",
+      againFailed: "The terminal did not open. Press Enter for a new terminal.",
     },
   };
   const lang = boot.lang === "tr" ? "tr" : "en";
@@ -157,8 +159,14 @@
     if (b.title) $("title").textContent = b.title;
     const st = $("state");
     if (b.state === "opening") st.textContent = W.opening;
-    else if (b.state === "failed") st.textContent = W.failed;
-    else if (b.state === "exited") {
+    else if (b.state === "failed") {
+      // Nothing to type into: Enter asks for the user's terminal, as after a program ended.
+      st.textContent = W.failed;
+      if (!ended) {
+        ended = true;
+        term.write(`\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);
+      }
+    } else if (b.state === "exited") {
       st.textContent = typeof b.code === "number" ? W.exitedCode(b.code) : W.exited;
       if (!ended) {
         ended = true;

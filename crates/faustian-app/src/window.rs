@@ -1603,8 +1603,8 @@ impl AppWindow {
                 }
             }
             // "Giriş yap": the pane shows the hub's sign-in command in the dialog, on a line to
-            // copy; and the drawer opens on a terminal of its own for the sign-in, where the
-            // command is typed and run (`term::run`). The keyboard goes there.
+            // copy; and the drawer opens on the terminal the hub opens for the sign-in
+            // (`accounts.signIn`, through `term::run`). The keyboard goes there.
             PaneApp::SignIn(account) => {
                 report(
                     "sign_in",
