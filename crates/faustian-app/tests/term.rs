@@ -16,7 +16,8 @@
 //! where a program runs is closed (`term-10-close-asks.png`), and "Giriş yap" without Claude
 //! Code (`term-11-no-claude.png`), a tab whose program ended with an error
 //! (`term-12-tab-failed.png`), and its lines in a chat's message box (`term-13-to-agent.png`),
-//! and a web link's menu over the terminal (`term-14-link-menu.png`).
+//! and a web link's menu over the terminal (`term-14-link-menu.png`), and the search over it
+//! (`term-15-find.png`).
 
 #![cfg(target_os = "macos")]
 
@@ -1848,6 +1849,175 @@ fn a_web_address_in_the_terminal_asks_where_it_opens() {
              return document.querySelector('#menu').hidden;",
         )?;
         assert_eq!(none, true, "a file link opens no menu");
+        Ok(())
+    });
+}
+
+/// The search's count, once it says `want`.
+fn found(d: &Driven, want: &str) -> Result<(), String> {
+    let until = format!(
+        "const n = document.querySelector('#find-n').textContent; return n === {} ? n : null;",
+        json!(want)
+    );
+    d.call(
+        "island.wait_for",
+        json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+    )
+    .map_err(|e| {
+        let n =
+            in_term(d, "return document.querySelector('#find-n').textContent;").unwrap_or_default();
+        format!("waiting for the search to say {want:?}: {e}; it says {n}")
+    })?;
+    Ok(())
+}
+
+/// A key in the search box (keydown, as a browser sends it).
+fn find_key(d: &Driven, key: &str, shift: bool) -> Result<(), String> {
+    in_term(
+        d,
+        &format!(
+            "document.querySelector('#find-q').dispatchEvent(new KeyboardEvent('keydown', \
+               {{ key: {}, shiftKey: {shift}, bubbles: true, cancelable: true }})); return true;",
+            json!(key)
+        ),
+    )?;
+    Ok(())
+}
+
+/// The text of the row where the selection (the match shown) starts.
+const PICKED_JS: &str = "const t = window.faustianTerm.term; const p = t.getSelectionPosition(); \
+     return p ? [t.getSelection(), t.buffer.active.getLine(p.start.y).translateToString(true)] : null;";
+
+/// ⌘F searches the terminal and its scrollback as v2's log view searches (plain text with case
+/// ignored, or /a regular expression/, in its words): the newest match first, Enter to the one
+/// above, Shift+Enter to the one below, round; "Eşleşen satır yok." when none; Escape gives the
+/// keyboard back. A full scrollback of long lines is searched in well under a frame's worth of
+/// time per thousand lines, so searching does not hold up the terminal.
+#[test]
+fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        plain_prompt(d)?;
+        // 6000 long lines (more than the 5000 the scrollback keeps); every 500th from 2000 on
+        // has a needle, so 8 stay in the buffer.
+        run(
+            d,
+            "pad=$(printf '%0150d' 0); i=0; while [ $i -lt 6000 ]; do \
+               if [ $i -ge 2000 ] && [ $((i % 500)) -eq 0 ]; then n=IGNE-$i; else n=saman; fi; \
+               printf 'satir %05d %s %s\\n' $i $n $pad; i=$((i+1)); done; echo dolu-bitti",
+        )?;
+        line(d, "^dolu-bitti")?;
+        let rows = in_term(d, "return window.faustianTerm.term.buffer.active.length;")?;
+        assert!(rows.as_u64() > Some(5000), "a full scrollback: {rows}");
+
+        // The whole buffer, a match on every line, in a set time (the page's own clock).
+        let timed = in_term(
+            d,
+            "const t0 = performance.now(); const n = window.faustianTerm.search('satir'); \
+             return [n, performance.now() - t0];",
+        )?;
+        let (n, ms) = (
+            timed[0].as_u64().unwrap_or(0),
+            timed[1].as_f64().unwrap_or(f64::MAX),
+        );
+        assert!(n >= 5000, "a match on each line: {timed}");
+        assert!(ms < 300.0, "searching {n} lines took {ms} ms");
+
+        // ⌘F opens the search, its box has the keyboard.
+        in_term(
+            d,
+            "document.querySelector('.xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', \
+               { key: 'f', code: 'KeyF', metaKey: true, bubbles: true, cancelable: true })); return true;",
+        )?;
+        let opened = in_term(
+            d,
+            "const q = document.querySelector('#find-q'); \
+             return [document.querySelector('#find').hidden, document.activeElement === q, q.placeholder];",
+        )?;
+        assert_eq!(
+            opened,
+            json!([false, true, "Ara: metin ya da /düzenli ifade/"])
+        );
+        in_term(
+            d,
+            "const q = document.querySelector('#find-q'); q.value = 'igne-'; \
+             q.dispatchEvent(new InputEvent('input', { bubbles: true })); return true;",
+        )?;
+        // Case ignored; the newest first.
+        found(d, "8/8 eşleşme")?;
+        let picked = in_term(d, PICKED_JS)?;
+        assert_eq!(picked[0], "IGNE-", "{picked}");
+        assert!(
+            picked[1].as_str().unwrap_or("").contains("IGNE-5500"),
+            "{picked}"
+        );
+        // A test window stays hidden, where the page gets no animation frames, and xterm.js
+        // draws its selection on one: the frame it asked for is run here (the vendored 6.0.0's
+        // own selection service), so the picture shows the match as the user sees it.
+        let drawn = in_term(
+            d,
+            "const s = window.faustianTerm.term._core._selectionService; \
+             if (s._refreshAnimationFrame) { cancelAnimationFrame(s._refreshAnimationFrame); s._refresh(); } \
+             return document.querySelector('.xterm-selection').children.length;",
+        )?;
+        assert!(drawn.as_u64() > Some(0), "the match is drawn: {drawn}");
+        look(d, &dir, "term-15-find.png", true)?;
+        // Enter: the one above; Shift+Enter: back; round from the newest to the oldest.
+        find_key(d, "Enter", false)?;
+        found(d, "7/8 eşleşme")?;
+        assert!(
+            in_term(d, PICKED_JS)?[1]
+                .as_str()
+                .unwrap_or("")
+                .contains("IGNE-5000")
+        );
+        find_key(d, "Enter", true)?;
+        found(d, "8/8 eşleşme")?;
+        find_key(d, "Enter", true)?;
+        found(d, "1/8 eşleşme")?;
+        assert!(
+            in_term(d, PICKED_JS)?[1]
+                .as_str()
+                .unwrap_or("")
+                .contains("IGNE-2000")
+        );
+
+        // A regular expression; then nothing.
+        for (q, want) in [
+            ("/IGNE-[0-9]500/", "4/4 eşleşme"),
+            ("yok-boyle-bir-sey", "Eşleşen satır yok."),
+        ] {
+            in_term(
+                d,
+                &format!(
+                    "const q = document.querySelector('#find-q'); q.value = {}; \
+                     q.dispatchEvent(new InputEvent('input', {{ bubbles: true }})); return true;",
+                    json!(q)
+                ),
+            )?;
+            found(d, want)?;
+        }
+
+        // Escape: closed, the keyboard back in the terminal.
+        find_key(d, "Escape", false)?;
+        let closed = in_term(
+            d,
+            "return [document.querySelector('#find').hidden, \
+               document.activeElement === document.querySelector('.xterm-helper-textarea')];",
+        )?;
+        assert_eq!(closed, json!([true, true]));
         Ok(())
     });
 }
