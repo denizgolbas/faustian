@@ -7648,6 +7648,7 @@ fn two_chats_are_shown_side_by_side() {
                 return { split: m.classList.contains('fa-split'), ctxp: !!m.querySelector('.ctxp'), \
                   slots: [...m.querySelectorAll(':scope > .panel.chat > .slot')].map(at), \
                   head: side && [side.dataset.chat, side.querySelector('.pane-head h2').textContent, \
+                    side.querySelector('.pane-head .fa-meta').textContent, \
                     side.querySelector('.pane-head .st').textContent, \
                     [...side.querySelectorAll('.pane-head .acts button')].map(b => b.getAttribute('aria-label'))], \
                   focus: [...m.querySelectorAll(':scope > .panel.chat.fa-focus h1')].map(h => h.textContent) };"}),
@@ -7662,6 +7663,7 @@ fn two_chats_are_shown_side_by_side() {
             json!([
                 first,
                 "Sohbet 1",
+                "Claude Code · claude",
                 "Bitti",
                 ["Odakta aç", "Yan sohbeti kapat"]
             ]),
