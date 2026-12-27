@@ -222,12 +222,25 @@ pub(super) fn replace(file: &Path, old: Option<&[u8]>, new: &str) -> Result<(), 
 /// Adds `entry` (with `at` first) as a line at the end of the item's log; what is there is never
 /// rewritten (a last line without its newline gets one first).
 pub fn append_log(dir: &Path, id: &str, entry: Map<String, Value>) -> Result<(), HubError> {
+    append_logs(dir, id, vec![entry])
+}
+
+/// [`append_log`] for several lines, in one write: all of them are added or none.
+pub(super) fn append_logs(
+    dir: &Path,
+    id: &str,
+    entries: Vec<Map<String, Value>>,
+) -> Result<(), HubError> {
     let file = dir.join("items").join(format!("{id}.log.jsonl"));
-    let mut line = Map::new();
-    line.insert("at".into(), json!(now_iso()));
-    line.extend(entry);
-    let mut text = serde_json::to_string(&Value::Object(line)).unwrap_or_default();
-    text.push('\n');
+    let at = now_iso();
+    let mut text = String::new();
+    for entry in entries {
+        let mut line = Map::new();
+        line.insert("at".into(), json!(at));
+        line.extend(entry);
+        text.push_str(&serde_json::to_string(&Value::Object(line)).unwrap_or_default());
+        text.push('\n');
+    }
     let cannot = |e: std::io::Error| failed(format!("the item's log could not be written: {e}"));
     let ends_open = match plain::read(&file) {
         Ok(b) => b.last().is_some_and(|c| *c != b'\n'),
@@ -245,7 +258,7 @@ pub fn append_log(dir: &Path, id: &str, entry: Map<String, Value>) -> Result<(),
 /// The item's folder and log can be written: the folder is one itself, and the log is a plain
 /// file or not there yet. Asked before the item's file changes, so a log that cannot be written
 /// leaves the file as it was.
-fn writable(p: &Project, id: &str) -> Result<(), HubError> {
+pub(super) fn writable(p: &Project, id: &str) -> Result<(), HubError> {
     let items = p.dir.join("items");
     if !plain::is_dir(&p.dir) || !plain::is_dir(&items) {
         return Err(failed(

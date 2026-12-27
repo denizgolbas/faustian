@@ -103,11 +103,18 @@ pub fn branch_name(title: &str, id: &str) -> String {
     format!("faustian/{}-{id}", slug(title))
 }
 
-/// The item's worktree, made or found.
+/// The item's worktree, made or found, and what was made for it ([`undo`] takes it away).
 #[derive(Debug, PartialEq)]
 pub struct Worktree {
     pub worktree: PathBuf,
     pub branch: String,
+    /// The branch was there already (it is not made again).
+    pub again: bool,
+    /// `git worktree add` ran now.
+    added: bool,
+    /// The folders made for it (`.faustian`, `.faustian/worktrees`), and its `.gitignore`.
+    folders: Vec<PathBuf>,
+    ignore: Option<PathBuf>,
 }
 
 /// The item's worktree at `<home>/.faustian/worktrees/<id>` on `branch`, made from `base` when
@@ -126,54 +133,94 @@ pub fn ensure_worktree(
             return Err(format!("{} is not a folder (a link?)", d.display()));
         }
     }
-    std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
-    if !plain::is_dir(&root) {
-        return Err(format!("{} is not a folder (a link?)", root.display()));
-    }
-    let ignore = root.join(".gitignore");
-    if std::fs::symlink_metadata(&ignore).is_err() {
-        std::fs::write(&ignore, "*\n").map_err(|e| format!("{}: {e}", ignore.display()))?;
-    }
-    let worktree = root.join(id);
-    let list = ok(home, &["worktree", "list", "--porcelain"])?;
-    // Git lists real paths, and the folder may be reached through a link (/var is /private/var).
-    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let mine = real(&worktree);
-    let there = list.split("\n\n").find_map(|block| {
-        let path = block.lines().find_map(|l| l.strip_prefix("worktree "))?;
-        (real(Path::new(path)) == mine).then(|| {
-            block
-                .lines()
-                .find_map(|l| l.strip_prefix("branch refs/heads/"))
-                .unwrap_or("")
-                .to_string()
-        })
-    });
-    if let Some(b) = &there
-        && worktree.exists()
-    {
-        let branch = if b.is_empty() { branch } else { b };
-        return Ok(Worktree {
-            worktree,
-            branch: branch.to_string(),
+    let folders: Vec<PathBuf> = [&faustian, &root]
+        .into_iter()
+        .filter(|d| std::fs::symlink_metadata(d).is_err())
+        .cloned()
+        .collect();
+    let mut made = Worktree {
+        worktree: root.join(id),
+        branch: branch.to_string(),
+        again: true,
+        added: false,
+        folders,
+        ignore: None,
+    };
+    let result = (|| {
+        std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+        if !plain::is_dir(&root) {
+            return Err(format!("{} is not a folder (a link?)", root.display()));
+        }
+        let ignore = root.join(".gitignore");
+        if std::fs::symlink_metadata(&ignore).is_err() {
+            std::fs::write(&ignore, "*\n").map_err(|e| format!("{}: {e}", ignore.display()))?;
+            made.ignore = Some(ignore);
+        }
+        let list = ok(home, &["worktree", "list", "--porcelain"])?;
+        // Git lists real paths, and the folder may be reached through a link (/var is
+        // /private/var).
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let mine = real(&made.worktree);
+        let there = list.split("\n\n").find_map(|block| {
+            let path = block.lines().find_map(|l| l.strip_prefix("worktree "))?;
+            (real(Path::new(path)) == mine).then(|| {
+                block
+                    .lines()
+                    .find_map(|l| l.strip_prefix("branch refs/heads/"))
+                    .unwrap_or("")
+                    .to_string()
+            })
         });
+        if let Some(b) = &there
+            && made.worktree.exists()
+        {
+            if !b.is_empty() {
+                made.branch = b.clone();
+            }
+            return Ok(());
+        }
+        if there.is_some() {
+            let _ = run(home, &["worktree", "prune"]);
+        }
+        let path = made.worktree.to_string_lossy().into_owned();
+        if ref_exists(home, &format!("refs/heads/{branch}")) {
+            ok(home, &["worktree", "add", &path, branch])?;
+        } else {
+            if !ref_exists(home, base) {
+                return Err(format!("the base branch {base} does not exist"));
+            }
+            ok(home, &["worktree", "add", "-b", branch, &path, base])?;
+            made.again = false;
+        }
+        made.added = true;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => Ok(made),
+        Err(e) => {
+            undo(home, &made);
+            Err(e)
+        }
     }
-    if there.is_some() {
+}
+
+/// Takes away what [`ensure_worktree`] made: the worktree it added, the branch it made, the
+/// `.gitignore` and the folders it made (when empty). What was there before stays.
+pub fn undo(home: &Path, w: &Worktree) {
+    if w.added {
+        let path = w.worktree.to_string_lossy().into_owned();
+        let _ = ok(home, &["worktree", "remove", "--force", &path]);
         let _ = run(home, &["worktree", "prune"]);
     }
-    let path = worktree.to_string_lossy().into_owned();
-    if ref_exists(home, &format!("refs/heads/{branch}")) {
-        ok(home, &["worktree", "add", &path, branch])?;
-    } else {
-        if !ref_exists(home, base) {
-            return Err(format!("the base branch {base} does not exist"));
-        }
-        ok(home, &["worktree", "add", "-b", branch, &path, base])?;
+    if !w.again {
+        let _ = ok(home, &["branch", "-D", &w.branch]);
     }
-    Ok(Worktree {
-        worktree,
-        branch: branch.to_string(),
-    })
+    if let Some(f) = &w.ignore {
+        let _ = std::fs::remove_file(f);
+    }
+    for d in w.folders.iter().rev() {
+        let _ = std::fs::remove_dir(d);
+    }
 }
 
 #[cfg(test)]

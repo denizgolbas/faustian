@@ -1666,14 +1666,26 @@ impl Hub {
         Ok(r)
     }
 
-    /// `item.start` ([`crate::projects::start`]): the item made ready and its start written, then
-    /// its agent started in its worktree with its prompt, as a new chat; the chat goes on the item.
+    /// `item.start` ([`crate::projects::start`]), the app's only: the item checked, its worktree
+    /// and branch made, its agent started there with its prompt as a new chat, then its files
+    /// written; a step that fails takes back the ones before it.
     fn item_start(
         self: &Arc<Self>,
         conn: &Conn,
         args: &Map<String, Value>,
     ) -> Result<Value, HubError> {
-        crate::projects::only_the_app_gives_folders("item.start", args, conn.role() == Role::Ui)?;
+        use crate::projects::{git, start};
+        // For now the app's only: an agent does not start one (nor say where to look).
+        if conn.role() != Role::Ui {
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "item_start_ui_only",
+                    json!({}),
+                    "Only the Faustian app starts an item's agent.",
+                ),
+            ));
+        }
         let home = places::home();
         let all = tokio::task::block_in_place(|| {
             crate::projects::Projects::discover(home.as_deref(), &crate::projects::folders_of(args))
@@ -1688,10 +1700,34 @@ impl Hub {
                 .unwrap_or("claude")
                 .to_string()
         };
-        let started = tokio::task::block_in_place(|| {
-            crate::projects::start::prepare(&all, args, tool_of, agent::check_account)
-        })?;
-        let (chat, nickname, _) = self.new_chat(
+        // The account as a chat's start asks it, before anything is made: its name, the
+        // `claude` command and what the adapter needs, then its sign-in.
+        let account_ok = |account: &str| -> Result<(), HubError> {
+            agent::check_account(account).map_err(|why| {
+                refused(
+                    ErrorCode::BadArgs,
+                    Notice::new("account_invalid", json!({"account": account}), why),
+                )
+            })?;
+            let signed_in = self.may_start_as(account);
+            match setup_needed(&self.root, signed_in)
+                .or_else(|| sign_in_needed(&self.root, account, signed_in))
+            {
+                Some(why) => Err(refused(ErrorCode::Refused, why)),
+                None => Ok(()),
+            }
+        };
+        // 1. Checked, nothing made. 2. Its worktree and branch, then its chat. 3. Its files.
+        // A step that fails takes back the ones before it.
+        let plan = tokio::task::block_in_place(|| start::check(&all, args, account_ok))?;
+        let made = tokio::task::block_in_place(|| start::worktree(&plan))?;
+        let undo = || {
+            if let Some(w) = &made {
+                tokio::task::block_in_place(|| git::undo(plan.home(), w));
+            }
+        };
+        let started = start::started(&plan, made.as_ref());
+        let (chat, nickname, _) = match self.new_chat(
             &started.account,
             &started.cwd.to_string_lossy(),
             false,
@@ -1700,8 +1736,22 @@ impl Hub {
             Vec::new(),
             Vec::new(),
             |_| {},
-        )?;
-        tokio::task::block_in_place(|| crate::projects::start::bind(&started, &chat, &nickname))?;
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                undo();
+                return Err(e);
+            }
+        };
+        let tool = tool_of(&started.account);
+        let written = tokio::task::block_in_place(|| {
+            start::write(&plan, &started, made.as_ref(), &chat, &nickname, &tool)
+        });
+        if let Err(e) = written {
+            let _ = self.forget_chat(json!({"chat": chat}).as_object().expect("an object"));
+            undo();
+            return Err(e);
+        }
         Ok(started.answer(&chat, &nickname))
     }
 
