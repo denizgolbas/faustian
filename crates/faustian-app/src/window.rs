@@ -1618,7 +1618,13 @@ pub fn opening_bounds(cx: &gpui::App) -> gpui::WindowBounds {
             f32::from(b.size.height),
         )
     };
-    let displays: Vec<place::Display> = cx.displays().iter().map(|d| rect(d.bounds())).collect();
+    // The system can fail to list its displays (macOS's display list comes back empty while
+    // the displays change, a display being plugged in): the primary one is still known, and a
+    // kept place is checked against it rather than taken wherever it is.
+    let displays = place::known(
+        cx.displays().iter().map(|d| rect(d.bounds())).collect(),
+        cx.primary_display().map(|d| rect(d.bounds())),
+    );
     let areas: Vec<place::Display> = cx
         .displays()
         .iter()

@@ -59,6 +59,16 @@ pub fn load(root: &Path, displays: &[Display]) -> Option<Place> {
     place.fits(displays).then_some(place)
 }
 
+/// The displays a kept place is checked against: those the system lists, or the primary one
+/// alone when it lists none but knows that one.
+pub fn known(displays: Vec<Display>, primary: Option<Display>) -> Vec<Display> {
+    if displays.is_empty() {
+        primary.into_iter().collect()
+    } else {
+        displays
+    }
+}
+
 impl Place {
     /// A usable size, and enough of its top on one of `displays` to be grabbed (any place when
     /// no display is known, as for a hidden window).
@@ -159,6 +169,16 @@ mod tests {
         assert!(!at(100.0, 80.0, MIN_W - 1.0, 800.0).fits(&[SCREEN]));
         assert!(!at(100.0, 80.0, 1280.0, MIN_H - 1.0).fits(&[SCREEN]));
         assert!(!at(f32::NAN, 80.0, 1280.0, 800.0).fits(&[SCREEN]));
+    }
+
+    #[test]
+    fn with_no_display_listed_a_place_is_checked_against_the_primary_one() {
+        let gone = at(-90000.0, -90000.0, 1000.0, 700.0);
+        assert!(!gone.fits(&known(vec![], Some(SCREEN))));
+        assert!(at(100.0, 80.0, 1000.0, 700.0).fits(&known(vec![], Some(SCREEN))));
+        // Listed displays are used as they are; with none known at all, only the size counts.
+        assert_eq!(known(vec![RIGHT], Some(SCREEN)), vec![RIGHT]);
+        assert!(gone.fits(&known(vec![], None)));
     }
 
     #[test]
