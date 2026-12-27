@@ -62,8 +62,38 @@
 .ajanlar.ajan .it .l3.wrap { flex-wrap: wrap; row-gap: 4px; }
 .ajanlar.ajan .it .l3.wrap .txt { flex: 0 1 auto; max-width: calc(100% - 14px); white-space: normal; overflow-wrap: anywhere; }
 .ajanlar.ajan .it .l4 { font-size: 11px; color: var(--tx3); margin-top: 2px; }
-.ajanlar.ajan .inbox .foot { margin-top: auto; padding: 12px; border-top: 1px solid var(--line); flex: none; }
-.ajanlar.ajan .inbox .foot .btn { width: 100%; justify-content: center; height: 34px; }
+/* design/'s rail (app/shell.js rail()): "+ Yeni ajan" on top, the search, the places, the chats
+   by project, the accounts' use and the hub at the foot. */
+.ajanlar.ajan .fa-rail-top { display: flex; gap: 6px; margin: 12px 12px 0; flex: none; }
+.ajanlar.ajan .fa-rail-top .fa-new { flex: 1; justify-content: flex-start; height: 32px; padding: 0 10px; border: 1px solid var(--line2); background: var(--bg2); color: var(--tx); font-weight: 600; }
+.ajanlar.ajan .fa-rail-top .fa-new:hover { background: var(--bg3); }
+.ajanlar.ajan .fa-rail-top .fa-new .k { margin-left: auto; }
+.ajanlar.ajan .inbox .searchrow { margin: 8px 12px 6px; }
+.ajanlar.ajan .fa-places { display: flex; flex-direction: column; gap: 1px; padding: 0 8px 6px; flex: none; border-bottom: 1px solid var(--line); }
+.ajanlar.ajan .fa-place { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--tx2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.ajanlar.ajan .fa-place:hover { background: var(--bg2); color: var(--tx); }
+.ajanlar.ajan .fa-place.on { background: var(--bg3); color: var(--tx); font-weight: 600; cursor: default; }
+.ajanlar.ajan .fa-place svg { flex: none; color: var(--tx3); }
+.ajanlar.ajan .fa-place.on svg { color: var(--tx); }
+.ajanlar.ajan .inbox .list { padding-top: 6px; }
+.ajanlar.ajan .h-label.proj { text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--tx2); }
+.ajanlar.ajan .h-label.proj .cnt { color: var(--tx3); font-weight: 400; }
+.ajanlar.ajan .inbox .fa-rail-foot { margin-top: auto; padding: 8px 12px 10px; border-top: 1px solid var(--line); flex: none; display: flex; flex-direction: column; gap: 6px; }
+.ajanlar.ajan .fa-use { display: flex; flex-direction: column; gap: 6px; }
+.ajanlar.ajan .fa-u { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; grid-template-rows: auto 4px; column-gap: 8px; row-gap: 4px; align-items: center; font-size: 11.5px; color: var(--tx2); }
+.ajanlar.ajan .fa-u svg { color: var(--tx3); }
+.ajanlar.ajan .fa-u .pc { font-variant-numeric: tabular-nums; color: var(--tx2); }
+.ajanlar.ajan .fa-u .pc.nil { color: var(--tx3); }
+.ajanlar.ajan .fa-u .pc.hi { color: var(--ember); }
+.ajanlar.ajan .fa-u .fa-bar { grid-column: 2 / 4; height: 4px; border-radius: 2px; background: var(--bg3); overflow: hidden; }
+.ajanlar.ajan .fa-u .fa-bar i { display: block; height: 100%; border-radius: 2px; background: var(--ok); }
+.ajanlar.ajan .fa-u .fa-bar.hi i { background: var(--ember); }
+.ajanlar.ajan .fa-hub { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--tx3); min-width: 0; }
+.ajanlar.ajan .fa-hub[hidden] { display: none; }
+.ajanlar.ajan .fa-hub .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--tx3); }
+.ajanlar.ajan .fa-hub.ready .dot { background: var(--ok); }
+.ajanlar.ajan .fa-hub.lost .dot { background: var(--err); }
+.ajanlar.ajan .fa-hub.lost { color: var(--err); }
 
 .ajanlar.ajan .chat { display: flex; flex-direction: column; position: relative; overflow: hidden; }
 /* design/'s pane head: one line, the agent's mark and name, "tool · account · model", where it

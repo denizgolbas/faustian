@@ -1281,8 +1281,8 @@ fn the_history_is_walked_with_the_keyboard() {
         d.there("shell", "#root > .ajan")?;
         let a = d.shell(HIST_JS)?;
         assert!(
-            a["tag"] == "BUTTON" && a["title"] == "Geçmiş ve istatistik",
-            "focus is not back on the clock button: {a}"
+            a["tag"] == "BUTTON" && a["text"] == "Geçmiş",
+            "focus is not back on the rail's \"Geçmiş\": {a}"
         );
         // Again (a click is the browser's Enter on a focused button).
         d.shell("document.activeElement.click(); return true;")?;
