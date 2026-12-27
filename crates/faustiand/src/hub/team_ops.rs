@@ -808,7 +808,7 @@ impl Hub {
             return Err(Notice::new(
                 "team_start_off",
                 json!({}),
-                "The user has set Faustian not to let agents start agents (Settings, Agents and accounts).",
+                "The user has set Faustian not to let agents start agents (Settings › Agents and accounts). Do the work in this chat, or ask the user to turn it on.",
             ));
         }
         let text = args.get("prompt").and_then(Value::as_str).unwrap_or("");
