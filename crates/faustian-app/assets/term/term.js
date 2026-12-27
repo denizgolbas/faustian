@@ -3,6 +3,10 @@
 // (`term.*`). What the program prints comes in as term.output / term.reset, what the user types
 // goes out as term.input; the app's window ties them to term.subscribe and term.input.
 //
+// Above it, one tab per terminal the drawer can show (term.tabs from the window): a click says
+// term.pick, "+" and Ctrl+Shift+` say term.new, a tab's × (or Delete on it) says term.close, after
+// asking while the tab's program runs.
+//
 // Only the hub answers the program's queries (where is the cursor, which terminal is this, which
 // colours): its own emulator sees the same bytes first and answers them. xterm.js would answer
 // them too, and the program would read every answer twice, so the handlers below take those
@@ -23,6 +27,13 @@
       exitedCode: (c) => `bitti, çıkış kodu ${c}`,
       again: "İşlem bitti. Yeni terminal için Enter'a bas.",
       againFailed: "Terminal açılamadı. Yeni terminal için Enter'a bas.",
+      terminals: "Terminaller",
+      newTerm: "Yeni terminal",
+      tabEnded: "bitti",
+      closeTab: (t) => `${t} terminalini kapat`,
+      ask: (t) => `${t} terminalinde program çalışıyor. Kapatılsın mı?`,
+      yes: "Kapat",
+      no: "Vazgeç",
     },
     en: {
       terminal: "Terminal",
@@ -34,6 +45,13 @@
       exitedCode: (c) => `ended, exit code ${c}`,
       again: "The process ended. Press Enter for a new terminal.",
       againFailed: "The terminal did not open. Press Enter for a new terminal.",
+      terminals: "Terminals",
+      newTerm: "New terminal",
+      tabEnded: "ended",
+      closeTab: (t) => `Close the ${t} terminal`,
+      ask: (t) => `A program is running in the ${t} terminal. Close it?`,
+      yes: "Close",
+      no: "Cancel",
     },
   };
   const lang = boot.lang === "tr" ? "tr" : "en";
@@ -45,11 +63,129 @@
 
   const $ = (id) => document.getElementById(id);
   $("drawer").setAttribute("aria-label", W.region);
-  $("title").textContent = W.terminal;
   const close = $("close");
   close.setAttribute("aria-label", `${W.close} (⌃\`)`);
   close.title = `${W.close} (⌃\`)`;
   close.addEventListener("click", () => B.send("ui.action", { id: "drawer.toggle" }));
+  const add = $("new");
+  add.setAttribute("aria-label", `${W.newTerm} (⌃⇧\`)`);
+  add.title = `${W.newTerm} (⌃⇧\`)`;
+  add.addEventListener("click", () => B.send("term.new", {}));
+  // Ctrl+Shift+` anywhere in the drawer, before xterm.js reads it.
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!(e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "Backquote")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) B.send("term.new", {});
+    },
+    true,
+  );
+
+  // The tabs: [{term, title, ended}] and the shown one's id. Before the window says them, one
+  // tab for the terminal being opened.
+  const tablist = $("tabs");
+  tablist.setAttribute("aria-label", W.terminals);
+  let tabs = [{ term: null, title: W.terminal, ended: false }];
+  let shown = null;
+  function drawTabs() {
+    const any = tabs.some((t) => t.term === shown);
+    tablist.replaceChildren(
+      ...tabs.map((t, i) => {
+        const name = t.title || W.terminal;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "dr-tab";
+        b.setAttribute("role", "tab");
+        if (t.term) b.dataset.term = t.term;
+        const selected = t.term === shown;
+        b.setAttribute("aria-selected", selected ? "true" : "false");
+        b.tabIndex = selected || (!any && i === 0) ? 0 : -1;
+        const label = document.createElement("span");
+        label.className = "ell";
+        label.textContent = t.title || W.terminal;
+        b.append(label);
+        if (t.ended) {
+          const dot = document.createElement("span");
+          dot.className = "dot";
+          dot.setAttribute("aria-hidden", "true");
+          const said = document.createElement("span");
+          said.className = "sr-only";
+          said.textContent = `, ${W.tabEnded}`;
+          b.append(dot, said);
+        }
+        b.addEventListener("click", () => {
+          if (t.term && t.term !== shown) B.send("term.pick", { term: t.term });
+        });
+        if (!t.term) return b;
+        b.addEventListener("keydown", (e) => {
+          if (e.key !== "Delete") return;
+          e.preventDefault();
+          closeTab(t);
+        });
+        // The tab and its ×, side by side: a button cannot hold another.
+        const x = document.createElement("button");
+        x.type = "button";
+        x.className = "dr-x";
+        x.tabIndex = -1;
+        x.setAttribute("aria-label", W.closeTab(name));
+        x.title = W.closeTab(name);
+        x.dataset.close = t.term;
+        x.textContent = "×";
+        x.addEventListener("click", () => closeTab(t));
+        const one = document.createElement("span");
+        one.className = "dr-one";
+        one.setAttribute("role", "presentation");
+        one.append(b, x);
+        return one;
+      }),
+    );
+  }
+
+  // Closing a tab whose program runs asks first, in a line over the terminal.
+  const ask = $("ask");
+  let asking = null;
+  function closeTab(t) {
+    if (t.ended) {
+      B.send("term.close", { term: t.term });
+      return;
+    }
+    asking = t;
+    // The tab asked about keeps its × in sight (more than one may have the same name).
+    for (const x of tablist.querySelectorAll(".dr-x")) x.classList.toggle("asked", x.dataset.close === t.term);
+    $("ask-text").textContent = W.ask(t.title || W.terminal);
+    ask.hidden = false;
+    $("ask-no").focus();
+  }
+  function answer(yes) {
+    const t = asking;
+    asking = null;
+    ask.hidden = true;
+    for (const x of tablist.querySelectorAll(".dr-x.asked")) x.classList.remove("asked");
+    if (yes && t) B.send("term.close", { term: t.term });
+    else term.focus();
+  }
+  $("ask-yes").textContent = W.yes;
+  $("ask-no").textContent = W.no;
+  $("ask-yes").addEventListener("click", () => answer(true));
+  $("ask-no").addEventListener("click", () => answer(false));
+  ask.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    answer(false);
+  });
+  // Left and Right (Home, End) go between the tabs; Enter or Space picks one.
+  tablist.addEventListener("keydown", (e) => {
+    const all = [...tablist.querySelectorAll('[role="tab"]')];
+    const at = all.indexOf(document.activeElement);
+    if (at < 0) return;
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    all[(to + all.length) % all.length].focus();
+  });
+  drawTabs();
 
   const term = new window.Terminal({
     allowProposedApi: false,
@@ -156,7 +292,11 @@
   });
   B.on("term.state", (env) => {
     const b = env.b;
-    if (b.title) $("title").textContent = b.title;
+    // Until the window says the tabs, the one tab is named for the terminal being opened.
+    if (b.title && tabs.every((t) => t.term === null)) {
+      tabs = [{ term: null, title: b.title, ended: false }];
+      drawTabs();
+    }
     const st = $("state");
     if (b.state === "opening") st.textContent = W.opening;
     else if (b.state === "failed") {
@@ -176,6 +316,16 @@
       st.textContent = "";
       ended = false;
     }
+  });
+
+  B.on("term.tabs", (env) => {
+    const said = Array.isArray(env.b.tabs) ? env.b.tabs : [];
+    shown = typeof env.b.shown === "string" ? env.b.shown : null;
+    tabs = said
+      .filter((t) => t && typeof t.term === "string")
+      .map((t) => ({ term: t.term, title: typeof t.title === "string" ? t.title : "", ended: t.ended === true }));
+    if (!tabs.length) tabs = [{ term: null, title: W.terminal, ended: false }];
+    drawTabs();
   });
 
   // The page's own handle for tests (automation builds drive it through island.eval).

@@ -10,7 +10,10 @@
 //! With `FAUSTIAN_LOOK_DIR` set, the window before and after ⌃` is saved there
 //! (`term-0-before.png`, `term-1-after.png`), and before the app closes and after it opens
 //! again (`term-2-before-restart.png`, `term-3-after-restart.png`), and before and after
-//! "Giriş yap" (`term-4-before-sign-in.png`, `term-5-after-sign-in.png`).
+//! "Giriş yap" (`term-4-before-sign-in.png`, `term-5-after-sign-in.png`), the first screen and
+//! a signed-out account's card (`term-6-first-screen.png`, `term-7-accounts-card.png`), with one
+//! tab and with three (`term-8-one-tab.png`, `term-9-three-tabs.png`), and asking before a tab
+//! whose program runs is closed (`term-10-close-asks.png`).
 
 #![cfg(target_os = "macos")]
 
@@ -132,6 +135,32 @@ fn run(d: &Driven, line: &str) -> Result<(), String> {
         &format!("{TYPE_JS} text({}); enter(); return true;", json!(line)),
     )?;
     Ok(())
+}
+
+/// The shown terminal's name: its tab's (the selected one).
+const SHOWN_JS: &str =
+    "(document.querySelector('[role=tab][aria-selected=true] .ell') || {}).textContent";
+
+/// The drawer's tabs: each one's name and whether it is the shown one.
+const TABS_JS: &str = "return [...document.querySelectorAll('#tabs [role=tab][data-term]')].map((b) => \
+     [b.querySelector('.ell').textContent, b.getAttribute('aria-selected') === 'true']);";
+
+/// Waits until the drawer has `n` tabs with the `at`-th (from 0) shown; the tabs.
+fn tabs(d: &Driven, n: usize, at: usize) -> Result<Value, String> {
+    let until = format!(
+        "const t = (() => {{ {TABS_JS} }})(); \
+         return t.length === {n} && t[{at}][1] ? JSON.stringify(t) : null;"
+    );
+    let got = d
+        .call(
+            "island.wait_for",
+            json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| {
+            let seen = in_term(d, TABS_JS).unwrap_or_default();
+            format!("waiting for {n} tabs, the {at}th shown: {e}; it has {seen}")
+        })?;
+    serde_json::from_str(got["text"].as_str().unwrap_or("null")).map_err(|e| e.to_string())
 }
 
 /// Gives the program a plain prompt (`$ `, none of the machine's or the user's names) on a
@@ -555,7 +584,7 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
                 "island.wait_for",
                 json!({"island": "term", "selector": "#drawer", "timeout_ms": WAIT_MS,
                        "until": format!(
-                           "return document.getElementById('title').textContent === {} && \
+                           "return {SHOWN_JS} === {} && \
                               document.getElementById('state').textContent === {} ? true : null;",
                            json!(title), json!(state))}),
             )
@@ -563,8 +592,7 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
             .map_err(|e| {
                 let seen = in_term(
                     d,
-                    "return [document.getElementById('title').textContent, \
-                       document.getElementById('state').textContent];",
+                    &format!("return [{SHOWN_JS}, document.getElementById('state').textContent];"),
                 )
                 .unwrap_or_default();
                 format!("waiting for the drawer's {title:?}, {state:?}: {e}; it says {seen}")
@@ -599,9 +627,128 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
             text.contains("İşlem bitti. Yeni terminal için Enter'a bas."),
             "{text}"
         );
+        // Its tab beside the user's, said to have ended.
+        let both = tabs(d, 2, 1)?;
+        assert_eq!(both, json!([["sh", false], ["claude", true]]));
+        let ended = in_term(
+            d,
+            "return document.querySelector('#tabs [aria-selected=true] .sr-only').textContent;",
+        )?;
+        assert_eq!(ended, ", bitti");
         look(d, &dir, "term-5-after-sign-in.png", true)?;
         in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
         state(d, "sh", "")?;
+        // Closed: the user's tab alone.
+        tabs(d, 1, 0)?;
+        Ok(())
+    });
+}
+
+/// The drawer has a tab for each of the hub's terminals it can show, the shown one selected.
+/// "+" opens a new terminal and shows it, as Ctrl+Shift+` pressed in the terminal does; a click
+/// on a tab shows that terminal again, as it was. A tab's × closes its terminal in the hub,
+/// asking first while its program runs; the shown one closed, the tab left is shown.
+#[test]
+fn the_drawers_tabs_open_terminals_and_switch_between_them() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        open_drawer(d)?;
+        assert_eq!(tabs(d, 1, 0)?, json!([["sh", true]]));
+        let words = in_term(
+            d,
+            "return [document.querySelector('#new').getAttribute('aria-label'), \
+              document.querySelector('#tabs').getAttribute('aria-label')];",
+        )?;
+        assert_eq!(words, json!(["Yeni terminal (⌃⇧`)", "Terminaller"]));
+        shows(d, "$")?;
+        plain_prompt(d)?;
+        run(d, "echo bir")?;
+        line(d, "^bir$")?;
+        look(d, &dir, "term-8-one-tab.png", true)?;
+
+        // "+": a second terminal, shown.
+        in_term(d, "document.getElementById('new').click(); return true;")?;
+        tabs(d, 2, 1)?;
+        plain_prompt(d)?;
+        run(d, "echo iki")?;
+        line(d, "^iki$")?;
+        let text = in_term(d, TEXT_JS)?;
+        assert!(
+            !text.as_str().unwrap_or_default().contains("bir"),
+            "the new terminal shows the first's: {text}"
+        );
+
+        // Ctrl+Shift+` in the terminal: a third; xterm.js does not get the key.
+        let taken = in_term(
+            d,
+            &press("~", "Backquote", "ctrlKey: true, shiftKey: true,"),
+        )?;
+        assert_eq!(taken, json!(true), "the drawer takes Ctrl+Shift+`");
+        tabs(d, 3, 2)?;
+        shows(d, "$")?;
+        plain_prompt(d)?;
+        look(d, &dir, "term-9-three-tabs.png", true)?;
+
+        // A click on the first tab: the first terminal again, as it was.
+        in_term(
+            d,
+            "document.querySelectorAll('#tabs [role=tab]')[0].click(); return true;",
+        )?;
+        tabs(d, 3, 0)?;
+        line(d, "^bir$")?;
+
+        // The third tab's ×: its program runs, so the drawer asks first; "Vazgeç" keeps it.
+        let close = |i: usize| {
+            format!("document.querySelectorAll('#tabs [data-close]')[{i}].click(); return true;")
+        };
+        let asked = "return [document.getElementById('ask').hidden, \
+             document.getElementById('ask-text').textContent, document.activeElement.id];";
+        in_term(d, &close(2))?;
+        assert_eq!(
+            in_term(d, asked)?,
+            json!([
+                false,
+                "sh terminalinde program çalışıyor. Kapatılsın mı?",
+                "ask-no"
+            ])
+        );
+        look(d, &dir, "term-10-close-asks.png", true)?;
+        in_term(d, "document.getElementById('ask-no').click(); return true;")?;
+        assert_eq!(in_term(d, asked)?[0], json!(true));
+        tabs(d, 3, 0)?;
+        // Again, "Kapat": the hub closes it; the shown tab stays shown.
+        in_term(d, &close(2))?;
+        in_term(
+            d,
+            "document.getElementById('ask-yes').click(); return true;",
+        )?;
+        tabs(d, 2, 0)?;
+        // The shown terminal's program ends: its tab says so, and its × closes it without a
+        // question; the tab left is shown, as it was.
+        run(d, "exit")?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "term", "timeout_ms": WAIT_MS,
+                   "until": "return document.querySelector('#tabs [aria-selected=true] .sr-only') ? true : null;"}),
+        )?;
+        in_term(d, &close(0))?;
+        assert_eq!(
+            in_term(d, asked)?[0],
+            json!(true),
+            "no question for an ended one"
+        );
+        tabs(d, 1, 0)?;
+        line(d, "^iki$")?;
         Ok(())
     });
 }
@@ -709,7 +856,8 @@ fn in_the_terminal_reserved_chords_are_the_apps_and_the_rest_the_terminals() {
 
 /// The terminal lives in the hub: the app closes as ⌘Q closes it (the window's own close; the
 /// hub stays, a terminal runs in it), and the next app's drawer shows the same terminal, with
-/// what it printed before and the same program (its process number, `$$`, is the one before).
+/// what it printed before and the same program (its process number, `$$`, is the one before),
+/// and a tab for each of the hub's terminals, as before.
 /// With `FAUSTIAN_LOOK_DIR` set, the window before the app closes and after it opens again is
 /// saved there (`term-2-before-restart.png`, `term-3-after-restart.png`).
 #[test]
@@ -740,6 +888,9 @@ fn the_terminal_outlives_the_window() {
         let text = line(d, "^kabuk-\\d+$")?;
         before = number(&text, "kabuk");
         look(d, &dir, "term-2-before-restart.png", true)?;
+        // A second terminal, shown: the next window has both tabs.
+        in_term(d, "document.getElementById('new').click(); return true;")?;
+        tabs(d, 2, 1)?;
         Ok(())
     });
     let before = before.expect("the program's number");
@@ -747,6 +898,8 @@ fn the_terminal_outlives_the_window() {
     driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
+        // Both tabs are back, the first terminal of the user's shown.
+        assert_eq!(tabs(d, 2, 0)?, json!([["sh", true], ["sh", false]]));
         let text = shows(d, "kaldı-42")?;
         assert_eq!(
             number(&text, "kabuk").as_deref(),

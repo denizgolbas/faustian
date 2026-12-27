@@ -527,7 +527,8 @@ fn a_pick_and_the_files_added_by_their_path_are_read() {
 
 /// The terminal's island (fpbz85) sends its own messages and the common ones, nothing that
 /// opens a link, a file, a diff or another page's action: a program's output cannot become one.
-/// Its input is checked like any body (no more than the schema's 64 KiB of text at once).
+/// Its input is checked like any body (no more than the schema's 64 KiB of text at once). A tab
+/// it picks or closes is a terminal's id, nothing else; its tabs come from the host.
 #[test]
 fn the_terminal_island_sends_only_its_own_messages() {
     let env = |t: &str, b: Value| Envelope::event(t, Some(b));
@@ -535,6 +536,9 @@ fn the_terminal_island_sends_only_its_own_messages() {
         env("term.input", json!({"data": "ls ışık\r"})),
         env("term.resize", json!({"cols": 120, "rows": 30})),
         env("term.restart", json!({})),
+        env("term.pick", json!({"term": "t2"})),
+        env("term.new", json!({})),
+        env("term.close", json!({"term": "t2"})),
         env("ui.action", json!({"id": "drawer.toggle"})),
     ] {
         assert_eq!(check_page("term", false, &ok), Verdict::Ok, "{}", ok.t);
@@ -558,6 +562,19 @@ fn the_terminal_island_sends_only_its_own_messages() {
     }
     let big = env("term.input", json!({"data": "x".repeat(65_537)}));
     assert_ne!(check_page("term", false, &big), Verdict::Ok);
+    assert_ne!(
+        check_page("term", false, &env("term.pick", json!({}))),
+        Verdict::Ok,
+        "a pick names its terminal"
+    );
+    let tabs = |b: Value| Envelope::event("term.tabs", Some(b));
+    let tab = json!({"term": "t1", "title": "zsh", "ended": false});
+    assert!(check_host(&tabs(json!({"tabs": [tab], "shown": "t1"}))).is_ok());
+    assert!(check_host(&tabs(json!({"tabs": []}))).is_ok(), "none shown");
+    assert!(
+        !check_host(&tabs(json!({"tabs": [{"term": "t1"}]}))).is_ok(),
+        "each tab with its title and whether it ended"
+    );
     // The chat's page cannot type into a terminal.
     let typed = env("term.input", json!({"data": "rm -rf ~\r"}));
     assert_eq!(check_page("chat", false, &typed), Verdict::Denied);

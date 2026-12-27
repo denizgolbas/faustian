@@ -10,11 +10,17 @@
 <section id="drawer">
 <header class="dr-h">
 <span class="ic" aria-hidden="true">&gt;_</span>
-<b id="title" class="ell">Terminal</b>
+<div id="tabs" role="tablist" class="dr-tabs"></div>
 <span id="state" class="st ell"></span>
 <span class="grow"></span>
+<button type="button" id="new" class="ib" aria-keyshortcuts="Control+Shift+`"><span aria-hidden="true">+</span></button>
 <button type="button" id="close" class="ib" aria-keyshortcuts="Control+`"><span aria-hidden="true">✕</span></button>
 </header>
+<div id="ask" class="ask" role="alertdialog" aria-labelledby="ask-text" hidden>
+<span id="ask-text" class="ell"></span>
+<button type="button" id="ask-yes" class="btn danger"></button>
+<button type="button" id="ask-no" class="btn"></button>
+</div>
 <div id="term"></div>
 </section>
 <script src="/bridge.js"></script>
