@@ -2898,7 +2898,8 @@ impl Hub {
                         if let (Some(used), Some(size)) =
                             (update["used"].as_u64(), update["size"].as_u64())
                         {
-                            e.chat.set_usage(used, size);
+                            e.chat
+                                .set_usage(used, size, update["_meta"]["_claude/model"].as_str());
                         }
                         if let Some(amount) =
                             update["cost"]["amount"].as_f64().filter(|a| a.is_finite())

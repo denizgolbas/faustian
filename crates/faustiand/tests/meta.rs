@@ -129,7 +129,10 @@ async fn the_meta_says_what_waits_and_how_full_the_context_is() {
         m["state"] == "idle" && m.get("usage").is_some()
     })
     .await;
-    assert_eq!(meta["usage"], json!({"used": 52000, "size": 200000}));
+    assert_eq!(
+        meta["usage"],
+        json!({"used": 52000, "size": 200000, "model": "claude-opus-5-5"})
+    );
     assert_eq!(meta["queued"], json!([]));
     serde_json::from_value::<ChatMeta>(meta).expect("a ChatMeta");
 
@@ -146,7 +149,7 @@ async fn the_meta_says_what_waits_and_how_full_the_context_is() {
     assert_eq!(meta["queued"], json!(["second", "third"]));
     assert_eq!(
         meta["usage"],
-        json!({"used": 52000, "size": 200000}),
+        json!({"used": 52000, "size": 200000, "model": "claude-opus-5-5"}),
         "kept"
     );
 

@@ -1073,6 +1073,9 @@ pub struct ChatMetaCommands {
 pub struct ChatMetaUsage {
     pub used: u64,
     pub size: u64,
+    /// The model that answered the session's last turn, as its id (Claude's adapter's _claude/model, such as claude-opus-5-5), which may not be the model chosen (the service fell back to another one); kept until another one answers; absent until the agent says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
