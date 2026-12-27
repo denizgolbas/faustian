@@ -1,6 +1,6 @@
 //! The stand-in agent writes its files (`stub.pid`, `loaded`) only in a scratch folder, under the
 //! system's temporary folder: started in any other folder (a user's real project, by mistake) it
-//! leaves nothing there, and still answers.
+//! leaves nothing there, and still answers. Its "account?" says the account folder it runs with.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -121,4 +121,67 @@ async fn the_stand_in_writes_only_in_a_scratch_folder() {
     })
     .await
     .expect("the hub ends within 10 s");
+}
+
+/// The stand-in's "account?" says the account folder it runs with (the last part of its
+/// `CLAUDE_CONFIG_DIR`): the one of the account its chat was started on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_stand_in_says_the_account_folder_it_runs_with() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    for account in ["claude", "claude-2"] {
+        let folder = dir.path().join("h").join("accounts").join(account);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join(".claude.json"),
+            r#"{"oauthAccount": {"accountUuid": "test"}}"#,
+        )
+        .unwrap();
+    }
+    let mut opts = HubOpts::new(root, "faustian-cli").may_start(true);
+    opts.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    let c = HubClient::connect(opts).await.unwrap();
+    for account in ["claude-2", "claude"] {
+        let chat = c
+            .call_raw(
+                "agent.start",
+                json!({"account": account, "folder": work.to_string_lossy(), "prompt": "account?"}),
+            )
+            .await
+            .unwrap()["chat"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut check = tokio::time::interval(Duration::from_millis(50));
+        let said = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                check.tick().await;
+                let p = c
+                    .call_raw("chat.page", json!({"chat": chat}))
+                    .await
+                    .unwrap();
+                let said = p["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|i| i["kind"] == "agent")
+                    .and_then(|i| i["text"].as_str())
+                    .map(str::to_string);
+                if let Some(said) = said.filter(|_| p["meta"]["state"] == "idle") {
+                    return said;
+                }
+            }
+        })
+        .await
+        .expect("the agent answers within 20 s");
+        assert!(said.ends_with(&format!("[account={account}]")), "{said}");
+    }
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
 }
