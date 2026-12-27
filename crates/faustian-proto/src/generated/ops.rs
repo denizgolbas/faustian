@@ -816,6 +816,8 @@ pub struct ReachGetArgs {
 pub struct ReachGetData {
     /// ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking.
     pub reach: ReachGetDataReach,
+    /// Two chats' keys each, the smaller first.
+    pub always: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -882,6 +884,8 @@ impl ReachSetArgsReach {
 pub struct ReachSetData {
     /// ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking.
     pub reach: ReachSetDataReach,
+    /// Two chats' keys each, the smaller first.
+    pub always: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -4130,7 +4134,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's settings; the user's setting, not the CLI's"),
-        description: "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json).",
+        description: "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json). always: the pairs of chats the user let reach each other for good (a card's \"Always allow\"), kept in the same file.",
         args: &[],
         has_data: true,
     },

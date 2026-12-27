@@ -30,7 +30,9 @@ fn opts(root: &Root, role: Role) -> HubOpts {
     o.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
             .own_home()
-            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+            // A card nobody answers here is refused at once.
+            .env("FAUSTIAN_REACH_ASK_SECONDS", "1"),
     );
     o
 }
@@ -70,7 +72,11 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
     let root = Root::from_flag(dir.path().join("h"));
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
     let got = app.call_raw("reach.get", json!({})).await.unwrap();
-    assert_eq!(got, json!({"reach": "ask"}), "the default asks the user");
+    assert_eq!(
+        got,
+        json!({"reach": "ask", "always": []}),
+        "the default asks the user"
+    );
 
     for role in [Role::Cli, Role::Client, Role::Mcp] {
         let c = HubClient::connect(opts(&root, role)).await.unwrap();
@@ -95,7 +101,7 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
         .call_raw("reach.set", json!({"reach": "linked"}))
         .await
         .unwrap();
-    assert_eq!(set, json!({"reach": "linked"}));
+    assert_eq!(set, json!({"reach": "linked", "always": []}));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -111,7 +117,7 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
     let got = app.call_raw("reach.get", json!({})).await.unwrap();
     assert_eq!(
         got,
-        json!({"reach": "linked"}),
+        json!({"reach": "linked", "always": []}),
         "kept when the hub starts again"
     );
     stop(app, &root).await;
@@ -242,7 +248,7 @@ async fn an_agent_may_reach_a_chat_outside_its_work_as_the_users_setting_says() 
         // And the ops do as the list says.
         let read = tool(&app, &a, "read_chat", json!({"chat": far})).await;
         match setting {
-            "ask" => assert!(read.contains("refused: reach_not_yet: "), "{read}"),
+            "ask" => assert!(read.contains("refused: reach_no_answer: "), "{read}"),
             "linked" => assert!(read.contains("refused: reach_refused: "), "{read}"),
             _ => assert!(read.contains("\"text\":\"hello o\""), "{read}"),
         }
