@@ -536,6 +536,32 @@ Hub yazarının (srgfc4) tasarımı onaylandı; üç PR hâlinde gelir (okuma, i
 - Bu bir kum havuzu değildir: ajan kullanıcının kendi hesabıyla çalışır; sınır, ajana sunulan araçlardadır. v2'de de böyleydi.
 - Sonraki dilimlere kalan: kullanıcıya sorma ("şu sohbete yazsın mı", "devam etsin mi"), dış MCP istemcileri.
 
+### Ajanların erişimi: ekip dışı sohbetler (koordinatör kararı, 27 Aralık 2026)
+
+g19yb1 yazarının kural tablosu onaylandı (v2'nin kuralları). Yukarıdaki "Ekip" kararının "öbür sohbetler ajanlara hiç
+görünmez" maddesinin yerini alır; geri kalanı (sınırlar, kip, kapalı sohbet, durdurma) geçerli kalır.
+
+- Araçları her ajan sohbeti alır (v2 gibi). İkisi de Ekip'i açık iki sohbet "aynı iş" sayılır; bugünkü davranış gerilemez.
+- "Aynı iş" (v2 `sameWork`): ikisi de Ekip'te; biri ötekini başlatmış (zincirle de); aynı klasör ya da biri ötekinin
+  içinde (yol bileşenleriyle, sistemin gördüğü gerçek yol). Aynı iştekiler birbirini serbestçe okur, yazar, durdurur.
+- Öbür sohbetler için kullanıcının ayarı: "ask" (varsayılan: kullanıcıya kart sorulur), "linked" (yalnız aynı iş), "all".
+  Ayarı yalnız kullanıcı değiştirir; hiçbir araç ya da ajan yolu değiştiremez.
+- Kartı yalnız kullanıcı cevaplar (`permission.answer` yalnız arayüzden; ajan bağlantısından gelen reddedilir). Kart ne
+  istendiğini açıkça söyler ("A, B'nin yazışmasını okumak istiyor" / "mesaj göndermek istiyor"). İzin ver o ikili için
+  1 saat, Her zaman ikisini kalıcı bağlar (kullanıcının görüp kaldırabileceği bir dosyada), Reddet 10 dakika geçerli;
+  süre dolunca ve hub kapanıp açılınca bekleyen soru Reddet sayılır.
+- `list_chats` bu bilgisayardaki bütün açık sohbetleri `canMessage` (true / "ask" / false) ve `sameWork` ile verir.
+  Ulaşılamayan ya da sorulacak sohbetin satırında yazışmadan hiçbir şey olmaz (son mesaj, önizleme, izin metni yok):
+  yalnız ad, klasör, hesap, durum ve işaretler.
+- `start_agent`: klasör yalnız ajanın kendi klasörü (ya da içi) ya da bilinen bir proje; ev dizini, kök ve `~/.faustian*`
+  asla. Hesap yalnız ajanın kendi hesap grubundan. Sormadan iş yapan kip hiçbir yoldan verilmez.
+- Katı sınırlar (8 atlama, dakikada 10 ileti, 3 çocuk, derinlik 2, 8 meşgul) kalır; "sınırı geçince kullanıcıya sor"
+  sonra, ayrı PR.
+- Yalnız bu bilgisayardaki sohbetler; başka makine bu dilimde yok. Dış MCP istemcileri ve belirteçleri ayrı dilim.
+- Dilimler: (a) "aynı iş" ve `canMessage` hesabı, `list_chats` alanları; ekip dışı hedefe her işlem şimdilik
+  `reach_not_yet` ile reddedilir; (b) araçların her sohbete dağıtılması, ayar, kart ve "ask" yolu; (c) `start_agent`
+  kuralları.
+
 ## Karar: RUSTSEC-2026-0724 geçici olarak yok sayıldı (27 Aralık 2026)
 
 Koordinatör kararı (Düdüklü Vahit). Sürekli kırmızı bir denetim yeni uyarıları gizler; bu yüzden uyarı `deny.toml`'da

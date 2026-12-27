@@ -192,7 +192,7 @@ async fn an_agent_waits_for_an_answer_later_and_another_stops_the_turn_before_it
         .unwrap();
     for (to, code) in [
         (third.as_str(), "team_own_chat"),
-        (outside.as_str(), "team_unknown_chat"),
+        (outside.as_str(), "reach_not_yet"),
         (closed.as_str(), "team_closed"),
     ] {
         let r = said(&c, &third, &call("stop", json!({"chat": to}))).await;
@@ -338,7 +338,7 @@ async fn a_team_agent_marks_team_chats_for_the_user_and_no_others() {
     assert_eq!(result(&r, "set_chat_flag")["on"], false, "{r}");
     assert_eq!(row(&c, &b).await["starred"], false);
 
-    // Refused: a chat outside the team (as one that is not there), a closed one, a mark that
+    // Refused: a chat outside the team (not reached yet), a closed one, a mark that
     // is not one; nothing changes.
     let closed = start(&c, &dir.path().join("d"), "hello d", true).await;
     c.call_raw("chat.close", json!({"chat": closed}))
@@ -347,7 +347,7 @@ async fn a_team_agent_marks_team_chats_for_the_user_and_no_others() {
     for (args, code) in [
         (
             json!({"chat": outside, "flag": "starred", "on": true}),
-            "team_unknown_chat",
+            "reach_not_yet",
         ),
         (
             json!({"chat": closed, "flag": "starred", "on": true}),
@@ -560,10 +560,7 @@ async fn a_team_agent_sets_another_chats_model_and_mode_but_never_one_that_acts_
     for (args, code) in [
         (json!({"chat": plain, "effort": "high"}), "setting_missing"),
         (json!({"chat": b}), "team_bad_args"),
-        (
-            json!({"chat": outside, "model": "opus"}),
-            "team_unknown_chat",
-        ),
+        (json!({"chat": outside, "model": "opus"}), "reach_not_yet"),
         (json!({"chat": closed, "model": "opus"}), "team_closed"),
     ] {
         let r = said(&c, &a, &call("set_chat_option", args.clone())).await;
@@ -640,5 +637,146 @@ async fn a_setting_its_agent_never_answers_is_refused_in_time() {
         result(&listed, "list_chats")["chats"].is_array(),
         "{listed}"
     );
+    stop(c, &root).await;
+}
+
+/// `list_chats` gives every open chat of this computer, each saying whether the caller may
+/// reach it (`canMessage`) and why it is on the same work (`sameWork`); of a chat it may not
+/// reach freely nothing written in it comes (no message, no permission question), only its
+/// name, folder, account, state and marks. Reaching one outside the team is refused for now.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_team_sees_every_open_chat_and_whom_it_may_reach_but_nothing_written_in_the_others() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b"), "hello b", true).await;
+    let near = start(&c, &dir.path().join("a").join("sub"), "near words", false).await;
+    let gone = start(&c, &dir.path().join("g"), "hello g", false).await;
+    c.call_raw("chat.close", json!({"chat": gone}))
+        .await
+        .unwrap();
+    // Far: another folder, outside the team, with words and an open permission question.
+    let far_folder = dir.path().join("o");
+    std::fs::create_dir_all(&far_folder).unwrap();
+    let far = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": far_folder.to_string_lossy(),
+                "prompt": "secret-words-42 permission"}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    page_until(&c, &far, |p| p["meta"]["state"] == "permission").await;
+
+    let echo = said(&c, &a, &call("list_chats", json!({}))).await;
+    let listed = result(&echo, "list_chats");
+    let rows = listed["chats"].as_array().unwrap();
+    let row = |key: &str| rows.iter().find(|r| r["chat"] == json!(key)).cloned();
+    assert!(
+        row(&gone).is_none(),
+        "a closed chat outside the team is not listed: {listed}"
+    );
+    let mine = row(&a).unwrap();
+    assert_eq!(
+        (&mine["you"], &mine["canMessage"]),
+        (&json!(true), &json!(false))
+    );
+    let rb = row(&b).unwrap();
+    assert_eq!(
+        (&rb["canMessage"], &rb["sameWork"]),
+        (&json!(true), &json!("team"))
+    );
+    let rn = row(&near).unwrap();
+    assert_eq!(
+        (&rn["canMessage"], &rn["sameWork"], &rn["team"]),
+        (&json!(true), &json!("folder"), &json!(false)),
+        "{rn}"
+    );
+    let rf = row(&far).unwrap();
+    assert_eq!(
+        (&rf["canMessage"], &rf["state"], &rf["team"]),
+        (&json!("ask"), &json!("permission"), &json!(false)),
+        "{rf}"
+    );
+    assert!(rf.get("sameWork").is_none(), "{rf}");
+    // Only these fields, for a chat outside the team.
+    let mut keys: Vec<&str> = rf.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "account",
+            "canMessage",
+            "chat",
+            "closed",
+            "folder",
+            "important",
+            "nickname",
+            "starred",
+            "state",
+            "team",
+            "you"
+        ]
+    );
+    // Nothing written in the chats outside the team, anywhere in the answer.
+    for words in [
+        "secret-words-42",
+        "near words",
+        "touch a file",
+        "make it",
+        "stub-file",
+    ] {
+        assert!(!echo.contains(words), "{words:?} is in {echo}");
+    }
+
+    // Reaching one outside the team: not yet, even on the same work.
+    for to in [&far, &near] {
+        let r = said(&c, &a, &call("read_chat", json!({"chat": to}))).await;
+        assert!(refused(&r, "read_chat", "reach_not_yet"), "{to}: {r}");
+        assert!(
+            !r.contains("secret-words-42") && !r.contains("near words"),
+            "{r}"
+        );
+    }
+    c.call_raw("chat.stop", json!({"chat": far})).await.unwrap();
+    stop(c, &root).await;
+}
+
+/// The same folder reached through a link is one work: the folders are compared as the system
+/// has them.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_reached_through_a_link_is_the_same_work() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let real = dir.path().join("real");
+    std::fs::create_dir_all(real.join("sub")).unwrap();
+    std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
+    let a = start(&c, &dir.path().join("link"), "hello a", true).await;
+    let near = start(&c, &real.join("sub"), "hello near", false).await;
+    let far = start(&c, &dir.path().join("far"), "hello far", false).await;
+    let echo = said(&c, &a, &call("list_chats", json!({}))).await;
+    let listed = result(&echo, "list_chats");
+    let row = |key: &str| {
+        listed["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["chat"] == json!(key))
+            .cloned()
+            .unwrap_or_else(|| panic!("no {key}: {listed}"))
+    };
+    let rn = row(&near);
+    assert_eq!(
+        (&rn["canMessage"], &rn["sameWork"]),
+        (&json!(true), &json!("folder")),
+        "{listed}"
+    );
+    assert_eq!(row(&far)["canMessage"], "ask", "{listed}");
     stop(c, &root).await;
 }

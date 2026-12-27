@@ -1,8 +1,8 @@
 //! The native menu bar: Faustian (Hakkında, Çık), Dosya (Yeni ajan, Pencereyi kapat), Düzen
-//! (Kes, Kopyala, Yapıştır, Tümünü seç) and Pencere (Küçült, Yakınlaştır).
+//! (Kes, Kopyala, Yapıştır, Tümünü seç) and Pencere (Yan yana böl, Küçült, Yakınlaştır).
 //!
 //! The app's own items carry the chords of the key table (`Focus::shortcuts`: `agent.new`,
-//! `pane.close`, `app.quit`) and run the table's action as a menu item
+//! `pane.close`, `app.quit`, `pane.split`) and run the table's action as a menu item
 //! ([`AppWindow::focus_menu_action`]: its `action` line, source "menu", then what a chord does),
 //! so a chord pressed in a page and the menu item do the same thing. Düzen's items are
 //! AppKit's `cut:` / `copy:` / `paste:` / `selectAll:` to the first responder: the web view of
@@ -27,6 +27,7 @@ actions!(
         Quit,
         NewAgent,
         CloseWindow,
+        Split,
         Cut,
         Copy,
         Paste,
@@ -40,6 +41,7 @@ actions!(
 const QUIT: &str = "app.quit";
 const NEW_AGENT: &str = "agent.new";
 const CLOSE: &str = "pane.close";
+const SPLIT: &str = "pane.split";
 
 /// Sets the menu bar, its chords and what its items do (once, before the window opens).
 pub fn install(cx: &mut App) {
@@ -63,6 +65,9 @@ pub fn install(cx: &mut App) {
     if let Some(c) = chord(CLOSE) {
         bindings.push(KeyBinding::new(c, CloseWindow, None));
     }
+    if let Some(c) = chord(SPLIT) {
+        bindings.push(KeyBinding::new(c, Split, None));
+    }
     if cfg!(target_os = "macos") {
         bindings.extend([
             KeyBinding::new("cmd-x", Cut, None),
@@ -78,6 +83,7 @@ pub fn install(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| on_window(cx, |w, window, _| w.menu_run(QUIT, window)));
     cx.on_action(|_: &NewAgent, cx| on_window(cx, |w, window, _| w.menu_run(NEW_AGENT, window)));
     cx.on_action(|_: &CloseWindow, cx| on_window(cx, |w, window, _| w.menu_run(CLOSE, window)));
+    cx.on_action(|_: &Split, cx| on_window(cx, |w, window, _| w.menu_run(SPLIT, window)));
     cx.on_action(|_: &Minimize, cx| on_window(cx, |_, window, _| window.minimize_window()));
     cx.on_action(|_: &Zoom, cx| on_window(cx, |_, window, _| window.zoom_window()));
 
@@ -124,6 +130,8 @@ fn menus() -> Vec<Menu> {
         menu(
             lang::say("Pencere", "Window"),
             vec![
+                MenuItem::action(lang::say("Yan yana böl", "Split Side by Side"), Split),
+                MenuItem::separator(),
                 MenuItem::action(lang::say("Küçült", "Minimize"), Minimize),
                 MenuItem::action(lang::say("Yakınlaştır", "Zoom"), Zoom),
             ],

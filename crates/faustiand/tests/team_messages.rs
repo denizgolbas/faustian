@@ -196,7 +196,7 @@ async fn a_team_message_goes_its_way_and_its_answer_comes_back() {
         .unwrap();
     for (to, code) in [
         (a.as_str(), "team_own_chat"),
-        (outside.as_str(), "team_unknown_chat"),
+        (outside.as_str(), "reach_not_yet"),
         (closed.as_str(), "team_closed"),
     ] {
         let r = said(&c, &a, &send(json!({"chat": to, "text": "x"}))).await;

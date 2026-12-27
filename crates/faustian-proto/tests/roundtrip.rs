@@ -204,6 +204,31 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
     let typed: ProjectSnapshotData = serde_json::from_value(snap.clone()).unwrap();
     assert_eq!(typed.items.len(), snap["items"].as_array().unwrap().len());
     let unreadable = typed.items.iter().find(|i| i.error.is_some()).unwrap();
+    // v3 adds where and why it is unreadable; a code this build does not know is still read.
+    let mut said = snap.clone();
+    let at = said["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|i| i.get("error").is_some())
+        .unwrap();
+    said["items"][at]["path"] = serde_json::json!("items/bad001.md");
+    said["items"][at]["line"] = serde_json::json!(5);
+    said["items"][at]["code"] = serde_json::json!("unknown_status");
+    said["items"][at]["args"] = serde_json::json!({"status": "later"});
+    assert_eq!(check_data("project.snapshot", Some(&said)), "");
+    said["items"][at]["code"] = serde_json::json!("a_newer_reason");
+    assert_eq!(
+        check_data("project.snapshot", Some(&said)),
+        "",
+        "an open code"
+    );
+    said["items"][at]["line"] = serde_json::json!(0);
+    assert_ne!(
+        check_data("project.snapshot", Some(&said)),
+        "",
+        "lines start at 1"
+    );
     assert!(
         unreadable.status.is_none(),
         "an unreadable item has only its id, error and file"
