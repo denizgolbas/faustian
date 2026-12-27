@@ -914,6 +914,48 @@ impl ReachSetDataReach {
     }
 }
 
+/// `reach.unlink` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReachUnlinkArgs {
+    /// The pair's two chats' keys, in either order.
+    pub chats: Vec<String>,
+}
+
+/// `reach.unlink` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReachUnlinkData {
+    /// ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking.
+    pub reach: ReachUnlinkDataReach,
+    /// Two chats' keys each, the smaller first.
+    pub always: Vec<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ReachUnlinkDataReach {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "linked")]
+    Linked,
+    #[serde(rename = "all")]
+    All,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ReachUnlinkDataReach {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ReachUnlinkDataReach::Ask => "ask",
+            ReachUnlinkDataReach::Linked => "linked",
+            ReachUnlinkDataReach::All => "all",
+            ReachUnlinkDataReach::Unknown => "",
+        }
+    }
+}
+
 /// `chat.unqueue` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatUnqueueArgs {
@@ -3562,7 +3604,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::Path(&["events"]),
-        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over), reach.changed {reach, always} (reach.get's answer) when the user's reach setting or its always pairs change. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
         args: &[
             ArgInfo { name: "kinds", kind: "array", required: false, cli: false, description: "Only these events (all by default)." },
             ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume after this seq." },
@@ -4180,6 +4222,27 @@ pub const OPS: &[OpInfo] = &[
         description: "Changes the user's setting for whom agents may reach (reach.get), saved at once. Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
         args: &[
             ArgInfo { name: "reach", kind: "string", required: true, cli: false, description: "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "reach.unlink",
+        area: "chats",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's settings: only the user takes a pair away, refused to any connection but the app's own (reach_ui_only)"),
+        description: "Takes away a pair of chats the user let reach each other for good (reach.get's always, a card's \"Always allow\"), saved at once: from now on an agent of one reaching the other is asked again, as the reach setting says. A pair that is not there is no change. Then reach.changed {reach, always}. Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only. chats that is not two different keys is BAD_ARGS; a file that cannot be read is refused reach_file_unreadable {error} and is left as it is.",
+        args: &[
+            ArgInfo { name: "chats", kind: "array", required: true, cli: false, description: "The pair's two chats' keys, in either order." },
         ],
         has_data: true,
     },

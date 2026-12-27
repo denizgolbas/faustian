@@ -546,6 +546,18 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "always is said"
     );
+    // Taking a pair away is the app's only too; reach.changed says what reach.get gives.
+    let row = op("reach.unlink").unwrap();
+    assert_eq!((row.tool, row.grant, row.agents), (None, "ui", false));
+    let unlink = serde_json::json!({"chats": ["hub:3", "hub:1"]});
+    assert_eq!(check_args("reach.unlink", Some(&unlink)), "");
+    assert_eq!(check_data("reach.unlink", Some(&saved)), "");
+    assert_ne!(
+        check_args("reach.unlink", Some(&serde_json::json!({"chats": "hub:1"}))),
+        "",
+        "a list of keys"
+    );
+    same::<faustian_proto::generated::types::ReachChanged>(&saved, "reach.changed");
     assert_ne!(
         check_args(
             "reach.set",

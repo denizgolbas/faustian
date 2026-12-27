@@ -1259,6 +1259,41 @@ pub struct AccountsChanged {
     pub accounts: Vec<serde_json::Map<String, serde_json::Value>>,
 }
 
+/// Event `reach.changed`.
+/// event reach.changed: the user's reach setting or its always pairs changed (reach.set, a card's "Always allow", reach.unlink, or a deleted chat's pairs going with it); reach and always are what reach.get gives now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReachChanged {
+    pub reach: ReachChangedReach,
+    /// Two chats' keys each, the smaller first.
+    pub always: Vec<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ReachChangedReach {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "linked")]
+    Linked,
+    #[serde(rename = "all")]
+    All,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ReachChangedReach {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ReachChangedReach::Ask => "ask",
+            ReachChangedReach::Linked => "linked",
+            ReachChangedReach::All => "all",
+            ReachChangedReach::Unknown => "",
+        }
+    }
+}
+
 /// Event `term.output`.
 /// event term.output (term.subscribe): output bytes from offset at. On a framed connection a binary frame whose header has t: term.output, sub, seq, term and at, and whose body is the bytes; on NDJSON an event with data in base64. seq is at plus the bytes' length.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2331,6 +2366,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("chat.gone", "ChatGone"),
     ("projects.changed", "ProjectsChanged"),
     ("accounts.changed", "AccountsChanged"),
+    ("reach.changed", "ReachChanged"),
     ("term.output", "TermOutput"),
     ("term.gap", "TermGap"),
     ("term.exit", "TermExit"),
