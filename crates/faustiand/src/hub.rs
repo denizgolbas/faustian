@@ -69,7 +69,10 @@
 //!   its rate limit (Claude Code's rate limit events), since the hub started; `usage [{name,
 //!   group?, percent, resetsAt}]`: the same as v2's usage bars list it, once a use was said.
 //!   A root with no account folder yet gets the default one, `claude` (its folder made, not
-//!   signed in), so the sign-in command is there from the first start
+//!   signed in), so the sign-in command is there from the first start. The app's look renews,
+//!   in the background, the sign-in key of each signed-in account unused for hours ([`renew`]:
+//!   a session of its agent opened and ended, no message, no chat; a refused one marks it as
+//!   needing its sign-in)
 //! - `chats.list` → `ChatSummary` rows of the open chats
 //! - `events.subscribe {kinds?, since?}` → `{sub, seq, list, reset?}`, then `chat.list` events
 //!   when the list changes ([`crate::events`]), and `projects.changed {project, items}` when a
@@ -89,6 +92,8 @@
 //! - `test.emit {chat, n?, text?}` → `{seq, live}`: `n` deltas, each a text op on item 0 adding
 //!   `"<text> <seq>"`; `live` = deltas handed to subscribers
 //! - `test.drop {client}` → `{dropped}`: ends that connection (`welcome.client`) with no `bye`
+//! - `test.renewals` → `{accounts: {<id>: {tries, busy, renewed}}}`: each account's key renewals
+//!   since the hub started ([`renew`])
 //! - `test.wakes` → `{wakes}`: how many times the daemon's loop woke (an idle hub sleeps)
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
@@ -101,6 +106,7 @@ use crate::places;
 use crate::subagents;
 use crate::tools;
 
+mod renew;
 mod team_ops;
 use faustian_agent::{
     self as agent, Agent, AgentEvent, ClaudeOpts, PermAnswer, PermissionId, PermissionPolicy,
@@ -407,6 +413,8 @@ pub struct Hub {
     /// The one wake-up at the nearest reset an account's kept rate limit says, when its row
     /// turns `allowed` ([`Hub::rate_reset_arm`]): that time (ms) and its task.
     rate_reset: Mutex<Option<(i64, tokio::task::AbortHandle)>>,
+    /// Each account's background renewals of its sign-in key ([`renew`]), by account.
+    renewals: Mutex<HashMap<String, renew::Renewal>>,
     /// Added to the wall clock where rate limits are read against it (ms): 0 but in this file's
     /// tests, whose tokio clock is paused.
     clock_skew: std::sync::atomic::AtomicI64,
@@ -1306,6 +1314,7 @@ impl Hub {
             accounts_told: Mutex::new(None),
             rate_told: Mutex::new(RateTold::default()),
             rate_reset: Mutex::new(None),
+            renewals: Mutex::new(HashMap::new()),
             clock_skew: std::sync::atomic::AtomicI64::new(0),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
@@ -3777,12 +3786,22 @@ impl Handler for Hub {
                 // starts at once, not at the daemon's next look.
                 let needs = agent::setup(&self.root);
                 me.setup_seen_with(&needs);
+                // The app looks at the accounts: an unused one's key is renewed meanwhile.
+                if conn.role() == Role::Ui {
+                    me.renew_unused();
+                }
                 Ok(json!({
                     "accounts": self.accounts(),
                     "setup": needs.iter().map(agent::Need::to_json).collect::<Vec<_>>(),
                 }))
             }
             "test.emit" if self.test_ops => self.test_emit(&args),
+            "test.renewals" if self.test_ops => {
+                let all = self.renewals.lock().unwrap();
+                let rows: Map<String, Value> =
+                    all.iter().map(|(id, r)| (id.clone(), r.seen())).collect();
+                Ok(json!({"accounts": rows}))
+            }
             "test.wakes" if self.test_ops => {
                 Ok(json!({"wakes": self.wakes.load(Ordering::Relaxed)}))
             }
