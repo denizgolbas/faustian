@@ -90,9 +90,10 @@ fn to_the_top_bar(d: &Driven, owner: &str, after: u64) -> Result<(String, u64), 
 }
 
 /// A click in the shell page while a top-bar stop has the focus. The driver cannot click for
-/// real, so the page's own report of it is sent as the page sends it. The window takes GPUI's
-/// focus off the stop (`focus_host`, `blur`) and the keyboard stays with the page: left on
-/// the stop, the next tick took the stop for clicked and handed the keyboard back to it.
+/// real, so the page's own report of it is sent as the page sends it. The window moves GPUI's
+/// focus off the stop to its root (`focus_host`, `root`) and the keyboard stays with the page:
+/// left on the stop, the next tick took the stop for clicked and handed the keyboard back to
+/// it.
 #[test]
 fn a_click_in_an_island_takes_gpuis_focus_off_the_stop_and_keeps_the_keyboard() {
     driven(|d| {
@@ -109,7 +110,7 @@ fn a_click_in_an_island_takes_gpuis_focus_off_the_stop_and_keeps_the_keyboard() 
         d.event("focus_host", after)?;
         assert_eq!(
             host_calls(d, after)?.last().map(|c| c.0.as_str()),
-            Some("blur")
+            Some("root")
         );
         // Many ticks later (the accounts are read again in between) a key on the page: up to
         // that key, the keyboard has not gone back to a stop.
@@ -126,6 +127,30 @@ fn a_click_in_an_island_takes_gpuis_focus_off_the_stop_and_keeps_the_keyboard() 
         let (next, moved) = next_owner(d, key)?;
         assert_ne!(next, owner);
         assert_eq!(owners_between(d, after, moved)?, [owner]);
+        Ok(())
+    });
+}
+
+/// A chord GPUI gets while a page has the keyboard reaches the window's key context and key
+/// handler: GPUI's focus is at the window's root then, not nowhere. With none, GPUI gave the
+/// key to its own root view alone, and the menu's Ctrl+N and Ctrl+\ and the panes' Alt+Shift+→
+/// did nothing (the driver's chords, as the window gets them from GPUI).
+#[test]
+fn a_chord_while_a_page_has_the_keyboard_reaches_the_window() {
+    driven(|d| {
+        d.start_chat()?;
+        // A chord of the key table no menu has: the window's key handler reads it.
+        let after = d.last_seq()?;
+        d.key("alt-shift-right")?;
+        let ran = d.call(
+            "wait_for",
+            json!({"cond": {"event": "action", "after": after}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(ran["event"]["data"]["id"], "pane.focusNext", "{ran}");
+        // A menu item's chord: its action runs, and the new agent's dialog opens.
+        let after = d.last_seq()?;
+        d.key("ctrl-n")?;
+        d.event("new_agent_dialog", after)?;
         Ok(())
     });
 }
