@@ -142,6 +142,11 @@ impl FocusState {
         true
     }
 
+    /// Whether the terminal reads the keys (`Focus::in_term`).
+    pub(super) fn in_term(&self) -> bool {
+        self.focus.in_term()
+    }
+
     /// An island's page is ready: the envelope to post to it (`key.reserved`). A chat page
     /// is also given the keyboard, in its composer.
     pub(super) fn page_ready(&mut self, chat: bool) -> Envelope {

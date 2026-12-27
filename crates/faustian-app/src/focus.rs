@@ -110,6 +110,20 @@ pub const TERM_KEYS: [&str; 8] = [
     "ctrl-i", "ctrl-j", "ctrl-k", "ctrl-l", "ctrl-n", "ctrl-q", "ctrl-w", "ctrl-\\",
 ];
 
+/// The window's key context ([`window_context`]): always `Faustian`, with `Term` while the
+/// terminal reads the keys ([`Focus::in_term`]). GPUI enables no binding that names a context
+/// on an empty context stack, so the window always has one.
+pub fn window_context(in_term: bool) -> &'static str {
+    if in_term { "Faustian Term" } else { "Faustian" }
+}
+
+/// The context a menu item's chord is bound in: on Windows/Linux one of [`TERM_KEYS`] only
+/// while the terminal does not read the keys (`!Term`), so that GPUI's key map does not run the
+/// menu's action for a key that is the program's; any other chord always.
+pub fn menu_context(chord: &str, platform: Platform) -> Option<&'static str> {
+    (platform != Platform::Mac && TERM_KEYS.contains(&chord)).then_some("!Term")
+}
+
 /// How a chord pressed in the terminal on Windows/Linux reads as the key table's: one of
 /// [`TERM_KEYS`] with Shift is that key's action (Ctrl+Shift+N a new agent, not a new
 /// window); one of them without Shift is the program's, not the app's (`None`). Any other
@@ -493,8 +507,8 @@ impl Focus {
     }
 
     /// Whether a key is read as in the terminal ([`term_chord`]): Windows/Linux, the
-    /// terminal with the keyboard.
-    fn in_term(&self) -> bool {
+    /// terminal with the keyboard. The window's key context then has `Term` ([`window_context`]).
+    pub fn in_term(&self) -> bool {
         self.platform != Platform::Mac && *self.handover.owner() == Stop::island(TERM)
     }
 
@@ -877,6 +891,46 @@ mod tests {
         f.set_term(true);
         let chord = page(&mut f, TERM, msg::CHORD, json!({"chord": "cmd-n"}));
         assert_eq!(ran(chord).as_deref(), Some("agent.new"));
+    }
+
+    /// On Windows/Linux the menu's chords that are the program's in the terminal (Ctrl+N, W,
+    /// Q, \) are bound only while the terminal does not read the keys, so GPUI's key map does
+    /// not run the menu's action for them there; as GPUI itself reads the context. Any other
+    /// chord, and every chord on macOS, is bound always.
+    #[test]
+    fn the_menus_terminal_keys_are_not_bound_while_the_terminal_reads_them() {
+        use gpui::{KeyBindingContextPredicate, KeyContext};
+        for platform in [Platform::Win, Platform::Linux] {
+            for key in TERM_KEYS {
+                assert_eq!(menu_context(key, platform), Some("!Term"), "{key}");
+            }
+            assert_eq!(menu_context("ctrl-`", platform), None);
+            assert_eq!(menu_context("ctrl-shift-n", platform), None);
+        }
+        assert_eq!(menu_context("cmd-n", Platform::Mac), None);
+        assert_eq!(menu_context("ctrl-n", Platform::Mac), None);
+
+        let bound = KeyBindingContextPredicate::parse("!Term").unwrap();
+        let window = |in_term| KeyContext::parse(window_context(in_term)).unwrap();
+        assert!(bound.eval(&[window(false)]), "bound in the window");
+        assert!(
+            !bound.eval(&[window(true)]),
+            "not while the terminal reads the keys"
+        );
+        assert!(
+            !bound.eval(&[]),
+            "none on an empty stack: why the window always has a context"
+        );
+
+        let mut f = Focus::new(Platform::Win);
+        assert!(!f.in_term());
+        f.set_term(true);
+        assert!(f.in_term());
+        f.set_term(false);
+        assert!(!f.in_term());
+        let mut mac = Focus::new(Platform::Mac);
+        mac.set_term(true);
+        assert!(!mac.in_term(), "on macOS ⌃ is the program's anyway");
     }
 
     /// The terminal drawer (⌃`): open, its island is the ring's last stop and has the keyboard,
