@@ -1,0 +1,22 @@
+[package]
+name = "faustian-term"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Terminals for the hub (plan/05-deep §6, HUB-33): a PTY per terminal, a byte ring with u64 offsets for scrollback, and a server-side screen for snapshots and terminal query answers."
+
+[dependencies]
+# MIT (wezterm's PTY layer: Unix PTY, Windows ConPTY).
+portable-pty = "0.9.0"
+# Apache-2.0: the screen grid, used for snapshots and to answer terminal queries.
+alacritty_terminal = "0.26.0"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"
