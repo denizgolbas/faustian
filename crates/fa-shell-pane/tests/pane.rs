@@ -173,6 +173,65 @@ fn the_pages_accounts_carry_the_use_their_agents_said_for_the_rail() {
 }
 
 #[test]
+fn a_week_said_alone_is_the_rails_use() {
+    // What Claude Code 2 says with no 5-hour window: the week alone, as a fraction.
+    let answer = json!({"accounts": [{"id": "own", "signedIn": true, "rateLimit": {
+        "status": "allowed", "seenAt": 9,
+        "windows": {"seven_day": {"utilization": 0.42, "resetsAt": 1798000000000_i64}}}}]});
+    let shell = Shell {
+        accounts: Account::list(&answer),
+        ..Shell::default()
+    };
+    let a = &shell.state()["accounts"][0];
+    assert_eq!((&a["h5"], &a["week"]), (&Value::Null, &json!(42)), "{a}");
+}
+
+#[test]
+fn the_accounts_are_read_again_when_a_turn_ends_for_the_use_its_agent_said() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    let tag = calls(&pane.start())[1].tag.unwrap();
+    pane.on_page_ready();
+    let mut row = summary();
+    row["state"] = json!("running");
+    let reads = |out: &[Out]| {
+        calls(out)
+            .iter()
+            .filter(|c| c.op == "accounts.list")
+            .count()
+    };
+    // The first read is still waited for: not asked twice.
+    pane.on_hub(HubIn::List(vec![row.clone()]));
+    row["state"] = json!("idle");
+    assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row.clone()]))), 0);
+    pane.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"accounts": []})),
+    });
+    // A turn at work, then another list while it works: nothing read.
+    row["state"] = json!("running");
+    assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row.clone()]))), 0);
+    assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row.clone()]))), 0);
+    // It ended: the accounts are read again, and the use they say is drawn.
+    row["state"] = json!("idle");
+    let out = pane.on_hub(HubIn::List(vec![row.clone()]));
+    let c = calls(&out);
+    let read = c
+        .iter()
+        .find(|c| c.op == "accounts.list")
+        .expect("read again");
+    let s = state_of(&pane.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(
+            json!({"accounts": [{"id": "own", "signedIn": true, "rateLimit": {
+            "status": "allowed", "seenAt": 9, "windows": {"seven_day": {"utilization": 0.1}}}}]}),
+        ),
+    }));
+    assert_eq!(s["accounts"][0]["week"], 10, "{s}");
+    // An idle list again: nothing more.
+    assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row]))), 0);
+}
+
+#[test]
 fn a_chat_a_limit_stopped_says_when_it_opens_in_v2s_words() {
     use jiff::{
         Timestamp,

@@ -245,6 +245,14 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
         "",
         "a whole project, not an item"
     );
+    assert_eq!(
+        check_args(
+            "project.snapshot",
+            Some(&serde_json::json!({"project": "fixt01", "folders": ["/w/app"]}))
+        ),
+        "",
+        "the folders to look in, as project.list's"
+    );
 }
 
 #[test]

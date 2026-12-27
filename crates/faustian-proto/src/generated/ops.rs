@@ -1135,6 +1135,9 @@ pub struct ProjectSnapshotArgs {
     /// The project: its id, folder or title (the only one when left out).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// Folders to look in as well (paths), as project.list's: a project found only there (no runtime file under the home yet) is found by its id too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
 }
 
 /// `project.snapshot` data.
@@ -4281,6 +4284,7 @@ pub const OPS: &[OpInfo] = &[
         description: "A whole project for a window, as v2 sent it to its windows: every item with its fields, outline number, progress, blockers and what this computer keeps of it (its chats, account, worktree). Read from the files v2 keeps; nothing is written.",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its id, folder or title (the only one when left out)." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.list's: a project found only there (no runtime file under the home yet) is found by its id too." },
         ],
         has_data: true,
     },
